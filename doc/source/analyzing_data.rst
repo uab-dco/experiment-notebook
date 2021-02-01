@@ -18,4 +18,3 @@ A gallery of examples very loosely categorized is provided in the next one.
 .. toctree::
     using_analyzer_subclasses
     analyzer_gallery
-    custom_ploting_with_render_plds_by_group
