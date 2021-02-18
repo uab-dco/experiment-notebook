@@ -90,7 +90,6 @@
             
               <p class="caption"><span class="caption-text">Contents:</span></p>
 <ul class="current">
-<li class="toctree-l1"><a class="reference internal" href="../index.html">Welcome to the Experiment Notebook</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../installation.html">Installation</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../basic_workflow.html">Basic workflow</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../image_compression.html">Image compression</a></li>
@@ -211,7 +210,7 @@ using pyplot.</p>
 <dl class="method">
 <dt id="enb.aanalysis.Analyzer.analyze_df">
 <code class="descname">analyze_df</code><span class="sig-paren">(</span><em>full_df</em>, <em>target_columns</em>, <em>output_plot_dir</em>, <em>output_csv_file=None</em>, <em>column_to_properties=None</em>, <em>group_by=None</em>, <em>group_name_order=None</em>, <em>show_global=True</em>, <em>show_count=True</em>, <em>version_name=None</em>, <em>adjust_height=False</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.aanalysis.Analyzer.analyze_df" title="Permalink to this definition">¶</a></dt>
-<dd><p>Analyze a <a class="reference external" href="https://pandas.pydata.org/pandas-docs/dev/reference/api/pandas.DataFrame.html#pandas.DataFrame" title="(in pandas v1.3.0.dev0+641.gd558bce8e)"><code class="xref py py-class docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code></a> instance, producing plots and/or analysis files.</p>
+<dd><p>Analyze a <a class="reference external" href="https://pandas.pydata.org/pandas-docs/dev/reference/api/pandas.DataFrame.html#pandas.DataFrame" title="(in pandas v1.3.0.dev0+763.g5bf5ae80f4)"><code class="xref py py-class docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code></a> instance, producing plots and/or analysis files.</p>
 <table class="docutils field-list" frame="void" rules="none">
 <col class="field-name" />
 <col class="field-body" />
@@ -446,7 +445,7 @@ an atable.ColumnProperties instance</li>
 
 <dl class="class">
 <dt id="enb.aanalysis.TaskFamily">
-<em class="property">class </em><code class="descclassname">enb.aanalysis.</code><code class="descname">TaskFamily</code><span class="sig-paren">(</span><em>label</em>, <em>task_names=None</em>, <em>names_to_labels=None</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.aanalysis.TaskFamily" title="Permalink to this definition">¶</a></dt>
+<em class="property">class </em><code class="descclassname">enb.aanalysis.</code><code class="descname">TaskFamily</code><span class="sig-paren">(</span><em>label</em>, <em>task_names=None</em>, <em>name_to_label=None</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.aanalysis.TaskFamily" title="Permalink to this definition">¶</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
 <p>Describe a sorted list of task names that identify a family of related
 results within a DataFrame. Typically, this family will be constructed using
@@ -533,7 +532,7 @@ the displayed marker size</li>
 
 <dl class="method">
 <dt id="enb.aanalysis.TwoColumnScatterAnalyzer.analyze_df">
-<code class="descname">analyze_df</code><span class="sig-paren">(</span><em>full_df</em>, <em>target_columns</em>, <em>output_plot_dir=None</em>, <em>output_csv_file=None</em>, <em>column_to_properties=None</em>, <em>group_by=None</em>, <em>group_name_order=None</em>, <em>show_global=True</em>, <em>show_count=True</em>, <em>version_name=None</em>, <em>adjust_height=False</em>, <em>combine_groups=True</em>, <em>show_individual=True</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.aanalysis.TwoColumnScatterAnalyzer.analyze_df" title="Permalink to this definition">¶</a></dt>
+<code class="descname">analyze_df</code><span class="sig-paren">(</span><em>full_df</em>, <em>target_columns</em>, <em>output_plot_dir=None</em>, <em>output_csv_file=None</em>, <em>column_to_properties=None</em>, <em>group_by=None</em>, <em>group_name_order=None</em>, <em>show_global=True</em>, <em>show_count=True</em>, <em>version_name=None</em>, <em>adjust_height=False</em>, <em>show_individual=True</em>, <em>legend_column_count=None</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.aanalysis.TwoColumnScatterAnalyzer.analyze_df" title="Permalink to this definition">¶</a></dt>
 <dd><table class="docutils field-list" frame="void" rules="none">
 <col class="field-name" />
 <col class="field-body" />
@@ -545,6 +544,8 @@ the displayed marker size</li>
 <li><strong>target_columns</strong> – must be a list of tuple-like instances, each with two elements.
 The first element is the name of the column to use for the x axis,
 the second element is the name of the column for the y axis.</li>
+<li><strong>group_by</strong> – if not None, it must be either a string representing a column
+or a list of TaskFamily instances.</li>
 </ul>
 </td>
 </tr>
@@ -990,7 +991,7 @@ that uniquely identifies those strings and can be used as an internal index</p>
 
 <dl class="function">
 <dt id="enb.atable.parse_dict_string">
-<code class="descclassname">enb.atable.</code><code class="descname">parse_dict_string</code><span class="sig-paren">(</span><em>cell_value</em>, <em>key_type=&lt;class 'float'&gt;</em>, <em>value_type=&lt;class 'float'&gt;</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.atable.parse_dict_string" title="Permalink to this definition">¶</a></dt>
+<code class="descclassname">enb.atable.</code><code class="descname">parse_dict_string</code><span class="sig-paren">(</span><em>cell_value</em>, <em>key_type=&lt;function string_or_float&gt;</em>, <em>value_type=&lt;class 'float'&gt;</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.atable.parse_dict_string" title="Permalink to this definition">¶</a></dt>
 <dd><p>Parse a cell value for a string describing a dictionary.
 Some checks are performed based on ATable cell contents, i.e.,</p>
 <blockquote>
@@ -1022,6 +1023,14 @@ of that type with the value as argument</li>
 <code class="descclassname">enb.atable.</code><code class="descname">redefines_column</code><span class="sig-paren">(</span><em>f</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.atable.redefines_column" title="Permalink to this definition">¶</a></dt>
 <dd><p>Decorator to mark a function as a column_function for all
 columns associated with functions with the same name as f.</p>
+</dd></dl>
+
+<dl class="function">
+<dt id="enb.atable.string_or_float">
+<code class="descclassname">enb.atable.</code><code class="descname">string_or_float</code><span class="sig-paren">(</span><em>cell_value</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.atable.string_or_float" title="Permalink to this definition">¶</a></dt>
+<dd><p>Takes the input value from an ATable cell and returns either
+its float value or its string value. In the latter case, one level of surrounding
+‘ or ” is removed from the value before returning.</p>
 </dd></dl>
 
 <dl class="function">
@@ -1460,6 +1469,12 @@ associated metainformation columns for each corpus element.</p>
 <code class="descname">column_to_properties</code><em class="property"> = {'param_dict': ColumnProperties(name=param_dict, fun=&lt;function Experiment.set_param_dict&gt;, semilog_x=False, semilog_y=False, semilog_x_base=10, semilog_y_base=10, has_dict_values=False), 'task_label': ColumnProperties(name=task_label, fun=&lt;function Experiment.set_task_label&gt;, semilog_x=False, semilog_y=False, semilog_x_base=10, semilog_y_base=10, has_dict_values=False), 'task_name': ColumnProperties(name=task_name, fun=&lt;function Experiment.set_task_name&gt;, semilog_x=False, semilog_y=False, semilog_x_base=10, semilog_y_base=10, has_dict_values=False)}</em><a class="headerlink" href="#enb.experiment.Experiment.column_to_properties" title="Permalink to this definition">¶</a></dt>
 <dd></dd></dl>
 
+<dl class="attribute">
+<dt id="enb.experiment.Experiment.default_file_properties_table_class">
+<code class="descname">default_file_properties_table_class</code><a class="headerlink" href="#enb.experiment.Experiment.default_file_properties_table_class" title="Permalink to this definition">¶</a></dt>
+<dd><p>alias of <a class="reference internal" href="#enb.sets.FilePropertiesTable" title="enb.sets.FilePropertiesTable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.sets.FilePropertiesTable</span></code></a></p>
+</dd></dl>
+
 <dl class="method">
 <dt id="enb.experiment.Experiment.get_dataset_info_row">
 <code class="descname">get_dataset_info_row</code><span class="sig-paren">(</span><em>file_path</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.experiment.Experiment.get_dataset_info_row" title="Permalink to this definition">¶</a></dt>
@@ -1639,7 +1654,7 @@ in the name.</p>
 
 <dl class="class">
 <dt id="enb.icompression.CompressionExperiment">
-<em class="property">class </em><code class="descclassname">enb.icompression.</code><code class="descname">CompressionExperiment</code><span class="sig-paren">(</span><em>codecs</em>, <em>dataset_paths=None</em>, <em>csv_experiment_path=None</em>, <em>csv_dataset_path=None</em>, <em>dataset_info_table: enb.isets.ImagePropertiesTable = None</em>, <em>overwrite_file_properties=False</em>, <em>parallel_dataset_property_processing=None</em>, <em>reconstructed_dir_path=None</em>, <em>compressed_copy_dir_path=None</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.icompression.CompressionExperiment" title="Permalink to this definition">¶</a></dt>
+<em class="property">class </em><code class="descclassname">enb.icompression.</code><code class="descname">CompressionExperiment</code><span class="sig-paren">(</span><em>codecs</em>, <em>dataset_paths=None</em>, <em>csv_experiment_path=None</em>, <em>csv_dataset_path=None</em>, <em>dataset_info_table=None</em>, <em>overwrite_file_properties=False</em>, <em>parallel_dataset_property_processing=None</em>, <em>reconstructed_dir_path=None</em>, <em>compressed_copy_dir_path=None</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.icompression.CompressionExperiment" title="Permalink to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#enb.experiment.Experiment" title="enb.experiment.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.Experiment</span></code></a></p>
 <p>This class allows seamless execution of compression experiments.</p>
 <p>In the functions decorated with &#64;atable,column_function, the row argument
@@ -1709,6 +1724,12 @@ with a dict-like syntax.</p>
 <dt id="enb.icompression.CompressionExperiment.column_to_properties">
 <code class="descname">column_to_properties</code><em class="property"> = {'bpppc': ColumnProperties(name=bpppc, fun=&lt;function CompressionExperiment.set_bpppc&gt;, label=Compressed data rate (bpppc), plot_min=0, semilog_x=False, semilog_y=False, semilog_x_base=10, semilog_y_base=10, has_dict_values=False), 'compressed_file_sha256': ColumnProperties(name=compressed_file_sha256, fun=&lt;function CompressionExperiment.set_comparison_results&gt;, label=Compressed file's SHA256, semilog_x=False, semilog_y=False, semilog_x_base=10, semilog_y_base=10, has_dict_values=False), 'compressed_size_bytes': ColumnProperties(name=compressed_size_bytes, fun=&lt;function CompressionExperiment.set_compressed_data_size&gt;, label=Compressed data size (Bytes), plot_min=0, semilog_x=False, semilog_y=False, semilog_x_base=10, semilog_y_base=10, has_dict_values=False), 'compression_efficiency_1byte_entropy': ColumnProperties(name=compression_efficiency_1byte_entropy, fun=&lt;function CompressionExperiment.set_efficiency&gt;, label=Compression efficiency (1B entropy), plot_min=0, semilog_x=False, semilog_y=False, semilog_x_base=10, semilog_y_base=10, has_dict_values=False), 'compression_efficiency_2byte_entropy': ColumnProperties(name=compression_efficiency_2byte_entropy, fun=&lt;function CompressionExperiment.set_efficiency&gt;, label=Compression efficiency (2B entropy), plot_min=0, semilog_x=False, semilog_y=False, semilog_x_base=10, semilog_y_base=10, has_dict_values=False), 'compression_ratio': ColumnProperties(name=compression_ratio, fun=&lt;function CompressionExperiment.set_comparison_results&gt;, label=Compression ratio, plot_min=0, semilog_x=False, semilog_y=False, semilog_x_base=10, semilog_y_base=10, has_dict_values=False), 'compression_ratio_dr': ColumnProperties(name=compression_ratio_dr, fun=&lt;function CompressionExperiment.set_compression_ratio_dr&gt;, label=Compression ratio, plot_min=0, semilog_x=False, semilog_y=False, semilog_x_base=10, semilog_y_base=10, has_dict_values=False), 'compression_time_seconds': ColumnProperties(name=compression_time_seconds, fun=&lt;function CompressionExperiment.set_comparison_results&gt;, label=Compression time (s), plot_min=0, semilog_x=False, semilog_y=False, semilog_x_base=10, semilog_y_base=10, has_dict_values=False), 'decompression_time_seconds': ColumnProperties(name=decompression_time_seconds, fun=&lt;function CompressionExperiment.set_comparison_results&gt;, label=Decompression time (s), plot_min=0, semilog_x=False, semilog_y=False, semilog_x_base=10, semilog_y_base=10, has_dict_values=False), 'lossless_reconstruction': ColumnProperties(name=lossless_reconstruction, fun=&lt;function CompressionExperiment.set_comparison_results&gt;, label=Lossless?, semilog_x=False, semilog_y=False, semilog_x_base=10, semilog_y_base=10, has_dict_values=False), 'param_dict': ColumnProperties(name=param_dict, fun=&lt;function Experiment.set_param_dict&gt;, semilog_x=False, semilog_y=False, semilog_x_base=10, semilog_y_base=10, has_dict_values=False), 'repetitions': ColumnProperties(name=repetitions, fun=&lt;function CompressionExperiment.set_comparison_results&gt;, label=Number of compression/decompression repetitions, plot_min=0, semilog_x=False, semilog_y=False, semilog_x_base=10, semilog_y_base=10, has_dict_values=False), 'task_label': ColumnProperties(name=task_label, fun=&lt;function Experiment.set_task_label&gt;, semilog_x=False, semilog_y=False, semilog_x_base=10, semilog_y_base=10, has_dict_values=False), 'task_name': ColumnProperties(name=task_name, fun=&lt;function Experiment.set_task_name&gt;, semilog_x=False, semilog_y=False, semilog_x_base=10, semilog_y_base=10, has_dict_values=False)}</em><a class="headerlink" href="#enb.icompression.CompressionExperiment.column_to_properties" title="Permalink to this definition">¶</a></dt>
 <dd></dd></dl>
+
+<dl class="attribute">
+<dt id="enb.icompression.CompressionExperiment.default_file_properties_table_class">
+<code class="descname">default_file_properties_table_class</code><a class="headerlink" href="#enb.icompression.CompressionExperiment.default_file_properties_table_class" title="Permalink to this definition">¶</a></dt>
+<dd><p>alias of <a class="reference internal" href="#enb.isets.ImagePropertiesTable" title="enb.isets.ImagePropertiesTable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.isets.ImagePropertiesTable</span></code></a></p>
+</dd></dl>
 
 <dl class="method">
 <dt id="enb.icompression.CompressionExperiment.process_row">
@@ -1864,7 +1885,7 @@ the CompressionExperiment instance)</p>
 
 <dl class="class">
 <dt id="enb.icompression.LosslessCompressionExperiment">
-<em class="property">class </em><code class="descclassname">enb.icompression.</code><code class="descname">LosslessCompressionExperiment</code><span class="sig-paren">(</span><em>codecs</em>, <em>dataset_paths=None</em>, <em>csv_experiment_path=None</em>, <em>csv_dataset_path=None</em>, <em>dataset_info_table: enb.isets.ImagePropertiesTable = None</em>, <em>overwrite_file_properties=False</em>, <em>parallel_dataset_property_processing=None</em>, <em>reconstructed_dir_path=None</em>, <em>compressed_copy_dir_path=None</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.icompression.LosslessCompressionExperiment" title="Permalink to this definition">¶</a></dt>
+<em class="property">class </em><code class="descclassname">enb.icompression.</code><code class="descname">LosslessCompressionExperiment</code><span class="sig-paren">(</span><em>codecs</em>, <em>dataset_paths=None</em>, <em>csv_experiment_path=None</em>, <em>csv_dataset_path=None</em>, <em>dataset_info_table=None</em>, <em>overwrite_file_properties=False</em>, <em>parallel_dataset_property_processing=None</em>, <em>reconstructed_dir_path=None</em>, <em>compressed_copy_dir_path=None</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.icompression.LosslessCompressionExperiment" title="Permalink to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#enb.icompression.CompressionExperiment" title="enb.icompression.CompressionExperiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.CompressionExperiment</span></code></a></p>
 <dl class="attribute">
 <dt id="enb.icompression.LosslessCompressionExperiment.column_to_properties">
@@ -1888,7 +1909,7 @@ the CompressionExperiment instance)</p>
 
 <dl class="class">
 <dt id="enb.icompression.LossyCompressionExperiment">
-<em class="property">class </em><code class="descclassname">enb.icompression.</code><code class="descname">LossyCompressionExperiment</code><span class="sig-paren">(</span><em>codecs</em>, <em>dataset_paths=None</em>, <em>csv_experiment_path=None</em>, <em>csv_dataset_path=None</em>, <em>dataset_info_table: enb.isets.ImagePropertiesTable = None</em>, <em>overwrite_file_properties=False</em>, <em>parallel_dataset_property_processing=None</em>, <em>reconstructed_dir_path=None</em>, <em>compressed_copy_dir_path=None</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.icompression.LossyCompressionExperiment" title="Permalink to this definition">¶</a></dt>
+<em class="property">class </em><code class="descclassname">enb.icompression.</code><code class="descname">LossyCompressionExperiment</code><span class="sig-paren">(</span><em>codecs</em>, <em>dataset_paths=None</em>, <em>csv_experiment_path=None</em>, <em>csv_dataset_path=None</em>, <em>dataset_info_table=None</em>, <em>overwrite_file_properties=False</em>, <em>parallel_dataset_property_processing=None</em>, <em>reconstructed_dir_path=None</em>, <em>compressed_copy_dir_path=None</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.icompression.LossyCompressionExperiment" title="Permalink to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#enb.icompression.CompressionExperiment" title="enb.icompression.CompressionExperiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.CompressionExperiment</span></code></a></p>
 <dl class="attribute">
 <dt id="enb.icompression.LossyCompressionExperiment.column_to_properties">
@@ -1929,8 +1950,94 @@ of the reconstructed image.</p>
 </dd></dl>
 
 <dl class="class">
+<dt id="enb.icompression.PGMWrapperCodec">
+<em class="property">class </em><code class="descclassname">enb.icompression.</code><code class="descname">PGMWrapperCodec</code><span class="sig-paren">(</span><em>compressor_path</em>, <em>decompressor_path</em>, <em>param_dict=None</em>, <em>output_invocation_dir=None</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.icompression.PGMWrapperCodec" title="Permalink to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="#enb.icompression.WrapperCodec" title="enb.icompression.WrapperCodec"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.WrapperCodec</span></code></a></p>
+<p>Raw images are coded into PNG before compression with the wrapper,
+and PNG is decoded to raw after decompression.</p>
+<dl class="method">
+<dt id="enb.icompression.PGMWrapperCodec.compress">
+<code class="descname">compress</code><span class="sig-paren">(</span><em>original_path: str</em>, <em>compressed_path: str</em>, <em>original_file_info=None</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.icompression.PGMWrapperCodec.compress" title="Permalink to this definition">¶</a></dt>
+<dd><p>Compress original_path into compress_path using param_dict as params.
+:param original_path: path to the original file to be compressed
+:param compressed_path: path to the compressed file to be created
+:param original_file_info: a dict-like object describing original_path’s properties (e.g., geometry), or None.
+:return: (optional) a CompressionResults instance, or None (see compression_results_from_paths)</p>
+</dd></dl>
+
+<dl class="method">
+<dt id="enb.icompression.PGMWrapperCodec.decompress">
+<code class="descname">decompress</code><span class="sig-paren">(</span><em>compressed_path</em>, <em>reconstructed_path</em>, <em>original_file_info=None</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.icompression.PGMWrapperCodec.decompress" title="Permalink to this definition">¶</a></dt>
+<dd><p>Decompress compressed_path into reconstructed_path using param_dict
+as params (if needed).</p>
+<table class="docutils field-list" frame="void" rules="none">
+<col class="field-name" />
+<col class="field-body" />
+<tbody valign="top">
+<tr class="field-odd field"><th class="field-name">Parameters:</th><td class="field-body"><ul class="first simple">
+<li><strong>compressed_path</strong> – path to the input compressed file</li>
+<li><strong>reconstructed_path</strong> – path to the output reconstructed file</li>
+<li><strong>original_file_info</strong> – a dict-like object describing original_path’s properties
+(e.g., geometry), or None. Should only be actually used in special cases,
+since codecs are expected to store all needed metainformation in the compressed file.</li>
+</ul>
+</td>
+</tr>
+<tr class="field-even field"><th class="field-name">Returns:</th><td class="field-body"><p class="first last">(optional) a DecompressionResults instance, or None (see decompression_results_from_paths)</p>
+</td>
+</tr>
+</tbody>
+</table>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="class">
+<dt id="enb.icompression.PNGWrapperCodec">
+<em class="property">class </em><code class="descclassname">enb.icompression.</code><code class="descname">PNGWrapperCodec</code><span class="sig-paren">(</span><em>compressor_path</em>, <em>decompressor_path</em>, <em>param_dict=None</em>, <em>output_invocation_dir=None</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.icompression.PNGWrapperCodec" title="Permalink to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="#enb.icompression.WrapperCodec" title="enb.icompression.WrapperCodec"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.WrapperCodec</span></code></a></p>
+<p>Raw images are coded into PNG before compression with the wrapper,
+and PNG is decoded to raw after decompression.</p>
+<dl class="method">
+<dt id="enb.icompression.PNGWrapperCodec.compress">
+<code class="descname">compress</code><span class="sig-paren">(</span><em>original_path: str</em>, <em>compressed_path: str</em>, <em>original_file_info=None</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.icompression.PNGWrapperCodec.compress" title="Permalink to this definition">¶</a></dt>
+<dd><p>Compress original_path into compress_path using param_dict as params.
+:param original_path: path to the original file to be compressed
+:param compressed_path: path to the compressed file to be created
+:param original_file_info: a dict-like object describing original_path’s properties (e.g., geometry), or None.
+:return: (optional) a CompressionResults instance, or None (see compression_results_from_paths)</p>
+</dd></dl>
+
+<dl class="method">
+<dt id="enb.icompression.PNGWrapperCodec.decompress">
+<code class="descname">decompress</code><span class="sig-paren">(</span><em>compressed_path</em>, <em>reconstructed_path</em>, <em>original_file_info=None</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.icompression.PNGWrapperCodec.decompress" title="Permalink to this definition">¶</a></dt>
+<dd><p>Decompress compressed_path into reconstructed_path using param_dict
+as params (if needed).</p>
+<table class="docutils field-list" frame="void" rules="none">
+<col class="field-name" />
+<col class="field-body" />
+<tbody valign="top">
+<tr class="field-odd field"><th class="field-name">Parameters:</th><td class="field-body"><ul class="first simple">
+<li><strong>compressed_path</strong> – path to the input compressed file</li>
+<li><strong>reconstructed_path</strong> – path to the output reconstructed file</li>
+<li><strong>original_file_info</strong> – a dict-like object describing original_path’s properties
+(e.g., geometry), or None. Should only be actually used in special cases,
+since codecs are expected to store all needed metainformation in the compressed file.</li>
+</ul>
+</td>
+</tr>
+<tr class="field-even field"><th class="field-name">Returns:</th><td class="field-body"><p class="first last">(optional) a DecompressionResults instance, or None (see decompression_results_from_paths)</p>
+</td>
+</tr>
+</tbody>
+</table>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="class">
 <dt id="enb.icompression.SpectralAngleTable">
-<em class="property">class </em><code class="descclassname">enb.icompression.</code><code class="descname">SpectralAngleTable</code><span class="sig-paren">(</span><em>codecs</em>, <em>dataset_paths=None</em>, <em>csv_experiment_path=None</em>, <em>csv_dataset_path=None</em>, <em>dataset_info_table: enb.isets.ImagePropertiesTable = None</em>, <em>overwrite_file_properties=False</em>, <em>parallel_dataset_property_processing=None</em>, <em>reconstructed_dir_path=None</em>, <em>compressed_copy_dir_path=None</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.icompression.SpectralAngleTable" title="Permalink to this definition">¶</a></dt>
+<em class="property">class </em><code class="descclassname">enb.icompression.</code><code class="descname">SpectralAngleTable</code><span class="sig-paren">(</span><em>codecs</em>, <em>dataset_paths=None</em>, <em>csv_experiment_path=None</em>, <em>csv_dataset_path=None</em>, <em>dataset_info_table=None</em>, <em>overwrite_file_properties=False</em>, <em>parallel_dataset_property_processing=None</em>, <em>reconstructed_dir_path=None</em>, <em>compressed_copy_dir_path=None</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.icompression.SpectralAngleTable" title="Permalink to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#enb.icompression.LossyCompressionExperiment" title="enb.icompression.LossyCompressionExperiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.LossyCompressionExperiment</span></code></a></p>
 <p>Lossy compression experiment that computes spectral angle “distance” 
 measures between the compressed and the reconstructed images.</p>
@@ -2297,6 +2404,11 @@ recognized by isets.</p>
 <dd><p>Load a numpy array indexed by [x,y,z] from file_or_path using
 the geometry information in image_properties_row.</p>
 </dd></dl>
+
+<dl class="function">
+<dt id="enb.isets.raw_path_to_png">
+<code class="descclassname">enb.isets.</code><code class="descname">raw_path_to_png</code><span class="sig-paren">(</span><em>raw_path</em>, <em>image_properties_row</em>, <em>png_path</em><span class="sig-paren">)</span><a class="headerlink" href="#enb.isets.raw_path_to_png" title="Permalink to this definition">¶</a></dt>
+<dd></dd></dl>
 
 </div>
 <div class="section" id="module-enb.pgm">
