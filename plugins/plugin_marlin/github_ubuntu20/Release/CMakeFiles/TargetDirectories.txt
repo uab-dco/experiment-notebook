@@ -1,9 +1,0 @@
-/home/user/Desktop/marlin/marlin/Release/CMakeFiles/rebuild_cache.dir
-/home/user/Desktop/marlin/marlin/Release/CMakeFiles/correctness.dir
-/home/user/Desktop/marlin/marlin/Release/CMakeFiles/testImage.dir
-/home/user/Desktop/marlin/marlin/Release/CMakeFiles/imageMarlin.dir
-/home/user/Desktop/marlin/marlin/Release/CMakeFiles/edit_cache.dir
-/home/user/Desktop/marlin/marlin/Release/CMakeFiles/test.dir
-/home/user/Desktop/marlin/marlin/Release/CMakeFiles/buildPrecalculatedDictionaries.dir
-/home/user/Desktop/marlin/marlin/Release/CMakeFiles/imarlin.dir
-/home/user/Desktop/marlin/marlin/Release/CMakeFiles/marlin.dir
