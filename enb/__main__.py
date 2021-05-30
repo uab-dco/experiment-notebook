@@ -5,9 +5,9 @@ import enb.config as config
 
 
 def enb():
-    path = "/home/user/Documents/UAB/2021/TFG/desperation_tests/MyThingy/"
+    path = "/home/user/Documents/UAB/2021/TFG/tests/MyThingy/"
     #template = atemplate.ATemplate()
-    #template.load_template("/home/user/Documents/UAB/2021/TFG/desperation_tests/MyThingy/", "MyThingy")
+    #template.load_template("/home/user/Documents/UAB/2021/TFG/tests/MyThingy/", "MyThingy")
     ##template_generator.template_scripts.script_generator(template)
     #for element in config.options.items():
     #    print(element)
