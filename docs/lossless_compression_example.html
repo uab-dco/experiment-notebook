@@ -95,20 +95,15 @@
 <li class="toctree-l1"><a class="reference internal" href="analyzing_data.html">Data analysis and plotting with <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a></li>
 <li class="toctree-l1 current"><a class="reference internal" href="image_compression.html">Image compression experiments</a><ul class="current">
 <li class="toctree-l2 current"><a class="current reference internal" href="#">Lossless Compression Experiment</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="#lossless-experiment-setup">Lossless: experiment setup</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#lossless-data-curation">Lossless: data curation</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#lossless-execution">Lossless: execution</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#lossless-code">Lossless: code</a><ul>
-<li class="toctree-l4"><a class="reference internal" href="#lossless-initialization">Lossless: initialization</a></li>
-<li class="toctree-l4"><a class="reference internal" href="#lossless-setup">Lossless: setup</a></li>
-<li class="toctree-l4"><a class="reference internal" href="#lossless-experiment-running">Lossless: experiment running</a></li>
-</ul>
-</li>
-<li class="toctree-l3"><a class="reference internal" href="#lossless-data-analysis">Lossless: data analysis</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#lossless-compression-template-installation">Lossless compression template installation</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#data-curation">Data curation</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#codec-instantiation">Codec instantiation</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#lossless-experiment-execution">Lossless experiment execution</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html">Lossy Compression Experiment</a></li>
-<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html">Available image compression codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html">Using existing image compression codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html#codec-availabily">Codec availabily</a></li>
 <li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html">Defining new codecs</a></li>
 </ul>
 </li>
@@ -187,140 +182,165 @@
   <div class="section" id="lossless-compression-experiment">
 <h1>Lossless Compression Experiment<a class="headerlink" href="#lossless-compression-experiment" title="Permalink to this headline">¶</a></h1>
 <p>This page explains the general dynamics of using the <a class="reference internal" href="api/enb.html#enb.icompression.LosslessCompressionExperiment" title="enb.icompression.LosslessCompressionExperiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.LosslessCompressionExperiment</span></code></a> class.
-This class is a subclass of <a class="reference internal" href="api/enb.html#enb.experiment.Experiment" title="enb.experiment.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.Experiment</span></code></a>.</p>
+This class is a subclass of <a class="reference internal" href="api/enb.html#enb.icompression.CompressionExperiment" title="enb.icompression.CompressionExperiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.CompressionExperiment</span></code></a>, which performs compression, decompression
+and verifies that lossless compression is achieved.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>This example assumes you have understood the <a class="reference internal" href="basic_workflow.html"><span class="doc">Basic workflow: enb.atable.ATable</span></a> example, and that you have successfully
-followed the installation instructions in <a class="reference internal" href="installation.html"><span class="doc">Installation</span></a>.</p>
+<ul class="simple">
+<li><p>This example assumes you have understood the <a class="reference internal" href="basic_workflow.html"><span class="doc">Basic workflow: enb.atable.ATable</span></a> example, and that you have successfully
+followed the installation instructions in <a class="reference internal" href="installation.html"><span class="doc">Installation</span></a>.</p></li>
+<li><p>Most ideas applicable to lossless compresesion experiments are also valid for lossy compression,
+described in the next page.</p></li>
+<li><p>The <a class="reference internal" href="api/enb.html#module-enb.icompression" title="enb.icompression"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression</span></code></a> and <a class="reference internal" href="api/enb.html#module-enb.isets" title="enb.isets"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.isets</span></code></a> modules implement most of the functionality specific to image compression
+experiments.</p></li>
+</ul>
 </div>
-<div class="section" id="lossless-experiment-setup">
-<h2>Lossless: experiment setup<a class="headerlink" href="#lossless-experiment-setup" title="Permalink to this headline">¶</a></h2>
-<p>You can find the example at <a class="reference external" href="https://github.com/miguelinux314/experiment-notebook/tree/master/templates/lossless_compression_example">templates/lossless_compression_example</a>.
-In Linux, you can clone the latest version with the following steps:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>wget https://github.com/miguelinux314/experiment-notebook/archive/master.zip
-unzip master.zip
-cp -r experiment-notebook-master/templates/lossless_compression_example/ .
+<div class="section" id="lossless-compression-template-installation">
+<h2>Lossless compression template installation<a class="headerlink" href="#lossless-compression-template-installation" title="Permalink to this headline">¶</a></h2>
+<p>A template for lossless compression experiments is provided as the <cite>lossless-compression</cite> plugin in enb.
+To install this plugin under the <cite>.lc/</cite> folder, run (after following <a class="reference internal" href="installation.html"><span class="doc">Installation</span></a>):</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">enb</span> <span class="n">plugin</span> <span class="n">install</span> <span class="n">lossless</span><span class="o">-</span><span class="n">compression</span> <span class="n">lc</span>
 </pre></div>
 </div>
-<p>This example makes uses of the <cite>plugin_jpeg</cite> plugin. You need to copy it to the same folder
-where you are running the experiment (.). The following code will do the trick:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>cp -r experiment-notebook-master/enb/plugins/plugin_jpeg .
+<p>You should see a message similar to the following:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">Template</span> <span class="s1">&#39;lossless-compression&#39;</span> <span class="n">successfully</span> <span class="n">installed</span> <span class="n">into</span> <span class="s1">&#39;lc&#39;</span><span class="o">.</span>
 </pre></div>
 </div>
-<p>This completes the setup of the experiment</p>
+<p>You can check the full code and make your own modifications in <cite>lossless_compression_experiment.py</cite> under the
+installation folder.</p>
 </div>
-<div class="section" id="lossless-data-curation">
-<h2>Lossless: data curation<a class="headerlink" href="#lossless-data-curation" title="Permalink to this headline">¶</a></h2>
-<p>Data has been previously curated for you, and placed in the <cite>data/</cite> folder.</p>
-<p>For image compression experiments, it is needed that:</p>
+<div class="section" id="data-curation">
+<h2>Data curation<a class="headerlink" href="#data-curation" title="Permalink to this headline">¶</a></h2>
+<p>By default, all <cite>*.raw</cite> images under the <cite>enb.config.options.base_dataset_dir</cite> folder are considered
+as the input dataset. Images can be organized in subfolders as needed. Note that:</p>
+<blockquote>
+<div><ul class="simple">
+<li><p>The <cite>dataset_files_extension</cite> can be changed from <cite>‘raw’</cite> to any other extension, or an empty string
+to recursively search for all files under the <cite>enb.config.options.base_dataset_dir</cite> folder.</p></li>
+<li><p>The <cite>dataset_paths</cite> can be passed to the initializer of
+<a class="reference internal" href="api/enb.html#enb.icompression.LosslessCompressionExperiment" title="enb.icompression.LosslessCompressionExperiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.LosslessCompressionExperiment</span></code></a> and other subclasses of <a class="reference internal" href="api/enb.html#enb.icompression.CompressionExperiment" title="enb.icompression.CompressionExperiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.CompressionExperiment</span></code></a>.
+This overwrites the search under <cite>enb.config.options.base_dataset_dir</cite>.</p></li>
+</ul>
+</div></blockquote>
+<p>Images used in this experiment need to satisfy the following requirements:</p>
 <blockquote>
 <div><ul>
-<li><p>Images are in RAW (uncompressed) format, preferably with ‘.raw’ extension,
-in BSQ in case more than one component is present.</p></li>
-<li><p>Images contain a tag such as ‘u8be-3x600x800’ in their name.</p>
+<li><p>Be in raw (uncompressed, fixed-length output) format, preferably with ‘.raw’ extension.
+BSQ order is assumed in case more than one color component or spectral band is present.</p></li>
+<li><p>Image file names must contain a tag such as ‘u8be-3x600x800’ in their name.</p>
 <blockquote>
 <div><ul class="simple">
 <li><p><em>u</em> or <em>s</em> should be used for unsigned or signed data</p></li>
 <li><p><em>8</em>, <em>16</em> or <em>32</em> indicate the bitdepth in bits of each sample</p></li>
 <li><p>the geometry part of the tag is ZxYxX, where X, Y and Z are, respectively,
-the images width, height and number of components (bands).</p></li>
+the image’s width, height and number of spectral components (bands).</p></li>
 </ul>
 </div></blockquote>
 </li>
-<li><p>Images can be organized in subfolders. This is not mandatory, and it is not used in the current
-example.</p></li>
 </ul>
 </div></blockquote>
+<p>In the <cite>lossless-compression</cite> plugin, a sample image <cite>image_u8be-2x128x128.raw</cite> is included
+for ease of reference, and can be removed at any point.</p>
 </div>
-<div class="section" id="lossless-execution">
-<h2>Lossless: execution<a class="headerlink" href="#lossless-execution" title="Permalink to this headline">¶</a></h2>
-<p>You just need to execute the following line:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>./lossless_compression_experiment_example.py
+<div class="section" id="codec-instantiation">
+<h2>Codec instantiation<a class="headerlink" href="#codec-instantiation" title="Permalink to this headline">¶</a></h2>
+<p>Compression experiments use Codecs as <a class="reference internal" href="api/enb.html#enb.experiment.ExperimentTask" title="enb.experiment.ExperimentTask"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.ExperimentTask</span></code></a> subclasses. In particular, <a class="reference internal" href="api/enb.html#enb.icompression.LosslessCompressionExperiment" title="enb.icompression.LosslessCompressionExperiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.LosslessCompressionExperiment</span></code></a>
+expects subclasses of <a class="reference internal" href="api/enb.html#enb.icompression.LosslessCodec" title="enb.icompression.LosslessCodec"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.LosslessCodec</span></code></a>.</p>
+<p>The <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> library provides a wide range of lossless and lossy codecs that can be installed via
+the command line interface. A list of available codecs can be shown with the following command:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">enb</span> <span class="n">plugin</span> <span class="nb">list</span> <span class="n">codec</span>
+</pre></div>
+</div>
+<p>It is recommended that you install your codec plugins under the <cite>./plugins</cite> folder created under
+the installation dir of  the <cite>lossless-compression</cite> plugin. In this example, we are going to
+install the <cite>zip</cite> codecs plugin as follows:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">enb</span> <span class="n">plugin</span> <span class="n">install</span> <span class="nb">zip</span> <span class="n">lc</span><span class="o">/</span><span class="n">plugins</span><span class="o">/</span><span class="nb">zip</span>
+</pre></div>
+</div>
+<p>Once you have installed all codec plugins, a list of the codecs to be used in the experiment needs to be defined.
+In this example we will be using the following 4 codecs to compare BZIP2 and LZMA at their best
+and worst configuration levels</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">codecs</span> <span class="o">=</span> <span class="p">[</span><span class="n">plugins</span><span class="o">.</span><span class="n">zip</span><span class="o">.</span><span class="n">LZMA</span><span class="p">(</span><span class="n">compression_level</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span>
+          <span class="n">plugins</span><span class="o">.</span><span class="n">zip</span><span class="o">.</span><span class="n">LZMA</span><span class="p">(</span><span class="n">compression_level</span><span class="o">=</span><span class="mi">9</span><span class="p">),</span>
+          <span class="n">plugins</span><span class="o">.</span><span class="n">zip</span><span class="o">.</span><span class="n">BZIP2</span><span class="p">(</span><span class="n">compression_level</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span>
+          <span class="n">plugins</span><span class="o">.</span><span class="n">zip</span><span class="o">.</span><span class="n">BZIP2</span><span class="p">(</span><span class="n">compression_level</span><span class="o">=</span><span class="mi">9</span><span class="p">)]</span>
+</pre></div>
+</div>
+<p>If we are happy with using all codecs installed in <cite>./plugins</cite> with their default initializer,
+we can uncomment the following line of the template instead or in addition of defining our
+custom list of codecs</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">codecs</span> <span class="o">+=</span> <span class="p">[</span><span class="bp">cls</span><span class="p">()</span> <span class="k">for</span> <span class="bp">cls</span> <span class="ow">in</span> <span class="n">enb</span><span class="o">.</span><span class="n">misc</span><span class="o">.</span><span class="n">get_all_subclasses</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">icompression</span><span class="o">.</span><span class="n">LosslessCodec</span><span class="p">)</span>
+          <span class="k">if</span> <span class="ow">not</span> <span class="s2">&quot;abstract&quot;</span> <span class="ow">in</span> <span class="bp">cls</span><span class="o">.</span><span class="vm">__name__</span><span class="o">.</span><span class="n">lower</span><span class="p">()]</span>
+</pre></div>
+</div>
+</div>
+<div class="section" id="lossless-experiment-execution">
+<h2>Lossless experiment execution<a class="headerlink" href="#lossless-experiment-execution" title="Permalink to this headline">¶</a></h2>
+<p>The <cite>lossless_compression_experiment.py</cite> template is now ready to be run. To do so, simply
+invoke it with:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">python</span> <span class="o">./</span><span class="n">lc</span><span class="o">/</span><span class="n">lossless_compression_experiment_example</span><span class="o">.</span><span class="n">py</span>
 </pre></div>
 </div>
 <p>This should produce the <cite>plots</cite>, <cite>analysis</cite> folders.
 Furthermore, a <cite>persistence_lossless_compression_experiment_example.py</cite> folder is created
 with persistence information, so that images do not need to be analyzed again, and that
 compression needs not be performed again unless you add any new codecs to your experiment.</p>
-</div>
-<div class="section" id="lossless-code">
-<h2>Lossless: code<a class="headerlink" href="#lossless-code" title="Permalink to this headline">¶</a></h2>
-<p>The <a class="reference external" href="https://github.com/miguelinux314/experiment-notebook/blob/master/templates/lossless_compression_example/lossless_compression_experiment_example.py">example code</a>
-is documented and (hopefully) self-explanatory.</p>
-<div class="section" id="lossless-initialization">
-<h3>Lossless: initialization<a class="headerlink" href="#lossless-initialization" title="Permalink to this headline">¶</a></h3>
-<p>The initialization is straightforward. Note how the plugin’s main module needs to be imported.</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span> <span class="nn">os</span>
-<span class="kn">from</span> <span class="nn">enb.config</span> <span class="kn">import</span> <span class="n">get_options</span>
-<span class="n">options</span> <span class="o">=</span> <span class="n">get_options</span><span class="p">(</span><span class="n">from_main</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-<span class="kn">from</span> <span class="nn">enb</span> <span class="kn">import</span> <span class="n">icompression</span>
-<span class="kn">from</span> <span class="nn">enb</span> <span class="kn">import</span> <span class="n">aanalysis</span>
-<span class="kn">import</span> <span class="nn">plugin_jpeg.jpeg_codecs</span>
+<p>If you check the code, you will see that the following two lines are responsible for the
+actual experiment execution</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">exp</span> <span class="o">=</span> <span class="n">LosslessExperiment</span><span class="p">(</span><span class="n">codecs</span><span class="o">=</span><span class="n">codecs</span><span class="p">)</span>
+<span class="n">df</span> <span class="o">=</span> <span class="n">exp</span><span class="o">.</span><span class="n">get_df</span><span class="p">()</span>
 </pre></div>
 </div>
-</div>
-<div class="section" id="lossless-setup">
-<h3>Lossless: setup<a class="headerlink" href="#lossless-setup" title="Permalink to this headline">¶</a></h3>
-<p>A minimal setup is needed so that the experiment can be created and can locate the data of interest.</p>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>The <cite>codecs</cite> list here can contain any number of <a class="reference internal" href="api/enb.html#enb.icompression.LosslessCodec" title="enb.icompression.LosslessCodec"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.LosslessCodec</span></code></a>
-instances. See <a class="reference internal" href="defining_new_compressors.html"><span class="doc">Defining new codecs</span></a> for further information.</p>
-</div>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># Setup global options</span>
-<span class="n">options</span><span class="o">.</span><span class="n">base_dataset_dir</span> <span class="o">=</span> <span class="s2">&quot;./data&quot;</span>
+<p>where <cite>codecs</cite> is the list of codecs we defined above. The returned <a class="reference external" href="https://pandas.pydata.org/pandas-docs/dev/reference/api/pandas.DataFrame.html#pandas.DataFrame" title="(in pandas v1.4.0.dev0+1266.g6861fc5bf7)"><code class="xref py py-class docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code></a> df
+can be used to analyze and plot the obtained results. This is automatically done in
+the template for several columns of interest with the following code. You can check
+the <a class="reference internal" href="analyzing_data.html"><span class="doc">Data analysis and plotting with enb</span></a> page for more information on how to analyze and plot
+results.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">scalar_columns</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;compression_ratio_dr&quot;</span><span class="p">,</span>
+                  <span class="s2">&quot;bpppc&quot;</span><span class="p">,</span> <span class="s2">&quot;compression_time_seconds&quot;</span><span class="p">,</span>
+                  <span class="s2">&quot;decompression_time_seconds&quot;</span><span class="p">,</span>
+                  <span class="s2">&quot;compression_efficiency_1byte_entropy&quot;</span><span class="p">,</span>
+                  <span class="s2">&quot;compression_efficiency_2byte_entropy&quot;</span><span class="p">]</span>
+<span class="n">column_pairs</span> <span class="o">=</span> <span class="p">[(</span><span class="s2">&quot;bpppc&quot;</span><span class="p">,</span> <span class="s2">&quot;compression_time_seconds&quot;</span><span class="p">),</span>
+                <span class="p">(</span><span class="s2">&quot;compression_time_seconds&quot;</span><span class="p">,</span>
+                 <span class="s2">&quot;compression_efficiency_1byte_entropy&quot;</span><span class="p">),</span>
+                <span class="p">(</span><span class="s2">&quot;compression_time_seconds&quot;</span><span class="p">,</span>
+                 <span class="s2">&quot;compression_efficiency_2byte_entropy&quot;</span><span class="p">)]</span>
 
-<span class="c1"># Define list of codecs</span>
-<span class="n">codecs</span> <span class="o">=</span> <span class="p">[]</span>
-<span class="n">codecs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">plugin_jpeg</span><span class="o">.</span><span class="n">jpeg_codecs</span><span class="o">.</span><span class="n">JPEG_LS</span><span class="p">(</span><span class="n">max_error</span><span class="o">=</span><span class="mi">0</span><span class="p">))</span>
-</pre></div>
-</div>
-</div>
-<div class="section" id="lossless-experiment-running">
-<h3>Lossless: experiment running<a class="headerlink" href="#lossless-experiment-running" title="Permalink to this headline">¶</a></h3>
-<p>The lossless compression experiment can now be created, and used to generate a
-<a class="reference external" href="https://pandas.pydata.org/pandas-docs/dev/reference/api/pandas.DataFrame.html#pandas.DataFrame" title="(in pandas v1.4.0.dev0+1132.g700be617eb)"><code class="xref py py-class docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code></a> instance with all defined columns.</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># Create experiment</span>
-<span class="n">exp</span> <span class="o">=</span> <span class="n">icompression</span><span class="o">.</span><span class="n">LosslessCompressionExperiment</span><span class="p">(</span><span class="n">codecs</span><span class="o">=</span><span class="n">codecs</span><span class="p">)</span>
-
-<span class="c1"># Generate pandas dataframe with results</span>
-<span class="n">df</span> <span class="o">=</span> <span class="n">exp</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
-    <span class="n">parallel_row_processing</span><span class="o">=</span><span class="ow">not</span> <span class="n">options</span><span class="o">.</span><span class="n">sequential</span><span class="p">,</span>
-    <span class="n">overwrite</span><span class="o">=</span><span class="n">options</span><span class="o">.</span><span class="n">force</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">)</span>
-</pre></div>
-</div>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>The <cite>compression_ratio_dr`</cite>. <cite>bpppc</cite> and <cite>compression_time_seconds</cite> columns
-are automatically created by the LosslessCompressionExperiment class. You can
-extend this class with new columns, as described in the <a class="reference internal" href="basic_workflow.html"><span class="doc">Basic workflow: enb.atable.ATable</span></a> example.</p>
-</div>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>Of course, custom analysis of the dataframe is possible for maximum control.</p>
-</div>
-</div>
-</div>
-<div class="section" id="lossless-data-analysis">
-<h2>Lossless: data analysis<a class="headerlink" href="#lossless-data-analysis" title="Permalink to this headline">¶</a></h2>
-<p>One can perform automatic analysis of the dataframe with <a class="reference internal" href="api/enb.html#enb.aanalysis.ScalarDistributionAnalyzer" title="enb.aanalysis.ScalarDistributionAnalyzer"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.aanalysis.ScalarDistributionAnalyzer</span></code></a>
-and any of the other classes in that module.</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># Plot some results</span>
-<span class="n">analyzer</span> <span class="o">=</span> <span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarDistributionAnalyzer</span><span class="p">()</span>
-<span class="n">target_columns</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;compression_ratio_dr&quot;</span><span class="p">,</span> <span class="s2">&quot;bpppc&quot;</span><span class="p">,</span> <span class="s2">&quot;compression_time_seconds&quot;</span><span class="p">]</span>
-<span class="n">analyzer</span><span class="o">.</span><span class="n">analyze_df</span><span class="p">(</span>
+<span class="c1"># Scalar column analysis</span>
+<span class="n">scalar_analyzer</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">(</span>
+    <span class="c1"># A scalar analysis summary is stored here</span>
+    <span class="n">csv_support_path</span><span class="o">=</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">options</span><span class="o">.</span><span class="n">analysis_dir</span><span class="p">,</span>
+    <span class="s2">&quot;lossless_compression_analysis_scalar.csv&quot;</span><span class="p">))</span>
+<span class="n">scalar_analyzer</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
     <span class="c1"># Mandatory params</span>
-    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>                           <span class="c1"># the dataframe produced by exp</span>
-    <span class="n">target_columns</span><span class="o">=</span><span class="n">target_columns</span><span class="p">,</span>        <span class="c1"># the list of ATable column names</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>  <span class="c1"># the dataframe produced by exp</span>
+    <span class="n">target_columns</span><span class="o">=</span><span class="n">scalar_columns</span><span class="p">,</span>  <span class="c1"># the list of ATable column names</span>
+    <span class="c1"># Provide plotting hints based on the defined columns</span>
+    <span class="n">column_to_properties</span><span class="o">=</span><span class="n">exp</span><span class="o">.</span><span class="n">joined_column_to_properties</span><span class="p">,</span>
     <span class="c1"># Optional params</span>
-    <span class="n">output_csv_file</span><span class="o">=</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span>         <span class="c1"># save some statistics</span>
-        <span class="n">options</span><span class="o">.</span><span class="n">analysis_dir</span><span class="p">,</span> <span class="s2">&quot;lossless_compression_analysis.csv&quot;</span><span class="p">),</span>
-    <span class="n">column_to_properties</span><span class="o">=</span><span class="n">exp</span><span class="o">.</span><span class="n">joined_column_to_properties</span><span class="p">,</span> <span class="c1"># contains plotting hints</span>
-    <span class="n">group_by</span><span class="o">=</span><span class="s2">&quot;task_label&quot;</span><span class="p">,</span>                <span class="c1"># one can group by any column name</span>
+    <span class="n">group_by</span><span class="o">=</span><span class="s2">&quot;task_label&quot;</span><span class="p">,</span>  <span class="c1"># one can group by any column name</span>
+    <span class="n">selected_render_modes</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;histogram&quot;</span><span class="p">},</span>
+<span class="p">)</span>
+
+<span class="c1"># Two column joint analysis</span>
+<span class="n">twoscalar_analyzer</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">TwoNumericAnalyzer</span><span class="p">(</span>
+    <span class="n">csv_support_path</span><span class="o">=</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span>
+        <span class="n">options</span><span class="o">.</span><span class="n">analysis_dir</span><span class="p">,</span> <span class="s2">&quot;lossless_compression_analysis_twocolumn.csv&quot;</span><span class="p">))</span>
+<span class="n">twoscalar_analyzer</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
+    <span class="n">target_columns</span><span class="o">=</span><span class="n">column_pairs</span><span class="p">,</span>
+    <span class="n">column_to_properties</span><span class="o">=</span><span class="n">exp</span><span class="o">.</span><span class="n">joined_column_to_properties</span><span class="p">,</span>
+    <span class="n">group_by</span><span class="o">=</span><span class="s2">&quot;task_label&quot;</span><span class="p">,</span>
+    <span class="n">selected_render_modes</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;scatter&quot;</span><span class="p">},</span>
 <span class="p">)</span>
 </pre></div>
 </div>
-<p>An example output is available <a class="reference external" href="https://github.com/miguelinux314/experiment-notebook/dev/master/templates/lossless_compression_example/plots/distribution_compression_ratio_dr.pdf">here</a></p>
+<p>An example plot produced by this experiment, e.g., the compressed data rate in bits per sample,
+is shown in the next figure:</p>
+<div class="figure align-default">
+<img alt="_images/ScalarNumericAnalyzer_bpppc_groupby-task_label_histogram.png" src="_images/ScalarNumericAnalyzer_bpppc_groupby-task_label_histogram.png" />
+</div>
 </div>
 </div>
 

@@ -7,7 +7,7 @@
   
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   
-  <title>Available image compression codecs &mdash; Experiment Notebook MIT License documentation</title>
+  <title>Using existing image compression codecs &mdash; Experiment Notebook MIT License documentation</title>
   
 
   
@@ -96,11 +96,8 @@
 <li class="toctree-l1 current"><a class="reference internal" href="image_compression.html">Image compression experiments</a><ul class="current">
 <li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html">Lossless Compression Experiment</a></li>
 <li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html">Lossy Compression Experiment</a></li>
-<li class="toctree-l2 current"><a class="current reference internal" href="#">Available image compression codecs</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="#using-existing-codecs">Using existing codecs</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#image-codec-availability">Image Codec availability</a></li>
-</ul>
-</li>
+<li class="toctree-l2 current"><a class="current reference internal" href="#">Using existing image compression codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#codec-availabily">Codec availabily</a></li>
 <li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html">Defining new codecs</a></li>
 </ul>
 </li>
@@ -157,7 +154,7 @@
         
           <li><a href="image_compression.html">Image compression experiments</a> &raquo;</li>
         
-      <li>Available image compression codecs</li>
+      <li>Using existing image compression codecs</li>
     
     
       <li class="wy-breadcrumbs-aside">
@@ -176,87 +173,33 @@
           <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
            <div itemprop="articleBody">
             
-  <div class="section" id="available-image-compression-codecs">
-<h1>Available image compression codecs<a class="headerlink" href="#available-image-compression-codecs" title="Permalink to this headline">¶</a></h1>
-<p>Codecs are classes that can be easily integrated in <cite>enb</cite> experiments and allow you to compute all sorts of results.
-If you design compression experiments, you may want to compare you methods with
-others publicly available.</p>
-<div class="section" id="using-existing-codecs">
-<h2>Using existing codecs<a class="headerlink" href="#using-existing-codecs" title="Permalink to this headline">¶</a></h2>
-<p>The <a class="reference external" href="https://github.com/miguelinux314/experiment-notebook/tree/master/enb/plugins">plugins</a>
-folder of the library contains <cite>enb</cite>-compatible implementations of image compressors
-(typically wrappers for binary compressors/decompressors).</p>
-<p>Two use any of the available plugins, you need to:</p>
-<ol class="arabic simple">
-<li><p>Download a copy of the latest published plugin into your enb experiment folder.</p></li>
-<li><p>(Sometimes) run <cite>make</cite> to build the plugin binaries for your platform.</p></li>
-<li><p>Import and use the defined codec classes. See <a class="reference external" href="https://github.com/miguelinux314/experiment-notebook/tree/master/enb/plugins/test_all_codecs/test_all_codecs.py">this script</a> for a full example on how to do this.</p></li>
-</ol>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>An automatization process is underway - expect this to become easier in the future.</p>
+  <div class="section" id="using-existing-image-compression-codecs">
+<h1>Using existing image compression codecs<a class="headerlink" href="#using-existing-image-compression-codecs" title="Permalink to this headline">¶</a></h1>
+<p>The <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> library offers a set of codecs that can be installed via the <cite>enb plugin install</cite> interface.
+You can list the available codecs by performing a search among all available plugins:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">enb</span> <span class="n">plugin</span> <span class="nb">list</span> <span class="n">codec</span>
+</pre></div>
 </div>
-<div class="admonition warning">
-<p class="admonition-title">Warning</p>
-<p>For some of the codecs, only the <cite>enb</cite> wrapper is provided but not the compressor sources or binaries.
-This is due to IPR restrictions.</p>
+<p>And then, for instance to install the <cite>zip</cite> plugin one can simply run:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">enb</span> <span class="n">plugin</span> <span class="n">install</span> <span class="nb">zip</span> <span class="n">installation_folder</span>
+</pre></div>
 </div>
 </div>
-<div class="section" id="image-codec-availability">
-<h2>Image Codec availability<a class="headerlink" href="#image-codec-availability" title="Permalink to this headline">¶</a></h2>
-<p>The following tables summarize the compression capabilities of many image codec families available in <cite>enb</cite>.</p>
-<p>All codecs are tested for the following data types
-(available <a class="reference external" href="https://github.com/miguelinux314/experiment-notebook/tree/master/enb/plugins/test_all_codecs/data">here</a>:</p>
-<ul>
-<li><p>Integer data:</p>
-<blockquote>
-<div><ul class="simple">
-<li><p>Signed and unsigned.</p></li>
-<li><p>Big endian and little endian.</p></li>
-<li><p>Stored in 1, 2 or 4 bytes per sample (<cite>bytes_per_sample</cite>)</p></li>
-<li><p>Exercising dynamic ranges of B bits, for <cite>B = 1, …, 8*bytes_per_sample</cite>.</p></li>
-</ul>
-</div></blockquote>
-</li>
-<li><p>Floating point data:</p>
-<blockquote>
-<div><ul class="simple">
-<li><p>Stored in numpy’s f16, f32 and f64 format.</p></li>
-<li><p>Exercising the whole range (excluding non finite values).</p></li>
-</ul>
-</div></blockquote>
-</li>
-</ul>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>Generated data samples are not meant to be representative of any type of data source, they
-just exercise the nominal dynamic range.</p>
+<div class="section" id="codec-availabily">
+<h1>Codec availabily<a class="headerlink" href="#codec-availabily" title="Permalink to this headline">¶</a></h1>
+<p>Different codecs are available for different data types and bit depths. If you want to test
+all publicly available codecs, you can install the <cite>test-codecs</cite> plugin with:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">enb</span> <span class="n">plugin</span> <span class="n">install</span> <span class="n">test</span><span class="o">-</span><span class="n">codecs</span> <span class="n">tc</span>
+</pre></div>
 </div>
-<p>For each codec/data type combination, the following aspects are considered:</p>
-<ul class="simple">
-<li><p>Whether the codec executes <cite>compress()</cite> and <cite>decompress()</cite> without raising any Exception.
-If it fails, it is labeled as ‘Not Available’</p></li>
-<li><p>Whether the codec is able to reconstruct the original data without any loss.</p></li>
-</ul>
-<p>Availability tables:</p>
-<ul class="simple">
-<li><p><a class="reference external" href="https://github.com/miguelinux314/experiment-notebook/raw/dev/enb/plugins/test_all_codecs/plots/codec_availability_general_type_to_availability.pdf">General availability</a>
-(displayed below)</p></li>
-<li><p><a class="reference external" href="https://github.com/miguelinux314/experiment-notebook/raw/dev/enb/plugins/test_all_codecs/plots/codec_availability_unsigned_type_to_availability.pdf">Unsigned integer availability</a></p></li>
-<li><p><a class="reference external" href="https://github.com/miguelinux314/experiment-notebook/raw/dev/enb/plugins/test_all_codecs/plots/codec_availability_signed_type_to_availability.pdf">Signed integer availability</a></p></li>
-<li><p><a class="reference external" href="https://github.com/miguelinux314/experiment-notebook/raw/dev/enb/plugins/test_all_codecs/plots/codec_availability_float_type_to_availability.pdf">Floating point data availability</a></p></li>
-</ul>
-<img alt="https://github.com/miguelinux314/experiment-notebook/raw/dev/enb/plugins/test_all_codecs/plots/codec_availability_general_type_to_availability.png" src="https://github.com/miguelinux314/experiment-notebook/raw/dev/enb/plugins/test_all_codecs/plots/codec_availability_general_type_to_availability.png" />
-<div class="admonition warning">
-<p class="admonition-title">Warning</p>
-<p>The following points are important to interpret these results:</p>
-<ul class="simple">
-<li><p>An <cite>enb</cite> codec not being available does not mean that the underlying algorithm is not capable
-of handling a particular type of data.</p></li>
-<li><p>Conversely, a codec working for a data type does not imply that the associated
-compression algorithm was created with that data type in mind.</p></li>
-</ul>
+<p>and then run the <cite>test_all_codecs.py</cite> script, e.g., with:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">python</span> <span class="n">tc</span><span class="o">/</span><span class="n">test_all_codecs</span><span class="o">.</span><span class="n">py</span>
+</pre></div>
 </div>
+<p>It will produce a set of plots describing the codecs
+and the data types for which they are available. A snapshot of this output is shown next</p>
+<div class="figure align-default">
+<img alt="_images/DictNumericAnalyzer_type_to_availability_groupby-group_label_line.png" src="_images/DictNumericAnalyzer_type_to_availability_groupby-group_label_line.png" />
 </div>
 </div>
 
