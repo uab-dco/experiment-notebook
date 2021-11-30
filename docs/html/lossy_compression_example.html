@@ -1,0 +1,359 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+  <meta charset="utf-8" />
+  
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  
+  <title>Lossy Compression Experiment &mdash; Experiment Notebook MIT License documentation</title>
+  
+
+  
+  <link rel="stylesheet" href="_static/css/theme.css" type="text/css" />
+  <link rel="stylesheet" href="_static/pygments.css" type="text/css" />
+
+  
+  
+
+  
+  
+
+  
+
+  
+  <!--[if lt IE 9]>
+    <script src="_static/js/html5shiv.min.js"></script>
+  <![endif]-->
+  
+    
+      <script type="text/javascript" id="documentation_options" data-url_root="./" src="_static/documentation_options.js"></script>
+        <script src="_static/jquery.js"></script>
+        <script src="_static/underscore.js"></script>
+        <script src="_static/doctools.js"></script>
+    
+    <script type="text/javascript" src="_static/js/theme.js"></script>
+
+    
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Using existing image compression codecs" href="image_compression_plugins.html" />
+    <link rel="prev" title="Lossless Compression Experiment" href="lossless_compression_example.html" /> 
+</head>
+
+<body class="wy-body-for-nav">
+
+   
+  <div class="wy-grid-for-nav">
+    
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+          
+
+          
+            <a href="index.html" class="icon icon-home"> Experiment Notebook
+          
+
+          
+            
+            <img src="_static/enb_logo_small.png" class="logo" alt="Logo"/>
+          
+          </a>
+
+          
+            
+            
+          
+
+          
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+
+          
+        </div>
+
+        
+        <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="main navigation">
+          
+            
+            
+              
+            
+            
+              <p class="caption"><span class="caption-text">Documentation contents:</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="basic_workflow.html">Basic workflow: <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a></li>
+<li class="toctree-l1"><a class="reference internal" href="experiments.html">Experiments = data + tasks</a></li>
+<li class="toctree-l1"><a class="reference internal" href="analyzing_data.html">Data analysis and plotting with <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a></li>
+<li class="toctree-l1 current"><a class="reference internal" href="image_compression.html">Image compression experiments</a><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html">Lossless Compression Experiment</a></li>
+<li class="toctree-l2 current"><a class="current reference internal" href="#">Lossy Compression Experiment</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#lossy-compression-template-installation">Lossy compression template installation</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#dataset-curation">Dataset curation</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#codec-and-taskfamily-instantiation">Codec and TaskFamily instantiation</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#lossy-experiment-execution">Lossy experiment execution</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#lossy-result-analysis-and-plotting">Lossy result analysis and plotting</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html">Using existing image compression codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html#codec-availabily">Codec availabily</a></li>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html">Defining new codecs</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="command_line_interface.html">Command-line interface</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api.html">API</a></li>
+<li class="toctree-l1"><a class="reference internal" href="thanks.html">Thanks</a></li>
+</ul>
+
+            
+          
+        </div>
+        
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+
+      
+      <nav class="wy-nav-top" aria-label="top navigation">
+        
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="index.html">Experiment Notebook</a>
+        
+      </nav>
+
+
+      <div class="wy-nav-content">
+        
+        <div class="rst-content">
+        
+          
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div role="navigation" aria-label="breadcrumbs navigation">
+
+  <ul class="wy-breadcrumbs">
+    
+      <li><a href="index.html" class="icon icon-home"></a> &raquo;</li>
+        
+          <li><a href="image_compression.html">Image compression experiments</a> &raquo;</li>
+        
+      <li>Lossy Compression Experiment</li>
+    
+    
+      <li class="wy-breadcrumbs-aside">
+        
+          
+            <a href="_sources/lossy_compression_example.rst.txt" rel="nofollow"> View page source</a>
+          
+        
+      </li>
+    
+  </ul>
+
+  
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+            
+  <div class="section" id="lossy-compression-experiment">
+<h1>Lossy Compression Experiment<a class="headerlink" href="#lossy-compression-experiment" title="Permalink to this headline">¶</a></h1>
+<p>This page explains the general dynamics of using the <a class="reference internal" href="api/enb.html#enb.icompression.LossyCompressionExperiment" title="enb.icompression.LossyCompressionExperiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.LossyCompressionExperiment</span></code></a> class.
+This class is a subclass of <a class="reference internal" href="api/enb.html#enb.icompression.CompressionExperiment" title="enb.icompression.CompressionExperiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.CompressionExperiment</span></code></a>, which performs compression, decompression
+and computes several distortion metrics on the reconstructed images (compared to the originals).</p>
+<div class="section" id="lossy-compression-template-installation">
+<h2>Lossy compression template installation<a class="headerlink" href="#lossy-compression-template-installation" title="Permalink to this headline">¶</a></h2>
+<p>Example code that serves as template for your lossy compression experiments can be installed
+via the following command line command:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">enb</span> <span class="n">install</span> <span class="n">lossy</span><span class="o">-</span><span class="n">compression</span> <span class="n">lc</span>
+</pre></div>
+</div>
+<p>In addition, we are going to install some lossy codecs from the ones listed
+with <cite>enb plugin list codec</cite>. Namely, JPEG-LS and the Versatile Video Coder (VVC).
+These can be easily installed as enb plugins. Please be patient with the installation,
+which compiles both tools from source:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">enb</span> <span class="n">plugin</span> <span class="n">install</span> <span class="n">jpeg</span> <span class="n">lc</span><span class="o">/</span><span class="n">plugins</span><span class="o">/</span><span class="n">jpeg</span>
+<span class="n">enb</span> <span class="n">plugin</span> <span class="n">install</span> <span class="n">vvc</span> <span class="n">lc</span><span class="o">/</span><span class="n">plugins</span><span class="o">/</span><span class="n">vvc</span>
+</pre></div>
+</div>
+</div>
+<div class="section" id="dataset-curation">
+<h2>Dataset curation<a class="headerlink" href="#dataset-curation" title="Permalink to this headline">¶</a></h2>
+<p>The same process of dataset curation as in <a class="reference internal" href="lossless_compression_example.html"><span class="doc">Lossless Compression Experiment</span></a> must be followed.
+In the template, a small sample is provide under <cite>./datasets/</cite> for ease of reference.</p>
+</div>
+<div class="section" id="codec-and-taskfamily-instantiation">
+<h2>Codec and TaskFamily instantiation<a class="headerlink" href="#codec-and-taskfamily-instantiation" title="Permalink to this headline">¶</a></h2>
+<p>As for <a class="reference internal" href="api/enb.html#enb.icompression.LosslessCompressionExperiment" title="enb.icompression.LosslessCompressionExperiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.LosslessCompressionExperiment</span></code></a> , we want to define a list of codecs.
+In this case, we will normally normally use subclasses of <a class="reference internal" href="api/enb.html#enb.icompression.LossyCodec" title="enb.icompression.LossyCodec"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.LossyCodec</span></code></a> and <a class="reference internal" href="api/enb.html#enb.icompression.NearLosslessCodec" title="enb.icompression.NearLosslessCodec"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.NearLosslessCodec</span></code></a>.</p>
+<p>In addition, to facilitate analysis and plotting, we will be defining families of codecs.
+To do so, we instantiate the class:<cite>enb.experiment.TaskFamily</cite> class and add the names of our codecs for each family
+as follows.</p>
+</div>
+<div class="section" id="lossy-experiment-execution">
+<h2>Lossy experiment execution<a class="headerlink" href="#lossy-experiment-execution" title="Permalink to this headline">¶</a></h2>
+<p>The <cite>lossless_compression_experiment.py</cite> template is now ready to be run. To do so, simply
+invoke it with:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">python</span> <span class="o">./</span><span class="n">lc</span><span class="o">/</span><span class="n">lossy_compression_experiment_example</span><span class="o">.</span><span class="n">py</span>
+</pre></div>
+</div>
+<p>This should produce the <cite>plots</cite>, <cite>analysis</cite> folders.
+Furthermore, a <cite>persistence_lossy_compression_experiment_example.py</cite> folder is created
+with persistence information, so that images do not need to be analyzed again, and that
+compression needs not be performed again unless you add any new codecs to your experiment.</p>
+<p>If you check the code, you will see that the following two lines are responsible for the
+actual experiment execution</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">exp</span> <span class="o">=</span> <span class="n">LossyExperiment</span><span class="p">(</span><span class="n">codecs</span><span class="o">=</span><span class="n">codecs</span><span class="p">,</span> <span class="n">task_families</span><span class="o">=</span><span class="n">task_families</span><span class="p">)</span>
+<span class="n">df</span> <span class="o">=</span> <span class="n">exp</span><span class="o">.</span><span class="n">get_df</span><span class="p">()</span>
+</pre></div>
+</div>
+</div>
+<div class="section" id="lossy-result-analysis-and-plotting">
+<h2>Lossy result analysis and plotting<a class="headerlink" href="#lossy-result-analysis-and-plotting" title="Permalink to this headline">¶</a></h2>
+<p>The remainder of the template is devoted to plotting results returned in the <a class="reference external" href="https://pandas.pydata.org/pandas-docs/dev/reference/api/pandas.DataFrame.html#pandas.DataFrame" title="(in pandas v1.4.0.dev0+1266.g6861fc5bf7)"><code class="xref py py-class docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code></a> <cite>df</cite>.
+You can check
+the <a class="reference internal" href="analyzing_data.html"><span class="doc">Data analysis and plotting with enb</span></a> page for more information on how to analyze and plot
+results with <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a>.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># Selection of potentially relevant columns.</span>
+<span class="c1"># You can use any of the columns available in</span>
+<span class="c1"># the experiment class (including any column you defined,</span>
+<span class="c1"># e.g., in the LossyExperiment class above).</span>
+<span class="n">scalar_columns</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="s2">&quot;compression_ratio_dr&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;bpppc&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;compression_efficiency_1byte_entropy&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;compression_time_seconds&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;decompression_time_seconds&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;pae&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;psnr_bps&quot;</span><span class="p">,</span> <span class="s2">&quot;psnr_dr&quot;</span><span class="p">]</span>
+<span class="n">column_pairs</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="p">(</span><span class="s2">&quot;bpppc&quot;</span><span class="p">,</span> <span class="s2">&quot;pae&quot;</span><span class="p">),</span>
+    <span class="p">(</span><span class="s2">&quot;bpppc&quot;</span><span class="p">,</span> <span class="s2">&quot;psnr_dr&quot;</span><span class="p">),</span>
+    <span class="p">(</span><span class="s2">&quot;bpppc&quot;</span><span class="p">,</span> <span class="s2">&quot;compression_time_seconds&quot;</span><span class="p">),</span>
+    <span class="p">(</span><span class="s2">&quot;bpppc&quot;</span><span class="p">,</span> <span class="s2">&quot;decompression_time_seconds&quot;</span><span class="p">),</span>
+<span class="p">]</span>
+<span class="c1"># Scalar column analysis</span>
+<span class="n">scalar_analyzer</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">(</span>
+    <span class="n">csv_support_path</span><span class="o">=</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span>
+        <span class="n">options</span><span class="o">.</span><span class="n">analysis_dir</span><span class="p">,</span>
+        <span class="s2">&quot;analysis_lossy/&quot;</span><span class="p">,</span>
+        <span class="s2">&quot;lossy_compression_analysis_scalar.csv&quot;</span><span class="p">))</span>
+<span class="n">scalar_analyzer</span><span class="o">.</span><span class="n">main_alpha</span> <span class="o">=</span> <span class="mi">0</span>
+<span class="n">scalar_analyzer</span><span class="o">.</span><span class="n">show_x_std</span> <span class="o">=</span> <span class="kc">True</span>
+<span class="n">scalar_analyzer</span><span class="o">.</span><span class="n">sort_by_average</span> <span class="o">=</span> <span class="kc">True</span>
+<span class="n">scalar_analyzer</span><span class="o">.</span><span class="n">show_individual_samples</span> <span class="o">=</span> <span class="kc">False</span>
+<span class="n">scalar_analyzer</span><span class="o">.</span><span class="n">show_global</span> <span class="o">=</span> <span class="kc">False</span>
+
+<span class="n">plot_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">dirname</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">abspath</span><span class="p">(</span><span class="vm">__file__</span><span class="p">)),</span> <span class="s2">&quot;plots&quot;</span><span class="p">,</span> <span class="s2">&quot;plots_lossy&quot;</span><span class="p">)</span>
+<span class="n">column_properties</span> <span class="o">=</span> <span class="n">exp</span><span class="o">.</span><span class="n">joined_column_to_properties</span>
+<span class="n">column_properties</span><span class="p">[</span><span class="s2">&quot;pae&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">plot_max</span> <span class="o">=</span> <span class="mi">10</span>
+<span class="n">scalar_analyzer</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
+    <span class="n">target_columns</span><span class="o">=</span><span class="n">scalar_columns</span><span class="p">,</span>
+    <span class="n">column_to_properties</span><span class="o">=</span><span class="n">exp</span><span class="o">.</span><span class="n">joined_column_to_properties</span><span class="p">,</span>
+    <span class="n">group_by</span><span class="o">=</span><span class="s2">&quot;task_label&quot;</span><span class="p">,</span>
+    <span class="n">selected_render_modes</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;histogram&quot;</span><span class="p">},</span>
+    <span class="n">output_plot_dir</span><span class="o">=</span><span class="n">plot_dir</span><span class="p">,</span>
+    <span class="n">fig_height</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span>
+    <span class="n">show_grid</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="n">twoscalar_analyzer</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">TwoNumericAnalyzer</span><span class="p">(</span>
+    <span class="n">csv_support_path</span><span class="o">=</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span>
+        <span class="n">options</span><span class="o">.</span><span class="n">analysis_dir</span><span class="p">,</span>
+        <span class="s2">&quot;analysis_lossy/&quot;</span><span class="p">,</span>
+        <span class="s2">&quot;lossy_compression_analysis_twocolumn.csv&quot;</span><span class="p">))</span>
+<span class="n">twoscalar_analyzer</span><span class="o">.</span><span class="n">show_individual_samples</span> <span class="o">=</span> <span class="kc">False</span>
+<span class="n">twoscalar_analyzer</span><span class="o">.</span><span class="n">show_global</span> <span class="o">=</span> <span class="kc">False</span>
+<span class="n">twoscalar_analyzer</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
+    <span class="n">target_columns</span><span class="o">=</span><span class="n">column_pairs</span><span class="p">,</span>
+    <span class="n">column_to_properties</span><span class="o">=</span><span class="n">exp</span><span class="o">.</span><span class="n">joined_column_to_properties</span><span class="p">,</span>
+    <span class="n">group_by</span><span class="o">=</span><span class="n">task_families</span><span class="p">,</span>
+    <span class="n">selected_render_modes</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;line&quot;</span><span class="p">},</span>
+    <span class="n">output_plot_dir</span><span class="o">=</span><span class="n">plot_dir</span><span class="p">,</span>
+    <span class="n">show_grid</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>An example plot produced by this experiment, e.g., the compressed data rate in bits per sample,
+is shown in the next figure:</p>
+<div class="figure align-default">
+<img alt="_images/TwoNumericAnalyzer_bpppc__psnr_dr_groupby-family_label_line1.png" src="_images/TwoNumericAnalyzer_bpppc__psnr_dr_groupby-family_label_line1.png" />
+</div>
+</div>
+</div>
+
+
+           </div>
+           
+          </div>
+          <footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="footer navigation">
+        <a href="image_compression_plugins.html" class="btn btn-neutral float-right" title="Using existing image compression codecs" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+        <a href="lossless_compression_example.html" class="btn btn-neutral float-left" title="Lossless Compression Experiment" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>
+        &#169; Copyright 2020, Miguel Hernández-Cabronero.
+
+    </p>
+  </div>
+    
+    
+    
+    Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    
+    provided by <a href="https://readthedocs.org">Read the Docs</a>. 
+
+</footer>
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+  
+
+  <script type="text/javascript">
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script>
+
+  
+  
+    
+   
+
+</body>
+</html>

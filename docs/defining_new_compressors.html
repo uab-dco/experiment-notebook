@@ -39,7 +39,7 @@
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
     <link rel="next" title="Command-line interface" href="command_line_interface.html" />
-    <link rel="prev" title="Available image compression codecs" href="image_compression_plugins.html" /> 
+    <link rel="prev" title="Using existing image compression codecs" href="image_compression_plugins.html" /> 
 </head>
 
 <body class="wy-body-for-nav">
@@ -96,12 +96,13 @@
 <li class="toctree-l1 current"><a class="reference internal" href="image_compression.html">Image compression experiments</a><ul class="current">
 <li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html">Lossless Compression Experiment</a></li>
 <li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html">Lossy Compression Experiment</a></li>
-<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html">Available image compression codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html">Using existing image compression codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html#codec-availabily">Codec availabily</a></li>
 <li class="toctree-l2 current"><a class="current reference internal" href="#">Defining new codecs</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="#lossless-codecs">1. Lossless codecs</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#lossy-and-near-lossless-codecs">2. Lossy and near lossless codecs</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#executable-wrapper-codecs">3. Executable wrapper codecs</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#packing-your-codec-as-a-plugin">4. Packing your codec as a plugin</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#lossless-codecs">Lossless codecs</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#lossy-and-near-lossless-codecs">Lossy and near lossless codecs</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#executable-wrapper-codecs">Executable wrapper codecs</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#packing-your-codec-as-a-plugin">Packing your codec as a plugin</a></li>
 </ul>
 </li>
 </ul>
@@ -186,7 +187,7 @@ you just need to add new instances of <a class="reference internal" href="api/en
 Notwithstanding, several helper classes have been added to <a class="reference internal" href="api/enb.html#module-enb.icompression" title="enb.icompression"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb.icompression</span></code></a> to speed up
 the creation of new codecs</p>
 <div class="section" id="lossless-codecs">
-<h2>1. Lossless codecs<a class="headerlink" href="#lossless-codecs" title="Permalink to this headline">¶</a></h2>
+<h2>Lossless codecs<a class="headerlink" href="#lossless-codecs" title="Permalink to this headline">¶</a></h2>
 <p>Lossless codecs are expected to be able to reconstruct a mathematically identical representation the original data.</p>
 <p>You can define new Lossless codecs by subclassing the <a class="reference internal" href="api/enb.html#enb.icompression.LosslessCodec" title="enb.icompression.LosslessCodec"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.LosslessCodec</span></code></a> class, like in the
 following example:</p>
@@ -224,7 +225,7 @@ following example:</p>
 plugin.</p>
 </div>
 <div class="section" id="lossy-and-near-lossless-codecs">
-<h2>2. Lossy and near lossless codecs<a class="headerlink" href="#lossy-and-near-lossless-codecs" title="Permalink to this headline">¶</a></h2>
+<h2>Lossy and near lossless codecs<a class="headerlink" href="#lossy-and-near-lossless-codecs" title="Permalink to this headline">¶</a></h2>
 <p>Lossy and near-lossless codecs can be defined by subclassing <a class="reference internal" href="api/enb.html#enb.icompression.LossyCodec" title="enb.icompression.LossyCodec"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.LossyCodec</span></code></a> and
 <a class="reference internal" href="api/enb.html#enb.icompression.NearLosslessCodec" title="enb.icompression.NearLosslessCodec"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.NearLosslessCodec</span></code></a>, respectively.</p>
 <p>As in the previous example, the <cite>compress(self, original_path, compressed_path, original_file_info)</cite>
@@ -232,7 +233,7 @@ and <cite>decompress(self, compressed_path, reconstructed_path, original_file_in
 need to be specified.</p>
 </div>
 <div class="section" id="executable-wrapper-codecs">
-<h2>3. Executable wrapper codecs<a class="headerlink" href="#executable-wrapper-codecs" title="Permalink to this headline">¶</a></h2>
+<h2>Executable wrapper codecs<a class="headerlink" href="#executable-wrapper-codecs" title="Permalink to this headline">¶</a></h2>
 <p>Very often, compressors are implemented as an external tools, and compression and decompression
 consists in running those executables. To minimize the amount of lines of code (and bugs) that
 you need to type, the <a class="reference internal" href="api/enb.html#enb.icompression.WrapperCodec" title="enb.icompression.WrapperCodec"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.icompression.WrapperCodec</span></code></a> is provided.</p>
@@ -260,25 +261,26 @@ path itself, only the parameters.</p>
 </div>
 </div>
 <div class="section" id="packing-your-codec-as-a-plugin">
-<span id="creating-codec-plugins"></span><h2>4. Packing your codec as a plugin<a class="headerlink" href="#packing-your-codec-as-a-plugin" title="Permalink to this headline">¶</a></h2>
+<span id="creating-codec-plugins"></span><h2>Packing your codec as a plugin<a class="headerlink" href="#packing-your-codec-as-a-plugin" title="Permalink to this headline">¶</a></h2>
 <p>Once you have tested your codec, you might want to release it as a plugin so that other <cite>enb</cite> users can benefit from
-your development.
-To create your plugin and share it with the community,</p>
+your development.</p>
+<p>To create your plugin and share it with the community,</p>
 <blockquote>
 <div><ul>
-<li><p>Put the script and any required binaries in a folder within <cite>plugins/</cite>.</p></li>
+<li><p>Create a folder with your code</p></li>
 <li><p>Add a <cite>__init__.py</cite> file to that folder, with imports such as</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span> <span class="nn">.</span> <span class="kn">import</span> <span class="n">my_module</span>
 </pre></div>
 </div>
-<p>if <cite>my_module.py</cite> is one of the modules you want to export.</p>
+<p>if <cite>my_module.py</cite> is one of the modules you want to make available .</p>
 </li>
-<li><p>Modify <a class="reference external" href="https://github.com/miguelinux314/experiment-notebook/blob/dev/enb/plugins/test_all_codecs/test_all_codecs.py">plugins/test_all_codecs/test_all_codecs.py</a>
-adding an instance of your codec, and verify that it has the expected capabilities.</p></li>
-<li><p>Send a pull request to <a class="reference external" href="https://github.com/miguelinux314/experiment-notebook/tree/dev">https://github.com/miguelinux314/experiment-notebook/tree/dev</a></p></li>
+<li><p>Add a __plugin__.py file such as the one in
+<a class="reference external" href="https://github.com/miguelinux314/experiment-notebook/blob/master/enb/plugins/plugin_zip/__plugin__.py">plugin_zip’s __plugin__.py</a>,
+updating all needed fields.</p></li>
+<li><p>Send a pull request to the <cite>dev</cite> branch (<a class="reference external" href="https://github.com/miguelinux314/experiment-notebook/tree/dev">https://github.com/miguelinux314/experiment-notebook/tree/dev</a>)
+or get in touch with the maintainers so that it can be reviewed an published.</p></li>
 </ul>
 </div></blockquote>
-<p>A list of currently available codec plugins and their capabilities is available at <a class="reference internal" href="image_compression_plugins.html"><span class="doc">Available image compression codecs</span></a>.</p>
 </div>
 </div>
 
@@ -289,7 +291,7 @@ adding an instance of your codec, and verify that it has the expected capabiliti
           <footer>
     <div class="rst-footer-buttons" role="navigation" aria-label="footer navigation">
         <a href="command_line_interface.html" class="btn btn-neutral float-right" title="Command-line interface" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
-        <a href="image_compression_plugins.html" class="btn btn-neutral float-left" title="Available image compression codecs" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="image_compression_plugins.html" class="btn btn-neutral float-left" title="Using existing image compression codecs" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
     </div>
 
   <hr/>
