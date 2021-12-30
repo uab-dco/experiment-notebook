@@ -183,6 +183,52 @@ An output similar to the following is expected:
    about the remote node connection process. The *very* interested reader may
    run it with `-vv` for full details.
 
+Accessing files
+---------------
+
+When a remote node is connected, the project node of the head node is automatically mounted
+on `~/.enb-remote` in that remote node.
+
+When a column function is executed remotely, the current working dir is set to either the
+project root (in the head node) or to the remote mount of that folder in `~/.enb-remote`
+for remote nodes.
+
+.. note:: Recall that *column functions* are those defined for |ATable| subclasses, and run
+  for each row of the table.
+
+Thanks to this, **relative paths should work in both the head and the remote nodes** (unless you fiddle
+with `os.chdir`). It should be noted that:
+
+- You can write to the file within project directory from your |ATable| column functions.
+  Beware that all data will potentially be transmitted from a remote node to the head node.
+
+- You can also read from files inside your project folder. Again, beware that all read data
+  may need to be transmitted from the head node to the remote node.
+
+As a result, unless bandwidth is unlimited, it is **preferable not to store big files inside the project root**
+if they need to be read or written from column functions.
+
+For read-only access to big files, using symbolic links is recommended. To do so,
+
+1. Copy your datasets to the head node and each remote node somewhere outside your project folder,
+   e.g., `/data/corpus1`.
+
+2. In your project root (in the head node), make a symbolic link to the external dataset,
+   e.g.,
+
+        .. code-block:: bash
+
+            ln -s /data/corpus1 datasets/corpus1
+
+
+3. When your code accesses `dataset/corpus1`, the following things happen:
+
+    1. The `dataset/corpus1` path is retrieved from the project root, or its mounted counterpart on remote nodes.
+    2. Python translates this path into `/data/corpus1`.
+    3. Data are read from or written to `/data/corpus1`, which is a regular (not remotely mounted) folder.
+       The head and remote nodes do not need to communicate to obtain these data.
+
+
 
 Ray port testing
 ----------------
