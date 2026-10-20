@@ -1,8 +1,9 @@
 > # enb CHANGELOG
 (An explanation of the version numbering system is provided at the bottom of this document).
 
-# Current development version v1.2.0-dev
+# Current development version v2.0.0-dev
 
+- **Breaking change:** `target_columns` is no longer a parameter of `ATable.get_df`, `Experiment.get_df`, `FilePropertiesTable.get_df` and `FileVersionTable.get_df` (it was ignored by `Experiment` and never used by any known project): all the columns of a table are always computed (except `ignored_columns`), and passing `target_columns` to those methods raises `TypeError`. Columns added to a table later are still computed for the rows already stored. The analyzers (`enb.aanalysis`) keep their `target_columns` parameter, which selects the columns to analyze.
 - User manual cleanup
 - Added default arguments to the CCSDS Emporda codec so that it can be instantiated without arguments.
 - Fixed default parameter setup in the LCNL codec (thanks Xavi/Pau).
