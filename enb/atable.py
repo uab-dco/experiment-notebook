@@ -35,12 +35,25 @@ You can also use non-scalar types, e.g., list, tuple and dict types,
 by setting the `has_iterable_values`
 and `has_dict_values` for |ColumnProperties|'s constructor (more on that later).
 
-Finally, you can use any python object that can be pickled and unpickled. For
-this to work for a given column, the `has_object_values` needs to be set to
-True it the aforementioned constructor.
+Finally, you can use objects of a class that is a dataclass, or that defines `to_dict` and `from_dict`:
+for this to work for a given column, set `object_class` in the aforementioned constructor.
 
 The only restriction is not to use None nor any other value detected as null
-by pandas, because these are used to efficiently signal the absence of data.
+by pandas, because these are used to efficiently signal the absence of data
+(empty strings are also considered empty cells).
+
+Persistence
+===========
+
+The working persistence of a table with `csv_support_path=<dir>/persistence_<Table>.csv` is the folder
+`<dir>/<Table>.parquet/` (see :mod:`enb.persistence_store`): Apache Parquet blocks of up to
+`options.persistence_block_rows` rows and a manifest that is replaced atomically at the end of every chunk, so that
+a killed run never leaves a partial row. Only one process can write to a table at a time (a second live writer gets
+a `StoreLockedError`). The CSV file is an export of the table, written once when the process exits (including sys.exit, Ctrl-C and
+SIGTERM) if the table changed and `write_csv` is not False (see `options.write_csv`), or when `export_csv()` or
+`enb export-csv` is called. If the process is killed without a chance to exit, the CSV stays stale until the next export;
+the persistence folder is always intact. An existing CSV of previous enb versions
+is imported automatically when the folder does not exist.
 
 
 Using existing |ATable| columns
@@ -193,11 +206,14 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2019/09/19"
 
 import numbers
+import numpy as np
+import re
 from builtins import hasattr
 import ast
 import collections
 import collections.abc
 import copy
+import dataclasses
 import datetime
 import functools
 import glob
@@ -206,13 +222,15 @@ import itertools
 import math
 import os
 import sys
-import pickle
+import time
 import shutil
 import traceback
 import pandas as pd
 from typing import List
 
 import enb.config
+import enb.column_encoding
+import enb.persistence_store
 from enb.config import options
 from enb.misc import get_defining_class_name
 
@@ -315,6 +333,9 @@ class ColumnProperties:
                  has_dict_values=False,
                  has_iterable_values=False,
                  has_object_values=False,
+                 object_class=None,
+                 persistent=True,
+                 nan_is_valid=False,
                  hist_label_dict=None,
                  **extra_attributes):
         """
@@ -334,8 +355,20 @@ class ColumnProperties:
           It cannot be True if any other type is specified.
         :param has_iterable_values: set to True if and only if the column cells contain iterables,
           i.e., tuples or lists. It cannot be True if any other type is specified.
-        :param has_object_values: set to True if and only if the column cells contain
-          general python objects that can be pickled an unpickled.
+        :param object_class: if not None, the column cells contain instances of this class, which must be a
+          dataclass, or define an instance method `to_dict(self) -> dict` and a classmethod
+          `from_dict(cls, d) -> instance`. The dict form may only contain literal values (see
+          :mod:`enb.column_encoding`). It is how the objects are made persistent, and it is
+          never unpickled with a plain pickle loader.
+        :param has_object_values: no longer supported (arbitrary pickled objects are unsafe to load):
+          if True, a ValueError tells to use `object_class` instead.
+        :param persistent: if False, the column is computed but never stored in persistence, so it is computed again in
+          every `get_df` call (e.g., intermediate data that cannot be made persistent).
+        :param nan_is_valid: if True, a NaN (float) value in this numeric column is a computed value, not a missing
+          one: it is not computed again, the column function may set it, and it is kept as NaN in the
+          persistence, the CSV export (as `nan`) and the CSV import. Empty cells in the stored table (e.g.,
+          rows or columns that were never computed) are still missing. If False (default), NaN cells are
+          considered missing and computed again.
 
         .. note:: The `has_ast_values` property of the ColumnProperties instance
           will return true if and only if iterable or dict values are used.
@@ -384,12 +417,26 @@ class ColumnProperties:
         self.hist_bin_width = hist_bin_width
         self.has_dict_values = has_dict_values or self.hist_bin_width is not None
         self.has_iterable_values = has_iterable_values
-        self.has_object_values = has_object_values
+        if has_object_values:
+            raise ValueError(
+                f"Column {name!r}: has_object_values is no longer supported, because arbitrary pickled objects "
+                f"are unsafe to load. Declare the class of the objects with object_class=<class>: it must be a "
+                f"dataclass, or define to_dict(self) -> dict and a classmethod from_dict(cls, d).")
+        self.object_class = object_class
+        self.persistent = persistent
+        self.nan_is_valid = nan_is_valid
         if sum(1 for flag in (self.has_iterable_values,
                               self.has_dict_values,
-                              self.has_object_values) if flag is True) > 1:
+                              self.object_class is not None) if flag) > 1:
             raise ValueError(
                 "At most one of iterable, dict or object types can be specified.")
+        if object_class is not None and not (
+                dataclasses.is_dataclass(object_class)
+                or (callable(getattr(object_class, "to_dict", None))
+                    and callable(getattr(object_class, "from_dict", None)))):
+            raise ValueError(
+                f"Column {name!r}: object_class={object_class!r} must be a dataclass, or define "
+                f"to_dict(self) -> dict and a classmethod from_dict(cls, d).")
         self.hist_label_dict = hist_label_dict
         self.hist_label = hist_label
         self.hist_min = hist_min
@@ -600,6 +647,53 @@ def clean_column_name(column_name):
     return column_name
 
 
+def _select_loaded_rows(loaded_table, target_locs, private_index_column):
+    """Return the rows of loaded_table whose loc is in target_locs, in the order of target_locs,
+    i.e., the inner join of target_locs with loaded_table on the index.
+    """
+    if loaded_table.index.is_unique:
+        positions = loaded_table.index.get_indexer(target_locs)
+        return loaded_table.take(positions[positions >= 0])
+    target_df = pd.DataFrame(target_locs, columns=[private_index_column])
+    target_df.set_index(private_index_column, drop=True, inplace=True)
+    return target_df.merge(right=loaded_table, how="inner", left_index=True, right_index=True, copy=False)
+
+
+# Nesting depth of the get_df scopes of the tables being processed, indexed by id(table).
+# Kept outside the table instances so that they are never serialized.
+_persistence_scope_depths = {}
+
+
+def with_persistence_scope(fun):
+    """Decorator for the get_df methods of ATable subclasses. The outermost call of a table makes the
+    stored data durable and, unless its `write_csv` argument (default: enb.config.options.write_csv) is False,
+    registers the table for the CSV export that happens once when the process exits (if it changed).
+    """
+    signature = inspect.signature(fun)
+
+    @functools.wraps(fun)
+    def wrapper(self, *args, **kwargs):
+        key = id(self)
+        _persistence_scope_depths[key] = _persistence_scope_depths.get(key, 0) + 1
+        try:
+            result = fun(self, *args, **kwargs)
+            outermost = _persistence_scope_depths[key] == 1
+            if outermost:
+                write_csv = signature.bind(self, *args, **kwargs).arguments.get("write_csv")
+                if write_csv is None:
+                    write_csv = options.write_csv
+                if write_csv:
+                    self._register_csv_export()
+                self._sync_persistence()
+            return result
+        finally:
+            _persistence_scope_depths[key] -= 1
+            if _persistence_scope_depths[key] <= 0:
+                _persistence_scope_depths.pop(key, None)
+
+    return wrapper
+
+
 class ATable(metaclass=MetaTable):
     """Automatic table with implicit column definition.
 
@@ -620,6 +714,30 @@ class ATable(metaclass=MetaTable):
     #: Column names in this list are not retrieved nor saved to persistence,
     #: even if they are defined.
     ignored_columns = []
+    #: Controls how the table is given to the parallel workers (see also the `reuse_row_context` option).
+    #: If None (default), enb.config.options.reuse_row_context is used (True unless changed).
+    #: If True or False, it overrides that option for this table class.
+    #:
+    #: If True, each worker unpickles the table, its column functions and its tasks (e.g., codecs) once
+    #: per chunk and uses that single copy for all the rows it processes in the chunk (fastest). No isolation
+    #: is provided: nothing a row computation (column functions, codec methods, any task method) does may
+    #: depend on state left by a previous row. Every attribute they set must be assigned before being
+    #: read in the same call, mutations of attributes of self are not seen by other workers or by the main
+    #: process, and the results must not depend on which worker computes a row or in which order.
+    #: To check a table, compute it with the option off and on and compare the DataFrames.
+    #:
+    #: If False, every row receives a pristine copy of the table: each worker unpickles it once per chunk
+    #: and gives each row a deep copy of it (if the table cannot be deep-copied, a fresh copy is unpickled
+    #: for every row instead, which is slower).
+    reuse_row_context = None
+
+    def get_reuse_row_context(self):
+        """Return True if the rows of this table share one table copy per worker and chunk. The
+        `reuse_row_context` class attribute, if it is not None, takes precedence over
+        `enb.config.options.reuse_row_context`."""
+        if self.reuse_row_context is not None:
+            return bool(self.reuse_row_context)
+        return bool(options.reuse_row_context)
 
     def __init__(self, index="index", csv_support_path=None,
                  column_to_properties=None,
@@ -705,8 +823,11 @@ class ATable(metaclass=MetaTable):
         """
 
         def decorator_wrapper(fun):
-            return ATable.add_column_function(
-                *column_properties, target_class=cls, fun=fun, **kwargs)
+            for properties in ATable.normalize_column_function_arguments(
+                    column_property_list=column_properties, fun=fun, **kwargs):
+                ATable.add_column_function(
+                    target_class=cls, fun=fun, column_properties=properties)
+            return fun
 
         return decorator_wrapper
 
@@ -844,7 +965,10 @@ class ATable(metaclass=MetaTable):
                 global_variables = fun.func.__globals__
             else:
                 global_variables = fun.__globals__
-            old_globals = dict(global_variables)
+            # Only these two names are restored afterwards: other globals (re)bound by fun are kept
+            missing = object()
+            old_values = {k: global_variables.get(k, missing)
+                          for k in ("_column_name", "_column_properties")}
             global_variables.update(_column_name=column_properties.name,
                                     _column_properties=column_properties)
 
@@ -856,8 +980,11 @@ class ATable(metaclass=MetaTable):
                 if returned_value is not None:
                     row[column_properties.name] = returned_value
             finally:
-                global_variables.clear()
-                global_variables.update(old_globals)
+                for k, v in old_values.items():
+                    if v is missing:
+                        global_variables.pop(k, None)
+                    else:
+                        global_variables[k] = v
 
         try:
             # pylint: disable=protected-access
@@ -884,9 +1011,10 @@ class ATable(metaclass=MetaTable):
             if k not in itertools.chain(self.indices, self.ignored_columns))
 
     # Methods to generate a DataFrame instance with the requested data
-    def get_df(self, target_indices=None, target_columns=None,
+    @with_persistence_scope
+    def get_df(self, target_indices=None,
                fill=None, overwrite=None, chunk_size=None,
-               progress_tracker=None):
+               progress_tracker=None, write_csv=None):
         """Core method for all |ATable| subclasses to obtain the table's content.
         The following principles guide the way `get_df` works:
 
@@ -927,26 +1055,29 @@ class ATable(metaclass=MetaTable):
 
         :param target_indices: list of indices that are to be contained in
           the table, or None to infer automatically from the dataset.
-        :param target_columns: if not None, it must be a list of column names
-          (defined for this class) that are to be obtained for the specified
-          indices. If None, all columns are used.
         :param fill: If True or False, it determines whether values are
           computed for the selected indices. If None, values are only computed
           if enb.config.options.no_new_results is False.
         :param overwrite: values selected for filling are computed even if
           they are present in permanent storage. Otherwise, existing values are
           skipped from the computation.
-        :param chunk_size: If None, its value is assigned from
-          options.chunk_size. After this, if not None, the list of target
-          indices is split in chunks of size at most chunk_size elements (each
-          one corresponding to one row in the table). Results are made
-          persistent every time one of these chunks is completed.
-          Setting chunk_size to -1 is functionally identical to setting it
-          to None (or to the number of target indices), but it does not
-          display "Starting chunk 1/1..." (useful if the chunk partitioning
+        :param chunk_size: deprecated, see `enb.config.options.save_period`. A chunk is the unit of
+          task computation and checkpointing: results are made persistent every time a chunk is completed.
+          If None (default) and options.chunk_size is None, the chunk size is adaptive, so that
+          results are saved about every options.save_period seconds. If chunk_size (or, when it is None,
+          options.chunk_size) is a positive integer, the list of target indices is split in chunks of at most
+          that many rows, and a message about the deprecation is logged once. Setting chunk_size to -1
+          requests a single chunk with all the rows, without
+          displaying "Starting chunk 1/1..." (useful if the chunk partitioning
           is performed outside, i.e., by an Experiment class).
         :param progress_tracker: if not None, the enb.progress.ProgressTracker
           instance being used to keep track of an ATable instance at an upper level.
+        :param write_csv: if True, the table is exported to its CSV file (`csv_support_path`, in the format
+          of previous enb versions) once, when the process exits, and only if it changed since the last export
+          (see also :meth:`export_csv` to export right away). The export is skipped if the process is killed
+          without a chance to exit (SIGKILL, crash): the persistence is intact, the CSV stays stale until the next export
+          (`enb export-csv`). The working persistence is the Parquet folder `persistence_folder`, which is always
+          updated after each chunk. If None (default), enb.config.options.write_csv (True by default) is used.
 
         :return: a DataFrame instance containing the requested data
         :raises: CorruptedTableError, ColumnFailedError, when an error is
@@ -967,8 +1098,9 @@ class ATable(metaclass=MetaTable):
         # modules for more information.
         enb.parallel.init()
 
-        target_columns = target_columns if target_columns is not None else list(
-            self.column_to_properties.keys())
+        # All columns are computed, except the ignored ones (neither computed nor stored)
+        target_columns = [c for c in self.column_to_properties.keys()
+                          if c not in self.ignored_columns]
 
         overwrite = overwrite if overwrite is not None else options.force
         fill = fill if fill is not None else not options.no_new_results
@@ -994,46 +1126,49 @@ class ATable(metaclass=MetaTable):
             raise ValueError(f"No target indices could be found at base_dataset_dir={repr(options.base_dataset_dir)}. ")
 
         # Split the work into one or more chunks, which are completed before
-        # moving on to the next one.
+        # moving on to the next one. A chunk is the unit of computation and checkpointing.
+        # The progress tracker is None for calls made by the user (as opposed to those of Experiment).
         negative_chunk_size = chunk_size is not None and chunk_size < 0
-        chunk_size = None if chunk_size is not None and chunk_size < 0 else chunk_size
-        chunk_size = chunk_size if chunk_size is not None \
-            else options.chunk_size
-        chunk_size = chunk_size if chunk_size is not None \
-            else len(target_indices)
-        if chunk_size <= 0:
-            raise SyntaxError(
-                f"Invalid chunk_size {chunk_size}. "
-                f"Re-run with -h for syntax help.")
-        chunk_list = [target_indices[i:i + chunk_size]
-                      for i in range(0, len(target_indices), chunk_size)]
-        assert len(chunk_list) > 0
+        fixed_size, adaptive = resolve_chunking(chunk_size, warn=progress_tracker is None)
+        chunk_count = 0
 
         # Split in chunks and add/update the persistent storage
         df = None
 
         if fill or overwrite:
+            chunk_iterator = iter_chunks(target_indices, fixed_size, adaptive)
+            if not overwrite and self._nothing_to_compute(target_indices, target_columns):
+                # Everything is stored and complete: no need to go through the chunks one by one
+                enb.logger.debug(f"[{self.__class__.__name__}:get_df] All {len(target_indices)} rows are stored.")
+                chunk_iterator = iter(())
+                if progress_tracker:
+                    progress_tracker.update_chunk_completed_rows(len(target_indices))
             if progress_tracker is None and enb.progress.is_progress_enabled():
-                with enb.progress.ProgressTracker(self, len(target_indices), chunk_size) as tracker:
-                    for i, chunk in enumerate(chunk_list):
+                tracker_chunk_size = None if adaptive else (
+                    fixed_size if fixed_size is not None else len(target_indices))
+                with enb.progress.ProgressTracker(self, len(target_indices), tracker_chunk_size) as tracker:
+                    for chunk in chunk_iterator:
+                        chunk_count += 1
                         df = self.get_df_one_chunk(
                             target_indices=chunk, target_columns=target_columns,
                             fill_needed=True,
                             overwrite=overwrite,
                             run_sanity_checks=False,
                             progress_tracker=tracker)
-                        tracker.complete_chunk()
+                        tracker.complete_chunk(rows=len(chunk))
             else:
-                for i, chunk in enumerate(chunk_list):
+                rows_before = 0
+                for chunk in chunk_iterator:
+                    chunk_count += 1
                     if not negative_chunk_size:
                         enb.logger.debug(
                             f"[{self.__class__.__name__}:get_df] Starting chunk "
-                            f"{i + 1}/{len(chunk_list)} "
-                            f"(chunk_size={chunk_size}, "
-                            f"{100 * i * chunk_size / len(target_indices):.1f}"
-                            f"-{min(100, 100 * ((i + 1) * chunk_size) / len(target_indices)):.1f}% "
+                            f"{chunk_count} ({len(chunk)} rows, "
+                            f"{100 * rows_before / len(target_indices):.1f}"
+                            f"-{100 * (rows_before + len(chunk)) / len(target_indices):.1f}% "
                             f"of {len(target_indices)} total rows) "
                             f"@ {datetime.datetime.now()}")
+                    rows_before += len(chunk)
 
                     df = self.get_df_one_chunk(
                         target_indices=chunk, target_columns=target_columns,
@@ -1043,7 +1178,7 @@ class ATable(metaclass=MetaTable):
                         progress_tracker=progress_tracker if enb.progress.is_progress_enabled() else False)
 
         # Get the target df again
-        if len(chunk_list) > 1 or df is None:
+        if chunk_count > 1 or df is None:
             df = self.get_df_one_chunk(
                 target_indices=target_indices,
                 target_columns=target_columns,
@@ -1082,7 +1217,7 @@ class ATable(metaclass=MetaTable):
         computations are done, and then the persistent storage is updated if
         needed.
 
-        :param target_columns: list of indices for this chunk
+        :param target_indices: list of indices for this chunk
         :param target_columns: list of column names to be filled in this call
         :param fill_needed: if False, results are not computed (they default to None).
           Instead, data are only extracted from persistent storage.
@@ -1096,53 +1231,60 @@ class ATable(metaclass=MetaTable):
         :return: a DataFrame instance containing the requested data
         :raises ColumnFailedError: an error was encountered while computing the data.
         """
-        # pylint: disable=too-many-arguments
-        # Load all data stored in persistence, or get an empty dataframe.
-        # Either way, all columns in self.indices_and_columns are defined in loaded_table, but
-        # the columns that were missing in the persistence can be retrieved.
-        missing_column_list = []
-        loaded_table = self.load_saved_df(run_sanity_checks=run_sanity_checks, missing_column_list=missing_column_list)
-
+        # pylint: disable=too-many-arguments,too-many-locals
         # Target index values are marshalled into unique strings,
         # which are the actual index used in the dataframe.
         target_locs = [indices_to_internal_loc(v) for v in target_indices]
 
+        # Load the stored rows of the target locs from the persistence (or get an empty dataframe).
+        # Either way, all columns in self.indices_and_columns are defined in loaded_table, but
+        # the columns that were missing in the persistence can be retrieved.
+        missing_column_list = []
+        if run_sanity_checks:
+            loaded_table = self._load_rows(target_locs=None, run_sanity_checks=True,
+                                           missing_column_list=missing_column_list, keep_nan_cells=True)
+            loaded_table = _select_loaded_rows(loaded_table=loaded_table, target_locs=target_locs,
+                                               private_index_column=self.private_index_column)
+        else:
+            loaded_table = self._load_rows(target_locs=target_locs, missing_column_list=missing_column_list,
+                                           keep_nan_cells=True)
+
         # If the data is already available for all target indices,
         # there is no need to run the computations for those rows.
-        # This inner join efficiently queries the loaded table for existing target indices.
-        # Its length may be smaller than the requested index length, meaning
+        # loaded_table only has the target rows that exist in the persistence (inner join, in the order of
+        # target_locs). Its length may be smaller than the requested index length, meaning
         # that some rows would still need to be computed.
-        target_df = pd.DataFrame(target_locs, columns=[self.private_index_column])
-        target_df.set_index(self.private_index_column, drop=True, inplace=True)
-        target_df = target_df.merge(
-            right=loaded_table,
-            how="inner",
-            left_index=True,
-            right_index=True,
-            copy=False)
+        target_df = loaded_table
 
         assert len(target_df) <= len(target_locs), \
             (f"Error: Duplicated target indices? "
              f"|target_df| = {len(target_df)}, |target_locs| = {len(target_locs)}")
 
-        # Find the positions that have a null value in any of the requested columns
-        target_locs = [indices_to_internal_loc(index) for index in target_indices]
-        null_target_indices = [
-            internal_loc_to_index(loc)
-            for loc in target_df[target_df[target_columns].isnull().any(axis=1)].index
-            if loc in target_locs]
+        # Find the positions that have a null value in any of the requested columns.
+        # All locs in target_df are in target_locs (inner join above).
+        null_target_indices = []
+        loc_to_target_index = None
+        for loc in target_df[self._rows_with_missing_values(target_df, target_columns)].index:
+            try:
+                null_target_indices.append(internal_loc_to_index(loc))
+            except (ValueError, SyntaxError):
+                # Some index values (e.g., numpy scalars) are not python literals
+                # once converted to locs: use the target index itself
+                if loc_to_target_index is None:
+                    loc_to_target_index = dict(zip(target_locs, target_indices))
+                null_target_indices.append(loc_to_target_index[loc])
+
+        # The df needs filling if is missing any row or column, or overwrite is forced
+        fill_needed_now = fill_needed and (
+                (len(target_df) < len(target_indices))
+                or len(missing_column_list) > 0
+                or len(null_target_indices) > 0)
 
         # Find the indices not present in the persistence
         missing_target_indices = [
-            index for index in target_indices
-            if indices_to_internal_loc(index) not in target_df.index]
-
-        # The df needs filling if is missing any row or column, or overwrite is forced
-        fill_needed = fill_needed and (
-                (len(target_df) < len(target_indices))
-                or len(missing_column_list) > 0
-                or len(null_target_indices) > 0
-        )
+            index for index, loc in zip(target_indices, target_locs)
+            if loc not in target_df.index]
+        fill_needed = fill_needed_now
 
         if fill_needed or overwrite:
             # Process only row with columns that need an update, and rows that did not exist.
@@ -1151,12 +1293,15 @@ class ATable(metaclass=MetaTable):
                 # there is less memory (and possibly network traffic) footprint.
                 loaded_df=loaded_table,
                 target_df=target_df,
-                target_indices=null_target_indices + missing_target_indices,
+                # With overwrite, all target rows are computed again, not only the incomplete ones
+                target_indices=list(target_indices) if overwrite
+                else null_target_indices + missing_target_indices,
                 target_columns=target_columns,
                 overwrite=overwrite,
                 progress_tracker=progress_tracker)
 
             # Insert or update rows
+            stored_locs = set(target_df.index)
             target_df = pd.concat([df for df in (target_df, computed_df) if not df.empty])
             target_df = target_df[~target_df.index.duplicated(keep="last")]
             assert len(target_df) == len(target_indices), (
@@ -1167,104 +1312,109 @@ class ATable(metaclass=MetaTable):
                 target_df = target_df[[c for c in loaded_table.columns
                                        if c not in self.ignored_columns]]
 
-            # The new df is available. Store data into persistence if one is configured
+            # The new df is available. Store the new and updated rows into persistence (one atomic checkpoint)
             if self.csv_support_path:
-                loaded_table = pd.concat([df for df in (loaded_table, target_df) if not df.empty])
-                loaded_table = loaded_table[~loaded_table.index.duplicated(keep="last")]
-                os.makedirs(os.path.dirname(os.path.abspath(self.csv_support_path)), exist_ok=True)
-                self.write_persistence(df=loaded_table, output_csv=self.csv_support_path)
+                self._checkpoint(computed_df=computed_df, stored_locs=stored_locs)
 
         if progress_tracker:
             progress_tracker.update_chunk_completed_rows(len(target_indices))
 
-        return target_df
+        return self._nan_columns_to_float(target_df)
 
     def load_saved_df(self, csv_support_path=None, run_sanity_checks=True, missing_column_list=None):
         """Load the df stored in permanent support (if any) and return it.
         If not present, an empty dataset is returned instead.
 
+        :param csv_support_path: if not None, the persistence of that path is loaded instead
+          of this table's persistence.
         :param run_sanity_checks: if True, data are verified to detect corruption.
           This may increase computation time, but provides an extra layer
           of data reliability.
         :param missing_column_list: if not None, it must be a list-like object that will be emptied
-          and then set of columns that are missing in the CSV file with respect to this table's column definition.
+          and then set of columns that are missing in the persistence with respect to this table's column definition.
 
         :return: the loaded table_df, which may be empty
         :raise CorruptedTableError: if run_run_sanity_checks is True and
           a problem is detected.
         """
-        # pylint: disable=too-many-branches
-        csv_support_path = csv_support_path \
-            if csv_support_path is not None else self.csv_support_path
+        return self._load_rows(target_locs=None, csv_support_path=csv_support_path,
+                               run_sanity_checks=run_sanity_checks, missing_column_list=missing_column_list)
 
-        try:
+    def _load_rows(self, target_locs, csv_support_path=None, run_sanity_checks=False, missing_column_list=None,
+                   keep_nan_cells=False):
+        """Return the DataFrame of load_saved_df with only the stored rows of target_locs (in that order),
+        or with all the rows if target_locs is None. Only the blocks that contain those rows are read.
+
+        :param keep_nan_cells: if True, the columns declared with nan_is_valid have object dtype, with None for the
+          empty cells and NaN for the stored NaN values (as needed to tell what is missing). If False, they are
+          regular float columns."""
+        csv_support_path = csv_support_path if csv_support_path is not None else self.csv_support_path
+        store = self._get_store(csv_support_path)
+        raw_df = None
+        if store is None:
             if not csv_support_path:
-                raise FileNotFoundError(
-                    f"[W]arning: csv_support_path {csv_support_path} not set for {self}")
-
-            # Read CSV from disk
+                enb.logger.debug(f"[W]arning: csv_support_path {csv_support_path} not set for {self}")
+        else:
             with enb.logger.debug_context(
-                    f"Loading dataframe from persistence at {csv_support_path}",
-                    sep="... "):
-                loaded_df = pd.read_csv(csv_support_path, low_memory=False)
-                enb.logger.debug(f"Loaded df with {len(loaded_df)} rows")
-            loaded_columns = list(loaded_df.columns)
-
-            # Columns defined since the last invocation are initially set to
-            # None for all previously
-            # existing data.
-            # pylint: disable=no-member
-            missing_columns = [c for c in self.indices_and_columns if c not in loaded_df.columns]
-            for column in missing_columns:
-                loaded_df[column] = None
-            if missing_column_list is not None:
-                missing_column_list.clear()
-                missing_column_list.extend(sorted(missing_columns))
-
-            if run_sanity_checks:
-                with enb.logger.debug_context(
-                        "Verifying that no null data is stored in the CSV..."):
-                    for index_name in self.indices:
-                        if loaded_df[index_name].isnull().any():
-                            raise CorruptedTableError(
-                                atable=self,
-                                msg=f"Loaded table from {csv_support_path} with empty "
-                                    f"values for index {index_name} (at least)")
-
-            # Some columns may have been deleted since the first rows
-            # were added to persistence. Only defined columns are selected here,
-            # so that (a) no bogus data is passed to the user (b) the columns
-            # whose definition is removed can be removed from persistence
-            # when the df is dumped into persistence.
-            with enb.logger.debug_context("Loading serialized objects"):
-                loaded_df = loaded_df[
-                    self.indices_and_columns + [self.private_index_column]]
-                for column, properties in self.column_to_properties.items():
-                    if column in loaded_columns:
-                        # Column existed - parse literals if needed
-                        if properties.has_ast_values:
-                            loaded_df[column] = loaded_df[column].apply(
-                                ast.literal_eval)
-                        elif properties.has_object_values:
-                            loaded_df[column] = loaded_df[column].apply(
-                                lambda v: pickle.loads(ast.literal_eval(v)))
-                    else:
-                        # Column did not exist: create with None values
-                        loaded_df[column] = None
-
-            enb.logger.info(f"{self.__class__.__name__} loaded df from {csv_support_path!r}")
-
-        except (FileNotFoundError, pd.errors.EmptyDataError):
-            loaded_df = pd.DataFrame(
-                columns=self.indices_and_columns + [
-                    self.private_index_column])
-            for column in self.indices_and_columns:
-                loaded_df[column] = None
-
+                    f"Loading dataframe from persistence at {store.folder}", sep="... "):
+                columns = self._persistent_columns()
+                nan_columns = self._nan_columns(columns)
+                raw_df = store.read_all(columns, nan_columns=nan_columns) if target_locs is None \
+                    else store.read_rows(target_locs, columns, nan_columns=nan_columns)
+                enb.logger.debug(f"Loaded df with {len(raw_df)} rows")
+        if raw_df is None:
             enb.logger.info(f"{self.__class__.__name__} could not find df at {csv_support_path!r}: "
                             "creating empty.")
+            loaded_df = pd.DataFrame(columns=self.indices_and_columns + [self.private_index_column])
+            for column in self.indices_and_columns:
+                loaded_df[column] = None
+            loaded_df.set_index(self.private_index_column, drop=True, inplace=True)
+            return loaded_df
+        loaded_df = self._postprocess_loaded_df(loaded_df=raw_df, stored_columns=store.columns,
+                                                persistence_path=store.folder,
+                                                run_sanity_checks=run_sanity_checks,
+                                                missing_column_list=missing_column_list)
+        return loaded_df if keep_nan_cells else self._nan_columns_to_float(loaded_df)
 
-        loaded_df.set_index(self.private_index_column, drop=True, inplace=True)
+    def _postprocess_loaded_df(self, loaded_df, stored_columns, persistence_path, run_sanity_checks,
+                               missing_column_list):
+        """Turn the DataFrame read from the persistence store into the DataFrame returned by load_saved_df."""
+        # Columns defined since the last invocation are initially set to None for all previously existing data.
+        missing_columns = [c for c in self.indices_and_columns if c not in stored_columns]
+        for column in missing_columns:
+            loaded_df[column] = None
+        if missing_column_list is not None:
+            missing_column_list.clear()
+            missing_column_list.extend(sorted(missing_columns))
+
+        if run_sanity_checks:
+            with enb.logger.debug_context(
+                    "Verifying that no null data is stored in the persistence..."):
+                for index_name in self.indices:
+                    if loaded_df[index_name].isnull().any():
+                        raise CorruptedTableError(
+                            atable=self,
+                            msg=f"Loaded table from {persistence_path} with empty "
+                                f"values for index {index_name} (at least)")
+
+        # Some columns may have been deleted since the first rows
+        # were added to persistence. Only defined columns are selected here,
+        # so that (a) no bogus data is passed to the user (b) the columns
+        # whose definition is removed can be removed from persistence
+        # when the df is written into persistence.
+        with enb.logger.debug_context("Loading serialized objects"):
+            loaded_df = loaded_df[self.indices_and_columns]
+            for column, properties in self.column_to_properties.items():
+                if column in self.ignored_columns or column in missing_columns \
+                        or enb.column_encoding.special_kind(properties) is None:
+                    continue
+                # Empty cells (NaN) are kept as they are, so that they are
+                # computed when needed (e.g., rows not in target_indices when the column was added)
+                loaded_df[column] = enb.column_encoding.decode_special_column(
+                    loaded_df[column], column, properties)
+
+        enb.logger.info(f"{self.__class__.__name__} loaded df from {persistence_path!r}")
+        loaded_df.index.name = self.private_index_column
 
         if run_sanity_checks:
             with enb.logger.debug_context("Verifying index unity"):
@@ -1272,7 +1422,8 @@ class ATable(metaclass=MetaTable):
                     check_unique_indices(loaded_df)
                 except CorruptedTableError as ex:
                     raise CorruptedTableError(
-                        f"Error loading table from {csv_support_path}") from ex
+                        atable=self,
+                        msg=f"Error loading table from {persistence_path}: {ex.msg}") from ex
 
         return loaded_df
 
@@ -1353,36 +1504,71 @@ class ATable(metaclass=MetaTable):
             f"Filling {len(target_indices)} rows, {len(target_columns)} columns...")
 
         # Start computation of new and updated rows in parallel_decorator
-        pending_ids = [parallel_compute_one_row.start(
-            atable_instance=self,
-            filtered_df=target_df,
-            index=index, loc=indices_to_internal_loc(index),
-            column_fun_tuples=column_fun_tuples,
-            overwrite=overwrite)
-            for index in target_indices]
+        if _SERIALIZE_ROW_CONTEXT_ONCE:
+            # The table and its column functions are serialized once for all rows,
+            # instead of once per row (which dominated the run time with cheap columns).
+            # Workers still deserialize a fresh copy for every row, as before.
+            # Each row receives only its own data from target_df.
+            serialized_context = _serialize_row_context(atable_instance=self,
+                                                        column_fun_tuples=column_fun_tuples,
+                                                        empty_df=target_df.iloc[:0])
+            # The context is written once to a temporary file, which each worker reads once,
+            # instead of being sent with every row (it may be large, e.g., the dataset table of an Experiment)
+            context_path, context_token = _write_row_context_file(serialized_context)
+            target_df_positions = {loc: i for i, loc in enumerate(target_df.index)}
+            pending_ids = []
+            for index in target_indices:
+                loc = indices_to_internal_loc(index)
+                position = target_df_positions.get(loc)
+                pending_ids.append(parallel_compute_one_row_serialized.start(
+                    serialized_context=serialized_context if context_path is None else None,
+                    row_df=target_df.iloc[[position]] if position is not None else None,
+                    index=index, loc=loc, overwrite=overwrite,
+                    context_path=context_path, context_token=context_token,
+                    reuse_context=self.get_reuse_row_context()))
+        else:
+            context_path = None
+            pending_ids = [parallel_compute_one_row.start(
+                atable_instance=self,
+                filtered_df=target_df,
+                index=index, loc=indices_to_internal_loc(index),
+                column_fun_tuples=column_fun_tuples,
+                overwrite=overwrite)
+                for index in target_indices]
 
-        # Iterating a progressive getter continues until all rows are obtained
-        with enb.logger.debug_context(
-                f"Parallel computation of {len(pending_ids)} "
-                f"rows using {self.__class__.__name__} [CPU limit: {enb.config.options.cpu_limit}]",
-                sep="...\n"):
-            progressive_getter = enb.parallel.ProgressiveGetter(
-                id_list=pending_ids,
-                iteration_period=self.progress_report_period,
-                alive_bar=None)
-            for _ in progressive_getter:
-                if not progress_tracker:
-                    enb.logger.debug(progressive_getter.report())
-                else:
-                    progress_tracker.update_chunk_completed_rows(len(progressive_getter.completed_ids))
-            computed_series = enb.parallel.get(pending_ids)
+        try:
+            # Iterating a progressive getter continues until all rows are obtained
+            with enb.logger.debug_context(
+                    f"Parallel computation of {len(pending_ids)} "
+                    f"rows using {self.__class__.__name__} [CPU limit: {enb.config.options.cpu_limit}]",
+                    sep="...\n"):
+                progressive_getter = enb.parallel.ProgressiveGetter(
+                    id_list=pending_ids,
+                    iteration_period=self.progress_report_period,
+                    alive_bar=None)
+                for _ in progressive_getter:
+                    if not progress_tracker:
+                        enb.logger.debug(progressive_getter.report())
+                    else:
+                        progress_tracker.update_chunk_completed_rows(len(progressive_getter.completed_ids))
+                computed_series = enb.parallel.get(pending_ids)
+        except KeyboardInterrupt:
+            enb.parallel.shutdown_pool()
+            raise
+        finally:
+            if context_path is not None:
+                try:
+                    os.remove(context_path)
+                except OSError:
+                    pass
 
         # Verify that everything went well
         found_exceptions = [e for e in computed_series if
                             isinstance(e, Exception)]
         if found_exceptions:
             raise ColumnFailedError(
-                f"Error setting {len(found_exceptions)}/{len(target_indices)} indices"
+                atable=self,
+                msg=f"Error setting {len(found_exceptions)}/{len(target_indices)} indices"
                 f" with {self.__class__.__name__}",
                 exception_list=found_exceptions)
 
@@ -1440,7 +1626,7 @@ class ATable(metaclass=MetaTable):
                             f"with a not-None value. " + (
                                 "Note that functions starting with column_ should either "
                                 "return a value or raise an exception"
-                                if fun.__name__.startwith(
+                                if fun.__name__.startswith(
                                     MetaTable.automatic_column_function_prefix) else ""))
                     enb.logger.debug(
                         f"Already called function {fun.__name__} "
@@ -1452,6 +1638,9 @@ class ATable(metaclass=MetaTable):
 
                 if overwrite or column not in row or row[column] is None:
                     skip = False
+                elif getattr(self.column_to_properties.get(column), "nan_is_valid", False):
+                    # NaN is a computed value, empty cells are None
+                    skip = row[column] is not pd.NA
                 else:
                     try:
                         skip = not math.isnan(float(row[column]))
@@ -1543,23 +1732,193 @@ class ATable(metaclass=MetaTable):
 
         return row
 
-    def write_persistence(self, df, output_csv=None):
-        """Dump a dataframe produced by this table into persistent storage.
+    # Persistence: a Parquet folder (see enb.persistence_store), exported to CSV on demand
 
-        :param output_csv: if None, self.csv_support_path is used as the output path.
+    @property
+    def persistence_folder(self):
+        """Folder of the Parquet persistence of this table, or None if persistence is disabled
+        (csv_support_path is None or empty). It is next to csv_support_path, named after the table
+        without the `persistence_` prefix, e.g., `persistence_MyTable.csv` -> `MyTable.parquet`.
         """
+        return persistence_folder_of(self.csv_support_path)
+
+    def _get_store(self, csv_support_path=None):
+        """Return the persistence store of the table (or of the given CSV path), or None
+        if persistence is disabled or nothing was stored yet. An old CSV persistence
+        is imported into the store the first time it is needed."""
+        csv_support_path = csv_support_path if csv_support_path is not None else self.csv_support_path
+        folder = persistence_folder_of(csv_support_path)
+        if folder is None:
+            return None
+        store = enb.persistence_store.get_store(
+            folder=folder, key_column=self.private_index_column, block_rows=options.persistence_block_rows)
+        if not store.exists():
+            if not os.path.isfile(csv_support_path) or os.path.getsize(csv_support_path) == 0:
+                return None
+            self._import_old_csv(store=store, csv_support_path=csv_support_path)
+        return store
+
+    def _persistent_columns(self):
+        """The columns (in table order) that are stored in persistence."""
+        return [c for c in self.indices_and_columns
+                if getattr(self.column_to_properties.get(c), "persistent", True)]
+
+    def _nan_columns(self, columns=None):
+        """List of the columns (of `columns`, or of all if None) declared with `nan_is_valid`, which are not ignored."""
+        return [c for c, p in self.column_to_properties.items()
+                if getattr(p, "nan_is_valid", False) and c not in self.ignored_columns
+                and (columns is None or c in columns)]
+
+    def _rows_with_missing_values(self, df, columns):
+        """Return the Series of the rows of df that have a missing value in any of the columns.
+        For the columns declared with nan_is_valid, only None is missing, not NaN."""
+        nan_columns = self._nan_columns(columns)
+        regular = [c for c in columns if c not in nan_columns]
+        missing = df[regular].isnull().any(axis=1) if regular else pd.Series(False, index=df.index)
+        for column in nan_columns:
+            missing = missing | df[column].map(lambda v: v is None or v is pd.NA)
+        return missing
+
+    def _nan_columns_to_float(self, df):
+        """Return df with the nan_is_valid columns as regular float columns (empty cells as NaN), if they can be."""
+        nan_columns = [c for c in self._nan_columns() if c in df.columns and df[c].dtype == object]
+        if not nan_columns:
+            return df
+        df = df.copy()
+        for column in nan_columns:
+            try:
+                df[column] = df[column].astype(np.float64)
+            except (TypeError, ValueError):
+                pass
+        return df
+
+    def _special_columns(self):
+        """Dict column -> ColumnProperties of the columns stored encoded (dict/list/object columns)."""
+        return {c: p for c, p in self.column_to_properties.items()
+                if c not in self.ignored_columns and p.persistent
+                and enb.column_encoding.special_kind(p) is not None}
+
+    def _import_old_csv(self, store, csv_support_path):
+        """Create the store from the persistence CSV file of previous enb versions. The CSV file is not modified."""
+        start = datetime.datetime.now()
+        special = self._special_columns()
+        legacy_cells = {}
+        converters = {
+            c: functools.partial(enb.column_encoding.csv_text_to_stored, column=c, properties=p,
+                                 stats=legacy_cells)
+            for c, p in special.items()}
+        with enb.logger.debug_context(f"Importing old persistence CSV {csv_support_path} into {store.folder}",
+                                      msg_after=" imported"):
+            store.import_csv(csv_support_path, binary_converters=converters,
+                             key_normalizer=normalize_numpy_locs,
+                             nan_columns=self._nan_columns(self._persistent_columns()))
+        for column, count in legacy_cells.items():
+            enb.logger.warn(
+                f"{self.__class__.__name__}: {count} cells of column {column!r} in {csv_support_path!r} are pickled "
+                f"objects of the old format, which are not loaded for safety reasons: they are treated as "
+                f"missing (the rows are computed again when needed).")
+        enb.logger.info(f"{self.__class__.__name__}: imported {store.row_count} rows from {csv_support_path!r} "
+                        f"in {(datetime.datetime.now() - start).total_seconds():.1f} s")
+
+    def _nothing_to_compute(self, target_indices, target_columns):
+        """True if all the target rows are stored with a value in all the target columns, i.e., get_df
+        has nothing to compute for them (the number of empty cells of each stored column is known)."""
+        if not self.csv_support_path:
+            return False
+        store = self._get_store()
+        if store is None:
+            return False
+        stored_columns = set(store.columns)
+        nulls = store.nulls
+        if any(c not in stored_columns or nulls.get(c, 0) > 0 for c in target_columns):
+            return False
+        return store.contains_all([indices_to_internal_loc(v) for v in target_indices])
+
+    def _persistence_df_to_store_ready(self, df):
+        """Return df (a copy) with the columns that hold non-scalar values or objects encoded as stored."""
+        special = self._special_columns()
+        if not special:
+            return df
+        df = df.copy()
+        for column, properties in special.items():
+            if column in df.columns:
+                df[column] = enb.column_encoding.encode_special_column(df[column], column, properties)
+        return df
+
+    def _checkpoint(self, computed_df, stored_locs):
+        """Atomically store the rows of computed_df: the ones whose loc is in stored_locs replace the stored
+        values, the others are appended."""
+        if self.persistence_folder is None:
+            # persistence disabled: csv_support_path is None, empty or os.devnull
+            return
+        store = enb.persistence_store.get_store(
+            folder=self.persistence_folder, key_column=self.private_index_column,
+            block_rows=options.persistence_block_rows)
+        if not store.exists() and os.path.isfile(self.csv_support_path) \
+                and os.path.getsize(self.csv_support_path) > 0:
+            self._import_old_csv(store=store, csv_support_path=self.csv_support_path)
+        columns = self._persistent_columns()
+        computed_df = computed_df[columns]
+        is_update = computed_df.index.isin(list(stored_locs))
+        forced_kinds = {c: enb.persistence_store.KIND_BINARY for c in self._special_columns()}
         with enb.logger.debug_context(
-                msg=f"Dumping CSV with {len(df)} entries into {output_csv}",
-                msg_after=" dumped"):
-            if any(p.has_object_values for p in
-                   self.column_to_properties.values()):
-                # If pickling is needed, a copy of the df is made so as not to modify the original.
-                df = df.copy()
-                for column, properties in self.column_to_properties.items():
-                    if properties.has_object_values:
-                        df[column] = df[column].apply(pickle.dumps)
-            output_csv = output_csv if output_csv is not None else self.csv_support_path
-            df.to_csv(output_csv, index=True)
+                msg=f"Storing {len(computed_df)} entries into {store.folder}", msg_after=" stored"):
+            store.commit(columns=columns,
+                         updates=self._persistence_df_to_store_ready(computed_df[is_update]),
+                         appends=self._persistence_df_to_store_ready(computed_df[~is_update]),
+                         forced_kinds=forced_kinds, nan_columns=self._nan_columns(columns))
+
+    def export_csv(self, force=False):
+        """Export the table to its CSV file (`csv_support_path`) in the format of previous enb versions,
+        unless the persistence is disabled, nothing is stored, or the file already holds the stored version
+        of the table (unless force is True).
+
+        :return: True if the file was written.
+        """
+        if not self.csv_support_path:
+            return False
+        folder = self.persistence_folder
+        if folder is None:
+            return False
+        store = enb.persistence_store.get_store(
+            folder=folder, key_column=self.private_index_column, block_rows=options.persistence_block_rows)
+        if not store.exists():
+            return False
+        if not force and store.csv_export_version == store.version and os.path.isfile(self.csv_support_path):
+            return False
+        encoders = {
+            c: functools.partial(enb.column_encoding.stored_to_csv_text, column=c, properties=p)
+            for c, p in self._special_columns().items()}
+        with enb.logger.debug_context(
+                msg=f"Exporting {store.row_count} entries to CSV file {self.csv_support_path}",
+                msg_after=" exported"):
+            store.export_csv(self.csv_support_path, text_encoders=encoders,
+                             nan_columns=self._nan_columns(self._persistent_columns()))
+        return True
+
+    def _register_csv_export(self):
+        """Ask for the CSV export of this table when the process exits (only if the table is stale then)."""
+        folder = self.persistence_folder
+        if folder is not None:
+            enb.persistence_store.register_csv_export(
+                self.csv_support_path, folder, self.private_index_column)
+
+    def _sync_persistence(self):
+        """Make the stored data durable (fsync) if this process wrote any."""
+        folder = self.persistence_folder
+        if folder is None:
+            return
+        store = enb.persistence_store.get_open_store(folder)
+        if store is not None:
+            store.sync()
+
+    def remove_persistence(self):
+        """Delete the persistence of this table: its Parquet folder and its CSV file."""
+        folder = self.persistence_folder
+        if folder is not None and os.path.isdir(folder):
+            enb.persistence_store.get_store(folder, self.private_index_column).remove()
+        if self.csv_support_path and os.path.isfile(self.csv_support_path):
+            os.remove(self.csv_support_path)
 
     def get_matlab_struct_str(self, target_indices):
         """Return a string containing MATLAB code that defines a list of structs
@@ -1816,6 +2175,26 @@ def get_nonscalar_value(cell_value):
     raise ValueError(f"Cannot identify non-scalar value {repr(cell_value)}")
 
 
+def persistence_folder_of(csv_support_path):
+    """Return the folder of the Parquet persistence that corresponds to a table's csv_support_path, or None
+    if there is no persistence (empty path or os.devnull). `dir/persistence_MyTable.csv` -> `dir/MyTable.parquet`;
+    other names only get their extension replaced by .parquet.
+    """
+    if not csv_support_path or os.path.abspath(csv_support_path) == os.path.abspath(os.devnull):
+        return None
+    directory, name = os.path.split(os.path.abspath(csv_support_path))
+    stem = name[:-len(".csv")] if name.lower().endswith(".csv") else name
+    if stem.startswith("persistence_") and len(stem) > len("persistence_"):
+        stem = stem[len("persistence_"):]
+    return os.path.join(directory, stem + ".parquet")
+
+
+def _is_nan_float(value):
+    """Return True if and only if value is a float NaN, i.e., how pandas reads empty CSV cells.
+    """
+    return isinstance(value, float) and math.isnan(value)
+
+
 def check_unique_indices(df):
     """Verify that df has no duplicated indices, or raise a CorruptedTableError.
     """
@@ -1823,9 +2202,7 @@ def check_unique_indices(df):
     duplicated_indices = df.index.duplicated()
     if duplicated_indices.any():
         msg = "Loaded table with the following DUPLICATED indices:\n\t: "
-        msg += "\n\t:: ".join(str(' , '.join(values))
-                              for values in
-                              df[duplicated_indices][df.example_indices].values)
+        msg += "\n\t:: ".join(str(loc) for loc in df.index[duplicated_indices])
         raise CorruptedTableError(atable=None, msg=msg)
 
 
@@ -1843,10 +2220,26 @@ def indices_to_internal_loc(values) -> str:
         values = [values]
 
     values = [
-        get_canonical_path(v) if isinstance(v, str) and os.path.exists(v) else v
+        get_canonical_path(v) if isinstance(v, str) and os.path.exists(v)
+        # numpy scalars (e.g., np.int64(1)) get the same loc as the equivalent python scalar
+        else v.item() if isinstance(v, numbers.Number) and type(v).__module__ == "numpy"
+        else v
         for v in values]
 
     return str(tuple(values))
+
+
+_NUMPY_NUMBER_IN_LOC = re.compile(r"np\.(?:u?int|float)\d*\(([^()]*)\)")
+
+
+def normalize_numpy_locs(locs):
+    """Return the given pandas Index of internal locs with the numpy number reprs found in them replaced
+    by the plain python ones, e.g., "(np.int64(3),)" -> "(3,)" (the locs written by numpy>=2 before numpy
+    scalars were converted to python scalars in indices_to_internal_loc). The same Index is returned
+    if there is nothing to replace."""
+    if not locs.str.contains("np.", regex=False).any():
+        return locs
+    return locs.map(lambda loc: _NUMPY_NUMBER_IN_LOC.sub(r"\1", loc))
 
 
 def internal_loc_to_index(internal_loc) -> str | List[str]:
@@ -1884,6 +2277,60 @@ def parallel_compute_one_row(atable_instance, filtered_df, index, loc,
     # pylint: disable=too-many-arguments
     return atable_instance.compute_one_row(
         filtered_df=filtered_df,
+        index=index,
+        loc=loc,
+        column_fun_tuples=column_fun_tuples,
+        overwrite=overwrite)
+
+
+#: True if rows are computed with the local (fallback) engine, which serializes every
+#: task argument with dill. In that case the row computation context (the table and its
+#: column functions) is serialized once per chunk instead of once per row.
+#: This uses the same decision that enb.parallel.parallel() makes when decorating.
+_SERIALIZE_ROW_CONTEXT_ONCE = not enb.parallel_ray.is_ray_enabled()
+
+
+def _write_row_context_file(serialized_context):
+    """Write the serialized row context to a temporary file in options.base_tmp_dir.
+    Return (path, token), or (None, None) if it cannot be written (it is then sent with every row)."""
+    # pylint: disable=import-outside-toplevel
+    import tempfile
+    import uuid
+    try:
+        descriptor, path = tempfile.mkstemp(prefix="enb_row_context_", dir=options.base_tmp_dir)
+        with os.fdopen(descriptor, "wb") as context_file:
+            context_file.write(serialized_context)
+        return path, uuid.uuid4().hex
+    except OSError:
+        return None, None
+
+
+def _serialize_row_context(atable_instance, column_fun_tuples, empty_df):
+    """Serialize the arguments shared by all rows of a chunk, exactly as the local
+    engine would serialize them for each row."""
+    # pylint: disable=import-outside-toplevel
+    from multiprocess.reduction import ForkingPickler
+    return bytes(ForkingPickler.dumps((atable_instance, column_fun_tuples, empty_df)))
+
+
+@enb.parallel.parallel()
+def parallel_compute_one_row_serialized(serialized_context, row_df, index, loc, overwrite,
+                                        context_path=None, context_token=None, reuse_context=False):
+    """Wrapper for :meth:`ATable.compute_one_row` that receives the table and
+    column functions serialized (see `_serialize_row_context`), either as bytes or as the path
+    of a file written once per chunk, and only the data of its row (`row_df`, a one-row slice
+    of the chunk's target df, or None if the row is not in it).
+    """
+    # pylint: disable=import-outside-toplevel,too-many-arguments
+    if serialized_context is None:
+        from enb import _row_context
+        atable_instance, column_fun_tuples, empty_df = _row_context.get_context(
+            context_path=context_path, context_token=context_token, reuse=reuse_context)
+    else:
+        import dill
+        atable_instance, column_fun_tuples, empty_df = dill.loads(serialized_context)
+    return atable_instance.compute_one_row(
+        filtered_df=row_df if row_df is not None else empty_df,
         index=index,
         loc=loc,
         column_fun_tuples=column_fun_tuples,
@@ -2028,6 +2475,130 @@ def get_all_input_files(ext=None, base_dataset_dir=None):
     
 
     return all_input_files
+
+
+
+#: Maximum number of rows of a chunk when the chunk size is adaptive (see :class:`AdaptiveChunker`).
+MAX_ADAPTIVE_CHUNK_SIZE = 2 ** 17
+
+_chunk_size_deprecation_warned = False
+
+
+class AdaptiveChunker:
+    """Decide how many rows each chunk of a get_df call has, so that each chunk (computation plus saving
+    its results) takes about `save_period` seconds. A chunk is the unit of task computation and checkpointing.
+
+    Usage: for each chunk, call :meth:`next_chunk_size`, process that many rows, and call
+    :meth:`chunk_done` with the number of rows actually processed.
+
+    - The first chunk is a probe of max(4 * workers, 16) rows.
+    - After each chunk, the rate (rows per second over the whole wall time of the chunk, including its
+      checkpoint) is averaged with an exponential moving average (alpha 0.5), and the next size is
+      round(rate * save_period), clamped to [4 * workers, MAX_ADAPTIVE_CHUNK_SIZE].
+    - A chunk is never more than 4 times larger than the previous one (a lucky fast chunk cannot create
+      a huge one), but it can shrink freely. Chunks that take no time (e.g., rows that are already
+      stored) make the size grow by 4 at each step up to the maximum.
+    """
+
+    probe_min_rows = 16
+    growth_limit = 4
+    smoothing_alpha = 0.5
+
+    def __init__(self, save_period, workers, clock=time.monotonic):
+        """
+        :param save_period: target seconds per chunk
+        :param workers: number of parallel workers
+        :param clock: function returning the current time in seconds (monotonic)
+        """
+        if save_period <= 0:
+            raise ValueError(f"save_period must be positive, not {save_period}")
+        self.save_period = float(save_period)
+        self.workers = max(1, int(workers))
+        self.clock = clock
+        self.min_chunk = 4 * self.workers
+        self.max_chunk = MAX_ADAPTIVE_CHUNK_SIZE
+        self.rate = None  # smoothed rows per second
+        self.last_size = None
+        self._start = None
+
+    def next_chunk_size(self):
+        """Return the number of rows of the next chunk and start timing it."""
+        if self.last_size is None:
+            size = max(4 * self.workers, self.probe_min_rows)
+        else:
+            if self.rate is None:
+                target = self.last_size * self.growth_limit
+            else:
+                target = round(self.rate * self.save_period)
+            size = max(self.min_chunk, min(target, self.max_chunk, self.last_size * self.growth_limit))
+        size = min(size, self.max_chunk)
+        self.last_size = size
+        self._start = self.clock()
+        return size
+
+    def chunk_done(self, rows):
+        """Report that the chunk started by the last call to next_chunk_size, now with `rows` rows
+        processed and saved, is complete."""
+        elapsed = self.clock() - self._start
+        if rows <= 0 or elapsed <= 0:
+            return
+        rate = rows / elapsed
+        self.rate = rate if self.rate is None \
+            else self.smoothing_alpha * rate + (1 - self.smoothing_alpha) * self.rate
+
+
+def get_default_workers():
+    """Number of parallel workers assumed by the adaptive chunk size."""
+    return options.cpu_limit or os.cpu_count() or 1
+
+
+def resolve_chunking(chunk_size, warn=True):
+    """Decide how the rows of a get_df call are split in chunks.
+
+    :param chunk_size: the chunk_size argument of get_df. Positive: fixed number of rows. Negative: a single
+      chunk (unless options.chunk_size is set). None: options.chunk_size, if not None, or else adaptive.
+    :param warn: if True and a fixed chunk size is going to be used because the user requested it, log
+      once per process that chunk_size is deprecated.
+    :return: (fixed_size, adaptive): fixed_size is a positive integer or None for a single chunk;
+      adaptive is True if the chunk size is adaptive (and then fixed_size is None).
+    """
+    global _chunk_size_deprecation_warned  # pylint: disable=global-statement
+    negative = chunk_size is not None and chunk_size < 0
+    if negative:
+        chunk_size = None
+    requested = chunk_size if chunk_size is not None else options.chunk_size
+    if requested is not None:
+        if requested <= 0:
+            raise SyntaxError(f"Invalid chunk_size {requested}. Re-run with -h for syntax help.")
+        if warn and not negative and not _chunk_size_deprecation_warned:
+            _chunk_size_deprecation_warned = True
+            enb.logger.warn(
+                "chunk_size is deprecated: enb now saves every `save_period` seconds "
+                f"(currently {options.save_period} s); chunk_size still overrides it.")
+        return requested, False
+    if negative:
+        return None, False
+    return None, True
+
+
+def iter_chunks(items, fixed_size, adaptive, adaptive_chunker=None):
+    """Yield consecutive slices (chunks) of items, preserving their order. The chunk size is fixed_size
+    (or all items if None) unless adaptive is True, in which case an AdaptiveChunker decides it. In the
+    adaptive case, the time spent by the caller between receiving a chunk and asking for the next one
+    is the chunk's time. Nothing is yielded for an empty `items`."""
+    if not adaptive:
+        size = fixed_size if fixed_size is not None else max(1, len(items))
+        for start in range(0, len(items), size):
+            yield items[start:start + size]
+        return
+    chunker = adaptive_chunker if adaptive_chunker is not None else AdaptiveChunker(
+        save_period=options.save_period, workers=get_default_workers())
+    position = 0
+    while position < len(items):
+        chunk = items[position:position + chunker.next_chunk_size()]
+        position += len(chunk)
+        yield chunk
+        chunker.chunk_done(len(chunk))
 
 
 def get_canonical_path(file_path):

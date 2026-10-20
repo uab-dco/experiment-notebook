@@ -148,11 +148,20 @@ class Experiment(enb.atable.ATable):
             if overwrite_file_properties is not None else options.force
 
         self.tasks = list(tasks)
-        self.tasks_by_name = collections.OrderedDict(
-            {str(task.name): task for task in self.tasks})
+        self.tasks_by_name = collections.OrderedDict()
+        for task in self.tasks:
+            task_name = str(task.name)
+            if task_name in self.tasks_by_name and self.tasks_by_name[task_name] != task:
+                raise ValueError(
+                    f"Different tasks share the name {repr(task_name)}: "
+                    f"{self.tasks_by_name[task_name]!r} and {task!r}. "
+                    "Their rows would have the same index. "
+                    "Make the name of each task unique, e.g., by overriding its name property.")
+            # Equal tasks are merged silently
+            self.tasks_by_name[task_name] = task
         self.task_families = task_families
         self.task_name_to_family_label = {}
-        try:
+        if task_families:
             for task_family in task_families:
                 for task_name in task_family.task_names:
                     if task_name in self.task_name_to_family_label:
@@ -166,8 +175,6 @@ class Experiment(enb.atable.ATable):
                         self.task_name_to_family_label[task_name]
                     self.task_name_to_family_label[
                         task_name] = task_family.label
-        except TypeError:
-            pass
 
         if dataset_paths is not None:
             dataset_paths = [enb.atable.get_canonical_path(p) for p in
@@ -191,8 +198,8 @@ class Experiment(enb.atable.ATable):
                     csv_support_path=csv_dataset_path)
         self.dataset_info_table = dataset_info_table
 
-        self.dataset_info_table.ignored_columns = \
-            set(self.dataset_info_table.ignored_columns + self.ignored_columns)
+        self.dataset_info_table.ignored_columns = sorted(
+            set(self.dataset_info_table.ignored_columns) | set(self.ignored_columns))
 
         assert len(self.dataset_info_table.indices) == 1, \
             "dataset_info_table is expected to have a single index"
@@ -217,18 +224,22 @@ class Experiment(enb.atable.ATable):
                          index=self.dataset_info_table.indices + [
                              self.task_name_column])
 
-    def get_df(self, target_indices=None, target_columns=None,
-               fill=True, overwrite=None, chunk_size=None):
+    @enb.atable.with_persistence_scope
+    def get_df(self, target_indices=None,
+               fill=True, overwrite=None, chunk_size=None, write_csv=None):
         """Get a DataFrame with the results of the experiment. The produced
         DataFrame contains the columns from the dataset info table (but they
         are not stored in the experiment's persistence file).
 
         :param target_indices: list of file paths to be processed. If None,
           self.target_file_paths is used instead.
-        :param chunk_size: if not None, a positive integer that determines
-          the number of table rows that are processed before made persistent.
+        :param chunk_size: deprecated, see `enb.config.options.save_period` and
+          :meth:`enb.atable.ATable.get_df`. If not None, a positive integer that determines
+          the number of table rows (the size of a chunk, the unit of task computation and checkpointing)
+          that are processed before made persistent. If None, chunks are adaptive.
         :param overwrite: if not None, a flag determining whether existing
           values should be calculated again. If none, options
+        :param write_csv: see :meth:`enb.atable.ATable.get_df`.
         """
         # pylint: disable=too-many-arguments,too-many-locals
         target_indices = self.target_file_paths \
@@ -239,6 +250,11 @@ class Experiment(enb.atable.ATable):
             raise ValueError(
                 f"No tasks were defined for {self.__class__.__name__}.")
 
+        # Indices are canonical paths. Only absolute paths are converted: canonical
+        # paths are relative and get_canonical_path is not idempotent on them.
+        target_indices = [enb.atable.get_canonical_path(p) if os.path.isabs(p) else p
+                          for p in target_indices]
+
         target_task_names = [str(t.name) for t in self.tasks]
         target_indices = tuple(itertools.product(
             sorted(set(target_indices)), sorted(set(target_task_names))))
@@ -246,31 +262,31 @@ class Experiment(enb.atable.ATable):
         enb.logger.info(f"Computing {self.__class__.__name__} ({len(self.column_to_properties)} columns)...")
         enb.logger.debug(f"({len(self.tasks)} tasks, {len(target_indices)} indices)")
 
-        chunk_size = chunk_size if chunk_size is not None \
-            else options.chunk_size
-        chunk_size = chunk_size if chunk_size is not None \
-            else len(target_indices)
-
-        chunks = [target_indices[i:i + chunk_size]
-                  for i in range(0, len(target_indices), chunk_size)]
+        # A chunk is the unit of task computation and checkpointing
+        fixed_size, adaptive = enb.atable.resolve_chunking(chunk_size)
+        chunks = enb.atable.iter_chunks(target_indices, fixed_size, adaptive)
 
         if enb.progress.is_progress_enabled():
-            progress_tracker = enb.progress.ProgressTracker(atable=self,
-                                                            row_count=len(target_indices),
-                                                            chunk_size=chunk_size).__enter__()
+            progress_tracker = enb.progress.ProgressTracker(
+                atable=self, row_count=len(target_indices),
+                chunk_size=None if adaptive else (
+                    fixed_size if fixed_size is not None else len(target_indices))).__enter__()
         else:
             progress_tracker = False
         try:
+            rows_before = 0
             for chunk_index, chunk in enumerate(chunks):
+                chunk_start = rows_before
+                rows_before += len(chunk)
                 with enb.logger.debug_context(
-                        f"Computing experiment chunk "
-                        f"{chunk_index}/{len(chunks) - 1} "
-                        f"({100 * chunk_index / len(chunks):.2f}%-"
-                        f"{min(100, 100 * (chunk_index + 1) / len(chunks)):.2f}%) "
+                        f"Computing experiment chunk #{chunk_index} "
+                        f"({len(chunk)} rows, "
+                        f"{100 * chunk_start / len(target_indices):.2f}%-"
+                        f"{100 * rows_before / len(target_indices):.2f}%) "
                         f"@ {datetime.datetime.now()}",
                         sep="...\n",
                         msg_after=f"Completed {self.__class__.__name__} "
-                                  f"chunk #{chunk_index}/{len(chunks) - 1}"):
+                                  f"chunk #{chunk_index}"):
                     try:
                         old_tasks = list(self.tasks)
                         old_tasks_by_name = dict(self.tasks_by_name)
@@ -282,22 +298,24 @@ class Experiment(enb.atable.ATable):
                                            fill=fill,
                                            overwrite=overwrite,
                                            chunk_size=-1,
-                                           progress_tracker=progress_tracker)
+                                           progress_tracker=progress_tracker,
+                                           write_csv=write_csv)
                     finally:
                         self.tasks = old_tasks
                         self.tasks_by_name = old_tasks_by_name
 
                 if progress_tracker:
-                    progress_tracker.complete_chunk()
+                    progress_tracker.complete_chunk(rows=len(chunk))
         finally:
             if progress_tracker:
                 progress_tracker.__exit__(None, None, None)
 
-        # Get all dfs (single chunk)
+        # Get all dfs (single chunk). Rows were already overwritten chunk by chunk.
         df = super().get_df(target_indices=target_indices, fill=fill,
-                            overwrite=overwrite,
+                            overwrite=False,
                             chunk_size=len(target_indices),
-                            progress_tracker=False)
+                            progress_tracker=False,
+                            write_csv=write_csv)
 
         # Add dataset columns
         with enb.logger.debug_context(

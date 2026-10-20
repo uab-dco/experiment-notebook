@@ -101,7 +101,7 @@ It is recommended to install the system versions of the following packages:
 
 .. code-block:: bash
 
-   sudo apt install python3-{matplotlib,scipy,numpy,pandas}
+   sudo apt install python3-{matplotlib,scipy,numpy,pandas,pyarrow}
 
 And then configure a virtual environment with the `--system-site-packages` flag, e.g.,
 

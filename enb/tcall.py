@@ -9,6 +9,7 @@ import subprocess
 import re
 import time
 import platform
+import signal
 
 from enb.config import options
 from enb.log import logger
@@ -17,6 +18,59 @@ class InvocationError(Exception):
     """Raised when an invocation fails.
     """
     pass
+
+
+# Process groups of the calls currently running in this process (see kill_running_calls)
+_running_groups = set()
+
+
+def _check_output_group(invocation, timeout=None):
+    """Same as subprocess.check_output(invocation, shell=True, timeout=timeout), but on POSIX the call
+    runs in its own process group, which is killed as a whole when the call times out or is interrupted
+    (e.g., by Ctrl-C or by kill_running_calls). Otherwise, only the shell would be killed and the actual
+    command (e.g., an external codec) would be left running.
+    """
+    # pylint: disable=consider-using-with
+    own_group = os.name == "posix"
+    process = subprocess.Popen(invocation, shell=True, stdout=subprocess.PIPE, start_new_session=own_group)
+    if own_group:
+        _running_groups.add(process.pid)
+    try:
+        try:
+            output, _ = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired as ex:
+            _kill_group(process, signal.SIGKILL)
+            ex.output, _ = process.communicate()
+            raise
+        except BaseException:
+            _kill_group(process, signal.SIGKILL)
+            process.wait()
+            raise
+    finally:
+        _running_groups.discard(process.pid)
+    if process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, invocation, output=output)
+    return output
+
+
+def _kill_group(process, sig):
+    try:
+        if os.name == "posix":
+            os.killpg(process.pid, sig)
+        else:
+            process.kill()
+    except OSError:
+        pass
+
+
+def kill_running_calls():
+    """Kill (SIGKILL) all the process groups of the calls being run by this process. It is meant to be
+    called from signal handlers and shutdown code, and it is safe to call at any time."""
+    for pgid in list(_running_groups):
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except (OSError, AttributeError):
+            pass
 
 
 def get_status_output_time_memory(
@@ -54,8 +108,7 @@ def get_status_output_time_memory(
 
     wall_time_before = time.time()
     try:
-        output = subprocess.check_output(
-            invocation, shell=True, timeout=timeout).decode("utf-8")
+        output = _check_output_group(invocation, timeout=timeout).decode("utf-8")
         status = 0
     except subprocess.CalledProcessError as ex:
         output = ex.output

@@ -134,7 +134,8 @@ class TestFailingTable(unittest.TestCase):
             enb.config.options.verbose = original_verbose
             raise RuntimeError("The previous call should have failed")
         except enb.atable.ColumnFailedError as ex:
-            assert len(ex.exception_list) == len(target_indices)
+            # The rows are processed in chunks: the error is raised after the first chunk that fails
+            assert 0 < len(ex.exception_list) <= len(target_indices)
             pass
         except (NotImplementedError, pickle.PickleError):
             pass
@@ -149,28 +150,41 @@ class FailingTable(enb.atable.ATable):
 
 class TestSummaryTable(unittest.TestCase):
     def test_summary_table(self):
-        base_table = enb.sets.FilePropertiesTable()
-
         target_paths = [
             p for p in glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), "*"))
             if os.path.isfile(p)]
 
-        for chunk_size in range(1, len(target_paths) + 1):
-            enb.config.options.chunk_size = chunk_size
+        original_chunk_size = enb.config.options.chunk_size
+        try:
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                base_table = enb.sets.FilePropertiesTable(
+                    csv_support_path=os.path.join(tmp_dir, "persistence_FilePropertiesTable.csv"))
+                for chunk_size in range(1, len(target_paths) + 1):
+                    enb.config.options.chunk_size = chunk_size
 
-            base_df = base_table.get_df(target_indices=target_paths)
+                    base_df = base_table.get_df(target_indices=target_paths)
 
-            summary_table = enb.atable.SummaryTable(full_df=base_df)
-            summary_df = summary_table.get_df()
+                    summary_table = enb.atable.SummaryTable(full_df=base_df)
+                    summary_df = summary_table.get_df()
 
-            assert summary_df.iloc[0]["group_label"].lower() == "all", summary_df.iloc[0]["group_label"]
-            assert summary_df.iloc[0]["group_size"] == len(target_paths)
+                    assert summary_df.iloc[0]["group_label"].lower() == "all", \
+                        summary_df.iloc[0]["group_label"]
+                    assert summary_df.iloc[0]["group_size"] == len(target_paths)
+        finally:
+            enb.config.options.chunk_size = original_chunk_size
 
 
 class CustomType:
     def __init__(self, custom_prop):
         self.custom_prop = custom_prop
         self.other_prop = 2 * custom_prop
+
+    def to_dict(self):
+        return dict(custom_prop=self.custom_prop)
+
+    @classmethod
+    def from_dict(cls, d):
+        return cls(**d)
 
 
 class TestObjectColumns(unittest.TestCase):
@@ -195,7 +209,7 @@ class TypesTable(enb.atable.ATable):
             label="First and last characters of the index",
             has_dict_values=True),
         enb.atable.ColumnProperties(
-            "custom_type_column", has_object_values=True)
+            "custom_type_column", object_class=CustomType)
     )
     def set_columns(self, index, row):
         row["uppercase"] = index.upper()

@@ -90,6 +90,15 @@ def _get_cli_parser():
     cli_parser.show_parser.styles_parser.add_argument(
         nargs=0, dest="", action=ShowStyles)
 
+    # export-csv command
+    cli_parser.export_csv_parser = cli_parser.subparsers.add_parser(
+        "export-csv",
+        help="Export persistence folders (<dir>/<Table>.parquet) to their CSV files (<dir>/persistence_<Table>.csv).")
+    cli_parser.export_csv_parser.add_argument(
+        "paths", nargs="+", metavar="path",
+        help="A persistence folder (<Table>.parquet) or the path of its CSV file. The CSV is written in the "
+             "format of previous enb versions, even if it is up to date.")
+
     # Help command
     cli_parser.help_parser = cli_parser.subparsers.add_parser(
         "help", help="Show this help and exit.")
@@ -279,6 +288,29 @@ class ShowVersion(argparse.Action):
         print(f"{enb.config.ini.get_key('enb', 'version')}")
 
 
+def export_csv_command(paths):
+    """Export the persistence folders (or the CSV paths that correspond to them) to CSV. Return the exit status."""
+    import enb.atable  # pylint: disable=import-outside-toplevel
+    import enb.persistence_store  # pylint: disable=import-outside-toplevel
+    status = 0
+    for path in paths:
+        path = os.path.abspath(path)
+        if os.path.isdir(path) and path.endswith(".parquet"):
+            folder = path
+            name = os.path.basename(folder)[:-len(".parquet")]
+            csv_path = os.path.join(os.path.dirname(folder), f"persistence_{name}.csv")
+        else:
+            folder, csv_path = enb.atable.persistence_folder_of(path), path
+        if folder is None or not os.path.isdir(folder):
+            print(f"No persistence folder found for {path!r}")
+            status = 1
+            continue
+        store = enb.persistence_store.ParquetStore(folder, key_column="__atable_index")
+        store.export_csv(csv_path)
+        print(f"Exported {store.row_count} rows from {folder} to {csv_path}")
+    return status
+
+
 def main():
     """Entry point for the enb CLI (not just importing enb from a script).
     """
@@ -292,6 +324,8 @@ def main():
     elif cli_options.command == "help":
         cli_parser.print_help()
         return
+    elif cli_options.command == "export-csv":
+        sys.exit(export_csv_command(cli_options.paths))
     else:
         # Successful command run
         enb.logger.verbose("")

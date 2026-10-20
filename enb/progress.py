@@ -83,11 +83,15 @@ class ProgressTracker(rich.live.Live):
         :param atable: ATable subclass instance for which the progress is to be tracked
         :param row_count: total number of rows that need to be computed
         :param chunk_size: chunk size (any non-positive number
-          is also interpreted as a chunk size equal to row_count)
+          is also interpreted as a chunk size equal to row_count). If None, the chunk size is
+          adaptive: the number of chunks is not known in advance, only the rows and the number of completed
+          chunks are shown, and complete_chunk must be called with the number of rows of the chunk.
         """
         self.atable = atable
         self.row_count = row_count
-        self.chunk_size = min(row_count, chunk_size if chunk_size > 0 else row_count)
+        self.adaptive = chunk_size is None
+        self.chunk_size = None if self.adaptive else min(row_count, chunk_size if chunk_size > 0 else row_count)
+        self._rows_in_completed_chunks = 0
 
         row_progress_column = _RowProgressColumn(self)
         elapsed_and_expected_column = _ElapsedAndExpectedColumn(self)
@@ -111,7 +115,7 @@ class ProgressTracker(rich.live.Live):
         # Create the tasks that keep track of the completed rows and chunks
         self.row_task_id = self.upper_progress.add_task("Rows", total=self.row_count, pulse=False)
         self.row_task = [t for t in self.upper_progress.tasks if t.id == self.row_task_id][0]
-        self.chunk_task_id = self.lower_progress.add_task(f"Chunk", total=math.ceil(
+        self.chunk_task_id = self.lower_progress.add_task(f"Chunk", total=None if self.adaptive else math.ceil(
             self.row_count / self.chunk_size) if self.chunk_size else 0)
         self.chunk_task = [t for t in self.lower_progress.tasks if t.id == self.chunk_task_id][0]
 
@@ -158,17 +162,24 @@ class ProgressTracker(rich.live.Live):
         # Keep track of current instances so that the console of the most recent progress can be employed
         ProgressTracker._current_instance_stack.append(self)
 
-    def complete_chunk(self):
+    def complete_chunk(self, rows=None):
         """Add 1 to the number of completed chunks if a chunk task has been defined.
+
+        :param rows: number of rows of the completed chunk (needed if the chunk size is adaptive).
         """
+        if rows is not None:
+            self._rows_in_completed_chunks += rows
         if self.chunk_task_id is not None:
             self.lower_progress.advance(self.chunk_task_id)
 
     def update_chunk_completed_rows(self, chunk_completed_rows):
         """Set the number of rows completed for the current chunk.
         """
-        previously_completed = self.chunk_task.completed * self.chunk_size \
-            if self.chunk_task is not None else 0
+        if self.adaptive:
+            previously_completed = self._rows_in_completed_chunks
+        else:
+            previously_completed = self.chunk_task.completed * self.chunk_size \
+                if self.chunk_task is not None else 0
         self.upper_progress.update(
             self.row_task_id,
             completed=previously_completed + chunk_completed_rows)
@@ -177,8 +188,11 @@ class ProgressTracker(rich.live.Live):
 
     @property
     def chunk_count(self):
-        """Get the number of chunks defined for this progress tracking stage.
+        """Get the number of chunks defined for this progress tracking stage, or None
+        if the chunk size is adaptive (the number is not known in advance).
         """
+        if self.adaptive:
+            return None
         return math.ceil(self.row_count / self.chunk_size) if self.chunk_size else 0
 
     @classmethod
@@ -370,6 +384,30 @@ class _ChunkProgressColumn(_ProgressTextColumn):
     """
 
     def get_render_str(self) -> str:
+        if self.progress_tracker.adaptive:
+            # The number of chunks is not known: show only the completed ones
+            render_str = (f"[{self.progress_tracker.style_text_label}]Chunks"
+                          f"[/{self.progress_tracker.style_text_label}]"
+                          f"[{self.progress_tracker.style_text_separator}]"
+                          f":[/{self.progress_tracker.style_text_separator}] "
+                          f"[{self.progress_tracker.style_text_completed}]"
+                          f"{self.chunk_task.completed:d}"
+                          f"[/{self.progress_tracker.style_text_completed}]")
+            render_str += " " * max(0, 12 - len(str(self.chunk_task.completed)))
+            render_str += " " * 6
+            formatter_length = (
+                    6
+                    + 2 * len(self.progress_tracker.style_text_total) + len("[][/]")
+                    + 2 * len(self.progress_tracker.style_text_unit) + len("[][/]")
+            )
+            render_str += f"{{:>{formatter_length}s}}".format(
+                f"[{self.progress_tracker.style_text_total}]"
+                f"{100 * self.row_task.completed / self.row_task.total if self.row_task.total else 0:.1f}"
+                f"[/{self.progress_tracker.style_text_total}]"
+                f"[{self.progress_tracker.style_text_unit}]"
+                f"%[/{self.progress_tracker.style_text_unit}]")
+            return render_str
+
         # Calculate the completed/total chunk string
         self.chunk_count_format = f"{{:0{len(str(self.chunk_count))}d}}"
         render_str = (f"[{self.progress_tracker.style_text_label}]Chunks"

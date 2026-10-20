@@ -199,16 +199,19 @@ class Analyzer(enb.atable.ATable):
         self._was_get_df_called = True
 
         # pylint: disable=arguments-differ,too-many-arguments
+        original_show_reference_group = self.show_reference_group
         show_count = show_count if show_count is not None else self.show_count
         show_global = show_global if show_global is not None else self.show_global
 
-        if self.csv_support_path is not None and os.path.exists(self.csv_support_path):
+        if self.csv_support_path is not None and (
+                os.path.exists(self.csv_support_path) or (
+                self.persistence_folder is not None and os.path.exists(self.persistence_folder))):
             # Analyzer classes store their persistence, but they erase when
             # get_df is called, so that analysis is always performed (which
             # is as expected, since the experiment results being analyzed
             # cannot be assumed to be the same as the previous invocation of
             # this analyzer's get_df method).
-            os.remove(self.csv_support_path)
+            self.remove_persistence()
             enb.logger.debug(
                 f"Removed {self.csv_support_path} to allow "
                 f"re-analysis with {self.__class__.__name__}.")
@@ -217,7 +220,10 @@ class Analyzer(enb.atable.ATable):
             original_srm = self.selected_render_modes
             if isinstance(selected_render_modes, str):
                 selected_render_modes = [selected_render_modes]
-            srm = set(selected_render_modes if selected_render_modes else self.valid_render_modes)
+            if selected_render_modes is None:
+                srm = set(self.selected_render_modes)
+            else:
+                srm = set(selected_render_modes)
             self.selected_render_modes = srm
 
             def normalized_wrapper(self, full_df, target_columns, output_plot_dir,
@@ -284,6 +290,7 @@ class Analyzer(enb.atable.ATable):
                                       show_count=show_count, **render_kwargs)
         finally:
             self.selected_render_modes = original_srm
+            self.show_reference_group = original_show_reference_group
             enb.logger.info("")
 
     def render_all_modes(
@@ -646,9 +653,9 @@ class Analyzer(enb.atable.ATable):
 
             output_plot_dir = output_plot_dir if output_plot_dir is not None \
                 else enb.config.options.plot_dir
-            show_global = show_global if show_global is not None else cls.show_global
-            show_count = show_count if show_count is not None else cls.show_count
-            plot_title = plot_title if plot_title is not None else cls.plot_title
+            show_global = show_global if show_global is not None else self.show_global
+            show_count = show_count if show_count is not None else self.show_count
+            plot_title = plot_title if plot_title is not None else self.plot_title
 
             for column in full_df.columns:
                 if column not in column_to_properties:
@@ -810,7 +817,7 @@ class AnalyzerSummary(enb.atable.SummaryTable):
                         reference_group=self.reference_group),
                     column_properties=enb.atable.ColumnProperties(
                         name=render_column_name,
-                        has_object_values=True))
+                        persistent=False))
                 render_column_names.append(render_column_name)
         return render_column_names
 
@@ -883,6 +890,22 @@ class AnalyzerSummary(enb.atable.SummaryTable):
         """
         # pylint: disable=no-self-use
         return column_series.replace([np.inf, -np.inf], np.nan, inplace=False).infer_objects(copy=False).dropna()
+
+    def remove_nans_and_report(self, column_series, column_name, group_label=None):
+        """Same as remove_nans, but warns (once for each column and group) with the number and the percentage
+        of NaN and infinite samples that are discarded. The analysis then continues with the remaining samples.
+        """
+        finite_only_series = self.remove_nans(column_series)
+        discarded = len(column_series) - len(finite_only_series)
+        reported = self.__dict__.setdefault("_reported_discarded_samples", set())
+        if discarded > 0 and (column_name, group_label) not in reported:
+            reported.add((column_name, group_label))
+            enb.logger.warn(
+                f"{self.__class__.__name__}: {discarded} of the {len(column_series)} samples "
+                f"({100 * discarded / len(column_series):.2f}%) of column {repr(column_name)}"
+                f"{' for ' + repr(group_label) if group_label else ''} are NaN or infinite and are discarded. "
+                f"The analysis uses the remaining {len(finite_only_series)} samples.")
+        return finite_only_series
 
 
 def is_family_grouping(group_by):
@@ -1406,7 +1429,7 @@ class ScalarNumericSummary(AnalyzerSummary):
             for group_label, group_df in self.split_groups():
                 if group_label == self.reference_group:
                     self.reference_avg_by_column = {
-                        c: group_df[group_df[c].notna()][c].mean()
+                        c: self.remove_nans_and_report(group_df[c], c, group_label).mean()
                         for c in self.target_columns
                     }
 
@@ -1548,7 +1571,7 @@ class ScalarNumericSummary(AnalyzerSummary):
             # Avoid unnecessary warnings from matplotlib
             analysis_range = [analysis_range[0], analysis_range[0] + 1]
 
-        finite_only_series = self.remove_nans(column_series)
+        finite_only_series = self.remove_nans_and_report(column_series, column_name, group_label)
         if len(finite_only_series) == 0:
             enb.logger.warn(
                 f"{_self.__class__.__name__}, {render_mode}: "
@@ -1567,8 +1590,8 @@ class ScalarNumericSummary(AnalyzerSummary):
         # density=False is used so that we can detect the case where some
         # data is not used.
         if self.reference_group is not None:
-            analysis_range = (self.reference_df[column_name].min(),
-                              self.reference_df[column_name].max())
+            finite_reference = self.remove_nans(self.reference_df[column_name])
+            analysis_range = (finite_reference.min(), finite_reference.max())
 
         hist_y_values, bin_edges = np.histogram(
             finite_only_series,
@@ -1665,7 +1688,7 @@ class ScalarNumericSummary(AnalyzerSummary):
                 f"Invalid requested render mode {repr(render_mode)}")
         assert render_mode == "hbar"
 
-        finite_only_series = self.remove_nans(column_series)
+        finite_only_series = self.remove_nans_and_report(column_series, column_name, group_label)
         if len(finite_only_series) == 0:
             enb.logger.warn(
                 f"{_self.__class__.__name__}, {render_mode}: "
@@ -1674,12 +1697,6 @@ class ScalarNumericSummary(AnalyzerSummary):
                 f"No plottable data is produced for this case.")
             row[_column_name] = []
             return
-        if len(column_series) != len(column_series):
-            enb.logger.debug(
-                "Finite and/or NaNs found in the input. Using "
-                f"{100 * (len(finite_only_series) / len(column_series))}% "
-                f"of the total.")
-
         row[_column_name] = [plotdata.BarData(
             x_values=(0,),
             y_values=(finite_only_series.mean(),),
@@ -1701,7 +1718,7 @@ class ScalarNumericSummary(AnalyzerSummary):
                 f"Invalid requested render mode {repr(render_mode)}")
         assert render_mode == "boxplot"
 
-        finite_only_series = self.remove_nans(column_series)
+        finite_only_series = self.remove_nans_and_report(column_series, column_name, group_label)
         if len(finite_only_series) == 0:
             enb.logger.warn(
                 f"{_self.__class__.__name__}, {render_mode}: "
@@ -1710,12 +1727,6 @@ class ScalarNumericSummary(AnalyzerSummary):
                 "No plottable data is produced for this case.")
             row[_column_name] = []
             return
-        if len(column_series) != len(column_series):
-            enb.logger.debug(
-                "Finite and/or NaNs found in the input. Using "
-                f"{100 * (len(finite_only_series) / len(column_series))}%"
-                " of the total.")
-
         with warnings.catch_warnings():
             warnings.filterwarnings("error")
             np.seterr(all="raise")
@@ -2122,25 +2133,24 @@ class TwoNumericSummary(ScalarNumericSummary):
                 # are the corresponding x-columns for each y-column
                 # (each y-column can only be used with one x-column)
                 processed_y_to_x_columns = dict()
+                reference_count_by_xvalue = dict()
                 for x_column, y_column in self.target_columns:
-                    try:
+                    if y_column in processed_y_to_x_columns:
                         if processed_y_to_x_columns[y_column] != x_column:
                             raise ValueError(
                                 "Each y-column can only be used with one x-column."
                                 f"However, {repr(y_column)} was used for "
                                 f"{repr(x_column)} and {repr(processed_y_to_x_columns[y_column])}")
-                        processed_y_to_x_columns[y_column] = x_column
-                    except KeyError:
-                        pass
+                        continue
+                    processed_y_to_x_columns[y_column] = x_column
 
-                reference_count_by_xvalue = dict()
-                for x_value in group_df[x_column].unique():
-                    reference_filtered_df = group_df.loc[group_df[x_column] == x_value]
-                    reference_filtered_df = reference_filtered_df.loc[
-                        reference_filtered_df[y_column].notna()]
-                    reference_count_by_xvalue[x_value] = len(reference_filtered_df)
-                    self.reference_df.loc[self.reference_df[x_column] == x_value, y_column] \
-                        -= reference_filtered_df[y_column].mean()
+                    for x_value in group_df[x_column].unique():
+                        reference_filtered_df = group_df.loc[group_df[x_column] == x_value]
+                        reference_filtered_df = reference_filtered_df.loc[
+                            reference_filtered_df[y_column].notna()]
+                        reference_count_by_xvalue[(x_column, x_value)] = len(reference_filtered_df)
+                        self.reference_df.loc[self.reference_df[x_column] == x_value, y_column] \
+                            -= reference_filtered_df[y_column].mean()
 
                 warning_shown = False
                 for target_group_label, target_group_df in self.split_groups():
@@ -2150,12 +2160,12 @@ class TwoNumericSummary(ScalarNumericSummary):
                                 target_group_df[x_column] == x_value].notna()
                             target_count = len(target_filtered_df)
                             if not warning_shown and target_count != reference_count_by_xvalue[
-                                x_value]:
+                                (x_column, x_value)]:
                                 enb.logger.warn(
                                     "Warning: when applying group reference bias, it was found that "
                                     f"group {repr(target_group_label)} contained {target_count} elements "
                                     f"for {x_column}={x_value} but the reference group ({self.reference_group}) "
-                                    f"contained {reference_count_by_xvalue[x_value]}. This message is shown "
+                                    f"contained {reference_count_by_xvalue[(x_column, x_value)]}. This message is shown "
                                     f"only once per call: other columns and/or x values might have the same "
                                     f"problem.")
 
@@ -2711,7 +2721,7 @@ class DictNumericSummary(AnalyzerSummary):
                         median_values.append(values.median())
                     except (FloatingPointError, RuntimeWarning):
                         min_values.append(values.min())
-                        max_values.append(values.min())
+                        max_values.append(values.max())
                         avg_values.append(values.mean())
                         std_values.append(
                             values.std() if len(np.unique(values)) > 1 else 0)
@@ -2754,6 +2764,8 @@ class DictNumericSummary(AnalyzerSummary):
         assert render_mode == "line"
 
         row[_column_name] = []
+        if not row[f"{column_name}_avg"]:
+            return
 
         key_values, avg_values = zip(*sorted(row[f"{column_name}_avg"].items()))
 
@@ -2883,10 +2895,10 @@ class ScalarNumeric2DAnalyzer(ScalarNumericAnalyzer):
                         h2d.x_values[-1],
                     ]
                     column_kwargs["x_tick_label_list"] = [
-                        h2d.x_edges[0],
-                        0.5 * (h2d.x_edges[0] + h2d.x_edges[-1]),
-                        h2d.x_edges[-1],
-                    ]
+                        self.x_tick_format_str.format(e) for e in (
+                            h2d.x_edges[0],
+                            0.5 * (h2d.x_edges[0] + h2d.x_edges[-1]),
+                            h2d.x_edges[-1])]
 
             if "y_tick_list" not in column_kwargs:
                 column_kwargs["y_tick_list"] = list(h2d.y_values)
@@ -2899,10 +2911,10 @@ class ScalarNumeric2DAnalyzer(ScalarNumericAnalyzer):
                         h2d.y_values[-1],
                     ]
                     column_kwargs["y_tick_label_list"] = [
-                        h2d.y_edges[0],
-                        0.5 * (h2d.y_edges[0] + h2d.y_edges[-1]),
-                        h2d.y_edges[-1],
-                    ]
+                        self.y_tick_format_str.format(e) for e in (
+                            h2d.y_edges[0],
+                            0.5 * (h2d.y_edges[0] + h2d.y_edges[-1]),
+                            h2d.y_edges[-1])]
 
             if "x_min" not in column_kwargs:
                 column_kwargs["x_min"] = -0.5
@@ -3173,6 +3185,13 @@ class ScalarNumericJointAnalyzer(Analyzer):
         :param show_global_column: like show_global_row, but adds a new column corresponding to not splitting
           into x categories. Note that if x_header_list is selected, averages are considered only for those categories.
         """
+        show_global_row = self.show_global_row if show_global_row is None else show_global_row
+        show_global_column = self.show_global_column if show_global_column is None \
+            else show_global_column
+        highlight_best_column = self.highlight_best_column if highlight_best_column is None \
+            else highlight_best_column
+        highlight_best_row = self.highlight_best_row if highlight_best_row is None \
+            else highlight_best_row
         if highlight_best_column is not None and str(highlight_best_column).lower() not in (
                 "low", "high"):
             raise ValueError(
@@ -3638,7 +3657,8 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
         row[f"{x_column}_{y_column}_{data_column}_count"] = dict()
 
         full_df = _self.label_to_df[group_label]
-        full_df = self.remove_nans(full_df)
+        full_df = full_df[full_df[data_column].notna()
+                          & ~full_df[data_column].isin([np.inf, -np.inf])].copy()
 
         # If a reference group is defined, subtract its average
         if _self.reference_group is not None:
@@ -3720,7 +3740,7 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
                               for x_category in x_categories])
 
         if _self.show_global_column and len(x_categories) > 1:
-            x_categories.append("All")
+            x_categories.append(_self.analyzer.global_group_name)
             if _self.show_global_row and len(y_categories) > 1:
                 y_cat_iterable = y_categories[:-1] + [None]
             else:
@@ -3791,14 +3811,17 @@ class HistogramKeyBinner:
         total_sum = 0
         ignored_sum = 0
         for k, v in input_dict.items():
-            try:
-                index_to_sum[
-                    math.floor((k - self.min_value) / self.bin_width)] += v
-            except IndexError:
-                if k == self.max_value:
-                    index_to_sum[-1] += v
-                else:
-                    ignored_sum += v
+            bin_index = math.floor((k - self.min_value) / self.bin_width)
+            if bin_index < 0:
+                ignored_sum += v
+            else:
+                try:
+                    index_to_sum[bin_index] += v
+                except IndexError:
+                    if k == self.max_value:
+                        index_to_sum[-1] += v
+                    else:
+                        ignored_sum += v
             total_sum += v
 
         if ignored_sum > 0 and enb.logger.level_active(enb.logger.level_debug.name):

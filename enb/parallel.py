@@ -4,6 +4,7 @@
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2022/01/02"
 
+import atexit
 import os
 import time
 import datetime
@@ -13,6 +14,7 @@ import dill
 # pylint: disable=relative-beyond-top-level
 from .config import options
 from . import parallel_ray
+from . import _interrupt
 
 
 def init():
@@ -33,6 +35,15 @@ def fallback_init():
     if FallbackFuture.pathos_pool is not None:
         FallbackFuture.pathos_pool.clear()
         FallbackFuture.pathos_pool = None
+
+
+def shutdown_pool():
+    """Stop the local pool right away, discarding pending tasks (used when interrupted with Ctrl-C).
+    It does nothing if there is no local pool. The pool is created again when needed.
+    """
+    if FallbackFuture.pathos_pool is not None:
+        pool, FallbackFuture.pathos_pool = FallbackFuture.pathos_pool, None
+        _interrupt.shutdown_pool(pool)
 
 
 def parallel(*args, **kwargs):
@@ -81,12 +92,18 @@ class FallbackFuture:
     """
     current_id = 0
     pathos_pool = None
+    atexit_registered = False
 
     def __init__(self, fun, args, kwargs):
         if self.__class__.pathos_pool is None:
             self.__class__.pathos_pool = pathos.pools.ProcessPool(
                 nodes=options.cpu_limit
-                if options.cpu_limit and options.cpu_limit > 0 else None)
+                if options.cpu_limit and options.cpu_limit > 0 else None,
+                initializer=_interrupt.worker_init)
+            if not FallbackFuture.atexit_registered:
+                # Runs before the multiprocess hooks, which cannot stop a pool that is busy
+                FallbackFuture.atexit_registered = True
+                atexit.register(shutdown_pool)
         self.fun = fun
         self.args = args
         self.kwargs = kwargs
@@ -131,6 +148,10 @@ def fallback_get(ids, **kwargs):
 
 def fallback_get_completed_pending_ids(ids, timeout=0):
     """Get two lists, one for completed and one for pending fallback ids.
+
+    If there are pending ids, this call waits until all of them are completed
+    or `timeout` seconds have passed, whichever happens first. It returns as soon
+    as the last task is completed.
     """
     complete = []
     pending = []
@@ -140,16 +161,31 @@ def fallback_get_completed_pending_ids(ids, timeout=0):
         else:
             pending.append(fallback_future)
 
-    time_before = time.time()
-    while pending and time.time() - time_before < timeout:
-        time.sleep(0.1)
-        complete = []
-        pending = []
-        for fallback_future in ids:
-            if fallback_future.ready():
-                complete.append(fallback_future)
-            else:
-                pending.append(fallback_future)
+    deadline = time.time() + timeout
+    last_full_scan = time.time()
+    while pending:
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            break
+        # Wake up as soon as the oldest pending task is done (or after at most 0.1s)
+        pending[0].pathos_result.wait(timeout=min(0.1, remaining))
+        # Tasks tend to be completed in submission order: drop the completed ones at the front,
+        # and look at the whole pending list only every 0.1s
+        first_pending = 0
+        while first_pending < len(pending) and pending[first_pending].ready():
+            first_pending += 1
+        if first_pending:
+            complete.extend(pending[:first_pending])
+            pending = pending[first_pending:]
+        if pending and time.time() - last_full_scan >= 0.1:
+            still_pending = []
+            for fallback_future in pending:
+                if fallback_future.ready():
+                    complete.append(fallback_future)
+                else:
+                    still_pending.append(fallback_future)
+            pending = still_pending
+            last_full_scan = time.time()
 
     return complete, pending
 

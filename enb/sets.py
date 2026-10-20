@@ -29,6 +29,21 @@ HASH_ALGORITHM = "sha256"
 
 # pylint: disable=no-self-use
 
+def _is_inside_dir(path, base):
+    """True if path is base itself or is inside it (the prefix must end at a directory boundary,
+    e.g., /x/orig2/f is not inside /x/orig)."""
+    base = base.rstrip(os.sep)
+    return path == base or path.startswith(base + os.sep)
+
+
+def _replace_base_dir(path, old_base, new_base):
+    """Replace the leading directory old_base of path with new_base (only if path is inside old_base,
+    and only the leading occurrence). Otherwise path is returned unchanged."""
+    if not _is_inside_dir(path, old_base):
+        return path
+    return new_base.rstrip(os.sep) + path[len(old_base.rstrip(os.sep)):]
+
+
 class FilePropertiesTable(atable.ATable):
     """Table describing basic file properties (see decorated methods below).
     """
@@ -59,8 +74,8 @@ class FilePropertiesTable(atable.ATable):
         self.base_dir = base_dir if base_dir is not None \
             else options.base_dataset_dir
 
-    def get_df(self, target_indices=None, target_columns=None, fill=True,
-               overwrite=None, chunk_size=None):
+    def get_df(self, target_indices=None, fill=True,
+               overwrite=None, chunk_size=None, write_csv=None):
         # pylint: disable=too-many-arguments
         if target_indices is None:
             target_indices = enb.atable.get_all_input_files(
@@ -71,16 +86,15 @@ class FilePropertiesTable(atable.ATable):
                               for p in target_indices]
 
         return super().get_df(target_indices=target_indices,
-                              target_columns=target_columns,
                               fill=fill, overwrite=overwrite,
-                              chunk_size=chunk_size)
+                              chunk_size=chunk_size, write_csv=write_csv)
 
     def get_relative_path(self, file_path):
         """Get the relative path. Overwritten to handle the versioned path.
         """
         file_path = os.path.abspath(file_path)
         if self.base_dir is not None:
-            file_path = file_path.replace(os.path.abspath(self.base_dir), "")
+            file_path = _replace_base_dir(file_path, os.path.abspath(self.base_dir), "")
         assert file_path[0] == "/"
         file_path = file_path[1:]
         return file_path
@@ -207,16 +221,18 @@ class FileVersionTable(FilePropertiesTable):
         This function will replicate the folder structure within
         self.original_base_dir.
         """
-        versioned_path = os.path.abspath(original_path).replace(
-            os.path.abspath(self.original_base_dir),
-            os.path.abspath(self.version_base_dir))
+        original_abs = os.path.abspath(original_path)
+        base_abs = os.path.abspath(self.original_base_dir)
+        inside_base = original_abs.startswith(base_abs.rstrip(os.sep) + os.sep)
+        versioned_path = os.path.join(
+            os.path.abspath(self.version_base_dir),
+            os.path.relpath(original_abs, base_abs)) if inside_base else None
 
         # If the dataset was linking to a dataset somewhere else in the
         # filesystem, its relative path in the output dir is attempted to be
         # discovered by inspecting self.original_base_dir and see if any
         # matches are found.
-        if not os.path.abspath(original_path).startswith(
-                os.path.abspath(self.original_base_dir)):
+        if not inside_base:
             parts = os.path.abspath(original_path).split(os.sep)[1:]
             for used_parts in range(1, len(parts) + 1):
                 if os.path.exists(os.path.join(self.original_base_dir,
@@ -231,8 +247,7 @@ class FileVersionTable(FilePropertiesTable):
 
         return versioned_path
 
-    def get_df(self, target_indices=None, fill=True, overwrite=None,
-               target_columns=None):
+    def get_df(self, target_indices=None, fill=True, overwrite=None):
         """Create a version of target_indices (which must all be contained in
         self.original_base_dir) into self.version_base_dir. Then return a
         pandas DataFrame containing all given indices and defined columns. If
@@ -244,8 +259,6 @@ class FileVersionTable(FilePropertiesTable):
         :param target_indices: list of indices that are to be contained in
           the table, or None to use the list of files returned by
           enb.atable.get_all_test_files()
-        :param target_columns: if not None, the list of columns that are
-          considered for computation
         """
         # pylint: disable=too-many-arguments,arguments-differ
         target_indices = target_indices if target_indices is not None \
@@ -256,30 +269,34 @@ class FileVersionTable(FilePropertiesTable):
                    target_indices)
 
         _ = self.original_properties_table.get_df(
-            target_indices=target_indices, target_columns=target_columns)
+            target_indices=target_indices)
 
         return FilePropertiesTable.get_df(
             self,
-            target_indices=target_indices,
-            target_columns=target_columns, overwrite=overwrite)
+            target_indices=target_indices, overwrite=overwrite)
 
     @atable.column_function("original_file_path")
     def set_original_file_path(self, file_path, row):
         """Store the path of the original path being versioned.
         """
         row[_column_name] = get_canonical_path(
-            file_path.replace(self.version_base_dir, self.original_base_dir))
+            _replace_base_dir(file_path, self.version_base_dir, self.original_base_dir))
 
     @atable.column_function("version_time", label="Versioning time (s)")
     def set_version_time(self, file_path, row):
         """Run `self.version()` and store the wall version time.
         """
+        output_path = self.original_to_versioned_path(original_path=file_path)
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
         time_before = time.time_ns()
         self.version(
             input_path=file_path,
-            output_path=self.original_to_versioned_path(
-                original_path=file_path),
+            output_path=output_path,
             row=row)
+        if self.check_generated_files and (
+                not os.path.exists(output_path) or os.path.getsize(output_path) == 0):
+            raise Exception(f"Function {self.version} did not produce a "
+                            f"versioned path {file_path}->{output_path}")
         row[_column_name] = (time.time_ns() - time_before) / 1e9
 
     def column_version_name(self, file_path, row):
@@ -294,7 +311,7 @@ class FileVersionTable(FilePropertiesTable):
         if options.base_dataset_dir is not None:
             file_dir = os.path.dirname(file_path)
             base_dir = os.path.abspath(os.path.realpath(self.version_base_dir))
-            file_dir = file_dir.replace(base_dir, "")
+            file_dir = _replace_base_dir(file_dir, base_dir, "")
             while file_dir and file_dir[0] == os.sep:
                 file_dir = file_dir[1:]
         else:
