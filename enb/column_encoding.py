@@ -146,9 +146,22 @@ def dict_to_object(data, column, properties):
     return cls.from_dict(data)
 
 
+def _numpy_scalars_to_python(value):
+    """Replace numpy scalars (e.g., the np.uint16 keys of enb.isets.ImageDistributionTable's sample_distribution) by the
+    equal Python scalars, inside dict, list, tuple, set and frozenset values. Anything else is returned as is."""
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, dict):
+        return {_numpy_scalars_to_python(k): _numpy_scalars_to_python(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return type(value)(_numpy_scalars_to_python(v) for v in value)
+    return value
+
+
 def encode_cell(value, column, properties):
     """Return the bytes stored for a (non-empty) cell value. Fail closed if the bytes could not be loaded back."""
     plain = object_to_dict(value, column, properties) if special_kind(properties) == "object" else value
+    plain = _numpy_scalars_to_python(plain)
     try:
         data = pickle.dumps(plain, protocol=PROTOCOL)
         safe_loads(data)

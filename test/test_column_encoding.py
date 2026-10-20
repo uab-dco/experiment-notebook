@@ -236,6 +236,56 @@ class TestRoundTrips(unittest.TestCase):
         self.check_rows(df, [1, 2, 3])
 
 
+class TestNumpyScalars(unittest.TestCase):
+    """numpy scalars inside dict/list cells (e.g., enb's own sample_distribution) become Python scalars."""
+
+    def test_round_trip_store_export_import(self):
+        class T(atable.ATable):
+            @atable.column_function(atable.ColumnProperties("d", has_dict_values=True),
+                                    atable.ColumnProperties("l", has_iterable_values=True))
+            def set_d(self, index, row):
+                row["d"] = {np.uint16(index): np.float64(0.0065), np.int64(7): [np.float32(0.5), (np.bool_(True),)]}
+                row["l"] = [np.int8(index), {np.uint8(3)}]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "persistence_T.csv")
+            T(index="i", csv_support_path=path).get_df(target_indices=[1, 2])
+            ps._open_stores.clear()  # pylint: disable=protected-access
+            expected_d = {1: 0.0065, 7: [0.5, (True,)]}
+            df = T(index="i", csv_support_path=path).get_df(target_indices=[1, 2])
+            self.assertEqual(df["d"].iloc[0], expected_d)
+            self.assertEqual(df["l"].iloc[1], [2, {3}])
+            self.assertIs(type(list(df["d"].iloc[0])[0]), int)
+            self.assertIs(type(df["d"].iloc[0][1]), float)
+            exported = pd.read_csv(path, dtype=str)
+            self.assertEqual(exported["d"].iloc[0], str(expected_d))
+            shutil.rmtree(atable.persistence_folder_of(path))
+            ps._open_stores.clear()  # pylint: disable=protected-access
+            again = T(index="i", csv_support_path=path).get_df(target_indices=[1, 2])
+            self.assertEqual(list(again["d"]), list(df["d"]))
+
+    def test_arrays_and_objects_still_fail(self):
+        properties = atable.ColumnProperties("d", has_dict_values=True)
+        for value in ({"a": np.arange(3)}, {"a": object()}):
+            with self.assertRaises(ce.ColumnEncodingError):
+                ce.encode_cell(value, "d", properties)
+
+    def test_sample_distribution_of_a_tiny_image(self):
+        import enb.isets as isets  # pylint: disable=import-outside-toplevel
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = os.path.join(tmp, "img-1x4x4_u8be.raw")
+            isets.dump_array_bsq(array=(np.arange(16).reshape(4, 4, 1) % 3).astype(">u1"), file_or_path=raw)
+            path = os.path.join(tmp, "persistence_ImageDistributionTable.csv")
+            table = isets.ImageDistributionTable(csv_support_path=path)
+            df = table.get_df(target_indices=[raw])
+            distribution = df["sample_distribution"].iloc[0]
+            self.assertAlmostEqual(sum(distribution.values()), 1)
+            ps._open_stores.clear()  # pylint: disable=protected-access
+            stored = isets.ImageDistributionTable(csv_support_path=path).load_saved_df()
+            self.assertEqual(stored["sample_distribution"].iloc[0], distribution)
+            self.assertTrue(all(type(k) is int and type(v) is float for k, v in stored["sample_distribution"].iloc[0].items()))
+
+
 class TestWriteErrors(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -260,7 +310,7 @@ class TestWriteErrors(unittest.TestCase):
         class T(atable.ATable):
             @atable.column_function(atable.ColumnProperties("d", has_dict_values=True))
             def set_d(self, index, row):
-                row["d"] = {"a": [1, np.int64(3)]}
+                row["d"] = {"a": [1, object()]}
 
         self.expect_error(T, "'d'", "not a plain Python literal", "value['a'][1]")
 
