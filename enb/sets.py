@@ -281,6 +281,10 @@ class FileVersionTable(FilePropertiesTable):
             input_path=file_path,
             output_path=output_path,
             row=row)
+        if self.check_generated_files and (
+                not os.path.exists(output_path) or os.path.getsize(output_path) == 0):
+            raise Exception(f"Function {self.version} did not produce a "
+                            f"versioned path {file_path}->{output_path}")
         row[_column_name] = (time.time_ns() - time_before) / 1e9
 
     def column_version_name(self, file_path, row):

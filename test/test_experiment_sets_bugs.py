@@ -79,5 +79,37 @@ class TestVersionSubdirs(TmpDatasetCase):
                 self.assertEqual(versioned_file.read(), b"x")
 
 
+class NoOutputVersionTable(enb.sets.FileVersionTable):
+    def version(self, input_path, output_path, row):
+        pass
+
+
+class TestCheckGeneratedFiles(TmpDatasetCase):
+    def table(self, cls, **kwargs):
+        return cls(version_base_dir=os.path.join(self.tmp, "versioned"), original_base_dir=self.dataset_dir,
+                   csv_support_path=os.path.join(self.persistence_dir, f"{cls.__name__}.csv"), **kwargs)
+
+    def test_missing_output_fails_by_default(self):
+        """check_generated_files (True by default) was stored but never checked."""
+        path = enb.atable.get_canonical_path(self.make_file("a.raw"))
+        old_verbose = options.verbose
+        options.verbose = -1
+        try:
+            with self.assertRaises(enb.atable.ColumnFailedError):
+                self.table(NoOutputVersionTable).get_df(target_indices=[path])
+        finally:
+            options.verbose = old_verbose
+
+    def test_missing_output_is_accepted_when_not_checking(self):
+        path = enb.atable.get_canonical_path(self.make_file("a.raw"))
+        df = self.table(NoOutputVersionTable, check_generated_files=False).get_df(target_indices=[path])
+        self.assertEqual(len(df), 1)
+
+    def test_produced_output_passes_the_check(self):
+        path = enb.atable.get_canonical_path(self.make_file("a.raw"))
+        df = self.table(WriteXVersionTable).get_df(target_indices=[path])
+        self.assertEqual(len(df), 1)
+
+
 if __name__ == '__main__':
     unittest.main()
