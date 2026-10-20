@@ -2754,6 +2754,9 @@ class DictNumericSummary(AnalyzerSummary):
         assert render_mode == "line"
 
         row[_column_name] = []
+        if not row[f"{column_name}_avg"]:
+            # No keys in this group: nothing to plot
+            return
 
         key_values, avg_values = zip(*sorted(row[f"{column_name}_avg"].items()))
 
