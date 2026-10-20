@@ -982,7 +982,10 @@ class ATable(metaclass=MetaTable):
                 global_variables = fun.func.__globals__
             else:
                 global_variables = fun.__globals__
-            old_globals = dict(global_variables)
+            # Only these two names are restored afterwards: other globals (re)bound by fun are kept
+            missing = object()
+            old_values = {k: global_variables.get(k, missing)
+                          for k in ("_column_name", "_column_properties")}
             global_variables.update(_column_name=column_properties.name,
                                     _column_properties=column_properties)
 
@@ -994,8 +997,11 @@ class ATable(metaclass=MetaTable):
                 if returned_value is not None:
                     row[column_properties.name] = returned_value
             finally:
-                global_variables.clear()
-                global_variables.update(old_globals)
+                for k, v in old_values.items():
+                    if v is missing:
+                        global_variables.pop(k, None)
+                    else:
+                        global_variables[k] = v
 
         try:
             # pylint: disable=protected-access

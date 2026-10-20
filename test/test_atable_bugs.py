@@ -191,6 +191,36 @@ class TestNumpyIndices(unittest.TestCase):
             self.assertEqual(list(df.index), ["(0,)", "(1,)", "(2,)"])
 
 
+GLOBAL_COUNTER = 0
+
+
+class GlobalsTable(atable.ATable):
+    @atable.column_function("x")
+    def set_x(self, index, row):
+        global GLOBAL_COUNTER
+        GLOBAL_COUNTER += 1
+        row[_column_name] = GLOBAL_COUNTER
+
+
+class TestColumnFunctionGlobals(unittest.TestCase):
+    def test_rebound_globals_are_kept_and_injected_ones_restored(self):
+        """The wrapper of decorated column functions used to restore every global of the module after
+        each call, silently undoing any global rebound by the function."""
+        global GLOBAL_COUNTER
+        GLOBAL_COUNTER = 0
+        had_column_name = "_column_name" in globals()
+        fun = GlobalsTable.column_to_properties["x"].fun
+        table = GlobalsTable(index="i", csv_support_path=None)
+        row = {}
+        fun(table, 0, row)
+        fun(table, 1, row)
+        self.assertEqual(GLOBAL_COUNTER, 2)
+        self.assertEqual(row["x"], 2)
+        # The injected names do not leak into the module
+        self.assertEqual("_column_name" in globals(), had_column_name)
+        self.assertNotIn("_column_properties", globals())
+
+
 class NonScalarTable(atable.ATable):
     def column_a(self, index, row):
         return 1
