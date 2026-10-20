@@ -49,3 +49,6 @@ enb.egg-info/
 enb/plugins/plugin_*/build_errors.log
 
 /TODO/
+
+# Working material of the coding agents (reports, benchmarks), kept out of git
+/work/
