@@ -111,7 +111,7 @@ class TestColumnState(unittest.TestCase):
 
     FIELDS = ["1", "-7", "2.5", "1e3", "inf", "", "nan", "None", "True", "False", "true", "abc",
               "\"1,2\"", "0", "123456789012", "-0.0", "18446744073709551615",
-              "3e2293939291e1e1be76879e845d1808ea99f7de532b2875e2e2f8d26106c1bb", "1E5", ".5", "5.", "+3", "1_0", " 7"]
+              "1E5", ".5", "5.", "+3", "1_0", " 7"]
 
     def test_hex_digest_columns_do_not_crash_pandas(self):
         """pandas 2.3 segfaults in pd.to_numeric on strings like this sha256 digest: it must not be used.
