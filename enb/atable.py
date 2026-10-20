@@ -193,6 +193,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2019/09/19"
 
 import numbers
+import re
 from builtins import hasattr
 import ast
 import collections
@@ -1485,6 +1486,8 @@ class ATable(metaclass=MetaTable):
         enb.logger.info(f"{self.__class__.__name__} loaded df from {csv_support_path!r}")
 
         loaded_df.set_index(self.private_index_column, drop=True, inplace=True)
+        if len(loaded_df) > 0:
+            loaded_df.index = normalize_numpy_locs(loaded_df.index)
 
         if not run_sanity_checks and loaded_df.index.has_duplicates:
             # E.g., damaged by concurrent writers. The last row of each loc wins,
@@ -2244,10 +2247,26 @@ def indices_to_internal_loc(values) -> str:
         values = [values]
 
     values = [
-        get_canonical_path(v) if isinstance(v, str) and os.path.exists(v) else v
+        get_canonical_path(v) if isinstance(v, str) and os.path.exists(v)
+        # numpy scalars (e.g., np.int64(1)) get the same loc as the equivalent python scalar
+        else v.item() if isinstance(v, numbers.Number) and type(v).__module__ == "numpy"
+        else v
         for v in values]
 
     return str(tuple(values))
+
+
+_NUMPY_NUMBER_IN_LOC = re.compile(r"np\.(?:u?int|float)\d*\(([^()]*)\)")
+
+
+def normalize_numpy_locs(locs):
+    """Return the given pandas Index of internal locs with the numpy number reprs found in them replaced
+    by the plain python ones, e.g., "(np.int64(3),)" -> "(3,)" (the locs written by numpy>=2 before numpy
+    scalars were converted to python scalars in indices_to_internal_loc). The same Index is returned
+    if there is nothing to replace."""
+    if not locs.str.contains("np.", regex=False).any():
+        return locs
+    return locs.map(lambda loc: _NUMPY_NUMBER_IN_LOC.sub(r"\1", loc))
 
 
 def internal_loc_to_index(internal_loc) -> str | List[str]:

@@ -221,6 +221,48 @@ class TestColumnFunctionGlobals(unittest.TestCase):
         self.assertNotIn("_column_properties", globals())
 
 
+class StampTable(atable.ATable):
+    def column_stamp(self, index, row):
+        import time
+        return time.time_ns()
+
+
+class TestNumpyScalarLocs(unittest.TestCase):
+    def test_numpy_and_python_scalars_share_the_loc(self):
+        self.assertEqual(atable.indices_to_internal_loc(np.int64(3)), atable.indices_to_internal_loc(3))
+        self.assertEqual(atable.indices_to_internal_loc((np.int32(1), np.float64(2.5), "a")),
+                         atable.indices_to_internal_loc((1, 2.5, "a")))
+        self.assertEqual(atable.indices_to_internal_loc(np.float64("nan")),
+                         atable.indices_to_internal_loc(float("nan")))
+
+    def test_numpy_indices_are_the_same_rows_as_python_indices(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = os.path.join(tmp, "t.csv")
+            first = StampTable(index="i", csv_support_path=csv_path).get_df(target_indices=[0, 1, 2])
+            again = StampTable(index="i", csv_support_path=csv_path).get_df(
+                target_indices=list(np.arange(3)))
+            self.assertEqual(list(first["stamp"]), list(again["stamp"]))
+            self.assertEqual(len(pd.read_csv(csv_path)), 3)
+
+    def test_csv_written_with_numpy_locs_is_still_read(self):
+        """Persistence written from numpy indices by numpy>=2 before the locs were normalized has
+        locs such as (np.int64(0),). Those rows must not be computed again nor duplicated."""
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = os.path.join(tmp, "t.csv")
+            first = StampTable(index="i", csv_support_path=csv_path).get_df(target_indices=[0, 1, 2])
+            old = pd.read_csv(csv_path)
+            old["__atable_index"] = [f"(np.int64({v}),)" for v in range(3)]
+            old.to_csv(csv_path, index=False)
+            for indices in ([0, 1, 2], list(np.arange(3))):
+                again = StampTable(index="i", csv_support_path=csv_path).get_df(target_indices=indices)
+                self.assertEqual(list(first["stamp"]), list(again["stamp"]))
+            more = StampTable(index="i", csv_support_path=csv_path).get_df(target_indices=[0, 1, 2, 3])
+            self.assertEqual(list(first["stamp"]), list(more["stamp"].iloc[:3]))
+            on_disk = pd.read_csv(csv_path)
+            self.assertEqual(len(on_disk), 4)
+            self.assertEqual(len(set(on_disk["__atable_index"])), 4)
+
+
 class NonScalarTable(atable.ATable):
     def column_a(self, index, row):
         return 1
