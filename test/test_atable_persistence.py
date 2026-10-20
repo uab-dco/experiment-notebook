@@ -204,8 +204,7 @@ class TestAppendPersistence(unittest.TestCase):
 
     def test_overwrite(self):
         """With overwrite, the whole table is rewritten and no row is lost or duplicated.
-        (Note that overwrite does not recompute rows that are already complete, which
-        is the behavior of the code before appending was introduced.)
+        The target rows are recomputed; the other ones are left untouched.
         """
         table = self.new_table()
         table.get_df(target_indices=list(range(8)), chunk_size=3)
@@ -216,7 +215,9 @@ class TestAppendPersistence(unittest.TestCase):
         assert table.counts["write"] > 0 and table.counts["append"] == 0, table.counts
         after = read_persistence(self.csv_path).set_index("i").sort_index()
         assert list(after.index) == list(range(10))
-        assert after.loc[:7].equals(before)
+        untouched = [0, 1, 5, 6, 7]
+        assert after.loc[untouched].equals(before.loc[untouched])
+        assert (after.loc[2:4, "square"] == before.loc[2:4, "square"]).all()
         assert (after["square"] == after.index ** 2).all()
 
     def test_new_column_added_later(self):
