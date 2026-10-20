@@ -4,6 +4,7 @@
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2022/01/02"
 
+import atexit
 import os
 import time
 import datetime
@@ -13,6 +14,7 @@ import dill
 # pylint: disable=relative-beyond-top-level
 from .config import options
 from . import parallel_ray
+from . import _interrupt
 
 
 def init():
@@ -33,6 +35,15 @@ def fallback_init():
     if FallbackFuture.pathos_pool is not None:
         FallbackFuture.pathos_pool.clear()
         FallbackFuture.pathos_pool = None
+
+
+def shutdown_pool():
+    """Stop the local pool right away, discarding pending tasks (used when interrupted with Ctrl-C).
+    It does nothing if there is no local pool. The pool is created again when needed.
+    """
+    if FallbackFuture.pathos_pool is not None:
+        pool, FallbackFuture.pathos_pool = FallbackFuture.pathos_pool, None
+        _interrupt.shutdown_pool(pool)
 
 
 def parallel(*args, **kwargs):
@@ -81,12 +92,18 @@ class FallbackFuture:
     """
     current_id = 0
     pathos_pool = None
+    atexit_registered = False
 
     def __init__(self, fun, args, kwargs):
         if self.__class__.pathos_pool is None:
             self.__class__.pathos_pool = pathos.pools.ProcessPool(
                 nodes=options.cpu_limit
-                if options.cpu_limit and options.cpu_limit > 0 else None)
+                if options.cpu_limit and options.cpu_limit > 0 else None,
+                initializer=_interrupt.worker_init)
+            if not FallbackFuture.atexit_registered:
+                # Runs before the multiprocess hooks, which cannot stop a pool that is busy
+                FallbackFuture.atexit_registered = True
+                atexit.register(shutdown_pool)
         self.fun = fun
         self.args = args
         self.kwargs = kwargs

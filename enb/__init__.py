@@ -86,6 +86,7 @@ from . import config
 from . import log
 from .log import logger
 # Paralellization modules
+from . import _interrupt
 from . import parallel
 from . import parallel_ray
 # Live progress display
@@ -165,6 +166,7 @@ if not parallel_ray.is_parallel_process():
         logger.info(f"Using pathos for parallelization (CPU limit: {config.options.cpu_limit})\n")
 
     misc.capture_usr1()
+    _interrupt.install_excepthook()
 
 # Run the setter functions on the default values too, allowing validation and normalization
 config.options.update(config.options, trigger_events=True)

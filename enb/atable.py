@@ -1535,6 +1535,9 @@ class ATable(metaclass=MetaTable):
                     else:
                         progress_tracker.update_chunk_completed_rows(len(progressive_getter.completed_ids))
                 computed_series = enb.parallel.get(pending_ids)
+        except KeyboardInterrupt:
+            enb.parallel.shutdown_pool()
+            raise
         finally:
             if context_path is not None:
                 try:
