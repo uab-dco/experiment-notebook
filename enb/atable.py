@@ -653,6 +653,20 @@ def _file_ends_with_newline(path):
         return False
 
 
+def _select_loaded_rows(loaded_table, target_locs, private_index_column):
+    """Return the rows of loaded_table whose loc is in target_locs, in the order of target_locs,
+    i.e., the inner join of target_locs with loaded_table on the index.
+    The (cached) hash table of the index is used, so the cost does not grow with the size of
+    loaded_table (a merge factorizes both indices, i.e., it reads all loaded rows, once per chunk).
+    """
+    if loaded_table.index.is_unique:
+        positions = loaded_table.index.get_indexer(target_locs)
+        return loaded_table.take(positions[positions >= 0])
+    target_df = pd.DataFrame(target_locs, columns=[private_index_column])
+    target_df.set_index(private_index_column, drop=True, inplace=True)
+    return target_df.merge(right=loaded_table, how="inner", left_index=True, right_index=True, copy=False)
+
+
 def with_persistence_cache(fun):
     """Decorator for methods of ATable subclasses. While the decorated method runs
     (nested calls included), the persistence file is read only when needed and new rows are appended
@@ -1198,14 +1212,8 @@ class ATable(metaclass=MetaTable):
             # This inner join efficiently queries the loaded table for existing target indices.
             # Its length may be smaller than the requested index length, meaning
             # that some rows would still need to be computed.
-            target_df = pd.DataFrame(target_locs, columns=[self.private_index_column])
-            target_df.set_index(self.private_index_column, drop=True, inplace=True)
-            target_df = target_df.merge(
-                right=loaded_table,
-                how="inner",
-                left_index=True,
-                right_index=True,
-                copy=False)
+            target_df = _select_loaded_rows(loaded_table=loaded_table, target_locs=target_locs,
+                                            private_index_column=self.private_index_column)
             if cache is not None:
                 # The snapshot must never be modified through the rows handed out
                 target_df = target_df.copy()

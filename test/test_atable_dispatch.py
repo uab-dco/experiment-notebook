@@ -10,6 +10,7 @@ import os
 import tempfile
 import unittest
 
+import numpy as np
 import pandas as pd
 
 import enb
@@ -98,6 +99,34 @@ class TestDispatch(unittest.TestCase):
                 FailingTable(index="i").get_df(target_indices=list(range(6)))
         finally:
             enb.config.options.verbose = verbose
+
+
+class TestSelectLoadedRows(unittest.TestCase):
+    """_select_loaded_rows returns exactly what the inner merge on the index returned."""
+
+    @staticmethod
+    def merge(locs, loaded):
+        target_df = pd.DataFrame(locs, columns=["__atable_index"])
+        target_df.set_index("__atable_index", drop=True, inplace=True)
+        return target_df.merge(right=loaded, how="inner", left_index=True, right_index=True, copy=False)
+
+    def test_same_as_merge(self):
+        def make(n):
+            df = pd.DataFrame({"__atable_index": [f"({i},)" for i in range(n)], "i": np.arange(n),
+                               "f": np.arange(n) / 3, "s": [f"s{i}" for i in range(n)],
+                               "b": np.arange(n) % 2 == 0, "o": [None] * n, "l": [[i] for i in range(n)]})
+            return df.set_index("__atable_index")
+
+        empty = pd.DataFrame(columns=["i", "x", "__atable_index"]).set_index("__atable_index")
+        duplicated = pd.concat([make(3), make(3)])
+        for loaded, locs in [(make(0), ["(1,)"]), (make(0), []), (make(10), []),
+                             (make(10), ["(3,)", "(1,)", "(99,)", "(0,)"]), (make(10), ["(99,)"]),
+                             (empty, ["(1,)"]), (duplicated, ["(1,)", "(2,)"])]:
+            expected = self.merge(locs, loaded)
+            got = atable._select_loaded_rows(loaded, locs, "__atable_index")
+            pd.testing.assert_frame_equal(expected, got, check_exact=True)
+            self.assertEqual(expected.index.name, got.index.name)
+            self.assertEqual(list(expected.dtypes), list(got.dtypes))
 
 
 if __name__ == '__main__':
