@@ -25,7 +25,9 @@ __since__ = "2023/03/01"
 import hashlib
 import io
 import json
+import numbers
 import os
+import re
 import sqlite3
 
 import pandas as pd
@@ -43,6 +45,19 @@ try:
 except ImportError:  # pragma: no cover
     _NA_STRINGS = {"", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "1.#IND", "1.#QNAN",
                    "<NA>", "N/A", "NA", "NULL", "NaN", "None", "n/a", "nan", "null"}
+
+
+_NUMBER_TEXT = re.compile(r"[+-]?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|inf|infinity)", re.IGNORECASE)
+
+
+def _parses_as_number(value):
+    """True if value is a number (not NaN) or a string that pandas would read as one."""
+    if isinstance(value, str):
+        return _NUMBER_TEXT.fullmatch(value.strip()) is not None
+    try:
+        return bool(value == value) and not isinstance(value, bool) and isinstance(value, numbers.Number)
+    except (TypeError, ValueError):
+        return False
 
 
 class PendingRowsConflictError(Exception):
@@ -86,9 +101,10 @@ class ColumnState:
             # Numbers that did not fit a numeric dtype (e.g., integers beyond int64 mixed with negative
             # values or missing values, which pandas then keeps as raw strings, "nan" included) may be
             # parsed as numbers when other rows are present: such columns are not supported
-            numeric = pd.to_numeric(non_null, errors="coerce")
-            not_numeric = non_null[numeric.isna()]
-            if all(isinstance(v, str) and v.strip() in _NA_STRINGS for v in not_numeric.values):
+            # (pd.to_numeric is deliberately not used: pandas 2.3 segfaults on strings such as
+            # '3e2293939291e1e1be7687...', which are common, e.g., in sha256 hex digests)
+            not_numeric = [v for v in non_null.values if not _parses_as_number(v)]
+            if all(isinstance(v, str) and v.strip() in _NA_STRINGS for v in not_numeric):
                 return cls.UNSUPPORTED
             return cls.OBJECT
         return cls.UNSUPPORTED

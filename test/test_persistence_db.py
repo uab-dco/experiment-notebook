@@ -110,7 +110,21 @@ class TestColumnState(unittest.TestCase):
     """Parsing a subset of rows with the forced dtypes gives the same result as parsing the whole file."""
 
     FIELDS = ["1", "-7", "2.5", "1e3", "inf", "", "nan", "None", "True", "False", "true", "abc",
-              "\"1,2\"", "0", "123456789012", "-0.0", "18446744073709551615"]
+              "\"1,2\"", "0", "123456789012", "-0.0", "18446744073709551615",
+              "3e2293939291e1e1be76879e845d1808ea99f7de532b2875e2e2f8d26106c1bb", "1E5", ".5", "5.", "+3", "1_0", " 7"]
+
+    def test_hex_digest_columns_do_not_crash_pandas(self):
+        """pandas 2.3 segfaults in pd.to_numeric on strings like this sha256 digest: it must not be used.
+        Run in a subprocess so that a crash is reported as a failure of this test only."""
+        import subprocess
+        import sys
+        code = ("import pandas as pd\n"
+                "from enb.persistence_db import ColumnState\n"
+                "s = pd.Series(['3e2293939291e1e1be76879e845d1808ea99f7de532b2875e2e2f8d26106c1bb', None, 'ab'],"
+                " dtype=object)\n"
+                "assert ColumnState.from_series(s) == ColumnState.OBJECT\n")
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr.decode()[-500:])
 
     def test_random_columns(self):
         rng = random.Random(1)
