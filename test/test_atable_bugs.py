@@ -6,6 +6,7 @@ __since__ = "2026/10/20"
 
 import dataclasses
 import os
+import shutil
 import tempfile
 import unittest
 
@@ -87,6 +88,7 @@ class TestIgnoredColumns(unittest.TestCase):
                 self.assertNotIn("b", df.columns)
                 self.assertEqual(list(df["a"]), [1, 1])
                 self.assertEqual(list(df["c"]), [3, 3])
+                enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
                 self.assertNotIn("b", pd.read_csv(csv_path).columns)
 
 
@@ -158,6 +160,7 @@ class TestNumpyIndices(unittest.TestCase):
                 target_indices=indices)
             self.assertEqual(list(df["a"]), [0, 2, 4])
             self.assertEqual(list(df["b"]), [100, 101, 102])
+            enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
             self.assertEqual(len(pd.read_csv(csv_path)), 3)
 
     def test_python_index_rows_with_new_columns(self):
@@ -223,6 +226,7 @@ class TestNumpyScalarLocs(unittest.TestCase):
             again = StampTable(index="i", csv_support_path=csv_path).get_df(
                 target_indices=list(np.arange(3)))
             self.assertEqual(list(first["stamp"]), list(again["stamp"]))
+            enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
             self.assertEqual(len(pd.read_csv(csv_path)), 3)
 
     def test_csv_written_with_numpy_locs_is_still_read(self):
@@ -231,14 +235,18 @@ class TestNumpyScalarLocs(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             csv_path = os.path.join(tmp, "t.csv")
             first = StampTable(index="i", csv_support_path=csv_path).get_df(target_indices=[0, 1, 2])
+            enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
             old = pd.read_csv(csv_path)
             old["__atable_index"] = [f"(np.int64({v}),)" for v in range(3)]
             old.to_csv(csv_path, index=False)
+            shutil.rmtree(atable.persistence_folder_of(csv_path))   # the old CSV is imported
+            enb.persistence_store._open_stores.clear()  # pylint: disable=protected-access
             for indices in ([0, 1, 2], list(np.arange(3))):
                 again = StampTable(index="i", csv_support_path=csv_path).get_df(target_indices=indices)
                 self.assertEqual(list(first["stamp"]), list(again["stamp"]))
             more = StampTable(index="i", csv_support_path=csv_path).get_df(target_indices=[0, 1, 2, 3])
             self.assertEqual(list(first["stamp"]), list(more["stamp"].iloc[:3]))
+            enb.persistence_store.export_registered_csvs()
             on_disk = pd.read_csv(csv_path)
             self.assertEqual(len(on_disk), 4)
             self.assertEqual(len(set(on_disk["__atable_index"])), 4)

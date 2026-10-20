@@ -134,6 +134,7 @@ class TestPersistenceStore(unittest.TestCase):
             os.remove(self.csv_path)
 
     def csv_bytes(self):
+        enb.persistence_store.export_registered_csvs()
         with open(self.csv_path, "rb") as f:
             return f.read()
 
@@ -156,7 +157,8 @@ class TestPersistenceStore(unittest.TestCase):
         assert not os.path.exists(self.folder) and not os.path.exists(self.csv_path)
         df = table.get_df(target_indices=list(range(5)), chunk_size=5)
         assert len(df) == 5
-        assert table.counts["checkpoint"] == 1 and table.counts["export"] == 1, table.counts
+        enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
+        assert table.counts["checkpoint"] == 1 and table.counts["export"] == 0, table.counts
         assert os.path.isdir(self.folder)
         first_bytes = self.csv_bytes()
         assert first_bytes.startswith(b"__atable_index,i,")
@@ -170,8 +172,8 @@ class TestPersistenceStore(unittest.TestCase):
         df = table.get_df(target_indices=list(range(5, 20)), chunk_size=4)
         assert len(df) == 15
         assert table.counts["checkpoint"] == 4, table.counts
-        # The CSV is exported once per get_df, not once per chunk
-        assert table.counts["export"] == 1, table.counts
+        # The CSV is not exported per chunk
+        assert table.counts["export"] == 0, table.counts
         persisted = read_persistence(self.csv_path)
         assert list(persisted["i"]) == list(range(20))
         assert (persisted["square"] == persisted["i"] ** 2).all()
@@ -180,41 +182,53 @@ class TestPersistenceStore(unittest.TestCase):
         assert new_bytes.count(b"\n") == 21, new_bytes.count(b"\n")
         assert persistence_store(self.csv_path).blocks[0]["file"] != before_blocks[0]["file"]
 
-    def test_csv_is_exported_once_and_only_if_changed(self):
+    def test_csv_is_exported_at_exit_only_if_changed(self):
+        """get_df only registers the CSV export (done when the process exits); the exit export writes the CSV
+        only if the stored table changed since the last export."""
+        ps._csv_exports.clear()  # pylint: disable=protected-access
+        registered = lambda: os.path.abspath(self.csv_path) in ps._csv_exports  # pylint: disable=protected-access
         table = self.new_table()
         table.get_df(target_indices=list(range(10)), chunk_size=2)
-        assert table.counts["checkpoint"] == 5 and table.counts["export"] == 1
+        assert table.counts["checkpoint"] == 5 and table.counts["export"] == 0
+        assert not os.path.exists(self.csv_path) and registered()
+        ps.export_registered_csvs()
         content, stat = self.csv_bytes(), os.stat(self.csv_path).st_mtime_ns
+        assert content.startswith(b"__atable_index,i,") and not registered()
         # Nothing changes: the CSV is not written again
         table = self.new_table()
         table.get_df(target_indices=list(range(10)), chunk_size=2)
-        assert table.counts["checkpoint"] == 0
-        assert os.stat(self.csv_path).st_mtime_ns == stat and self.csv_bytes() == content
-        # write_csv=False: the store changes, the CSV does not
+        assert table.counts["checkpoint"] == 0 and registered()
+        ps.export_registered_csvs()
+        assert os.stat(self.csv_path).st_mtime_ns == stat
+        # write_csv=False: the store changes, nothing is registered, the CSV does not
         table = self.new_table()
         table.get_df(target_indices=list(range(12)), chunk_size=2, write_csv=False)
-        assert table.counts["export"] == 0 and self.csv_bytes() == content
-        assert len(read_persistence(self.csv_path)) == 12
-        # ... until the next call that exports
-        table = self.new_table()
-        table.get_df(target_indices=list(range(12)))
-        assert table.counts["checkpoint"] == 0 and table.counts["export"] == 1
-        assert len(pd.read_csv(self.csv_path)) == 12
+        assert not registered()
+        ps.export_registered_csvs()
+        assert os.stat(self.csv_path).st_mtime_ns == stat and len(read_persistence(self.csv_path)) == 12
+        # ... until a call that registers it, with new table objects each time and many get_df calls
+        for count in (12, 13, 14):
+            table = self.new_table()
+            table.get_df(target_indices=list(range(count)))
+        ps.export_registered_csvs()
+        assert len(pd.read_csv(self.csv_path)) == 14
         # The option sets the default
         original = enb.config.options.write_csv
         try:
             enb.config.options.write_csv = False
-            table = self.new_table()
-            table.get_df(target_indices=list(range(14)))
-            assert table.counts["export"] == 0
-            assert len(pd.read_csv(self.csv_path)) == 12
+            self.new_table().get_df(target_indices=list(range(16)))
+            assert not registered()
         finally:
             enb.config.options.write_csv = original
+        # Explicit export: now, and it is not repeated when up to date
+        table = self.new_table()
+        assert table.export_csv() and len(pd.read_csv(self.csv_path)) == 16
+        assert not table.export_csv() and table.export_csv(force=True)
         # A deleted CSV is exported again
         os.remove(self.csv_path)
-        table = self.new_table()
-        table.get_df(target_indices=list(range(14)))
-        assert len(pd.read_csv(self.csv_path)) == 14
+        self.new_table().get_df(target_indices=list(range(16)))
+        ps.export_registered_csvs()
+        assert len(pd.read_csv(self.csv_path)) == 16
 
     def test_export_is_what_the_previous_implementation_wrote(self):
         """The previous implementation wrote DataFrame.to_csv(index=True) of the whole table: same bytes now,
@@ -238,6 +252,7 @@ class TestPersistenceStore(unittest.TestCase):
         table = Kinds(index="idx", csv_support_path=self.csv_path)
         table.get_df(target_indices=list(range(25)), chunk_size=4)
         expected = table.load_saved_df().to_csv(index=True)
+        enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
         with open(self.csv_path, "rb") as f:
             assert f.read() == expected.encode()
         assert expected.startswith("__atable_index,idx,i,f,s,b,gap,row_created,row_updated\n")
@@ -252,6 +267,7 @@ class TestPersistenceStore(unittest.TestCase):
             table = self.new_table(DeterministicTable)
             table.get_df(target_indices=list(range(12)), chunk_size=chunk_size)
             assert (table.counts["checkpoint"] > 1) == (chunk_size is not None)
+            enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
             results.append(timestamp.sub(b"TS", self.csv_bytes()))
         assert results[0] == results[1]
 
@@ -263,16 +279,18 @@ class TestPersistenceStore(unittest.TestCase):
         table.get_df(target_indices=list(range(3, 6)))
         persisted = read_persistence(self.csv_path)
         assert (persisted["single"] == 0.1).all(), persisted["single"]
+        enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
         assert b",0.1\n" in self.csv_bytes() or b",0.1," in self.csv_bytes()
 
     def test_first_chunk_of_existing_complete_rows_does_not_write(self):
         table = self.new_table()
         table.get_df(target_indices=list(range(10)), chunk_size=3)
+        enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
         content = self.csv_bytes()
         version = persistence_store(self.csv_path).version
         table = self.new_table()
         table.get_df(target_indices=list(range(10)), chunk_size=3)
-        assert table.counts["checkpoint"] == 0 and table.counts["export"] == 1, table.counts
+        assert table.counts["checkpoint"] == 0 and table.counts["export"] == 0, table.counts
         assert persistence_store(self.csv_path).version == version
         assert self.csv_bytes() == content
 
@@ -417,6 +435,7 @@ class TestPersistenceStore(unittest.TestCase):
         assert "name" not in persisted.columns and "ratio" not in persisted.columns, list(persisted.columns)
         assert sorted(persisted["i"]) == list(range(12))
         assert not persisted.isnull().any().any()
+        enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
         assert "name" not in pd.read_csv(self.csv_path).columns
         table = self.new_table(Fewer)
         table.get_df(target_indices=list(range(12, 18)), chunk_size=2)
@@ -485,6 +504,7 @@ class TestPersistenceStore(unittest.TestCase):
             self.reset()
             table = self.new_table()
             table.get_df(target_indices=list(range(4)), chunk_size=2)
+            enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
             content = self.csv_bytes()
             store = ps.get_store(self.folder, "__atable_index")
             calls = []
@@ -516,6 +536,7 @@ class TestPersistenceStore(unittest.TestCase):
             persisted = read_persistence(self.csv_path)
             assert persisted["__atable_index"].is_unique and sorted(persisted["i"]) == list(range(20))
             assert (persisted["square"] == persisted["i"] ** 2).all()
+            enb.persistence_store.export_registered_csvs()
             assert len(pd.read_csv(self.csv_path)) == 20
             live = {b["file"] for b in persistence_store(self.csv_path).blocks}
             assert {f for f in os.listdir(self.folder) if f.startswith("block_")} == live
@@ -577,6 +598,7 @@ class TestPersistenceStore(unittest.TestCase):
         """With no Parquet folder, an existing CSV file is imported (and left untouched)."""
         table = self.new_table()
         table.get_df(target_indices=list(range(8)), chunk_size=4)
+        enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
         old_csv = self.csv_bytes()
         expected = pd.read_csv(self.csv_path, low_memory=False)
         shutil.rmtree(self.folder)
@@ -591,11 +613,13 @@ class TestPersistenceStore(unittest.TestCase):
         df = table.get_df(target_indices=list(range(12)), chunk_size=4)
         assert len(df) == 12
         assert len(read_persistence(self.csv_path)) == 12
+        enb.persistence_store.export_registered_csvs()
         assert len(pd.read_csv(self.csv_path)) == 12
 
     def test_duplicated_rows_in_old_csv_are_repaired(self):
         table = self.new_table(BaseTable)
         table.get_df(target_indices=list(range(6)))
+        enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
         with open(self.csv_path, "rb") as f:
             lines = f.read().split(b"\n")
         with open(self.csv_path, "wb") as f:
@@ -643,6 +667,7 @@ class TestPersistenceStore(unittest.TestCase):
     def test_remove_persistence(self):
         table = self.new_table()
         table.get_df(target_indices=list(range(4)))
+        enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
         assert os.path.isdir(self.folder) and os.path.isfile(self.csv_path)
         table.remove_persistence()
         assert not os.path.exists(self.folder) and not os.path.exists(self.csv_path)
@@ -720,6 +745,7 @@ class TestExperimentPersistence(unittest.TestCase):
                     check(df, persisted, paths)
 
                     # A new run changes nothing
+                    enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
                     before = open(exp.csv_support_path, "rb").read()
                     exp = make_experiment(paths, 2)
                     exp.get_df(chunk_size=chunk_size)
@@ -739,6 +765,7 @@ class TestExperimentPersistence(unittest.TestCase):
                 assert len(df) == 2 * len(all_paths)
                 assert (df["scaled_size"] == df["size_bytes"] * df["param_dict"].apply(lambda d: d["k"])).all()
 
+            enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
             self.run_experiment(make_experiment, paths, (1, 4, None), check)
 
     def test_lossless_compression_experiment(self):
@@ -756,6 +783,7 @@ class TestExperimentPersistence(unittest.TestCase):
                 assert (df["compressed_size_bytes"] == df["size_bytes"]).all()
                 assert not persisted.isnull().any().any()
 
+            enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
             self.run_experiment(make_experiment, paths, (1, 3, None), check)
 
 

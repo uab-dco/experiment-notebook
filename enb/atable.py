@@ -49,8 +49,10 @@ The working persistence of a table with `csv_support_path=<dir>/persistence_<Tab
 `<dir>/<Table>.parquet/` (see :mod:`enb.persistence_store`): Apache Parquet blocks of up to
 `options.persistence_block_rows` rows and a manifest that is replaced atomically at the end of every chunk, so that
 a killed run never leaves a partial row. Only one process can write to a table at a time (a second live writer gets
-a `StoreLockedError`). The CSV file is an export of the table, written once at the end of each `get_df` call if the
-table changed (unless `write_csv=False` or `options.write_csv` is False); an existing CSV of previous enb versions
+a `StoreLockedError`). The CSV file is an export of the table, written once when the process exits (including sys.exit, Ctrl-C and
+SIGTERM) if the table changed and `write_csv` is not False (see `options.write_csv`), or when `export_csv()` or
+`enb export-csv` is called. If the process is killed without a chance to exit, the CSV stays stale until the next export;
+the persistence folder is always intact. An existing CSV of previous enb versions
 is imported automatically when the folder does not exist.
 
 
@@ -655,9 +657,9 @@ _persistence_scope_depths = {}
 
 
 def with_persistence_scope(fun):
-    """Decorator for the get_df methods of ATable subclasses. The outermost call of a table ends by exporting
-    the table to its CSV file (once, and only if the table changed since the last export), unless
-    its `write_csv` argument (default: enb.config.options.write_csv) is False.
+    """Decorator for the get_df methods of ATable subclasses. The outermost call of a table makes the
+    stored data durable and, unless its `write_csv` argument (default: enb.config.options.write_csv) is False,
+    registers the table for the CSV export that happens once when the process exits (if it changed).
     """
     signature = inspect.signature(fun)
 
@@ -673,7 +675,7 @@ def with_persistence_scope(fun):
                 if write_csv is None:
                     write_csv = options.write_csv
                 if write_csv:
-                    self.export_csv()
+                    self._register_csv_export()
                 self._sync_persistence()
             return result
         finally:
@@ -1063,9 +1065,11 @@ class ATable(metaclass=MetaTable):
         :param progress_tracker: if not None, the enb.progress.ProgressTracker
           instance being used to keep track of an ATable instance at an upper level.
         :param write_csv: if True, the table is exported to its CSV file (`csv_support_path`, in the format
-          of previous enb versions) once at the end of this call, only if it changed since the last export.
-          The working persistence is the Parquet folder `persistence_folder`, which is always updated after each
-          chunk. If None (default), enb.config.options.write_csv (True by default) is used.
+          of previous enb versions) once, when the process exits, and only if it changed since the last export
+          (see also :meth:`export_csv` to export right away). The export is skipped if the process is killed
+          without a chance to exit (SIGKILL, crash): the persistence is intact, the CSV stays stale until the next export
+          (`enb export-csv`). The working persistence is the Parquet folder `persistence_folder`, which is always
+          updated after each chunk. If None (default), enb.config.options.write_csv (True by default) is used.
 
         :return: a DataFrame instance containing the requested data
         :raises: CorruptedTableError, ColumnFailedError, when an error is
@@ -1837,6 +1841,13 @@ class ATable(metaclass=MetaTable):
                 msg_after=" exported"):
             store.export_csv(self.csv_support_path, text_encoders=encoders)
         return True
+
+    def _register_csv_export(self):
+        """Ask for the CSV export of this table when the process exits (only if the table is stale then)."""
+        folder = self.persistence_folder
+        if folder is not None:
+            enb.persistence_store.register_csv_export(
+                self.csv_support_path, folder, self.private_index_column)
 
     def _sync_persistence(self):
         """Make the stored data durable (fsync) if this process wrote any."""

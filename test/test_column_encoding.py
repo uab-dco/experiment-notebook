@@ -6,6 +6,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/10/20"
 
 import dataclasses
+import enb
 import os
 import pickle
 import shutil
@@ -118,6 +119,7 @@ class TestSafeLoader(unittest.TestCase):
         csv_path = make_path(self.tmp)
         table = LiteralTable(index="i", csv_support_path=csv_path)
         table.get_df(target_indices=[1, 2])
+        enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
         df = pd.read_csv(csv_path, dtype=str)
         df.loc[0, "d"] = f"__import__('os').system('touch {self.marker}')"
         df.to_csv(csv_path, index=False)
@@ -135,6 +137,7 @@ class TestSafeLoader(unittest.TestCase):
         csv_path = make_path(self.tmp)
         table = LiteralTable(index="i", csv_support_path=csv_path)
         table.get_df(target_indices=[1, 2])
+        enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
         df = pd.read_csv(csv_path, dtype=str)
         df.loc[0, "p"] = repr(self.malicious())
         df.loc[1, "p"] = repr(pickle.dumps(Point(1, 2.0, [], {})))
@@ -188,6 +191,7 @@ class TestRoundTrips(unittest.TestCase):
     def test_export_text_format(self):
         indices = [1, 2]
         LiteralTable(index="i", csv_support_path=self.csv_path).get_df(target_indices=indices)
+        enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
         exported = pd.read_csv(self.csv_path, dtype=str)
         # The text of dict/list columns is the one previous enb versions wrote (str of the value)
         expected_d = str({1: 2, "k": (1, 2.5, "x"), 3.5: [1, [2, (3, 4)]], (1, 2): {7, 8}})
@@ -206,6 +210,7 @@ class TestRoundTrips(unittest.TestCase):
     def test_import_round_trip(self):
         indices = [1, 2, 3]
         LiteralTable(index="i", csv_support_path=self.csv_path).get_df(target_indices=indices)
+        enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
         with open(self.csv_path, "rb") as csv_file:
             exported = csv_file.read()
         shutil.rmtree(atable.persistence_folder_of(self.csv_path))
@@ -257,6 +262,7 @@ class TestNumpyScalars(unittest.TestCase):
             self.assertEqual(df["l"].iloc[1], [2, {3}])
             self.assertIs(type(list(df["d"].iloc[0])[0]), int)
             self.assertIs(type(df["d"].iloc[0][1]), float)
+            enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
             exported = pd.read_csv(path, dtype=str)
             self.assertEqual(exported["d"].iloc[0], str(expected_d))
             shutil.rmtree(atable.persistence_folder_of(path))
@@ -364,6 +370,7 @@ class TestNonPersistentColumns(unittest.TestCase):
             path = os.path.join(tmp, "persistence_T.csv")
             df = T(index="i", csv_support_path=path).get_df(target_indices=[1, 2])
             self.assertEqual(len(df), 2)
+            enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
             self.assertNotIn("transient", pd.read_csv(path).columns)
             df = T(index="i", csv_support_path=path).get_df(target_indices=[1, 2])
             with open(calls_path) as calls_file:
