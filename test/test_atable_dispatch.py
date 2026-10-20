@@ -74,6 +74,28 @@ class TestDispatch(unittest.TestCase):
                 df = table.get_df(target_indices=list(range(20, 25)), chunk_size=chunk_size)
                 self.assertEqual(list(df["offset"]), [i + 1000 for i in range(20, 25)])
 
+    def test_reuse_row_context(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            old_tmp_dir = enb.config.options.base_tmp_dir
+            old_cpu_limit = enb.config.options.cpu_limit
+            enb.config.options.base_tmp_dir = tmp_dir
+            enb.config.options.cpu_limit = 2
+            try:
+                table = DispatchTable(index="i")
+                table.reuse_row_context = True
+                df = table.get_df(target_indices=list(range(40)), chunk_size=20)
+                self.assertEqual(list(df["square"]), [i * i for i in range(40)])
+                # Some worker computed more than one row with the same table copy
+                self.assertGreater(df["mutations"].max(), 1)
+                # The context files are removed after each chunk
+                self.assertEqual([f for f in os.listdir(tmp_dir) if f.startswith("enb_row_context_")], [])
+                table = DispatchTable(index="i")
+                df = table.get_df(target_indices=list(range(40)), chunk_size=20)
+                self.assertEqual(set(df["mutations"]), {1})
+            finally:
+                enb.config.options.base_tmp_dir = old_tmp_dir
+                enb.config.options.cpu_limit = old_cpu_limit
+
     def test_existing_row_data_is_received(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             csv_path = os.path.join(tmp_dir, "persistence.csv")

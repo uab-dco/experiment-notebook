@@ -750,6 +750,11 @@ class ATable(metaclass=MetaTable):
     #: If None, the persistence database (prototype) is used if and only if
     #: enb.config.options.persistence_db is True. If True or False, it overrides that option for this table.
     use_persistence_db = None
+    #: If True, each parallel worker unpickles this table and its column functions once per chunk and reuses
+    #: them for all its rows of that chunk (faster when the table is large, e.g., an Experiment with a large
+    #: dataset). If False (default), every row receives a fresh copy, so changes made to the table instance
+    #: while computing a row are never seen by other rows.
+    reuse_row_context = False
 
     def __init__(self, index="index", csv_support_path=None,
                  column_to_properties=None,
@@ -1556,16 +1561,22 @@ class ATable(metaclass=MetaTable):
             serialized_context = _serialize_row_context(atable_instance=self,
                                                         column_fun_tuples=column_fun_tuples,
                                                         empty_df=target_df.iloc[:0])
+            # The context is written once to a temporary file, which each worker reads once,
+            # instead of being sent with every row (it may be large, e.g., the dataset table of an Experiment)
+            context_path, context_token = _write_row_context_file(serialized_context)
             target_df_positions = {loc: i for i, loc in enumerate(target_df.index)}
             pending_ids = []
             for index in target_indices:
                 loc = indices_to_internal_loc(index)
                 position = target_df_positions.get(loc)
                 pending_ids.append(parallel_compute_one_row_serialized.start(
-                    serialized_context=serialized_context,
+                    serialized_context=serialized_context if context_path is None else None,
                     row_df=target_df.iloc[[position]] if position is not None else None,
-                    index=index, loc=loc, overwrite=overwrite))
+                    index=index, loc=loc, overwrite=overwrite,
+                    context_path=context_path, context_token=context_token,
+                    reuse_context=bool(self.reuse_row_context)))
         else:
+            context_path = None
             pending_ids = [parallel_compute_one_row.start(
                 atable_instance=self,
                 filtered_df=target_df,
@@ -1574,21 +1585,28 @@ class ATable(metaclass=MetaTable):
                 overwrite=overwrite)
                 for index in target_indices]
 
-        # Iterating a progressive getter continues until all rows are obtained
-        with enb.logger.debug_context(
-                f"Parallel computation of {len(pending_ids)} "
-                f"rows using {self.__class__.__name__} [CPU limit: {enb.config.options.cpu_limit}]",
-                sep="...\n"):
-            progressive_getter = enb.parallel.ProgressiveGetter(
-                id_list=pending_ids,
-                iteration_period=self.progress_report_period,
-                alive_bar=None)
-            for _ in progressive_getter:
-                if not progress_tracker:
-                    enb.logger.debug(progressive_getter.report())
-                else:
-                    progress_tracker.update_chunk_completed_rows(len(progressive_getter.completed_ids))
-            computed_series = enb.parallel.get(pending_ids)
+        try:
+            # Iterating a progressive getter continues until all rows are obtained
+            with enb.logger.debug_context(
+                    f"Parallel computation of {len(pending_ids)} "
+                    f"rows using {self.__class__.__name__} [CPU limit: {enb.config.options.cpu_limit}]",
+                    sep="...\n"):
+                progressive_getter = enb.parallel.ProgressiveGetter(
+                    id_list=pending_ids,
+                    iteration_period=self.progress_report_period,
+                    alive_bar=None)
+                for _ in progressive_getter:
+                    if not progress_tracker:
+                        enb.logger.debug(progressive_getter.report())
+                    else:
+                        progress_tracker.update_chunk_completed_rows(len(progressive_getter.completed_ids))
+                computed_series = enb.parallel.get(pending_ids)
+        finally:
+            if context_path is not None:
+                try:
+                    os.remove(context_path)
+                except OSError:
+                    pass
 
         # Verify that everything went well
         found_exceptions = [e for e in computed_series if
@@ -2248,6 +2266,21 @@ def parallel_compute_one_row(atable_instance, filtered_df, index, loc,
 _SERIALIZE_ROW_CONTEXT_ONCE = not enb.parallel_ray.is_ray_enabled()
 
 
+def _write_row_context_file(serialized_context):
+    """Write the serialized row context to a temporary file in options.base_tmp_dir.
+    Return (path, token), or (None, None) if it cannot be written (it is then sent with every row)."""
+    # pylint: disable=import-outside-toplevel
+    import tempfile
+    import uuid
+    try:
+        descriptor, path = tempfile.mkstemp(prefix="enb_row_context_", dir=options.base_tmp_dir)
+        with os.fdopen(descriptor, "wb") as context_file:
+            context_file.write(serialized_context)
+        return path, uuid.uuid4().hex
+    except OSError:
+        return None, None
+
+
 def _serialize_row_context(atable_instance, column_fun_tuples, empty_df):
     """Serialize the arguments shared by all rows of a chunk, exactly as the local
     engine would serialize them for each row."""
@@ -2257,15 +2290,21 @@ def _serialize_row_context(atable_instance, column_fun_tuples, empty_df):
 
 
 @enb.parallel.parallel()
-def parallel_compute_one_row_serialized(serialized_context, row_df, index, loc, overwrite):
+def parallel_compute_one_row_serialized(serialized_context, row_df, index, loc, overwrite,
+                                        context_path=None, context_token=None, reuse_context=False):
     """Wrapper for :meth:`ATable.compute_one_row` that receives the table and
-    column functions serialized (see `_serialize_row_context`), and only the data of
-    its row (`row_df`, a one-row slice of the chunk's target df, or None if the row
-    is not in it).
+    column functions serialized (see `_serialize_row_context`), either as bytes or as the path
+    of a file written once per chunk, and only the data of its row (`row_df`, a one-row slice
+    of the chunk's target df, or None if the row is not in it).
     """
-    # pylint: disable=import-outside-toplevel
-    import dill
-    atable_instance, column_fun_tuples, empty_df = dill.loads(serialized_context)
+    # pylint: disable=import-outside-toplevel,too-many-arguments
+    if serialized_context is None:
+        from enb import _row_context
+        atable_instance, column_fun_tuples, empty_df = _row_context.get_context(
+            context_path=context_path, context_token=context_token, reuse=reuse_context)
+    else:
+        import dill
+        atable_instance, column_fun_tuples, empty_df = dill.loads(serialized_context)
     return atable_instance.compute_one_row(
         filtered_df=row_df if row_df is not None else empty_df,
         index=index,
