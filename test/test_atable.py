@@ -149,22 +149,28 @@ class FailingTable(enb.atable.ATable):
 
 class TestSummaryTable(unittest.TestCase):
     def test_summary_table(self):
-        base_table = enb.sets.FilePropertiesTable()
-
         target_paths = [
             p for p in glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), "*"))
             if os.path.isfile(p)]
 
-        for chunk_size in range(1, len(target_paths) + 1):
-            enb.config.options.chunk_size = chunk_size
+        original_chunk_size = enb.config.options.chunk_size
+        try:
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                base_table = enb.sets.FilePropertiesTable(
+                    csv_support_path=os.path.join(tmp_dir, "persistence_FilePropertiesTable.csv"))
+                for chunk_size in range(1, len(target_paths) + 1):
+                    enb.config.options.chunk_size = chunk_size
 
-            base_df = base_table.get_df(target_indices=target_paths)
+                    base_df = base_table.get_df(target_indices=target_paths)
 
-            summary_table = enb.atable.SummaryTable(full_df=base_df)
-            summary_df = summary_table.get_df()
+                    summary_table = enb.atable.SummaryTable(full_df=base_df)
+                    summary_df = summary_table.get_df()
 
-            assert summary_df.iloc[0]["group_label"].lower() == "all", summary_df.iloc[0]["group_label"]
-            assert summary_df.iloc[0]["group_size"] == len(target_paths)
+                    assert summary_df.iloc[0]["group_label"].lower() == "all", \
+                        summary_df.iloc[0]["group_label"]
+                    assert summary_df.iloc[0]["group_size"] == len(target_paths)
+        finally:
+            enb.config.options.chunk_size = original_chunk_size
 
 
 class CustomType:
