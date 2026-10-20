@@ -245,5 +245,18 @@ class TestEmptyNonScalarCells(unittest.TestCase):
             self.assertEqual(list(df["l"]), [[1, 2], [1, 2]])
 
 
+class TestChunkSizeOption(unittest.TestCase):
+    def test_chunk_size_can_be_reset_to_default(self):
+        """options.chunk_size defaults to None, but setting it back to None raised TypeError."""
+        original_chunk_size = options.chunk_size
+        try:
+            options.chunk_size = 3
+            self.assertEqual(options.chunk_size, 3)
+            options.chunk_size = None
+            self.assertIsNone(options.chunk_size)
+        finally:
+            options.chunk_size = original_chunk_size
+
+
 if __name__ == '__main__':
     unittest.main()

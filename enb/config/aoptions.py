@@ -155,8 +155,9 @@ class ExecutionOptions:
         """Chunk size used when running ATable's get_df().
         Each processed chunk is made persistent before processing the next one.
         This parameter can be used to control the trade-off between error tolerance and overall speed.
+        If None (the default), each get_df call processes all its rows in a single chunk.
         """
-        return int(value)
+        return int(value) if value is not None else None
 
     @OptionsBase.property(action=_singleton_cli.PositiveIntegerAction)
     def repetitions(self, value):
