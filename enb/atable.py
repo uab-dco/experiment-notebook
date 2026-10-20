@@ -1321,7 +1321,9 @@ class ATable(metaclass=MetaTable):
                 # there is less memory (and possibly network traffic) footprint.
                 loaded_df=loaded_table,
                 target_df=target_df,
-                target_indices=null_target_indices + missing_target_indices,
+                # With overwrite, all target rows are computed again, not only the incomplete ones
+                target_indices=list(target_indices) if overwrite
+                else null_target_indices + missing_target_indices,
                 target_columns=target_columns,
                 overwrite=overwrite,
                 progress_tracker=progress_tracker)
