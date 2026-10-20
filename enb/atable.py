@@ -752,9 +752,11 @@ class ATable(metaclass=MetaTable):
     #: enb.config.options.persistence_db is True. If True or False, it overrides that option for this table.
     use_persistence_db = None
     #: If True, each parallel worker unpickles this table and its column functions once per chunk and reuses
-    #: them for all its rows of that chunk (faster when the table is large, e.g., an Experiment with a large
-    #: dataset). If False (default), every row receives a fresh copy, so changes made to the table instance
-    #: while computing a row are never seen by other rows.
+    #: them, without any isolation, for all its rows of that chunk (fastest; changes made to the table instance
+    #: while computing a row are seen by the next rows of the same worker). If False (default), every row
+    #: receives a pristine copy, so changes made to the table instance while computing a row are never seen
+    #: by other rows: each worker unpickles the table once per chunk and gives each row a deep copy of it
+    #: (if the table cannot be deep-copied, a fresh copy is unpickled for every row instead).
     reuse_row_context = False
 
     def __init__(self, index="index", csv_support_path=None,
