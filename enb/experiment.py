@@ -233,8 +233,10 @@ class Experiment(enb.atable.ATable):
 
         :param target_indices: list of file paths to be processed. If None,
           self.target_file_paths is used instead.
-        :param chunk_size: if not None, a positive integer that determines
-          the number of table rows that are processed before made persistent.
+        :param chunk_size: deprecated, see `enb.config.options.save_period` and
+          :meth:`enb.atable.ATable.get_df`. If not None, a positive integer that determines
+          the number of table rows (the size of a chunk, the unit of task computation and checkpointing)
+          that are processed before made persistent. If None, chunks are adaptive.
         :param overwrite: if not None, a flag determining whether existing
           values should be calculated again. If none, options
         :param write_csv: see :meth:`enb.atable.ATable.get_df`.
@@ -260,31 +262,31 @@ class Experiment(enb.atable.ATable):
         enb.logger.info(f"Computing {self.__class__.__name__} ({len(self.column_to_properties)} columns)...")
         enb.logger.debug(f"({len(self.tasks)} tasks, {len(target_indices)} indices)")
 
-        chunk_size = chunk_size if chunk_size is not None \
-            else options.chunk_size
-        chunk_size = chunk_size if chunk_size is not None \
-            else len(target_indices)
-
-        chunks = [target_indices[i:i + chunk_size]
-                  for i in range(0, len(target_indices), chunk_size)]
+        # A chunk is the unit of task computation and checkpointing
+        fixed_size, adaptive = enb.atable.resolve_chunking(chunk_size)
+        chunks = enb.atable.iter_chunks(target_indices, fixed_size, adaptive)
 
         if enb.progress.is_progress_enabled():
-            progress_tracker = enb.progress.ProgressTracker(atable=self,
-                                                            row_count=len(target_indices),
-                                                            chunk_size=chunk_size).__enter__()
+            progress_tracker = enb.progress.ProgressTracker(
+                atable=self, row_count=len(target_indices),
+                chunk_size=None if adaptive else (
+                    fixed_size if fixed_size is not None else len(target_indices))).__enter__()
         else:
             progress_tracker = False
         try:
+            rows_before = 0
             for chunk_index, chunk in enumerate(chunks):
+                chunk_start = rows_before
+                rows_before += len(chunk)
                 with enb.logger.debug_context(
-                        f"Computing experiment chunk "
-                        f"{chunk_index}/{len(chunks) - 1} "
-                        f"({100 * chunk_index / len(chunks):.2f}%-"
-                        f"{min(100, 100 * (chunk_index + 1) / len(chunks)):.2f}%) "
+                        f"Computing experiment chunk #{chunk_index} "
+                        f"({len(chunk)} rows, "
+                        f"{100 * chunk_start / len(target_indices):.2f}%-"
+                        f"{100 * rows_before / len(target_indices):.2f}%) "
                         f"@ {datetime.datetime.now()}",
                         sep="...\n",
                         msg_after=f"Completed {self.__class__.__name__} "
-                                  f"chunk #{chunk_index}/{len(chunks) - 1}"):
+                                  f"chunk #{chunk_index}"):
                     try:
                         old_tasks = list(self.tasks)
                         old_tasks_by_name = dict(self.tasks_by_name)
@@ -303,7 +305,7 @@ class Experiment(enb.atable.ATable):
                         self.tasks_by_name = old_tasks_by_name
 
                 if progress_tracker:
-                    progress_tracker.complete_chunk()
+                    progress_tracker.complete_chunk(rows=len(chunk))
         finally:
             if progress_tracker:
                 progress_tracker.__exit__(None, None, None)

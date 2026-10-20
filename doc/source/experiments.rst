@@ -207,13 +207,32 @@ An example output could be as follows:
      - 80
 
 
+Saving results: chunks and `save_period`
+-----------------------------------------
+
+The rows of a table are computed in *chunks*: a chunk is the unit of task computation and checkpointing,
+i.e., the results of a chunk are made persistent before the next one is started. If a run is interrupted,
+only the work of the chunk in progress is lost.
+
+By default, enb saves the results every `save_period` seconds (60 by default, set with the `--save_period`
+command-line option or the `save_period` entry of `enb.ini`). The number of rows per chunk is adaptive:
+the first chunk is a small probe, and the size of each following chunk is chosen from the observed speed
+(including the time spent saving) so that it takes about `save_period` seconds. Rows that are already
+stored take almost no time, so chunks quickly grow when nothing needs to be computed.
+
+The `chunk_size` option (and the `chunk_size` argument of `get_df`) is deprecated. If it is given,
+it overrides `save_period`: chunks then have a fixed number of rows (`-1` requests a single chunk with all the rows),
+and enb logs a message once. The chunk size only affects when results are saved, never the results.
+
+Note that if some rows fail, the error is reported after the chunk that contains them.
+
 Speed: sharing the table between rows (`reuse_row_context`)
 ------------------------------------------------------------
 
 Rows are computed in parallel by worker processes. By default, each worker receives
 the table (and its column functions and tasks, e.g., codecs) **once per chunk**, and uses that one
 copy for all the rows it computes in the chunk. The copy is discarded when the chunk ends.
-(Here, a *chunk* is the unit of task computation and checkpointing, see the `chunk_size` option.)
+(Here, a *chunk* is the unit of task computation and checkpointing, see the previous section.)
 For a compression experiment with 1,673 files and 16 codecs on 4 CPUs, this
 raised the throughput from about 600 to about 1,470 rows per second compared to giving each row its own
 copy of the table.

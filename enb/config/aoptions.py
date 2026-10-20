@@ -164,10 +164,11 @@ class ExecutionOptions:
 
     @OptionsBase.property(type=int)
     def chunk_size(self, value):
-        """Chunk size used when running ATable's get_df().
-        Each processed chunk is made persistent before processing the next one.
-        This parameter can be used to control the trade-off between error tolerance and overall speed.
-        If None (the default), each get_df call processes all its rows in a single chunk.
+        """Deprecated: use save_period instead.
+        If not None, a fixed number of rows per chunk used when running ATable's get_df(), which overrides
+        save_period. A chunk is the unit of task computation and checkpointing: each processed chunk is
+        made persistent before processing the next one.
+        If None (the default), the chunk size is adaptive so that results are saved every save_period seconds.
         """
         return int(value) if value is not None else None
 
@@ -194,6 +195,19 @@ class ExecutionOptions:
         The trade-off for rare error condition detection is a slower execution time.
         """
         return bool(value)
+
+    @OptionsBase.property(type=float)
+    def save_period(self, value):
+        """Target number of seconds between two saves of the results to persistent storage (default 60).
+        The tables' get_df() process the rows in chunks (the unit of task computation and checkpointing)
+        whose size is adapted to the observed speed so that each chunk takes about save_period seconds,
+        including its saving time. Shorter periods lose less work if a run is interrupted; longer periods
+        spend less time saving. The (deprecated) chunk_size option overrides this one.
+        """
+        value = float(value)
+        if value <= 0:
+            raise ValueError(f"save_period must be positive, not {value}")
+        return value
 
     @OptionsBase.property(action="store_true")
     def persistence_db(self, value):
