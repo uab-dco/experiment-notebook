@@ -1031,7 +1031,7 @@ class ATable(metaclass=MetaTable):
     # Methods to generate a DataFrame instance with the requested data
     @with_persistence_db
     @with_persistence_cache
-    def get_df(self, target_indices=None, target_columns=None,
+    def get_df(self, target_indices=None,
                fill=None, overwrite=None, chunk_size=None,
                progress_tracker=None, write_csv=True):
         """Core method for all |ATable| subclasses to obtain the table's content.
@@ -1074,9 +1074,6 @@ class ATable(metaclass=MetaTable):
 
         :param target_indices: list of indices that are to be contained in
           the table, or None to infer automatically from the dataset.
-        :param target_columns: if not None, it must be a list of column names
-          (defined for this class) that are to be obtained for the specified
-          indices. If None, all columns are used.
         :param fill: If True or False, it determines whether values are
           computed for the selected indices. If None, values are only computed
           if enb.config.options.no_new_results is False.
@@ -1117,10 +1114,9 @@ class ATable(metaclass=MetaTable):
         # modules for more information.
         enb.parallel.init()
 
-        target_columns = target_columns if target_columns is not None else list(
-            self.column_to_properties.keys())
-        # Ignored columns are neither computed nor stored
-        target_columns = [c for c in target_columns if c not in self.ignored_columns]
+        # All columns are computed, except the ignored ones (neither computed nor stored)
+        target_columns = [c for c in self.column_to_properties.keys()
+                          if c not in self.ignored_columns]
 
         overwrite = overwrite if overwrite is not None else options.force
         fill = fill if fill is not None else not options.no_new_results
@@ -1234,7 +1230,7 @@ class ATable(metaclass=MetaTable):
         computations are done, and then the persistent storage is updated if
         needed.
 
-        :param target_columns: list of indices for this chunk
+        :param target_indices: list of indices for this chunk
         :param target_columns: list of column names to be filled in this call
         :param fill_needed: if False, results are not computed (they default to None).
           Instead, data are only extracted from persistent storage.

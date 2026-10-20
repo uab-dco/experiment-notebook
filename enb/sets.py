@@ -74,7 +74,7 @@ class FilePropertiesTable(atable.ATable):
         self.base_dir = base_dir if base_dir is not None \
             else options.base_dataset_dir
 
-    def get_df(self, target_indices=None, target_columns=None, fill=True,
+    def get_df(self, target_indices=None, fill=True,
                overwrite=None, chunk_size=None, write_csv=True):
         # pylint: disable=too-many-arguments
         if target_indices is None:
@@ -86,7 +86,6 @@ class FilePropertiesTable(atable.ATable):
                               for p in target_indices]
 
         return super().get_df(target_indices=target_indices,
-                              target_columns=target_columns,
                               fill=fill, overwrite=overwrite,
                               chunk_size=chunk_size, write_csv=write_csv)
 
@@ -248,8 +247,7 @@ class FileVersionTable(FilePropertiesTable):
 
         return versioned_path
 
-    def get_df(self, target_indices=None, fill=True, overwrite=None,
-               target_columns=None):
+    def get_df(self, target_indices=None, fill=True, overwrite=None):
         """Create a version of target_indices (which must all be contained in
         self.original_base_dir) into self.version_base_dir. Then return a
         pandas DataFrame containing all given indices and defined columns. If
@@ -261,8 +259,6 @@ class FileVersionTable(FilePropertiesTable):
         :param target_indices: list of indices that are to be contained in
           the table, or None to use the list of files returned by
           enb.atable.get_all_test_files()
-        :param target_columns: if not None, the list of columns that are
-          considered for computation
         """
         # pylint: disable=too-many-arguments,arguments-differ
         target_indices = target_indices if target_indices is not None \
@@ -273,12 +269,11 @@ class FileVersionTable(FilePropertiesTable):
                    target_indices)
 
         _ = self.original_properties_table.get_df(
-            target_indices=target_indices, target_columns=target_columns)
+            target_indices=target_indices)
 
         return FilePropertiesTable.get_df(
             self,
-            target_indices=target_indices,
-            target_columns=target_columns, overwrite=overwrite)
+            target_indices=target_indices, overwrite=overwrite)
 
     @atable.column_function("original_file_path")
     def set_original_file_path(self, file_path, row):

@@ -218,7 +218,7 @@ class Experiment(enb.atable.ATable):
                              self.task_name_column])
 
     @enb.atable.with_persistence_cache
-    def get_df(self, target_indices=None, target_columns=None,
+    def get_df(self, target_indices=None,
                fill=True, overwrite=None, chunk_size=None, write_csv=True):
         """Get a DataFrame with the results of the experiment. The produced
         DataFrame contains the columns from the dataset info table (but they
