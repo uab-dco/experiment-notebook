@@ -4,6 +4,7 @@
 # Current development version v2.0.0-dev
 
 - **Breaking change:** `target_columns` is no longer a parameter of `ATable.get_df`, `Experiment.get_df`, `FilePropertiesTable.get_df` and `FileVersionTable.get_df` (it was ignored by `Experiment` and never used by any known project): all the columns of a table are always computed (except `ignored_columns`), and passing `target_columns` to those methods raises `TypeError`. Columns added to a table later are still computed for the rows already stored. The analyzers (`enb.aanalysis`) keep their `target_columns` parameter, which selects the columns to analyze.
+- New `ColumnProperties(nan_is_valid=True)` (default False, no behavior change for existing tables): a NaN in such a numeric column is a computed value, so it is not missing and not computed again, a column function may set it, and it round-trips through the Parquet store, the CSV export (written as `nan`) and the CSV import. Empty cells remain missing values.
 - User manual cleanup
 - Added default arguments to the CCSDS Emporda codec so that it can be instantiated without arguments.
 - Fixed default parameter setup in the LCNL codec (thanks Xavi/Pau).
