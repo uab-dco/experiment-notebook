@@ -163,5 +163,30 @@ class TestVersionedPaths(TmpDatasetCase):
         self.assertEqual(enb.sets._replace_base_dir(version, version, original), original)
 
 
+class TestTaskNameCollisions(TmpDatasetCase):
+    def experiment(self, tasks):
+        return enb.experiment.Experiment(
+            tasks=tasks, dataset_paths=[self.make_file("a.raw")],
+            csv_experiment_path=os.path.join(self.persistence_dir, "e.csv"),
+            csv_dataset_path=os.path.join(self.persistence_dir, "d.csv"))
+
+    def test_different_tasks_with_the_same_name_are_rejected(self):
+        """dict(a="1_b=2") and dict(a="1", b="2") have the same name: one of them used to be dropped silently."""
+        first = enb.experiment.ExperimentTask(param_dict=dict(a="1_b=2"))
+        second = enb.experiment.ExperimentTask(param_dict=dict(a="1", b="2"))
+        self.assertEqual(first.name, second.name)
+        with self.assertRaises(ValueError) as context:
+            self.experiment([first, second])
+        self.assertIn(first.name, str(context.exception))
+
+    def test_equal_tasks_and_different_names_are_accepted(self):
+        equal = [enb.experiment.ExperimentTask(param_dict=dict(a=1)),
+                 enb.experiment.ExperimentTask(param_dict=dict(a=1))]
+        self.assertEqual(list(self.experiment(equal).tasks_by_name), [equal[0].name])
+        different = [enb.experiment.ExperimentTask(param_dict=dict(a=1)),
+                     enb.experiment.ExperimentTask(param_dict=dict(a=2))]
+        self.assertEqual(len(self.experiment(different).tasks_by_name), 2)
+
+
 if __name__ == '__main__':
     unittest.main()

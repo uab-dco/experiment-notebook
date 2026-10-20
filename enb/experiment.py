@@ -148,8 +148,17 @@ class Experiment(enb.atable.ATable):
             if overwrite_file_properties is not None else options.force
 
         self.tasks = list(tasks)
-        self.tasks_by_name = collections.OrderedDict(
-            {str(task.name): task for task in self.tasks})
+        self.tasks_by_name = collections.OrderedDict()
+        for task in self.tasks:
+            task_name = str(task.name)
+            if task_name in self.tasks_by_name and self.tasks_by_name[task_name] != task:
+                raise ValueError(
+                    f"Different tasks share the name {repr(task_name)}: "
+                    f"{self.tasks_by_name[task_name]!r} and {task!r}. "
+                    "Their rows would have the same index. "
+                    "Make the name of each task unique, e.g., by overriding its name property.")
+            # Equal tasks are merged silently
+            self.tasks_by_name[task_name] = task
         self.task_families = task_families
         self.task_name_to_family_label = {}
         try:
