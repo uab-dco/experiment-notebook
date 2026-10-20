@@ -213,5 +213,40 @@ class TestTaskFamilies(TmpDatasetCase):
             self.experiment([family])
 
 
+class TestAbsoluteTargetIndices(TmpDatasetCase):
+    def experiment(self, name, paths):
+        return enb.experiment.Experiment(
+            tasks=[enb.experiment.ExperimentTask(param_dict=dict(a=1))],
+            dataset_paths=paths,
+            csv_experiment_path=os.path.join(self.persistence_dir, f"{name}.csv"),
+            csv_dataset_path=os.path.join(self.persistence_dir, f"{name}_d.csv"))
+
+    def setUp(self):
+        super().setUp()
+        self.paths = [self.make_file("a.raw", b"abc"), self.make_file("b.raw", b"abcde")]
+        self.canonical = [enb.atable.get_canonical_path(p) for p in self.paths]
+
+    def test_absolute_paths_give_the_same_df_as_canonical_ones(self):
+        by_canonical = self.experiment("c", self.paths).get_df(target_indices=self.canonical)
+        by_absolute = self.experiment("a", self.paths).get_df(target_indices=self.paths)
+        self.assertEqual(sorted(by_canonical["size_bytes"]), [3, 5])
+        self.assertFalse(by_absolute["size_bytes"].isna().any())
+        self.assertEqual(list(by_absolute.index), list(by_canonical.index))
+        self.assertEqual(list(by_absolute.columns), list(by_canonical.columns))
+        stable = [c for c in by_canonical.columns if c not in ("row_updated", "row_created", "task_apply_time")]
+        self.assertTrue(by_absolute[stable].equals(by_canonical[stable]))
+
+    def test_canonical_paths_are_unchanged(self):
+        df = self.experiment("c", self.paths).get_df(target_indices=self.canonical)
+        self.assertEqual(sorted(df["file_path"].unique()), sorted(self.canonical))
+
+    def test_mixed_paths_give_no_duplicate_rows(self):
+        mixed = [self.paths[0], self.canonical[0], self.canonical[1]]
+        df = self.experiment("m", self.paths).get_df(target_indices=mixed)
+        self.assertEqual(len(df), 2)
+        self.assertEqual(sorted(df["file_path"]), sorted(self.canonical))
+        self.assertFalse(df["size_bytes"].isna().any())
+
+
 if __name__ == '__main__':
     unittest.main()

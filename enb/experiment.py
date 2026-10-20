@@ -248,6 +248,11 @@ class Experiment(enb.atable.ATable):
             raise ValueError(
                 f"No tasks were defined for {self.__class__.__name__}.")
 
+        # Indices are canonical paths. Only absolute paths are converted: canonical
+        # paths are relative and get_canonical_path is not idempotent on them.
+        target_indices = [enb.atable.get_canonical_path(p) if os.path.isabs(p) else p
+                          for p in target_indices]
+
         target_task_names = [str(t.name) for t in self.tasks]
         target_indices = tuple(itertools.product(
             sorted(set(target_indices)), sorted(set(target_task_names))))
