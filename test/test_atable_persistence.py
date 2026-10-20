@@ -6,6 +6,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2023/03/01"
 
 import os
+import pickle
 import tempfile
 import time
 import unittest
@@ -349,6 +350,21 @@ class TestAppendPersistence(unittest.TestCase):
         table = self.new_table(T)
         table.get_df(target_indices=list(range(4, 8)), chunk_size=2)
         assert read_persistence(self.csv_path).set_index("i").loc[0, "name"] == "modified"
+
+    def test_snapshot_is_never_serialized(self):
+        """Tables and their methods are sent to parallel workers: the snapshot must not travel with them."""
+
+        class T(BaseTable):
+            @atable.with_persistence_cache
+            def snapshot_pickle_size(self):
+                cache = self._get_persistence_cache(target_locs=["(0,)"], run_sanity_checks=False)
+                assert len(cache.base_df) > 0
+                return len(pickle.dumps(atable._persistence_caches)), len(pickle.dumps(cache))
+
+        table = self.new_table(T)
+        table.get_df(target_indices=list(range(300)))
+        dict_size, cache_size = table.snapshot_pickle_size()
+        assert dict_size < 2000 and cache_size < 2000, (dict_size, cache_size)
 
     def test_cache_not_kept_after_get_df(self):
         table = self.new_table()

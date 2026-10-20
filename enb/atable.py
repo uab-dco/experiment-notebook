@@ -626,6 +626,11 @@ class _PersistenceCache:
         #: locs of the rows appended to the file after the snapshot
         self.appended_locs = set()
 
+    def __reduce__(self):
+        # Serializers that pickle module globals by value (e.g., when sending a table's methods to
+        # parallel workers) must never carry a (potentially huge) table with them.
+        return _PersistenceCache, (None, (), None, [], False)
+
 
 def _file_stat(path):
     """Return (size, mtime_ns) of the file, or None if it does not exist."""
