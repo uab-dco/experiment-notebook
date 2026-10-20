@@ -185,6 +185,15 @@ class TestSchemaChange(StoreTestCase):
         self.assertEqual(df["e"].iloc[0], "text")
         self.assertTrue(pd.isna(df["e"].iloc[1]))
 
+    def test_empty_strings_are_empty_cells(self):
+        """As in a CSV file, "" cannot be told from an empty cell; ints mixed with "" are ints with empty cells."""
+        self.store.commit(["s", "m"], appends=frame(["x", "y", "z"], s=["", "a", "b"], m=["", 1, 2]))
+        self.assertEqual(self.store.nulls, {"s": 1, "m": 1})
+        self.assertEqual(self.store.kinds, {"s": ps.KIND_STRING, "m": ps.KIND_INT})
+        df = self.store.read_all()
+        self.assertTrue(pd.isna(df["s"].iloc[0]))
+        self.assertEqual(df["m"].dtype, np.float64)
+
     def test_binary_column_round_trip(self):
         data = [b"\x00\x01abc", b"", b"\xff" * 100]
         self.store.commit(["p"], appends=frame(["x", "y", "z"], p=data), forced_kinds={"p": ps.KIND_BINARY})

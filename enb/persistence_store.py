@@ -159,6 +159,10 @@ def series_to_arrow(series, forced_kind=None):
     if not (isinstance(dtype, np.dtype) and dtype.kind == "O"):
         series = series.astype(object)
         series = series.where(series.notna(), None)
+    # Empty strings are empty cells, as in a CSV file (and they are computed again when needed)
+    empty = series == ""
+    if empty.any():
+        series = series.mask(empty, None)
     inferred = pd.api.types.infer_dtype(series, skipna=True)
     values = series.to_numpy()
     try:
