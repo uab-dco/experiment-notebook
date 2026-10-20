@@ -217,6 +217,7 @@ class Experiment(enb.atable.ATable):
                          index=self.dataset_info_table.indices + [
                              self.task_name_column])
 
+    @enb.atable.with_persistence_cache
     def get_df(self, target_indices=None, target_columns=None,
                fill=True, overwrite=None, chunk_size=None):
         """Get a DataFrame with the results of the experiment. The produced

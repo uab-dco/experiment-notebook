@@ -600,6 +600,63 @@ def clean_column_name(column_name):
     return column_name
 
 
+# Persistence caches of the tables with an open cache scope, indexed by id(table).
+# They are kept outside the table instances so that they are never serialized
+# when a table is sent to parallel workers.
+_persistence_caches = {}
+_persistence_cache_depths = {}
+
+
+class _PersistenceCache:
+    """Snapshot of a persistence file as read from disk, used to avoid reading
+    (and rewriting) the whole file once per chunk. Rows appended to the file
+    after the snapshot was taken are not stored, only their locs are remembered.
+    """
+
+    def __init__(self, file_stat, columns_key, base_df, missing_columns, header_ok):
+        #: (size, mtime_ns) of the file the last time this process wrote or read it
+        self.file_stat = file_stat
+        #: indices_and_columns of the table when the snapshot was taken
+        self.columns_key = columns_key
+        #: dataframe exactly as returned by load_saved_df
+        self.base_df = base_df
+        self.missing_columns = missing_columns
+        #: True if the file header is what a full write_persistence would produce
+        self.header_ok = header_ok
+        #: locs of the rows appended to the file after the snapshot
+        self.appended_locs = set()
+
+
+def _file_stat(path):
+    """Return (size, mtime_ns) of the file, or None if it does not exist."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_size, st.st_mtime_ns
+
+
+def with_persistence_cache(fun):
+    """Decorator for methods of ATable subclasses. While the decorated method runs
+    (nested calls included), the persistence file is read only when needed and new rows are appended
+    to it instead of rewriting the full file. The cache is dropped when the outermost call ends.
+    """
+
+    @functools.wraps(fun)
+    def wrapper(self, *args, **kwargs):
+        key = id(self)
+        _persistence_cache_depths[key] = _persistence_cache_depths.get(key, 0) + 1
+        try:
+            return fun(self, *args, **kwargs)
+        finally:
+            _persistence_cache_depths[key] -= 1
+            if _persistence_cache_depths[key] <= 0:
+                _persistence_cache_depths.pop(key, None)
+                _persistence_caches.pop(key, None)
+
+    return wrapper
+
+
 class ATable(metaclass=MetaTable):
     """Automatic table with implicit column definition.
 
@@ -884,6 +941,7 @@ class ATable(metaclass=MetaTable):
             if k not in itertools.chain(self.indices, self.ignored_columns))
 
     # Methods to generate a DataFrame instance with the requested data
+    @with_persistence_cache
     def get_df(self, target_indices=None, target_columns=None,
                fill=None, overwrite=None, chunk_size=None,
                progress_tracker=None):
@@ -1096,53 +1154,76 @@ class ATable(metaclass=MetaTable):
         :return: a DataFrame instance containing the requested data
         :raises ColumnFailedError: an error was encountered while computing the data.
         """
-        # pylint: disable=too-many-arguments
-        # Load all data stored in persistence, or get an empty dataframe.
-        # Either way, all columns in self.indices_and_columns are defined in loaded_table, but
-        # the columns that were missing in the persistence can be retrieved.
-        missing_column_list = []
-        loaded_table = self.load_saved_df(run_sanity_checks=run_sanity_checks, missing_column_list=missing_column_list)
-
+        # pylint: disable=too-many-arguments,too-many-locals
         # Target index values are marshalled into unique strings,
         # which are the actual index used in the dataframe.
         target_locs = [indices_to_internal_loc(v) for v in target_indices]
 
-        # If the data is already available for all target indices,
-        # there is no need to run the computations for those rows.
-        # This inner join efficiently queries the loaded table for existing target indices.
-        # Its length may be smaller than the requested index length, meaning
-        # that some rows would still need to be computed.
-        target_df = pd.DataFrame(target_locs, columns=[self.private_index_column])
-        target_df.set_index(self.private_index_column, drop=True, inplace=True)
-        target_df = target_df.merge(
-            right=loaded_table,
-            how="inner",
-            left_index=True,
-            right_index=True,
-            copy=False)
+        # Load all data stored in persistence (or reuse a still valid snapshot of it),
+        # or get an empty dataframe.
+        # Either way, all columns in self.indices_and_columns are defined in loaded_table, but
+        # the columns that were missing in the persistence can be retrieved.
+        # If the snapshot is stale (rows were appended after it was taken) and a full rewrite
+        # turns out to be needed, the file is read again from disk.
+        for attempt in range(2):
+            cache = self._get_persistence_cache(
+                target_locs=target_locs, run_sanity_checks=run_sanity_checks, force_reload=attempt > 0)
+            if cache is not None:
+                loaded_table = cache.base_df
+                missing_column_list = list(cache.missing_columns)
+            else:
+                missing_column_list = []
+                loaded_table = self.load_saved_df(
+                    run_sanity_checks=run_sanity_checks, missing_column_list=missing_column_list)
 
-        assert len(target_df) <= len(target_locs), \
-            (f"Error: Duplicated target indices? "
-             f"|target_df| = {len(target_df)}, |target_locs| = {len(target_locs)}")
+            # If the data is already available for all target indices,
+            # there is no need to run the computations for those rows.
+            # This inner join efficiently queries the loaded table for existing target indices.
+            # Its length may be smaller than the requested index length, meaning
+            # that some rows would still need to be computed.
+            target_df = pd.DataFrame(target_locs, columns=[self.private_index_column])
+            target_df.set_index(self.private_index_column, drop=True, inplace=True)
+            target_df = target_df.merge(
+                right=loaded_table,
+                how="inner",
+                left_index=True,
+                right_index=True,
+                copy=False)
+            if cache is not None:
+                # The snapshot must never be modified through the rows handed out
+                target_df = target_df.copy()
 
-        # Find the positions that have a null value in any of the requested columns
-        target_locs = [indices_to_internal_loc(index) for index in target_indices]
-        null_target_indices = [
-            internal_loc_to_index(loc)
-            for loc in target_df[target_df[target_columns].isnull().any(axis=1)].index
-            if loc in target_locs]
+            assert len(target_df) <= len(target_locs), \
+                (f"Error: Duplicated target indices? "
+                 f"|target_df| = {len(target_df)}, |target_locs| = {len(target_locs)}")
+
+            # Find the positions that have a null value in any of the requested columns
+            null_target_indices = [
+                internal_loc_to_index(loc)
+                for loc in target_df[target_df[target_columns].isnull().any(axis=1)].index
+                if loc in target_locs]
+
+            # The df needs filling if is missing any row or column, or overwrite is forced
+            fill_needed_now = fill_needed and (
+                    (len(target_df) < len(target_indices))
+                    or len(missing_column_list) > 0
+                    or len(null_target_indices) > 0)
+
+            # New rows can be appended to the CSV file if nothing already stored is modified.
+            # Otherwise, the whole table needs to be written, and a stale snapshot is not valid for that.
+            append_ok = (cache is not None and not overwrite and not null_target_indices
+                         and cache.header_ok and not missing_column_list)
+            if cache is not None and (fill_needed_now or overwrite):
+                append_ok = append_ok and self._file_ends_with_newline()
+                if not append_ok and cache.appended_locs and attempt == 0:
+                    continue
+            break
 
         # Find the indices not present in the persistence
         missing_target_indices = [
             index for index in target_indices
             if indices_to_internal_loc(index) not in target_df.index]
-
-        # The df needs filling if is missing any row or column, or overwrite is forced
-        fill_needed = fill_needed and (
-                (len(target_df) < len(target_indices))
-                or len(missing_column_list) > 0
-                or len(null_target_indices) > 0
-        )
+        fill_needed = fill_needed_now
 
         if fill_needed or overwrite:
             # Process only row with columns that need an update, and rows that did not exist.
@@ -1157,6 +1238,7 @@ class ATable(metaclass=MetaTable):
                 progress_tracker=progress_tracker)
 
             # Insert or update rows
+            new_rows_df = computed_df
             target_df = pd.concat([df for df in (target_df, computed_df) if not df.empty])
             target_df = target_df[~target_df.index.duplicated(keep="last")]
             assert len(target_df) == len(target_indices), (
@@ -1169,10 +1251,16 @@ class ATable(metaclass=MetaTable):
 
             # The new df is available. Store data into persistence if one is configured
             if self.csv_support_path:
-                loaded_table = pd.concat([df for df in (loaded_table, target_df) if not df.empty])
-                loaded_table = loaded_table[~loaded_table.index.duplicated(keep="last")]
                 os.makedirs(os.path.dirname(os.path.abspath(self.csv_support_path)), exist_ok=True)
-                self.write_persistence(df=loaded_table, output_csv=self.csv_support_path)
+                if append_ok and len(new_rows_df) == len(missing_target_indices) \
+                        and self._file_ends_with_newline():
+                    self.append_persistence(new_rows_df[list(cache.columns_key)], cache=cache)
+                else:
+                    loaded_table = pd.concat([df for df in (loaded_table, target_df) if not df.empty])
+                    loaded_table = loaded_table[~loaded_table.index.duplicated(keep="last")]
+                    self.write_persistence(df=loaded_table, output_csv=self.csv_support_path)
+                    # The next chunk reads the file again, if needed
+                    _persistence_caches.pop(id(self), None)
 
         if progress_tracker:
             progress_tracker.update_chunk_completed_rows(len(target_indices))
@@ -1551,15 +1639,82 @@ class ATable(metaclass=MetaTable):
         with enb.logger.debug_context(
                 msg=f"Dumping CSV with {len(df)} entries into {output_csv}",
                 msg_after=" dumped"):
-            if any(p.has_object_values for p in
-                   self.column_to_properties.values()):
-                # If pickling is needed, a copy of the df is made so as not to modify the original.
-                df = df.copy()
-                for column, properties in self.column_to_properties.items():
-                    if properties.has_object_values:
-                        df[column] = df[column].apply(pickle.dumps)
+            df = self._persistence_df_to_csv_ready(df)
             output_csv = output_csv if output_csv is not None else self.csv_support_path
             df.to_csv(output_csv, index=True)
+
+    def _persistence_df_to_csv_ready(self, df):
+        """Return df with the columns that hold objects pickled, as written to persistence."""
+        if any(p.has_object_values for p in self.column_to_properties.values()):
+            # A copy of the df is made so as not to modify the original.
+            df = df.copy()
+            for column, properties in self.column_to_properties.items():
+                if properties.has_object_values:
+                    df[column] = df[column].apply(pickle.dumps)
+        return df
+
+    def _file_ends_with_newline(self):
+        """Return True if the persistence file exists, is not empty and ends with a newline,
+        i.e., rows can be appended to it. An interrupted write may leave a partial last line.
+        """
+        try:
+            with open(self.csv_support_path, "rb") as csv_file:
+                csv_file.seek(-1, os.SEEK_END)
+                return csv_file.read(1) == b"\n"
+        except OSError:
+            return False
+
+    def _get_persistence_cache(self, target_locs, run_sanity_checks, force_reload=False):
+        """Return a valid snapshot of the persistence file, taking it if needed, or None
+        if the persistence cache cannot be used (no persistence, no active cache scope or
+        sanity checks requested). The snapshot is valid if the file was not modified by anyone
+        else, the table columns did not change, and no target row was appended after
+        it was taken (those rows are not stored in the snapshot).
+        """
+        key = id(self)
+        if not self.csv_support_path or run_sanity_checks or key not in _persistence_cache_depths:
+            return None
+
+        columns_key = tuple(self.indices_and_columns)
+        file_stat = _file_stat(self.csv_support_path)
+        cache = _persistence_caches.get(key)
+        if cache is not None and not force_reload and cache.file_stat == file_stat \
+                and cache.columns_key == columns_key \
+                and not any(loc in cache.appended_locs for loc in target_locs):
+            return cache
+
+        # Take the snapshot (the file stat is taken before reading, so that
+        # modifications during the read are detected)
+        missing_columns = []
+        base_df = self.load_saved_df(run_sanity_checks=False, missing_column_list=missing_columns)
+        header_ok = False
+        if file_stat is not None and file_stat[0] > 0:
+            try:
+                header_ok = list(pd.read_csv(self.csv_support_path, nrows=0).columns) \
+                            == [self.private_index_column] + list(columns_key)
+            except (pd.errors.EmptyDataError, OSError):
+                header_ok = False
+        cache = _PersistenceCache(file_stat=file_stat, columns_key=columns_key, base_df=base_df,
+                                  missing_columns=missing_columns, header_ok=header_ok)
+        _persistence_caches[key] = cache
+        return cache
+
+    def append_persistence(self, df, cache):
+        """Append the rows of df, which must not be in the persistence file, to it.
+        The file must exist, end with a newline and have the header that write_persistence produces.
+        The rows are written exactly as write_persistence would.
+        """
+        df = self._persistence_df_to_csv_ready(df)
+        with enb.logger.debug_context(
+                msg=f"Appending {len(df)} entries to {self.csv_support_path}",
+                msg_after=" appended"):
+            try:
+                df.to_csv(self.csv_support_path, index=True, header=False, mode="a")
+            except BaseException:
+                _persistence_caches.pop(id(self), None)
+                raise
+        cache.appended_locs.update(df.index)
+        cache.file_stat = _file_stat(self.csv_support_path)
 
     def get_matlab_struct_str(self, target_indices):
         """Return a string containing MATLAB code that defines a list of structs
