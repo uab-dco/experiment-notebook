@@ -62,5 +62,52 @@ class TestColumnFunctionClassmethod(unittest.TestCase):
         self.assertEqual(list(df["e"]), [5, 5])
 
 
+class IgnoredTable(atable.ATable):
+    ignored_columns = ["b"]
+
+    def column_a(self, index, row):
+        return 1
+
+    def column_b(self, index, row):
+        return 2
+
+    def column_c(self, index, row):
+        return 3
+
+
+class TestIgnoredColumns(unittest.TestCase):
+    def test_ignored_columns_without_target_columns(self):
+        """Ignored columns used to raise KeyError unless target_columns was passed."""
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = os.path.join(tmp, "t.csv")
+            for _ in range(2):
+                df = IgnoredTable(index="i", csv_support_path=csv_path).get_df(
+                    target_indices=["x", "y"])
+                self.assertNotIn("b", df.columns)
+                self.assertEqual(list(df["a"]), [1, 1])
+                self.assertEqual(list(df["c"]), [3, 3])
+                self.assertNotIn("b", pd.read_csv(csv_path).columns)
+
+    def test_ignored_columns_in_target_columns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = os.path.join(tmp, "t.csv")
+            df = IgnoredTable(index="i", csv_support_path=csv_path).get_df(
+                target_indices=["x"], target_columns=["a", "b"])
+            self.assertNotIn("b", df.columns)
+            self.assertEqual(list(df["a"]), [1])
+
+    def test_explicit_target_columns_unchanged(self):
+        """The previously working call (target_columns without ignored columns) gives
+        the same result as the default call."""
+        with tempfile.TemporaryDirectory() as tmp:
+            df_explicit = IgnoredTable(index="i", csv_support_path=os.path.join(tmp, "1.csv")).get_df(
+                target_indices=["x", "y"], target_columns=["a", "c", "row_created", "row_updated"])
+            df_default = IgnoredTable(index="i", csv_support_path=os.path.join(tmp, "2.csv")).get_df(
+                target_indices=["x", "y"])
+            self.assertEqual(list(df_explicit.columns), list(df_default.columns))
+            for c in ("i", "a", "c"):
+                self.assertEqual(list(df_explicit[c]), list(df_default[c]))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -1047,6 +1047,8 @@ class ATable(metaclass=MetaTable):
 
         target_columns = target_columns if target_columns is not None else list(
             self.column_to_properties.keys())
+        # Ignored columns are neither computed nor stored
+        target_columns = [c for c in target_columns if c not in self.ignored_columns]
 
         overwrite = overwrite if overwrite is not None else options.force
         fill = fill if fill is not None else not options.no_new_results
@@ -1359,6 +1361,8 @@ class ATable(metaclass=MetaTable):
                 loaded_df = loaded_df[
                     self.indices_and_columns + [self.private_index_column]]
                 for column, properties in self.column_to_properties.items():
+                    if column in self.ignored_columns:
+                        continue
                     if column in loaded_columns:
                         # Column existed - parse literals if needed
                         if properties.has_ast_values:
