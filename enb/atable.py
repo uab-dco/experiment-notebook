@@ -667,6 +667,45 @@ def _select_loaded_rows(loaded_table, target_locs, private_index_column):
     return target_df.merge(right=loaded_table, how="inner", left_index=True, right_index=True, copy=False)
 
 
+# Persistence databases (prototype, see enb.persistence_db), indexed by the real path of the CSV file,
+# and the database state of the tables inside a get_df call, indexed by id(table).
+# Like the persistence caches, they are kept outside the table instances so that they are never serialized.
+_persistence_dbs = {}
+_persistence_db_states = {}
+
+#: When the persistence database is used, rows are read from it (instead of parsing the whole CSV file)
+#: if a get_df call needs at most this fraction of the stored rows.
+PERSISTENCE_DB_SUBSET_FRACTION = 0.5
+
+
+def with_persistence_db(fun):
+    """Decorator for ATable.get_df: while it runs, the persistence database is used if it is enabled
+    (options.persistence_db, the table's use_persistence_db attribute, or write_csv=False).
+    """
+
+    @functools.wraps(fun)
+    def wrapper(self, *args, **kwargs):
+        key = id(self)
+        had_previous = key in _persistence_db_states
+        previous = _persistence_db_states.get(key)
+        target_indices = kwargs.get("target_indices", args[0] if args else None)
+        state = self._open_persistence_db(write_csv=kwargs.get("write_csv", True),
+                                          target_indices=target_indices)
+        if state is not None:
+            _persistence_db_states[key] = state
+        else:
+            _persistence_db_states.pop(key, None)
+        try:
+            return fun(self, *args, **kwargs)
+        finally:
+            if had_previous:
+                _persistence_db_states[key] = previous
+            else:
+                _persistence_db_states.pop(key, None)
+
+    return wrapper
+
+
 def with_persistence_cache(fun):
     """Decorator for methods of ATable subclasses. While the decorated method runs
     (nested calls included), the persistence file is read only when needed and new rows are appended
@@ -708,6 +747,9 @@ class ATable(metaclass=MetaTable):
     #: Column names in this list are not retrieved nor saved to persistence,
     #: even if they are defined.
     ignored_columns = []
+    #: If None, the persistence database (prototype) is used if and only if
+    #: enb.config.options.persistence_db is True. If True or False, it overrides that option for this table.
+    use_persistence_db = None
 
     def __init__(self, index="index", csv_support_path=None,
                  column_to_properties=None,
@@ -972,10 +1014,11 @@ class ATable(metaclass=MetaTable):
             if k not in itertools.chain(self.indices, self.ignored_columns))
 
     # Methods to generate a DataFrame instance with the requested data
+    @with_persistence_db
     @with_persistence_cache
     def get_df(self, target_indices=None, target_columns=None,
                fill=None, overwrite=None, chunk_size=None,
-               progress_tracker=None):
+               progress_tracker=None, write_csv=True):
         """Core method for all |ATable| subclasses to obtain the table's content.
         The following principles guide the way `get_df` works:
 
@@ -1036,6 +1079,9 @@ class ATable(metaclass=MetaTable):
           is performed outside, i.e., by an Experiment class).
         :param progress_tracker: if not None, the enb.progress.ProgressTracker
           instance being used to keep track of an ATable instance at an upper level.
+        :param write_csv: if True (default), the persistence CSV file is updated with the new results.
+          If False, the results are stored only in the persistence database (prototype, see
+          enb.persistence_db), and they are written to the CSV file by the next call with write_csv=True.
 
         :return: a DataFrame instance containing the requested data
         :raises: CorruptedTableError, ColumnFailedError, when an error is
@@ -1240,7 +1286,7 @@ class ATable(metaclass=MetaTable):
             append_ok = (cache is not None and not overwrite and not null_target_indices
                          and cache.header_ok and not missing_column_list)
             if cache is not None and (fill_needed_now or overwrite):
-                append_ok = append_ok and _file_ends_with_newline(self.csv_support_path)
+                append_ok = append_ok and self._persistence_appendable()
                 if not append_ok and cache.appended_locs and attempt == 0:
                     continue
             break
@@ -1279,11 +1325,11 @@ class ATable(metaclass=MetaTable):
             if self.csv_support_path:
                 os.makedirs(os.path.dirname(os.path.abspath(self.csv_support_path)), exist_ok=True)
                 if append_ok and len(new_rows_df) == len(missing_target_indices) \
-                        and _file_ends_with_newline(self.csv_support_path) \
+                        and self._persistence_appendable() \
                         and _file_stat(self.csv_support_path) == cache.file_stat:
                     self.append_persistence(new_rows_df[list(cache.columns_key)], cache=cache)
                 else:
-                    if cache is not None and (cache.appended_locs or _file_stat(
+                    if cache is not None and (cache.appended_locs or getattr(cache, "partial", False) or _file_stat(
                             self.csv_support_path) != cache.file_stat):
                         # The snapshot is stale (e.g., someone else wrote to the file
                         # after it was taken): merge into the current file contents
@@ -1326,59 +1372,24 @@ class ATable(metaclass=MetaTable):
             with enb.logger.debug_context(
                     f"Loading dataframe from persistence at {csv_support_path}",
                     sep="... "):
-                loaded_df = pd.read_csv(csv_support_path, low_memory=False)
+                db_state = _persistence_db_states.get(id(self))
+                if db_state is not None and csv_support_path == self.csv_support_path \
+                        and db_state["db"].has_pending:
+                    # The CSV file is behind the database (get_df with write_csv=False)
+                    loaded_df = db_state["db"].read_frame()
+                    if loaded_df is None:
+                        raise FileNotFoundError(csv_support_path)
+                else:
+                    loaded_df = pd.read_csv(csv_support_path, low_memory=False)
+                    if len(loaded_df) > 0 and not _file_ends_with_newline(csv_support_path):
+                        # An interrupted write may leave a truncated last row whose
+                        # cells cannot be trusted: it is dropped, so that it is computed again.
+                        enb.logger.debug("Dropping the last row of a CSV file that does not end with a newline")
+                        loaded_df = loaded_df.iloc[:-1]
                 enb.logger.debug(f"Loaded df with {len(loaded_df)} rows")
-                if len(loaded_df) > 0 and not _file_ends_with_newline(csv_support_path):
-                    # An interrupted write may leave a truncated last row whose
-                    # cells cannot be trusted: it is dropped, so that it is computed again.
-                    enb.logger.debug("Dropping the last row of a CSV file that does not end with a newline")
-                    loaded_df = loaded_df.iloc[:-1]
-            loaded_columns = list(loaded_df.columns)
-
-            # Columns defined since the last invocation are initially set to
-            # None for all previously
-            # existing data.
-            # pylint: disable=no-member
-            missing_columns = [c for c in self.indices_and_columns if c not in loaded_df.columns]
-            for column in missing_columns:
-                loaded_df[column] = None
-            if missing_column_list is not None:
-                missing_column_list.clear()
-                missing_column_list.extend(sorted(missing_columns))
-
-            if run_sanity_checks:
-                with enb.logger.debug_context(
-                        "Verifying that no null data is stored in the CSV..."):
-                    for index_name in self.indices:
-                        if loaded_df[index_name].isnull().any():
-                            raise CorruptedTableError(
-                                atable=self,
-                                msg=f"Loaded table from {csv_support_path} with empty "
-                                    f"values for index {index_name} (at least)")
-
-            # Some columns may have been deleted since the first rows
-            # were added to persistence. Only defined columns are selected here,
-            # so that (a) no bogus data is passed to the user (b) the columns
-            # whose definition is removed can be removed from persistence
-            # when the df is dumped into persistence.
-            with enb.logger.debug_context("Loading serialized objects"):
-                loaded_df = loaded_df[
-                    self.indices_and_columns + [self.private_index_column]]
-                for column, properties in self.column_to_properties.items():
-                    if column in loaded_columns:
-                        # Column existed - parse literals if needed
-                        if properties.has_ast_values:
-                            loaded_df[column] = loaded_df[column].apply(
-                                ast.literal_eval)
-                        elif properties.has_object_values:
-                            loaded_df[column] = loaded_df[column].apply(
-                                lambda v: pickle.loads(ast.literal_eval(v)))
-                    else:
-                        # Column did not exist: create with None values
-                        loaded_df[column] = None
-
-            enb.logger.info(f"{self.__class__.__name__} loaded df from {csv_support_path!r}")
-
+            return self._postprocess_loaded_df(loaded_df=loaded_df, csv_support_path=csv_support_path,
+                                               run_sanity_checks=run_sanity_checks,
+                                               missing_column_list=missing_column_list)
         except (FileNotFoundError, pd.errors.EmptyDataError):
             loaded_df = pd.DataFrame(
                 columns=self.indices_and_columns + [
@@ -1388,6 +1399,59 @@ class ATable(metaclass=MetaTable):
 
             enb.logger.info(f"{self.__class__.__name__} could not find df at {csv_support_path!r}: "
                             "creating empty.")
+
+        loaded_df.set_index(self.private_index_column, drop=True, inplace=True)
+        return loaded_df
+
+    def _postprocess_loaded_df(self, loaded_df, csv_support_path, run_sanity_checks, missing_column_list):
+        """Turn the DataFrame read from a persistence CSV (by pandas.read_csv) into the DataFrame
+        returned by load_saved_df."""
+        # pylint: disable=too-many-branches
+        loaded_columns = list(loaded_df.columns)
+
+        # Columns defined since the last invocation are initially set to
+        # None for all previously
+        # existing data.
+        # pylint: disable=no-member
+        missing_columns = [c for c in self.indices_and_columns if c not in loaded_df.columns]
+        for column in missing_columns:
+            loaded_df[column] = None
+        if missing_column_list is not None:
+            missing_column_list.clear()
+            missing_column_list.extend(sorted(missing_columns))
+
+        if run_sanity_checks:
+            with enb.logger.debug_context(
+                    "Verifying that no null data is stored in the CSV..."):
+                for index_name in self.indices:
+                    if loaded_df[index_name].isnull().any():
+                        raise CorruptedTableError(
+                            atable=self,
+                            msg=f"Loaded table from {csv_support_path} with empty "
+                                f"values for index {index_name} (at least)")
+
+        # Some columns may have been deleted since the first rows
+        # were added to persistence. Only defined columns are selected here,
+        # so that (a) no bogus data is passed to the user (b) the columns
+        # whose definition is removed can be removed from persistence
+        # when the df is dumped into persistence.
+        with enb.logger.debug_context("Loading serialized objects"):
+            loaded_df = loaded_df[
+                self.indices_and_columns + [self.private_index_column]]
+            for column, properties in self.column_to_properties.items():
+                if column in loaded_columns:
+                    # Column existed - parse literals if needed
+                    if properties.has_ast_values:
+                        loaded_df[column] = loaded_df[column].apply(
+                            ast.literal_eval)
+                    elif properties.has_object_values:
+                        loaded_df[column] = loaded_df[column].apply(
+                            lambda v: pickle.loads(ast.literal_eval(v)))
+                else:
+                    # Column did not exist: create with None values
+                    loaded_df[column] = None
+
+        enb.logger.info(f"{self.__class__.__name__} loaded df from {csv_support_path!r}")
 
         loaded_df.set_index(self.private_index_column, drop=True, inplace=True)
 
@@ -1702,7 +1766,11 @@ class ATable(metaclass=MetaTable):
                 msg_after=" dumped"):
             df = self._persistence_df_to_csv_ready(df)
             output_csv = output_csv if output_csv is not None else self.csv_support_path
-            df.to_csv(output_csv, index=True)
+            db_state = _persistence_db_states.get(id(self))
+            if db_state is not None and output_csv == self.csv_support_path:
+                db_state["db"].replace_all_text(text=df.to_csv(None, index=True), write_csv=db_state["write_csv"])
+            else:
+                df.to_csv(output_csv, index=True)
 
     def _persistence_df_to_csv_ready(self, df):
         """Return df with the columns that hold objects pickled, as written to persistence."""
@@ -1726,6 +1794,15 @@ class ATable(metaclass=MetaTable):
             return None
 
         columns_key = tuple(self.indices_and_columns)
+        db_state = _persistence_db_states.get(key)
+        if db_state is not None and db_state["source"] == "db_subset" and not force_reload:
+            db = db_state["db"]
+            db.sync()
+            if db.is_in_sync() and db.can_read_subsets() and db.header is not None:
+                return self._take_db_subset_snapshot(db=db, target_locs=target_locs, columns_key=columns_key)
+            # E.g., the CSV file was modified and it does not end with a newline
+            db_state["source"] = "csv"
+
         file_stat = _file_stat(self.csv_support_path)
         cache = _persistence_caches.get(key)
         if cache is not None and not force_reload and cache.file_stat == file_stat \
@@ -1738,7 +1815,9 @@ class ATable(metaclass=MetaTable):
         missing_columns = []
         base_df = self.load_saved_df(run_sanity_checks=False, missing_column_list=missing_columns)
         header_ok = False
-        if file_stat is not None and file_stat[0] > 0:
+        if db_state is not None and db_state["db"].has_pending:
+            header_ok = db_state["db"].columns == [self.private_index_column] + list(columns_key)
+        elif file_stat is not None and file_stat[0] > 0:
             try:
                 header_ok = list(pd.read_csv(self.csv_support_path, nrows=0).columns) \
                             == [self.private_index_column] + list(columns_key)
@@ -1748,6 +1827,63 @@ class ATable(metaclass=MetaTable):
                                   missing_columns=missing_columns, header_ok=header_ok)
         _persistence_caches[key] = cache
         return cache
+
+    def _open_persistence_db(self, write_csv, target_indices):
+        """Return the persistence database state for a get_df call, or None if the database is not used."""
+        use_db = self.use_persistence_db if self.use_persistence_db is not None \
+            else bool(getattr(enb.config.options, "persistence_db", False))
+        if not self.csv_support_path:
+            return None
+        try:
+            # pylint: disable=import-outside-toplevel
+            from enb import persistence_db
+        except ImportError:  # e.g., Python built without sqlite3
+            if write_csv and not use_db:
+                return None
+            raise
+        real_path = os.path.realpath(os.path.abspath(self.csv_support_path))
+        db = _persistence_dbs.get(real_path)
+        if write_csv and not use_db:
+            # The database is not used, but rows stored with write_csv=False must be written first
+            if db is None and os.path.exists(persistence_db.default_db_path(self.csv_support_path)):
+                db = persistence_db.PersistenceDB(csv_path=self.csv_support_path)
+                _persistence_dbs[real_path] = db
+            if db is not None and db.has_pending:
+                db.sync()
+                db.flush_csv()
+            return None
+        if db is None:
+            db = persistence_db.PersistenceDB(csv_path=self.csv_support_path)
+            _persistence_dbs[real_path] = db
+        os.makedirs(os.path.dirname(os.path.abspath(self.csv_support_path)), exist_ok=True)
+        db.sync()
+        if write_csv:
+            db.flush_csv()
+        target_count = len(target_indices) if target_indices is not None else None
+        use_subsets = db.can_read_subsets() and db.is_in_sync() and target_count is not None \
+                      and target_count <= PERSISTENCE_DB_SUBSET_FRACTION * db.row_count()
+        return dict(db=db, write_csv=write_csv, source="db_subset" if use_subsets else "csv")
+
+    def _take_db_subset_snapshot(self, db, target_locs, columns_key):
+        """Snapshot with only the target rows, read from the persistence database.
+        It is not reused by later chunks."""
+        raw_df = db.read_frame(locs=target_locs)
+        missing_columns = []
+        base_df = self._postprocess_loaded_df(loaded_df=raw_df, csv_support_path=self.csv_support_path,
+                                              run_sanity_checks=False, missing_column_list=missing_columns)
+        cache = _PersistenceCache(file_stat=_file_stat(self.csv_support_path), columns_key=columns_key,
+                                  base_df=base_df, missing_columns=missing_columns,
+                                  header_ok=db.columns == [self.private_index_column] + list(columns_key))
+        cache.partial = True
+        return cache
+
+    def _persistence_appendable(self):
+        """Return True if new rows can be appended to the persistence (the CSV file ends with a newline,
+        or the persistence database holds rows not yet in the CSV file)."""
+        db_state = _persistence_db_states.get(id(self))
+        if db_state is not None and db_state["db"].has_pending:
+            return db_state["db"].header is not None
+        return _file_ends_with_newline(self.csv_support_path)
 
     def append_persistence(self, df, cache):
         """Append the rows of df, which must not be in the persistence file, to it.
@@ -1764,7 +1900,12 @@ class ATable(metaclass=MetaTable):
                 msg=f"Appending {len(df)} entries to {self.csv_support_path}",
                 msg_after=" appended"):
             try:
-                df.to_csv(self.csv_support_path, index=True, header=False, mode="a")
+                db_state = _persistence_db_states.get(id(self))
+                if db_state is not None:
+                    db_state["db"].append_records_text(text=df.to_csv(None, index=True, header=False),
+                                                       write_csv=db_state["write_csv"])
+                else:
+                    df.to_csv(self.csv_support_path, index=True, header=False, mode="a")
             except BaseException:
                 _persistence_caches.pop(id(self), None)
                 raise
