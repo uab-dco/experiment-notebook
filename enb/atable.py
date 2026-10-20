@@ -779,8 +779,11 @@ class ATable(metaclass=MetaTable):
         """
 
         def decorator_wrapper(fun):
-            return ATable.add_column_function(
-                *column_properties, target_class=cls, fun=fun, **kwargs)
+            for properties in ATable.normalize_column_function_arguments(
+                    column_property_list=column_properties, fun=fun, **kwargs):
+                ATable.add_column_function(
+                    target_class=cls, fun=fun, column_properties=properties)
+            return fun
 
         return decorator_wrapper
 
