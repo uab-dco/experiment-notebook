@@ -1219,11 +1219,11 @@ class ATable(metaclass=MetaTable):
                 (f"Error: Duplicated target indices? "
                  f"|target_df| = {len(target_df)}, |target_locs| = {len(target_locs)}")
 
-            # Find the positions that have a null value in any of the requested columns
+            # Find the positions that have a null value in any of the requested columns.
+            # All locs in target_df are in target_locs (inner join above).
             null_target_indices = [
                 internal_loc_to_index(loc)
-                for loc in target_df[target_df[target_columns].isnull().any(axis=1)].index
-                if loc in target_locs]
+                for loc in target_df[target_df[target_columns].isnull().any(axis=1)].index]
 
             # The df needs filling if is missing any row or column, or overwrite is forced
             fill_needed_now = fill_needed and (
