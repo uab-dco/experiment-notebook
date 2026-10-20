@@ -69,10 +69,11 @@ class TestNoPersistence(unittest.TestCase):
             options.persistence_dir, options.reuse_row_context = original
 
     def test_file_version_table_with_devnull(self):
-        original = options.reuse_row_context
+        original = options.reuse_row_context, options.persistence_dir
         try:
             options.reuse_row_context = True
             with tempfile.TemporaryDirectory() as tmp:
+                options.persistence_dir = os.path.join(tmp, "persistence")
                 data_dir = os.path.join(tmp, "data")
                 os.makedirs(data_dir)
                 paths = make_raw_images(data_dir, 5)
@@ -82,7 +83,7 @@ class TestNoPersistence(unittest.TestCase):
                 self.assertEqual(len(df), 5)
                 self.assertEqual(sorted(os.listdir(os.path.join(tmp, "versioned"))), sorted(os.path.basename(p) for p in paths))
         finally:
-            options.reuse_row_context = original
+            options.reuse_row_context, options.persistence_dir = original
 
 
 if __name__ == "__main__":

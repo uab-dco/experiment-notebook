@@ -52,3 +52,4 @@ enb/plugins/plugin_*/build_errors.log
 
 # Working material of the coding agents (reports, benchmarks), kept out of git
 /work/
+/test/persistence/
