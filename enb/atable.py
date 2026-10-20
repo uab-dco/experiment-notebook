@@ -1475,13 +1475,31 @@ class ATable(metaclass=MetaTable):
             f"Filling {len(target_indices)} rows, {len(target_columns)} columns...")
 
         # Start computation of new and updated rows in parallel_decorator
-        pending_ids = [parallel_compute_one_row.start(
-            atable_instance=self,
-            filtered_df=target_df,
-            index=index, loc=indices_to_internal_loc(index),
-            column_fun_tuples=column_fun_tuples,
-            overwrite=overwrite)
-            for index in target_indices]
+        if _SERIALIZE_ROW_CONTEXT_ONCE:
+            # The table and its column functions are serialized once for all rows,
+            # instead of once per row (which dominated the run time with cheap columns).
+            # Workers still deserialize a fresh copy for every row, as before.
+            # Each row receives only its own data from target_df.
+            serialized_context = _serialize_row_context(atable_instance=self,
+                                                        column_fun_tuples=column_fun_tuples,
+                                                        empty_df=target_df.iloc[:0])
+            target_df_positions = {loc: i for i, loc in enumerate(target_df.index)}
+            pending_ids = []
+            for index in target_indices:
+                loc = indices_to_internal_loc(index)
+                position = target_df_positions.get(loc)
+                pending_ids.append(parallel_compute_one_row_serialized.start(
+                    serialized_context=serialized_context,
+                    row_df=target_df.iloc[[position]] if position is not None else None,
+                    index=index, loc=loc, overwrite=overwrite))
+        else:
+            pending_ids = [parallel_compute_one_row.start(
+                atable_instance=self,
+                filtered_df=target_df,
+                index=index, loc=indices_to_internal_loc(index),
+                column_fun_tuples=column_fun_tuples,
+                overwrite=overwrite)
+                for index in target_indices]
 
         # Iterating a progressive getter continues until all rows are obtained
         with enb.logger.debug_context(
@@ -2067,6 +2085,39 @@ def parallel_compute_one_row(atable_instance, filtered_df, index, loc,
     # pylint: disable=too-many-arguments
     return atable_instance.compute_one_row(
         filtered_df=filtered_df,
+        index=index,
+        loc=loc,
+        column_fun_tuples=column_fun_tuples,
+        overwrite=overwrite)
+
+
+#: True if rows are computed with the local (fallback) engine, which serializes every
+#: task argument with dill. In that case the row computation context (the table and its
+#: column functions) is serialized once per chunk instead of once per row.
+#: This uses the same decision that enb.parallel.parallel() makes when decorating.
+_SERIALIZE_ROW_CONTEXT_ONCE = not enb.parallel_ray.is_ray_enabled()
+
+
+def _serialize_row_context(atable_instance, column_fun_tuples, empty_df):
+    """Serialize the arguments shared by all rows of a chunk, exactly as the local
+    engine would serialize them for each row."""
+    # pylint: disable=import-outside-toplevel
+    from multiprocess.reduction import ForkingPickler
+    return bytes(ForkingPickler.dumps((atable_instance, column_fun_tuples, empty_df)))
+
+
+@enb.parallel.parallel()
+def parallel_compute_one_row_serialized(serialized_context, row_df, index, loc, overwrite):
+    """Wrapper for :meth:`ATable.compute_one_row` that receives the table and
+    column functions serialized (see `_serialize_row_context`), and only the data of
+    its row (`row_df`, a one-row slice of the chunk's target df, or None if the row
+    is not in it).
+    """
+    # pylint: disable=import-outside-toplevel
+    import dill
+    atable_instance, column_fun_tuples, empty_df = dill.loads(serialized_context)
+    return atable_instance.compute_one_row(
+        filtered_df=row_df if row_df is not None else empty_df,
         index=index,
         loc=loc,
         column_fun_tuples=column_fun_tuples,
