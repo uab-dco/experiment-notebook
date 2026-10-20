@@ -1221,9 +1221,17 @@ class ATable(metaclass=MetaTable):
 
             # Find the positions that have a null value in any of the requested columns.
             # All locs in target_df are in target_locs (inner join above).
-            null_target_indices = [
-                internal_loc_to_index(loc)
-                for loc in target_df[target_df[target_columns].isnull().any(axis=1)].index]
+            null_target_indices = []
+            loc_to_target_index = None
+            for loc in target_df[target_df[target_columns].isnull().any(axis=1)].index:
+                try:
+                    null_target_indices.append(internal_loc_to_index(loc))
+                except (ValueError, SyntaxError):
+                    # Some index values (e.g., numpy scalars) are not python literals
+                    # once converted to locs: use the target index itself
+                    if loc_to_target_index is None:
+                        loc_to_target_index = dict(zip(target_locs, target_indices))
+                    null_target_indices.append(loc_to_target_index[loc])
 
             # The df needs filling if is missing any row or column, or overwrite is forced
             fill_needed_now = fill_needed and (

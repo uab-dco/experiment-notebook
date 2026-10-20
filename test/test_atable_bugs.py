@@ -155,5 +155,41 @@ class TestUnfilledColumnError(unittest.TestCase):
                 column_fun_tuples=[("a", fun), ("b", fun)], overwrite=False)
 
 
+class NumpyIndexTable(atable.ATable):
+    def column_a(self, index, row):
+        return int(index) * 2
+
+
+class NumpyIndexTableExtended(NumpyIndexTable):
+    def column_b(self, index, row):
+        return int(index) + 100
+
+
+class TestNumpyIndices(unittest.TestCase):
+    def test_numpy_index_rows_with_new_columns(self):
+        """Rows indexed by numpy scalars (whose locs are not python literals in numpy>=2)
+        used to crash with ValueError when one of their cells had to be computed again."""
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = os.path.join(tmp, "t.csv")
+            indices = list(np.arange(3))
+            NumpyIndexTable(index="i", csv_support_path=csv_path).get_df(target_indices=indices)
+            df = NumpyIndexTableExtended(index="i", csv_support_path=csv_path).get_df(
+                target_indices=indices)
+            self.assertEqual(list(df["a"]), [0, 2, 4])
+            self.assertEqual(list(df["b"]), [100, 101, 102])
+            self.assertEqual(len(pd.read_csv(csv_path)), 3)
+
+    def test_python_index_rows_with_new_columns(self):
+        """Same as above with plain python indices (unchanged behaviour)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = os.path.join(tmp, "t.csv")
+            indices = [0, 1, 2]
+            NumpyIndexTable(index="i", csv_support_path=csv_path).get_df(target_indices=indices)
+            df = NumpyIndexTableExtended(index="i", csv_support_path=csv_path).get_df(
+                target_indices=indices)
+            self.assertEqual(list(df["b"]), [100, 101, 102])
+            self.assertEqual(list(df.index), ["(0,)", "(1,)", "(2,)"])
+
+
 if __name__ == '__main__':
     unittest.main()
