@@ -191,8 +191,8 @@ class Experiment(enb.atable.ATable):
                     csv_support_path=csv_dataset_path)
         self.dataset_info_table = dataset_info_table
 
-        self.dataset_info_table.ignored_columns = \
-            set(self.dataset_info_table.ignored_columns + self.ignored_columns)
+        self.dataset_info_table.ignored_columns = sorted(
+            set(self.dataset_info_table.ignored_columns) | set(self.ignored_columns))
 
         assert len(self.dataset_info_table.indices) == 1, \
             "dataset_info_table is expected to have a single index"
