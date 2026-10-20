@@ -77,7 +77,7 @@ class IgnoredTable(atable.ATable):
 
 class TestIgnoredColumns(unittest.TestCase):
     def test_ignored_columns_without_target_columns(self):
-        """Ignored columns used to raise KeyError unless target_columns was passed."""
+        """Ignored columns used to raise KeyError unless target_columns was passed (a parameter that no longer exists)."""
         with tempfile.TemporaryDirectory() as tmp:
             csv_path = os.path.join(tmp, "t.csv")
             for _ in range(2):
@@ -87,26 +87,6 @@ class TestIgnoredColumns(unittest.TestCase):
                 self.assertEqual(list(df["a"]), [1, 1])
                 self.assertEqual(list(df["c"]), [3, 3])
                 self.assertNotIn("b", pd.read_csv(csv_path).columns)
-
-    def test_ignored_columns_in_target_columns(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            csv_path = os.path.join(tmp, "t.csv")
-            df = IgnoredTable(index="i", csv_support_path=csv_path).get_df(
-                target_indices=["x"], target_columns=["a", "b"])
-            self.assertNotIn("b", df.columns)
-            self.assertEqual(list(df["a"]), [1])
-
-    def test_explicit_target_columns_unchanged(self):
-        """The previously working call (target_columns without ignored columns) gives
-        the same result as the default call."""
-        with tempfile.TemporaryDirectory() as tmp:
-            df_explicit = IgnoredTable(index="i", csv_support_path=os.path.join(tmp, "1.csv")).get_df(
-                target_indices=["x", "y"], target_columns=["a", "c", "row_created", "row_updated"])
-            df_default = IgnoredTable(index="i", csv_support_path=os.path.join(tmp, "2.csv")).get_df(
-                target_indices=["x", "y"])
-            self.assertEqual(list(df_explicit.columns), list(df_default.columns))
-            for c in ("i", "a", "c"):
-                self.assertEqual(list(df_explicit[c]), list(df_default[c]))
 
 
 class TestColumnFailedErrorMessage(unittest.TestCase):
@@ -289,11 +269,11 @@ class TestEmptyNonScalarCells(unittest.TestCase):
     """Empty cells in dict/iterable/object columns used to make the persistence
     file unloadable (ValueError from ast.literal_eval(nan)) for every later call."""
 
-    def test_subset_of_columns_then_all(self):
+    def test_scalar_columns_then_all(self):
         with tempfile.TemporaryDirectory() as tmp:
             csv_path = os.path.join(tmp, "t.csv")
-            NonScalarTable(index="i", csv_support_path=csv_path).get_df(
-                target_indices=["x"], target_columns=["a"])
+            ScalarOnlyTable(index="i", csv_support_path=csv_path).get_df(
+                target_indices=["x"])
             df = NonScalarTable(index="i", csv_support_path=csv_path).get_df(target_indices=["x"])
             self.assertEqual(df["d"].iloc[0], {"k": 1})
             self.assertEqual(df["l"].iloc[0], [1, 2])

@@ -90,14 +90,6 @@ class TestOverwriteATable(unittest.TestCase):
         self.assertEqual(len(set(df["a"])), 5)
         self.assertEqual(len(open(self.csv_path).read().splitlines()), 6, "no duplicated rows in the CSV")
 
-    def test_overwrite_only_requested_columns(self):
-        first = self.table().get_df(target_indices=self.indices)
-        forced = self.table().get_df(target_indices=self.indices, target_columns=["a"], overwrite=True)
-        self.assertTrue(all(new > old for new, old in zip(forced["a"], first["a"])))
-        self.assertEqual(list(forced["b"]), list(first["b"]))
-        reloaded = self.table().get_df(target_indices=self.indices)
-        self.assertEqual(list(reloaded["b"]), list(first["b"]))
-
     def test_overwrite_a_subset_of_rows(self):
         first = self.table().get_df(target_indices=self.indices)
         forced = self.table().get_df(target_indices=[1, 3], overwrite=True)

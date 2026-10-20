@@ -63,6 +63,13 @@ class BaseTable(atable.ATable, CountingMixin):
         return time.time_ns()
 
 
+class SquareOnlyTable(atable.ATable, CountingMixin):
+    """Subset of the columns of BaseTable: stored rows are incomplete for BaseTable."""
+
+    def column_square(self, index, row):
+        return index * index
+
+
 class DeterministicTable(atable.ATable, CountingMixin):
     def column_square(self, index, row):
         return index * index
@@ -189,9 +196,9 @@ class TestAppendPersistence(unittest.TestCase):
 
     def test_update_of_existing_rows_rewrites(self):
         """Filling columns of existing rows is not an append."""
-        table = self.new_table()
-        table.get_df(target_indices=list(range(6)), target_columns=["square"], chunk_size=3)
-        assert read_persistence(self.csv_path)["name"].isnull().all()
+        table = self.new_table(SquareOnlyTable)
+        table.get_df(target_indices=list(range(6)), chunk_size=3)
+        assert "name" not in read_persistence(self.csv_path).columns
 
         table = self.new_table()
         df = table.get_df(target_indices=list(range(9)), chunk_size=3)
@@ -292,10 +299,9 @@ class TestAppendPersistence(unittest.TestCase):
             ignored_columns = ["ratio"]
 
         table = self.new_table(T)
-        cols = [c for c in table.column_to_properties if c not in T.ignored_columns]
-        table.get_df(target_indices=list(range(5)), target_columns=cols, chunk_size=2)
+        table.get_df(target_indices=list(range(5)), chunk_size=2)
         table = self.new_table(T)
-        df = table.get_df(target_indices=list(range(3, 12)), target_columns=cols, chunk_size=2)
+        df = table.get_df(target_indices=list(range(3, 12)), chunk_size=2)
         assert table.counts["write"] == 0, table.counts
         persisted = read_persistence(self.csv_path)
         assert sorted(persisted["i"]) == list(range(12))
@@ -442,8 +448,8 @@ class TestAppendPersistence(unittest.TestCase):
 
     def test_append_then_rewrite_in_one_call(self):
         """Chunk 0 appends new rows, chunk 1 needs to complete existing rows (full rewrite on a fresh load)."""
-        table = self.new_table(BaseTable)
-        table.get_df(target_indices=list(range(4)), target_columns=["square"])
+        table = self.new_table(SquareOnlyTable)
+        table.get_df(target_indices=list(range(4)))
         table = self.new_table(BaseTable)
         table.get_df(target_indices=list(range(10, 14)) + list(range(4)), chunk_size=4)
         assert table.counts["append"] == 1 and table.counts["write"] == 1, table.counts
