@@ -24,6 +24,8 @@ GLOBAL_OFFSET = 0
 
 
 class DispatchTable(atable.ATable):
+    reuse_row_context = False
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.mutations = 0

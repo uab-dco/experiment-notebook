@@ -751,13 +751,30 @@ class ATable(metaclass=MetaTable):
     #: If None, the persistence database (prototype) is used if and only if
     #: enb.config.options.persistence_db is True. If True or False, it overrides that option for this table.
     use_persistence_db = None
-    #: If True, each parallel worker unpickles this table and its column functions once per chunk and reuses
-    #: them, without any isolation, for all its rows of that chunk (fastest; changes made to the table instance
-    #: while computing a row are seen by the next rows of the same worker). If False (default), every row
-    #: receives a pristine copy, so changes made to the table instance while computing a row are never seen
-    #: by other rows: each worker unpickles the table once per chunk and gives each row a deep copy of it
-    #: (if the table cannot be deep-copied, a fresh copy is unpickled for every row instead).
-    reuse_row_context = False
+    #: Controls how the table is given to the parallel workers (see also the `reuse_row_context` option).
+    #: If None (default), enb.config.options.reuse_row_context is used (True unless changed).
+    #: If True or False, it overrides that option for this table class.
+    #:
+    #: If True, each worker unpickles the table, its column functions and its tasks (e.g., codecs) once
+    #: per chunk and uses that single copy for all the rows it processes in the chunk (fastest). No isolation
+    #: is provided: nothing a row computation (column functions, codec methods, any task method) does may
+    #: depend on state left by a previous row. Every attribute they set must be assigned before being
+    #: read in the same call, mutations of attributes of self are not seen by other workers or by the main
+    #: process, and the results must not depend on which worker computes a row or in which order.
+    #: To check a table, compute it with the option off and on and compare the DataFrames.
+    #:
+    #: If False, every row receives a pristine copy of the table: each worker unpickles it once per chunk
+    #: and gives each row a deep copy of it (if the table cannot be deep-copied, a fresh copy is unpickled
+    #: for every row instead, which is slower).
+    reuse_row_context = None
+
+    def get_reuse_row_context(self):
+        """Return True if the rows of this table share one table copy per worker and chunk. The
+        `reuse_row_context` class attribute, if it is not None, takes precedence over
+        `enb.config.options.reuse_row_context`."""
+        if self.reuse_row_context is not None:
+            return bool(self.reuse_row_context)
+        return bool(options.reuse_row_context)
 
     def __init__(self, index="index", csv_support_path=None,
                  column_to_properties=None,
@@ -1602,7 +1619,7 @@ class ATable(metaclass=MetaTable):
                     row_df=target_df.iloc[[position]] if position is not None else None,
                     index=index, loc=loc, overwrite=overwrite,
                     context_path=context_path, context_token=context_token,
-                    reuse_context=bool(self.reuse_row_context)))
+                    reuse_context=self.get_reuse_row_context()))
         else:
             context_path = None
             pending_ids = [parallel_compute_one_row.start(

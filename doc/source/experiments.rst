@@ -207,6 +207,43 @@ An example output could be as follows:
      - 80
 
 
+Speed: sharing the table between rows (`reuse_row_context`)
+------------------------------------------------------------
+
+Rows are computed in parallel by worker processes. By default, each worker receives
+the table (and its column functions and tasks, e.g., codecs) **once per chunk**, and uses that one
+copy for all the rows it computes in the chunk. The copy is discarded when the chunk ends.
+(Here, a *chunk* is the unit of task computation and checkpointing, see the `chunk_size` option.)
+For a compression experiment with 1,673 files and 16 codecs on 4 CPUs, this
+raised the throughput from about 600 to about 1,470 rows per second compared to giving each row its own
+copy of the table.
+
+This imposes a contract on everything that runs while a row is computed (column functions,
+the `compress`/`decompress` methods of codecs, any method of a task):
+
+- Nothing may depend on state left by a previous row. Every attribute of `self` that is set must be
+  (re)assigned before it is read within the same call.
+- Caches keyed by row (e.g., by file path) are fine. Do not rely on mutations of shared tables
+  or DataFrames.
+- Workers do not share state, and mutations of `self` are neither seen by the main process nor by
+  other workers.
+- Results must not depend on which worker computes a row or in which order.
+
+To restore the previous behavior, in which every row received a pristine copy of the table,
+set the class attribute in your table or experiment subclass::
+
+    class MyExperiment(enb.experiment.Experiment):
+        reuse_row_context = False
+
+The same can be set for all tables with the `--reuse_row_context` command-line option or the
+`reuse_row_context` entry of `enb.ini` (``True`` or ``False``). If a class sets the `reuse_row_context`
+class attribute to ``True`` or ``False``, the class attribute takes precedence over the option; if it is left
+as ``None`` (the default), the option is used (``True`` unless changed).
+
+To check that your code respects the contract, compute your table once with `reuse_row_context = False`
+and once with ``True`` (using different persistence files) and compare the resulting DataFrames, ignoring
+columns that measure time or memory.
+
 What's next?
 ------------
 

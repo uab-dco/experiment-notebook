@@ -50,6 +50,18 @@ from . import singleton_cli as _singleton_cli
 _logging_level_names = ["core", "error", "warning", "message", "verbose", "informative", "debug"]
 
 
+def _parse_bool(value):
+    """Interpret booleans and the strings accepted from the command line or .ini files."""
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in ("true", "1", "yes", "on"):
+            return True
+        if lowered in ("false", "0", "no", "off"):
+            return False
+        raise ValueError(f"Invalid boolean value {value!r}")
+    return bool(value)
+
+
 class OptionsBase(_singleton_cli.SingletonCLI):
     """Global options for all modules, without any positional or required argument.
     """
@@ -190,6 +202,17 @@ class ExecutionOptions:
         The index is rebuilt automatically from the CSV files when needed, and can be deleted at any time.
         """
         return bool(value)
+
+    @OptionsBase.property(type=_parse_bool, choices=[True, False])
+    def reuse_row_context(self, value):
+        """If True (default), each parallel worker keeps one unpickled copy of the table, its column functions
+        and its tasks (e.g., codecs) for all the rows it processes in a chunk, so rows computed by the same worker
+        share one table object. This is faster (e.g., 1.2-2.5x for compression experiments) but requires that
+        nothing a row computation does depends on state left by a previous row.
+        If False, every row receives a pristine, isolated copy of the table.
+        A table class that sets its `reuse_row_context` class attribute to True or False overrides this option.
+        """
+        return _parse_bool(value)
 
     @OptionsBase.property(nargs="+", type=str)
     def selected_columns(self, value):
