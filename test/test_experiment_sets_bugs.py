@@ -111,5 +111,57 @@ class TestCheckGeneratedFiles(TmpDatasetCase):
         self.assertEqual(len(df), 1)
 
 
+class TestVersionedPaths(TmpDatasetCase):
+    """Base directories are replaced only as leading directories (not as arbitrary substrings)."""
+
+    def make_table(self, original, version):
+        os.makedirs(original, exist_ok=True)
+        return WriteXVersionTable(
+            version_base_dir=version, original_base_dir=original,
+            csv_support_path=os.path.join(self.persistence_dir, "paths.csv"))
+
+    def test_regular_paths(self):
+        original, version = os.path.join(self.tmp, "orig"), os.path.join(self.tmp, "ver")
+        table = self.make_table(original, version)
+        self.assertEqual(table.original_to_versioned_path(os.path.join(original, "a", "f.raw")),
+                         os.path.join(version, "a", "f.raw"))
+        self.assertEqual(table.original_to_versioned_path(os.path.join(original, "f.raw")),
+                         os.path.join(version, "f.raw"))
+
+    def test_sibling_dir_with_the_same_prefix_is_not_inside_the_base(self):
+        """/x/orig2/f used to be versioned to /x/ver2/f, outside the version dir."""
+        original, version = os.path.join(self.tmp, "orig"), os.path.join(self.tmp, "ver")
+        table = self.make_table(original, version)
+        sibling = os.path.join(self.tmp, "orig2", "f.raw")
+        os.makedirs(os.path.dirname(sibling))
+        with self.assertRaises(Exception):
+            table.original_to_versioned_path(sibling)
+        # ... unless the same relative path exists in the original dir, which is what is versioned
+        with open(os.path.join(original, "f.raw"), "wb") as existing:
+            existing.write(b"x")
+        self.assertEqual(table.original_to_versioned_path(sibling), os.path.join(version, "f.raw"))
+
+    def test_base_string_repeated_in_the_path_is_replaced_once(self):
+        original, version = os.path.join(self.tmp, "a"), os.path.join(self.tmp, "v")
+        table = self.make_table(original, version)
+        deep = os.path.join(original, "sub", os.path.relpath(original, "/"), "f.raw")
+        self.assertEqual(table.original_to_versioned_path(deep),
+                         os.path.join(version, "sub", os.path.relpath(original, "/"), "f.raw"))
+
+    def test_relative_path_original_path_and_corpus_columns(self):
+        original, version = os.path.join(self.tmp, "orig"), os.path.join(self.tmp, "ver")
+        table = self.make_table(original, version)
+        # Files inside the version dir
+        inside = os.path.join(version, "c1", "f.raw")
+        self.assertEqual(table.get_relative_path(inside), os.path.join("c1", "f.raw"))
+        # A sibling dir sharing the prefix used to fail an assertion
+        sibling = os.path.join(self.tmp, "ver2", "f.raw")
+        self.assertEqual(table.get_relative_path(sibling), sibling[1:])
+        self.assertEqual(enb.sets._replace_base_dir(inside, version, original),
+                         os.path.join(original, "c1", "f.raw"))
+        self.assertEqual(enb.sets._replace_base_dir(sibling, version, original), sibling)
+        self.assertEqual(enb.sets._replace_base_dir(version, version, original), original)
+
+
 if __name__ == '__main__':
     unittest.main()
