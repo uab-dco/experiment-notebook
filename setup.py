@@ -89,6 +89,7 @@ with open("README.md", "r") as readme_file:
             "numpngw",
             "numpy",
             "pandas>=2.1.0",
+            "pyarrow",
             "pathos",
             "pdf2image",
             "psutil",

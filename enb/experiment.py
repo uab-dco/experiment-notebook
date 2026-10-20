@@ -226,9 +226,9 @@ class Experiment(enb.atable.ATable):
                          index=self.dataset_info_table.indices + [
                              self.task_name_column])
 
-    @enb.atable.with_persistence_cache
+    @enb.atable.with_persistence_scope
     def get_df(self, target_indices=None,
-               fill=True, overwrite=None, chunk_size=None, write_csv=True):
+               fill=True, overwrite=None, chunk_size=None, write_csv=None):
         """Get a DataFrame with the results of the experiment. The produced
         DataFrame contains the columns from the dataset info table (but they
         are not stored in the experiment's persistence file).

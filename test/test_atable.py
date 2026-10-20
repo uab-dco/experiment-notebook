@@ -178,6 +178,13 @@ class CustomType:
         self.custom_prop = custom_prop
         self.other_prop = 2 * custom_prop
 
+    def to_dict(self):
+        return dict(custom_prop=self.custom_prop)
+
+    @classmethod
+    def from_dict(cls, d):
+        return cls(**d)
+
 
 class TestObjectColumns(unittest.TestCase):
     def test_object_values(self):
@@ -201,7 +208,7 @@ class TypesTable(enb.atable.ATable):
             label="First and last characters of the index",
             has_dict_values=True),
         enb.atable.ColumnProperties(
-            "custom_type_column", has_object_values=True)
+            "custom_type_column", object_class=CustomType)
     )
     def set_columns(self, index, row):
         row["uppercase"] = index.upper()

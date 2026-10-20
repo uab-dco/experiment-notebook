@@ -203,13 +203,15 @@ class Analyzer(enb.atable.ATable):
         show_count = show_count if show_count is not None else self.show_count
         show_global = show_global if show_global is not None else self.show_global
 
-        if self.csv_support_path is not None and os.path.exists(self.csv_support_path):
+        if self.csv_support_path is not None and (
+                os.path.exists(self.csv_support_path) or (
+                self.persistence_folder is not None and os.path.exists(self.persistence_folder))):
             # Analyzer classes store their persistence, but they erase when
             # get_df is called, so that analysis is always performed (which
             # is as expected, since the experiment results being analyzed
             # cannot be assumed to be the same as the previous invocation of
             # this analyzer's get_df method).
-            os.remove(self.csv_support_path)
+            self.remove_persistence()
             enb.logger.debug(
                 f"Removed {self.csv_support_path} to allow "
                 f"re-analysis with {self.__class__.__name__}.")
@@ -815,7 +817,7 @@ class AnalyzerSummary(enb.atable.SummaryTable):
                         reference_group=self.reference_group),
                     column_properties=enb.atable.ColumnProperties(
                         name=render_column_name,
-                        has_object_values=True))
+                        persistent=False))
                 render_column_names.append(render_column_name)
         return render_column_names
 

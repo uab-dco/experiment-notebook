@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Tests for the persistence of ATable: new rows are appended to the CSV file when possible,
-and the full file is rewritten otherwise. In all cases the results must not depend on the chunk size.
+"""Tests for the persistence of ATable in its Parquet store: every chunk is one atomic checkpoint
+(new rows are appended, updated rows are replaced), the CSV file is only an export, and in all cases the
+results must not depend on the chunk size.
 """
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2023/03/01"
@@ -8,6 +9,7 @@ __since__ = "2023/03/01"
 import os
 import pickle
 import re
+import shutil
 import tempfile
 import time
 import unittest
@@ -18,6 +20,7 @@ import pandas as pd
 import enb
 import enb.atable as atable
 import enb.experiment
+import enb.persistence_store as ps
 import enb.sets
 from enb import isets
 from enb.compression import LosslessCompressionExperiment
@@ -33,9 +36,9 @@ class CountingMixin:
     """Count the calls to the persistence-related methods of an ATable instance."""
 
     def start_counting(self):
-        self.counts = dict(write=0, append=0, load=0)
-        for key, method_name in (("write", "write_persistence"), ("append", "append_persistence"),
-                                 ("load", "load_saved_df")):
+        self.counts = dict(checkpoint=0, load=0, export=0)
+        for key, method_name in (("checkpoint", "_checkpoint"), ("load", "_load_rows"),
+                                 ("export", "export_csv")):
             self._wrap(key, method_name)
 
     def _wrap(self, key, method_name):
@@ -101,14 +104,20 @@ def stable_df(df):
     return df[[c for c in df.columns if not volatile_column(c)]].reset_index(drop=True)
 
 
-def read_persistence(path):
-    return pd.read_csv(path)
+def persistence_store(csv_path):
+    return ps.ParquetStore(atable.persistence_folder_of(csv_path), "__atable_index")
 
 
-class TestAppendPersistence(unittest.TestCase):
+def read_persistence(csv_path):
+    """The stored table (not the CSV export), with the private index as a column."""
+    return persistence_store(csv_path).read_all().reset_index()
+
+
+class TestPersistenceStore(unittest.TestCase):
     def setUp(self):
         self.tmp_dir = tempfile.TemporaryDirectory()
-        self.csv_path = os.path.join(self.tmp_dir.name, "persistence.csv")
+        self.csv_path = os.path.join(self.tmp_dir.name, "persistence_Table.csv")
+        self.folder = os.path.join(self.tmp_dir.name, "Table.parquet")
 
     def tearDown(self):
         self.tmp_dir.cleanup()
@@ -118,68 +127,127 @@ class TestAppendPersistence(unittest.TestCase):
         table.start_counting()
         return table
 
-    def file_bytes(self):
+    def reset(self):
+        """Forget everything stored (the folder and the CSV)."""
+        shutil.rmtree(self.folder, ignore_errors=True)
+        if os.path.exists(self.csv_path):
+            os.remove(self.csv_path)
+
+    def csv_bytes(self):
         with open(self.csv_path, "rb") as f:
             return f.read()
 
+    def test_folder_name(self):
+        assert atable.persistence_folder_of("/a/b/persistence_Table.csv") == "/a/b/Table.parquet"
+        assert atable.persistence_folder_of("/a/b/other.csv") == "/a/b/other.parquet"
+        assert atable.persistence_folder_of("/a/b/noext") == "/a/b/noext.parquet"
+        assert atable.persistence_folder_of(None) is None
+        assert atable.persistence_folder_of("") is None
+        assert atable.persistence_folder_of(os.devnull) is None
+
+    def test_no_persistence_without_csv_path(self):
+        table = BaseTable(index="i")
+        df = table.get_df(target_indices=list(range(4)))
+        assert len(df) == 4
+        assert os.listdir(self.tmp_dir.name) == []
+
     def test_first_write_and_append(self):
         table = self.new_table()
-        assert not os.path.exists(self.csv_path)
+        assert not os.path.exists(self.folder) and not os.path.exists(self.csv_path)
         df = table.get_df(target_indices=list(range(5)), chunk_size=5)
         assert len(df) == 5
-        assert table.counts["write"] == 1 and table.counts["append"] == 0, table.counts
-        first_bytes = self.file_bytes()
+        assert table.counts["checkpoint"] == 1 and table.counts["export"] == 1, table.counts
+        assert os.path.isdir(self.folder)
+        first_bytes = self.csv_bytes()
         assert first_bytes.startswith(b"__atable_index,i,")
         assert first_bytes.endswith(b"\n")
         assert len(read_persistence(self.csv_path)) == 5
+        assert len(pd.read_csv(self.csv_path)) == 5
 
-        # New rows only: nothing already in the file is touched
+        # New rows only: nothing already stored is touched
+        before_blocks = persistence_store(self.csv_path).blocks
         table = self.new_table()
         df = table.get_df(target_indices=list(range(5, 20)), chunk_size=4)
         assert len(df) == 15
-        assert table.counts["write"] == 0, table.counts
-        assert table.counts["append"] == 4, table.counts
-        # One read for the snapshot, and one for the final result
-        assert table.counts["load"] == 2, table.counts
-        new_bytes = self.file_bytes()
-        assert new_bytes.startswith(first_bytes)
-        assert new_bytes.count(b"\n") == 21, new_bytes.count(b"\n")
+        assert table.counts["checkpoint"] == 4, table.counts
+        # The CSV is exported once per get_df, not once per chunk
+        assert table.counts["export"] == 1, table.counts
         persisted = read_persistence(self.csv_path)
         assert list(persisted["i"]) == list(range(20))
         assert (persisted["square"] == persisted["i"] ** 2).all()
+        new_bytes = self.csv_bytes()
+        assert new_bytes.startswith(first_bytes.split(b"\n")[0])
+        assert new_bytes.count(b"\n") == 21, new_bytes.count(b"\n")
+        assert persistence_store(self.csv_path).blocks[0]["file"] != before_blocks[0]["file"]
+
+    def test_csv_is_exported_once_and_only_if_changed(self):
+        table = self.new_table()
+        table.get_df(target_indices=list(range(10)), chunk_size=2)
+        assert table.counts["checkpoint"] == 5 and table.counts["export"] == 1
+        content, stat = self.csv_bytes(), os.stat(self.csv_path).st_mtime_ns
+        # Nothing changes: the CSV is not written again
+        table = self.new_table()
+        table.get_df(target_indices=list(range(10)), chunk_size=2)
+        assert table.counts["checkpoint"] == 0
+        assert os.stat(self.csv_path).st_mtime_ns == stat and self.csv_bytes() == content
+        # write_csv=False: the store changes, the CSV does not
+        table = self.new_table()
+        table.get_df(target_indices=list(range(12)), chunk_size=2, write_csv=False)
+        assert table.counts["export"] == 0 and self.csv_bytes() == content
+        assert len(read_persistence(self.csv_path)) == 12
+        # ... until the next call that exports
+        table = self.new_table()
+        table.get_df(target_indices=list(range(12)))
+        assert table.counts["checkpoint"] == 0 and table.counts["export"] == 1
+        assert len(pd.read_csv(self.csv_path)) == 12
+        # The option sets the default
+        original = enb.config.options.write_csv
+        try:
+            enb.config.options.write_csv = False
+            table = self.new_table()
+            table.get_df(target_indices=list(range(14)))
+            assert table.counts["export"] == 0
+            assert len(pd.read_csv(self.csv_path)) == 12
+        finally:
+            enb.config.options.write_csv = original
+        # A deleted CSV is exported again
+        os.remove(self.csv_path)
+        table = self.new_table()
+        table.get_df(target_indices=list(range(14)))
+        assert len(pd.read_csv(self.csv_path)) == 14
 
     def test_appended_rows_format_matches_full_write(self):
-        """Appended rows are written as a single full write of the same data would (timestamps aside)."""
+        """The exported CSV does not depend on the chunk size (timestamps aside)."""
         timestamp = re.compile(rb"\d{4}-\d\d-\d\dT[\d:.]+")
         results = []
         for chunk_size in (3, None):
-            if os.path.exists(self.csv_path):
-                os.remove(self.csv_path)
+            self.reset()
             table = self.new_table(DeterministicTable)
             table.get_df(target_indices=list(range(12)), chunk_size=chunk_size)
-            assert (table.counts["append"] > 0) == (chunk_size is not None)
-            results.append(timestamp.sub(b"TS", self.file_bytes()))
+            assert (table.counts["checkpoint"] > 1) == (chunk_size is not None)
+            results.append(timestamp.sub(b"TS", self.csv_bytes()))
         assert results[0] == results[1]
 
-    def test_appended_float32_has_the_precision_of_a_full_write(self):
-        """Rows that are appended are written with the dtype of the stored column, as a rewrite would do."""
+    def test_float32_is_stored_as_its_decimal_text(self):
+        """float32 cells are stored as the float64 of their text (0.1), whatever the chunking or the run."""
         table = self.new_table(Float32Table)
         table.get_df(target_indices=list(range(3)))
         table = self.new_table(Float32Table)
         table.get_df(target_indices=list(range(3, 6)))
-        assert table.counts["append"] == 1 and table.counts["write"] == 0
         persisted = read_persistence(self.csv_path)
-        assert b"0.10000000149011612" in self.file_bytes()
-        assert (abs(persisted["single"].iloc[3:] - float(np.float32(0.1))) < 1e-15).all()
+        assert (persisted["single"] == 0.1).all(), persisted["single"]
+        assert b",0.1\n" in self.csv_bytes() or b",0.1," in self.csv_bytes()
 
     def test_first_chunk_of_existing_complete_rows_does_not_write(self):
         table = self.new_table()
         table.get_df(target_indices=list(range(10)), chunk_size=3)
-        content = self.file_bytes()
+        content = self.csv_bytes()
+        version = persistence_store(self.csv_path).version
         table = self.new_table()
         table.get_df(target_indices=list(range(10)), chunk_size=3)
-        assert table.counts["write"] == 0 and table.counts["append"] == 0, table.counts
-        assert self.file_bytes() == content
+        assert table.counts["checkpoint"] == 0 and table.counts["export"] == 1, table.counts
+        assert persistence_store(self.csv_path).version == version
+        assert self.csv_bytes() == content
 
     def test_mixed_new_and_existing_rows(self):
         table = self.new_table()
@@ -188,21 +256,20 @@ class TestAppendPersistence(unittest.TestCase):
         table = self.new_table()
         df = table.get_df(target_indices=list(range(5, 25)), chunk_size=6)
         assert len(df) == 20
-        assert table.counts["write"] == 0, table.counts
         after = read_persistence(self.csv_path)
         assert list(after["i"]) == list(range(25))
         # Old rows are untouched
         assert after.iloc[:10].equals(before)
 
-    def test_update_of_existing_rows_rewrites(self):
-        """Filling columns of existing rows is not an append."""
+    def test_update_of_existing_rows(self):
+        """Filling columns of existing rows replaces them."""
         table = self.new_table(SquareOnlyTable)
         table.get_df(target_indices=list(range(6)), chunk_size=3)
         assert "name" not in read_persistence(self.csv_path).columns
 
         table = self.new_table()
         df = table.get_df(target_indices=list(range(9)), chunk_size=3)
-        assert table.counts["write"] > 0, table.counts
+        assert table.counts["checkpoint"] == 3, table.counts
         persisted = read_persistence(self.csv_path)
         assert list(persisted["i"]) == list(range(9))
         assert not persisted.isnull().any().any()
@@ -210,8 +277,8 @@ class TestAppendPersistence(unittest.TestCase):
         assert len(df) == 9 and not df.isnull().any().any()
 
     def test_overwrite(self):
-        """With overwrite, the whole table is rewritten and no row is lost or duplicated.
-        The target rows are recomputed; the other ones are left untouched.
+        """With overwrite, the target rows are recomputed, no row is lost or duplicated, and the other ones
+        are left untouched.
         """
         table = self.new_table()
         table.get_df(target_indices=list(range(8)), chunk_size=3)
@@ -219,18 +286,18 @@ class TestAppendPersistence(unittest.TestCase):
         table = self.new_table()
         df = table.get_df(target_indices=[2, 3, 4, 8, 9], overwrite=True, chunk_size=2)
         assert len(df) == 5
-        assert table.counts["write"] > 0 and table.counts["append"] == 0, table.counts
+        assert table.counts["checkpoint"] == 3, table.counts
         after = read_persistence(self.csv_path).set_index("i").sort_index()
         assert list(after.index) == list(range(10))
         untouched = [0, 1, 5, 6, 7]
         assert after.loc[untouched].equals(before.loc[untouched])
         assert (after.loc[2:4, "square"] == before.loc[2:4, "square"]).all()
         assert (after["square"] == after.index ** 2).all()
+        assert (after.loc[2:4, "stamp"] != before.loc[2:4, "stamp"]).all(), "recomputed"
 
     def test_new_column_added_later(self):
         for chunk_size in (1, 4, None):
-            if os.path.exists(self.csv_path):
-                os.remove(self.csv_path)
+            self.reset()
             T = type("T", (BaseTable,), {})
             table = self.new_table(T)
             table.get_df(target_indices=list(range(6)), chunk_size=chunk_size)
@@ -243,12 +310,30 @@ class TestAppendPersistence(unittest.TestCase):
             assert "double" in persisted.columns
             assert not persisted.isnull().any().any()
             assert sorted(persisted["i"]) == list(range(10))
-            # Header and rows are consistent: new rows can be appended afterwards
+            # New rows can be appended afterwards
             table = self.new_table(T)
             table.get_df(target_indices=list(range(15)), chunk_size=chunk_size)
             persisted = read_persistence(self.csv_path)
             assert sorted(persisted["i"]) == list(range(15))
             assert not persisted.isnull().any().any()
+
+    def test_new_column_only_for_the_requested_rows(self):
+        T = type("T", (BaseTable,), {})
+        table = self.new_table(T)
+        table.get_df(target_indices=list(range(10)), chunk_size=4)
+        atable.ATable.add_column_function(
+            T, lambda self, index, row: 2 * row["square"], atable.ColumnProperties("double"))
+        table = self.new_table(T)
+        table.get_df(target_indices=[2, 3])
+        persisted = read_persistence(self.csv_path).set_index("i")
+        assert persisted["double"].notna().sum() == 2
+        assert persisted["double"].dtype == np.float64
+        assert (persisted.loc[[2, 3], "double"] == [8, 18]).all()
+        # The rest is completed when requested, and the column becomes integer again, as read_csv would infer
+        table = self.new_table(T)
+        df = table.get_df(target_indices=list(range(10)))
+        assert (df["double"] == 2 * df["square"]).all()
+        assert read_persistence(self.csv_path)["double"].dtype == np.int64
 
     def test_removed_column(self):
         table = self.new_table()
@@ -264,26 +349,17 @@ class TestAppendPersistence(unittest.TestCase):
         assert "name" not in persisted.columns and "ratio" not in persisted.columns, list(persisted.columns)
         assert sorted(persisted["i"]) == list(range(12))
         assert not persisted.isnull().any().any()
-        # The file is consistent, so the next run appends
+        assert "name" not in pd.read_csv(self.csv_path).columns
         table = self.new_table(Fewer)
         table.get_df(target_indices=list(range(12, 18)), chunk_size=2)
-        assert table.counts["write"] == 0 and table.counts["append"] == 3, table.counts
+        assert table.counts["checkpoint"] == 3, table.counts
         assert sorted(read_persistence(self.csv_path)["i"]) == list(range(18))
 
     def test_ast_and_object_columns(self):
         indices = list("abcdefghij")
         table = TypesTable(csv_support_path=self.csv_path)
-        counts = dict(append=0)
-        original_append = table.append_persistence
-
-        def counting_append(*args, **kwargs):
-            counts["append"] += 1
-            return original_append(*args, **kwargs)
-
-        table.append_persistence = counting_append
         table.get_df(target_indices=indices[:4], chunk_size=2)
         table.get_df(target_indices=indices, chunk_size=3)
-        assert counts["append"] > 0
 
         fresh = TypesTable(csv_support_path=self.csv_path)
         df = fresh.get_df(target_indices=indices, chunk_size=3)
@@ -292,7 +368,7 @@ class TestAppendPersistence(unittest.TestCase):
         assert list(df["custom_type_column"].apply(lambda v: v.custom_prop)) == [1] * len(indices)
         assert list(df["first_last_dict"]) == [dict(first=c, last=c) for c in df["index"]]
         assert list(df["uppercase"]) == [c.upper() for c in df["index"]]
-        assert df["first_last_iterable"].apply(lambda v: isinstance(v, (list, tuple))).all()
+        assert df["first_last_iterable"].apply(lambda v: isinstance(v, tuple)).all(), "tuples stay tuples"
 
     def test_ignored_columns(self):
         class T(BaseTable):
@@ -301,23 +377,23 @@ class TestAppendPersistence(unittest.TestCase):
         table = self.new_table(T)
         table.get_df(target_indices=list(range(5)), chunk_size=2)
         table = self.new_table(T)
-        df = table.get_df(target_indices=list(range(3, 12)), chunk_size=2)
-        assert table.counts["write"] == 0, table.counts
+        table.get_df(target_indices=list(range(3, 12)), chunk_size=2)
+        assert table.counts["checkpoint"] == 4, table.counts
         persisted = read_persistence(self.csv_path)
         assert sorted(persisted["i"]) == list(range(12))
+        assert "ratio" not in persisted.columns
         assert (persisted["square"] == persisted["i"] ** 2).all()
 
     def test_empty_target(self):
         table = self.new_table()
         with self.assertRaises(ValueError):
             table.get_df(target_indices=[])
-        assert not os.path.exists(self.csv_path)
+        assert not os.path.exists(self.csv_path) and not os.path.exists(self.folder)
 
     def test_chunked_equals_unchunked(self):
         results = {}
         for chunk_size in (1, 3, 7, None):
-            if os.path.exists(self.csv_path):
-                os.remove(self.csv_path)
+            self.reset()
             table = self.new_table()
             table.get_df(target_indices=list(range(5)), chunk_size=chunk_size)
             df = table.get_df(target_indices=list(range(3, 20)), chunk_size=chunk_size)
@@ -331,78 +407,73 @@ class TestAppendPersistence(unittest.TestCase):
             pd.testing.assert_frame_equal(persisted, reference[1])
 
     def test_resume_after_interruption(self):
-        table = self.new_table()
-        table.get_df(target_indices=list(range(10)), chunk_size=2)
-        content = self.file_bytes()
+        """A run killed between two checkpoints keeps all the completed chunks and never a partial one."""
+        stores = ps._open_stores  # pylint: disable=protected-access
 
-        # Interrupted at a line boundary: rows are missing, nothing is corrupt
-        lines = content.split(b"\n")
-        with open(self.csv_path, "wb") as f:
-            f.write(b"\n".join(lines[:6]) + b"\n")
-        table = self.new_table()
-        df = table.get_df(target_indices=list(range(12)), chunk_size=3)
-        assert len(df) == 12
-        persisted = read_persistence(self.csv_path)
-        assert sorted(persisted["i"]) == list(range(12))
-        assert not persisted.isnull().any().any()
+        class Killed(BaseException):
+            pass
 
-        # Interrupted in the middle of a value: the truncated row is not trusted, but computed again
-        with open(self.csv_path, "rb") as f:
-            content = f.read()
-        last_row_start = content.rstrip(b"\n").rfind(b"\n") + 1
-        last_row = content[last_row_start:].decode()
-        assert last_row.startswith('"(11,)",11,121,'), last_row
-        with open(self.csv_path, "wb") as f:
-            f.write(content[:last_row_start] + b'"(11,)",11,12')  # square(11) would be read as 12
-        table = self.new_table()
-        df = table.get_df(target_indices=list(range(14)), chunk_size=3)
-        assert len(df) == 14
-        assert table.counts["write"] > 0, table.counts
-        assert self.file_bytes().endswith(b"\n")
-        persisted = read_persistence(self.csv_path)
-        assert persisted["i"].is_unique and sorted(persisted["i"]) == list(range(14))
-        assert (persisted["square"] == persisted["i"] ** 2).all(), persisted[["i", "square"]]
-        assert not persisted.isnull().any().any()
-        assert (df["square"] == df["i"] ** 2).all()
+        for stage in ("blocks_written", "manifest_swapped"):
+            self.reset()
+            table = self.new_table()
+            table.get_df(target_indices=list(range(4)), chunk_size=2)
+            content = self.csv_bytes()
+            store = ps.get_store(self.folder, "__atable_index")
+            calls = []
 
-    def test_external_modification_is_detected(self):
-        """A snapshot of the file is not used after someone else modifies it."""
+            def hook(name, calls=calls, stage=stage):
+                if name == stage:
+                    calls.append(name)
+                    if len(calls) == 3:
+                        raise Killed()
 
-        class T(BaseTable):
-            @atable.with_persistence_cache
-            def two_lookups(self, tweak):
-                first = self.load_for_test([0])
-                tweak()
-                second = self.load_for_test([0])
-                return first, second
+            store.fault_hook = hook
+            table = self.new_table()
+            with self.assertRaises(Killed):
+                table.get_df(target_indices=list(range(4, 20)), chunk_size=2)
+            store.fault_hook = None
+            store.release_writer()
+            stores.clear()   # as a new process would see it
+            # Chunks 1 and 2 are complete; the third chunk is either wholly there or wholly absent
+            persisted = read_persistence(self.csv_path)
+            assert len(persisted) == (8 if stage == "blocks_written" else 10), (stage, len(persisted))
+            assert persisted["__atable_index"].is_unique
+            assert not persisted.isnull().any().any()
+            assert (persisted["square"] == persisted["i"] ** 2).all()
+            assert self.csv_bytes() == content, "the CSV is exported only at the end of a get_df"
+            # Resume: the missing rows are computed, nothing is duplicated
+            table = self.new_table()
+            df = table.get_df(target_indices=list(range(20)), chunk_size=3)
+            assert len(df) == 20
+            persisted = read_persistence(self.csv_path)
+            assert persisted["__atable_index"].is_unique and sorted(persisted["i"]) == list(range(20))
+            assert (persisted["square"] == persisted["i"] ** 2).all()
+            assert len(pd.read_csv(self.csv_path)) == 20
+            live = {b["file"] for b in persistence_store(self.csv_path).blocks}
+            assert {f for f in os.listdir(self.folder) if f.startswith("block_")} == live
 
-            def load_for_test(self, locs):
-                cache = self._get_persistence_cache(
-                    target_locs=[atable.indices_to_internal_loc(i) for i in locs], run_sanity_checks=False)
-                return cache.base_df.copy()
-
-        table = self.new_table(T)
+    def test_external_modification_is_seen(self):
+        """The store is read again when someone else replaces its manifest."""
+        table = self.new_table(BaseTable)
         table.get_df(target_indices=list(range(4)))
-
-        def tweak():
-            df = read_persistence(self.csv_path)
-            df.loc[df["i"] == 0, "name"] = "modified"
-            df.to_csv(self.csv_path, index=False)
-
-        first, second = table.two_lookups(tweak)
-        assert first.loc["(0,)", "name"] == "name_0"
-        assert second.loc["(0,)", "name"] == "modified"
+        other = persistence_store(self.csv_path)
+        other.commit(table.indices_and_columns, updates=table.load_saved_df().loc[["(0,)"]].assign(
+            name="modified"))
+        df = table.get_df(target_indices=[0, 1])
+        assert list(df["name"]) == ["modified", "name_1"]
+        other.release_writer()
 
     def test_modification_between_chunks_is_seen(self):
-        """Another writer changes the file between two chunks of one get_df: nothing of it is lost."""
+        """Another writer changes the store between two chunks of one get_df: nothing of it is lost."""
         table = self.new_table(BaseTable)
         table.get_df(target_indices=list(range(4)))
 
         def other_writer(call):
             if call == 1:
-                df = read_persistence(self.csv_path)
-                df.loc[df["i"] == 0, "name"] = "modified"
-                df.to_csv(self.csv_path, index=False)
+                other = persistence_store(self.csv_path)
+                current = table.load_saved_df().loc[["(0,)"]]
+                other.commit(table.indices_and_columns, updates=current.assign(name="modified"))
+                other.release_writer()
 
         table = self.new_table(HookTable)
         table.hook = other_writer
@@ -412,75 +483,102 @@ class TestAppendPersistence(unittest.TestCase):
         assert sorted(persisted.index) == list(range(16))
         assert not persisted.isnull().any().any()
 
-    def test_concurrent_writer_does_not_duplicate_rows(self):
-        """A second process computes and stores the same rows between our snapshot and our append."""
+    def test_second_writer_process_is_refused(self):
+        """Only one writer process per table: a second live one gets a clear error and writes nothing."""
         table = self.new_table(BaseTable)
         table.get_df(target_indices=list(range(4)))
+        code = (
+            "import enb, enb.atable as atable\n"
+            "from enb.persistence_store import StoreLockedError\n"
+            "class T(atable.ATable):\n"
+            "    def column_square(self, index, row):\n"
+            "        return index * index\n"
+            f"t = T(index='i', csv_support_path={self.csv_path!r})\n"
+            "try:\n"
+            "    t.get_df(target_indices=list(range(10)))\n"
+            "except StoreLockedError as ex:\n"
+            "    print('LOCKED', ex)\n")
+        import subprocess, sys  # pylint: disable=import-outside-toplevel,multiple-imports
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, check=False,
+                                cwd=self.tmp_dir.name)
+        assert "LOCKED" in result.stdout and "Only one writer" in result.stdout, result.stdout + result.stderr
+        assert len(read_persistence(self.csv_path)) == 4
 
-        def other_writer(call):
-            if call == 1:
-                other = BaseTable(index="i", csv_support_path=self.csv_path)
-                other.get_df(target_indices=list(range(8, 12)), chunk_size=-1)
-
-        table = self.new_table(HookTable)
-        table.hook = other_writer
-        df = table.get_df(target_indices=list(range(4, 16)), chunk_size=4)
+    def test_old_csv_is_imported_once(self):
+        """With no Parquet folder, an existing CSV file is imported (and left untouched)."""
+        table = self.new_table()
+        table.get_df(target_indices=list(range(8)), chunk_size=4)
+        old_csv = self.csv_bytes()
+        expected = pd.read_csv(self.csv_path, low_memory=False)
+        shutil.rmtree(self.folder)
+        ps._open_stores.clear()  # pylint: disable=protected-access
+        table = self.new_table()
+        df = table.get_df(target_indices=list(range(4)))
+        assert table.counts["checkpoint"] == 0, "complete rows: nothing computed"
+        assert self.csv_bytes() == old_csv, "the imported CSV is not touched"
+        assert os.path.isdir(self.folder)
+        pd.testing.assert_frame_equal(read_persistence(self.csv_path), expected.assign(), check_exact=False)
+        # The folder is the source of truth from now on: more rows are appended to it
+        df = table.get_df(target_indices=list(range(12)), chunk_size=4)
         assert len(df) == 12
-        persisted = read_persistence(self.csv_path)
-        assert persisted["i"].is_unique, sorted(persisted["i"])
-        assert sorted(persisted["i"]) == list(range(16))
-        # The file is healthy for later runs
-        BaseTable(index="i", csv_support_path=self.csv_path).get_df(target_indices=list(range(20)), chunk_size=5)
-        assert sorted(read_persistence(self.csv_path)["i"]) == list(range(20))
+        assert len(read_persistence(self.csv_path)) == 12
+        assert len(pd.read_csv(self.csv_path)) == 12
 
-    def test_duplicated_rows_in_file_are_repaired(self):
+    def test_duplicated_rows_in_old_csv_are_repaired(self):
         table = self.new_table(BaseTable)
         table.get_df(target_indices=list(range(6)))
         with open(self.csv_path, "rb") as f:
             lines = f.read().split(b"\n")
         with open(self.csv_path, "wb") as f:
             f.write(b"\n".join(lines + lines[2:4]))  # rows 1 and 2 duplicated
+        shutil.rmtree(self.folder)
+        ps._open_stores.clear()  # pylint: disable=protected-access
         table = self.new_table(BaseTable)
         df = table.get_df(target_indices=list(range(9)), chunk_size=3)
         assert len(df) == 9
         persisted = read_persistence(self.csv_path)
         assert persisted["i"].is_unique and sorted(persisted["i"]) == list(range(9))
 
-    def test_append_then_rewrite_in_one_call(self):
-        """Chunk 0 appends new rows, chunk 1 needs to complete existing rows (full rewrite on a fresh load)."""
+    def test_append_then_update_in_one_call(self):
+        """Chunk 0 appends new rows, chunk 1 completes existing rows."""
         self.new_table(BaseTable).get_df(target_indices=list(range(4)))
-        # Make the stored rows incomplete by emptying a cell (same columns, so new rows can still be appended)
-        persisted = read_persistence(self.csv_path)
-        persisted["name"] = np.nan
-        persisted.to_csv(self.csv_path, index=False)
+        # Make the stored rows incomplete by emptying a column
+        store = persistence_store(self.csv_path)
+        table = self.new_table(BaseTable)
+        stored = table.load_saved_df()
+        stored["name"] = np.nan
+        store.commit(table.indices_and_columns, updates=stored)
+        store.release_writer()
         table = self.new_table(BaseTable)
         table.get_df(target_indices=list(range(10, 14)) + list(range(4)), chunk_size=4)
-        assert table.counts["append"] == 1 and table.counts["write"] == 1, table.counts
+        assert table.counts["checkpoint"] == 2, table.counts
         persisted = read_persistence(self.csv_path)
         assert persisted["i"].is_unique
         assert sorted(persisted["i"]) == [0, 1, 2, 3, 10, 11, 12, 13]
         assert not persisted.isnull().any().any()
 
-    def test_snapshot_is_never_serialized(self):
-        """Tables and their methods are sent to parallel workers: the snapshot must not travel with them."""
-
-        class T(BaseTable):
-            @atable.with_persistence_cache
-            def snapshot_pickle_size(self):
-                cache = self._get_persistence_cache(target_locs=["(0,)"], run_sanity_checks=False)
-                assert len(cache.base_df) > 0
-                return len(pickle.dumps(atable._persistence_caches)), len(pickle.dumps(cache))
-
-        table = self.new_table(T)
+    def test_store_is_never_serialized(self):
+        """Tables and their methods are sent to parallel workers: the store must not travel with them."""
+        table = self.new_table(BaseTable)
         table.get_df(target_indices=list(range(300)))
-        dict_size, cache_size = table.snapshot_pickle_size()
-        assert dict_size < 2000 and cache_size < 2000, (dict_size, cache_size)
+        store = ps.get_store(self.folder, "__atable_index")
+        assert len(store.keys()) == 300
+        assert len(pickle.dumps(store)) < 2000
+        assert len(pickle.dumps(ps._open_stores)) < 4000  # pylint: disable=protected-access
 
-    def test_cache_not_kept_after_get_df(self):
+    def test_scope_not_kept_after_get_df(self):
         table = self.new_table()
         table.get_df(target_indices=list(range(4)), chunk_size=2)
-        assert id(table) not in atable._persistence_caches
-        assert id(table) not in atable._persistence_cache_depths
+        assert id(table) not in atable._persistence_scope_depths  # pylint: disable=protected-access
+
+    def test_remove_persistence(self):
+        table = self.new_table()
+        table.get_df(target_indices=list(range(4)))
+        assert os.path.isdir(self.folder) and os.path.isfile(self.csv_path)
+        table.remove_persistence()
+        assert not os.path.exists(self.folder) and not os.path.exists(self.csv_path)
+        assert len(self.new_table().get_df(target_indices=list(range(4)))) == 4
 
 
 class TestSummaryTablePersistence(unittest.TestCase):

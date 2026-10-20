@@ -81,6 +81,18 @@ class OptionsBase(_singleton_cli.SingletonCLI):
 
 
 @_singleton_cli.property_class(OptionsBase)
+def _str_to_bool(value):
+    """Parse a boolean from an .ini value or a CLI argument."""
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in ("1", "true", "yes", "on"):
+            return True
+        if text in ("0", "false", "no", "off", "none", ""):
+            return False
+        raise ValueError(f"Invalid boolean value {value!r}")
+    return bool(value)
+
+
 class GeneralOptions:
     """Group of uncategorized options.
     """
@@ -183,13 +195,26 @@ class ExecutionOptions:
         """
         return bool(value)
 
-    @OptionsBase.property(action="store_true")
-    def persistence_db(self, value):
-        """Prototype: keep an SQLite index of the persistence CSV files (in the user's cache dir)
-        so that get_df() reads only the rows it needs. The CSV files are written as usual.
-        The index is rebuilt automatically from the CSV files when needed, and can be deleted at any time.
+    @OptionsBase.property(type=_str_to_bool)
+    def write_csv(self, value):
+        """Default of the `write_csv` parameter of ATable.get_df: if True (the default), a CSV copy of each table
+        is exported to the table's `csv_support_path` (once, at the end of get_df, and only if the table changed).
+        The working persistence is the Parquet folder next to it; the CSV file is only an export.
+        Set it to False to skip the (slow for large tables) export.
         """
-        return bool(value)
+        return _str_to_bool(value)
+
+    @OptionsBase.property(type=int)
+    def persistence_block_rows(self, value):
+        """Maximum number of rows per block file of the Parquet persistence of the tables (default 2**15; 2**16 is
+        also reasonable). Blocks are rewritten when rows are appended, so smaller blocks mean cheaper checkpoints
+        and smaller files to synchronize (e.g., with Dropbox). If the rows are very wide, fewer rows are used so that
+        a compressed block stays around 4 MiB.
+        """
+        value = int(value)
+        if value < 1:
+            raise ValueError(f"persistence_block_rows must be positive, not {value}")
+        return value
 
     @OptionsBase.property(nargs="+", type=str)
     def selected_columns(self, value):

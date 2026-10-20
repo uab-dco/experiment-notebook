@@ -810,10 +810,22 @@ class ParquetStore:
           that are stored as binary (see :mod:`enb.column_encoding`).
         :param key_normalizer: function(pandas Index of keys) -> Index, applied to the keys.
         """
-        # pylint: disable=too-many-locals,too-many-branches,too-many-statements
         self.acquire_writer()
         if self.exists():
             raise FileExistsError(f"The store {self.folder!r} already exists")
+        try:
+            self._import_csv(csv_path, binary_converters, key_normalizer, chunk_rows)
+        except BaseException:
+            # A failed import leaves nothing behind
+            self.release_writer()
+            try:
+                os.rmdir(self.folder)
+            except OSError:
+                pass
+            raise
+
+    def _import_csv(self, csv_path, binary_converters, key_normalizer, chunk_rows):
+        # pylint: disable=too-many-locals,too-many-branches,too-many-statements
         binary_converters = dict(binary_converters or {})
         key_column = self.key_column
         chunk_rows = int(chunk_rows or self.block_rows)

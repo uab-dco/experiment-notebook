@@ -4,6 +4,7 @@
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/10/20"
 
+import dataclasses
 import os
 import tempfile
 import unittest
@@ -243,6 +244,12 @@ class TestNumpyScalarLocs(unittest.TestCase):
             self.assertEqual(len(set(on_disk["__atable_index"])), 4)
 
 
+@dataclasses.dataclass
+class ObjectCell:
+    a: int
+    b: tuple
+
+
 class NonScalarTable(atable.ATable):
     def column_a(self, index, row):
         return 1
@@ -255,9 +262,9 @@ class NonScalarTable(atable.ATable):
     def set_l(self, index, row):
         row["l"] = [1, 2]
 
-    @atable.column_function(atable.ColumnProperties("o", has_object_values=True))
+    @atable.column_function(atable.ColumnProperties("o", object_class=ObjectCell))
     def set_o(self, index, row):
-        row["o"] = (1, 2)
+        row["o"] = ObjectCell(a=1, b=(2, 3))
 
 
 class ScalarOnlyTable(atable.ATable):
@@ -277,7 +284,7 @@ class TestEmptyNonScalarCells(unittest.TestCase):
             df = NonScalarTable(index="i", csv_support_path=csv_path).get_df(target_indices=["x"])
             self.assertEqual(df["d"].iloc[0], {"k": 1})
             self.assertEqual(df["l"].iloc[0], [1, 2])
-            self.assertEqual(df["o"].iloc[0], (1, 2))
+            self.assertEqual(df["o"].iloc[0], ObjectCell(a=1, b=(2, 3)))
 
     def test_new_nonscalar_columns_on_a_subset_of_rows(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -291,7 +298,7 @@ class TestEmptyNonScalarCells(unittest.TestCase):
             df = NonScalarTable(index="i", csv_support_path=csv_path).get_df(
                 target_indices=["x", "yy"])
             self.assertEqual(list(df["d"]), [{"k": 1}, {"k": 2}])
-            self.assertEqual(list(df["o"]), [(1, 2), (1, 2)])
+            self.assertEqual(list(df["o"]), [ObjectCell(a=1, b=(2, 3))] * 2)
             df = NonScalarTable(index="i", csv_support_path=csv_path).get_df(
                 target_indices=["x", "yy"])
             self.assertEqual(list(df["l"]), [[1, 2], [1, 2]])
