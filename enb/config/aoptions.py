@@ -50,6 +50,18 @@ from . import singleton_cli as _singleton_cli
 _logging_level_names = ["core", "error", "warning", "message", "verbose", "informative", "debug"]
 
 
+def _parse_bool(value):
+    """Interpret booleans and the strings accepted from the command line or .ini files."""
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in ("true", "1", "yes", "on"):
+            return True
+        if lowered in ("false", "0", "no", "off"):
+            return False
+        raise ValueError(f"Invalid boolean value {value!r}")
+    return bool(value)
+
+
 class OptionsBase(_singleton_cli.SingletonCLI):
     """Global options for all modules, without any positional or required argument.
     """
@@ -164,10 +176,11 @@ class ExecutionOptions:
 
     @OptionsBase.property(type=int)
     def chunk_size(self, value):
-        """Chunk size used when running ATable's get_df().
-        Each processed chunk is made persistent before processing the next one.
-        This parameter can be used to control the trade-off between error tolerance and overall speed.
-        If None (the default), each get_df call processes all its rows in a single chunk.
+        """Deprecated: use save_period instead.
+        If not None, a fixed number of rows per chunk used when running ATable's get_df(), which overrides
+        save_period. A chunk is the unit of task computation and checkpointing: each processed chunk is
+        made persistent before processing the next one.
+        If None (the default), the chunk size is adaptive so that results are saved every save_period seconds.
         """
         return int(value) if value is not None else None
 
@@ -195,6 +208,19 @@ class ExecutionOptions:
         """
         return bool(value)
 
+    @OptionsBase.property(type=float)
+    def save_period(self, value):
+        """Target number of seconds between two saves of the results to persistent storage (default 60).
+        The tables' get_df() process the rows in chunks (the unit of task computation and checkpointing)
+        whose size is adapted to the observed speed so that each chunk takes about save_period seconds,
+        including its saving time. Shorter periods lose less work if a run is interrupted; longer periods
+        spend less time saving. The (deprecated) chunk_size option overrides this one.
+        """
+        value = float(value)
+        if value <= 0:
+            raise ValueError(f"save_period must be positive, not {value}")
+        return value
+
     @OptionsBase.property(type=_str_to_bool)
     def write_csv(self, value):
         """Default of the `write_csv` parameter of ATable.get_df: if True (the default), a CSV copy of each table
@@ -215,6 +241,17 @@ class ExecutionOptions:
         if value < 1:
             raise ValueError(f"persistence_block_rows must be positive, not {value}")
         return value
+
+    @OptionsBase.property(type=_parse_bool, choices=[True, False])
+    def reuse_row_context(self, value):
+        """If True (default), each parallel worker keeps one unpickled copy of the table, its column functions
+        and its tasks (e.g., codecs) for all the rows it processes in a chunk, so rows computed by the same worker
+        share one table object. This is faster (e.g., 1.2-2.5x for compression experiments) but requires that
+        nothing a row computation does depends on state left by a previous row.
+        If False, every row receives a pristine, isolated copy of the table.
+        A table class that sets its `reuse_row_context` class attribute to True or False overrides this option.
+        """
+        return _parse_bool(value)
 
     @OptionsBase.property(nargs="+", type=str)
     def selected_columns(self, value):

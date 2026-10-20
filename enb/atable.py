@@ -219,6 +219,7 @@ import itertools
 import math
 import os
 import sys
+import time
 import shutil
 import traceback
 import pandas as pd
@@ -703,11 +704,30 @@ class ATable(metaclass=MetaTable):
     #: Column names in this list are not retrieved nor saved to persistence,
     #: even if they are defined.
     ignored_columns = []
-    #: If True, each parallel worker unpickles this table and its column functions once per chunk and reuses
-    #: them for all its rows of that chunk (faster when the table is large, e.g., an Experiment with a large
-    #: dataset). If False (default), every row receives a fresh copy, so changes made to the table instance
-    #: while computing a row are never seen by other rows.
-    reuse_row_context = False
+    #: Controls how the table is given to the parallel workers (see also the `reuse_row_context` option).
+    #: If None (default), enb.config.options.reuse_row_context is used (True unless changed).
+    #: If True or False, it overrides that option for this table class.
+    #:
+    #: If True, each worker unpickles the table, its column functions and its tasks (e.g., codecs) once
+    #: per chunk and uses that single copy for all the rows it processes in the chunk (fastest). No isolation
+    #: is provided: nothing a row computation (column functions, codec methods, any task method) does may
+    #: depend on state left by a previous row. Every attribute they set must be assigned before being
+    #: read in the same call, mutations of attributes of self are not seen by other workers or by the main
+    #: process, and the results must not depend on which worker computes a row or in which order.
+    #: To check a table, compute it with the option off and on and compare the DataFrames.
+    #:
+    #: If False, every row receives a pristine copy of the table: each worker unpickles it once per chunk
+    #: and gives each row a deep copy of it (if the table cannot be deep-copied, a fresh copy is unpickled
+    #: for every row instead, which is slower).
+    reuse_row_context = None
+
+    def get_reuse_row_context(self):
+        """Return True if the rows of this table share one table copy per worker and chunk. The
+        `reuse_row_context` class attribute, if it is not None, takes precedence over
+        `enb.config.options.reuse_row_context`."""
+        if self.reuse_row_context is not None:
+            return bool(self.reuse_row_context)
+        return bool(options.reuse_row_context)
 
     def __init__(self, index="index", csv_support_path=None,
                  column_to_properties=None,
@@ -1031,14 +1051,14 @@ class ATable(metaclass=MetaTable):
         :param overwrite: values selected for filling are computed even if
           they are present in permanent storage. Otherwise, existing values are
           skipped from the computation.
-        :param chunk_size: If None, its value is assigned from
-          options.chunk_size. After this, if not None, the list of target
-          indices is split in chunks of size at most chunk_size elements (each
-          one corresponding to one row in the table). Results are made
-          persistent every time one of these chunks is completed.
-          Setting chunk_size to -1 is functionally identical to setting it
-          to None (or to the number of target indices), but it does not
-          display "Starting chunk 1/1..." (useful if the chunk partitioning
+        :param chunk_size: deprecated, see `enb.config.options.save_period`. A chunk is the unit of
+          task computation and checkpointing: results are made persistent every time a chunk is completed.
+          If None (default) and options.chunk_size is None, the chunk size is adaptive, so that
+          results are saved about every options.save_period seconds. If chunk_size (or, when it is None,
+          options.chunk_size) is a positive integer, the list of target indices is split in chunks of at most
+          that many rows, and a message about the deprecation is logged once. Setting chunk_size to -1
+          requests a single chunk with all the rows, without
+          displaying "Starting chunk 1/1..." (useful if the chunk partitioning
           is performed outside, i.e., by an Experiment class).
         :param progress_tracker: if not None, the enb.progress.ProgressTracker
           instance being used to keep track of an ATable instance at an upper level.
@@ -1094,53 +1114,49 @@ class ATable(metaclass=MetaTable):
             raise ValueError(f"No target indices could be found at base_dataset_dir={repr(options.base_dataset_dir)}. ")
 
         # Split the work into one or more chunks, which are completed before
-        # moving on to the next one.
+        # moving on to the next one. A chunk is the unit of computation and checkpointing.
+        # The progress tracker is None for calls made by the user (as opposed to those of Experiment).
         negative_chunk_size = chunk_size is not None and chunk_size < 0
-        chunk_size = None if chunk_size is not None and chunk_size < 0 else chunk_size
-        chunk_size = chunk_size if chunk_size is not None \
-            else options.chunk_size
-        chunk_size = chunk_size if chunk_size is not None \
-            else len(target_indices)
-        if chunk_size <= 0:
-            raise SyntaxError(
-                f"Invalid chunk_size {chunk_size}. "
-                f"Re-run with -h for syntax help.")
-        chunk_list = [target_indices[i:i + chunk_size]
-                      for i in range(0, len(target_indices), chunk_size)]
-        assert len(chunk_list) > 0
+        fixed_size, adaptive = resolve_chunking(chunk_size, warn=progress_tracker is None)
+        chunk_count = 0
 
         # Split in chunks and add/update the persistent storage
         df = None
 
         if fill or overwrite:
+            chunk_iterator = iter_chunks(target_indices, fixed_size, adaptive)
             if not overwrite and self._nothing_to_compute(target_indices, target_columns):
                 # Everything is stored and complete: no need to go through the chunks one by one
                 enb.logger.debug(f"[{self.__class__.__name__}:get_df] All {len(target_indices)} rows are stored.")
-                chunk_list = []
+                chunk_iterator = iter(())
                 if progress_tracker:
                     progress_tracker.update_chunk_completed_rows(len(target_indices))
-        if chunk_list and (fill or overwrite):
             if progress_tracker is None and enb.progress.is_progress_enabled():
-                with enb.progress.ProgressTracker(self, len(target_indices), chunk_size) as tracker:
-                    for i, chunk in enumerate(chunk_list):
+                tracker_chunk_size = None if adaptive else (
+                    fixed_size if fixed_size is not None else len(target_indices))
+                with enb.progress.ProgressTracker(self, len(target_indices), tracker_chunk_size) as tracker:
+                    for chunk in chunk_iterator:
+                        chunk_count += 1
                         df = self.get_df_one_chunk(
                             target_indices=chunk, target_columns=target_columns,
                             fill_needed=True,
                             overwrite=overwrite,
                             run_sanity_checks=False,
                             progress_tracker=tracker)
-                        tracker.complete_chunk()
+                        tracker.complete_chunk(rows=len(chunk))
             else:
-                for i, chunk in enumerate(chunk_list):
+                rows_before = 0
+                for chunk in chunk_iterator:
+                    chunk_count += 1
                     if not negative_chunk_size:
                         enb.logger.debug(
                             f"[{self.__class__.__name__}:get_df] Starting chunk "
-                            f"{i + 1}/{len(chunk_list)} "
-                            f"(chunk_size={chunk_size}, "
-                            f"{100 * i * chunk_size / len(target_indices):.1f}"
-                            f"-{min(100, 100 * ((i + 1) * chunk_size) / len(target_indices)):.1f}% "
+                            f"{chunk_count} ({len(chunk)} rows, "
+                            f"{100 * rows_before / len(target_indices):.1f}"
+                            f"-{100 * (rows_before + len(chunk)) / len(target_indices):.1f}% "
                             f"of {len(target_indices)} total rows) "
                             f"@ {datetime.datetime.now()}")
+                    rows_before += len(chunk)
 
                     df = self.get_df_one_chunk(
                         target_indices=chunk, target_columns=target_columns,
@@ -1150,7 +1166,7 @@ class ATable(metaclass=MetaTable):
                         progress_tracker=progress_tracker if enb.progress.is_progress_enabled() else False)
 
         # Get the target df again
-        if len(chunk_list) > 1 or df is None:
+        if chunk_count > 1 or df is None:
             df = self.get_df_one_chunk(
                 target_indices=target_indices,
                 target_columns=target_columns,
@@ -1488,7 +1504,7 @@ class ATable(metaclass=MetaTable):
                     row_df=target_df.iloc[[position]] if position is not None else None,
                     index=index, loc=loc, overwrite=overwrite,
                     context_path=context_path, context_token=context_token,
-                    reuse_context=bool(self.reuse_row_context)))
+                    reuse_context=self.get_reuse_row_context()))
         else:
             context_path = None
             pending_ids = [parallel_compute_one_row.start(
@@ -2391,6 +2407,130 @@ def get_all_input_files(ext=None, base_dataset_dir=None):
     
 
     return all_input_files
+
+
+
+#: Maximum number of rows of a chunk when the chunk size is adaptive (see :class:`AdaptiveChunker`).
+MAX_ADAPTIVE_CHUNK_SIZE = 2 ** 17
+
+_chunk_size_deprecation_warned = False
+
+
+class AdaptiveChunker:
+    """Decide how many rows each chunk of a get_df call has, so that each chunk (computation plus saving
+    its results) takes about `save_period` seconds. A chunk is the unit of task computation and checkpointing.
+
+    Usage: for each chunk, call :meth:`next_chunk_size`, process that many rows, and call
+    :meth:`chunk_done` with the number of rows actually processed.
+
+    - The first chunk is a probe of max(4 * workers, 16) rows.
+    - After each chunk, the rate (rows per second over the whole wall time of the chunk, including its
+      checkpoint) is averaged with an exponential moving average (alpha 0.5), and the next size is
+      round(rate * save_period), clamped to [4 * workers, MAX_ADAPTIVE_CHUNK_SIZE].
+    - A chunk is never more than 4 times larger than the previous one (a lucky fast chunk cannot create
+      a huge one), but it can shrink freely. Chunks that take no time (e.g., rows that are already
+      stored) make the size grow by 4 at each step up to the maximum.
+    """
+
+    probe_min_rows = 16
+    growth_limit = 4
+    smoothing_alpha = 0.5
+
+    def __init__(self, save_period, workers, clock=time.monotonic):
+        """
+        :param save_period: target seconds per chunk
+        :param workers: number of parallel workers
+        :param clock: function returning the current time in seconds (monotonic)
+        """
+        if save_period <= 0:
+            raise ValueError(f"save_period must be positive, not {save_period}")
+        self.save_period = float(save_period)
+        self.workers = max(1, int(workers))
+        self.clock = clock
+        self.min_chunk = 4 * self.workers
+        self.max_chunk = MAX_ADAPTIVE_CHUNK_SIZE
+        self.rate = None  # smoothed rows per second
+        self.last_size = None
+        self._start = None
+
+    def next_chunk_size(self):
+        """Return the number of rows of the next chunk and start timing it."""
+        if self.last_size is None:
+            size = max(4 * self.workers, self.probe_min_rows)
+        else:
+            if self.rate is None:
+                target = self.last_size * self.growth_limit
+            else:
+                target = round(self.rate * self.save_period)
+            size = max(self.min_chunk, min(target, self.max_chunk, self.last_size * self.growth_limit))
+        size = min(size, self.max_chunk)
+        self.last_size = size
+        self._start = self.clock()
+        return size
+
+    def chunk_done(self, rows):
+        """Report that the chunk started by the last call to next_chunk_size, now with `rows` rows
+        processed and saved, is complete."""
+        elapsed = self.clock() - self._start
+        if rows <= 0 or elapsed <= 0:
+            return
+        rate = rows / elapsed
+        self.rate = rate if self.rate is None \
+            else self.smoothing_alpha * rate + (1 - self.smoothing_alpha) * self.rate
+
+
+def get_default_workers():
+    """Number of parallel workers assumed by the adaptive chunk size."""
+    return options.cpu_limit or os.cpu_count() or 1
+
+
+def resolve_chunking(chunk_size, warn=True):
+    """Decide how the rows of a get_df call are split in chunks.
+
+    :param chunk_size: the chunk_size argument of get_df. Positive: fixed number of rows. Negative: a single
+      chunk (unless options.chunk_size is set). None: options.chunk_size, if not None, or else adaptive.
+    :param warn: if True and a fixed chunk size is going to be used because the user requested it, log
+      once per process that chunk_size is deprecated.
+    :return: (fixed_size, adaptive): fixed_size is a positive integer or None for a single chunk;
+      adaptive is True if the chunk size is adaptive (and then fixed_size is None).
+    """
+    global _chunk_size_deprecation_warned  # pylint: disable=global-statement
+    negative = chunk_size is not None and chunk_size < 0
+    if negative:
+        chunk_size = None
+    requested = chunk_size if chunk_size is not None else options.chunk_size
+    if requested is not None:
+        if requested <= 0:
+            raise SyntaxError(f"Invalid chunk_size {requested}. Re-run with -h for syntax help.")
+        if warn and not negative and not _chunk_size_deprecation_warned:
+            _chunk_size_deprecation_warned = True
+            enb.logger.warn(
+                "chunk_size is deprecated: enb now saves every `save_period` seconds "
+                f"(currently {options.save_period} s); chunk_size still overrides it.")
+        return requested, False
+    if negative:
+        return None, False
+    return None, True
+
+
+def iter_chunks(items, fixed_size, adaptive, adaptive_chunker=None):
+    """Yield consecutive slices (chunks) of items, preserving their order. The chunk size is fixed_size
+    (or all items if None) unless adaptive is True, in which case an AdaptiveChunker decides it. In the
+    adaptive case, the time spent by the caller between receiving a chunk and asking for the next one
+    is the chunk's time. Nothing is yielded for an empty `items`."""
+    if not adaptive:
+        size = fixed_size if fixed_size is not None else max(1, len(items))
+        for start in range(0, len(items), size):
+            yield items[start:start + size]
+        return
+    chunker = adaptive_chunker if adaptive_chunker is not None else AdaptiveChunker(
+        save_period=options.save_period, workers=get_default_workers())
+    position = 0
+    while position < len(items):
+        chunk = items[position:position + chunker.next_chunk_size()]
+        position += len(chunk)
+        yield chunk
+        chunker.chunk_done(len(chunk))
 
 
 def get_canonical_path(file_path):

@@ -188,5 +188,65 @@ class TestTaskNameCollisions(TmpDatasetCase):
         self.assertEqual(len(self.experiment(different).tasks_by_name), 2)
 
 
+class TestTaskFamilies(TmpDatasetCase):
+    def experiment(self, task_families):
+        return enb.experiment.Experiment(
+            tasks=[enb.experiment.ExperimentTask(param_dict=dict(a=1))],
+            dataset_paths=[self.make_file("a.raw")],
+            task_families=task_families,
+            csv_experiment_path=os.path.join(self.persistence_dir, "e.csv"),
+            csv_dataset_path=os.path.join(self.persistence_dir, "d.csv"))
+
+    def test_none_and_empty_families_are_accepted(self):
+        self.assertEqual(self.experiment(None).task_name_to_family_label, {})
+        self.assertEqual(self.experiment([]).task_name_to_family_label, {})
+
+    def test_valid_family_sets_labels(self):
+        family = enb.experiment.TaskFamily(label="fam", task_names=["x", "y"])
+        self.assertEqual(self.experiment([family]).task_name_to_family_label,
+                         {"x": "fam", "y": "fam"})
+
+    def test_malformed_family_raises_its_error(self):
+        family = enb.experiment.TaskFamily(label="bad")
+        family.task_names = 5
+        with self.assertRaises(TypeError):
+            self.experiment([family])
+
+
+class TestAbsoluteTargetIndices(TmpDatasetCase):
+    def experiment(self, name, paths):
+        return enb.experiment.Experiment(
+            tasks=[enb.experiment.ExperimentTask(param_dict=dict(a=1))],
+            dataset_paths=paths,
+            csv_experiment_path=os.path.join(self.persistence_dir, f"{name}.csv"),
+            csv_dataset_path=os.path.join(self.persistence_dir, f"{name}_d.csv"))
+
+    def setUp(self):
+        super().setUp()
+        self.paths = [self.make_file("a.raw", b"abc"), self.make_file("b.raw", b"abcde")]
+        self.canonical = [enb.atable.get_canonical_path(p) for p in self.paths]
+
+    def test_absolute_paths_give_the_same_df_as_canonical_ones(self):
+        by_canonical = self.experiment("c", self.paths).get_df(target_indices=self.canonical)
+        by_absolute = self.experiment("a", self.paths).get_df(target_indices=self.paths)
+        self.assertEqual(sorted(by_canonical["size_bytes"]), [3, 5])
+        self.assertFalse(by_absolute["size_bytes"].isna().any())
+        self.assertEqual(list(by_absolute.index), list(by_canonical.index))
+        self.assertEqual(list(by_absolute.columns), list(by_canonical.columns))
+        stable = [c for c in by_canonical.columns if c not in ("row_updated", "row_created", "task_apply_time")]
+        self.assertTrue(by_absolute[stable].equals(by_canonical[stable]))
+
+    def test_canonical_paths_are_unchanged(self):
+        df = self.experiment("c", self.paths).get_df(target_indices=self.canonical)
+        self.assertEqual(sorted(df["file_path"].unique()), sorted(self.canonical))
+
+    def test_mixed_paths_give_no_duplicate_rows(self):
+        mixed = [self.paths[0], self.canonical[0], self.canonical[1]]
+        df = self.experiment("m", self.paths).get_df(target_indices=mixed)
+        self.assertEqual(len(df), 2)
+        self.assertEqual(sorted(df["file_path"]), sorted(self.canonical))
+        self.assertFalse(df["size_bytes"].isna().any())
+
+
 if __name__ == '__main__':
     unittest.main()

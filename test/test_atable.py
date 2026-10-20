@@ -134,7 +134,8 @@ class TestFailingTable(unittest.TestCase):
             enb.config.options.verbose = original_verbose
             raise RuntimeError("The previous call should have failed")
         except enb.atable.ColumnFailedError as ex:
-            assert len(ex.exception_list) == len(target_indices)
+            # The rows are processed in chunks: the error is raised after the first chunk that fails
+            assert 0 < len(ex.exception_list) <= len(target_indices)
             pass
         except (NotImplementedError, pickle.PickleError):
             pass

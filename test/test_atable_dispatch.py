@@ -8,6 +8,7 @@ __since__ = "2023/03/01"
 
 import os
 import tempfile
+import threading
 import unittest
 
 import numpy as np
@@ -15,6 +16,7 @@ import pandas as pd
 
 import enb
 import enb.atable as atable
+import enb.experiment
 
 #: A module-level global modified in the main process between get_df calls.
 #: Workers must see its current value, as they did when each row was serialized separately.
@@ -22,6 +24,8 @@ GLOBAL_OFFSET = 0
 
 
 class DispatchTable(atable.ATable):
+    reuse_row_context = False
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.mutations = 0
@@ -121,6 +125,94 @@ class TestDispatch(unittest.TestCase):
                 FailingTable(index="i").get_df(target_indices=list(range(6)))
         finally:
             enb.config.options.verbose = verbose
+
+
+class IsolationTable(atable.ATable):
+    """Every column function reports what it saw in the table and then mutates it in all possible ways."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.counter = 0
+        self.items = []
+        self.frame = pd.DataFrame({"v": [0, 0, 0]})
+        self.task = enb.experiment.ExperimentTask(param_dict=dict(q=0))
+        self.nested = {"k": [0]}
+
+    def column_seen(self, index, row):
+        seen = (self.counter, len(self.items), int(self.frame["v"].sum()), self.task.param_dict["q"],
+                len(self.nested["k"]))
+        self.counter += 1
+        self.items.append(index)
+        self.frame.loc[0, "v"] += 1
+        self.task.param_dict["q"] += 1
+        self.nested["k"].append(index)
+        return str(seen)
+
+
+class LockTable(IsolationTable):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.lock = threading.Lock()
+
+
+class TestRowIsolation(unittest.TestCase):
+    def get_seen(self, table_class, reuse):
+        old = (enb.config.options.cpu_limit, enb.config.options.base_tmp_dir)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            enb.config.options.cpu_limit = 1
+            enb.config.options.base_tmp_dir = tmp_dir
+            try:
+                table = table_class(index="i")
+                table.reuse_row_context = reuse
+                df = table.get_df(target_indices=list(range(8)), chunk_size=8)
+                self.assertEqual((table.counter, table.items, table.task.param_dict["q"]), (0, [], 0))
+                return list(df["seen"])
+            finally:
+                enb.config.options.cpu_limit, enb.config.options.base_tmp_dir = old
+
+    def test_default_rows_are_isolated(self):
+        self.assertEqual(set(self.get_seen(IsolationTable, False)), {"(0, 0, 0, 0, 1)"})
+
+    def test_reuse_rows_share_state(self):
+        seen = self.get_seen(IsolationTable, True)
+        self.assertEqual(len(set(seen)), 8)
+        self.assertIn("(7, 7, 7, 7, 8)", seen)
+
+    def test_non_deepcopyable_context_falls_back_and_is_isolated(self):
+        self.assertEqual(set(self.get_seen(LockTable, False)), {"(0, 0, 0, 0, 1)"})
+
+    def test_fallback_warns_once_per_chunk(self):
+        from enb import _row_context
+        table = LockTable(index="i")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            path = os.path.join(tmp_dir, "ctx")
+            with open(path, "wb") as f:
+                f.write(atable._serialize_row_context(atable_instance=table, column_fun_tuples=[],
+                                                      empty_df=pd.DataFrame()))
+            messages = []
+            old_warn = enb.logger.warn
+            enb.logger.warn = messages.append
+            try:
+                first = [_row_context.get_context(path, "tok", False)[0] for _ in range(3)]
+            finally:
+                enb.logger.warn = old_warn
+            self.assertEqual(len([m for m in messages if "deep-copied" in str(m)]), 1)
+            self.assertEqual(len({id(t) for t in first}), 3)
+            self.assertEqual(len({id(t.items) for t in first}), 3)
+
+    def test_default_returns_independent_deep_copies(self):
+        from enb import _row_context
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            path = os.path.join(tmp_dir, "ctx")
+            with open(path, "wb") as f:
+                f.write(atable._serialize_row_context(atable_instance=IsolationTable(index="i"),
+                                                      column_fun_tuples=[], empty_df=pd.DataFrame()))
+            first = _row_context.get_context(path, "tok2", False)[0]
+            first.items.append(1)
+            first.frame.loc[0, "v"] = 9
+            second = _row_context.get_context(path, "tok2", False)[0]
+            self.assertEqual(second.items, [])
+            self.assertEqual(int(second.frame["v"].sum()), 0)
 
 
 class TestSelectLoadedRows(unittest.TestCase):

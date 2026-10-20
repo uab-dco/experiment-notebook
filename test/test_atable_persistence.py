@@ -292,6 +292,31 @@ class TestPersistenceStore(unittest.TestCase):
         table.get_df(target_indices=list(range(40)), chunk_size=10)
         assert table.counts["checkpoint"] == 4 and table.counts["load"] == 5, table.counts
 
+    def test_overwrite_recomputes_a_complete_table(self):
+        """The complete-table shortcut must not skip rows when overwrite is set."""
+        table = self.new_table()
+        table.get_df(target_indices=list(range(12)), chunk_size=4)
+        before = read_persistence(self.csv_path).set_index("i")["stamp"]
+        table = self.new_table()
+        df = table.get_df(target_indices=list(range(12)), chunk_size=5, overwrite=True)
+        assert table.counts["checkpoint"] == 3, table.counts
+        after = read_persistence(self.csv_path).set_index("i")["stamp"]
+        assert (after.loc[before.index] != before).all() and len(df) == 12
+
+    def test_adaptive_chunks_are_one_checkpoint_each(self):
+        """Without chunk_size (adaptive chunks of variable size) every chunk is one checkpoint, whatever its size."""
+        original = atable.options.chunk_size
+        try:
+            atable.options.chunk_size = None
+            table = self.new_table()
+            df = table.get_df(target_indices=list(range(200)))
+            assert len(df) == 200 and 1 <= table.counts["checkpoint"] <= 200
+            persisted = read_persistence(self.csv_path)
+            assert sorted(persisted["i"]) == list(range(200))
+            assert persistence_store(self.csv_path).version == table.counts["checkpoint"]
+        finally:
+            atable.options.chunk_size = original
+
     def test_mixed_new_and_existing_rows(self):
         table = self.new_table()
         table.get_df(target_indices=list(range(10)), chunk_size=3)
