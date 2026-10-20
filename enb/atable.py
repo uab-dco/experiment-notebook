@@ -1791,6 +1791,9 @@ class ATable(metaclass=MetaTable):
     def _checkpoint(self, computed_df, stored_locs):
         """Atomically store the rows of computed_df: the ones whose loc is in stored_locs replace the stored
         values, the others are appended."""
+        if self.persistence_folder is None:
+            # persistence disabled: csv_support_path is None, empty or os.devnull
+            return
         store = enb.persistence_store.get_store(
             folder=self.persistence_folder, key_column=self.private_index_column,
             block_rows=options.persistence_block_rows)
