@@ -183,6 +183,14 @@ class ExecutionOptions:
         """
         return bool(value)
 
+    @OptionsBase.property(action="store_true")
+    def persistence_db(self, value):
+        """Prototype: keep an SQLite index of the persistence CSV files (in the user's cache dir)
+        so that get_df() reads only the rows it needs. The CSV files are written as usual.
+        The index is rebuilt automatically from the CSV files when needed, and can be deleted at any time.
+        """
+        return bool(value)
+
     @OptionsBase.property(nargs="+", type=str)
     def selected_columns(self, value):
         """List of selected column names for computation.
