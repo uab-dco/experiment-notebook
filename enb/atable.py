@@ -1571,7 +1571,7 @@ class ATable(metaclass=MetaTable):
                             f"with a not-None value. " + (
                                 "Note that functions starting with column_ should either "
                                 "return a value or raise an exception"
-                                if fun.__name__.startwith(
+                                if fun.__name__.startswith(
                                     MetaTable.automatic_column_function_prefix) else ""))
                     enb.logger.debug(
                         f"Already called function {fun.__name__} "

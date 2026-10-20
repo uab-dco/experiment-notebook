@@ -136,5 +136,24 @@ class TestCheckUniqueIndices(unittest.TestCase):
         self.assertIn("('x',)", cm.exception.msg)
 
 
+class TestUnfilledColumnError(unittest.TestCase):
+    def test_unfilled_column_of_already_called_function(self):
+        """A column function already called that left its column empty used to
+        raise AttributeError (typo in the error message code)."""
+
+        class T(atable.ATable):
+            @atable.column_function("a", "b")
+            def set_ab(self, index, row):
+                row["a"] = 1
+
+        table = T(index="i")
+        table._was_get_df_called = True
+        fun = T.column_to_properties["a"].fun
+        with self.assertRaises(ValueError):
+            table.compute_one_row(
+                filtered_df=pd.DataFrame(), index="x", loc=atable.indices_to_internal_loc("x"),
+                column_fun_tuples=[("a", fun), ("b", fun)], overwrite=False)
+
+
 if __name__ == '__main__':
     unittest.main()
