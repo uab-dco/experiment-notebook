@@ -219,7 +219,7 @@ class Experiment(enb.atable.ATable):
 
     @enb.atable.with_persistence_cache
     def get_df(self, target_indices=None, target_columns=None,
-               fill=True, overwrite=None, chunk_size=None):
+               fill=True, overwrite=None, chunk_size=None, write_csv=True):
         """Get a DataFrame with the results of the experiment. The produced
         DataFrame contains the columns from the dataset info table (but they
         are not stored in the experiment's persistence file).
@@ -230,6 +230,7 @@ class Experiment(enb.atable.ATable):
           the number of table rows that are processed before made persistent.
         :param overwrite: if not None, a flag determining whether existing
           values should be calculated again. If none, options
+        :param write_csv: see :meth:`enb.atable.ATable.get_df`.
         """
         # pylint: disable=too-many-arguments,too-many-locals
         target_indices = self.target_file_paths \
@@ -283,7 +284,8 @@ class Experiment(enb.atable.ATable):
                                            fill=fill,
                                            overwrite=overwrite,
                                            chunk_size=-1,
-                                           progress_tracker=progress_tracker)
+                                           progress_tracker=progress_tracker,
+                                           write_csv=write_csv)
                     finally:
                         self.tasks = old_tasks
                         self.tasks_by_name = old_tasks_by_name
@@ -298,7 +300,8 @@ class Experiment(enb.atable.ATable):
         df = super().get_df(target_indices=target_indices, fill=fill,
                             overwrite=overwrite,
                             chunk_size=len(target_indices),
-                            progress_tracker=False)
+                            progress_tracker=False,
+                            write_csv=write_csv)
 
         # Add dataset columns
         with enb.logger.debug_context(
