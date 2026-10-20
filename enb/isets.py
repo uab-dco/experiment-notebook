@@ -19,6 +19,9 @@ dtype_integer_tags = ("u8be", "u8le", "s8be", "s8le", "u16be", "u16le", "s16be",
                       "s16le", "u32be", "u32le", "s32be", "s32le")
 dtype_float_tags = ("f16", "f32", "f64")
 dtype_tags = dtype_integer_tags + dtype_float_tags
+#: Matches a data type tag only as a whole token (not inside other words)
+_dtype_tag_regex = re.compile(
+    r"(?<![A-Za-z0-9])(?:" + "|".join(sorted(dtype_tags, key=len, reverse=True)) + r")(?![A-Za-z0-9])")
 
 
 # pylint: disable=no-self-use
@@ -725,6 +728,20 @@ class ReindexedVersion(ImageVersionTable):
         assert width_bytes in [1, 2, 4], f"Invalid output index word width in bytes"
         self.width_bytes = width_bytes
 
+    def get_reindex_path(self, input_path):
+        """Return the path of the reindexed version of input_path: it is in the same place of the version dir
+        as input_path is in the original dir (only the leading original_base_dir is replaced), and
+        the first data type tag in its name (as a whole token, delimited by non-alphanumeric characters
+        or the ends of the name) is replaced with the tag of the output indices."""
+        reindex_path = sets._replace_base_dir(input_path, self.original_base_dir, self.version_base_dir)
+        match = _dtype_tag_regex.search(os.path.basename(reindex_path))
+        if match is not None:
+            name = os.path.basename(reindex_path)
+            reindex_path = os.path.join(
+                os.path.dirname(reindex_path),
+                name[:match.start()] + f"u{8 * self.width_bytes}be" + name[match.end():])
+        return reindex_path
+
     def version(self, input_path, output_path, row):
         # Load data and reindex it
         array = load_array_bsq(file_or_path=input_path, image_properties_row=row)
@@ -738,11 +755,7 @@ class ReindexedVersion(ImageVersionTable):
             reindex_array[array == val] = i
 
         # Get output paths and save the output
-        reindex_path = input_path.replace(self.original_base_dir, self.version_base_dir)
-        for tag in enb.isets.dtype_tags:
-            reindex_path = os.path.join(
-                os.path.dirname(reindex_path),
-                os.path.basename(reindex_path).replace(tag, f"u{8 * self.width_bytes}be"))
+        reindex_path = self.get_reindex_path(input_path)
         side_info_path = f"{reindex_path}.meta"
         dump_array_bsq(array=reindex_array, file_or_path=reindex_path)
         with open(side_info_path, "w") as side_info_file:
