@@ -1215,10 +1215,11 @@ class ATable(metaclass=MetaTable):
                  f"|target_df| = {len(target_df)}, |target_locs| = {len(target_locs)}")
 
             # Find the positions that have a null value in any of the requested columns
+            target_loc_set = set(target_locs)
             null_target_indices = [
                 internal_loc_to_index(loc)
                 for loc in target_df[target_df[target_columns].isnull().any(axis=1)].index
-                if loc in target_locs]
+                if loc in target_loc_set]
 
             # The df needs filling if is missing any row or column, or overwrite is forced
             fill_needed_now = fill_needed and (
@@ -1238,8 +1239,8 @@ class ATable(metaclass=MetaTable):
 
         # Find the indices not present in the persistence
         missing_target_indices = [
-            index for index in target_indices
-            if indices_to_internal_loc(index) not in target_df.index]
+            index for index, loc in zip(target_indices, target_locs)
+            if loc not in target_df.index]
         fill_needed = fill_needed_now
 
         if fill_needed or overwrite:
