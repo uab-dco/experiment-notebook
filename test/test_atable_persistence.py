@@ -448,8 +448,11 @@ class TestAppendPersistence(unittest.TestCase):
 
     def test_append_then_rewrite_in_one_call(self):
         """Chunk 0 appends new rows, chunk 1 needs to complete existing rows (full rewrite on a fresh load)."""
-        table = self.new_table(SquareOnlyTable)
-        table.get_df(target_indices=list(range(4)))
+        self.new_table(BaseTable).get_df(target_indices=list(range(4)))
+        # Make the stored rows incomplete by emptying a cell (same columns, so new rows can still be appended)
+        persisted = read_persistence(self.csv_path)
+        persisted["name"] = np.nan
+        persisted.to_csv(self.csv_path, index=False)
         table = self.new_table(BaseTable)
         table.get_df(target_indices=list(range(10, 14)) + list(range(4)), chunk_size=4)
         assert table.counts["append"] == 1 and table.counts["write"] == 1, table.counts
