@@ -641,6 +641,18 @@ def _file_stat(path):
     return st.st_size, st.st_mtime_ns
 
 
+def _file_ends_with_newline(path):
+    """Return True if the file exists, is not empty and ends with a newline,
+    i.e., rows can be appended to it. An interrupted write may leave a partial last line.
+    """
+    try:
+        with open(path, "rb") as csv_file:
+            csv_file.seek(-1, os.SEEK_END)
+            return csv_file.read(1) == b"\n"
+    except OSError:
+        return False
+
+
 def with_persistence_cache(fun):
     """Decorator for methods of ATable subclasses. While the decorated method runs
     (nested calls included), the persistence file is read only when needed and new rows are appended
@@ -1219,7 +1231,7 @@ class ATable(metaclass=MetaTable):
             append_ok = (cache is not None and not overwrite and not null_target_indices
                          and cache.header_ok and not missing_column_list)
             if cache is not None and (fill_needed_now or overwrite):
-                append_ok = append_ok and self._file_ends_with_newline()
+                append_ok = append_ok and _file_ends_with_newline(self.csv_support_path)
                 if not append_ok and cache.appended_locs and attempt == 0:
                     continue
             break
@@ -1258,9 +1270,15 @@ class ATable(metaclass=MetaTable):
             if self.csv_support_path:
                 os.makedirs(os.path.dirname(os.path.abspath(self.csv_support_path)), exist_ok=True)
                 if append_ok and len(new_rows_df) == len(missing_target_indices) \
-                        and self._file_ends_with_newline():
+                        and _file_ends_with_newline(self.csv_support_path) \
+                        and _file_stat(self.csv_support_path) == cache.file_stat:
                     self.append_persistence(new_rows_df[list(cache.columns_key)], cache=cache)
                 else:
+                    if cache is not None and (cache.appended_locs or _file_stat(
+                            self.csv_support_path) != cache.file_stat):
+                        # The snapshot is stale (e.g., someone else wrote to the file
+                        # after it was taken): merge into the current file contents
+                        loaded_table = self.load_saved_df(run_sanity_checks=False)
                     loaded_table = pd.concat([df for df in (loaded_table, target_df) if not df.empty])
                     loaded_table = loaded_table[~loaded_table.index.duplicated(keep="last")]
                     self.write_persistence(df=loaded_table, output_csv=self.csv_support_path)
@@ -1301,6 +1319,11 @@ class ATable(metaclass=MetaTable):
                     sep="... "):
                 loaded_df = pd.read_csv(csv_support_path, low_memory=False)
                 enb.logger.debug(f"Loaded df with {len(loaded_df)} rows")
+                if len(loaded_df) > 0 and not _file_ends_with_newline(csv_support_path):
+                    # An interrupted write may leave a truncated last row whose
+                    # cells cannot be trusted: it is dropped, so that it is computed again.
+                    enb.logger.debug("Dropping the last row of a CSV file that does not end with a newline")
+                    loaded_df = loaded_df.iloc[:-1]
             loaded_columns = list(loaded_df.columns)
 
             # Columns defined since the last invocation are initially set to
@@ -1358,6 +1381,12 @@ class ATable(metaclass=MetaTable):
                             "creating empty.")
 
         loaded_df.set_index(self.private_index_column, drop=True, inplace=True)
+
+        if not run_sanity_checks and loaded_df.index.has_duplicates:
+            # E.g., damaged by concurrent writers. The last row of each loc wins,
+            # and the next full write of the table removes the duplicates from the file.
+            enb.logger.warn(f"Duplicated rows found in {csv_support_path!r}: keeping the last ones")
+            loaded_df = loaded_df[~loaded_df.index.duplicated(keep="last")]
 
         if run_sanity_checks:
             with enb.logger.debug_context("Verifying index unity"):
@@ -1658,17 +1687,6 @@ class ATable(metaclass=MetaTable):
                     df[column] = df[column].apply(pickle.dumps)
         return df
 
-    def _file_ends_with_newline(self):
-        """Return True if the persistence file exists, is not empty and ends with a newline,
-        i.e., rows can be appended to it. An interrupted write may leave a partial last line.
-        """
-        try:
-            with open(self.csv_support_path, "rb") as csv_file:
-                csv_file.seek(-1, os.SEEK_END)
-                return csv_file.read(1) == b"\n"
-        except OSError:
-            return False
-
     def _get_persistence_cache(self, target_locs, run_sanity_checks, force_reload=False):
         """Return a valid snapshot of the persistence file, taking it if needed, or None
         if the persistence cache cannot be used (no persistence, no active cache scope or
@@ -1709,6 +1727,11 @@ class ATable(metaclass=MetaTable):
         The file must exist, end with a newline and have the header that write_persistence produces.
         The rows are written exactly as write_persistence would.
         """
+        # Float columns are written with the precision of the stored column, as a full write would do
+        for column in df.columns:
+            if column in cache.base_df.columns and df[column].dtype.kind == "f" \
+                    and cache.base_df[column].dtype.kind == "f" and df[column].dtype != cache.base_df[column].dtype:
+                df = df.astype({column: cache.base_df[column].dtype})
         df = self._persistence_df_to_csv_ready(df)
         with enb.logger.debug_context(
                 msg=f"Appending {len(df)} entries to {self.csv_support_path}",
