@@ -274,11 +274,12 @@ class FileVersionTable(FilePropertiesTable):
     def set_version_time(self, file_path, row):
         """Run `self.version()` and store the wall version time.
         """
+        output_path = self.original_to_versioned_path(original_path=file_path)
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
         time_before = time.time_ns()
         self.version(
             input_path=file_path,
-            output_path=self.original_to_versioned_path(
-                original_path=file_path),
+            output_path=output_path,
             row=row)
         row[_column_name] = (time.time_ns() - time_before) / 1e9
 

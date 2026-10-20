@@ -57,5 +57,27 @@ class TestSharedDatasetInfoTable(TmpDatasetCase):
             self.assertEqual(df["size_bytes"].iloc[0], 3)
 
 
+class WriteXVersionTable(enb.sets.FileVersionTable):
+    def version(self, input_path, output_path, row):
+        with open(output_path, "wb") as output_file:
+            output_file.write(b"x")
+
+
+class TestVersionSubdirs(TmpDatasetCase):
+    def test_version_creates_subdirs(self):
+        """Versioning files in subdirs of the dataset failed with FileNotFoundError
+        unless version() created the output dir itself."""
+        paths = [self.make_file("a.raw"), self.make_file(os.path.join("sub", "b.raw"))]
+        version_dir = os.path.join(self.tmp, "versioned")
+        table = WriteXVersionTable(
+            version_base_dir=version_dir, original_base_dir=self.dataset_dir,
+            csv_support_path=os.path.join(self.persistence_dir, "v.csv"))
+        df = table.get_df(target_indices=[enb.atable.get_canonical_path(p) for p in paths])
+        self.assertEqual(len(df), 2)
+        for relative_path in ("a.raw", os.path.join("sub", "b.raw")):
+            with open(os.path.join(version_dir, relative_path), "rb") as versioned_file:
+                self.assertEqual(versioned_file.read(), b"x")
+
+
 if __name__ == '__main__':
     unittest.main()
