@@ -191,5 +191,59 @@ class TestNumpyIndices(unittest.TestCase):
             self.assertEqual(list(df.index), ["(0,)", "(1,)", "(2,)"])
 
 
+class NonScalarTable(atable.ATable):
+    def column_a(self, index, row):
+        return 1
+
+    @atable.column_function(atable.ColumnProperties("d", has_dict_values=True))
+    def set_d(self, index, row):
+        row["d"] = {"k": len(index)}
+
+    @atable.column_function(atable.ColumnProperties("l", has_iterable_values=True))
+    def set_l(self, index, row):
+        row["l"] = [1, 2]
+
+    @atable.column_function(atable.ColumnProperties("o", has_object_values=True))
+    def set_o(self, index, row):
+        row["o"] = (1, 2)
+
+
+class ScalarOnlyTable(atable.ATable):
+    def column_a(self, index, row):
+        return 1
+
+
+class TestEmptyNonScalarCells(unittest.TestCase):
+    """Empty cells in dict/iterable/object columns used to make the persistence
+    file unloadable (ValueError from ast.literal_eval(nan)) for every later call."""
+
+    def test_subset_of_columns_then_all(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = os.path.join(tmp, "t.csv")
+            NonScalarTable(index="i", csv_support_path=csv_path).get_df(
+                target_indices=["x"], target_columns=["a"])
+            df = NonScalarTable(index="i", csv_support_path=csv_path).get_df(target_indices=["x"])
+            self.assertEqual(df["d"].iloc[0], {"k": 1})
+            self.assertEqual(df["l"].iloc[0], [1, 2])
+            self.assertEqual(df["o"].iloc[0], (1, 2))
+
+    def test_new_nonscalar_columns_on_a_subset_of_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = os.path.join(tmp, "t.csv")
+            ScalarOnlyTable(index="i", csv_support_path=csv_path).get_df(
+                target_indices=["x", "yy"])
+            # The new columns are computed only for x; yy keeps empty cells
+            NonScalarTable(index="i", csv_support_path=csv_path).get_df(target_indices=["x"])
+            df = NonScalarTable(index="i", csv_support_path=csv_path).get_df(target_indices=["x"])
+            self.assertEqual(df["d"].iloc[0], {"k": 1})
+            df = NonScalarTable(index="i", csv_support_path=csv_path).get_df(
+                target_indices=["x", "yy"])
+            self.assertEqual(list(df["d"]), [{"k": 1}, {"k": 2}])
+            self.assertEqual(list(df["o"]), [(1, 2), (1, 2)])
+            df = NonScalarTable(index="i", csv_support_path=csv_path).get_df(
+                target_indices=["x", "yy"])
+            self.assertEqual(list(df["l"]), [[1, 2], [1, 2]])
+
+
 if __name__ == '__main__':
     unittest.main()

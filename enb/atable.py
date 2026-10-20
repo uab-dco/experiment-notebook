@@ -1373,12 +1373,16 @@ class ATable(metaclass=MetaTable):
                         continue
                     if column in loaded_columns:
                         # Column existed - parse literals if needed
+                        # Empty cells (read as NaN) are kept as they are, so that they are
+                        # computed when needed (e.g., rows not in target_indices when
+                        # the column was added)
                         if properties.has_ast_values:
                             loaded_df[column] = loaded_df[column].apply(
-                                ast.literal_eval)
+                                lambda v: v if _is_nan_float(v) else ast.literal_eval(v))
                         elif properties.has_object_values:
                             loaded_df[column] = loaded_df[column].apply(
-                                lambda v: pickle.loads(ast.literal_eval(v)))
+                                lambda v: v if _is_nan_float(v)
+                                else pickle.loads(ast.literal_eval(v)))
                     else:
                         # Column did not exist: create with None values
                         loaded_df[column] = None
@@ -2014,6 +2018,12 @@ def get_nonscalar_value(cell_value):
     if isinstance(cell_value, str):
         return ast.literal_eval(cell_value)
     raise ValueError(f"Cannot identify non-scalar value {repr(cell_value)}")
+
+
+def _is_nan_float(value):
+    """Return True if and only if value is a float NaN, i.e., how pandas reads empty CSV cells.
+    """
+    return isinstance(value, float) and math.isnan(value)
 
 
 def check_unique_indices(df):
