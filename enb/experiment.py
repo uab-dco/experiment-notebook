@@ -161,7 +161,7 @@ class Experiment(enb.atable.ATable):
             self.tasks_by_name[task_name] = task
         self.task_families = task_families
         self.task_name_to_family_label = {}
-        try:
+        if task_families:
             for task_family in task_families:
                 for task_name in task_family.task_names:
                     if task_name in self.task_name_to_family_label:
@@ -175,8 +175,6 @@ class Experiment(enb.atable.ATable):
                         self.task_name_to_family_label[task_name]
                     self.task_name_to_family_label[
                         task_name] = task_family.label
-        except TypeError:
-            pass
 
         if dataset_paths is not None:
             dataset_paths = [enb.atable.get_canonical_path(p) for p in

@@ -188,5 +188,30 @@ class TestTaskNameCollisions(TmpDatasetCase):
         self.assertEqual(len(self.experiment(different).tasks_by_name), 2)
 
 
+class TestTaskFamilies(TmpDatasetCase):
+    def experiment(self, task_families):
+        return enb.experiment.Experiment(
+            tasks=[enb.experiment.ExperimentTask(param_dict=dict(a=1))],
+            dataset_paths=[self.make_file("a.raw")],
+            task_families=task_families,
+            csv_experiment_path=os.path.join(self.persistence_dir, "e.csv"),
+            csv_dataset_path=os.path.join(self.persistence_dir, "d.csv"))
+
+    def test_none_and_empty_families_are_accepted(self):
+        self.assertEqual(self.experiment(None).task_name_to_family_label, {})
+        self.assertEqual(self.experiment([]).task_name_to_family_label, {})
+
+    def test_valid_family_sets_labels(self):
+        family = enb.experiment.TaskFamily(label="fam", task_names=["x", "y"])
+        self.assertEqual(self.experiment([family]).task_name_to_family_label,
+                         {"x": "fam", "y": "fam"})
+
+    def test_malformed_family_raises_its_error(self):
+        family = enb.experiment.TaskFamily(label="bad")
+        family.task_names = 5
+        with self.assertRaises(TypeError):
+            self.experiment([family])
+
+
 if __name__ == '__main__':
     unittest.main()
