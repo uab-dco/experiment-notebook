@@ -287,6 +287,50 @@ class TestAtomicity(StoreTestCase):
         self.assertEqual(self.store.version, 2)
 
 
+class TestSync(StoreTestCase):
+    def test_sync_flushes_pending_files_only(self):
+        self.store.commit(["a", "b"], appends=rows(0, 6))
+        self.assertTrue(self.store._unsynced)  # pylint: disable=protected-access
+        self.store.sync()
+        self.assertFalse(self.store._unsynced)  # pylint: disable=protected-access
+        self.store.sync()   # nothing to do
+
+    def test_strict_mode_syncs_every_checkpoint(self):
+        ps.FSYNC = True
+        try:
+            self.store.commit(["a", "b"], appends=rows(0, 6))
+            self.assertFalse(self.store._unsynced)  # pylint: disable=protected-access
+        finally:
+            ps.FSYNC = False
+
+    def test_superseded_files_are_not_synced(self):
+        self.store.commit(["a", "b"], appends=rows(0, 6))
+        self.store.commit(["a", "b"], appends=rows(6, 7))
+        self.assertLessEqual(len(self.store._unsynced), len(self.block_files()) + 1)  # pylint: disable=protected-access
+        self.store.sync()
+
+
+class TestBlockCache(StoreTestCase):
+    def test_blocks_are_decoded_once(self):
+        self.store.commit(["a", "b"], appends=rows(0, 12))
+        other = ps.ParquetStore(self.folder, "k")
+        reads = []
+        original = ps.pq.read_table
+
+        def counting(path, *args, **kwargs):
+            if kwargs.get("columns") is None:
+                reads.append(path)
+            return original(path, *args, **kwargs)
+
+        ps.pq.read_table = counting
+        try:
+            for _ in range(5):
+                self.assertEqual(list(other.read_rows(["r5", "r6"])["a"]), [5, 6])
+        finally:
+            ps.pq.read_table = original
+        self.assertEqual(len(reads), 1)
+
+
 class TestLock(StoreTestCase):
     def test_lock_file_holds_pid_and_host(self):
         self.store.commit(["a"], appends=frame(["x"], a=[1]))

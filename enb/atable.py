@@ -39,7 +39,19 @@ Finally, you can use objects of a class that is a dataclass, or that defines `to
 for this to work for a given column, set `object_class` in the aforementioned constructor.
 
 The only restriction is not to use None nor any other value detected as null
-by pandas, because these are used to efficiently signal the absence of data.
+by pandas, because these are used to efficiently signal the absence of data
+(empty strings are also considered empty cells).
+
+Persistence
+===========
+
+The working persistence of a table with `csv_support_path=<dir>/persistence_<Table>.csv` is the folder
+`<dir>/<Table>.parquet/` (see :mod:`enb.persistence_store`): Apache Parquet blocks of up to
+`options.persistence_block_rows` rows and a manifest that is replaced atomically at the end of every chunk, so that
+a killed run never leaves a partial row. Only one process can write to a table at a time (a second live writer gets
+a `StoreLockedError`). The CSV file is an export of the table, written once at the end of each `get_df` call if the
+table changed (unless `write_csv=False` or `options.write_csv` is False); an existing CSV of previous enb versions
+is imported automatically when the folder does not exist.
 
 
 Using existing |ATable| columns
@@ -663,6 +675,7 @@ def with_persistence_scope(fun):
                     write_csv = options.write_csv
                 if write_csv:
                     self.export_csv()
+                self._sync_persistence()
             return result
         finally:
             _persistence_scope_depths[key] -= 1
@@ -1102,6 +1115,13 @@ class ATable(metaclass=MetaTable):
         df = None
 
         if fill or overwrite:
+            if not overwrite and self._nothing_to_compute(target_indices, target_columns):
+                # Everything is stored and complete: no need to go through the chunks one by one
+                enb.logger.debug(f"[{self.__class__.__name__}:get_df] All {len(target_indices)} rows are stored.")
+                chunk_list = []
+                if progress_tracker:
+                    progress_tracker.update_chunk_completed_rows(len(target_indices))
+        if chunk_list and (fill or overwrite):
             if progress_tracker is None and enb.progress.is_progress_enabled():
                 with enb.progress.ProgressTracker(self, len(target_indices), chunk_size) as tracker:
                     for i, chunk in enumerate(chunk_list):
@@ -1729,6 +1749,20 @@ class ATable(metaclass=MetaTable):
         enb.logger.info(f"{self.__class__.__name__}: imported {store.row_count} rows from {csv_support_path!r} "
                         f"in {(datetime.datetime.now() - start).total_seconds():.1f} s")
 
+    def _nothing_to_compute(self, target_indices, target_columns):
+        """True if all the target rows are stored with a value in all the target columns, i.e., get_df
+        has nothing to compute for them (the number of empty cells of each stored column is known)."""
+        if not self.csv_support_path:
+            return False
+        store = self._get_store()
+        if store is None:
+            return False
+        stored_columns = set(store.columns)
+        nulls = store.nulls
+        if any(c not in stored_columns or nulls.get(c, 0) > 0 for c in target_columns):
+            return False
+        return store.contains_all([indices_to_internal_loc(v) for v in target_indices])
+
     def _persistence_df_to_store_ready(self, df):
         """Return df (a copy) with the columns that hold non-scalar values or objects encoded as stored."""
         special = self._special_columns()
@@ -1786,6 +1820,15 @@ class ATable(metaclass=MetaTable):
                 msg_after=" exported"):
             store.export_csv(self.csv_support_path, text_encoders=encoders)
         return True
+
+    def _sync_persistence(self):
+        """Make the stored data durable (fsync) if this process wrote any."""
+        folder = self.persistence_folder
+        if folder is None:
+            return
+        store = enb.persistence_store.get_open_store(folder)
+        if store is not None:
+            store.sync()
 
     def remove_persistence(self):
         """Delete the persistence of this table: its Parquet folder and its CSV file."""

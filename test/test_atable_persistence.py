@@ -216,6 +216,33 @@ class TestPersistenceStore(unittest.TestCase):
         table.get_df(target_indices=list(range(14)))
         assert len(pd.read_csv(self.csv_path)) == 14
 
+    def test_export_is_what_the_previous_implementation_wrote(self):
+        """The previous implementation wrote DataFrame.to_csv(index=True) of the whole table: same bytes now,
+        for tables with scalar columns of every kind and with empty cells."""
+        class Kinds(atable.ATable):
+            def column_i(self, index, row):
+                return index
+
+            def column_f(self, index, row):
+                return index / 7
+
+            def column_s(self, index, row):
+                return f"s,{index}\"" if index % 2 else f"s{index}"
+
+            def column_b(self, index, row):
+                return index % 2 == 0
+
+            def column_gap(self, index, row):
+                return np.nan if index % 3 == 0 else index * 10
+
+        table = Kinds(index="idx", csv_support_path=self.csv_path)
+        table.get_df(target_indices=list(range(25)), chunk_size=4)
+        expected = table.load_saved_df().to_csv(index=True)
+        with open(self.csv_path, "rb") as f:
+            assert f.read() == expected.encode()
+        assert expected.startswith("__atable_index,idx,i,f,s,b,gap,row_created,row_updated\n")
+        assert ",\"s,1\"\"\"," in expected
+
     def test_appended_rows_format_matches_full_write(self):
         """The exported CSV does not depend on the chunk size (timestamps aside)."""
         timestamp = re.compile(rb"\d{4}-\d\d-\d\dT[\d:.]+")
@@ -248,6 +275,22 @@ class TestPersistenceStore(unittest.TestCase):
         assert table.counts["checkpoint"] == 0 and table.counts["export"] == 1, table.counts
         assert persistence_store(self.csv_path).version == version
         assert self.csv_bytes() == content
+
+    def test_complete_table_is_not_visited_chunk_by_chunk(self):
+        """If everything is stored and complete, no chunk is processed (only one read of the result)."""
+        table = self.new_table()
+        table.get_df(target_indices=list(range(40)), chunk_size=4)
+        table = self.new_table()
+        df = table.get_df(target_indices=list(range(40)), chunk_size=4)
+        assert len(df) == 40 and table.counts["checkpoint"] == 0
+        assert table.counts["load"] == 1, table.counts
+        # Incomplete tables still use the chunks
+        T = type("T", (BaseTable,), {})
+        atable.ATable.add_column_function(
+            T, lambda self, index, row: 2 * row["square"], atable.ColumnProperties("double"))
+        table = self.new_table(T)
+        table.get_df(target_indices=list(range(40)), chunk_size=10)
+        assert table.counts["checkpoint"] == 4 and table.counts["load"] == 5, table.counts
 
     def test_mixed_new_and_existing_rows(self):
         table = self.new_table()

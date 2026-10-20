@@ -40,6 +40,7 @@ __since__ = "2026/10/20"
 
 import atexit
 import bisect
+import collections
 import json
 import os
 import shutil
@@ -60,11 +61,17 @@ LOCK_NAME = "_writer.lock"
 DEFAULT_BLOCK_ROWS = 2 ** 15
 #: A written block larger than this is split, and the maximum rows per block lowered accordingly
 MAX_BLOCK_BYTES = 4 * 1024 ** 2
+#: Decoded blocks kept in memory (the most recently used ones), so that consecutive chunks that read the same stored block
+#: do not decode it again
+BLOCK_CACHE_BYTES = 192 * 1024 ** 2
 #: Compression of the block files
 COMPRESSION = "zstd"
 COMPRESSION_LEVEL = 3
-#: If True, files are fsynced before being made visible (crash safety also against power loss)
-FSYNC = True
+#: If True, every block file and manifest is fsynced before it is made visible: durable also against power loss
+#: after each checkpoint, but each fsync costs ~20 ms (3 per checkpoint). If False (default), checkpoints are
+#: atomic and safe against a killed process (the data are in the OS cache before the manifest is replaced), and
+#: durability against power loss is forced by `ParquetStore.sync()` (called when a `get_df` call ends).
+FSYNC = False
 
 KIND_NULL = "null"
 KIND_INT = "int64"
@@ -266,6 +273,11 @@ def get_store(folder, key_column, block_rows=None):
     return store
 
 
+def get_open_store(folder):
+    """Return the (per process) ParquetStore instance of a folder if it was opened, or None."""
+    return _open_stores.get(os.path.realpath(os.path.abspath(folder)))
+
+
 def forget_store(folder):
     """Drop the cached store instance of a folder (e.g., after deleting it)."""
     _open_stores.pop(os.path.realpath(os.path.abspath(folder)), None)
@@ -283,8 +295,11 @@ class ParquetStore:
         self._manifest_sig = None
         self._pos = None
         self._starts = None
-        self._block_cache = None
+        self._block_cache = collections.OrderedDict()   # file name -> Arrow table with all the columns
         self._lock_held = False
+        self._atexit_registered = False
+        #: files written (block files, the manifest) that were not fsynced yet
+        self._unsynced = set()
         #: Test hook: a callable invoked with the name of the commit stage ("blocks_written", "manifest_swapped")
         self.fault_hook = None
 
@@ -303,7 +318,8 @@ class ParquetStore:
         try:
             stat = os.stat(self.manifest_path)
         except OSError:
-            self._manifest = self._manifest_sig = self._pos = self._starts = self._block_cache = None
+            self._manifest = self._manifest_sig = self._pos = self._starts = None
+            self._block_cache.clear()
             return None
         sig = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
         if sig != self._manifest_sig or self._manifest is None:
@@ -317,7 +333,8 @@ class ParquetStore:
                         raise
                     time.sleep(0.05)
             self._manifest, self._manifest_sig = manifest, sig
-            self._pos = self._starts = self._block_cache = None
+            self._pos = self._starts = None
+            self._block_cache.clear()
         return self._manifest
 
     def exists(self):
@@ -404,7 +421,9 @@ class ParquetStore:
             with os.fdopen(file_descriptor, "w") as lock_file:
                 lock_file.write(info)
             self._lock_held = True
-            atexit.register(self.release_writer)
+            if not self._atexit_registered:
+                self._atexit_registered = True
+                atexit.register(self.release_writer)
             self._remove_leftovers()
             return
         raise StoreLockedError(f"Could not take the lock {self.lock_path!r}")
@@ -454,22 +473,32 @@ class ParquetStore:
         if self.fault_hook is not None:
             self.fault_hook(stage)
 
+    def _cache_block(self, name, table):
+        """Keep a decoded block (with all the columns) in the LRU cache."""
+        self._block_cache[name] = table
+        self._block_cache.move_to_end(name)
+        total = sum(t.nbytes for t in self._block_cache.values())
+        while len(self._block_cache) > 1 and total > BLOCK_CACHE_BYTES:
+            _, evicted = self._block_cache.popitem(last=False)
+            total -= evicted.nbytes
+
     def _read_block_table(self, entry, columns=None):
         """Arrow table of a block (with the key column), reading only the requested columns."""
-        cache = self._block_cache
-        if cache is not None and cache[0] == entry["file"]:
-            table = cache[1]
-            return table if columns is None else table.select([self.key_column] + list(columns))
-        read_columns = None if columns is None else [self.key_column] + list(columns)
-        try:
-            return pq.read_table(self.block_path(entry), columns=read_columns)
-        except FileNotFoundError as ex:
-            # The writer may have replaced the manifest after we read it
-            self._manifest_sig = None
-            manifest = self._refresh()
-            if manifest is not None and any(b["file"] == entry["file"] for b in manifest["blocks"]):
-                raise StoreCorruptedError(f"Missing block {self.block_path(entry)!r}") from ex
-            raise
+        table = self._block_cache.get(entry["file"])
+        if table is None:
+            try:
+                table = pq.read_table(self.block_path(entry))
+            except FileNotFoundError as ex:
+                # The writer may have replaced the manifest after we read it
+                self._manifest_sig = None
+                manifest = self._refresh()
+                if manifest is not None and any(b["file"] == entry["file"] for b in manifest["blocks"]):
+                    raise StoreCorruptedError(f"Missing block {self.block_path(entry)!r}") from ex
+                raise
+            self._cache_block(entry["file"], table)
+        else:
+            self._block_cache.move_to_end(entry["file"])
+        return table if columns is None else table.select([self.key_column] + list(columns))
 
     def _ensure_index(self):
         """Build the key -> row position map and the block start positions."""
@@ -495,6 +524,14 @@ class ParquetStore:
         """All the keys, in table order."""
         self._ensure_index()
         return list(self._pos) if self._pos else []
+
+    def contains_all(self, keys):
+        """True if every key is stored."""
+        self._ensure_index()
+        if self._pos is None:
+            return not keys
+        pos = self._pos
+        return all(key in pos for key in keys)
 
     def contains(self, key):
         self._ensure_index()
@@ -576,9 +613,11 @@ class ParquetStore:
         name = f"block_{uuid.uuid4().hex}.parquet"
         path = os.path.join(self.folder, name)
         pq.write_table(table, path, compression=COMPRESSION, compression_level=COMPRESSION_LEVEL,
-                       write_statistics=False)
+                       write_statistics=False, use_dictionary=False)
         if FSYNC:
             self._fsync_path(path)
+        else:
+            self._unsynced.add(name)
         return dict(file=name, rows=table.num_rows, bytes=os.path.getsize(path))
 
     @staticmethod
@@ -629,12 +668,25 @@ class ParquetStore:
         os.replace(tmp_path, self.manifest_path)
         if FSYNC:
             self._fsync_path(self.folder)
+        else:
+            self._unsynced.add(MANIFEST_NAME)
         stat = os.stat(self.manifest_path)
         self._manifest = manifest
         self._manifest_sig = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
 
+    def sync(self):
+        """Make everything written so far durable (fsync of the files written since the last call, the manifest
+        and the folder). It is cheap when nothing was written."""
+        pending, self._unsynced = self._unsynced, set()
+        if not pending:
+            return
+        for name in pending:
+            self._fsync_path(os.path.join(self.folder, name))
+        self._fsync_path(self.folder)
+
     def _delete_files(self, names):
         for name in names:
+            self._unsynced.discard(name)
             try:
                 os.remove(os.path.join(self.folder, name))
             except OSError:
@@ -714,6 +766,7 @@ class ParquetStore:
         null_delta = {c: 0 for c in columns}
 
         def write(table):
+            table = table.combine_chunks()
             for entry, piece in self._write_blocks(table, new_files, limits):
                 new_entries.append(entry)
                 written.append((entry, piece))
@@ -790,9 +843,10 @@ class ParquetStore:
             self._pos.update(zip(appends.index.tolist(), range(total_rows, total_rows + len(appends))))
         self._starts = list(np.concatenate([[0], np.cumsum([e["rows"] for e in new_entries])[:-1]]).astype(int)) \
             if new_entries else []
-        self._block_cache = None
+        for name in obsolete:
+            self._block_cache.pop(name, None)
         if written and new_entries and written[-1][0] is new_entries[-1]:
-            self._block_cache = (written[-1][0]["file"], written[-1][1])
+            self._cache_block(written[-1][0]["file"], written[-1][1])
 
     def _manifest_is(self, manifest):
         """True if the manifest on disk is the given one (a swap that raised after os.replace)."""
@@ -932,13 +986,15 @@ class ParquetStore:
                         block_rows=limits["block_rows"] if limits["block_rows"] < self.block_rows else None,
                         blocks=entries, csv_export_version=1)
         self._publish(manifest)
-        self._pos = self._starts = self._block_cache = None
+        self._pos = self._starts = None
+        self._block_cache.clear()
 
     def remove(self):
         """Delete the whole store."""
         self.release_writer()
         shutil.rmtree(self.folder, ignore_errors=True)
-        self._manifest = self._manifest_sig = self._pos = self._starts = self._block_cache = None
+        self._manifest = self._manifest_sig = self._pos = self._starts = None
+        self._block_cache.clear()
         forget_store(self.folder)
 
     # -- CSV export -------------------------------------------------------------------------------------------------
