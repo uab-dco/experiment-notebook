@@ -7,6 +7,8 @@ import os
 import tempfile
 import unittest
 
+import numpy as np
+
 import enb
 import enb.isets
 from enb import isets
@@ -82,6 +84,36 @@ class TestReindexPath(unittest.TestCase):
         table = self.table(width_bytes=1)
         self.assertEqual(table.get_reindex_path("/data/orig/a-u16be-1x2x3.raw"), "/data/ver/a-u8be-1x2x3.raw")
         self.assertEqual(table.get_reindex_path("/data/orig/u16be_f32.raw"), "/data/ver/u8be_f32.raw")
+
+
+class TestReindexEndToEnd(unittest.TestCase):
+    def test_files_land_in_the_version_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = os.path.realpath(tmp)
+            original = os.path.join(tmp, "orig")
+            paths = [os.path.join(original, "img-u16be-1x4x3.raw"),
+                     os.path.join(original, "sub", "other_1x4x3_s16le.raw")]
+            for path, dtype in zip(paths, (">u2", "<i2")):
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                isets.dump_array_bsq(np.arange(12, dtype=dtype).reshape(3, 4, 1) * 7, path)
+            version_dir = os.path.join(tmp, "ver")
+            old_persistence_dir = enb.config.options.persistence_dir
+            enb.config.options.persistence_dir = os.path.join(tmp, "persistence")
+            self.addCleanup(setattr, enb.config.options, "persistence_dir", old_persistence_dir)
+            table = isets.ReindexedVersion(
+                version_base_dir=version_dir, original_base_dir=original, width_bytes=1,
+                csv_support_path=os.path.join(tmp, "persistence_ReindexedVersion.csv"))
+            # Canonical (relative to the project root) indices, as get_df uses them
+            table.get_df(target_indices=[enb.atable.get_canonical_path(p) for p in paths])
+            expected = [os.path.join(version_dir, "img-u8be-1x4x3.raw"),
+                        os.path.join(version_dir, "sub", "other_1x4x3_u8be.raw")]
+            for path in expected:
+                self.assertTrue(os.path.isfile(path), path)
+                self.assertTrue(os.path.isfile(path + ".meta"), path)
+                self.assertEqual(os.path.getsize(path), 12)
+            # Nothing is written in the original dir
+            self.assertEqual(sorted(os.listdir(original)), ["img-u16be-1x4x3.raw", "sub"])
+            self.assertEqual(sorted(os.listdir(os.path.join(original, "sub"))), ["other_1x4x3_s16le.raw"])
 
 
 if __name__ == '__main__':

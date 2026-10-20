@@ -729,18 +729,23 @@ class ReindexedVersion(ImageVersionTable):
         self.width_bytes = width_bytes
 
     def get_reindex_path(self, input_path):
-        """Return the path of the reindexed version of input_path: it is in the same place of the version dir
-        as input_path is in the original dir (only the leading original_base_dir is replaced), and
-        the first data type tag in its name (as a whole token, delimited by non-alphanumeric characters
-        or the ends of the name) is replaced with the tag of the output indices."""
-        reindex_path = sets._replace_base_dir(input_path, self.original_base_dir, self.version_base_dir)
-        match = _dtype_tag_regex.search(os.path.basename(reindex_path))
-        if match is not None:
-            name = os.path.basename(reindex_path)
-            reindex_path = os.path.join(
-                os.path.dirname(reindex_path),
-                name[:match.start()] + f"u{8 * self.width_bytes}be" + name[match.end():])
-        return reindex_path
+        """Return the path of the reindexed version of input_path, assuming that it is written in the same
+        form as original_base_dir: it is in the same place of the version dir as input_path is in the original dir
+        (only the leading original_base_dir is replaced), with the data type tag of its name replaced
+        (see :meth:`reindexed_name_path`)."""
+        return self.reindexed_name_path(
+            sets._replace_base_dir(input_path, self.original_base_dir, self.version_base_dir))
+
+    def reindexed_name_path(self, versioned_path):
+        """Replace the first data type tag in the name of versioned_path (as a whole token, delimited by
+        non-alphanumeric characters or the ends of the name) with the tag of the output indices."""
+        name = os.path.basename(versioned_path)
+        match = _dtype_tag_regex.search(name)
+        if match is None:
+            return versioned_path
+        return os.path.join(
+            os.path.dirname(versioned_path),
+            name[:match.start()] + f"u{8 * self.width_bytes}be" + name[match.end():])
 
     def version(self, input_path, output_path, row):
         # Load data and reindex it
@@ -755,7 +760,8 @@ class ReindexedVersion(ImageVersionTable):
             reindex_array[array == val] = i
 
         # Get output paths and save the output
-        reindex_path = self.get_reindex_path(input_path)
+        # output_path is where the versioned file of input_path is expected (in the version dir)
+        reindex_path = self.reindexed_name_path(output_path)
         side_info_path = f"{reindex_path}.meta"
         dump_array_bsq(array=reindex_array, file_or_path=reindex_path)
         with open(side_info_path, "w") as side_info_file:
