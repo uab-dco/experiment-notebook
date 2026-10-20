@@ -1511,7 +1511,8 @@ class ATable(metaclass=MetaTable):
                             isinstance(e, Exception)]
         if found_exceptions:
             raise ColumnFailedError(
-                f"Error setting {len(found_exceptions)}/{len(target_indices)} indices"
+                atable=self,
+                msg=f"Error setting {len(found_exceptions)}/{len(target_indices)} indices"
                 f" with {self.__class__.__name__}",
                 exception_list=found_exceptions)
 

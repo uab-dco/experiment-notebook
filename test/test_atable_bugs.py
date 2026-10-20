@@ -109,5 +109,22 @@ class TestIgnoredColumns(unittest.TestCase):
                 self.assertEqual(list(df_explicit[c]), list(df_default[c]))
 
 
+class TestColumnFailedErrorMessage(unittest.TestCase):
+    def test_column_failed_error_message(self):
+        """The message used to be stored as the error's atable attribute."""
+
+        class T(atable.ATable):
+            def column_a(self, index, row):
+                raise RuntimeError("boom")
+
+        with QuietErrors():
+            with self.assertRaises(atable.ColumnFailedError) as cm:
+                T(index="i").get_df(target_indices=["x"])
+        self.assertIn("Error setting 1/1 indices", cm.exception.msg)
+        self.assertIsInstance(cm.exception.atable, T)
+        self.assertEqual(len(cm.exception.exception_list), 1)
+        self.assertIn("Error setting", str(cm.exception))
+
+
 if __name__ == '__main__':
     unittest.main()
