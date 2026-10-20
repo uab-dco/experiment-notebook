@@ -16,8 +16,15 @@ import pdf2image
 import enb
 from enb.sets import FileVersionTable
 from enb.compression.wrapper import WrapperCodec
+from enb.compression.codec import LosslessCodec
 from enb.isets import load_array_bsq
 
+class PNGCodec(LosslessCodec):
+    def compress(self, original_path: str, compressed_path: str, original_file_info=None):
+        raw_path_to_png(raw_path=original_path, png_path=compressed_path, image_properties_row=original_file_info)
+
+    def decompress(self, compressed_path: str, reconstructed_path: str, original_file_info=None):
+        png_to_raw(input_path=compressed_path, output_path=reconstructed_path, adjust_output_path=False)
 
 class PNGWrapperCodec(WrapperCodec):
     """Raw images are coded into PNG before compression with the wrapper,
@@ -153,8 +160,7 @@ def raw_path_to_png(raw_path, png_path, image_properties_row=None):
       width, height, number of components, bytes per sample, signedness and
       endianness if applicable.
     """
-    img = load_array_bsq(file_or_path=raw_path,
-                                   image_properties_row=image_properties_row)
+    img = load_array_bsq(file_or_path=raw_path, image_properties_row=image_properties_row)
     render_array_png(img=img, png_path=png_path)
 
 def png_to_raw(input_path, output_path, adjust_output_path=True) -> [str | os.PathLike]:
