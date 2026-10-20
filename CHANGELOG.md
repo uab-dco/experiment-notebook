@@ -7,6 +7,7 @@
 - Added default arguments to the CCSDS Emporda codec so that it can be instantiated without arguments.
 - Fixed default parameter setup in the LCNL codec (thanks Xavi/Pau).
 - Updated the JPEG-XL codec to the last contrib sources, and fixed some stability problems (thanks Xavi/Pau).
+- Faster persistence: when a chunk only adds new rows, `ATable.get_df` appends them to the CSV file instead of rewriting it, and the file is read once per `get_df` call (plus a final read of the result) instead of once per chunk. The cost of a chunk no longer grows with the number of rows already stored. Chunks that update existing rows or add columns, and `overwrite=True`, still rewrite the whole file per chunk. Rows already present are no longer moved to the end of the file, and appended float32 values keep the precision a full rewrite would give. If the file was modified by another process meanwhile, the table is rewritten from its current contents. A truncated last row (interrupted run) is now discarded and computed again, and duplicated rows in a CSV are repaired keeping the last one.
 - 
 
 # Version history
