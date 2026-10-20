@@ -34,6 +34,10 @@ bool       bool              bool (object, with NaN for the empty cells, if any)
 string     string            object (NaN for the empty cells)
 binary     binary            object (NaN for the empty cells)
 =========  ================  =========================================================
+
+Columns declared with `nan_is_valid` (see :class:`enb.atable.ColumnProperties`) keep a NaN float as a stored value
+(an Arrow NaN), different from an empty cell (an Arrow null, i.e., a value that is still to be computed). When such
+a column is read, it is returned with object dtype: None for the empty cells and NaN for the stored NaN values.
 """
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/10/20"
@@ -139,11 +143,58 @@ def _stringify(series):
                     type=pa.string())
 
 
-def series_to_arrow(series, forced_kind=None):
+def _nan_valid_float_array(series):
+    """For a column whose NaN values are valid: return the Arrow float64 array of the series (None -> null,
+    NaN -> NaN), or None if the values are not all None or real numbers (then the regular conversion applies)."""
+    values = series.tolist()
+    result = []
+    has_nan = False
+    for value in values:
+        if value is None or value is pd.NA or value is pd.NaT:
+            result.append(None)
+        elif isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, float, np.integer, np.floating)):
+            return None
+        else:
+            value = float(value)
+            has_nan = has_nan or value != value
+            result.append(value)
+    if not has_nan:
+        return None
+    return pa.array(result, type=pa.float64(), from_pandas=False)
+
+
+def _nan_valid_csv_text(series):
+    """Text of the cells of a column whose NaN values are valid: empty for None, `nan` for NaN."""
+    return series.map(lambda v: np.nan if v is None or v is pd.NA else repr(float(v)))
+
+
+def _identity(value):
+    return value
+
+
+def _nan_valid_text_to_arrow(series, column):
+    """Float64 array from the text of the cells of a column whose NaN values are valid
+    (empty text: empty cell, `nan`: NaN)."""
+    values = []
+    for text in series.tolist():
+        if text is None or text.strip() == "":
+            values.append(None)
+        else:
+            try:
+                values.append(float(text))
+            except ValueError as ex:
+                raise ValueError(f"Column {column!r} is declared with nan_is_valid, but its CSV cell {text[:80]!r} "
+                                 f"is not a number") from ex
+    return pa.array(values, type=pa.float64(), from_pandas=False)
+
+
+def series_to_arrow(series, forced_kind=None, nan_valid=False):
     """Convert a pandas Series into an Arrow array.
 
     :param forced_kind: if not None, the kind of the column (only KIND_BINARY is meaningful: the
       values are bytes or empty cells).
+    :param nan_valid: if True, the NaN values of a numeric column are stored as NaN (a valid value), while
+      None (or pandas NA) are the empty cells. Otherwise, NaN is an empty cell.
     :return: (kind, arrow_array). The null count of the array is the number of empty cells.
     """
     # pylint: disable=too-many-return-statements,too-many-branches
@@ -151,6 +202,10 @@ def series_to_arrow(series, forced_kind=None):
     if forced_kind == KIND_BINARY:
         return KIND_BINARY, pa.array([None if _is_null_value(v) else v for v in series.tolist()], type=pa.binary())
     dtype = series.dtype
+    if nan_valid and (dtype == object or (isinstance(dtype, np.dtype) and dtype.kind == "f")):
+        array = _nan_valid_float_array(series)
+        if array is not None:
+            return KIND_FLOAT, array
     if dtype == np.bool_:
         return KIND_BOOL, pa.array(series.to_numpy(), type=pa.bool_())
     if isinstance(dtype, np.dtype) and dtype.kind in "iu":
@@ -213,12 +268,14 @@ def cast_array(array, from_kind, to_kind):
     return pc.cast(array, target_type)
 
 
-def arrow_to_frame(table, key_column, kinds, nulls):
+def arrow_to_frame(table, key_column, kinds, nulls, nan_columns=None):
     """Convert an Arrow table of stored blocks into a DataFrame indexed by the key column, with the
     pandas dtypes that the CSV-based persistence produced (see the module documentation).
 
     :param kinds: dict column -> stored kind of the whole store.
     :param nulls: dict column -> number of empty cells in the whole store.
+    :param nan_columns: columns whose NaN values are valid: they are returned with object dtype, with None for
+      the empty cells and NaN for the stored NaN values.
     """
     frame = table.to_pandas()
     for column in table.column_names:
@@ -240,6 +297,12 @@ def arrow_to_frame(table, key_column, kinds, nulls):
         elif kind in (KIND_STRING, KIND_BINARY):
             if series.isna().any():
                 frame[column] = series.where(series.notna(), np.nan)
+    for column in (nan_columns or ()):
+        if column in table.column_names and kinds.get(column) in (KIND_INT, KIND_FLOAT, KIND_NULL):
+            empty = pc.is_null(table[column]).to_numpy(zero_copy_only=False)
+            values = frame[column].astype(np.float64).astype(object)
+            values[empty] = None
+            frame[column] = values
     frame.set_index(key_column, drop=True, inplace=True)
     return frame
 
@@ -545,12 +608,13 @@ class ParquetStore:
         self._ensure_index()
         return self._pos is not None and key in self._pos
 
-    def read_rows(self, keys, columns=None):
+    def read_rows(self, keys, columns=None, nan_columns=None):
         """Return a DataFrame with the stored rows whose key is in `keys`, in the order of `keys`
         (keys that are not stored are skipped), indexed by key. Only the blocks that contain
         those rows are read.
 
         :param columns: stored columns to return (the ones that are not stored are skipped), or None for all.
+        :param nan_columns: see :func:`arrow_to_frame`.
         """
         manifest = self._refresh()
         if manifest is None:
@@ -577,9 +641,9 @@ class ParquetStore:
         # Restore the order of the requested keys
         inverse = np.argsort(np.concatenate(piece_order), kind="stable")
         table = table.take(pa.array(inverse))
-        return arrow_to_frame(table, self.key_column, manifest["kinds"], manifest["nulls"])
+        return arrow_to_frame(table, self.key_column, manifest["kinds"], manifest["nulls"], nan_columns)
 
-    def read_all(self, columns=None):
+    def read_all(self, columns=None, nan_columns=None):
         """Return a DataFrame with all the stored rows, in table order, or None if the store does not exist."""
         manifest = self._refresh()
         if manifest is None:
@@ -589,9 +653,9 @@ class ParquetStore:
             return self._empty_frame(columns)
         tables = [self._read_block_table(entry, columns) for entry in manifest["blocks"]]
         table = pa.concat_tables(tables) if len(tables) > 1 else tables[0]
-        return arrow_to_frame(table, self.key_column, manifest["kinds"], manifest["nulls"])
+        return arrow_to_frame(table, self.key_column, manifest["kinds"], manifest["nulls"], nan_columns)
 
-    def iter_frames(self, columns=None):
+    def iter_frames(self, columns=None, nan_columns=None):
         """Yield one DataFrame per block (see read_all)."""
         manifest = self._refresh()
         if manifest is None:
@@ -599,7 +663,7 @@ class ParquetStore:
         columns = self._select_columns(columns)
         for entry in list(manifest["blocks"]):
             yield arrow_to_frame(self._read_block_table(entry, columns), self.key_column,
-                                 manifest["kinds"], manifest["nulls"])
+                                 manifest["kinds"], manifest["nulls"], nan_columns)
 
     def _select_columns(self, columns):
         stored = self._manifest["columns"]
@@ -700,7 +764,7 @@ class ParquetStore:
             except OSError:
                 pass
 
-    def commit(self, columns, updates=None, appends=None, forced_kinds=None):
+    def commit(self, columns, updates=None, appends=None, forced_kinds=None, nan_columns=None):
         """Atomically apply a checkpoint: replace the values of stored rows, append new rows and set the schema.
 
         :param columns: the columns (without the key column) of the table after this call, in order.
@@ -710,9 +774,11 @@ class ParquetStore:
         :param appends: DataFrame indexed by key with new rows (all of `columns`).
         :param forced_kinds: dict column -> kind for columns whose kind is not inferred from the values
           (KIND_BINARY).
+        :param nan_columns: columns whose NaN values are valid (see :func:`series_to_arrow`).
         """
         # pylint: disable=too-many-locals,too-many-branches,too-many-statements
         columns = list(columns)
+        nan_columns = set(nan_columns or ())
         forced_kinds = dict(forced_kinds or {})
         key_column = self.key_column
         self.acquire_writer()
@@ -733,7 +799,7 @@ class ParquetStore:
                 if len(frame) == 0:
                     kind, array = KIND_NULL, pa.nulls(0, pa.float64())
                 else:
-                    kind, array = series_to_arrow(frame[column], forced_kinds.get(column))
+                    kind, array = series_to_arrow(frame[column], forced_kinds.get(column), column in nan_columns)
                 arrays[column], kinds[column] = array, kind
             key_array = pa.array(frame.index.tolist(), type=pa.string())
             return pa.table([key_array] + [arrays[c] for c in columns], names=[key_column] + columns), kinds
@@ -866,7 +932,7 @@ class ParquetStore:
 
     # -- CSV import -------------------------------------------------------------------------------------------------
 
-    def import_csv(self, csv_path, binary_converters=None, key_normalizer=None, chunk_rows=None):
+    def import_csv(self, csv_path, binary_converters=None, key_normalizer=None, chunk_rows=None, nan_columns=None):
         """Create the store from a CSV file written by previous enb versions, reading it in chunks (bounded memory).
         The CSV file is not modified. The kinds of the columns are those that `pandas.read_csv` infers
         for the whole file (chunks can infer different dtypes, so the file is read twice: first to determine the
@@ -875,12 +941,14 @@ class ParquetStore:
         :param binary_converters: dict column -> function(Series of CSV text) -> Series of bytes, for the columns
           that are stored as binary (see :mod:`enb.column_encoding`).
         :param key_normalizer: function(pandas Index of keys) -> Index, applied to the keys.
+        :param nan_columns: columns whose NaN values are valid: in the CSV file, `nan` is a stored NaN value
+          and an empty cell is an empty cell.
         """
         self.acquire_writer()
         if self.exists():
             raise FileExistsError(f"The store {self.folder!r} already exists")
         try:
-            self._import_csv(csv_path, binary_converters, key_normalizer, chunk_rows)
+            self._import_csv(csv_path, binary_converters, key_normalizer, chunk_rows, nan_columns)
         except BaseException:
             # A failed import leaves nothing behind
             self.release_writer()
@@ -890,14 +958,28 @@ class ParquetStore:
                 pass
             raise
 
-    def _import_csv(self, csv_path, binary_converters, key_normalizer, chunk_rows):
+    def _import_csv(self, csv_path, binary_converters, key_normalizer, chunk_rows, nan_columns=None):
         # pylint: disable=too-many-locals,too-many-branches,too-many-statements
         binary_converters = dict(binary_converters or {})
         key_column = self.key_column
         chunk_rows = int(chunk_rows or self.block_rows)
         text_dtypes = {key_column: str, **{c: str for c in binary_converters}}
+        # The text of the cells of these columns is read as it is (pandas would turn "nan" into an empty cell)
+        nan_columns = set(nan_columns or ()) - set(binary_converters)
+        raw_text = {c: _identity for c in nan_columns}
 
         def read_chunks(**kwargs):
+            if raw_text:
+                header = pd.read_csv(csv_path, nrows=0).columns
+                used = kwargs.get("usecols")
+                kwargs["converters"] = {c: f for c, f in raw_text.items()
+                                        if c in header and (used is None or c in used)}
+                if isinstance(kwargs.get("dtype"), dict):
+                    kwargs["dtype"] = {c: t for c, t in kwargs["dtype"].items() if c not in kwargs["converters"]}
+                elif "dtype" in kwargs:
+                    # A single dtype for all the columns: apply it to the rest of them
+                    kwargs["dtype"] = {c: kwargs["dtype"] for c in header
+                                       if c not in kwargs["converters"] and (used is None or c in used)}
             return pd.read_csv(csv_path, chunksize=chunk_rows, low_memory=False, **kwargs)
 
         # Pass 1: the kind of each column, and the last row of each key
@@ -914,6 +996,9 @@ class ParquetStore:
             for column in columns:
                 if column in binary_converters:
                     kinds[column] = KIND_BINARY
+                    continue
+                if column in nan_columns:
+                    kinds[column] = KIND_FLOAT
                     continue
                 series = chunk[column]
                 kind = None
@@ -978,6 +1063,8 @@ class ParquetStore:
                 for column in columns:
                     if column in binary_converters:
                         _, array = series_to_arrow(binary_converters[column](chunk[column]), KIND_BINARY)
+                    elif column in nan_columns:
+                        array = _nan_valid_text_to_arrow(chunk[column], column)
                     else:
                         chunk_kind, array = series_to_arrow(chunk[column])
                         array = cast_array(array, chunk_kind, kinds[column])
@@ -1007,12 +1094,14 @@ class ParquetStore:
 
     # -- CSV export -------------------------------------------------------------------------------------------------
 
-    def export_csv(self, csv_path, text_encoders=None):
+    def export_csv(self, csv_path, text_encoders=None, nan_columns=None):
         """Write the table as a CSV file in the format that the previous enb versions used
         (`DataFrame.to_csv(index=True)` of the table), and remember that this version of the store was exported.
 
         :param text_encoders: dict column -> function(Series) -> Series with the text (as the CSV file holds it)
           of the cells of columns whose stored values are not the CSV text (e.g., binary columns).
+        :param nan_columns: columns whose NaN values are valid. Their NaN values are written as `nan`
+          and their empty cells as empty text.
         """
         manifest = self._refresh()
         if manifest is None:
@@ -1024,9 +1113,11 @@ class ParquetStore:
         for column, kind in manifest["kinds"].items():
             if kind == KIND_BINARY and column not in text_encoders:
                 text_encoders[column] = _binary_to_csv_text
+        for column in (nan_columns or ()):
+            text_encoders.setdefault(column, _nan_valid_csv_text)
         try:
             first = True
-            for frame in self.iter_frames():
+            for frame in self.iter_frames(nan_columns=nan_columns):
                 for column, encoder in text_encoders.items():
                     if column in frame.columns:
                         frame[column] = encoder(frame[column])

@@ -281,6 +281,12 @@ columns. In general, to employ it:
       is called, containing the unique column name being computed. The use of this global
       is totally optional, but enables less error-prone column renaming.
 
+    * By default, a NaN cell is considered missing, and it is computed again in every `get_df` call.
+      If NaN is a legitimate result of a numeric column (e.g., a ratio that is undefined for some
+      inputs), declare it with ``enb.atable.ColumnProperties("ratio", nan_is_valid=True)``:
+      NaN values are then computed once, stored as NaN, and not computed again. They are written as
+      ``nan`` when the table is exported to CSV, and read back as NaN (an empty CSV cell is still a missing value).
+
 |
 
 Putting everything together, here's the `full source code <https://raw.githubusercontent.com/miguelinux314/experiment-notebook/master/enb/plugins/template_basic_workflow_example/basic_workflow.py>`_

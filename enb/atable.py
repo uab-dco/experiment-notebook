@@ -206,6 +206,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2019/09/19"
 
 import numbers
+import numpy as np
 import re
 from builtins import hasattr
 import ast
@@ -334,6 +335,7 @@ class ColumnProperties:
                  has_object_values=False,
                  object_class=None,
                  persistent=True,
+                 nan_is_valid=False,
                  hist_label_dict=None,
                  **extra_attributes):
         """
@@ -362,6 +364,11 @@ class ColumnProperties:
           if True, a ValueError tells to use `object_class` instead.
         :param persistent: if False, the column is computed but never stored in persistence, so it is computed again in
           every `get_df` call (e.g., intermediate data that cannot be made persistent).
+        :param nan_is_valid: if True, a NaN (float) value in this numeric column is a computed value, not a missing
+          one: it is not computed again, the column function may set it, and it is kept as NaN in the
+          persistence, the CSV export (as `nan`) and the CSV import. Empty cells in the stored table (e.g.,
+          rows or columns that were never computed) are still missing. If False (default), NaN cells are
+          considered missing and computed again.
 
         .. note:: The `has_ast_values` property of the ColumnProperties instance
           will return true if and only if iterable or dict values are used.
@@ -417,6 +424,7 @@ class ColumnProperties:
                 f"dataclass, or define to_dict(self) -> dict and a classmethod from_dict(cls, d).")
         self.object_class = object_class
         self.persistent = persistent
+        self.nan_is_valid = nan_is_valid
         if sum(1 for flag in (self.has_iterable_values,
                               self.has_dict_values,
                               self.object_class is not None) if flag) > 1:
@@ -1233,11 +1241,13 @@ class ATable(metaclass=MetaTable):
         # the columns that were missing in the persistence can be retrieved.
         missing_column_list = []
         if run_sanity_checks:
-            loaded_table = self.load_saved_df(run_sanity_checks=True, missing_column_list=missing_column_list)
+            loaded_table = self._load_rows(target_locs=None, run_sanity_checks=True,
+                                           missing_column_list=missing_column_list, keep_nan_cells=True)
             loaded_table = _select_loaded_rows(loaded_table=loaded_table, target_locs=target_locs,
                                                private_index_column=self.private_index_column)
         else:
-            loaded_table = self._load_rows(target_locs=target_locs, missing_column_list=missing_column_list)
+            loaded_table = self._load_rows(target_locs=target_locs, missing_column_list=missing_column_list,
+                                           keep_nan_cells=True)
 
         # If the data is already available for all target indices,
         # there is no need to run the computations for those rows.
@@ -1254,7 +1264,7 @@ class ATable(metaclass=MetaTable):
         # All locs in target_df are in target_locs (inner join above).
         null_target_indices = []
         loc_to_target_index = None
-        for loc in target_df[target_df[target_columns].isnull().any(axis=1)].index:
+        for loc in target_df[self._rows_with_missing_values(target_df, target_columns)].index:
             try:
                 null_target_indices.append(internal_loc_to_index(loc))
             except (ValueError, SyntaxError):
@@ -1309,7 +1319,7 @@ class ATable(metaclass=MetaTable):
         if progress_tracker:
             progress_tracker.update_chunk_completed_rows(len(target_indices))
 
-        return target_df
+        return self._nan_columns_to_float(target_df)
 
     def load_saved_df(self, csv_support_path=None, run_sanity_checks=True, missing_column_list=None):
         """Load the df stored in permanent support (if any) and return it.
@@ -1330,9 +1340,14 @@ class ATable(metaclass=MetaTable):
         return self._load_rows(target_locs=None, csv_support_path=csv_support_path,
                                run_sanity_checks=run_sanity_checks, missing_column_list=missing_column_list)
 
-    def _load_rows(self, target_locs, csv_support_path=None, run_sanity_checks=False, missing_column_list=None):
+    def _load_rows(self, target_locs, csv_support_path=None, run_sanity_checks=False, missing_column_list=None,
+                   keep_nan_cells=False):
         """Return the DataFrame of load_saved_df with only the stored rows of target_locs (in that order),
-        or with all the rows if target_locs is None. Only the blocks that contain those rows are read."""
+        or with all the rows if target_locs is None. Only the blocks that contain those rows are read.
+
+        :param keep_nan_cells: if True, the columns declared with nan_is_valid have object dtype, with None for the
+          empty cells and NaN for the stored NaN values (as needed to tell what is missing). If False, they are
+          regular float columns."""
         csv_support_path = csv_support_path if csv_support_path is not None else self.csv_support_path
         store = self._get_store(csv_support_path)
         raw_df = None
@@ -1343,8 +1358,9 @@ class ATable(metaclass=MetaTable):
             with enb.logger.debug_context(
                     f"Loading dataframe from persistence at {store.folder}", sep="... "):
                 columns = self._persistent_columns()
-                raw_df = store.read_all(columns) if target_locs is None \
-                    else store.read_rows(target_locs, columns)
+                nan_columns = self._nan_columns(columns)
+                raw_df = store.read_all(columns, nan_columns=nan_columns) if target_locs is None \
+                    else store.read_rows(target_locs, columns, nan_columns=nan_columns)
                 enb.logger.debug(f"Loaded df with {len(raw_df)} rows")
         if raw_df is None:
             enb.logger.info(f"{self.__class__.__name__} could not find df at {csv_support_path!r}: "
@@ -1354,10 +1370,11 @@ class ATable(metaclass=MetaTable):
                 loaded_df[column] = None
             loaded_df.set_index(self.private_index_column, drop=True, inplace=True)
             return loaded_df
-        return self._postprocess_loaded_df(loaded_df=raw_df, stored_columns=store.columns,
-                                           persistence_path=store.folder,
-                                           run_sanity_checks=run_sanity_checks,
-                                           missing_column_list=missing_column_list)
+        loaded_df = self._postprocess_loaded_df(loaded_df=raw_df, stored_columns=store.columns,
+                                                persistence_path=store.folder,
+                                                run_sanity_checks=run_sanity_checks,
+                                                missing_column_list=missing_column_list)
+        return loaded_df if keep_nan_cells else self._nan_columns_to_float(loaded_df)
 
     def _postprocess_loaded_df(self, loaded_df, stored_columns, persistence_path, run_sanity_checks,
                                missing_column_list):
@@ -1621,6 +1638,9 @@ class ATable(metaclass=MetaTable):
 
                 if overwrite or column not in row or row[column] is None:
                     skip = False
+                elif getattr(self.column_to_properties.get(column), "nan_is_valid", False):
+                    # NaN is a computed value, empty cells are None
+                    skip = row[column] is not pd.NA
                 else:
                     try:
                         skip = not math.isnan(float(row[column]))
@@ -1743,6 +1763,35 @@ class ATable(metaclass=MetaTable):
         return [c for c in self.indices_and_columns
                 if getattr(self.column_to_properties.get(c), "persistent", True)]
 
+    def _nan_columns(self, columns=None):
+        """List of the columns (of `columns`, or of all if None) declared with `nan_is_valid`, which are not ignored."""
+        return [c for c, p in self.column_to_properties.items()
+                if getattr(p, "nan_is_valid", False) and c not in self.ignored_columns
+                and (columns is None or c in columns)]
+
+    def _rows_with_missing_values(self, df, columns):
+        """Return the Series of the rows of df that have a missing value in any of the columns.
+        For the columns declared with nan_is_valid, only None is missing, not NaN."""
+        nan_columns = self._nan_columns(columns)
+        regular = [c for c in columns if c not in nan_columns]
+        missing = df[regular].isnull().any(axis=1) if regular else pd.Series(False, index=df.index)
+        for column in nan_columns:
+            missing = missing | df[column].map(lambda v: v is None or v is pd.NA)
+        return missing
+
+    def _nan_columns_to_float(self, df):
+        """Return df with the nan_is_valid columns as regular float columns (empty cells as NaN), if they can be."""
+        nan_columns = [c for c in self._nan_columns() if c in df.columns and df[c].dtype == object]
+        if not nan_columns:
+            return df
+        df = df.copy()
+        for column in nan_columns:
+            try:
+                df[column] = df[column].astype(np.float64)
+            except (TypeError, ValueError):
+                pass
+        return df
+
     def _special_columns(self):
         """Dict column -> ColumnProperties of the columns stored encoded (dict/list/object columns)."""
         return {c: p for c, p in self.column_to_properties.items()
@@ -1761,7 +1810,8 @@ class ATable(metaclass=MetaTable):
         with enb.logger.debug_context(f"Importing old persistence CSV {csv_support_path} into {store.folder}",
                                       msg_after=" imported"):
             store.import_csv(csv_support_path, binary_converters=converters,
-                             key_normalizer=normalize_numpy_locs)
+                             key_normalizer=normalize_numpy_locs,
+                             nan_columns=self._nan_columns(self._persistent_columns()))
         for column, count in legacy_cells.items():
             enb.logger.warn(
                 f"{self.__class__.__name__}: {count} cells of column {column!r} in {csv_support_path!r} are pickled "
@@ -1816,7 +1866,7 @@ class ATable(metaclass=MetaTable):
             store.commit(columns=columns,
                          updates=self._persistence_df_to_store_ready(computed_df[is_update]),
                          appends=self._persistence_df_to_store_ready(computed_df[~is_update]),
-                         forced_kinds=forced_kinds)
+                         forced_kinds=forced_kinds, nan_columns=self._nan_columns(columns))
 
     def export_csv(self, force=False):
         """Export the table to its CSV file (`csv_support_path`) in the format of previous enb versions,
@@ -1842,7 +1892,8 @@ class ATable(metaclass=MetaTable):
         with enb.logger.debug_context(
                 msg=f"Exporting {store.row_count} entries to CSV file {self.csv_support_path}",
                 msg_after=" exported"):
-            store.export_csv(self.csv_support_path, text_encoders=encoders)
+            store.export_csv(self.csv_support_path, text_encoders=encoders,
+                             nan_columns=self._nan_columns(self._persistent_columns()))
         return True
 
     def _register_csv_export(self):
