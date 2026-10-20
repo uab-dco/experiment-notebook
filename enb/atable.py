@@ -1401,7 +1401,8 @@ class ATable(metaclass=MetaTable):
                     check_unique_indices(loaded_df)
                 except CorruptedTableError as ex:
                     raise CorruptedTableError(
-                        f"Error loading table from {csv_support_path}") from ex
+                        atable=self,
+                        msg=f"Error loading table from {csv_support_path}: {ex.msg}") from ex
 
         return loaded_df
 
@@ -2014,9 +2015,7 @@ def check_unique_indices(df):
     duplicated_indices = df.index.duplicated()
     if duplicated_indices.any():
         msg = "Loaded table with the following DUPLICATED indices:\n\t: "
-        msg += "\n\t:: ".join(str(' , '.join(values))
-                              for values in
-                              df[duplicated_indices][df.example_indices].values)
+        msg += "\n\t:: ".join(str(loc) for loc in df.index[duplicated_indices])
         raise CorruptedTableError(atable=None, msg=msg)
 
 

@@ -126,5 +126,15 @@ class TestColumnFailedErrorMessage(unittest.TestCase):
         self.assertIn("Error setting", str(cm.exception))
 
 
+class TestCheckUniqueIndices(unittest.TestCase):
+    def test_check_unique_indices(self):
+        """Duplicated indices used to raise AttributeError instead of CorruptedTableError."""
+        atable.check_unique_indices(pd.DataFrame({"a": [1, 2]}, index=["('x',)", "('y',)"]))
+        df = pd.DataFrame({"a": [1, 2, 3]}, index=["('x',)", "('y',)", "('x',)"])
+        with self.assertRaises(atable.CorruptedTableError) as cm:
+            atable.check_unique_indices(df)
+        self.assertIn("('x',)", cm.exception.msg)
+
+
 if __name__ == '__main__':
     unittest.main()
