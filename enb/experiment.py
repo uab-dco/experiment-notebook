@@ -7,6 +7,7 @@ __since__ = "2019/09/19"
 import os
 import collections
 import itertools
+import random
 import inspect
 import time
 import datetime
@@ -101,6 +102,13 @@ class Experiment(enb.atable.ATable):
     task_apply_time_column = "task_apply_time"
     default_file_properties_table_class = enb.sets.FilePropertiesTable
     no_family_label = "No family"
+
+    #: Order in which the (file, task) rows are dispatched to the workers (and grouped in chunks):
+    #: "path" (default) keeps all the rows of the same file together (file-major, tasks vary fastest),
+    #: so that the rows that run concurrently tend to read the same, hopefully cached, file;
+    #: "task" is task-major (all files for the first task, then the second one, ...);
+    #: "random" is a fixed-seed shuffle (mostly useful as a benchmarking baseline).
+    dispatch_order = "path"
 
     def __init__(self, tasks,
                  dataset_paths=None,
@@ -256,7 +264,7 @@ class Experiment(enb.atable.ATable):
                           for p in target_indices]
 
         target_task_names = [str(t.name) for t in self.tasks]
-        target_indices = tuple(itertools.product(
+        target_indices = self.order_for_dispatch(itertools.product(
             sorted(set(target_indices)), sorted(set(target_task_names))))
 
         enb.logger.info(f"Computing {self.__class__.__name__} ({len(self.column_to_properties)} columns)...")
@@ -337,6 +345,19 @@ class Experiment(enb.atable.ATable):
         enb.logger.info("")
 
         return df[(c for c in df.columns if not c.endswith(rsuffix))]
+
+    def order_for_dispatch(self, path_task_indices):
+        """Return a tuple with the (path, task_name) indices given as input (which are file-major),
+        in the order given by :attr:`dispatch_order`.
+        """
+        indices = tuple(path_task_indices)
+        if self.dispatch_order == "path":
+            return indices
+        if self.dispatch_order == "task":
+            return tuple(sorted(indices, key=lambda pt: (pt[1], pt[0])))
+        if self.dispatch_order == "random":
+            return tuple(random.Random(0).sample(indices, len(indices)))
+        raise ValueError(f"Invalid dispatch_order {self.dispatch_order!r}")
 
     def index_to_path_task(self, index):
         """Given an Experiment's row index, return `(path, task)`, where
