@@ -81,7 +81,8 @@ def init_project(target_dir="."):
     """Set up target_dir as an enb project (see module docstring). Existing files are never overwritten."""
     target_dir = os.path.abspath(target_dir)
     for dirname in (os.path.basename(enb.default_base_dataset_dir),
-                    os.path.basename(enb.default_persistence_dir)):
+                    os.path.basename(enb.default_persistence_dir),
+                    "analysis", "plots"):
         os.makedirs(os.path.join(target_dir, dirname), exist_ok=True)
     _write_if_missing(os.path.join(target_dir, os.path.basename(enb.default_base_dataset_dir), DUMMY_IMAGE_NAME),
                       dummy_image_bytes())
@@ -243,12 +244,39 @@ def select_stages(stages, selector=None):
 
 
 def find_engine(requested=None):
-    """Return the container engine executable: requested, $ENB_CONTAINER_ENGINE, podman or docker."""
+    """Return the container engine executable: requested, $ENB_CONTAINER_ENGINE, or the first of
+    podman and docker found in the PATH. Return None if there is none."""
     for candidate in (requested, os.environ.get("ENB_CONTAINER_ENGINE"), "podman", "docker"):
         if candidate and shutil.which(candidate):
             return candidate
-    raise RuntimeError("No container engine found: install podman or docker, "
-                       "or set ENB_CONTAINER_ENGINE.")
+    return None
+
+
+def manual_requirements(project_dir):
+    """Return a text listing the requirements to run the stages without a container, as read from
+    the container definition in project_dir/run (what is not available is omitted)."""
+    run_dir = os.path.join(project_dir, RUN_DIR_NAME)
+    lines = []
+    try:
+        with open(os.path.join(run_dir, CONTAINER_FILE_NAME)) as container_file:
+            container_lines = container_file.read().splitlines()
+        base = [l.split(None, 1)[1] for l in container_lines if l.startswith("FROM ")]
+        if base:
+            lines.append(f"- Python: the version of the base image {base[0]}")
+        enb_lines = [l for l in container_lines if l.startswith("COPY enb_src") or "pip install" in l and "enb" in l
+                     and DEPENDENCIES_FILE_NAME not in l]
+        if enb_lines:
+            lines.append("- enb, installed as in the container definition: " + "; ".join(enb_lines))
+    except OSError:
+        pass
+    try:
+        with open(os.path.join(run_dir, DEPENDENCIES_FILE_NAME)) as dependencies_file:
+            packages = [l.strip() for l in dependencies_file if l.strip() and not l.startswith("#")]
+        if packages:
+            lines.append(f"- pip packages ({RUN_DIR_NAME}/{DEPENDENCIES_FILE_NAME}): " + ", ".join(packages))
+    except OSError:
+        pass
+    return "\n".join(lines)
 
 
 def image_name(project_dir):
@@ -288,8 +316,15 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
     if not os.path.isfile(os.path.join(project_dir, RUN_DIR_NAME, CONTAINER_FILE_NAME)):
         print(f"No {RUN_DIR_NAME}/{CONTAINER_FILE_NAME} found: creating the default container definition.")
         create_container_definition(project_dir)
-    commands = run_commands(project_dir, stages, find_engine(engine) if not dry_run else (engine or "podman"),
-                            script_args)
+    found_engine = find_engine(engine)
+    if found_engine is None and not dry_run:
+        requirements = manual_requirements(project_dir)
+        raise RuntimeError(
+            "Neither podman nor docker was found. Install one of them and make sure it is in the PATH "
+            "(or set ENB_CONTAINER_ENGINE), or run the stage scripts manually from the project dir "
+            "with the following requirements:\n"
+            + (requirements or "(no container definition is available to list them)"))
+    commands = run_commands(project_dir, stages, found_engine or engine or "podman", script_args)
     for command in commands:
         print("+ " + shlex.join(command))
         if dry_run:

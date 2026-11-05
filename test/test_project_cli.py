@@ -24,7 +24,7 @@ class TestInit(unittest.TestCase):
             result = enb_cli("init", cwd=d)
             self.assertEqual(result.returncode, 0, result.stdout)
             for rel in ("datasets", "persistence", "run/Containerfile", "run/dependencies.txt",
-                        "s0_analyze.py", f"datasets/{project.DUMMY_IMAGE_NAME}"):
+                        "analysis", "plots", "s0_analyze.py", f"datasets/{project.DUMMY_IMAGE_NAME}"):
                 self.assertTrue(os.path.exists(os.path.join(d, rel)), rel)
             self.assertEqual(os.path.getsize(os.path.join(d, "datasets", project.DUMMY_IMAGE_NAME)), 64 * 64 * 2)
             with open(os.path.join(d, "run", "Containerfile")) as f:
@@ -54,6 +54,20 @@ class TestInit(unittest.TestCase):
 
 
 class TestRun(unittest.TestCase):
+    def test_no_engine_message_lists_requirements(self):
+        with tempfile.TemporaryDirectory() as d:
+            enb_cli("init", cwd=d)
+            env = dict(os.environ, PYTHONPATH=ENB_ROOT, PATH=os.path.dirname(sys.executable),
+                       ENB_CONTAINER_ENGINE="")
+            result = subprocess.run([sys.executable, "-m", "enb", "run"], cwd=d, env=env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            text = result.stdout.replace("\n", "")
+            self.assertIn("Neither podman nor docker", text)
+            self.assertIn("Python:", text)
+            self.assertIn("pip packages", text)
+            self.assertIn("numpy==", text)
+
     def test_stage_order_is_numeric(self):
         with tempfile.TemporaryDirectory() as d:
             for name in ("s10_c.py", "s2_b.py", "s1.5_x.py", "s0_a.py", "notastage.py", "s3.py"):
