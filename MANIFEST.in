@@ -1,5 +1,6 @@
 include enb/aanalysis.py
 include enb/atable.py
+include enb/column_encoding.py
 include enb/compression/codec.py
 include enb/compression/compression.py
 include enb/compression/fits.py
@@ -22,12 +23,14 @@ include enb/config/mpl_styles/two_columns
 include enb/config/singleton_cli.py
 include enb/experiment.py
 include enb/__init__.py
+include enb/_interrupt.py
 include enb/isets.py
 include enb/log.py
 include enb/__main__.py
 include enb/misc.py
 include enb/parallel.py
 include enb/parallel_ray.py
+include enb/persistence_store.py
 include enb/plotdata.py
 include enb/plugins/__init__.py
 include enb/plugins/installable.py
@@ -282,6 +285,8 @@ include enb/plugins/template_test_all_codecs/generate_test_images.py
 include enb/plugins/template_test_all_codecs/__plugin__.py
 include enb/plugins/template_test_all_codecs/test_all_codecs.py
 include enb/progress.py
+include enb/project.py
 include enb/render.py
+include enb/_row_context.py
 include enb/sets.py
 include enb/tcall.py
