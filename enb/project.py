@@ -362,6 +362,45 @@ def symlink_mounts(project_dir):
     return result
 
 
+#: Harmless messages of the container runtime during `build` (rootless podman with runc), once per RUN step.
+HARMLESS_BUILD_OUTPUT_RE = re.compile(r"level=warning msg=\"can't raise ambient capability CAP_\w+: operation not permitted\"")
+
+
+STEP_RE = re.compile(r"^STEP (\d+)/(\d+): (.*)$")
+MAX_STEP_LINE = 100
+
+
+def short(text, width=MAX_STEP_LINE):
+    text = " ".join(text.split())
+    return text if len(text) <= width else text[:width - 3] + "..."
+
+
+def run_build(command, cwd):
+    """Run the image build command, reporting through enb.logger: one `verbose` message per build step
+    (`STEP n/m: ...`), every other line of the output (podman, pip, apt, the harmless runc warnings...) at the
+    `debug` level, and, if the build fails, the status and the output of the build (minus HARMLESS_BUILD_OUTPUT_RE)
+    as `error` messages (unless the `debug` level already showed it). Return the exit status."""
+    captured = []
+    with subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True, errors="replace", bufsize=1) as process:
+        for line in process.stdout:
+            text = line.rstrip("\n")
+            match = STEP_RE.match(text.strip())
+            if match:
+                enb.logger.verbose(f"enb run: building the container, step {match.group(1)}/{match.group(2)}: "
+                                   f"{short(match.group(3), 70)}")
+            else:
+                enb.logger.debug(text)
+            if not HARMLESS_BUILD_OUTPUT_RE.search(line):
+                captured.append(line)
+        status = process.wait()
+    if status != 0:
+        if not enb.logger.debug_active:
+            enb.logger.error("".join(captured).rstrip("\n"))
+        enb.logger.error(f"enb run: building the container failed (status {status})")
+    return status
+
+
 def run_commands(project_dir, stages, engine, script_args=()):
     """Return the list of commands (argument lists) that build the image and run each stage,
     passing script_args to every stage script."""
@@ -426,16 +465,25 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
             "with the following requirements:\n"
             + (requirements or "(no container definition is available to list them)"))
     commands = run_commands(project_dir, stages, found_engine or engine or "podman", script_args)
-    for command in commands:
-        print("+ " + shlex.join(command))
-        sys.stdout.flush()
+    stage_names = [name for _, name in stages]
+    for index, command in enumerate(commands):
         if dry_run:
+            print("+ " + shlex.join(command))
+            sys.stdout.flush()
             continue
-        status = subprocess.call(command, cwd=project_dir)
+        # Only the image build is captured; the stages run with the terminal attached, untouched
+        if index == 0:
+            status = run_build(command, project_dir)
+        else:
+            enb.logger.verbose(f"enb run: running {stage_names[index - 1]}")
+            status = subprocess.call(command, cwd=project_dir)
+            if status != 0:
+                enb.logger.error(f"enb run: {stage_names[index - 1]} failed (status {status})")
         if status != 0:
-            print(f"Command failed with status {status}")
             if created:
                 print(FIRST_RUN_MESSAGE.format(run=RUN_DIR_NAME, deps=DEPENDENCIES_FILE_NAME,
                                                cont=CONTAINER_FILE_NAME))
             return status
+    if not dry_run:
+        enb.logger.verbose(f"enb run: finished ({', '.join(stage_names)})")
     return 0

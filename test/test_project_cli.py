@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 
+import enb
 import enb.project as project
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -137,6 +138,47 @@ class TestRun(unittest.TestCase):
             self.assertIn("pip packages", text)
             self.assertIn("numpy==", text)
 
+    def _build(self, exit_status, level):
+        import contextlib, io
+        script = ("import sys\nprint('STEP 1/2: FROM python:3.13-slim')\n"
+                  "print('STEP 2/2: RUN pip install -r /tmp/d.txt')\n"
+                  "print('Collecting numpy  pip noise')\n"
+                  "print('time=\"2026-11-06T18:29:04+01:00\" level=warning msg=\"can\\'t raise ambient capability "
+                  "CAP_SETUID: operation not permitted\"', file=sys.stderr)\n"
+                  f"print('ERROR: pip failed', file=sys.stderr)\nsys.exit({exit_status})\n")
+        buffer = io.StringIO()
+        logger = enb.logger
+        original = logger.selected_log_level
+        logger.selected_log_level = logger.name_to_level[level]
+        try:
+            with contextlib.redirect_stdout(buffer):
+                status = project.run_build([sys.executable, "-c", script], ".")
+        finally:
+            logger.selected_log_level = original
+        return status, re.sub(r"\x1b\[[0-9;]*m", "", buffer.getvalue())
+
+    def test_build_levels_on_success(self):
+        status, text = self._build(0, "message")
+        self.assertEqual((status, text.strip()), (0, ""))
+        status, text = self._build(0, "verbose")
+        self.assertEqual(status, 0)
+        self.assertIn("step 1/2", text)
+        self.assertIn("step 2/2", text)
+        for noise in ("Collecting", "ERROR", "ambient"):
+            self.assertNotIn(noise, text)
+        status, text = self._build(0, "debug")
+        for detail in ("Collecting numpy", "ERROR: pip failed", "ambient"):
+            self.assertIn(detail, text)
+
+    def test_build_errors_are_shown_at_any_level(self):
+        status, text = self._build(3, "error")
+        self.assertEqual(status, 3)
+        self.assertIn("Collecting numpy", text)
+        self.assertIn("ERROR: pip failed", text)
+        self.assertIn("failed (status 3)", text)
+        self.assertNotIn("ambient", text)
+        self.assertNotIn("step 1/2", text)
+
     def test_split_run_args(self):
         split = project.split_run_args
         self.assertEqual(split([]), (None, False, None, []))
@@ -179,7 +221,7 @@ class TestRun(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout)
             self.assertTrue(os.path.isfile(os.path.join(d, "run", "Containerfile")))
             self.assertLess(result.stdout.index("s0_a.py"), result.stdout.index("s1_b.py"))
-            single = enb_cli("run", "1", "--dry-run", cwd=d)
+            single = enb_cli("run", "--dry-run", "1", cwd=d)
             self.assertIn("s1_b.py", single.stdout)
             self.assertNotIn("s0_a.py", single.stdout.split("build")[-1])
             with_args = enb_cli("run", "--dry-run", "1", "--alpha", "x y", "-v", cwd=d)
