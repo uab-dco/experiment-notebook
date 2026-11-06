@@ -268,8 +268,8 @@ class FileVersionTable(FilePropertiesTable):
         assert all(index == enb.atable.get_canonical_path(index) for index in
                    target_indices)
 
-        _ = self.original_properties_table.get_df(
-            target_indices=target_indices)
+        # The original properties are computed and stored, but that table does not need to be loaded here
+        self.original_properties_table.fill(target_indices=target_indices)
 
         return FilePropertiesTable.get_df(
             self,
