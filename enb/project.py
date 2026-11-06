@@ -293,8 +293,10 @@ def run_commands(project_dir, stages, engine, script_args=()):
     commands = [[engine, "build", "-t", image, "-f", os.path.join(run_dir, CONTAINER_FILE_NAME), run_dir]]
     user_args = ["--userns=keep-id"] if os.path.basename(engine) == "podman" \
         else ["--user", f"{os.getuid()}:{os.getgid()}"]
+    # A pseudo-terminal (when we have one) makes the stage output, including progress bars, appear in real time
+    tty_args = (["-i"] if sys.stdin.isatty() else []) + (["-t"] if sys.stdout.isatty() else [])
     for _, script in stages:
-        commands.append([engine, "run", "--rm", *user_args, "-v", f"{project_dir}:/work",
+        commands.append([engine, "run", "--rm", *tty_args, "-e", "PYTHONUNBUFFERED=1", *user_args, "-v", f"{project_dir}:/work",
                          "-w", "/work", image, "python", script, *script_args])
     return commands
 
@@ -327,6 +329,7 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
     commands = run_commands(project_dir, stages, found_engine or engine or "podman", script_args)
     for command in commands:
         print("+ " + shlex.join(command))
+        sys.stdout.flush()
         if dry_run:
             continue
         status = subprocess.call(command, cwd=project_dir)
