@@ -161,7 +161,11 @@ class TestRun(unittest.TestCase):
         status, text = self._build(0, "message")
         self.assertEqual((status, text.strip()), (0, ""))
         status, text = self._build(0, "verbose")
-        self.assertEqual((status, text.strip()), (0, ""))
+        self.assertEqual(status, 0)
+        self.assertIn("building the container", text)
+        self.assertIn("the container is ready", text)
+        for detail in ("step 1/2", "Collecting", "ERROR", "ambient"):
+            self.assertNotIn(detail, text)
         status, text = self._build(0, "debug")
         self.assertIn("step 1/2", text)
         self.assertIn("step 2/2", text)

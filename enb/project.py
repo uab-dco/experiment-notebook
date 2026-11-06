@@ -377,11 +377,12 @@ def short(text, width=MAX_STEP_LINE):
 
 
 def run_build(command, cwd):
-    """Run the image build command, reporting through enb.logger: all the output of the build, including one
-    short message per build step (`STEP n/m: ...`) and the podman, pip, apt and harmless runc warning lines, at the
-    `debug` level, and, if the build fails, the status and the output of the build (minus HARMLESS_BUILD_OUTPUT_RE)
+    """Run the image build command, reporting through enb.logger: a `verbose` message when the build starts and another when
+    the container is ready, and all the output of the build, including one short message per build step
+    (`STEP n/m: ...`) and the podman, pip, apt and harmless runc warning lines, at the `debug` level, and, if the build fails, the status and the output of the build (minus HARMLESS_BUILD_OUTPUT_RE)
     as `error` messages (unless the `debug` level already showed it). Return the exit status."""
     captured = []
+    enb.logger.verbose("enb run: building the container")
     with subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           text=True, errors="replace", bufsize=1) as process:
         for line in process.stdout:
@@ -399,6 +400,8 @@ def run_build(command, cwd):
         if not enb.logger.debug_active:
             enb.logger.error("".join(captured).rstrip("\n"))
         enb.logger.error(f"enb run: building the container failed (status {status})")
+    else:
+        enb.logger.verbose("enb run: the container is ready")
     return status
 
 
