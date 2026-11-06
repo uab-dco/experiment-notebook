@@ -339,6 +339,10 @@ def csv_command(paths):
     built, total_rows = 0, 0
     for folder, csv_path in selected:
         store = enb.persistence_store.ParquetStore(folder, key_column="__atable_index")
+        if not store.exists():
+            print(f"enb csv: no persisted table found in {folder!r} (no manifest)")
+            status = 1
+            continue
         rows = store.row_count
         label = f"[{', '.join(b['file'] for b in store.blocks)}] -> {csv_path}"
         print(f"enb csv: {label} ({rows} rows)...")
