@@ -220,6 +220,7 @@ import itertools
 import math
 import os
 import sys
+import contextlib
 import time
 import shutil
 import traceback
@@ -661,6 +662,8 @@ def _select_loaded_rows(loaded_table, target_locs, private_index_column):
 # Nesting depth of the get_df scopes of the tables being processed, indexed by id(table).
 # Kept outside the table instances so that they are never serialized.
 _persistence_scope_depths = {}
+#: Silent steps after the rows are computed (reloading the table, fsync) announce themselves from this many rows on.
+SLOW_STEP_MIN_ROWS = 5000
 
 
 def with_persistence_scope(fun):
@@ -1175,13 +1178,16 @@ class ATable(metaclass=MetaTable):
 
         # Get the target df again
         if chunk_count > 1 or df is None:
-            df = self.get_df_one_chunk(
-                target_indices=target_indices,
-                target_columns=target_columns,
-                fill_needed=fill or overwrite,
-                overwrite=False,
-                run_sanity_checks=enb.config.options.force_sanity_checks,
-                progress_tracker=False)
+            with self._slow_step_message(
+                    len(target_indices), f"{self.__class__.__name__}: loading the complete table "
+                                         f"({len(target_indices)} rows) from persistence"):
+                df = self.get_df_one_chunk(
+                    target_indices=target_indices,
+                    target_columns=target_columns,
+                    fill_needed=fill or overwrite,
+                    overwrite=False,
+                    run_sanity_checks=enb.config.options.force_sanity_checks,
+                    progress_tracker=False)
 
         if fill or overwrite:
             assert len(df) == len(target_indices), (
@@ -1938,6 +1944,19 @@ class ATable(metaclass=MetaTable):
                              nan_columns=self._nan_columns(self._persistent_columns()))
         return True
 
+    @staticmethod
+    @contextlib.contextmanager
+    def _slow_step_message(rows, message):
+        """Print message, and then its duration, around a block that is silent and takes long for big tables
+        (the progress panel is already closed when these steps run). Nothing is printed for small tables."""
+        if rows < SLOW_STEP_MIN_ROWS:
+            yield
+            return
+        print(f"{message}...")
+        started = time.time()
+        yield
+        print(f"done ({time.time() - started:.1f} s).")
+
     def _sync_persistence(self):
         """Make the stored data durable (fsync) if this process wrote any."""
         folder = self.persistence_folder
@@ -1945,7 +1964,10 @@ class ATable(metaclass=MetaTable):
             return
         store = enb.persistence_store.get_open_store(folder)
         if store is not None:
-            store.sync()
+            with self._slow_step_message(
+                    store.row_count if store._unsynced else 0,
+                    f"{self.__class__.__name__}: writing the stored rows to disk (fsync)"):
+                store.sync()
 
     def remove_persistence(self):
         """Delete the persistence of this table: its Parquet folder and its CSV file."""
