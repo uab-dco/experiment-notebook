@@ -667,9 +667,8 @@ SLOW_STEP_MIN_ROWS = 5000
 
 
 def with_persistence_scope(fun):
-    """Decorator for the get_df and fill methods of ATable subclasses. The outermost call of a table makes
-    SIGTERM end the process normally (unless a handler is already set) from the start, and makes the stored data
-    durable (fsync) at the end.
+    """Decorator for the get_df methods of ATable subclasses. The outermost call of a table makes the
+    stored data durable (fsync), and makes SIGTERM end the process normally (unless a handler is already set).
     """
 
     @functools.wraps(fun)
@@ -677,11 +676,10 @@ def with_persistence_scope(fun):
         key = id(self)
         _persistence_scope_depths[key] = _persistence_scope_depths.get(key, 0) + 1
         try:
-            if _persistence_scope_depths[key] == 1:
-                enb.persistence_store.install_sigterm_exit()
             result = fun(self, *args, **kwargs)
             outermost = _persistence_scope_depths[key] == 1
             if outermost:
+                enb.persistence_store.install_sigterm_exit()
                 self._sync_persistence()
             return result
         finally:
@@ -1084,19 +1082,99 @@ class ATable(metaclass=MetaTable):
         :raises: CorruptedTableError, ColumnFailedError, when an error is
           encountered processing the data.
         """
-        target_indices, target_columns = self._resolve_targets(target_indices, "get_df")
+        if target_indices is not None and len(target_indices) != len(set(target_indices)):
+            raise ValueError(f"{self.__class__.__name__}.get_df() "
+                             f"invoked with duplicated parameters.")
+
+        # Avoid sending a false warning of not having invoked self.get_df
+        self._was_get_df_called = True
+
+        # pylint: disable=too-many-arguments
+        # Parallelization with ray is only used if it is enabled at this point,
+        # i.e., if ray is installed, the current platform is supported, and
+        # a cluster configuration file was found. Otherwise, the multiprocessing
+        # library is employed. See the parallel_decorator and parallel_ray
+        # modules for more information.
+        enb.parallel.init()
+
+        # All columns are computed, except the ignored ones (neither computed nor stored)
+        target_columns = [c for c in self.column_to_properties.keys()
+                          if c not in self.ignored_columns]
 
         overwrite = overwrite if overwrite is not None else options.force
         fill = fill if fill is not None else not options.no_new_results
 
+        # Use the provided target indices or discover automatically from the dataset folder
+        target_indices = list(target_indices) if target_indices is not None \
+            else list(self.get_all_input_indices(ext=self.dataset_files_extension))
+
+        if not target_indices:
+            enb.logger.error(f"No target indices (data samples) "
+                             f"could be found at base_dataset_dir={repr(options.base_dataset_dir)}. "
+                             f"Please double check that:\n"
+                             f"(a) the base_dataset_dir={repr(options.base_dataset_dir)} variable "
+                             f"is correctly set, and contains the expected samples;\n"
+                             f"(b) you are passing the right value to the "
+                             f"`target_indices` argument of get_df() if not using the default;\n"
+                             f"(c) the experiment class you are using has the intended "
+                             f"`dataset_files_extension` attribute set. It is currently "
+                             f"{repr(self.dataset_files_extension)}. If empty, all files under "
+                             f"the dataset folder should be obtained by default. Please visit "
+                             f"https://miguelinux314.github.io/experiment-notebook/data_curation.html for additional"
+                             f"information")
+            raise ValueError(f"No target indices could be found at base_dataset_dir={repr(options.base_dataset_dir)}. ")
+
+        # Split the work into one or more chunks, which are completed before
+        # moving on to the next one. A chunk is the unit of computation and checkpointing.
+        # The progress tracker is None for calls made by the user (as opposed to those of Experiment).
         negative_chunk_size = chunk_size is not None and chunk_size < 0
         fixed_size, adaptive = resolve_chunking(chunk_size, warn=progress_tracker is None)
-        df, chunk_count = None, 0
+        chunk_count = 0
+
+        # Split in chunks and add/update the persistent storage
+        df = None
+
         if fill or overwrite:
-            df, chunk_count = self._fill_chunks(
-                target_indices=target_indices, target_columns=target_columns, overwrite=overwrite,
-                fixed_size=fixed_size, adaptive=adaptive, log_chunks=not negative_chunk_size,
-                progress_tracker=progress_tracker)
+            chunk_iterator = iter_chunks(target_indices, fixed_size, adaptive)
+            if not overwrite and self._nothing_to_compute(target_indices, target_columns):
+                # Everything is stored and complete: no need to go through the chunks one by one
+                enb.logger.debug(f"[{self.__class__.__name__}:get_df] All {len(target_indices)} rows are stored.")
+                chunk_iterator = iter(())
+                if progress_tracker:
+                    progress_tracker.update_chunk_completed_rows(len(target_indices))
+            if progress_tracker is None and enb.progress.is_progress_enabled():
+                tracker_chunk_size = None if adaptive else (
+                    fixed_size if fixed_size is not None else len(target_indices))
+                with enb.progress.ProgressTracker(self, len(target_indices), tracker_chunk_size) as tracker:
+                    for chunk in chunk_iterator:
+                        chunk_count += 1
+                        df = self.get_df_one_chunk(
+                            target_indices=chunk, target_columns=target_columns,
+                            fill_needed=True,
+                            overwrite=overwrite,
+                            run_sanity_checks=False,
+                            progress_tracker=tracker)
+                        tracker.complete_chunk(rows=len(chunk))
+            else:
+                rows_before = 0
+                for chunk in chunk_iterator:
+                    chunk_count += 1
+                    if not negative_chunk_size:
+                        enb.logger.debug(
+                            f"[{self.__class__.__name__}:get_df] Starting chunk "
+                            f"{chunk_count} ({len(chunk)} rows, "
+                            f"{100 * rows_before / len(target_indices):.1f}"
+                            f"-{100 * (rows_before + len(chunk)) / len(target_indices):.1f}% "
+                            f"of {len(target_indices)} total rows) "
+                            f"@ {datetime.datetime.now()}")
+                    rows_before += len(chunk)
+
+                    df = self.get_df_one_chunk(
+                        target_indices=chunk, target_columns=target_columns,
+                        fill_needed=True,
+                        overwrite=overwrite,
+                        run_sanity_checks=False,
+                        progress_tracker=progress_tracker if enb.progress.is_progress_enabled() else False)
 
         # Get the target df again
         if chunk_count > 1 or df is None:
@@ -1123,120 +1201,6 @@ class ATable(metaclass=MetaTable):
                 f"Retrieved unfilled dataframe with {len(df)} rows.")
 
         return df
-
-    def _resolve_targets(self, target_indices, method_name):
-        """Common start of :meth:`get_df` and :meth:`fill`: return `(target_indices, target_columns)` as lists."""
-        if target_indices is not None and len(target_indices) != len(set(target_indices)):
-            raise ValueError(f"{self.__class__.__name__}.{method_name}() "
-                             f"invoked with duplicated parameters.")
-
-        # Avoid sending a false warning of not having invoked self.get_df
-        self._was_get_df_called = True
-
-        # pylint: disable=too-many-arguments
-        # Parallelization with ray is only used if it is enabled at this point,
-        # i.e., if ray is installed, the current platform is supported, and
-        # a cluster configuration file was found. Otherwise, the multiprocessing
-        # library is employed. See the parallel_decorator and parallel_ray
-        # modules for more information.
-        enb.parallel.init()
-
-        # All columns are computed, except the ignored ones (neither computed nor stored)
-        target_columns = [c for c in self.column_to_properties.keys()
-                          if c not in self.ignored_columns]
-
-        # Use the provided target indices or discover automatically from the dataset folder
-        target_indices = list(target_indices) if target_indices is not None \
-            else list(self.get_all_input_indices(ext=self.dataset_files_extension))
-
-        if not target_indices:
-            enb.logger.error(f"No target indices (data samples) "
-                             f"could be found at base_dataset_dir={repr(options.base_dataset_dir)}. "
-                             f"Please double check that:\n"
-                             f"(a) the base_dataset_dir={repr(options.base_dataset_dir)} variable "
-                             f"is correctly set, and contains the expected samples;\n"
-                             f"(b) you are passing the right value to the "
-                             f"`target_indices` argument of get_df() if not using the default;\n"
-                             f"(c) the experiment class you are using has the intended "
-                             f"`dataset_files_extension` attribute set. It is currently "
-                             f"{repr(self.dataset_files_extension)}. If empty, all files under "
-                             f"the dataset folder should be obtained by default. Please visit "
-                             f"https://miguelinux314.github.io/experiment-notebook/data_curation.html for additional"
-                             f"information")
-            raise ValueError(f"No target indices could be found at base_dataset_dir={repr(options.base_dataset_dir)}. ")
-
-        return target_indices, target_columns
-
-    def _fill_chunks(self, target_indices, target_columns, overwrite, fixed_size, adaptive, log_chunks,
-                     progress_tracker):
-        """Compute and store the missing (or, with overwrite, all) values of the target rows, chunk by chunk.
-        Return `(df, chunk_count)`, where df is the dataframe of the last chunk (None if there were none)."""
-        # pylint: disable=too-many-arguments
-        chunk_count = 0
-        df = None
-        chunk_iterator = iter_chunks(target_indices, fixed_size, adaptive)
-        if not overwrite and self._nothing_to_compute(target_indices, target_columns):
-            # Everything is stored and complete: no need to go through the chunks one by one
-            enb.logger.debug(f"[{self.__class__.__name__}] All {len(target_indices)} rows are stored.")
-            chunk_iterator = iter(())
-            if progress_tracker:
-                progress_tracker.update_chunk_completed_rows(len(target_indices))
-        if progress_tracker is None and enb.progress.is_progress_enabled():
-            tracker_chunk_size = None if adaptive else (
-                fixed_size if fixed_size is not None else len(target_indices))
-            with enb.progress.ProgressTracker(self, len(target_indices), tracker_chunk_size) as tracker:
-                for chunk in chunk_iterator:
-                    chunk_count += 1
-                    df = self.get_df_one_chunk(
-                        target_indices=chunk, target_columns=target_columns,
-                        fill_needed=True,
-                        overwrite=overwrite,
-                        run_sanity_checks=False,
-                        progress_tracker=tracker)
-                    tracker.complete_chunk(rows=len(chunk))
-        else:
-            rows_before = 0
-            for chunk in chunk_iterator:
-                chunk_count += 1
-                if log_chunks:
-                    enb.logger.debug(
-                        f"[{self.__class__.__name__}] Starting chunk "
-                        f"{chunk_count} ({len(chunk)} rows, "
-                        f"{100 * rows_before / len(target_indices):.1f}"
-                        f"-{100 * (rows_before + len(chunk)) / len(target_indices):.1f}% "
-                        f"of {len(target_indices)} total rows) "
-                        f"@ {datetime.datetime.now()}")
-                rows_before += len(chunk)
-
-                df = self.get_df_one_chunk(
-                    target_indices=chunk, target_columns=target_columns,
-                    fill_needed=True,
-                    overwrite=overwrite,
-                    run_sanity_checks=False,
-                    progress_tracker=progress_tracker if enb.progress.is_progress_enabled() else False)
-        return df, chunk_count
-
-    @with_persistence_scope
-    def fill(self, target_indices=None, overwrite=None, chunk_size=None, progress_tracker=None):
-        """Compute and store, chunk by chunk, all the values of the target rows that are not yet in the
-        persistence (all of them if overwrite is True), exactly as :meth:`get_df` does, but without loading
-        the complete table from the persistence afterwards. Nothing is returned: use this method when only the
-        persistence is needed, and :meth:`get_df` (which calls this method and then loads the table) when the
-        dataframe is needed.
-
-        :param target_indices: see :meth:`get_df`.
-        :param overwrite: see :meth:`get_df`.
-        :param chunk_size: see :meth:`get_df`.
-        :param progress_tracker: see :meth:`get_df`.
-        """
-        target_indices, target_columns = self._resolve_targets(target_indices, "fill")
-        overwrite = overwrite if overwrite is not None else options.force
-        negative_chunk_size = chunk_size is not None and chunk_size < 0
-        fixed_size, adaptive = resolve_chunking(chunk_size, warn=progress_tracker is None)
-        self._fill_chunks(
-            target_indices=target_indices, target_columns=target_columns, overwrite=overwrite,
-            fixed_size=fixed_size, adaptive=adaptive, log_chunks=not negative_chunk_size,
-            progress_tracker=progress_tracker)
 
     def get_all_input_indices(self, ext=None, base_dataset_dir=None):
         """Get a list of all input indices (recursively) contained in base_dataset_dir.

@@ -323,8 +323,8 @@ def _find_persistence_folders(path):
 
 def csv_command(paths):
     """Build the CSV files of the persisted tables selected by paths (the persistence dir if empty),
-    reporting the parquet blocks, the CSV and the row count of each table. Each CSV is always created again, with
-    its rows sorted by index. Return the exit status."""
+    reporting the parquet blocks, the CSV and the row count of each table. Each CSV is always created again.
+    Return the exit status."""
     import time  # pylint: disable=import-outside-toplevel
     import enb.persistence_store  # pylint: disable=import-outside-toplevel
     status = 0

@@ -246,7 +246,7 @@ class TestPersistenceStore(unittest.TestCase):
 
         table = Kinds(index="idx", csv_support_path=self.csv_path)
         table.get_df(target_indices=list(range(25)), chunk_size=4)
-        expected = table.load_saved_df().sort_index(kind="stable").to_csv(index=True)  # the export sorts the rows
+        expected = table.load_saved_df().to_csv(index=True)
         table.export_csv()
         with open(self.csv_path, "rb") as f:
             assert f.read() == expected.encode()

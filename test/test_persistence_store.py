@@ -480,7 +480,7 @@ class TestCsvImportAndExport(StoreTestCase):
         self.store.commit(["a", "b"], appends=rows(0, 11))
         out = os.path.join(self.tmp, "out.csv")
         self.store.export_csv(out)
-        pd.testing.assert_frame_equal(pd.read_csv(out, index_col="k"), rows(0, 11).sort_index())  # sorted by key
+        pd.testing.assert_frame_equal(pd.read_csv(out, index_col="k"), rows(0, 11))
         with open(out) as csv_file:
             self.assertEqual(csv_file.read().count("\n"), 12, "one header only")
         empty = ps.ParquetStore(os.path.join(self.tmp, "e.parquet"), "k")

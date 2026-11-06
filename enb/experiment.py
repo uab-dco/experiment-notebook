@@ -239,11 +239,27 @@ class Experiment(enb.atable.ATable):
                              self.task_name_column],
                          ram_fraction=ram_fraction, input_ram_scale=input_ram_scale)
 
-    def _experiment_indices(self, target_indices):
-        """Return the `(path, task_name)` indices of the rows of the experiment for the given dataset paths
-        (self.target_file_paths if None), in dispatch order."""
+    @enb.atable.with_persistence_scope
+    def get_df(self, target_indices=None,
+               fill=True, overwrite=None, chunk_size=None):
+        """Get a DataFrame with the results of the experiment. The produced
+        DataFrame contains the columns from the dataset info table (but they
+        are not stored in the experiment's persistence file).
+
+        :param target_indices: list of file paths to be processed. If None,
+          self.target_file_paths is used instead.
+        :param chunk_size: deprecated, see `enb.config.options.save_period` and
+          :meth:`enb.atable.ATable.get_df`. If not None, a positive integer that determines
+          the number of table rows (the size of a chunk, the unit of task computation and checkpointing)
+          that are processed before made persistent. If None, chunks are adaptive.
+        :param overwrite: if not None, a flag determining whether existing
+          values should be calculated again. If none, options
+        """
+        # pylint: disable=too-many-arguments,too-many-locals
         target_indices = self.target_file_paths \
             if target_indices is None else target_indices
+        overwrite = overwrite if overwrite is not None else options.force
+
         if not self.tasks:
             raise ValueError(
                 f"No tasks were defined for {self.__class__.__name__}.")
@@ -256,20 +272,6 @@ class Experiment(enb.atable.ATable):
         target_task_names = [str(t.name) for t in self.tasks]
         target_indices = self.order_for_dispatch(itertools.product(
             sorted(set(target_indices)), sorted(set(target_task_names))))
-        return target_indices
-
-    @enb.atable.with_persistence_scope
-    def fill(self, target_indices=None, overwrite=None, chunk_size=None):
-        """Compute and store, chunk by chunk, all the rows of the experiment that are not yet in the
-        persistence (all of them if overwrite is True), as :meth:`get_df` does, but without loading the complete
-        table from the persistence afterwards nor adding the dataset columns. Nothing is returned.
-
-        :param target_indices: see :meth:`get_df`.
-        :param overwrite: see :meth:`get_df`.
-        :param chunk_size: see :meth:`get_df`.
-        """
-        overwrite = overwrite if overwrite is not None else options.force
-        target_indices = self._experiment_indices(target_indices)
 
         enb.logger.info(f"Computing {self.__class__.__name__} ({len(self.column_to_properties)} columns)...")
         enb.logger.debug(f"({len(self.tasks)} tasks, {len(target_indices)} indices)")
@@ -306,10 +308,11 @@ class Experiment(enb.atable.ATable):
                         self.tasks = [old_tasks_by_name[name] for name in task_names]
                         self.tasks_by_name = {name: old_tasks_by_name[name]
                                               for name in task_names}
-                        super().fill(target_indices=chunk,
-                                     overwrite=overwrite,
-                                     chunk_size=-1,
-                                     progress_tracker=progress_tracker)
+                        _ = super().get_df(target_indices=chunk,
+                                           fill=fill,
+                                           overwrite=overwrite,
+                                           chunk_size=-1,
+                                           progress_tracker=progress_tracker)
                     finally:
                         self.tasks = old_tasks
                         self.tasks_by_name = old_tasks_by_name
@@ -319,29 +322,6 @@ class Experiment(enb.atable.ATable):
         finally:
             if progress_tracker:
                 progress_tracker.__exit__(None, None, None)
-
-    @enb.atable.with_persistence_scope
-    def get_df(self, target_indices=None,
-               fill=True, overwrite=None, chunk_size=None):
-        """Get a DataFrame with the results of the experiment. The produced
-        DataFrame contains the columns from the dataset info table (but they
-        are not stored in the experiment's persistence file). The missing rows are computed
-        with :meth:`fill`, and then the complete table is loaded from the persistence.
-
-        :param target_indices: list of file paths to be processed. If None,
-          self.target_file_paths is used instead.
-        :param chunk_size: deprecated, see `enb.config.options.save_period` and
-          :meth:`enb.atable.ATable.get_df`. If not None, a positive integer that determines
-          the number of table rows (the size of a chunk, the unit of task computation and checkpointing)
-          that are processed before made persistent. If None, chunks are adaptive.
-        :param overwrite: if not None, a flag determining whether existing
-          values should be calculated again. If none, options
-        """
-        # pylint: disable=too-many-arguments,too-many-locals
-        overwrite = overwrite if overwrite is not None else options.force
-        if fill or overwrite:
-            self.fill(target_indices=target_indices, overwrite=overwrite, chunk_size=chunk_size)
-        target_indices = self._experiment_indices(target_indices)
 
         # Get all dfs (single chunk). Rows were already overwritten chunk by chunk.
         df = super().get_df(target_indices=target_indices, fill=fill,

@@ -1119,15 +1119,14 @@ class ParquetStore:
         for column in (nan_columns or ()):
             text_encoders.setdefault(column, _nan_valid_csv_text)
         try:
-            frames = list(self.iter_frames(nan_columns=nan_columns))
-            if frames:
-                # Rows sorted by key, so that the file does not depend on the order in which the rows were computed
-                frame = pd.concat(frames).sort_index(kind="stable")
+            first = True
+            for frame in self.iter_frames(nan_columns=nan_columns):
                 for column, encoder in text_encoders.items():
                     if column in frame.columns:
                         frame[column] = encoder(frame[column])
-                frame.to_csv(tmp_path, index=True)
-            else:
+                frame.to_csv(tmp_path, index=True, header=first, mode="w" if first else "a")
+                first = False
+            if first:
                 pd.DataFrame(columns=manifest["columns"], index=pd.Index([], name=self.key_column)).to_csv(
                     tmp_path, index=True)
             os.replace(tmp_path, csv_path)

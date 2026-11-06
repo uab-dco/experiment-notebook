@@ -123,7 +123,7 @@ class TestSigtermAndCsv(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             text = " ".join(re.sub(r"\x1b\[[0-9;]*m", "", result.stdout).split())
             self.assertRegex(text, r"\[block_\w+\.parquet(, block_\w+\.parquet)*\] -> \S*persistence_T\.csv \(8 rows\)")
-            self.assertEqual(list(pd.read_csv(self.csv)["i"]), list(range(8)), "rows sorted by index")
+            self.assertEqual(sorted(pd.read_csv(self.csv)["i"]), list(range(8)))
             with open(self.csv, "w") as csv_file:
                 csv_file.write("stale")  # always created again
         result = subprocess.run([sys.executable, "-m", "enb", "csv", os.path.join(self.tmp.name, "nope")],
@@ -155,7 +155,7 @@ class TestSigtermAndCsv(unittest.TestCase):
             expected_text, built_text = expected.read(), built.read()
         self.assertEqual(built_text, expected_text)
         self.assertIn(",nan,", built_text)
-        self.assertEqual(list(pd.read_csv(self.csv)["i"]), [0, 1, 2, 3])
+        self.assertEqual(sorted(pd.read_csv(self.csv)["i"]), [0, 1, 2, 3])
 
 
 if __name__ == "__main__":
