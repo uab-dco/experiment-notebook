@@ -50,7 +50,7 @@ class TestFirstRun(unittest.TestCase):
             path = os.path.join(d, "run", "dependencies.txt")
             with open(path, "a") as f:
                 f.write("tifffile==1.0\n")
-            result = enb_cli("run", "--dry-run", cwd=d)
+            result = enb_cli("-v", "run", "--dry-run", cwd=d)
             self.assertEqual(result.returncode, 0, result.stdout)
             self.assertNotIn("add them", plain(result.stdout))
             with open(path) as f:
