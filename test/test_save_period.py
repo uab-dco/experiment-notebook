@@ -10,6 +10,7 @@ import time
 import unittest
 
 import pandas as pd
+import rich.text
 
 import enb
 import enb.atable as atable
@@ -341,9 +342,23 @@ class TestProgressTrackerAdaptive(unittest.TestCase):
         tracker.complete_chunk(rows=64)
         tracker.update_chunk_completed_rows(0)
         self.assertEqual(tracker.row_task.completed, 80)
-        rendered = enb.progress._ChunkProgressColumn(tracker).get_render_str()
-        self.assertIn("Chunks", rendered)
+        column = enb.progress._JobsProgressColumn(tracker)
+        rendered = column.get_render_str()
+        self.assertIn("Jobs", rendered)
+        self.assertNotIn("Chunks", rendered)
         self.assertNotIn("/", rendered.replace("[/", ""))
+        # The jobs bar is as wide as the completed/total row count, and shows the running fraction of the CPUs
+        plain = lambda: rich.text.Text.from_markup(column.get_render_str()).plain
+        width = 2 * len("100") + 1
+        self.assertEqual(plain().count("━"), width)
+        tracker.max_jobs = 4
+        for running, expected_filled in ((0, 0), (1, 2), (2, 4), (4, width), (10, width)):
+            tracker.update_running_jobs(running)
+            self.assertEqual(tracker.running_jobs, min(running, 4))
+            self.assertEqual(round(width * tracker.running_jobs / tracker.max_jobs), expected_filled)
+            self.assertIn("[" + tracker.style_bar_complete + "]" + "━" * expected_filled
+                          if expected_filled else "[" + tracker.style_bar_incomplete + "]",
+                          column.get_render_str())
         del tracker
 
         fixed = enb.progress.ProgressTracker(table, 100, 25)

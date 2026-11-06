@@ -55,7 +55,7 @@ class ProgressTracker(rich.live.Live):
     # Style for the panel title when the instance being tracked is not an enb.atable.ATable subclass
     style_title_other = "#cdabff"
 
-    # Style for the text labels (e.g., "Rows", "Chunks")
+    # Style for the text labels (e.g., "Rows", "Jobs")
     style_text_label = "#787878"
     # Style for the text separators (e.g., ":", "/")
     style_text_separator = "#505050"
@@ -92,10 +92,14 @@ class ProgressTracker(rich.live.Live):
         self.adaptive = chunk_size is None
         self.chunk_size = None if self.adaptive else min(row_count, chunk_size if chunk_size > 0 else row_count)
         self._rows_in_completed_chunks = 0
+        cpu_limit = enb.config.options.cpu_limit
+        #: Number of jobs that can run at the same time, and number of jobs currently running (an estimate)
+        self.max_jobs = cpu_limit if cpu_limit and cpu_limit > 0 else (os.cpu_count() or 1)
+        self.running_jobs = 0
 
         row_progress_column = _RowProgressColumn(self)
         elapsed_and_expected_column = _ElapsedAndExpectedColumn(self)
-        chunk_progress_column = _ChunkProgressColumn(self)
+        chunk_progress_column = _JobsProgressColumn(self)
         self.row_progress_bar = _RowProgressBar(self)
 
         # Define the upper and lower progress rows
@@ -171,6 +175,12 @@ class ProgressTracker(rich.live.Live):
             self._rows_in_completed_chunks += rows
         if self.chunk_task_id is not None:
             self.lower_progress.advance(self.chunk_task_id)
+
+    def update_running_jobs(self, running_jobs):
+        """Set the number of jobs (rows being computed) that are running at this moment, shown in the
+        jobs bar. It is capped to the number of jobs that can run at the same time.
+        """
+        self.running_jobs = max(0, min(self.max_jobs, running_jobs))
 
     def update_chunk_completed_rows(self, chunk_completed_rows):
         """Set the number of rows completed for the current chunk.
@@ -379,52 +389,28 @@ class _ElapsedAndExpectedColumn(_ProgressTextColumn):
         return render_str
 
 
-class _ChunkProgressColumn(_ProgressTextColumn):
-    """Displays the chunk completion, size and row completion percentage.
+class _JobsProgressColumn(_ProgressTextColumn):
+    """Displays a small bar with the fraction of the jobs that can run at the same time (the allowed CPUs)
+    that are running now, as wide as the completed/total row count of the row above, and the row completion
+    percentage.
     """
 
     def get_render_str(self) -> str:
-        if self.progress_tracker.adaptive:
-            # The number of chunks is not known: show only the completed ones
-            render_str = (f"[{self.progress_tracker.style_text_label}]Chunks"
-                          f"[/{self.progress_tracker.style_text_label}]"
-                          f"[{self.progress_tracker.style_text_separator}]"
-                          f":[/{self.progress_tracker.style_text_separator}] "
-                          f"[{self.progress_tracker.style_text_completed}]"
-                          f"{self.chunk_task.completed:d}"
-                          f"[/{self.progress_tracker.style_text_completed}]")
-            render_str += " " * max(0, 12 - len(str(self.chunk_task.completed)))
-            render_str += " " * 6
-            formatter_length = (
-                    6
-                    + 2 * len(self.progress_tracker.style_text_total) + len("[][/]")
-                    + 2 * len(self.progress_tracker.style_text_unit) + len("[][/]")
-            )
-            render_str += f"{{:>{formatter_length}s}}".format(
-                f"[{self.progress_tracker.style_text_total}]"
-                f"{100 * self.row_task.completed / self.row_task.total if self.row_task.total else 0:.1f}"
-                f"[/{self.progress_tracker.style_text_total}]"
-                f"[{self.progress_tracker.style_text_unit}]"
-                f"%[/{self.progress_tracker.style_text_unit}]")
-            return render_str
+        tracker = self.progress_tracker
+        count_width = 2 * len(str(self.row_task.total)) + 1
+        filled = round(count_width * tracker.running_jobs / tracker.max_jobs)
+        if tracker.running_jobs > 0:
+            filled = max(1, filled)
+        render_str = (f"[{tracker.style_text_label}]Jobs"
+                      f"[/{tracker.style_text_label}]  "
+                      f"[{tracker.style_text_separator}]"
+                      f":[/{tracker.style_text_separator}] "
+                      f"[{tracker.style_bar_complete}]{'━' * filled}[/{tracker.style_bar_complete}]"
+                      f"[{tracker.style_bar_incomplete}]{'━' * (count_width - filled)}"
+                      f"[/{tracker.style_bar_incomplete}] ")
 
-        # Calculate the completed/total chunk string
-        self.chunk_count_format = f"{{:0{len(str(self.chunk_count))}d}}"
-        render_str = (f"[{self.progress_tracker.style_text_label}]Chunks"
-                      f"[/{self.progress_tracker.style_text_label}]"
-                      f"[{self.progress_tracker.style_text_separator}]"
-                      f":[/{self.progress_tracker.style_text_separator}] "
-                      f"[{self.progress_tracker.style_text_completed}]"
-                      f"{self.chunk_count_format.format(self.chunk_task.completed)}"
-                      f"[/{self.progress_tracker.style_text_completed}]"
-                      f"[{self.progress_tracker.style_text_separator}]"
-                      f"/[/{self.progress_tracker.style_text_separator}]"
-                      f"[{self.progress_tracker.style_text_total}]"
-                      f"{self.chunk_count_format.format(self.chunk_task.total)}"
-                      f"[/{self.progress_tracker.style_text_total}]")
-
-        # Add extra spaces so that any row count up to 5 digits generates the same width
-        render_str += " " * 2 * (5 - len(str(self.chunk_count)))
+        # Add extra spaces so that any row count up to 5 digits generates the same width as the row above
+        render_str += " " * 2 * (5 - len(str(self.row_task.total)))
 
         # Add extra spaces to align with the speed string
         render_str += " " * 6
@@ -432,17 +418,15 @@ class _ChunkProgressColumn(_ProgressTextColumn):
         # Add a fixed-length, right-aligned percentage meter to align with the speed
         formatter_length = (
                 6
-                + 2 * len(self.progress_tracker.style_text_total) + len("[][/]")
-                + 2 * len(self.progress_tracker.style_text_unit) + len("[][/]")
+                + 2 * len(tracker.style_text_total) + len("[][/]")
+                + 2 * len(tracker.style_text_unit) + len("[][/]")
         )
-        formatter = f"{{:>{formatter_length}s}}"
-        render_str += formatter.format(
-            f"[{self.progress_tracker.style_text_total}]"
+        render_str += f"{{:>{formatter_length}s}}".format(
+            f"[{tracker.style_text_total}]"
             f"{100 * self.row_task.completed / self.row_task.total if self.row_task.total else 0:.1f}"
-            f"[/{self.progress_tracker.style_text_total}]"
-            f"[{self.progress_tracker.style_text_unit}]"
-            f"%[/{self.progress_tracker.style_text_unit}]")
-
+            f"[/{tracker.style_text_total}]"
+            f"[{tracker.style_text_unit}]"
+            f"%[/{tracker.style_text_unit}]")
         return render_str
 
 

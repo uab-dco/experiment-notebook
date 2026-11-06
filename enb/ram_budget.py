@@ -66,7 +66,7 @@ def validate_parameters(ram_fraction, input_ram_scale):
     return ram_fraction, input_ram_scale
 
 
-def dispatch_within_budget(starters, weights, budget, on_completed=None, poll_period=0.05):
+def dispatch_within_budget(starters, weights, budget, on_completed=None, poll_period=0.05, on_running=None):
     """Start the rows `starters[i]()` (each returns a future usable with enb.parallel) in order, keeping the sum
     of the weights of the running ones within `budget`, and wait until all are complete.
 
@@ -76,6 +76,7 @@ def dispatch_within_budget(starters, weights, budget, on_completed=None, poll_pe
       run alone).
     :param on_completed: if not None, called with the number of rows completed so far
       each time that number changes.
+    :param on_running: if not None, called with the number of rows running each time that number changes.
     :return: the list of futures, in the order of starters. All of them are complete.
     """
     futures = [None] * len(starters)
@@ -97,6 +98,8 @@ def dispatch_within_budget(starters, weights, budget, on_completed=None, poll_pe
             running[next_position] = futures[next_position]
             running_weight += weight
             next_position += 1
+        if on_running is not None:
+            on_running(len(running))
         if not running:
             break
         positions = list(running)
@@ -110,4 +113,6 @@ def dispatch_within_budget(starters, weights, budget, on_completed=None, poll_pe
             completed += len(finished)
             if on_completed is not None:
                 on_completed(completed)
+    if on_running is not None:
+        on_running(0)
     return futures

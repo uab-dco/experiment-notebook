@@ -1628,7 +1628,8 @@ class ATable(metaclass=MetaTable):
                     pending_ids = enb.ram_budget.dispatch_within_budget(
                         starters, weights, budget,
                         on_completed=(lambda n: progress_tracker.update_chunk_completed_rows(n))
-                        if progress_tracker else None)
+                        if progress_tracker else None,
+                        on_running=progress_tracker.update_running_jobs if progress_tracker else None)
                 progressive_getter = enb.parallel.ProgressiveGetter(
                     id_list=pending_ids,
                     iteration_period=self.progress_report_period,
@@ -1638,6 +1639,9 @@ class ATable(metaclass=MetaTable):
                         enb.logger.debug(progressive_getter.report())
                     else:
                         progress_tracker.update_chunk_completed_rows(len(progressive_getter.completed_ids))
+                        progress_tracker.update_running_jobs(len(progressive_getter.pending_ids))
+                if progress_tracker:
+                    progress_tracker.update_running_jobs(0)
                 computed_series = enb.parallel.get(pending_ids)
         except KeyboardInterrupt:
             enb.parallel.shutdown_pool()
