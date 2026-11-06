@@ -143,6 +143,38 @@ class TestExperiments(OptionContext):
         exp.ram_fraction = 0
         self.assertIsNone(exp._ram_budget_bytes())
 
+    def test_default_row_input_bytes(self):
+        exp = self.make_experiment("rib")
+        real = os.path.join(self.tmp, "real.bin")
+        with open(real, "wb") as f:
+            f.write(b"x" * 1234)
+        link = os.path.join(self.tmp, "link.bin")
+        os.symlink(real, link)
+        link2 = os.path.join(self.tmp, "link2.bin")
+        os.symlink(link, link2)
+        self.assertEqual(exp.row_input_bytes(real), 1234)
+        self.assertEqual(exp.row_input_bytes(link2), 1234)  # dereferenced
+        self.assertEqual(exp.row_input_bytes((link, "some_task")), 1234)
+        self.assertEqual(exp.row_input_bytes([real, 3]), 1234)
+        self.assertEqual(exp.row_input_bytes(self.tmp), 0)  # directory
+        self.assertEqual(exp.row_input_bytes(os.path.join(self.tmp, "missing")), 0)
+        self.assertEqual(exp.row_input_bytes(7), 0)
+        self.assertEqual(exp.row_input_bytes(("not a path", 1)), 0)
+
+    def test_table_with_path_index_gets_a_budget(self):
+        class PathTable(atable.ATable):
+            fake_available = 1000
+
+            def available_ram_bytes(self):
+                return self.fake_available
+
+        table = PathTable(index="path")
+        path = os.path.join(self.tmp, "f.bin")
+        with open(path, "wb") as f:
+            f.write(b"y" * 10)
+        self.assertEqual(table.row_input_bytes(path), 10)
+        self.assertEqual(table._ram_budget_bytes(), 800)
+
     def test_parameters_reach_table(self):
         persistence = os.path.join(self.tmp, "params")
         os.makedirs(persistence)

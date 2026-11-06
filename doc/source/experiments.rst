@@ -270,7 +270,8 @@ Rows are computed in parallel, so several input files may be in memory at the sa
 out-of-memory events, |enb| dispatches the rows to compute with a RAM budget (rows loaded from
 persistence are not affected):
 
-- The weight of a row is the size of its input file (for an |Experiment|, the dataset file) times
+- The weight of a row is the size of its input file (for an |Experiment|, the dataset file; any table whose index
+  is an existing path is handled the same way) times
   `input_ram_scale`. With 1 (default) |enb| assumes that one full copy of the file is kept in RAM by each
   running row, 2 means two copies (e.g., the original and a reconstruction), and 0.5 means at most half of the file.
 - Rows are started in order, so the rows of the same file (the order of dispatch is controlled by the
@@ -287,7 +288,10 @@ and pass them on)::
 
 When they are not given (or are ``None``), the `--ram_fraction` and `--input_ram_scale` command-line
 options (or the entries of `enb.ini`) are used. Custom tables with a different notion of input can override
-`ATable.row_input_bytes(index)`, which returns the weight of a row before scaling (0, i.e., no limit, by default).
+`ATable.row_input_bytes(index)`, which returns the weight of a row before scaling. By default, if the index
+(or the first element of a tuple or list index, as in an |Experiment|) is an existing path, the size of the file
+it finally points to is used (symbolic links are dereferenced); otherwise the weight is 0, and if no row has a
+known size no limit is applied.
 
 What's next?
 ------------

@@ -1449,11 +1449,29 @@ class ATable(metaclass=MetaTable):
     def row_input_bytes(self, index):
         """Return the size in bytes of the input data that the computation of the row with the given index
         reads, used as a surrogate of the RAM needed by that row (see `ram_fraction` and `input_ram_scale`).
-        The default is 0 (no RAM limit). Subclasses with file inputs, e.g., :class:`enb.experiment.Experiment`,
-        override it.
+
+        By default, if the index is a path to an existing file, or a tuple or list whose first element is
+        (e.g., (file_path, task_name) in an :class:`enb.experiment.Experiment`), the size of the file that the
+        path finally points to (symbolic links are dereferenced) is returned. Relative paths are looked up
+        in `options.project_root` first and then in the working dir. Otherwise (no path, a missing file or a
+        directory) the result is 0, i.e., the row has no known input size. Override it if the input of a row
+        is something else.
         """
-        # pylint: disable=unused-argument
-        return 0
+        candidate = index[0] if isinstance(index, (tuple, list)) and index else index
+        if not isinstance(candidate, (str, os.PathLike)):
+            return 0
+        # Rows of the same file share a lookup while the weights of a chunk are computed
+        cache = self.__dict__.setdefault("_input_size_cache", {})
+        candidate = os.fspath(candidate)
+        if candidate not in cache:
+            size = 0
+            for path in (os.path.join(options.project_root, candidate), candidate):
+                real_path = os.path.realpath(path)
+                if os.path.isfile(real_path):
+                    size = os.path.getsize(real_path)
+                    break
+            cache[candidate] = size
+        return cache[candidate]
 
     def compute_target_rows(self,
                             loaded_df,
@@ -1566,6 +1584,12 @@ class ATable(metaclass=MetaTable):
 
         # Rows are started right away, unless a RAM budget applies
         budget = self._ram_budget_bytes()
+        weights = None
+        if budget is not None:
+            weights = [self.row_input_bytes(index) * self.input_ram_scale for index in target_indices]
+            self.__dict__.pop("_input_size_cache", None)  # not part of the table that workers receive
+            if not any(weights):
+                budget = None  # no known input sizes: nothing to limit
         if budget is None:
             pending_ids = [starter() for starter in starters]
         else:
@@ -1578,7 +1602,6 @@ class ATable(metaclass=MetaTable):
                     f"rows using {self.__class__.__name__} [CPU limit: {enb.config.options.cpu_limit}]",
                     sep="...\n"):
                 if pending_ids is None:
-                    weights = [self.row_input_bytes(index) * self.input_ram_scale for index in target_indices]
                     enb.logger.debug(f"RAM budget: {budget / 2 ** 20:.0f} MiB "
                                      f"(ram_fraction={self.ram_fraction}, input_ram_scale={self.input_ram_scale}); "
                                      f"largest row: {max(weights, default=0) / 2 ** 20:.0f} MiB")
@@ -1632,10 +1655,8 @@ class ATable(metaclass=MetaTable):
 
     def _ram_budget_bytes(self):
         """Return the RAM budget in bytes for the rows being computed at the same time, or None if
-        no limit applies (disabled, ray, or rows without input size)."""
+        no limit applies (disabled or ray)."""
         if not self.ram_fraction or enb.parallel_ray.is_ray_enabled():
-            return None
-        if type(self).row_input_bytes is ATable.row_input_bytes:
             return None
         return self.ram_fraction * self.available_ram_bytes()
 
