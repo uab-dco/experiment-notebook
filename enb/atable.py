@@ -221,6 +221,7 @@ import math
 import os
 import sys
 import contextlib
+import threading
 import time
 import shutil
 import traceback
@@ -667,8 +668,9 @@ SLOW_STEP_MIN_ROWS = 5000
 
 
 def with_persistence_scope(fun):
-    """Decorator for the get_df methods of ATable subclasses. The outermost call of a table makes the
-    stored data durable (fsync), and makes SIGTERM end the process normally (unless a handler is already set).
+    """Decorator for the get_df and fill methods of ATable subclasses. The outermost call of a table makes
+    SIGTERM end the process normally (unless a handler is already set) from the start, and makes the stored data
+    durable (fsync) at the end.
     """
 
     @functools.wraps(fun)
@@ -676,10 +678,11 @@ def with_persistence_scope(fun):
         key = id(self)
         _persistence_scope_depths[key] = _persistence_scope_depths.get(key, 0) + 1
         try:
+            if _persistence_scope_depths[key] == 1:
+                enb.persistence_store.install_sigterm_exit()
             result = fun(self, *args, **kwargs)
             outermost = _persistence_scope_depths[key] == 1
             if outermost:
-                enb.persistence_store.install_sigterm_exit()
                 self._sync_persistence()
             return result
         finally:
@@ -799,6 +802,8 @@ class ATable(metaclass=MetaTable):
         # This variable helps send a user-friendly message if an ATable subclass is instantiated
         # but that method is not called.
         self._was_get_df_called = False
+        # True while fill() runs get_df: the rows are computed and stored, but the table is not loaded or returned
+        self._fill_only = False
 
     # Methods related to defining columns and retrieving them afterwards
 
@@ -1176,6 +1181,9 @@ class ATable(metaclass=MetaTable):
                         run_sanity_checks=False,
                         progress_tracker=progress_tracker if enb.progress.is_progress_enabled() else False)
 
+        if self._fill_only:
+            return None
+
         # Get the target df again
         if chunk_count > 1 or df is None:
             with self._slow_step_message(
@@ -1201,6 +1209,27 @@ class ATable(metaclass=MetaTable):
                 f"Retrieved unfilled dataframe with {len(df)} rows.")
 
         return df
+
+    @with_persistence_scope
+    def fill(self, target_indices=None, overwrite=None, chunk_size=None):
+        """Compute and store, chunk by chunk, the values of the target rows that are not yet in the
+        persistence (all of them if overwrite is True), exactly as :meth:`get_df` of this class does (so that,
+        e.g., the files of the dataset are found in the same way), but without loading the complete table
+        from the persistence afterwards. Nothing is returned: use this method when only the persistence is
+        needed.
+
+        :param target_indices: see :meth:`get_df`.
+        :param overwrite: see :meth:`get_df`.
+        :param chunk_size: see :meth:`get_df`.
+        """
+        arguments = dict(target_indices=target_indices, fill=True, overwrite=overwrite)
+        if chunk_size is not None:
+            arguments["chunk_size"] = chunk_size
+        self._fill_only = True
+        try:
+            self.get_df(**arguments)
+        finally:
+            self._fill_only = False
 
     def get_all_input_indices(self, ext=None, base_dataset_dir=None):
         """Get a list of all input indices (recursively) contained in base_dataset_dir.
@@ -1988,7 +2017,12 @@ class ATable(metaclass=MetaTable):
             with self._slow_step_message(
                     store.row_count if store._unsynced else 0,
                     f"{self.__class__.__name__}: writing the stored rows to disk (fsync)"):
-                store.sync()
+                # The fsync runs in a daemon thread that this one waits for in short steps, so that Ctrl-C and SIGTERM
+                # abort the wait at once (the file system finishes or drops the pending sync on its own)
+                sync_thread = threading.Thread(target=store.sync, daemon=True)
+                sync_thread.start()
+                while sync_thread.is_alive():
+                    sync_thread.join(0.2)
 
     def remove_persistence(self):
         """Delete the persistence of this table: its Parquet folder and its CSV file."""

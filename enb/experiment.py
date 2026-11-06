@@ -323,6 +323,9 @@ class Experiment(enb.atable.ATable):
             if progress_tracker:
                 progress_tracker.__exit__(None, None, None)
 
+        if self._fill_only:
+            return None
+
         # Get all dfs (single chunk). Rows were already overwritten chunk by chunk.
         df = super().get_df(target_indices=target_indices, fill=fill,
                             overwrite=False,
