@@ -232,6 +232,9 @@ class Logger(metaclass=Singleton):
                 console.rule(output_msg, **(rule_kwargs or dict()))
             else:
                 console.print(output_msg, end="", style=style, highlight=highlight, markup=markup)
+                if not output_msg.endswith("\n"):
+                    # A partial line is shown at once, not when the rest of the line arrives
+                    console.file.flush()
 
             self._last_end = end
             self._last_level = level
