@@ -263,6 +263,32 @@ To check that your code respects the contract, compute your table once with `reu
 and once with ``True`` (using different persistence files) and compare the resulting DataFrames, ignoring
 columns that measure time or memory.
 
+Preventing out-of-memory events (`ram_fraction` and `input_ram_scale`)
+-----------------------------------------------------------------------
+
+Rows are computed in parallel, so several input files may be in memory at the same time. To avoid
+out-of-memory events, |enb| dispatches the rows to compute with a RAM budget (rows loaded from
+persistence are not affected):
+
+- The weight of a row is the size of its input file (for an |Experiment|, the dataset file) times
+  `input_ram_scale`. With 1 (default) |enb| assumes that one full copy of the file is kept in RAM by each
+  running row, 2 means two copies (e.g., the original and a reconstruction), and 0.5 means at most half of the file.
+- Rows are started in order, so the rows of the same file (the order of dispatch is controlled by the
+  `dispatch_order` attribute of |Experiment|, all the tasks of a file together by default) tend to run together
+  and read the same, cached, file. A new row only starts when the total weight of the running rows
+  plus its own fits in `ram_fraction` (0.8 by default) of the RAM available when the chunk starts, also limited
+  by the cgroup memory limit, if any. A row always runs if it is the only one running.
+- A `ram_fraction` of 0 disables the limit. It is not applied when ray is used.
+
+Both can be passed to the initializer of the table or experiment (subclasses of |Experiment| should accept them
+and pass them on)::
+
+    exp = MyExperiment(tasks=tasks, ram_fraction=0.6, input_ram_scale=2)
+
+When they are not given (or are ``None``), the `--ram_fraction` and `--input_ram_scale` command-line
+options (or the entries of `enb.ini`) are used. Custom tables with a different notion of input can override
+`ATable.row_input_bytes(index)`, which returns the weight of a row before scaling (0, i.e., no limit, by default).
+
 What's next?
 ------------
 

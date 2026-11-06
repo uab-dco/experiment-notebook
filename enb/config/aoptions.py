@@ -253,6 +253,30 @@ class ExecutionOptions:
         """
         return _parse_bool(value)
 
+    @OptionsBase.property(type=float)
+    def ram_fraction(self, value):
+        """Default of the `ram_fraction` parameter of the tables (default 0.8): fraction of the available RAM
+        that the rows being computed at the same time may use. The RAM of a row is estimated as the size of its
+        input (the dataset file, for experiments) times `input_ram_scale`. Rows are dispatched in order, but a new
+        one only starts when it fits in the budget (a row always runs if it is the only one running).
+        0 disables the limit. The limit is not applied when ray is used.
+        """
+        value = float(value)
+        if value < 0:
+            raise ValueError(f"ram_fraction must not be negative, not {value}")
+        return value
+
+    @OptionsBase.property(type=float)
+    def input_ram_scale(self, value):
+        """Default of the `input_ram_scale` parameter of the tables (default 1): linear factor applied to the size
+        of the input of a row to estimate the RAM it needs. 1 means that one full copy of the input is kept in RAM,
+        2 means two copies, 0.5 means at most half of it. See `ram_fraction`.
+        """
+        value = float(value)
+        if value < 0:
+            raise ValueError(f"input_ram_scale must not be negative, not {value}")
+        return value
+
     @OptionsBase.property(nargs="+", type=str)
     def selected_columns(self, value):
         """List of selected column names for computation.

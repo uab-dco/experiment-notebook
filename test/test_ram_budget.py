@@ -10,6 +10,7 @@ from unittest import mock
 
 import enb
 import enb.atable as atable
+from enb.config import options
 import enb.experiment
 import enb.ram_budget as ram_budget
 from enb import icompression
@@ -83,6 +84,15 @@ class TestParameters(unittest.TestCase):
             ram_budget.validate_parameters(-0.1, 1)
         with self.assertRaises(ValueError):
             ram_budget.validate_parameters(0.8, -1)
+
+    def test_options_give_the_defaults(self):
+        old = (options.ram_fraction, options.input_ram_scale)
+        try:
+            options.ram_fraction, options.input_ram_scale = 0.3, 4
+            self.assertEqual(ram_budget.validate_parameters(None, None), (0.3, 4.0))
+            self.assertEqual(ram_budget.validate_parameters(0.5, None), (0.5, 4.0))
+        finally:
+            options.ram_fraction, options.input_ram_scale = old
 
     def test_available_ram_is_positive(self):
         self.assertGreater(ram_budget.available_ram_bytes(), 0)

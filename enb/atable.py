@@ -759,10 +759,10 @@ class ATable(metaclass=MetaTable):
         :param ram_fraction: fraction of the available RAM that the rows being computed at the same time
           may use, estimated with :meth:`row_input_bytes` and `input_ram_scale`. Rows are dispatched in order,
           but a new one only starts when it fits in this budget (a row always runs if it is the only one). If None,
-          0.8 is used; 0 disables the limit. Only applies to the rows that are computed, not to those loaded
+          the `ram_fraction` option is used (0.8 by default); 0 disables the limit. Only applies to the rows that are computed, not to those loaded
           from persistence, and it is not applied when ray is used.
         :param input_ram_scale: linear factor applied to the size returned by :meth:`row_input_bytes` to estimate
-          the RAM a row needs: 1 (default if None) means that one full copy of the input is kept in RAM, 2 means two
+          the RAM a row needs: if None, the `input_ram_scale` option (1 by default). 1 means that one full copy of the input is kept in RAM, 2 means two
           copies, 0.5 means half of it at most.
         """
         # Set up the index, column properties and persistence CSV file for this table

@@ -15,9 +15,8 @@ import time
 
 import enb
 import enb.parallel
+from enb.config import options
 
-DEFAULT_RAM_FRACTION = 0.8
-DEFAULT_INPUT_RAM_SCALE = 1.0
 
 
 def _read_int(path):
@@ -56,10 +55,10 @@ def available_ram_bytes():
 
 
 def validate_parameters(ram_fraction, input_ram_scale):
-    """Return (ram_fraction, input_ram_scale) with the defaults applied for None values.
-    ram_fraction == 0 disables the limit."""
-    ram_fraction = DEFAULT_RAM_FRACTION if ram_fraction is None else float(ram_fraction)
-    input_ram_scale = DEFAULT_INPUT_RAM_SCALE if input_ram_scale is None else float(input_ram_scale)
+    """Return (ram_fraction, input_ram_scale) with the values of the `ram_fraction` and `input_ram_scale`
+    options (0.8 and 1 by default) applied for None values. ram_fraction == 0 disables the limit."""
+    ram_fraction = options.ram_fraction if ram_fraction is None else float(ram_fraction)
+    input_ram_scale = options.input_ram_scale if input_ram_scale is None else float(input_ram_scale)
     if ram_fraction < 0:
         raise ValueError(f"Invalid ram_fraction {ram_fraction}: it cannot be negative (0 disables the limit).")
     if input_ram_scale < 0:
