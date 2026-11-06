@@ -1997,15 +1997,11 @@ class ATable(metaclass=MetaTable):
     @staticmethod
     @contextlib.contextmanager
     def _slow_step_message(rows, message):
-        """Print message, and then its duration, around a block that is silent and takes long for big tables
+        """Print message before a block that is silent and takes long for big tables
         (the progress panel is already closed when these steps run). Nothing is printed for small tables."""
-        if rows < SLOW_STEP_MIN_ROWS:
-            yield
-            return
-        print(f"{message}...")
-        started = time.time()
+        if rows >= SLOW_STEP_MIN_ROWS:
+            print(f"{message}...")
         yield
-        print(f"done ({time.time() - started:.1f} s).")
 
     def _sync_persistence(self):
         """Make the stored data durable (fsync) if this process wrote any."""
