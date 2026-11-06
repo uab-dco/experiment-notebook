@@ -29,6 +29,12 @@ def rows(start, stop, **extra):
     return frame(keys, a=list(range(start, stop)), b=[f"s{i}" for i in range(start, stop)], **extra)
 
 
+
+def is_text_dtype(dtype):
+    """Text columns are object columns, or str columns with pandas 3."""
+    return pd.api.types.is_object_dtype(dtype) or pd.api.types.is_string_dtype(dtype)
+
+
 class StoreTestCase(unittest.TestCase):
     block_rows = 4
 
@@ -181,7 +187,7 @@ class TestSchemaChange(StoreTestCase):
         self.assertEqual(self.store.read_all()["e"].dtype, np.float64)
         self.store.commit(["e", "a"], updates=frame(["x"], e=["text"], a=[1]))
         df = self.store.read_all()
-        self.assertEqual(df["e"].dtype, object)
+        self.assertTrue(is_text_dtype(df["e"].dtype), df["e"].dtype)
         self.assertEqual(df["e"].iloc[0], "text")
         self.assertTrue(pd.isna(df["e"].iloc[1]))
 
@@ -430,7 +436,7 @@ class TestCsvImportAndExport(StoreTestCase):
         self.assertEqual(got["i"].dtype, np.int64)
         self.assertEqual(got["ibig"].dtype, np.int64)
         self.assertEqual(got["nan_late_int"].dtype, np.float64)
-        self.assertEqual(got["mixed"].dtype, object)
+        self.assertTrue(is_text_dtype(got["mixed"].dtype), got["mixed"].dtype)
         self.assertEqual(self.store.kinds["nan_late_int"], ps.KIND_INT)
         self.assertEqual(self.store.kinds["intnan_floatlike"], ps.KIND_FLOAT)
         self.assertEqual(self.store.kinds["empty"], ps.KIND_NULL)

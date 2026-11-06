@@ -238,7 +238,8 @@ class TestSelectLoadedRows(unittest.TestCase):
                              (empty, ["(1,)"]), (duplicated, ["(1,)", "(2,)"])]:
             expected = self.merge(locs, loaded)
             got = atable._select_loaded_rows(loaded, locs, "__atable_index")
-            pd.testing.assert_frame_equal(expected, got, check_exact=True)
+            # the dtype of an empty index (object or str, depending on the pandas version) is not relevant
+            pd.testing.assert_frame_equal(expected, got, check_exact=True, check_index_type=False)
             self.assertEqual(expected.index.name, got.index.name)
             self.assertEqual(list(expected.dtypes), list(got.dtypes))
 
