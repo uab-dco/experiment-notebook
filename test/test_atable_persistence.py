@@ -182,6 +182,29 @@ class TestPersistenceStore(unittest.TestCase):
         assert new_bytes.count(b"\n") == 21, new_bytes.count(b"\n")
         assert persistence_store(self.csv_path).blocks[0]["file"] != before_blocks[0]["file"]
 
+    def test_fill_stores_without_loading_the_table(self):
+        """fill() computes and stores the same rows as get_df(), but does not load the complete table at the end."""
+        table = self.new_table()
+        assert table.fill(target_indices=list(range(10)), chunk_size=2) is None
+        assert table.counts["checkpoint"] == 5 and table.counts["load"] == 5, table.counts
+        stored = read_persistence(self.csv_path)
+        assert list(stored["i"]) == list(range(10))
+        assert (stored["square"] == stored["i"] ** 2).all()
+        # Nothing left to compute: no checkpoints, and still no final load
+        table = self.new_table()
+        table.fill(target_indices=list(range(10)), chunk_size=2)
+        assert table.counts["checkpoint"] == 0 and table.counts["load"] == 0, table.counts
+        # overwrite recomputes the rows
+        table = self.new_table()
+        table.fill(target_indices=list(range(10)), chunk_size=2, overwrite=True)
+        assert table.counts["checkpoint"] == 5, table.counts
+        # get_df does the same plus the load of the complete table
+        self.reset()
+        table = self.new_table()
+        df = table.get_df(target_indices=list(range(10)), chunk_size=2)
+        assert table.counts["checkpoint"] == 5 and table.counts["load"] == 6, table.counts
+        assert len(df) == 10
+
     def test_csv_is_only_written_on_demand(self):
         """get_df never writes the CSV; export_csv() does, and only if the stored table changed since the
         last export."""

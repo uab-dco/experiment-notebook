@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 
 import pandas as pd
@@ -73,6 +74,33 @@ class TestSigtermAndCsv(unittest.TestCase):
         process.send_signal(signal.SIGTERM)
         process.communicate(timeout=60)
         self.assertEqual(process.returncode, 128 + signal.SIGTERM)
+
+    def test_sigterm_in_the_middle_of_fill_and_get_df(self):
+        """SIGTERM while rows are being computed ends the process with 128 + SIGTERM and leaves the stored chunks
+        complete."""
+        import enb.persistence_store as ps  # pylint: disable=import-outside-toplevel
+        for method in ("fill", "get_df"):
+            with self.subTest(method=method):
+                marker = os.path.join(self.tmp.name, f"started_{method}")
+                process = self.popen(f"""
+                    class S(atable.ATable):
+                        def column_slow(self, index, row):
+                            open({marker!r}, "a").write("x")
+                            time.sleep(0.2)
+                            return index
+                    S(index="i", csv_support_path=CSV).{method}(target_indices=list(range(60)), chunk_size=2)
+                """)
+                for _ in range(600):
+                    if os.path.exists(marker) or process.poll() is not None:
+                        break
+                    time.sleep(0.1)
+                self.assertTrue(os.path.exists(marker), "the computation did not start")
+                process.send_signal(signal.SIGTERM)
+                process.communicate(timeout=60)
+                self.assertEqual(process.returncode, 128 + signal.SIGTERM)
+                store = ps.ParquetStore(os.path.join(self.tmp.name, "T.parquet"), "__atable_index")
+                self.assertLess(store.row_count, 60)
+                self.assertEqual(store.row_count % 2, 0, "only complete chunks are stored")
 
     def test_existing_sigterm_handler_is_respected(self):
         code, out, _ = self.run_script("""
