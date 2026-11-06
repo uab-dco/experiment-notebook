@@ -130,6 +130,33 @@ class TestSigtermAndCsv(unittest.TestCase):
                                 capture_output=True, text=True, env=env, cwd=self.tmp.name, check=False)
         self.assertEqual(result.returncode, 1)
 
+    def test_cli_csv_writes_what_export_csv_writes(self):
+        """`enb csv` does not know the column properties, but its CSV text is that of export_csv(): the NaN values
+        of nan_is_valid columns are `nan` (not empty cells), and dict columns are their repr."""
+        code, _, err = self.run_script("""
+            class N(atable.ATable):
+                @atable.column_function("v", nan_is_valid=True)
+                def set_v(self, index, row):
+                    row[_column_name] = float("nan") if index % 2 else index / 3
+                @atable.column_function("d", has_dict_values=True)
+                def set_d(self, index, row):
+                    row[_column_name] = {index: float("nan") if index % 2 else 0.5}
+            table = N(index="i", csv_support_path=CSV)
+            table.get_df(target_indices=[2, 1, 3, 0])
+            table.export_csv()
+            os.rename(CSV, CSV + ".expected")
+        """)
+        self.assertEqual(code, 0, err)
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+        result = subprocess.run([sys.executable, "-m", "enb", "csv", os.path.join(self.tmp.name, "T.parquet")],
+                                capture_output=True, text=True, env=env, cwd=self.tmp.name, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        with open(self.csv + ".expected") as expected, open(self.csv) as built:
+            expected_text, built_text = expected.read(), built.read()
+        self.assertEqual(built_text, expected_text)
+        self.assertIn(",nan,", built_text)
+        self.assertEqual(list(pd.read_csv(self.csv)["i"]), [0, 1, 2, 3])
+
 
 if __name__ == "__main__":
     unittest.main()

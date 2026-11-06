@@ -1101,11 +1101,14 @@ class ParquetStore:
         :param text_encoders: dict column -> function(Series) -> Series with the text (as the CSV file holds it)
           of the cells of columns whose stored values are not the CSV text (e.g., binary columns).
         :param nan_columns: columns whose NaN values are valid. Their NaN values are written as `nan`
-          and their empty cells as empty text.
+          and their empty cells as empty text. If None (e.g., `enb csv`, which does not know the table's
+          column properties), they are the columns that store a NaN value: no other column does.
         """
         manifest = self._refresh()
         if manifest is None:
             return
+        if nan_columns is None:
+            nan_columns = self._columns_with_stored_nan()
         self.acquire_writer()
         os.makedirs(os.path.dirname(os.path.abspath(csv_path)), exist_ok=True)
         tmp_path = f"{csv_path}.{uuid.uuid4().hex}.tmp"
@@ -1134,6 +1137,24 @@ class ParquetStore:
         manifest = dict(self._refresh())
         manifest["csv_export_version"] = manifest["version"]
         self._publish(manifest)
+
+    def _columns_with_stored_nan(self):
+        """Return the sorted list of the float columns that hold a (non-empty) NaN value in some block.
+        Only the columns whose NaN values are valid store NaN: elsewhere NaN is an empty cell."""
+        manifest = self._refresh()
+        if manifest is None:
+            return []
+        pending = sorted(c for c, k in manifest["kinds"].items() if k == KIND_FLOAT)
+        found = []
+        for entry in manifest["blocks"]:
+            if not pending:
+                break
+            table = self._read_block_table(entry, pending)
+            for column in list(pending):
+                if pc.any(pc.fill_null(pc.is_nan(table[column]), False)).as_py():
+                    found.append(column)
+                    pending.remove(column)
+        return sorted(found)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
