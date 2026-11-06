@@ -350,13 +350,6 @@ class Experiment(enb.atable.ATable):
 
         return df[(c for c in df.columns if not c.endswith(rsuffix))]
 
-    def row_input_bytes(self, index):
-        """The size in bytes of the dataset file of the row (0 if it cannot be determined)."""
-        try:
-            return os.path.getsize(os.path.join(options.project_root, index[0]))
-        except (OSError, TypeError, IndexError):
-            return 0
-
     def order_for_dispatch(self, path_task_indices):
         """Return a tuple with the (path, task_name) indices given as input (which are file-major),
         in the order given by :attr:`dispatch_order`.
