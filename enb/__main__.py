@@ -301,14 +301,6 @@ class ShowVersion(argparse.Action):
         print(f"{enb.config.ini.get_key('enb', 'version')}")
 
 
-def _short_block_list(block_files, max_shown=6):
-    """Return a text like `[a.parquet, b.parquet]`, eliding the middle ones if there are many."""
-    if len(block_files) > max_shown:
-        block_files = block_files[:max_shown - 2] + [f"... {len(block_files) - max_shown + 1} more ..."] \
-                      + block_files[-2:]
-    return "[" + ", ".join(block_files) + "]"
-
-
 def _find_persistence_folders(path):
     """Return the list of (folder, csv_path) selected by a path of `enb csv`, or None if there is none."""
     import enb.atable  # pylint: disable=import-outside-toplevel
@@ -348,8 +340,7 @@ def csv_command(paths):
     for folder, csv_path in selected:
         store = enb.persistence_store.ParquetStore(folder, key_column="__atable_index")
         rows = store.row_count
-        blocks = _short_block_list([b["file"] for b in store.blocks])
-        label = f"{blocks} -> {csv_path}"
+        label = f"[{', '.join(b['file'] for b in store.blocks)}] -> {csv_path}"
         print(f"enb csv: {label} ({rows} rows)...")
         started = time.time()
         store.export_csv(csv_path)
