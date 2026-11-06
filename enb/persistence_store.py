@@ -1116,14 +1116,15 @@ class ParquetStore:
         for column in (nan_columns or ()):
             text_encoders.setdefault(column, _nan_valid_csv_text)
         try:
-            first = True
-            for frame in self.iter_frames(nan_columns=nan_columns):
+            frames = list(self.iter_frames(nan_columns=nan_columns))
+            if frames:
+                # Rows sorted by key, so that the file does not depend on the order in which the rows were computed
+                frame = pd.concat(frames).sort_index(kind="stable")
                 for column, encoder in text_encoders.items():
                     if column in frame.columns:
                         frame[column] = encoder(frame[column])
-                frame.to_csv(tmp_path, index=True, header=first, mode="w" if first else "a")
-                first = False
-            if first:
+                frame.to_csv(tmp_path, index=True)
+            else:
                 pd.DataFrame(columns=manifest["columns"], index=pd.Index([], name=self.key_column)).to_csv(
                     tmp_path, index=True)
             os.replace(tmp_path, csv_path)
@@ -1136,43 +1137,8 @@ class ParquetStore:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# CSV export at process exit
+# SIGTERM ends the process normally
 # ---------------------------------------------------------------------------------------------------------------------
-
-# csv path -> (folder, key column) of the tables that asked for a CSV export (get_df with write_csv=True)
-_csv_exports = {}
-_exit_hooks_pid = None
-
-
-def register_csv_export(csv_path, folder, key_column):
-    """Ask for the CSV export of a store (to csv_path) when the process exits, if it is stale then.
-    Only the process that registers it (the main enb process) exports; pool workers never do."""
-    global _exit_hooks_pid  # pylint: disable=global-statement
-    _csv_exports[os.path.abspath(csv_path)] = (folder, key_column)
-    if _exit_hooks_pid != os.getpid():
-        _exit_hooks_pid = os.getpid()
-        atexit.register(export_registered_csvs, os.getpid())
-        install_sigterm_exit()
-
-
-def export_registered_csvs(owner_pid=None):
-    """Export the registered stores whose CSV is not up to date. Errors are logged, never raised.
-    Nothing is done in a process other than the one that registered the exports."""
-    if owner_pid is not None and owner_pid != os.getpid():
-        return
-    for csv_path, (folder, key_column) in list(_csv_exports.items()):
-        try:
-            store = get_open_store(folder)
-            if store is None or not store.exists():
-                continue
-            if store.csv_export_version == store.version and os.path.isfile(csv_path):
-                continue
-            store.export_csv(csv_path)
-        except BaseException as ex:  # pylint: disable=broad-except
-            _log_warning(f"Could not export {csv_path!r} from {folder!r} at exit: {ex!r}. "
-                         f"The persistence is intact; run `enb export-csv {folder}` to retry.")
-    _csv_exports.clear()
-
 
 def _sigterm_to_exit(signum, frame):  # pylint: disable=unused-argument
     """SIGTERM handler: restore the default action and exit normally, so that the exit hooks run."""

@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
-"""The CSV export of the tables happens once, when the process exits (also sys.exit, Ctrl-C and SIGTERM), only if
-the table changed, and never in other processes. A hard kill leaves the store intact and the CSV stale."""
+"""SIGTERM ends a process that used tables normally (exit status 128 + SIGTERM), and the CSV files are built on demand
+with `enb csv`."""
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/10/20"
 
 import os
+import re
 import signal
 import subprocess
 import sys
 import tempfile
 import textwrap
-import time
 import unittest
 
 import pandas as pd
-
-import enb.persistence_store as ps
 
 PRELUDE = """
 import os, sys, signal, time
@@ -36,7 +34,7 @@ def run(rows, **kw):
 """
 
 
-class TestCsvExportAtExit(unittest.TestCase):
+class TestSigtermAndCsv(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.csv = os.path.join(self.tmp.name, "persistence_T.csv")
@@ -69,50 +67,12 @@ class TestCsvExportAtExit(unittest.TestCase):
     def csv_rows(self):
         return len(pd.read_csv(self.csv))
 
-    def test_one_export_for_many_get_df_with_new_tables(self):
-        code, out, err = self.run_script("""
-            for rows in (4, 8, 12, 12):
-                run(rows)
-            print("BEFORE", os.path.exists(CSV))
-        """)
-        self.assertEqual(code, 0, err)
-        self.assertIn("BEFORE False", out)
-        self.assertEqual(self.exports(), 1)
-        self.assertEqual(self.csv_rows(), 12)
-
-    def test_unchanged_table_is_not_exported_again(self):
-        self.run_script("run(6)")
-        self.assertEqual(self.exports(), 1)
-        self.run_script("run(6)")
-        self.assertEqual(self.exports(), 1)
-        self.run_script("run(9)")
-        self.assertEqual(self.exports(), 2)
-        self.assertEqual(self.csv_rows(), 9)
-
-    def test_not_with_write_csv_false(self):
-        code, _, err = self.run_script("run(6, write_csv=False)")
-        self.assertEqual(code, 0, err)
-        self.assertFalse(os.path.exists(self.csv))
-        self.assertEqual(self.exports(), 0)
-        code, _, err = self.run_script("enb.config.options.write_csv = False\nrun(6)")
-        self.assertFalse(os.path.exists(self.csv))
-
-    def test_sys_exit_and_ctrl_c(self):
-        code, _, _ = self.run_script("run(5)\nsys.exit(3)")
-        self.assertEqual(code, 3)
-        self.assertEqual(self.csv_rows(), 5)
-        os.remove(self.csv)
-        code, _, _ = self.run_script("run(7)\nraise KeyboardInterrupt")
-        self.assertNotEqual(code, 0)
-        self.assertEqual(self.csv_rows(), 7)
-
-    def test_sigterm_exits_normally_and_exports(self):
+    def test_sigterm_exits_normally(self):
         process = self.popen("run(6)\nsys.stdout.write('READY\\n'); sys.stdout.flush()\ntime.sleep(60)")
         self.wait_ready(process)
         process.send_signal(signal.SIGTERM)
         process.communicate(timeout=60)
         self.assertEqual(process.returncode, 128 + signal.SIGTERM)
-        self.assertEqual(self.csv_rows(), 6)
 
     def test_existing_sigterm_handler_is_respected(self):
         code, out, _ = self.run_script("""
@@ -123,71 +83,24 @@ class TestCsvExportAtExit(unittest.TestCase):
         """)
         self.assertIn("MINE True", out)
 
-    def test_hard_kill_leaves_the_store_intact_and_the_csv_stale(self):
-        self.run_script("run(4)")
-        self.assertEqual(self.csv_rows(), 4)
-        process = self.popen("run(10)\nsys.stdout.write('READY\\n'); sys.stdout.flush()\nos.kill(os.getpid(), signal.SIGKILL)")
-        _, err = process.communicate(timeout=60)
-        self.assertEqual(process.returncode, -signal.SIGKILL, err)
-        self.assertEqual(self.csv_rows(), 4, "stale")
-        folder = os.path.join(self.tmp.name, "T.parquet")
-        store = ps.ParquetStore(folder, "__atable_index")
-        self.assertEqual(store.row_count, 10, "intact")
-        # The next run that touches the table exports it, even if it has nothing to compute
-        code, _, err = self.run_script("run(10)")
+    def test_cli_csv(self):
+        code, _, err = self.run_script("T(index='i', csv_support_path=CSV).get_df(target_indices=[5, 3, 1])\nrun(8)")
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.csv_rows(), 10, "fresh")
-
-    def test_cli_export_csv(self):
-        self.run_script("run(8, write_csv=False)")
-        self.assertFalse(os.path.exists(self.csv))
-        folder = os.path.join(self.tmp.name, "T.parquet")
+        self.assertFalse(os.path.exists(self.csv), "a run does not write the CSV")
+        self.assertEqual(self.exports(), 0)
         env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
-        result = subprocess.run([sys.executable, "-m", "enb", "export-csv", folder], capture_output=True, text=True,
-                                env=env, cwd=self.tmp.name, check=False)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(self.csv_rows(), 8)
-        result = subprocess.run([sys.executable, "-m", "enb", "export-csv", self.csv], capture_output=True, text=True,
-                                env=env, cwd=self.tmp.name, check=False)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        result = subprocess.run([sys.executable, "-m", "enb", "export-csv", os.path.join(self.tmp.name, "nope")],
+        for _ in range(2):
+            result = subprocess.run([sys.executable, "-m", "enb", "csv", os.path.join(self.tmp.name, "T.parquet")],
+                                    capture_output=True, text=True, env=env, cwd=self.tmp.name, check=False)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            text = " ".join(re.sub(r"\x1b\[[0-9;]*m", "", result.stdout).split())
+            self.assertRegex(text, r"\[block_\w+\.parquet(, block_\w+\.parquet)*\] -> \S*persistence_T\.csv \(8 rows\)")
+            self.assertEqual(list(pd.read_csv(self.csv)["i"]), list(range(8)), "rows sorted by index")
+            with open(self.csv, "w") as csv_file:
+                csv_file.write("stale")  # always created again
+        result = subprocess.run([sys.executable, "-m", "enb", "csv", os.path.join(self.tmp.name, "nope")],
                                 capture_output=True, text=True, env=env, cwd=self.tmp.name, check=False)
         self.assertEqual(result.returncode, 1)
-
-
-class TestOnlyTheMainProcessExports(unittest.TestCase):
-    def test_other_pid_does_nothing(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            import enb.atable as atable  # pylint: disable=import-outside-toplevel
-
-            class T(atable.ATable):
-                def column_a(self, index, row):
-                    return index
-
-            csv = os.path.join(tmp, "persistence_T.csv")
-            ps._csv_exports.clear()  # pylint: disable=protected-access
-            T(index="i", csv_support_path=csv).get_df(target_indices=[1, 2])
-            ps.export_registered_csvs(owner_pid=os.getpid() + 1)   # as a forked worker would run the exit hook
-            self.assertFalse(os.path.exists(csv))
-            ps.export_registered_csvs(owner_pid=os.getpid())
-            self.assertTrue(os.path.exists(csv))
-
-    def test_workers_never_register_or_export(self):
-        """Tables computed in the pool workers (which get a copy of the table) leave no CSV behind."""
-        with tempfile.TemporaryDirectory() as tmp:
-            import enb.atable as atable  # pylint: disable=import-outside-toplevel
-            import copy  # pylint: disable=import-outside-toplevel
-
-            class T(atable.ATable):
-                def column_a(self, index, row):
-                    return index
-
-            csv = os.path.join(tmp, "persistence_T.csv")
-            ps._csv_exports.clear()  # pylint: disable=protected-access
-            table = T(index="i", csv_support_path=csv)
-            copy.deepcopy(table)
-            self.assertEqual(ps._csv_exports, {})  # pylint: disable=protected-access
-            table._was_get_df_called = True  # pylint: disable=protected-access
 
 
 if __name__ == "__main__":

@@ -78,7 +78,7 @@ class TestAllColumnsComputed(unittest.TestCase):
                 self.assertNotIn("b", df.columns)
                 self.assertEqual(list(df["a"]), [1, 1])
                 self.assertEqual(list(df["c"]), [3, 3])
-                enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
+                WithIgnored(index="i", csv_support_path=csv_path).export_csv()
                 self.assertNotIn("b", pd.read_csv(csv_path).columns)
 
     def test_column_added_later_is_computed_for_stored_rows(self):
@@ -88,7 +88,7 @@ class TestAllColumnsComputed(unittest.TestCase):
             df = TwoColumns(index="i", csv_support_path=csv_path).get_df(target_indices=["x", "y"])
             self.assertEqual(list(df["a"]), [1, 1])
             self.assertEqual(list(df["b"]), [2, 2])
-            enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
+            TwoColumns(index="i", csv_support_path=csv_path).export_csv()
             persisted = pd.read_csv(csv_path)
             self.assertEqual(list(persisted["b"]), [2, 2])
             self.assertFalse(persisted.isnull().any().any())
@@ -98,7 +98,7 @@ class TestAllColumnsComputed(unittest.TestCase):
             csv_path = os.path.join(tmp, "t.csv")
             OneColumn(index="i", csv_support_path=csv_path).get_df(target_indices=["x", "y"])
             TwoColumns(index="i", csv_support_path=csv_path).get_df(target_indices=["x"])
-            enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
+            TwoColumns(index="i", csv_support_path=csv_path).export_csv()
             persisted = pd.read_csv(csv_path).set_index("i")
             self.assertEqual(persisted.loc["x", "b"], 2)
             self.assertTrue(pd.isnull(persisted.loc["y", "b"]))

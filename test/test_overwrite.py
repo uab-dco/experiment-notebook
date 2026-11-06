@@ -88,7 +88,7 @@ class TestOverwriteATable(unittest.TestCase):
         df = self.table().get_df(target_indices=self.indices, chunk_size=2)
         self.assertEqual(len(df), 5)
         self.assertEqual(len(set(df["a"])), 5)
-        enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
+        self.table().export_csv()
         self.assertEqual(len(open(self.csv_path).read().splitlines()), 6, "no duplicated rows in the CSV")
 
     def test_overwrite_a_subset_of_rows(self):

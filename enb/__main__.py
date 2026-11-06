@@ -90,14 +90,14 @@ def _get_cli_parser():
     cli_parser.show_parser.styles_parser.add_argument(
         nargs=0, dest="", action=ShowStyles)
 
-    # export-csv command
-    cli_parser.export_csv_parser = cli_parser.subparsers.add_parser(
-        "export-csv",
-        help="Export persistence folders (<dir>/<Table>.parquet) to their CSV files (<dir>/persistence_<Table>.csv).")
-    cli_parser.export_csv_parser.add_argument(
-        "paths", nargs="+", metavar="path",
-        help="A persistence folder (<Table>.parquet) or the path of its CSV file. The CSV is written in the "
-             "format of previous enb versions, even if it is up to date.")
+    # csv command
+    cli_parser.csv_parser = cli_parser.subparsers.add_parser(
+        "csv",
+        help="Build the CSV files (<dir>/persistence_<Table>.csv) of the persisted tables (<dir>/<Table>.parquet).")
+    cli_parser.csv_parser.add_argument(
+        "paths", nargs="*", metavar="path",
+        help="A persistence folder (<Table>.parquet), the path of its CSV file, or a directory that contains "
+             "persistence folders (searched recursively). If none is given, the persistence dir is used.")
 
     # run command
     cli_parser.run_parser = cli_parser.subparsers.add_parser(
@@ -301,26 +301,62 @@ class ShowVersion(argparse.Action):
         print(f"{enb.config.ini.get_key('enb', 'version')}")
 
 
-def export_csv_command(paths):
-    """Export the persistence folders (or the CSV paths that correspond to them) to CSV. Return the exit status."""
+def _short_block_list(block_files, max_shown=6):
+    """Return a text like `[a.parquet, b.parquet]`, eliding the middle ones if there are many."""
+    if len(block_files) > max_shown:
+        block_files = block_files[:max_shown - 2] + [f"... {len(block_files) - max_shown + 1} more ..."] \
+                      + block_files[-2:]
+    return "[" + ", ".join(block_files) + "]"
+
+
+def _find_persistence_folders(path):
+    """Return the list of (folder, csv_path) selected by a path of `enb csv`, or None if there is none."""
     import enb.atable  # pylint: disable=import-outside-toplevel
+    path = os.path.abspath(path)
+    if os.path.isdir(path) and path.endswith(".parquet"):
+        name = os.path.basename(path)[:-len(".parquet")]
+        return [(path, os.path.join(os.path.dirname(path), f"persistence_{name}.csv"))]
+    if os.path.isdir(path):
+        found = []
+        for root, dirs, _ in os.walk(path):
+            for d in sorted(dirs):
+                if d.endswith(".parquet"):
+                    found.append((os.path.join(root, d),
+                                  os.path.join(root, f"persistence_{d[:-len('.parquet')]}.csv")))
+            dirs[:] = [d for d in dirs if not d.endswith(".parquet")]
+        return found or None
+    folder = enb.atable.persistence_folder_of(path)
+    return [(folder, path)] if folder is not None and os.path.isdir(folder) else None
+
+
+def csv_command(paths):
+    """Build the CSV files of the persisted tables selected by paths (the persistence dir if empty),
+    reporting the parquet blocks, the CSV and the row count of each table. Each CSV is always created again, with
+    its rows sorted by index. Return the exit status."""
+    import time  # pylint: disable=import-outside-toplevel
     import enb.persistence_store  # pylint: disable=import-outside-toplevel
     status = 0
-    for path in paths:
-        path = os.path.abspath(path)
-        if os.path.isdir(path) and path.endswith(".parquet"):
-            folder = path
-            name = os.path.basename(folder)[:-len(".parquet")]
-            csv_path = os.path.join(os.path.dirname(folder), f"persistence_{name}.csv")
-        else:
-            folder, csv_path = enb.atable.persistence_folder_of(path), path
-        if folder is None or not os.path.isdir(folder):
-            print(f"No persistence folder found for {path!r}")
+    selected = []
+    for path in (paths or [enb.config.options.persistence_dir]):
+        tables = _find_persistence_folders(path)
+        if tables is None:
+            print(f"enb csv: no persisted table found for {path!r}")
             status = 1
-            continue
+        else:
+            selected.extend(tables)
+    built, total_rows = 0, 0
+    for folder, csv_path in selected:
         store = enb.persistence_store.ParquetStore(folder, key_column="__atable_index")
+        rows = store.row_count
+        blocks = _short_block_list([b["file"] for b in store.blocks])
+        label = f"{blocks} -> {csv_path}"
+        print(f"enb csv: {label} ({rows} rows)...")
+        started = time.time()
         store.export_csv(csv_path)
-        print(f"Exported {store.row_count} rows from {folder} to {csv_path}")
+        print(f"enb csv: done ({time.time() - started:.1f} s)")
+        built += 1
+        total_rows += rows
+    print(f"enb csv: {built} CSV file(s) built ({total_rows} rows in total)")
     return status
 
 
@@ -346,8 +382,8 @@ def main():
         except (ValueError, RuntimeError) as ex:
             print(f"Error: {ex}")
             sys.exit(1)
-    elif cli_options.command == "export-csv":
-        sys.exit(export_csv_command(cli_options.paths))
+    elif cli_options.command == "csv":
+        sys.exit(csv_command(cli_options.paths))
     else:
         # Successful command run
         enb.logger.verbose("")

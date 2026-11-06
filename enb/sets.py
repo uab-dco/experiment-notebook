@@ -75,7 +75,7 @@ class FilePropertiesTable(atable.ATable):
             else options.base_dataset_dir
 
     def get_df(self, target_indices=None, fill=True,
-               overwrite=None, chunk_size=None, write_csv=None):
+               overwrite=None, chunk_size=None):
         # pylint: disable=too-many-arguments
         if target_indices is None:
             target_indices = enb.atable.get_all_input_files(
@@ -87,7 +87,7 @@ class FilePropertiesTable(atable.ATable):
 
         return super().get_df(target_indices=target_indices,
                               fill=fill, overwrite=overwrite,
-                              chunk_size=chunk_size, write_csv=write_csv)
+                              chunk_size=chunk_size)
 
     def get_relative_path(self, file_path):
         """Get the relative path. Overwritten to handle the versioned path.

@@ -241,7 +241,7 @@ class Experiment(enb.atable.ATable):
 
     @enb.atable.with_persistence_scope
     def get_df(self, target_indices=None,
-               fill=True, overwrite=None, chunk_size=None, write_csv=None):
+               fill=True, overwrite=None, chunk_size=None):
         """Get a DataFrame with the results of the experiment. The produced
         DataFrame contains the columns from the dataset info table (but they
         are not stored in the experiment's persistence file).
@@ -254,7 +254,6 @@ class Experiment(enb.atable.ATable):
           that are processed before made persistent. If None, chunks are adaptive.
         :param overwrite: if not None, a flag determining whether existing
           values should be calculated again. If none, options
-        :param write_csv: see :meth:`enb.atable.ATable.get_df`.
         """
         # pylint: disable=too-many-arguments,too-many-locals
         target_indices = self.target_file_paths \
@@ -313,8 +312,7 @@ class Experiment(enb.atable.ATable):
                                            fill=fill,
                                            overwrite=overwrite,
                                            chunk_size=-1,
-                                           progress_tracker=progress_tracker,
-                                           write_csv=write_csv)
+                                           progress_tracker=progress_tracker)
                     finally:
                         self.tasks = old_tasks
                         self.tasks_by_name = old_tasks_by_name
@@ -329,8 +327,7 @@ class Experiment(enb.atable.ATable):
         df = super().get_df(target_indices=target_indices, fill=fill,
                             overwrite=False,
                             chunk_size=len(target_indices),
-                            progress_tracker=False,
-                            write_csv=write_csv)
+                            progress_tracker=False)
 
         # Add dataset columns
         with enb.logger.debug_context(

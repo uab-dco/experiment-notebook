@@ -49,7 +49,7 @@ class TestNoPersistence(unittest.TestCase):
                 self.assertEqual(list(df["square"]), [i * i for i in range(10)])
                 df = Squares(index="i", csv_support_path=path).get_df(target_indices=list(range(12)), chunk_size=4)
                 self.assertEqual(len(df), 12)
-                enb.persistence_store.export_registered_csvs()  # the CSV is exported when the process exits
+                Squares(index="i", csv_support_path=path).export_csv()
                 self.assertEqual(len(enb.atable.pd.read_csv(path)), 12)
 
     def test_experiment_with_devnull(self):

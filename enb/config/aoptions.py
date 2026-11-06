@@ -221,15 +221,6 @@ class ExecutionOptions:
             raise ValueError(f"save_period must be positive, not {value}")
         return value
 
-    @OptionsBase.property(type=_str_to_bool)
-    def write_csv(self, value):
-        """Default of the `write_csv` parameter of ATable.get_df: if True (the default), a CSV copy of each table
-        is exported to the table's `csv_support_path` once, when the process exits (also on sys.exit, Ctrl-C and SIGTERM), and only if the table changed. If the process is killed without a chance to exit (SIGKILL, crash), the CSV stays stale until the next export (`enb export-csv`).
-        The working persistence is the Parquet folder next to it; the CSV file is only an export.
-        Set it to False to skip the (slow for large tables) export.
-        """
-        return _str_to_bool(value)
-
     @OptionsBase.property(type=int)
     def persistence_block_rows(self, value):
         """Maximum number of rows per block file of the Parquet persistence of the tables (default 2**15; 2**16 is
