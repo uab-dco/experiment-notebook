@@ -29,7 +29,7 @@ class TestFirstRun(unittest.TestCase):
     def test_run_creates_container_definition_and_explains_requirements(self):
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "s0_a.py"), "w").close()
-            result = enb_cli("run", "--dry-run", cwd=d)
+            result = enb_cli("-v", "run", "--dry-run", cwd=d)
             self.assertEqual(result.returncode, 0, result.stdout)
             for rel in ("run/Containerfile", "run/dependencies.txt"):
                 self.assertTrue(os.path.exists(os.path.join(d, rel)), rel)
@@ -61,7 +61,7 @@ class TestFirstRun(unittest.TestCase):
             open(os.path.join(d, "s0_a.py"), "w").close()
             with open(os.path.join(d, "dependencies.txt"), "w") as f:
                 f.write("# mine\ntifffile==2026.10.15\nNumPy==2.0.0  # conflicts with enb's pin\nenb==1.0\n-e ./pkg\n")
-            result = enb_cli("run", "--dry-run", cwd=d)
+            result = enb_cli("-v", "run", "--dry-run", cwd=d)
             self.assertEqual(result.returncode, 0, result.stdout)
             with open(os.path.join(d, "run", "dependencies.txt")) as f:
                 lines = [l.strip() for l in f]

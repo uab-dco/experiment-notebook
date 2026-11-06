@@ -40,14 +40,14 @@ STAGE_NUMBER_RE = re.compile(r"^\d+(?:\.\d+)?$")
 def _write_if_missing(path, content, executable=False):
     """Write content (str or bytes) unless path exists. Return True if it was written."""
     if os.path.exists(path):
-        print(f"Keeping existing {path}")
+        enb.logger.debug(f"Keeping existing {path}")
         return False
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "wb" if isinstance(content, bytes) else "w") as output_file:
         output_file.write(content)
     if executable:
         os.chmod(path, 0o755)
-    print(f"Created {path}")
+    enb.logger.debug(f"Created {path}")
     return True
 
 
@@ -176,7 +176,7 @@ def create_container_definition(target_dir="."):
                          f"RUN pip install --no-cache-dir --no-deps "
                          f"{'-e ' if info['editable'] else ''}/opt/enb_src\n"
                          f"RUN chmod -R a+rX /opt/enb_src\n")
-        print(f"Copied the enb source from {info['source_root']} into {os.path.join(run_dir, ENB_SOURCE_DIR_NAME)}")
+        enb.logger.debug(f"Copied the enb source from {info['source_root']} into {os.path.join(run_dir, ENB_SOURCE_DIR_NAME)}")
     else:
         dist_requires = importlib.metadata.distribution("enb").requires \
             if info["mode"] in ("pypi", "vcs") and _dist_installed() else None
@@ -206,11 +206,12 @@ def create_container_definition(target_dir="."):
                       f"ENV PYTHONUNBUFFERED=1\n"
                       f"WORKDIR /work\n")
     if from_project:
-        print(f"\nenb run: no container definition found, so one was created in {RUN_DIR_NAME}/ with the pip "
+        enb.logger.verbose(f"\nenb run: no container definition found, so one was created in {RUN_DIR_NAME}/ with the pip "
               f"dependencies of enb plus those of {DEPENDENCIES_FILE_NAME} in the project dir (copied now; "
               f"to change them, edit {RUN_DIR_NAME}/{DEPENDENCIES_FILE_NAME}).\n")
     else:
-        print(FIRST_RUN_MESSAGE.format(run=RUN_DIR_NAME, deps=DEPENDENCIES_FILE_NAME, cont=CONTAINER_FILE_NAME))
+        enb.logger.verbose(FIRST_RUN_MESSAGE.format(run=RUN_DIR_NAME, deps=DEPENDENCIES_FILE_NAME,
+                                                    cont=CONTAINER_FILE_NAME))
     return True
 
 
@@ -351,7 +352,7 @@ def symlink_mounts(project_dir):
             if os.path.islink(path):
                 follow(path, container_path(path))
     for link, text in dangling:
-        print(f"Warning: the symlink {link} -> {text} points outside the project and its target does not exist; "
+        enb.logger.warn(f"The symlink {link} -> {text} points outside the project and its target does not exist; "
               f"it will not work in the container.")
     ordered = sorted(mounts.items())
     result = [(host, cont) for cont, host in ordered
@@ -453,7 +454,7 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
     project_dir = os.path.abspath(project_dir)
     stages = select_stages(list_stages(project_dir), selector)
     if not stages:
-        print(f"No stage scripts (s<x.y>_*.py) found in {project_dir}")
+        enb.logger.error(f"No stage scripts (s<x.y>_*.py) found in {project_dir}")
         return 1
     created = create_container_definition(project_dir)
     found_engine = find_engine(engine)
@@ -481,7 +482,7 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
                 enb.logger.error(f"enb run: {stage_names[index - 1]} failed (status {status})")
         if status != 0:
             if created:
-                print(FIRST_RUN_MESSAGE.format(run=RUN_DIR_NAME, deps=DEPENDENCIES_FILE_NAME,
+                enb.logger.error(FIRST_RUN_MESSAGE.format(run=RUN_DIR_NAME, deps=DEPENDENCIES_FILE_NAME,
                                                cont=CONTAINER_FILE_NAME))
             return status
     if not dry_run:
