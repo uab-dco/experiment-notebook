@@ -377,8 +377,8 @@ def short(text, width=MAX_STEP_LINE):
 
 
 def run_build(command, cwd):
-    """Run the image build command, reporting through enb.logger: one `verbose` message per build step
-    (`STEP n/m: ...`), every other line of the output (podman, pip, apt, the harmless runc warnings...) at the
+    """Run the image build command, reporting through enb.logger: all the output of the build, including one
+    short message per build step (`STEP n/m: ...`) and the podman, pip, apt and harmless runc warning lines, at the
     `debug` level, and, if the build fails, the status and the output of the build (minus HARMLESS_BUILD_OUTPUT_RE)
     as `error` messages (unless the `debug` level already showed it). Return the exit status."""
     captured = []
@@ -388,8 +388,8 @@ def run_build(command, cwd):
             text = line.rstrip("\n")
             match = STEP_RE.match(text.strip())
             if match:
-                enb.logger.verbose(f"enb run: building the container, step {match.group(1)}/{match.group(2)}: "
-                                   f"{short(match.group(3), 70)}")
+                enb.logger.debug(f"enb run: building the container, step {match.group(1)}/{match.group(2)}: "
+                                 f"{short(match.group(3), 70)}")
             else:
                 enb.logger.debug(text)
             if not HARMLESS_BUILD_OUTPUT_RE.search(line):

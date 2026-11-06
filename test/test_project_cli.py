@@ -161,12 +161,10 @@ class TestRun(unittest.TestCase):
         status, text = self._build(0, "message")
         self.assertEqual((status, text.strip()), (0, ""))
         status, text = self._build(0, "verbose")
-        self.assertEqual(status, 0)
+        self.assertEqual((status, text.strip()), (0, ""))
+        status, text = self._build(0, "debug")
         self.assertIn("step 1/2", text)
         self.assertIn("step 2/2", text)
-        for noise in ("Collecting", "ERROR", "ambient"):
-            self.assertNotIn(noise, text)
-        status, text = self._build(0, "debug")
         for detail in ("Collecting numpy", "ERROR: pip failed", "ambient"):
             self.assertIn(detail, text)
 
