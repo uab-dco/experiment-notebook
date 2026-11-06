@@ -780,5 +780,102 @@ class TestExperimentPersistence(unittest.TestCase):
             self.run_experiment(make_experiment, paths, (1, 3, None), check)
 
 
+class DispatchCountMixin:
+    """Record the indices that compute_target_rows sends to the workers."""
+
+    def start_recording(self):
+        self.dispatched = []
+        original = self.compute_target_rows
+
+        def wrapper(*args, **kwargs):
+            self.dispatched.extend(kwargs["target_indices"])
+            return original(*args, **kwargs)
+
+        self.compute_target_rows = wrapper
+
+
+class RecordingTable(BaseTable, DispatchCountMixin):
+    pass
+
+
+class AllNanTable(atable.ATable, DispatchCountMixin):
+    @atable.column_function("valid", nan_is_valid=True)
+    def set_valid(self, index, row):
+        row["valid"] = float("nan")
+
+
+class TestRowsAreNotDispatchedAgain(unittest.TestCase):
+    """Rows that are stored complete are never sent to the workers again: only the missing rows,
+    the rows with a missing cell (e.g., a column added later), or every row with overwrite."""
+
+    def setUp(self):
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.csv_path = os.path.join(self.tmp_dir.name, "persistence_Table.csv")
+
+    def tearDown(self):
+        self.tmp_dir.cleanup()
+
+    def get_df(self, cls, target_indices, **kwargs):
+        table = cls(index="i", csv_support_path=self.csv_path)
+        table.start_recording()
+        df = table.get_df(target_indices=target_indices, **kwargs)
+        return df, sorted(table.dispatched)
+
+    def test_complete_rows_are_not_dispatched(self):
+        for chunk_size in (None, 4):
+            shutil.rmtree(atable.persistence_folder_of(self.csv_path), ignore_errors=True)
+            df, dispatched = self.get_df(RecordingTable, list(range(10)), chunk_size=chunk_size)
+            assert dispatched == list(range(10)), dispatched
+            for _ in range(2):
+                df_again, dispatched = self.get_df(RecordingTable, list(range(10)), chunk_size=chunk_size)
+                assert dispatched == [], dispatched
+                assert df_again.equals(df)
+            # A subset of the stored rows, in another order
+            df_again, dispatched = self.get_df(RecordingTable, [7, 2, 5], chunk_size=chunk_size)
+            assert dispatched == [], dispatched
+            assert df_again.equals(df.loc[df_again.index])
+
+    def test_only_the_missing_rows_are_dispatched(self):
+        self.get_df(RecordingTable, list(range(10)))
+        df, dispatched = self.get_df(RecordingTable, list(range(5, 15)))
+        assert dispatched == list(range(10, 15)), dispatched
+        assert len(df) == 10
+
+    def test_only_the_rows_with_missing_cells_are_dispatched(self):
+        T = type("T", (RecordingTable,), {})
+        self.get_df(T, list(range(10)))
+        atable.ATable.add_column_function(
+            T, lambda self, index, row: 2 * row["square"], atable.ColumnProperties("double"))
+        # The column added later is computed for the requested rows only
+        _, dispatched = self.get_df(T, [2, 3])
+        assert dispatched == [2, 3], dispatched
+        # Then only the rows still incomplete for that column are dispatched, with the stored values kept
+        before = read_persistence(self.csv_path).set_index("i")
+        df, dispatched = self.get_df(T, list(range(10)))
+        assert dispatched == [i for i in range(10) if i not in (2, 3)], dispatched
+        after = read_persistence(self.csv_path).set_index("i")
+        assert (after["double"] == 2 * after["square"]).all()
+        stable = [c for c in before.columns if c != "double" and not volatile_column(c)]
+        assert after[stable].equals(before[stable])
+        assert after.loc[[2, 3], "double"].tolist() == before.loc[[2, 3], "double"].tolist()
+        assert after.loc[[2, 3], "row_updated"].tolist() == before.loc[[2, 3], "row_updated"].tolist()
+        assert (df["double"] == 2 * df["square"]).all()
+        _, dispatched = self.get_df(T, list(range(10)))
+        assert dispatched == [], dispatched
+
+    def test_overwrite_dispatches_every_row(self):
+        self.get_df(RecordingTable, list(range(10)))
+        _, dispatched = self.get_df(RecordingTable, list(range(10)), overwrite=True)
+        assert dispatched == list(range(10)), dispatched
+        _, dispatched = self.get_df(RecordingTable, [3, 4, 12], overwrite=True)
+        assert dispatched == [3, 4, 12], dispatched
+
+    def test_stored_nan_is_not_dispatched_when_valid(self):
+        self.get_df(AllNanTable, list(range(6)))
+        df, dispatched = self.get_df(AllNanTable, list(range(6)))
+        assert dispatched == [], dispatched
+        assert df["valid"].isna().all() and len(df) == 6
+
+
 if __name__ == '__main__':
     unittest.main()
