@@ -219,6 +219,7 @@ import inspect
 import itertools
 import math
 import os
+import pickle
 import sys
 import contextlib
 import threading
@@ -1585,9 +1586,11 @@ class ATable(metaclass=MetaTable):
             def make_starter(index):
                 loc = indices_to_internal_loc(index)
                 position = target_df_positions.get(loc)
+                # The row's slice is pickled here with the standard (C) pickler: the local engine would
+                # pickle the DataFrame with dill (pure Python), about 10x slower, for every stored row
                 return lambda: parallel_compute_one_row_serialized.start(
                     serialized_context=serialized_context if context_path is None else None,
-                    row_df=target_df.iloc[[position]] if position is not None else None,
+                    row_df=pickle.dumps(target_df.iloc[[position]]) if position is not None else None,
                     index=index, loc=loc, overwrite=overwrite,
                     context_path=context_path, context_token=context_token,
                     reuse_context=self.get_reuse_row_context())
@@ -2431,7 +2434,7 @@ def parallel_compute_one_row_serialized(serialized_context, row_df, index, loc, 
     """Wrapper for :meth:`ATable.compute_one_row` that receives the table and
     column functions serialized (see `_serialize_row_context`), either as bytes or as the path
     of a file written once per chunk, and only the data of its row (`row_df`, a one-row slice
-    of the chunk's target df, or None if the row is not in it).
+    of the chunk's target df pickled with the standard pickler, or None if the row is not in it).
     """
     # pylint: disable=import-outside-toplevel,too-many-arguments
     if serialized_context is None:
@@ -2442,7 +2445,7 @@ def parallel_compute_one_row_serialized(serialized_context, row_df, index, loc, 
         import dill
         atable_instance, column_fun_tuples, empty_df = dill.loads(serialized_context)
     return atable_instance.compute_one_row(
-        filtered_df=row_df if row_df is not None else empty_df,
+        filtered_df=pickle.loads(row_df) if row_df is not None else empty_df,
         index=index,
         loc=loc,
         column_fun_tuples=column_fun_tuples,

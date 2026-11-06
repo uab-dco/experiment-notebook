@@ -3,6 +3,7 @@
 
 # Current development version v2.0.0-dev
 
+- Rows that are stored but incomplete (e.g., a column added later, or a cell that is empty) are sent to the workers about 2x faster: the row's stored data is pickled with the standard pickler instead of dill (reruns of a 20,000-row table with one empty column: about 650-800 -> 1,450-1,700 rows/s).
 - The progress panel shows `Jobs`, a small bar with the fraction of the allowed CPUs that are running rows, instead of the chunk count.
 - New `ATable.fill()` and `Experiment.fill()`: compute and store, chunk by chunk, the missing rows (all of them with `overwrite=True`) without loading the complete table from the persistence afterwards; `fill` runs the `get_df` of its class, so that the dataset files are found in the same way, but skips the final load; the wait for the fsync at the end of `get_df`/`fill` is aborted at once by Ctrl-C or SIGTERM. SIGTERM now ends the process normally from the start of `get_df` or `fill`, not only after the first `get_df` ends, unless the program already has a SIGTERM handler.
 - The setup messages of `enb run` (files created, source copied, first-run notice) are `debug`/`verbose` messages of `enb.logger`; dangling symlinks are warnings, and a missing stage or a failed stage are errors.
