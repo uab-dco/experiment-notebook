@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Tests for the RAM-aware dispatching of rows (enb.ram_budget) and Experiment.dispatch_order.
+"""
+__author__ = "Miguel Hernández-Cabronero"
+__since__ = "2026/11/06"
+
+import os
+import unittest
+from unittest import mock
+
+import enb
+import enb.atable as atable
+import enb.experiment
+import enb.ram_budget as ram_budget
+from enb import icompression
+from enb.config import options
+from test_reuse_row_context import OptionContext
+from codec_implementations import trivial_codecs
+
+
+class FakeFuture:
+    """Completes after a number of polls; records the peak weight of running futures."""
+    running = {}
+    peak = 0.0
+    start_order = []
+
+    def __init__(self, position, weight, polls):
+        self.position, self.weight, self.polls = position, weight, polls
+        FakeFuture.running[position] = weight
+        FakeFuture.peak = max(FakeFuture.peak, sum(FakeFuture.running.values()))
+        FakeFuture.start_order.append(position)
+
+    def poll(self):
+        self.polls -= 1
+        if self.polls <= 0:
+            FakeFuture.running.pop(self.position, None)
+            return True
+        return False
+
+
+def fake_get_completed_pending_ids(ids, timeout=0):
+    done, pending = [], []
+    for future in ids:
+        (done if future.poll() else pending).append(future)
+    return done, pending
+
+
+class TestDispatchWithinBudget(unittest.TestCase):
+    def setUp(self):
+        FakeFuture.running, FakeFuture.peak, FakeFuture.start_order = {}, 0.0, []
+
+    def dispatch(self, weights, budget, polls=3):
+        starters = [(lambda i=i, w=w: FakeFuture(i, w, polls)) for i, w in enumerate(weights)]
+        completed = []
+        with mock.patch.object(enb.parallel, "get_completed_pending_ids", fake_get_completed_pending_ids):
+            futures = ram_budget.dispatch_within_budget(starters, weights, budget, on_completed=completed.append)
+        return futures, completed
+
+    def test_budget_is_respected_and_order_kept(self):
+        futures, completed = self.dispatch([10] * 12, budget=35)
+        self.assertEqual(FakeFuture.start_order, list(range(12)))
+        self.assertLessEqual(FakeFuture.peak, 35)
+        self.assertGreaterEqual(FakeFuture.peak, 30)
+        self.assertEqual(len(futures), 12)
+        self.assertEqual(completed[-1], 12)
+
+    def test_oversized_row_runs_alone(self):
+        futures, _ = self.dispatch([5, 100, 5, 5], budget=20)
+        self.assertEqual(len(futures), 4)
+        self.assertEqual(FakeFuture.start_order, [0, 1, 2, 3])
+        self.assertEqual(FakeFuture.peak, 100)
+
+    def test_zero_weights_all_run_together(self):
+        self.dispatch([0] * 6, budget=1)
+        self.assertEqual(len(FakeFuture.start_order), 6)
+
+
+class TestParameters(unittest.TestCase):
+    def test_defaults_and_validation(self):
+        self.assertEqual(ram_budget.validate_parameters(None, None), (0.8, 1.0))
+        self.assertEqual(ram_budget.validate_parameters(0.5, 2), (0.5, 2.0))
+        with self.assertRaises(ValueError):
+            ram_budget.validate_parameters(-0.1, 1)
+        with self.assertRaises(ValueError):
+            ram_budget.validate_parameters(0.8, -1)
+
+    def test_available_ram_is_positive(self):
+        self.assertGreater(ram_budget.available_ram_bytes(), 0)
+
+    def test_in_target_order(self):
+        indices = [("a", "t1"), ("a", "t2"), ("b", "t1"), ("b", "t2")]
+        locs = [atable.indices_to_internal_loc(i) for i in indices]
+        needed = [("b", "t1"), ("a", "t2")]
+        self.assertEqual(atable.ATable._in_target_order(indices, locs, needed), [("a", "t2"), ("b", "t1")])
+
+
+class PlainExperiment(enb.experiment.Experiment):
+    fake_available = None
+
+    @atable.column_function("path_len")
+    def set_path_len(self, index, row):
+        row[_column_name] = len(index[0])
+
+    def available_ram_bytes(self):
+        return self.fake_available if self.fake_available is not None else super().available_ram_bytes()
+
+
+class TestExperiments(OptionContext):
+    def tasks(self):
+        return [enb.experiment.ExperimentTask(param_dict=dict(p=p)) for p in (1, 2, 3)]
+
+    def make_experiment(self, name, **kwargs):
+        persistence = os.path.join(self.tmp, name)
+        os.makedirs(persistence)
+        return PlainExperiment(tasks=self.tasks(), dataset_paths=self.make_images(),
+                               csv_experiment_path=os.path.join(persistence, "e.csv"),
+                               csv_dataset_path=os.path.join(persistence, "d.csv"), **kwargs)
+
+    def test_tiny_budget_gives_same_results(self):
+        free = self.make_experiment("free", ram_fraction=0).get_df()
+        tight_experiment = self.make_experiment("tight", ram_fraction=0.5, input_ram_scale=2)
+        tight_experiment.fake_available = 100  # smaller than any row: rows run one at a time
+        tight = tight_experiment.get_df()
+        self.assertEqual(list(free.index), list(tight.index))
+        self.assertEqual(list(free["path_len"]), list(tight["path_len"]))
+
+    def test_budget_and_weights(self):
+        exp = self.make_experiment("budget", ram_fraction=0.8, input_ram_scale=0.5)
+        exp.fake_available = 1000
+        self.assertEqual(exp._ram_budget_bytes(), 800)
+        path = exp.target_file_paths[0]
+        self.assertEqual(exp.row_input_bytes((path, "task")), os.path.getsize(os.path.join(options.project_root, path)))
+        exp.ram_fraction = 0
+        self.assertIsNone(exp._ram_budget_bytes())
+
+    def test_parameters_reach_table(self):
+        persistence = os.path.join(self.tmp, "params")
+        os.makedirs(persistence)
+        exp = PlainExperiment(tasks=self.tasks(), dataset_paths=self.make_images(),
+                              csv_experiment_path=os.path.join(persistence, "e.csv"),
+                              csv_dataset_path=os.path.join(persistence, "d.csv"),
+                              ram_fraction=0.3, input_ram_scale=4)
+        self.assertEqual((exp.ram_fraction, exp.input_ram_scale), (0.3, 4.0))
+
+    def test_compression_experiment_accepts_parameters(self):
+        persistence = os.path.join(self.tmp, "comp")
+        os.makedirs(persistence)
+        exp = icompression.LosslessCompressionExperiment(
+            codecs=[trivial_codecs.TrivialLosslessCodec()], dataset_paths=self.make_images(),
+            csv_experiment_path=os.path.join(persistence, "e.csv"),
+            csv_dataset_path=os.path.join(persistence, "d.csv"),
+            ram_fraction=0.4, input_ram_scale=3)
+        self.assertEqual((exp.ram_fraction, exp.input_ram_scale), (0.4, 3.0))
+        df = exp.get_df()
+        self.assertEqual(len(df), len(exp.target_file_paths))
+
+    def test_dispatch_order(self):
+        exp = PlainExperiment(tasks=self.tasks(), dataset_paths=self.make_images(),
+                              csv_experiment_path=os.path.join(self.tmp, "e.csv"),
+                              csv_dataset_path=os.path.join(self.tmp, "d.csv"))
+        indices = [(f, t) for f in ("a", "b") for t in ("t1", "t2")]
+        self.assertEqual(list(exp.order_for_dispatch(indices)), indices)
+        exp.dispatch_order = "task"
+        self.assertEqual([i[1] for i in exp.order_for_dispatch(indices)], ["t1", "t1", "t2", "t2"])
+        exp.dispatch_order = "random"
+        self.assertEqual(sorted(exp.order_for_dispatch(indices)), sorted(indices))
+        exp.dispatch_order = "bogus"
+        with self.assertRaises(ValueError):
+            exp.order_for_dispatch(indices)
+
+
+if __name__ == '__main__':
+    unittest.main()

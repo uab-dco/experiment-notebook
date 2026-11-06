@@ -22,8 +22,8 @@ from enb.config import options
 
 
 class AvailabilityExperiment(enb.experiment.Experiment):
-    def __init__(self, codecs):
-        super().__init__(tasks=codecs, dataset_info_table=enb.isets.ImagePropertiesTable)
+    def __init__(self, codecs, **kwargs):
+        super().__init__(tasks=codecs, dataset_info_table=enb.isets.ImagePropertiesTable, **kwargs)
 
     @enb.atable.column_function([
         enb.atable.ColumnProperties("is_working", label="Does the codec work for this input?"),

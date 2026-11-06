@@ -231,6 +231,7 @@ from typing import List
 import enb.config
 import enb.column_encoding
 import enb.persistence_store
+import enb.ram_budget
 from enb.config import options
 from enb.misc import get_defining_class_name
 
@@ -741,7 +742,8 @@ class ATable(metaclass=MetaTable):
 
     def __init__(self, index="index", csv_support_path=None,
                  column_to_properties=None,
-                 progress_report_period=None):
+                 progress_report_period=None,
+                 ram_fraction=None, input_ram_scale=None):
         """
         :param index: string with column name or list of column names that will be
           used for indexing. Indices provided to self.get_df must be
@@ -754,6 +756,14 @@ class ATable(metaclass=MetaTable):
           that defines the columns of the table and how to obtain the cell values
         :param progress_report_period: if not None, it must be a positive number of seconds
           that are waited between progress report messages (if applicable).
+        :param ram_fraction: fraction of the available RAM that the rows being computed at the same time
+          may use, estimated with :meth:`row_input_bytes` and `input_ram_scale`. Rows are dispatched in order,
+          but a new one only starts when it fits in this budget (a row always runs if it is the only one). If None,
+          0.8 is used; 0 disables the limit. Only applies to the rows that are computed, not to those loaded
+          from persistence, and it is not applied when ray is used.
+        :param input_ram_scale: linear factor applied to the size returned by :meth:`row_input_bytes` to estimate
+          the RAM a row needs: 1 (default if None) means that one full copy of the input is kept in RAM, 2 means two
+          copies, 0.5 means half of it at most.
         """
         # Set up the index, column properties and persistence CSV file for this table
         self.index = index
@@ -788,6 +798,7 @@ class ATable(metaclass=MetaTable):
             raise ValueError(
                 f"Invalid progress_report_period {progress_report_period}")
         self.progress_report_period = progress_report_period
+        self.ram_fraction, self.input_ram_scale = enb.ram_budget.validate_parameters(ram_fraction, input_ram_scale)
 
         # ATable instances are intended to be instantiated and their get_df method called.
         # This variable helps send a user-friendly message if an ATable subclass is instantiated
@@ -1295,7 +1306,8 @@ class ATable(metaclass=MetaTable):
                 target_df=target_df,
                 # With overwrite, all target rows are computed again, not only the incomplete ones
                 target_indices=list(target_indices) if overwrite
-                else null_target_indices + missing_target_indices,
+                else self._in_target_order(target_indices, target_locs,
+                                           null_target_indices + missing_target_indices),
                 target_columns=target_columns,
                 overwrite=overwrite,
                 progress_tracker=progress_tracker)
@@ -1427,6 +1439,22 @@ class ATable(metaclass=MetaTable):
 
         return loaded_df
 
+    @staticmethod
+    def _in_target_order(target_indices, target_locs, needed_indices):
+        """Return the needed indices in the order in which they appear in target_indices, so that the
+        order of dispatch (e.g., all rows of a file together) does not depend on what is already stored."""
+        needed_locs = set(indices_to_internal_loc(i) for i in needed_indices)
+        return [index for index, loc in zip(target_indices, target_locs) if loc in needed_locs]
+
+    def row_input_bytes(self, index):
+        """Return the size in bytes of the input data that the computation of the row with the given index
+        reads, used as a surrogate of the RAM needed by that row (see `ram_fraction` and `input_ram_scale`).
+        The default is 0 (no RAM limit). Subclasses with file inputs, e.g., :class:`enb.experiment.Experiment`,
+        override it.
+        """
+        # pylint: disable=unused-argument
+        return 0
+
     def compute_target_rows(self,
                             loaded_df,
                             target_df,
@@ -1516,32 +1544,48 @@ class ATable(metaclass=MetaTable):
             # instead of being sent with every row (it may be large, e.g., the dataset table of an Experiment)
             context_path, context_token = _write_row_context_file(serialized_context)
             target_df_positions = {loc: i for i, loc in enumerate(target_df.index)}
-            pending_ids = []
-            for index in target_indices:
+            def make_starter(index):
                 loc = indices_to_internal_loc(index)
                 position = target_df_positions.get(loc)
-                pending_ids.append(parallel_compute_one_row_serialized.start(
+                return lambda: parallel_compute_one_row_serialized.start(
                     serialized_context=serialized_context if context_path is None else None,
                     row_df=target_df.iloc[[position]] if position is not None else None,
                     index=index, loc=loc, overwrite=overwrite,
                     context_path=context_path, context_token=context_token,
-                    reuse_context=self.get_reuse_row_context()))
+                    reuse_context=self.get_reuse_row_context())
+
+            starters = [make_starter(index) for index in target_indices]
         else:
             context_path = None
-            pending_ids = [parallel_compute_one_row.start(
+            starters = [(lambda index=index: parallel_compute_one_row.start(
                 atable_instance=self,
                 filtered_df=target_df,
                 index=index, loc=indices_to_internal_loc(index),
                 column_fun_tuples=column_fun_tuples,
-                overwrite=overwrite)
-                for index in target_indices]
+                overwrite=overwrite)) for index in target_indices]
+
+        # Rows are started right away, unless a RAM budget applies
+        budget = self._ram_budget_bytes()
+        if budget is None:
+            pending_ids = [starter() for starter in starters]
+        else:
+            pending_ids = None
 
         try:
             # Iterating a progressive getter continues until all rows are obtained
             with enb.logger.debug_context(
-                    f"Parallel computation of {len(pending_ids)} "
+                    f"Parallel computation of {len(starters)} "
                     f"rows using {self.__class__.__name__} [CPU limit: {enb.config.options.cpu_limit}]",
                     sep="...\n"):
+                if pending_ids is None:
+                    weights = [self.row_input_bytes(index) * self.input_ram_scale for index in target_indices]
+                    enb.logger.debug(f"RAM budget: {budget / 2 ** 20:.0f} MiB "
+                                     f"(ram_fraction={self.ram_fraction}, input_ram_scale={self.input_ram_scale}); "
+                                     f"largest row: {max(weights, default=0) / 2 ** 20:.0f} MiB")
+                    pending_ids = enb.ram_budget.dispatch_within_budget(
+                        starters, weights, budget,
+                        on_completed=(lambda n: progress_tracker.update_chunk_completed_rows(n))
+                        if progress_tracker else None)
                 progressive_getter = enb.parallel.ProgressiveGetter(
                     id_list=pending_ids,
                     iteration_period=self.progress_report_period,
@@ -1581,6 +1625,19 @@ class ATable(metaclass=MetaTable):
             target_df.set_index(self.private_index_column, inplace=True)
 
         return target_df
+
+    def available_ram_bytes(self):
+        """Return the RAM in bytes that new rows can use right now (see :func:`enb.ram_budget.available_ram_bytes`)."""
+        return enb.ram_budget.available_ram_bytes()
+
+    def _ram_budget_bytes(self):
+        """Return the RAM budget in bytes for the rows being computed at the same time, or None if
+        no limit applies (disabled, ray, or rows without input size)."""
+        if not self.ram_fraction or enb.parallel_ray.is_ray_enabled():
+            return None
+        if type(self).row_input_bytes is ATable.row_input_bytes:
+            return None
+        return self.ram_fraction * self.available_ram_bytes()
 
     def compute_one_row(self, filtered_df, index, loc, column_fun_tuples,
                         overwrite):

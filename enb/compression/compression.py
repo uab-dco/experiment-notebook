@@ -381,7 +381,8 @@ class CompressionExperiment(enb.experiment.Experiment):
                  overwrite_file_properties=False,
                  reconstructed_dir_path=None,
                  compressed_copy_dir_path=None,
-                 task_families=None):
+                 task_families=None,
+                 ram_fraction=None, input_ram_scale=None):
         """
         :param codecs: list of :py:class:`AbstractCodec` instances. Note that
           codecs are compatible with the interface of :py:class:`ExperimentTask`.
@@ -412,6 +413,9 @@ class CompressionExperiment(enb.experiment.Experiment):
           instances. It is used to set the "family_label" column for each row.
           If the codec is not found within the families, a default label is set
           indicating so.
+        :param ram_fraction: see :meth:`enb.experiment.Experiment.__init__`.
+        :param input_ram_scale: see :meth:`enb.experiment.Experiment.__init__`. Compression experiments
+          typically hold the original, compressed and reconstructed data: consider values above 1.
         """
         # pylint: disable=too-many-arguments
         table_class = type(dataset_info_table) if dataset_info_table is not None \
@@ -446,7 +450,8 @@ class CompressionExperiment(enb.experiment.Experiment):
                          csv_dataset_path=csv_dataset_path,
                          dataset_info_table=imageinfo_table,
                          overwrite_file_properties=overwrite_file_properties,
-                         task_families=task_families)
+                         task_families=task_families,
+                         ram_fraction=ram_fraction, input_ram_scale=input_ram_scale)
         self.reconstructed_dir_path = reconstructed_dir_path
         self.compressed_copy_dir_path = compressed_copy_dir_path
         # This attribute is automatically set before running the defined

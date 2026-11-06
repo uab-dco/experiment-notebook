@@ -116,7 +116,8 @@ class Experiment(enb.atable.ATable):
                  csv_dataset_path=None,
                  dataset_info_table=None,
                  overwrite_file_properties=False,
-                 task_families=None):
+                 task_families=None,
+                 ram_fraction=None, input_ram_scale=None):
         """
         :param tasks: an iterable of :py:class:`ExperimentTask` instances.
           Each test file is processed by all defined tasks. For each (file,
@@ -150,6 +151,11 @@ class Experiment(enb.atable.ATable):
           instances. It is used to set the "family_label" column for each row.
           If the codec is not found within the families, a default label is set
           indicating so.
+        :param ram_fraction: fraction of the available RAM that the rows computed at the same time
+          may use (default 0.8; 0 disables the limit). A row weighs the size of its input file
+          times `input_ram_scale`. See :meth:`enb.atable.ATable.__init__`.
+        :param input_ram_scale: linear factor applied to the input file size to estimate the RAM used by a row:
+          1 (default) means one full copy of the file in RAM, 2 two copies, 0.5 half of the file at most.
         """
         # pylint: disable=too-many-arguments
         overwrite_file_properties = overwrite_file_properties \
@@ -230,7 +236,8 @@ class Experiment(enb.atable.ATable):
 
         super().__init__(csv_support_path=csv_experiment_path,
                          index=self.dataset_info_table.indices + [
-                             self.task_name_column])
+                             self.task_name_column],
+                         ram_fraction=ram_fraction, input_ram_scale=input_ram_scale)
 
     @enb.atable.with_persistence_scope
     def get_df(self, target_indices=None,
@@ -345,6 +352,13 @@ class Experiment(enb.atable.ATable):
         enb.logger.info("")
 
         return df[(c for c in df.columns if not c.endswith(rsuffix))]
+
+    def row_input_bytes(self, index):
+        """The size in bytes of the dataset file of the row (0 if it cannot be determined)."""
+        try:
+            return os.path.getsize(os.path.join(options.project_root, index[0]))
+        except (OSError, TypeError, IndexError):
+            return 0
 
     def order_for_dispatch(self, path_task_indices):
         """Return a tuple with the (path, task_name) indices given as input (which are file-major),
