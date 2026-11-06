@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Implementation of the `enb init` and `enb run` commands.
-
-`enb init [dir]` prepares a folder as an enb project: dataset and persistence folders, a dummy sample,
-a dummy stage script (`s0_analyze.py`) and a container definition in `run/`.
+"""Implementation of the `enb run` command.
 
 `enb run [stage]` runs the stage scripts `s<x.y>_*.py` of the project, ordered by the number x.y
 (as a float), inside the container defined in `run/`. The container installs the enb version that
 created it, and the pinned versions of its dependencies, so that results are reproducible.
+The first time, if `run/` has no container definition, `enb run` creates it (`run/Containerfile` and
+`run/dependencies.txt`) and tells the user to list the Python packages the stage scripts need in
+`run/dependencies.txt`.
 """
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/05"
@@ -18,7 +18,6 @@ import os
 import re
 import shlex
 import shutil
-import struct
 import subprocess
 import sys
 import urllib.parse
@@ -30,38 +29,13 @@ RUN_DIR_NAME = "run"
 CONTAINER_FILE_NAME = "Containerfile"
 DEPENDENCIES_FILE_NAME = "dependencies.txt"
 ENB_SOURCE_DIR_NAME = "enb_src"
-DUMMY_IMAGE_NAME = "dummy-u16be-1x64x64.raw"
+FIRST_RUN_MESSAGE = (
+    "\nenb run: no container definition found, so a default one was created in {run}/ ({cont}, {deps}).\n"
+    "  >> If your stage scripts import packages other than enb's own dependencies, add them to\n"
+    "  >> {run}/{deps} (one pip requirement per line, e.g. `tifffile==2026.10.15`).\n"
+    "  >> The container is rebuilt on every `enb run`, so the change is picked up the next time.\n")
 STAGE_RE = re.compile(r"^s(\d+(?:\.\d+)?)_.+\.py$")
 STAGE_NUMBER_RE = re.compile(r"^\d+(?:\.\d+)?$")
-
-DUMMY_SCRIPT_NAME = "s0_analyze.py"
-DUMMY_SCRIPT = '''#!/usr/bin/env python3
-"""Stage 0: gather the basic properties (size, hash, ...) of every file in the dataset.
-
-Stages are the scripts named s<x.y>_<name>.py. `enb run` runs them in the order given by x.y,
-inside the container defined in run/. Run `enb run 0` (or `enb run s0_analyze.py`) to run only this one.
-"""
-import enb
-
-
-def main():
-    df = enb.sets.FilePropertiesTable().get_df()
-    print(df.T)
-
-
-if __name__ == "__main__":
-    main()
-'''
-
-
-# ----------------------------------------------------------------------------------------------- init
-
-def dummy_image_bytes(width=64, height=64):
-    """Return the contents of a deterministic 16-bit big-endian image (a gradient plus a pattern)."""
-    samples = [(x * 512 + y * 256 + ((x * y) % 17) * 40) % 65536
-               for y in range(height) for x in range(width)]
-    return struct.pack(f">{len(samples)}H", *samples)
-
 
 def _write_if_missing(path, content, executable=False):
     """Write content (str or bytes) unless path exists. Return True if it was written."""
@@ -75,20 +49,6 @@ def _write_if_missing(path, content, executable=False):
         os.chmod(path, 0o755)
     print(f"Created {path}")
     return True
-
-
-def init_project(target_dir="."):
-    """Set up target_dir as an enb project (see module docstring). Existing files are never overwritten."""
-    target_dir = os.path.abspath(target_dir)
-    for dirname in (os.path.basename(enb.default_base_dataset_dir),
-                    os.path.basename(enb.default_persistence_dir),
-                    "analysis", "plots"):
-        os.makedirs(os.path.join(target_dir, dirname), exist_ok=True)
-    _write_if_missing(os.path.join(target_dir, os.path.basename(enb.default_base_dataset_dir), DUMMY_IMAGE_NAME),
-                      dummy_image_bytes())
-    _write_if_missing(os.path.join(target_dir, DUMMY_SCRIPT_NAME), DUMMY_SCRIPT, executable=True)
-    create_container_definition(target_dir)
-    return 0
 
 
 # ----------------------------------------------------------------------------------- container files
@@ -159,6 +119,35 @@ def pinned_dependencies(requirements):
     return lines
 
 
+def merge_dependencies(enb_lines, project_text):
+    """Return the lines of run/dependencies.txt: the pinned dependencies of enb, with those that the project
+    file also lists removed (the project's version wins, so pip never sees two conflicting pins), followed
+    by the lines of the project's own dependencies.txt. Lines that are not plain requirements (-r, -e, URLs...)
+    are kept as they are. A requirement of enb itself in the project file is dropped: enb is installed from
+    the copy that created the container."""
+    from packaging.requirements import InvalidRequirement, Requirement  # pylint: disable=import-outside-toplevel
+    from packaging.utils import canonicalize_name  # pylint: disable=import-outside-toplevel
+    project_lines, project_names = [], set()
+    for line in project_text.splitlines():
+        stripped = line.split(" #")[0].strip()
+        if not stripped or stripped.startswith("#"):
+            project_lines.append(line)
+            continue
+        try:
+            name = canonicalize_name(Requirement(stripped).name)
+        except InvalidRequirement:
+            project_lines.append(line)
+            continue
+        if name == "enb":
+            project_lines.append(f"# (ignored, enb is installed separately) {line}")
+            continue
+        project_names.add(name)
+        project_lines.append(line)
+    kept = [l for l in enb_lines
+            if l.startswith("#") or l.split("==")[0].strip() not in project_names]
+    return kept + [""] + project_lines
+
+
 def _copy_enb_source(source_root, destination):
     """Copy the files needed to install enb from source_root into destination."""
     shutil.rmtree(destination, ignore_errors=True)
@@ -172,8 +161,11 @@ def _copy_enb_source(source_root, destination):
 
 def create_container_definition(target_dir="."):
     """Create run/Containerfile, run/dependencies.txt and, if enb is installed from source,
-    run/enb_src with a copy of it. Existing Containerfile and dependencies.txt are kept."""
+    run/enb_src with a copy of it. Existing Containerfile and dependencies.txt are kept.
+    Return True if the container definition was created now, False if it already existed."""
     run_dir = os.path.join(os.path.abspath(target_dir), RUN_DIR_NAME)
+    if os.path.isfile(os.path.join(run_dir, CONTAINER_FILE_NAME)):
+        return False
     os.makedirs(run_dir, exist_ok=True)
     info = _enb_install_info()
 
@@ -182,7 +174,8 @@ def create_container_definition(target_dir="."):
         _copy_enb_source(info["source_root"], os.path.join(run_dir, ENB_SOURCE_DIR_NAME))
         install_lines = (f"COPY {ENB_SOURCE_DIR_NAME} /opt/enb_src\n"
                          f"RUN pip install --no-cache-dir --no-deps "
-                         f"{'-e ' if info['editable'] else ''}/opt/enb_src\n")
+                         f"{'-e ' if info['editable'] else ''}/opt/enb_src\n"
+                         f"RUN chmod -R a+rX /opt/enb_src\n")
         print(f"Copied the enb source from {info['source_root']} into {os.path.join(run_dir, ENB_SOURCE_DIR_NAME)}")
     else:
         dist_requires = importlib.metadata.distribution("enb").requires \
@@ -190,10 +183,19 @@ def create_container_definition(target_dir="."):
         requirements = [r for r in (dist_requires or []) if "extra ==" not in r]
         install_lines = f"RUN pip install --no-cache-dir --no-deps '{info['requirement']}'\n"
 
-    _write_if_missing(os.path.join(run_dir, DEPENDENCIES_FILE_NAME),
-                      "# Pinned pip dependencies of enb (versions installed when `enb init` was run).\n"
-                      "# Add your own packages here; the container installs them before enb.\n"
-                      + "\n".join(pinned_dependencies(requirements)) + "\n")
+    project_dependencies = os.path.join(os.path.abspath(target_dir), DEPENDENCIES_FILE_NAME)
+    dependency_lines = pinned_dependencies(requirements)
+    header = ("# Pinned pip dependencies of enb (versions installed when this file was created).\n"
+              "# ADD THE PYTHON PACKAGES REQUIRED BY YOUR STAGE SCRIPTS BELOW (one pip requirement per line,\n"
+              "# pinned, e.g. tifffile==2026.10.15). The container installs them before enb.\n")
+    from_project = os.path.isfile(project_dependencies)
+    if from_project:
+        with open(project_dependencies) as project_file:
+            dependency_lines = merge_dependencies(dependency_lines, project_file.read())
+        header = ("# Pinned pip dependencies of enb (versions installed when this file was created), followed by\n"
+                  f"# the contents of the project's {DEPENDENCIES_FILE_NAME} (copied when this file was created;\n"
+                  "# edit THIS file from now on, `enb run` does not copy it again).\n")
+    _write_if_missing(os.path.join(run_dir, DEPENDENCIES_FILE_NAME), header + "\n".join(dependency_lines) + "\n")
     python_version = f"{sys.version_info.major}.{sys.version_info.minor}"
     _write_if_missing(os.path.join(run_dir, CONTAINER_FILE_NAME),
                       f"# Container used by `enb run`. Edit {DEPENDENCIES_FILE_NAME} to add packages.\n"
@@ -203,7 +205,13 @@ def create_container_definition(target_dir="."):
                       f"{install_lines}"
                       f"ENV PYTHONUNBUFFERED=1\n"
                       f"WORKDIR /work\n")
-    return run_dir
+    if from_project:
+        print(f"\nenb run: no container definition found, so one was created in {RUN_DIR_NAME}/ with the pip "
+              f"dependencies of enb plus those of {DEPENDENCIES_FILE_NAME} in the project dir (copied now; "
+              f"to change them, edit {RUN_DIR_NAME}/{DEPENDENCIES_FILE_NAME}).\n")
+    else:
+        print(FIRST_RUN_MESSAGE.format(run=RUN_DIR_NAME, deps=DEPENDENCIES_FILE_NAME, cont=CONTAINER_FILE_NAME))
+    return True
 
 
 def _dist_installed():
@@ -284,6 +292,76 @@ def image_name(project_dir):
     return f"enb-run-{base or 'project'}"
 
 
+MAX_SYMLINK_MOUNTS = 256
+CONTAINER_PROJECT_DIR = "/work"
+#: Container paths that a mount must never shadow.
+FORBIDDEN_MOUNT_ROOTS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/proc", "/sys", "/dev", "/opt/enb_src")
+SKIPPED_SCAN_DIRS = (RUN_DIR_NAME, ".git", "__pycache__")
+
+
+def _is_inside(path, directory):
+    return path == directory or path.startswith(directory.rstrip(os.sep) + os.sep)
+
+
+def symlink_mounts(project_dir):
+    """Return the list of (host_path, container_path) bind mounts needed so that every symlink under project_dir
+    (searched recursively, not following symlinks; `run/`, `.git` and `__pycache__` are skipped) works inside the
+    container, where the project is mounted at /work.
+
+    For each symlink, the text of the link is resolved as it would be inside the container (relative to the
+    container location of the link). If the result is inside the project there is nothing to do; otherwise the
+    real host file or directory (chains of links are fully resolved on the host) is mounted at exactly that
+    container path. Mounts nested in another mount are dropped. Links found inside the mounted external trees
+    are not followed (they are outside the project, and scanning them could mean walking terabytes).
+
+    Raise ValueError if more than MAX_SYMLINK_MOUNTS mounts are needed, if two links need different host paths
+    at the same container path, or if a mount would shadow a system path. External links whose target does not
+    exist are reported and skipped.
+    """
+    project_dir = os.path.realpath(project_dir)
+    mounts = {}
+    dangling = []
+
+    def container_path(host_path):
+        return CONTAINER_PROJECT_DIR + os.sep + os.path.relpath(host_path, project_dir) \
+            if _is_inside(host_path, project_dir) else host_path
+
+    def follow(link_host, link_container):
+        """Resolve the link whose host location is link_host and container location link_container."""
+        text = os.readlink(link_host)
+        dest_container = os.path.normpath(os.path.join(os.path.dirname(link_container), text))
+        if _is_inside(dest_container, CONTAINER_PROJECT_DIR):
+            return  # inside the project: the scan finds every link in it
+        dest_host = os.path.realpath(os.path.join(os.path.dirname(link_host), text))
+        if not os.path.exists(dest_host):
+            dangling.append((link_host, text))
+            return
+        if any(_is_inside(dest_container, root) for root in FORBIDDEN_MOUNT_ROOTS) or dest_container == os.sep:
+            raise ValueError(f"The symlink {link_host} -> {text} would need a mount at {dest_container}, "
+                             f"which would shadow a system path of the container.")
+        if mounts.setdefault(dest_container, dest_host) != dest_host:
+            raise ValueError(f"Symlinks need two different host paths at the same container path {dest_container}: "
+                             f"{mounts[dest_container]} and {dest_host}.")
+
+    for root, dirnames, filenames in os.walk(project_dir):
+        dirnames[:] = [d for d in dirnames if d not in SKIPPED_SCAN_DIRS[1:]
+                       and not (root == project_dir and d == RUN_DIR_NAME)]
+        for name in dirnames + filenames:
+            path = os.path.join(root, name)
+            if os.path.islink(path):
+                follow(path, container_path(path))
+    for link, text in dangling:
+        print(f"Warning: the symlink {link} -> {text} points outside the project and its target does not exist; "
+              f"it will not work in the container.")
+    ordered = sorted(mounts.items())
+    result = [(host, cont) for cont, host in ordered
+              if not any(other != cont and _is_inside(cont, other) for other, _ in ordered)]
+    if len(result) > MAX_SYMLINK_MOUNTS:
+        raise ValueError(f"The project symlinks need {len(result)} external mounts, more than the maximum "
+                         f"of {MAX_SYMLINK_MOUNTS}. Point the links to a common parent directory instead.")
+    return result
+
+
 def run_commands(project_dir, stages, engine, script_args=()):
     """Return the list of commands (argument lists) that build the image and run each stage,
     passing script_args to every stage script."""
@@ -295,29 +373,50 @@ def run_commands(project_dir, stages, engine, script_args=()):
         else ["--user", f"{os.getuid()}:{os.getgid()}"]
     # A pseudo-terminal (when we have one) makes the stage output, including progress bars, appear in real time
     tty_args = (["-i"] if sys.stdin.isatty() else []) + (["-t"] if sys.stdout.isatty() else [])
+    # Symlinks to data outside the project (the recommended way to provide datasets) are mounted where the link points
+    link_args = [a for host, cont in symlink_mounts(project_dir) for a in ("-v", f"{host}:{cont}")]
     for _, script in stages:
-        commands.append([engine, "run", "--rm", *tty_args, "-e", "PYTHONUNBUFFERED=1", *user_args, "-v", f"{project_dir}:/work",
+        commands.append([engine, "run", "--rm", *tty_args, "-e", "PYTHONUNBUFFERED=1", *user_args, "-v", f"{project_dir}:/work", *link_args,
                          "-w", "/work", image, "python", script, *script_args])
     return commands
 
 
+def split_run_args(tokens):
+    """Split the tokens following `enb run` into (engine, dry_run, stage, script_args).
+    The options of `enb run` itself (--engine, --dry-run) are only recognized before anything else.
+    Then, if the next token does not start with '-', it is the stage selector. Everything else
+    (including a leading `--`) is passed unchanged to the script of every selected stage."""
+    tokens = list(tokens)
+    engine, dry_run = None, False
+    while tokens:
+        if tokens[0] == "--dry-run":
+            dry_run = True
+            tokens.pop(0)
+        elif tokens[0] == "--engine" and len(tokens) > 1:
+            engine = tokens[1]
+            tokens = tokens[2:]
+        elif tokens[0].startswith("--engine="):
+            engine = tokens.pop(0).split("=", 1)[1]
+        else:
+            break
+    stage = tokens.pop(0) if tokens and not tokens[0].startswith("-") else None
+    if tokens and tokens[0] == "--":
+        tokens.pop(0)
+    return engine, dry_run, stage, tokens
+
+
 def run_project(selector=None, project_dir=".", engine=None, dry_run=False, script_args=()):
     """Run the selected stages of the project in the container. Return the exit status.
-    script_args are passed to the script of the selected stage (they require a selected stage)."""
+    script_args are passed to the script of every selected stage."""
     script_args = [a for a in script_args]
     if script_args and script_args[0] == "--":
         script_args = script_args[1:]
-    if script_args and selector is None:
-        raise ValueError("Extra arguments can only be passed to a selected stage: "
-                         "use `enb run <stage> [args...]`.")
     project_dir = os.path.abspath(project_dir)
     stages = select_stages(list_stages(project_dir), selector)
     if not stages:
         print(f"No stage scripts (s<x.y>_*.py) found in {project_dir}")
         return 1
-    if not os.path.isfile(os.path.join(project_dir, RUN_DIR_NAME, CONTAINER_FILE_NAME)):
-        print(f"No {RUN_DIR_NAME}/{CONTAINER_FILE_NAME} found: creating the default container definition.")
-        create_container_definition(project_dir)
+    created = create_container_definition(project_dir)
     found_engine = find_engine(engine)
     if found_engine is None and not dry_run:
         requirements = manual_requirements(project_dir)
@@ -335,5 +434,8 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
         status = subprocess.call(command, cwd=project_dir)
         if status != 0:
             print(f"Command failed with status {status}")
+            if created:
+                print(FIRST_RUN_MESSAGE.format(run=RUN_DIR_NAME, deps=DEPENDENCIES_FILE_NAME,
+                                               cont=CONTAINER_FILE_NAME))
             return status
     return 0

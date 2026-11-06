@@ -99,30 +99,18 @@ def _get_cli_parser():
         help="A persistence folder (<Table>.parquet) or the path of its CSV file. The CSV is written in the "
              "format of previous enb versions, even if it is up to date.")
 
-    # init command
-    cli_parser.init_parser = cli_parser.subparsers.add_parser(
-        "init",
-        help="Set up a folder as an enb project: dataset and persistence dirs, a dummy sample and stage "
-             "script (s0_analyze.py) and a container definition in run/.")
-    cli_parser.init_parser.add_argument(
-        "target_dir", nargs="?", default=".", help="Project folder (default: the working dir).")
-
     # run command
     cli_parser.run_parser = cli_parser.subparsers.add_parser(
         "run",
         help="Run the stage scripts s<x.y>_*.py of the working dir, in the order of x.y, "
              "inside the container defined in run/.")
     cli_parser.run_parser.add_argument(
-        "stage", nargs="?", default=None,
-        help="Run only this stage, given as its number x.y (e.g., 0 or 1.5) or its script name. "
-             "Default: all stages.")
-    cli_parser.run_parser.add_argument(
-        "script_args", nargs=argparse.REMAINDER,
-        help="Arguments passed to the selected stage's script (options of `enb run` go before the stage).")
-    cli_parser.run_parser.add_argument(
-        "--engine", default=None, help="Container engine executable (default: podman, then docker).")
-    cli_parser.run_parser.add_argument(
-        "--dry-run", action="store_true", help="Only show the container commands.")
+        "args", nargs=argparse.REMAINDER, metavar="[--engine E] [--dry-run] [stage] [script options]",
+        help="Options of `enb run` (--engine E: container engine, default podman then docker; --dry-run: only show "
+             "the container commands) go first. Then an optional stage, given as its number x.y (e.g., 0 or 1.5) or "
+             "its script name, to run only that one (default: all stages). Any further arguments, "
+             "e.g. `enb run --chunk_size 256` or `enb run 1.5 --chunk_size 256`, are passed to the script "
+             "of every selected stage.")
 
     # Help command
     cli_parser.help_parser = cli_parser.subparsers.add_parser(
@@ -349,15 +337,12 @@ def main():
     elif cli_options.command == "help":
         cli_parser.print_help()
         return
-    elif cli_options.command == "init":
-        import enb.project  # pylint: disable=import-outside-toplevel
-        sys.exit(enb.project.init_project(cli_options.target_dir))
     elif cli_options.command == "run":
         import enb.project  # pylint: disable=import-outside-toplevel
         try:
-            sys.exit(enb.project.run_project(
-                cli_options.stage, engine=cli_options.engine, dry_run=cli_options.dry_run,
-                script_args=cli_options.script_args))
+            engine, dry_run, stage, script_args = enb.project.split_run_args(
+                sys.argv[sys.argv.index("run") + 1:])
+            sys.exit(enb.project.run_project(stage, engine=engine, dry_run=dry_run, script_args=script_args))
         except (ValueError, RuntimeError) as ex:
             print(f"Error: {ex}")
             sys.exit(1)

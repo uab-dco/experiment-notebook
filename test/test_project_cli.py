@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for `enb init` and `enb run` (enb/project.py). No container engine is needed: `run` is tested with --dry-run.
+"""Tests for `enb run` (enb/project.py). No container engine is needed: `run` is tested with --dry-run.
 """
 import os
 import re
@@ -24,39 +24,58 @@ def enb_cli(*args, cwd):
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
 
-class TestInit(unittest.TestCase):
-    def test_init_creates_project(self):
+class TestFirstRun(unittest.TestCase):
+    def test_run_creates_container_definition_and_explains_requirements(self):
         with tempfile.TemporaryDirectory() as d:
-            result = enb_cli("init", cwd=d)
+            open(os.path.join(d, "s0_a.py"), "w").close()
+            result = enb_cli("run", "--dry-run", cwd=d)
             self.assertEqual(result.returncode, 0, result.stdout)
-            for rel in ("datasets", "persistence", "run/Containerfile", "run/dependencies.txt",
-                        "analysis", "plots", "s0_analyze.py", f"datasets/{project.DUMMY_IMAGE_NAME}"):
+            for rel in ("run/Containerfile", "run/dependencies.txt"):
                 self.assertTrue(os.path.exists(os.path.join(d, rel)), rel)
-            self.assertEqual(os.path.getsize(os.path.join(d, "datasets", project.DUMMY_IMAGE_NAME)), 64 * 64 * 2)
+            self.assertFalse(os.path.exists(os.path.join(d, "datasets", "dummy-u16be-1x64x64.raw")))
+            self.assertFalse(os.path.exists(os.path.join(d, "s0_analyze.py")))
+            text = plain(result.stdout)
+            self.assertIn("run/dependencies.txt", text)
+            self.assertIn("add them", text)
             with open(os.path.join(d, "run", "Containerfile")) as f:
-                text = f.read()
-            self.assertIn("dependencies.txt", text)
-            self.assertIn("pip install", text)
+                container = f.read()
+            self.assertIn("dependencies.txt", container)
+            self.assertIn("pip install", container)
 
-    def test_init_does_not_overwrite(self):
+    def test_second_run_keeps_files_and_does_not_repeat_message(self):
         with tempfile.TemporaryDirectory() as d:
-            enb_cli("init", cwd=d)
-            path = os.path.join(d, "s0_analyze.py")
-            with open(path, "w") as f:
-                f.write("# mine\n")
-            self.assertEqual(enb_cli("init", cwd=d).returncode, 0)
-            with open(path) as f:
-                self.assertEqual(f.read(), "# mine\n")
-
-    def test_dummy_script_runs(self):
-        with tempfile.TemporaryDirectory() as d:
-            enb_cli("init", cwd=d)
-            env = dict(os.environ, PYTHONPATH=ENB_ROOT)
-            result = subprocess.run([sys.executable, "s0_analyze.py"], cwd=d, env=env,
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            open(os.path.join(d, "s0_a.py"), "w").close()
+            enb_cli("run", "--dry-run", cwd=d)
+            path = os.path.join(d, "run", "dependencies.txt")
+            with open(path, "a") as f:
+                f.write("tifffile==1.0\n")
+            result = enb_cli("run", "--dry-run", cwd=d)
             self.assertEqual(result.returncode, 0, result.stdout)
-            self.assertIn("size_bytes", result.stdout)
-            self.assertIn("8192", result.stdout)
+            self.assertNotIn("add them", plain(result.stdout))
+            with open(path) as f:
+                self.assertIn("tifffile==1.0", f.read())
+
+    def test_project_dependencies_are_used(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "s0_a.py"), "w").close()
+            with open(os.path.join(d, "dependencies.txt"), "w") as f:
+                f.write("# mine\ntifffile==2026.10.15\nNumPy==2.0.0  # conflicts with enb's pin\nenb==1.0\n-e ./pkg\n")
+            result = enb_cli("run", "--dry-run", cwd=d)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            with open(os.path.join(d, "run", "dependencies.txt")) as f:
+                lines = [l.strip() for l in f]
+            self.assertIn("tifffile==2026.10.15", lines)
+            self.assertIn("NumPy==2.0.0  # conflicts with enb's pin", lines)
+            self.assertIn("-e ./pkg", lines)
+            self.assertFalse([l for l in lines if l.lower().startswith("numpy==") and not l.startswith("NumPy")])
+            self.assertFalse([l for l in lines if l.startswith("enb==")])
+            self.assertIn("scipy", "".join(lines))
+            self.assertNotIn("add them", plain(result.stdout))
+            self.assertIn("dependencies.txt in the project dir", plain(result.stdout).replace("\n", " "))
+
+    def test_init_command_is_gone(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertNotEqual(enb_cli("init", cwd=d).returncode, 0)
 
 
 class TestRun(unittest.TestCase):
@@ -65,9 +84,48 @@ class TestRun(unittest.TestCase):
         self.assertIn("PYTHONUNBUFFERED=1", commands[1])
         self.assertEqual(commands[1][-2:], ["s0_a.py", "--opt"])
 
+    def test_symlink_mounts(self):
+        with tempfile.TemporaryDirectory() as base:
+            base = os.path.realpath(base)
+            proj, data, other = (os.path.join(base, n) for n in ("proj", "data", "other"))
+            for d in (os.path.join(proj, "sub", "deeper"), os.path.join(proj, "inner"), data, other,
+                      os.path.join(data, "nested")):
+                os.makedirs(d)
+            os.symlink(data, os.path.join(proj, "datasets"))                       # absolute, top level
+            os.symlink(os.path.join(data, "nested"), os.path.join(proj, "sub", "deeper", "n"))  # nested in a mount
+            os.symlink(other, os.path.join(proj, "sub", "deeper", "o"))            # absolute, deep
+            os.symlink("../../inner", os.path.join(proj, "sub", "deeper", "i"))    # relative, inside the project
+            os.symlink("../data", os.path.join(proj, "rel"))                       # relative, escapes the project
+            os.symlink(os.path.join(base, "missing"), os.path.join(proj, "dangling"))
+            mounts = project.symlink_mounts(proj)
+            self.assertIn((data, data), mounts)
+            self.assertIn((other, other), mounts)
+            self.assertNotIn((os.path.join(data, "nested"), os.path.join(data, "nested")), mounts)
+            self.assertIn((data, os.path.normpath("/data")), mounts)                # "../data" from /work is /data
+            self.assertEqual(len(mounts), 3, mounts)
+            command = project.run_commands(proj, [(0.0, "s0_a.py")], "podman")[1]
+            self.assertIn(f"{data}:{data}", command)
+
+    def test_symlink_mount_limit_and_conflicts(self):
+        with tempfile.TemporaryDirectory() as base:
+            base = os.path.realpath(base)
+            proj = os.path.join(base, "proj")
+            os.makedirs(proj)
+            for i in range(project.MAX_SYMLINK_MOUNTS + 1):
+                os.makedirs(os.path.join(base, f"d{i}"))
+                os.symlink(os.path.join(base, f"d{i}"), os.path.join(proj, f"l{i}"))
+            with self.assertRaises(ValueError):
+                project.symlink_mounts(proj)
+        with tempfile.TemporaryDirectory() as base:
+            proj = os.path.join(os.path.realpath(base), "proj")
+            os.makedirs(proj)
+            os.symlink("/usr/share", os.path.join(proj, "bad"))
+            with self.assertRaises(ValueError):
+                project.symlink_mounts(proj)
+
     def test_no_engine_message_lists_requirements(self):
         with tempfile.TemporaryDirectory() as d:
-            enb_cli("init", cwd=d)
+            open(os.path.join(d, "s0_a.py"), "w").close()
             env = dict(os.environ, PYTHONPATH=ENB_ROOT, PATH=os.path.dirname(sys.executable),
                        ENB_CONTAINER_ENGINE="")
             result = subprocess.run([sys.executable, "-m", "enb", "run"], cwd=d, env=env,
@@ -78,6 +136,24 @@ class TestRun(unittest.TestCase):
             self.assertIn("Python:", text)
             self.assertIn("pip packages", text)
             self.assertIn("numpy==", text)
+
+    def test_split_run_args(self):
+        split = project.split_run_args
+        self.assertEqual(split([]), (None, False, None, []))
+        self.assertEqual(split(["--opt", "3", "-v"]), (None, False, None, ["--opt", "3", "-v"]))
+        self.assertEqual(split(["1.5", "--opt", "3"]), (None, False, "1.5", ["--opt", "3"]))
+        self.assertEqual(split(["--dry-run", "--engine=docker", "s1_b", "--", "-x"]), ("docker", True, "s1_b", ["-x"]))
+        self.assertEqual(split(["--engine", "podman", "--a", "b"]), ("podman", False, None, ["--a", "b"]))
+
+    def test_options_without_stage_go_to_all_scripts(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("s0_a.py", "s1_b.py"):
+                open(os.path.join(d, name), "w").close()
+            result = enb_cli("run", "--dry-run", "--alpha", "3", "-v", cwd=d)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            text = plain(result.stdout).replace(" ", "")
+            self.assertIn("s0_a.py--alpha3-v", text)
+            self.assertIn("s1_b.py--alpha3-v", text)
 
     def test_stage_order_is_numeric(self):
         with tempfile.TemporaryDirectory() as d:
@@ -108,7 +184,7 @@ class TestRun(unittest.TestCase):
             self.assertNotIn("s0_a.py", single.stdout.split("build")[-1])
             with_args = enb_cli("run", "--dry-run", "1", "--alpha", "x y", "-v", cwd=d)
             self.assertEqual(with_args.returncode, 0, with_args.stdout)
-            self.assertIn("s1_b.py --alpha 'x y' -v", plain(with_args.stdout))
+            self.assertIn("s1_b.py--alpha'xy'-v", plain(with_args.stdout).replace(" ", ""))
             self.assertNotEqual(enb_cli("run", "9", "--dry-run", cwd=d).returncode, 0)
 
 
