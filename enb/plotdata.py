@@ -595,7 +595,8 @@ class Histogram2D(PlottableData2D):
     def render(self, axes=None):
         axes = plt if axes is None else axes
 
-        cmap = matplotlib.cm.get_cmap(self.color_map).copy()
+        cmap = (matplotlib.colormaps[self.color_map] if isinstance(self.color_map, str)
+                else self.color_map).copy()
         cmap.set_under(color=self.no_data_color)
         cmap.set_over(color=self.bad_data_color)
         cmap.set_bad(color=self.bad_data_color)
