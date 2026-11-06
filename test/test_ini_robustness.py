@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""A broken or section-less enb.ini next to the calling script must never crash `import enb`."""
+"""A broken or section-less enb.ini (ignored with a warning, never modified) next to the calling script must never crash `import enb`."""
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -20,17 +21,13 @@ def verbose_with_ini(text):
         env = dict(os.environ, PYTHONPATH=ENB_ROOT)
         result = subprocess.run([sys.executable, "t.py"], cwd=d, env=env, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, text=True)
-        out = result.stdout + result.stderr
+        out = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout + result.stderr)
         return result.returncode, [l for l in out.splitlines() if l.startswith("RESULT")][-1:], out
 
 
 class TestIniRobustness(unittest.TestCase):
-    def test_sectionless_ini_is_read_as_options(self):
-        code, result, _ = verbose_with_ini(b"verbose=1\n")
-        self.assertEqual((code, result), (0, ["RESULT 1"]))
-
     def test_invalid_inis_are_ignored_atomically(self):
-        for text in (b"[enb.config.options]\nverbose=1\nverbose=2\n", b"verbose=1\n[[[\n", bytes(range(128, 256))):
+        for text in (b"verbose=1\n", b"[enb.config.options]\nverbose=1\nverbose=2\n", b"verbose=1\n[[[\n", bytes(range(128, 256))):
             code, result, out = verbose_with_ini(text)
             self.assertEqual((code, result), (0, ["RESULT 0"]), out)
 

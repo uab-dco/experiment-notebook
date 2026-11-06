@@ -96,26 +96,16 @@ class Ini(metaclass=_Singleton):
     def update_from_path(self, ini_path):
         """Update the current configuration by reading the contents of ini_path.
 
-        This never raises because of the contents of the file: a file without section headers is read as
-        if it started with `[enb.config.options]` (so `verbose = 1` alone works); any other problem
-        (syntax errors, duplicated keys, unreadable or non-text files) makes enb ignore that file and print
-        a warning. (enb.logger does not exist yet: the ini files are read while enb is being imported.)
+        This never raises because of the contents of the file: if it is invalid in any way (no section headers,
+        syntax errors, duplicated keys, unreadable or non-text file), enb ignores that file entirely and prints
+        a warning. The file is never modified or reinterpreted.
+        (enb.logger does not exist yet: the ini files are read while enb is being imported.)
         """
         # The file is parsed on its own and merged only if it is valid: a rejected file has no effect at all
         parsed = configparser.ConfigParser()
         try:
             if parsed.read(ini_path) != [ini_path]:
                 raise configparser.ParsingError("Error parsing file.")
-        except configparser.MissingSectionHeaderError:
-            try:
-                parsed = configparser.ConfigParser()
-                with open(ini_path, encoding="utf-8") as ini_file:
-                    parsed.read_string(f"[enb.config.options]\n{ini_file.read()}", source=ini_path)
-                print(f"Note: {ini_path} has no section header; its options were read as part of "
-                      f"[enb.config.options].", file=sys.stderr)
-            except (configparser.Error, OSError, UnicodeDecodeError) as ex:
-                self._warn_ignored(ini_path, ex)
-                return
         except (configparser.Error, OSError, UnicodeDecodeError) as ex:
             self._warn_ignored(ini_path, ex)
             return
