@@ -2,6 +2,7 @@
 """Tests for `enb init` and `enb run` (enb/project.py). No container engine is needed: `run` is tested with --dry-run.
 """
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -10,6 +11,11 @@ import unittest
 import enb.project as project
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def plain(text):
+    """Remove ANSI escapes and line breaks (the logger wraps lines)."""
+    return re.sub(r"\x1b\[[0-9;]*m", "", text).replace("\n", "")
 
 
 def enb_cli(*args, cwd):
@@ -54,6 +60,11 @@ class TestInit(unittest.TestCase):
 
 
 class TestRun(unittest.TestCase):
+    def test_run_command_is_unbuffered(self):
+        commands = project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman", ["--opt"])
+        self.assertIn("PYTHONUNBUFFERED=1", commands[1])
+        self.assertEqual(commands[1][-2:], ["s0_a.py", "--opt"])
+
     def test_no_engine_message_lists_requirements(self):
         with tempfile.TemporaryDirectory() as d:
             enb_cli("init", cwd=d)
@@ -62,7 +73,7 @@ class TestRun(unittest.TestCase):
             result = subprocess.run([sys.executable, "-m", "enb", "run"], cwd=d, env=env,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             self.assertNotEqual(result.returncode, 0)
-            text = result.stdout.replace("\n", "")
+            text = plain(result.stdout)
             self.assertIn("Neither podman nor docker", text)
             self.assertIn("Python:", text)
             self.assertIn("pip packages", text)
@@ -97,7 +108,7 @@ class TestRun(unittest.TestCase):
             self.assertNotIn("s0_a.py", single.stdout.split("build")[-1])
             with_args = enb_cli("run", "--dry-run", "1", "--alpha", "x y", "-v", cwd=d)
             self.assertEqual(with_args.returncode, 0, with_args.stdout)
-            self.assertIn("s1_b.py --alpha 'x y' -v", with_args.stdout.replace("\n", ""))
+            self.assertIn("s1_b.py --alpha 'x y' -v", plain(with_args.stdout))
             self.assertNotEqual(enb_cli("run", "9", "--dry-run", cwd=d).returncode, 0)
 
 
