@@ -9,6 +9,7 @@ import sys
 import argparse
 import textwrap
 import enb
+import enb.project
 from enb.config import options
 
 
@@ -369,7 +370,6 @@ def main():
         cli_parser.print_help()
         return
     elif cli_options.command == "run":
-        import enb.project  # pylint: disable=import-outside-toplevel
         try:
             engine, dry_run, stage, script_args = enb.project.split_run_args(
                 sys.argv[sys.argv.index("run") + 1:])

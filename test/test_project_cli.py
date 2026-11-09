@@ -79,6 +79,18 @@ class TestFirstRun(unittest.TestCase):
             self.assertNotEqual(enb_cli("init", cwd=d).returncode, 0)
 
 
+class TestCliCommandsDoNotCrash(unittest.TestCase):
+    """Importing a submodule inside main() once made `enb` a local name there, so the commands without such an
+    import (plugin list, show version...) crashed with UnboundLocalError after finishing."""
+
+    def test_plugin_list_and_show_version_exit_cleanly(self):
+        with tempfile.TemporaryDirectory() as d:
+            for args in (("plugin", "list", "zstd"), ("show", "version")):
+                result = enb_cli(*args, cwd=d)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertNotIn("Traceback", result.stdout)
+
+
 class TestRun(unittest.TestCase):
     def test_run_command_is_unbuffered(self):
         commands = project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman", ["--opt"])
