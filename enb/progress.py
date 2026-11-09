@@ -28,6 +28,21 @@ def is_progress_enabled():
     return options.verbose in (1, 2) and not options.disable_progress_bar
 
 
+class _ClassProperty:
+    """Read-only property of the class (`Class.name`). Chaining @classmethod and @property does not work
+    in Python 3.13 and later: the attribute would be a bound method instead of the value, and the logger
+    would silently stop using the console of the live progress panel, leaving stale panel lines on the screen.
+    Instances are not affected: they define their own attribute of the same name.
+    """
+
+    def __init__(self, fget):
+        self.fget = fget
+        self.__doc__ = fget.__doc__
+
+    def __get__(self, instance, owner=None):
+        return self.fget(owner if owner is not None else type(instance))
+
+
 @managed_attributes
 class ProgressTracker(rich.live.Live):
     """Keep track of the progress of an ATable's (incl. Experiments') get_df.
@@ -210,11 +225,10 @@ class ProgressTracker(rich.live.Live):
             return None
         return math.ceil(self.row_count / self.chunk_size) if self.chunk_size else 0
 
-    @classmethod
-    @property
+    @_ClassProperty
     def console(cls):
         """Return the console instance for the current instance (the only live instance) of ProgressTracker,
-        or None if none are available.
+        or None if none are available. Instances have their own `console` attribute (set by rich.live.Live).
         """
         try:
             return ProgressTracker._current_instance_stack[-1].console

@@ -7,6 +7,7 @@ __since__ = "2026/11/09"
 import types
 import unittest
 
+import rich.console
 import rich.text
 
 import enb
@@ -66,6 +67,14 @@ class TestPanelColumns(unittest.TestCase):
         self.assertTrue(jobs.rstrip().endswith("3.00 rows/s") and "+" not in jobs, jobs)
         _, jobs = self.lines(self.tracker(total=10, completed=0, speed=None))
         self.assertNotIn("rows/s", jobs)
+
+
+class TestLiveConsole(unittest.TestCase):
+    def test_class_console_is_the_console_of_the_newest_tracker(self):
+        tracker = progress.ProgressTracker(enb.atable.ATable(index="i"), row_count=3, chunk_size=None)
+        console = progress.ProgressTracker.console
+        self.assertIsInstance(console, rich.console.Console)  # a value, not a bound method (Python 3.13)
+        self.assertIs(console, tracker.console)
 
 
 class TestNoBanner(unittest.TestCase):
