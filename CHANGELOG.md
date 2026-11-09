@@ -3,6 +3,7 @@
 
 # Current development version v2.0.0-dev
 
+- The "Powered by enb vX" banner is no longer shown when enb is imported (`enb.log.show_banner()` still exists for scripts that want it). In the progress panel, the completion percentage is now shown in the rows line and the speed, in `rows/s`, in the jobs line.
 - Rows that are stored but incomplete (e.g., a column added later, or a cell that is empty) are sent to the workers about 2x faster: the row's stored data is pickled with the standard pickler instead of dill (reruns of a 20,000-row table with one empty column: about 650-800 -> 1,450-1,700 rows/s).
 - The messages of `enb.logger` (and `print`) that do not end with a newline are flushed at once.
 - The progress panel shows `Jobs`, a small bar with the fraction of the allowed CPUs that are running rows, instead of the chunk count.

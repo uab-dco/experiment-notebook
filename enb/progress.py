@@ -176,6 +176,11 @@ class ProgressTracker(rich.live.Live):
         if self.chunk_task_id is not None:
             self.lower_progress.advance(self.chunk_task_id)
 
+    def jobs_bar_width(self):
+        """Width in characters of the jobs bar: that of the completed/total rows count of the row above,
+        or more if the label with the number of jobs does not fit in it."""
+        return max(2 * len(str(self.row_task.total)) + 1, 2 * len(str(self.max_jobs)) + 7)
+
     def update_running_jobs(self, running_jobs):
         """Set the number of jobs (rows being computed) that are running at this moment, shown in the
         jobs bar. It is capped to the number of jobs that can run at the same time.
@@ -237,6 +242,16 @@ class ProgressTracker(rich.live.Live):
         if last is not self:
             enb.logger.warn(
                 "Warning! The ProgressTracker instance stack seems not not be in the right order.")
+
+
+#: Visible width of the right-aligned field (percentage, speed) at the end of the rows and jobs lines
+_RIGHT_FIELD_WIDTH = 17
+
+
+def _right_align(markup, width):
+    """Pad markup on the left with spaces so that its visible text is width characters wide."""
+    visible = len(rich.text.Text.from_markup(markup).plain)
+    return " " * max(0, width - visible) + markup
 
 
 class _ProgressColumn:
@@ -322,14 +337,13 @@ class _ProgressTextColumn(_ProgressColumn, rich.progress.TextColumn):
 
 
 class _RowProgressColumn(_ProgressTextColumn):
-    """Display the row completion progress and the speed, if available.
+    """Display the completed and total rows and the completion percentage.
     """
 
     def get_render_str(self) -> str:
         # Add the completed and total number of rows
         total_row_digits = len(str(self.row_task.total))
         row_count_formatter = f"{{:0{total_row_digits}d}}"
-        speed_formatter = "{:>11s}"
         render_str = (f"[{self.progress_tracker.style_text_label}]"
                       f"Rows[/{self.progress_tracker.style_text_label}]"
                       f"  [{self.progress_tracker.style_text_separator}]"
@@ -343,32 +357,18 @@ class _RowProgressColumn(_ProgressTextColumn):
                       f"{self.row_task.total}[/{self.progress_tracker.style_text_total}]"
                       f" ")
 
-        # Add extra spaces so that any row count up to 5 digits generates the same width
+        # Add extra spaces so that any row count up to 5 digits generates the same width,
+        # and so that the jobs bar below (which may be wider than the count) has the same width
         render_str += " " * 2 * (5 - total_row_digits)
+        render_str += " " * (self.progress_tracker.jobs_bar_width() - (2 * total_row_digits + 1))
 
-        # Add speed if available
-        if self.row_task.speed:
-            # Padding needs to take into account the markup to maintain alignment
-            formatted_length = (
-                    11
-                    + (2 * len(self.progress_tracker.style_text_unit) + len("[][/]")
-                       if not self.row_task.finished else 0)
-                    + 2 * len(self.progress_tracker.style_text_speed) + len("[][/]")
-                    + 2 * len(self.progress_tracker.style_text_unit) + len("[][/]")
-            )
-            speed_formatter = f"{{:>{formatted_length}s}}"
-            render_str += speed_formatter.format(
-                (f"[{self.progress_tracker.style_text_unit}]"
-                 f"+[/{self.progress_tracker.style_text_unit}]"
-                 if not self.row_task.finished else ' ') +
-                f"[{self.progress_tracker.style_text_speed}]"
-                f"{self.row_task.speed:.2f}[/{self.progress_tracker.style_text_speed}]"
-                f"[{self.progress_tracker.style_text_unit}]"
-                f"/s[/{self.progress_tracker.style_text_unit}]")
-        else:
-            speed_formatter = "{:>11s}"
-            render_str += speed_formatter.format("")
-
+        # Add a fixed-width, right-aligned completion percentage
+        percentage = 100 * self.row_task.completed / self.row_task.total if self.row_task.total else 0
+        render_str += _right_align(
+            f"[{self.progress_tracker.style_text_percentage}]{percentage:.1f}"
+            f"[/{self.progress_tracker.style_text_percentage}]"
+            f"[{self.progress_tracker.style_text_unit}]%[/{self.progress_tracker.style_text_unit}]",
+            _RIGHT_FIELD_WIDTH)
         return render_str
 
 
@@ -391,42 +391,46 @@ class _ElapsedAndExpectedColumn(_ProgressTextColumn):
 
 class _JobsProgressColumn(_ProgressTextColumn):
     """Displays a small bar with the fraction of the jobs that can run at the same time (the allowed CPUs)
-    that are running now, as wide as the completed/total row count of the row above, and the row completion
-    percentage.
+    that are running now, with the label "running/allowed" in its center, as wide as the completed/total
+    row count of the row above (or wider if the label does not fit), and the speed in rows per second,
+    if available.
     """
 
     def get_render_str(self) -> str:
         tracker = self.progress_tracker
-        count_width = 2 * len(str(self.row_task.total)) + 1
-        filled = round(count_width * tracker.running_jobs / tracker.max_jobs)
+        bar_width = tracker.jobs_bar_width()
+        filled = round(bar_width * tracker.running_jobs / tracker.max_jobs)
         if tracker.running_jobs > 0:
             filled = max(1, filled)
+
+        # The bar, with the "running/allowed" label in its center
+        label = f" {tracker.running_jobs}/{tracker.max_jobs} "
+        label_start = (bar_width - len(label)) // 2
+        bar_str = ""
+        for position in range(bar_width):
+            if label_start <= position < label_start + len(label):
+                style, char = tracker.style_text_completed, label[position - label_start]
+            else:
+                style = tracker.style_bar_complete if position < filled else tracker.style_bar_incomplete
+                char = "━"
+            bar_str += f"[{style}]{char}[/{style}]"
         render_str = (f"[{tracker.style_text_label}]Jobs"
                       f"[/{tracker.style_text_label}]  "
                       f"[{tracker.style_text_separator}]"
                       f":[/{tracker.style_text_separator}] "
-                      f"[{tracker.style_bar_complete}]{'━' * filled}[/{tracker.style_bar_complete}]"
-                      f"[{tracker.style_bar_incomplete}]{'━' * (count_width - filled)}"
-                      f"[/{tracker.style_bar_incomplete}] ")
+                      f"{bar_str} ")
 
         # Add extra spaces so that any row count up to 5 digits generates the same width as the row above
         render_str += " " * 2 * (5 - len(str(self.row_task.total)))
 
-        # Add extra spaces to align with the speed string
-        render_str += " " * 6
-
-        # Add a fixed-length, right-aligned percentage meter to align with the speed
-        formatter_length = (
-                6
-                + 2 * len(tracker.style_text_total) + len("[][/]")
-                + 2 * len(tracker.style_text_unit) + len("[][/]")
-        )
-        render_str += f"{{:>{formatter_length}s}}".format(
-            f"[{tracker.style_text_total}]"
-            f"{100 * self.row_task.completed / self.row_task.total if self.row_task.total else 0:.1f}"
-            f"[/{tracker.style_text_total}]"
-            f"[{tracker.style_text_unit}]"
-            f"%[/{tracker.style_text_unit}]")
+        # Add the speed, if available, in a fixed-width, right-aligned field
+        speed_str = ""
+        if self.row_task.speed:
+            speed_str = ((f"[{tracker.style_text_unit}]+[/{tracker.style_text_unit}]"
+                          if not self.row_task.finished else "") +
+                         f"[{tracker.style_text_speed}]{self.row_task.speed:.2f}[/{tracker.style_text_speed}]"
+                         f"[{tracker.style_text_unit}] rows/s[/{tracker.style_text_unit}]")
+        render_str += _right_align(speed_str, _RIGHT_FIELD_WIDTH)
         return render_str
 
 

@@ -144,8 +144,6 @@ icompression.PGMWrapperCodec = pgm.PGMWrapperCodec
 
 # Setup to be run only when enb is imported in the main process
 if not parallel_ray.is_parallel_process():
-    log.show_banner()
-
     if config.ini.all_ini_paths:
         log.info(f"Additional .ini files employed: {', '.join(repr(p) for p in config.ini.all_ini_paths)}.")
 

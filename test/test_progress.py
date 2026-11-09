@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Tests for the layout of the progress panel (enb/progress.py).
+"""
+__author__ = "Miguel Hernández-Cabronero"
+__since__ = "2026/11/09"
+
+import types
+import unittest
+
+import rich.text
+
+import enb
+import enb.atable
+import enb.progress as progress
+
+
+def plain(markup):
+    return rich.text.Text.from_markup(markup).plain
+
+
+class TestPanelColumns(unittest.TestCase):
+    def tracker(self, total, completed, speed, finished=False):
+        tracker = progress.ProgressTracker(enb.atable.ATable(index="i"), row_count=total, chunk_size=None)
+        tracker.row_task = types.SimpleNamespace(
+            completed=completed, total=total, speed=speed, finished=finished, time_remaining=None, elapsed=1)
+        return tracker
+
+    def lines(self, tracker):
+        return (plain(progress._RowProgressColumn(tracker).get_render_str()),
+                plain(progress._JobsProgressColumn(tracker).get_render_str()))
+
+    def test_percentage_on_rows_line_and_speed_on_jobs_line(self):
+        rows, jobs = self.lines(self.tracker(total=200, completed=50, speed=12.345))
+        self.assertTrue(rows.rstrip().endswith("25.0%"), rows)
+        self.assertNotIn("rows/s", rows)
+        self.assertTrue(jobs.rstrip().endswith("+12.35 rows/s"), jobs)
+        self.assertNotIn("%", jobs)
+
+    def test_lines_have_the_same_width(self):
+        for total, completed, speed, finished in ((200, 50, 12.3, False), (5, 5, 1234.5, True),
+                                                  (99999, 3, None, False), (10, 0, 99999.99, False)):
+            rows, jobs = self.lines(self.tracker(total, completed, speed, finished))
+            self.assertEqual(len(rows), len(jobs), (rows, jobs))
+
+    def test_jobs_label_is_centered_in_the_bar(self):
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        tracker.max_jobs, tracker.running_jobs = 12, 7
+        _, jobs = self.lines(tracker)
+        start = jobs.index(": ") + 2
+        bar = jobs[start:start + tracker.jobs_bar_width()]
+        self.assertIn(" 7/12 ", bar)
+        self.assertEqual(len(bar), tracker.jobs_bar_width())
+        left, right = bar.index(" 7/12 "), len(bar) - bar.index(" 7/12 ") - len(" 7/12 ")
+        self.assertLessEqual(abs(left - right), 1)
+        self.assertEqual(set(bar.replace(" 7/12 ", "")), {"━"})
+
+    def test_narrow_row_count_widens_the_bar_in_both_lines(self):
+        tracker = self.tracker(total=5, completed=1, speed=None)
+        tracker.max_jobs, tracker.running_jobs = 16, 16
+        rows, jobs = self.lines(tracker)
+        self.assertIn("16/16", jobs)
+        self.assertEqual(len(rows), len(jobs))
+
+    def test_finished_speed_has_no_plus_and_missing_speed_is_blank(self):
+        _, jobs = self.lines(self.tracker(total=10, completed=10, speed=3.0, finished=True))
+        self.assertTrue(jobs.rstrip().endswith("3.00 rows/s") and "+" not in jobs, jobs)
+        _, jobs = self.lines(self.tracker(total=10, completed=0, speed=None))
+        self.assertNotIn("rows/s", jobs)
+
+
+class TestNoBanner(unittest.TestCase):
+    def test_importing_enb_prints_no_banner(self):
+        import subprocess, sys, os
+        env = dict(os.environ, PYTHONPATH=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        result = subprocess.run([sys.executable, "-c", "import enb"], env=env, cwd="/tmp",
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("Powered by", result.stdout)
+
+
+if __name__ == '__main__':
+    unittest.main()
