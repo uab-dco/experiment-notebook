@@ -969,18 +969,31 @@ class ParquetStore:
         raw_text = {c: _identity for c in nan_columns}
 
         def read_chunks(**kwargs):
-            if raw_text:
-                header = pd.read_csv(csv_path, nrows=0).columns
-                used = kwargs.get("usecols")
-                kwargs["converters"] = {c: f for c, f in raw_text.items()
-                                        if c in header and (used is None or c in used)}
-                if isinstance(kwargs.get("dtype"), dict):
-                    kwargs["dtype"] = {c: t for c, t in kwargs["dtype"].items() if c not in kwargs["converters"]}
-                elif "dtype" in kwargs:
-                    # A single dtype for all the columns: apply it to the rest of them
-                    kwargs["dtype"] = {c: kwargs["dtype"] for c in header
-                                       if c not in kwargs["converters"] and (used is None or c in used)}
-            return pd.read_csv(csv_path, chunksize=chunk_rows, low_memory=False, **kwargs)
+            if not raw_text:
+                return pd.read_csv(csv_path, chunksize=chunk_rows, low_memory=False, **kwargs)
+            # The nan_is_valid columns are read apart, as text without any NA detection (recent pandas versions
+            # turn "" and "nan" into missing values even when a converter returns them as text), and joined
+            # to the rest of the columns chunk by chunk
+            header = list(pd.read_csv(csv_path, nrows=0).columns)
+            used = kwargs.get("usecols")
+            wanted = [c for c in header if used is None or c in used]
+            raw_columns = [c for c in wanted if c in raw_text]
+            other_columns = [c for c in wanted if c not in raw_text]
+            if not raw_columns:
+                return pd.read_csv(csv_path, chunksize=chunk_rows, low_memory=False, **kwargs)
+            raw_reader = pd.read_csv(csv_path, chunksize=chunk_rows, low_memory=False, usecols=raw_columns,
+                                     dtype=str, keep_default_na=False, na_filter=False)
+            if not other_columns:
+                return raw_reader
+            other_kwargs = dict(kwargs, usecols=other_columns)
+            dtype = kwargs.get("dtype")
+            if isinstance(dtype, dict):
+                other_kwargs["dtype"] = {c: t for c, t in dtype.items() if c not in raw_text}
+            elif dtype is not None:
+                other_kwargs["dtype"] = {c: dtype for c in other_columns}
+            other_reader = pd.read_csv(csv_path, chunksize=chunk_rows, low_memory=False, **other_kwargs)
+            return (pd.concat([other_chunk, raw_chunk], axis=1)[wanted]
+                    for other_chunk, raw_chunk in zip(other_reader, raw_reader))
 
         # Pass 1: the kind of each column, and the last row of each key
         columns, kinds, candidates = None, {}, set()
