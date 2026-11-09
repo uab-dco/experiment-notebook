@@ -1637,6 +1637,9 @@ class ATable(metaclass=MetaTable):
                     id_list=pending_ids,
                     iteration_period=self.progress_report_period,
                     alive_bar=None)
+                if progress_tracker:
+                    # Shown at once; the loop below only refreshes it once per progress_report_period
+                    progress_tracker.update_running_jobs(len(progressive_getter.pending_ids))
                 for _ in progressive_getter:
                     if not progress_tracker:
                         enb.logger.debug(progressive_getter.report())
