@@ -122,13 +122,13 @@ class ProgressTracker(rich.live.Live):
             rich.progress.SpinnerColumn(style=self.style_spinner),
             row_progress_column,
             _SeparatorColumn(self, width=1),
-            elapsed_and_expected_column,
+            self.row_progress_bar,
         )
         self.lower_progress = rich.progress.Progress(
             _SeparatorColumn(self, width=1),
             chunk_progress_column,
             _SeparatorColumn(self, width=1),
-            self.row_progress_bar,
+            elapsed_and_expected_column,
         )
 
         # Create the tasks that keep track of the completed rows and chunks

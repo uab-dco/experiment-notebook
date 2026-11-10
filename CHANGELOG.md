@@ -3,6 +3,7 @@
 
 # Current development version v2.0.0-dev
 
+- In the progress panel, the row progress bar is now in the `Rows` line and the elapsed/remaining time, in the `Jobs` line.
 - `enb run` starts the containers with `--shm-size` set to 90% of the host RAM (only a ceiling, /dev/shm is used on demand): the default of the container engines, 64 MB, made big tables fail with "No space left on device" because enb keeps the row context in /dev/shm. New `enb run --opts "<options>"` appends extra options to the `<engine> run` command (if they include `--shm-size`, theirs wins); `--dry-run` shows the final commands.
 - The "Powered by enb vX" banner is no longer shown when enb is imported (`enb.log.show_banner()` still exists for scripts that want it). In the progress panel, the completion percentage is now shown in the rows line and the speed, in `rows/s`, in the jobs line.
 - Rows that are stored but incomplete (e.g., a column added later, or a cell that is empty) are sent to the workers about 2x faster: the row's stored data is pickled with the standard pickler instead of dill (reruns of a 20,000-row table with one empty column: about 650-800 -> 1,450-1,700 rows/s).
