@@ -3,6 +3,28 @@
 
 # Current development version v2.0.0-dev
 
+- `jinja2` is no longer a core dependency: it is only needed by the `Template` plugin mechanism
+  (`enb plugin install <a template> <dir>`), which now declares it as a `required_pip_modules` of
+  `enb.plugins.Template` (installed automatically, same as `h5py`/`sortedcontainers` for their
+  plugins) instead of being imported at `enb` import time. New `Installable.install_required_pip_modules()`
+  factors out that pip-install + project-`dependencies.txt`-sync step so `Template.install()` (which
+  does not call `super().install()`) can call it too.
+- `enb plugin install` now also keeps the project's `dependencies.txt` (and, if present,
+  `run/dependencies.txt`) in sync with a plugin's `required_pip_modules`: after installing them into
+  the current (bare-metal) environment as before, any not already listed in `dependencies.txt` are
+  appended there too, so a containerized `enb run` installs them as well, not just the environment the
+  install command happened to run in. Nothing is created for a project that has no `dependencies.txt`
+  yet (new `enb.project.add_project_pip_modules`).
+- The image is built from a local, non-network copy of `run/` (`~/.cache/enb/run_build/`), not from `run/`
+  itself: building directly from a project mounted with sshfs (as enb projects commonly are) was both slow
+  (every build re-reads `run/enb_src`, often well over 100 MB, over the network) and unreliable, because the
+  container engine's own layer cache can miss on `COPY`/`RUN pip install` steps whose content did not change
+  when the context is read from a remote file system. `run/.build.sha256` (the marker that lets the next
+  `enb run` skip the build entirely when nothing changed) is now also written atomically (temp file + rename)
+  and shielded from a Ctrl-C landing in the middle, so an interrupted build never leaves a missing or stale
+  marker that forces a needless rebuild, and reinstall, next time.
+- `enb run` fixes for projects on remote file systems (sshfs) and for edited dependencies: (1) the search for symlinks no longer stats every file (it uses the file types of the directory listing) and does not look inside the subdirectories of directories with more than 5000 entries (datasets); a verbose message is shown if it takes more than 3 seconds; (2) the image is not built again when `run/Containerfile` and `run/dependencies.txt` did not change since the last successful build and the image still exists (the 170 MB of `run/enb_src` were read in every build); (3) `run/dependencies.txt` is written again from the project's `dependencies.txt` (after enb's pins) whenever that file changes, keeping the old one as `run/dependencies.txt.bak`; edit the project's file, not the one in `run/`.
+- `enb run` gives the containers the NVIDIA GPUs automatically when the host has one (`/dev/nvidia0`) and the NVIDIA container toolkit is set up: `--device nvidia.com/gpu=all` for podman (a readable CDI spec in `/run/cdi/nvidia.yaml` or `/etc/cdi/nvidia.yaml`) and `--gpus all` for docker. If the GPU is there but the toolkit is not, a warning explains how to install it. A `--device nvidia.com/...` or `--gpus` in `--opts` replaces the automatic choice (e.g., `--opts "--device nvidia.com/gpu=0"`).
 - In the progress panel, the row progress bar is now in the `Rows` line and the elapsed/remaining time, in the `Jobs` line.
 - `enb run` starts the containers with `--shm-size` set to 90% of the host RAM (only a ceiling, /dev/shm is used on demand): the default of the container engines, 64 MB, made big tables fail with "No space left on device" because enb keeps the row context in /dev/shm. New `enb run --opts "<options>"` appends extra options to the `<engine> run` command (if they include `--shm-size`, theirs wins); `--dry-run` shows the final commands.
 - The "Powered by enb vX" banner is no longer shown when enb is imported (`enb.log.show_banner()` still exists for scripts that want it). In the progress panel, the completion percentage is now shown in the rows line and the speed, in `rows/s`, in the jobs line.

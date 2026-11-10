@@ -113,6 +113,30 @@ class Installable(metaclass=InstallableMeta):
     tested_on = set()
 
     @classmethod
+    def install_required_pip_modules(cls):
+        """Pip-install `cls.required_pip_modules` into the current (bare-metal) environment, and keep
+        the project's `dependencies.txt` (and, if present, `run/dependencies.txt`) in sync with them too,
+        so a containerized `enb run` installs them as well. Called by `install()`; subclasses that
+        override `install()` without calling `super().install()` (e.g. `Template`) must call this
+        themselves if they declare `required_pip_modules`. Does nothing if the list is empty."""
+        if not cls.required_pip_modules:
+            return
+        invocation = f"{sys.executable} -m pip install {' '.join(cls.required_pip_modules)}"
+        print(f"Installing pip dependencies of {cls.name} with {repr(invocation)}...")
+        status, output = subprocess.getstatusoutput(invocation)
+        if status != 0:
+            raise Exception(f"Error installing {cls.name} dependencies ({cls.required_pip_modules}). "
+                            f"Status = {status} != 0.\nInput=[{invocation}].\nOutput=[{output}]")
+
+        # (imported as `enb_project`, not `enb.project`: binding the bare name `enb` here would
+        # shadow the module-level `enb` import for the rest of this function.)
+        from enb import project as enb_project
+        added = enb_project.add_project_pip_modules(cls.required_pip_modules, cls.name)
+        if added:
+            print(f"Added to dependencies.txt (so a containerized `enb run` installs "
+                  f"them too): {', '.join(added)}")
+
+    @classmethod
     def install(cls, installation_dir, overwrite_destination=False):
         """Install this Installable into `installation_dir`. By default, copy all contents
         of the Installable source dir and install the declared pip requirements.
@@ -141,14 +165,7 @@ class Installable(metaclass=InstallableMeta):
         try:
             shutil.copytree(os.path.dirname(os.path.abspath(inspect.getfile(cls))), installation_dir)
 
-            # Install any specified pip modules - subprocess is the officially recommended way
-            if cls.required_pip_modules:
-                invocation = f"{sys.executable} -m pip install {' '.join(cls.required_pip_modules)}"
-                print(f"Installing pip dependencies of {cls.name} with {repr(invocation)}...")
-                status, output = subprocess.getstatusoutput(invocation)
-                if status != 0:
-                    raise Exception(f"Error installing {cls.name} dependencies ({cls.required_pip_modules}). "
-                                    f"Status = {status} != 0.\nInput=[{invocation}].\nOutput=[{output}]")
+            cls.install_required_pip_modules()
 
             # Download any needed external packages before the build
             cache_dir = os.path.join(enb.user_config_dir, "cache")

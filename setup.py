@@ -83,7 +83,6 @@ with open("README.md", "r") as readme_file:
             "deprecation",
             "h5py",
             "imageio",
-            "jinja2>=3.1.2",
             "matplotlib",
             "natsort",
             "numpngw",

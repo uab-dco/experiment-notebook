@@ -74,6 +74,160 @@ class TestFirstRun(unittest.TestCase):
             self.assertNotIn("add them", plain(result.stdout))
             self.assertIn("dependencies.txt in the project dir", plain(result.stdout).replace("\n", " "))
 
+    def test_project_dependencies_changes_are_picked_up(self):
+        with tempfile.TemporaryDirectory() as d:
+            project_file = os.path.join(d, "dependencies.txt")
+            run_file = os.path.join(d, "run", "dependencies.txt")
+            with open(project_file, "w") as f:
+                f.write("tifffile==2026.10.15\n")
+            project.create_container_definition(d)
+            self.assertFalse(project.sync_project_dependencies(d))          # nothing changed
+            with open(project_file, "w") as f:
+                f.write("tifffile==2026.10.15\ntorch==2.0.0\n")
+            self.assertTrue(project.sync_project_dependencies(d))
+            with open(run_file) as f:
+                self.assertIn("torch==2.0.0", f.read())
+            with open(run_file + ".bak") as f:
+                self.assertNotIn("torch==2.0.0", f.read())
+            self.assertFalse(project.sync_project_dependencies(d))          # now in sync
+            # Without a project file, the file of run/ is the user's
+            os.remove(project_file)
+            with open(run_file, "a") as f:
+                f.write("mine==1\n")
+            self.assertFalse(project.sync_project_dependencies(d))
+            with open(run_file) as f:
+                self.assertIn("mine==1", f.read())
+
+    def test_add_project_pip_modules(self):
+        with tempfile.TemporaryDirectory() as d:
+            # No dependencies.txt yet: nothing is created, nothing changes
+            self.assertEqual(project.add_project_pip_modules(["torch"], "some-plugin", d), [])
+            self.assertFalse(os.path.isfile(os.path.join(d, "dependencies.txt")))
+
+            with open(os.path.join(d, "dependencies.txt"), "w") as f:
+                f.write("tifffile==2026.10.15\n")
+            added = project.add_project_pip_modules(["h5py", "tifffile"], "hdf5", d)
+            self.assertEqual(added, ["h5py"])          # tifffile is already there
+            with open(os.path.join(d, "dependencies.txt")) as f:
+                text = f.read()
+            self.assertIn("h5py", text)
+            self.assertIn("enb plugin install hdf5", text)
+            # Idempotent: a second install does not add it again
+            self.assertEqual(project.add_project_pip_modules(["h5py"], "hdf5", d), [])
+
+            # With run/ already created, it is kept in sync too
+            open(os.path.join(d, "s0_a.py"), "w").close()
+            project.create_container_definition(d)
+            added = project.add_project_pip_modules(["sortedcontainers"], "lcnl", d)
+            self.assertEqual(added, ["sortedcontainers"])
+            with open(os.path.join(d, "run", "dependencies.txt")) as f:
+                self.assertIn("sortedcontainers", f.read())
+
+    def test_build_is_skipped_if_nothing_changed(self):
+        import unittest.mock
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "s0_a.py"), "w").close()
+            project.create_container_definition(d)
+            with unittest.mock.patch.object(project, "image_exists", lambda engine, image: True):
+                self.assertFalse(project.build_is_up_to_date("podman", d))     # never built
+                with open(os.path.join(d, "run", project.BUILD_HASH_NAME), "w") as f:
+                    f.write(project.build_inputs_hash(d) + "\n")
+                self.assertTrue(project.build_is_up_to_date("podman", d))
+                with open(os.path.join(d, "run", "dependencies.txt"), "a") as f:
+                    f.write("torch\n")
+                self.assertFalse(project.build_is_up_to_date("podman", d))    # changed
+            with open(os.path.join(d, "run", project.BUILD_HASH_NAME), "w") as f:
+                f.write(project.build_inputs_hash(d) + "\n")
+            with unittest.mock.patch.object(project, "image_exists", lambda engine, image: False):
+                self.assertFalse(project.build_is_up_to_date("podman", d))    # image removed
+
+    def test_write_build_hash_is_atomic_and_matches_build_is_up_to_date(self):
+        import unittest.mock
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "s0_a.py"), "w").close()
+            project.create_container_definition(d)
+            hash_path = os.path.join(d, "run", project.BUILD_HASH_NAME)
+            with unittest.mock.patch.object(project, "image_exists", lambda engine, image: True):
+                self.assertFalse(project.build_is_up_to_date("podman", d))
+                project.write_build_hash(d)
+                self.assertFalse(os.path.isfile(hash_path + ".tmp"))          # no leftover temp file
+                self.assertTrue(project.build_is_up_to_date("podman", d))
+                with open(hash_path) as f:
+                    self.assertEqual(f.read(), project.build_inputs_hash(d) + "\n")
+
+    def test_write_build_hash_defers_sigint_to_after_the_write(self):
+        import signal
+        import unittest.mock
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "s0_a.py"), "w").close()
+            project.create_container_definition(d)
+            original_open = open
+            def open_and_self_interrupt(path, *a, **kw):
+                file = original_open(path, *a, **kw)
+                if str(path).endswith(project.BUILD_HASH_NAME + ".tmp"):
+                    os.kill(os.getpid(), signal.SIGINT)        # arrives while the write is shielded
+                return file
+            with unittest.mock.patch("builtins.open", open_and_self_interrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    project.write_build_hash(d)
+            # The write (and the atomic rename) completed before the deferred signal was raised
+            with open(os.path.join(d, "run", project.BUILD_HASH_NAME)) as f:
+                self.assertEqual(f.read(), project.build_inputs_hash(d) + "\n")
+            self.assertEqual(signal.getsignal(signal.SIGINT), signal.default_int_handler)
+
+    def test_local_build_context_mirrors_run_dir_and_is_incremental(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "s0_a.py"), "w").close()
+            project.create_container_definition(d)
+            local_dir = project.local_build_context(d)
+            self.assertNotEqual(os.path.realpath(local_dir), os.path.realpath(os.path.join(d, "run")))
+            with open(os.path.join(local_dir, "Containerfile")) as a, \
+                    open(os.path.join(d, "run", "Containerfile")) as b:
+                self.assertEqual(a.read(), b.read())
+            # Calling it again with nothing changed does not touch the already-staged Containerfile
+            staged_mtime = os.stat(os.path.join(local_dir, "Containerfile")).st_mtime_ns
+            self.assertEqual(project.local_build_context(d), local_dir)
+            self.assertEqual(os.stat(os.path.join(local_dir, "Containerfile")).st_mtime_ns, staged_mtime)
+            # A change in run/dependencies.txt is picked up
+            with open(os.path.join(d, "run", "dependencies.txt"), "a") as f:
+                f.write("torch\n")
+            project.local_build_context(d)
+            with open(os.path.join(local_dir, "dependencies.txt")) as f:
+                self.assertIn("torch", f.read())
+
+    def test_local_build_context_does_not_crash_without_a_run_dir(self):
+        # run_commands is also called with paths that have no run/ (e.g. in command-construction tests)
+        local_dir = project.local_build_context("/tmp/x")
+        self.assertTrue(local_dir.startswith(project.LOCAL_BUILD_CACHE_ROOT))
+        self.assertEqual(project.local_build_context("/tmp/x"), local_dir)    # stable across calls
+
+    def test_symlink_scan_skips_directories_with_many_entries(self):
+        import unittest.mock
+        with tempfile.TemporaryDirectory() as base:
+            base = os.path.realpath(base)
+            proj, data = os.path.join(base, "proj"), os.path.join(base, "data")
+            os.makedirs(os.path.join(proj, "datasets", "deep"))
+            os.makedirs(os.path.join(proj, "small"))
+            os.makedirs(data)
+            for i in range(6):
+                open(os.path.join(proj, "datasets", f"f{i}"), "w").close()
+            os.symlink(data, os.path.join(proj, "datasets", "deep", "hidden"))   # not searched: big parent
+            os.symlink(data, os.path.join(proj, "datasets", "link"))              # entry of the big dir: found
+            with unittest.mock.patch.object(project, "MAX_SCAN_DIR_ENTRIES", 5):
+                self.assertEqual(project.symlink_mounts(proj), [(data, data)])
+                os.remove(os.path.join(proj, "datasets", "link"))
+                self.assertEqual(project.symlink_mounts(proj), [])
+            self.assertEqual(project.symlink_mounts(proj), [(data, data)])        # with the default limit
+
+    def test_symlink_scan_announces_when_slow(self):
+        import unittest.mock
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "a", "b"))
+            with unittest.mock.patch.object(project, "SCAN_NOTICE_SECONDS", -1), \
+                    unittest.mock.patch.object(project.enb.logger, "verbose") as verbose:
+                project.symlink_mounts(d)
+            self.assertTrue(any("scanning the project for symlinks" in str(c) for c in verbose.call_args_list))
+
     def test_init_command_is_gone(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertNotEqual(enb_cli("init", cwd=d).returncode, 0)
@@ -113,6 +267,40 @@ class TestRun(unittest.TestCase):
         # The build command is not affected
         self.assertFalse(any("shm" in a or a == "--cpus" for a in project.run_commands(
             "/tmp/x", [(0.0, "s0_a.py")], "podman", engine_opts=["--cpus", "2"])[0]))
+
+    def test_gpu_args(self):
+        import unittest.mock
+        cdi_ok = lambda path, mode: True
+        with unittest.mock.patch("os.path.exists", lambda p: True):
+            with unittest.mock.patch("os.access", cdi_ok):
+                self.assertEqual(project.gpu_args("podman"), (["--device", "nvidia.com/gpu=all"], None))
+                self.assertEqual(project.gpu_args("/usr/bin/podman", ["--cpus", "2"])[0],
+                                 ["--device", "nvidia.com/gpu=all"])
+                # The user's choice wins
+                self.assertEqual(project.gpu_args("podman", ["--device", "nvidia.com/gpu=0"]), ([], None))
+                self.assertEqual(project.gpu_args("podman", ["--device=nvidia.com/gpu=0"]), ([], None))
+                self.assertEqual(project.gpu_args("docker", ["--gpus", "device=1"]), ([], None))
+                # An unrelated --device does not disable the GPU
+                self.assertEqual(project.gpu_args("podman", ["--device", "/dev/fuse"])[0],
+                                 ["--device", "nvidia.com/gpu=all"])
+            with unittest.mock.patch("shutil.which", lambda name: "/usr/bin/" + name):
+                self.assertEqual(project.gpu_args("docker"), (["--gpus", "all"], None))
+            # GPU but no toolkit
+            with unittest.mock.patch("os.access", lambda path, mode: False), \
+                    unittest.mock.patch("shutil.which", lambda name: None):
+                for engine in ("podman", "docker"):
+                    args, message = project.gpu_args(engine)
+                    self.assertEqual(args, [])
+                    self.assertIn("nvidia-container-toolkit", message)
+        # No GPU in the host
+        with unittest.mock.patch("os.path.exists", lambda p: False):
+            self.assertEqual(project.gpu_args("podman"), ([], None))
+            command = project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman")[1]
+            self.assertNotIn("nvidia.com/gpu=all", command)
+        with unittest.mock.patch("os.path.exists", lambda p: True), unittest.mock.patch("os.access", cdi_ok):
+            command = project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman")[1]
+            self.assertIn("nvidia.com/gpu=all", command)
+            self.assertLess(command.index("nvidia.com/gpu=all"), command.index("-w"))
 
     def test_symlink_mounts(self):
         with tempfile.TemporaryDirectory() as base:

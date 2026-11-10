@@ -13,7 +13,6 @@ import os
 import glob
 import shutil
 import tempfile
-import jinja2
 import stat
 
 from .installable import Installable, InstallableMeta
@@ -49,6 +48,11 @@ class Template(Installable, metaclass=MetaTemplate):
     # Files in the template's source dir ending with templatable_extension
     # are subject to jinja templating upon installation.
     templatable_extension = ".enbt"
+
+    # jinja2 is only needed by the templating mechanism itself, not by every enb user, so it is a
+    # required_pip_module of Template (inherited by every template_* subclass) instead of a core
+    # enb dependency. See install() below for why it must be installed explicitly here.
+    required_pip_modules = ["jinja2>=3.1.2"]
 
     @classmethod
     def get_fields(cls, original_fields=None):
@@ -103,6 +107,12 @@ class Template(Installable, metaclass=MetaTemplate):
         # If there are required fields, satisfy them or fail
         fields = cls.get_fields(original_fields=fields)
 
+        # Template.install() does not call super().install() (it reimplements copying the source dir
+        # itself, since templated files need per-file jinja processing instead of a plain copytree), so
+        # required_pip_modules (jinja2) is not installed automatically: do it explicitly, before it is
+        # needed below.
+        cls.install_required_pip_modules()
+
         template_src_dir = os.path.dirname(os.path.abspath(inspect.getfile(cls)))
         for input_path in glob.glob(os.path.join(template_src_dir, "**", "*"), recursive=True):
             if "__pycache__" in input_path:
@@ -128,6 +138,7 @@ class Template(Installable, metaclass=MetaTemplate):
 
             os.makedirs(os.path.dirname(output_path), exist_ok=True)
             if is_templatable:
+                import jinja2  # deferred: only needed here, now that install_required_pip_modules() ran
                 with tempfile.NamedTemporaryFile(mode="w+") as templated_file:
                     jinja_env = jinja2.Environment(
                         loader=jinja2.FileSystemLoader(os.path.dirname(os.path.abspath(input_path))),
