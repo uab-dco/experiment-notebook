@@ -106,9 +106,10 @@ def _get_cli_parser():
         help="Run the stage scripts s<x.y>_*.py of the working dir, in the order of x.y, "
              "inside the container defined in run/.")
     cli_parser.run_parser.add_argument(
-        "args", nargs=argparse.REMAINDER, metavar="[--engine E] [--dry-run] [stage] [script options]",
+        "args", nargs=argparse.REMAINDER, metavar="[--engine E] [--dry-run] [--opts OPTIONS] [stage] [script options]",
         help="Options of `enb run` (--engine E: container engine, default podman then docker; --dry-run: only show "
-             "the container commands) go first. Then an optional stage, given as its number x.y (e.g., 0 or 1.5) or "
+             "the container commands; --opts \"OPTIONS\": extra options appended to `<engine> run`, e.g. "
+             "--opts \"--shm-size=8g\"; by default --shm-size is 90%% of the host RAM) go first. Then an optional stage, given as its number x.y (e.g., 0 or 1.5) or "
              "its script name, to run only that one (default: all stages). Any further arguments, "
              "e.g. `enb run --chunk_size 256` or `enb run 1.5 --chunk_size 256`, are passed to the script "
              "of every selected stage.")
@@ -371,9 +372,10 @@ def main():
         return
     elif cli_options.command == "run":
         try:
-            engine, dry_run, stage, script_args = enb.project.split_run_args(
+            engine, dry_run, stage, script_args, engine_opts = enb.project.split_run_args(
                 sys.argv[sys.argv.index("run") + 1:])
-            sys.exit(enb.project.run_project(stage, engine=engine, dry_run=dry_run, script_args=script_args))
+            sys.exit(enb.project.run_project(stage, engine=engine, dry_run=dry_run, script_args=script_args,
+                                             engine_opts=engine_opts))
         except (ValueError, RuntimeError) as ex:
             print(f"Error: {ex}")
             sys.exit(1)

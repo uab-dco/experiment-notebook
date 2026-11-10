@@ -97,6 +97,23 @@ class TestRun(unittest.TestCase):
         self.assertIn("PYTHONUNBUFFERED=1", commands[1])
         self.assertEqual(commands[1][-2:], ["s0_a.py", "--opt"])
 
+    def test_run_command_shm_size_default_and_opts(self):
+        ram = project.host_ram_bytes()
+        self.assertGreater(ram, 0)
+        command = project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman")[1]
+        self.assertIn(f"--shm-size={int(ram * 0.9)}", command)
+        command = project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman", engine_opts=["--cpus", "2"])[1]
+        self.assertIn(f"--shm-size={int(ram * 0.9)}", command)
+        self.assertEqual(command[command.index("--cpus") + 1], "2")
+        self.assertLess(command.index("--cpus"), command.index("-w"))
+        for user_opts in (["--shm-size=1g"], ["--shm-size", "1g"]):
+            command = project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman", engine_opts=user_opts)[1]
+            self.assertEqual([a for a in command if a.startswith("--shm-size")], user_opts[:1])
+            self.assertEqual(sum("shm" in a for a in command), 1)
+        # The build command is not affected
+        self.assertFalse(any("shm" in a or a == "--cpus" for a in project.run_commands(
+            "/tmp/x", [(0.0, "s0_a.py")], "podman", engine_opts=["--cpus", "2"])[0]))
+
     def test_symlink_mounts(self):
         with tempfile.TemporaryDirectory() as base:
             base = os.path.realpath(base)
@@ -195,11 +212,25 @@ class TestRun(unittest.TestCase):
 
     def test_split_run_args(self):
         split = project.split_run_args
-        self.assertEqual(split([]), (None, False, None, []))
-        self.assertEqual(split(["--opt", "3", "-v"]), (None, False, None, ["--opt", "3", "-v"]))
-        self.assertEqual(split(["1.5", "--opt", "3"]), (None, False, "1.5", ["--opt", "3"]))
-        self.assertEqual(split(["--dry-run", "--engine=docker", "s1_b", "--", "-x"]), ("docker", True, "s1_b", ["-x"]))
-        self.assertEqual(split(["--engine", "podman", "--a", "b"]), ("podman", False, None, ["--a", "b"]))
+        self.assertEqual(split([]), (None, False, None, [], []))
+        self.assertEqual(split(["--opt", "3", "-v"]), (None, False, None, ["--opt", "3", "-v"], []))
+        self.assertEqual(split(["1.5", "--opt", "3"]), (None, False, "1.5", ["--opt", "3"], []))
+        self.assertEqual(split(["--dry-run", "--engine=docker", "s1_b", "--", "-x"]),
+                         ("docker", True, "s1_b", ["-x"], []))
+        self.assertEqual(split(["--engine", "podman", "--a", "b"]), ("podman", False, None, ["--a", "b"], []))
+        self.assertEqual(split(["--opts", "--shm-size=1g --cpus 2", "1.5", "--opts", "x"]),
+                         (None, False, "1.5", ["--opts", "x"], ["--shm-size=1g", "--cpus", "2"]))
+        self.assertEqual(split(["--opts=--memory 4g", "--dry-run"])[4], ["--memory", "4g"])
+
+    def test_dry_run_shows_shm_size_and_opts(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "s0_a.py"), "w").close()
+            text = plain(enb_cli("run", "--dry-run", cwd=d).stdout)
+            self.assertIn("--shm-size=", text)
+            text = plain(enb_cli("run", "--dry-run", "--opts", "--shm-size=3g --cpus 2", cwd=d).stdout).replace("\n", "")
+            self.assertIn("--shm-size=3g", text)
+            self.assertIn("--cpus", text)
+            self.assertEqual(text.count("--shm-size"), 1)
 
     def test_options_without_stage_go_to_all_scripts(self):
         with tempfile.TemporaryDirectory() as d:

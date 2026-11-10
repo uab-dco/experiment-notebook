@@ -294,6 +294,8 @@ def image_name(project_dir):
 
 
 MAX_SYMLINK_MOUNTS = 256
+# Fraction of the host RAM passed as --shm-size to the container (a ceiling, used on demand)
+SHM_RAM_FRACTION = 0.9
 CONTAINER_PROJECT_DIR = "/work"
 #: Container paths that a mount must never shadow.
 FORBIDDEN_MOUNT_ROOTS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/proc", "/sys", "/dev", "/opt/enb_src")
@@ -405,9 +407,33 @@ def run_build(command, cwd):
     return status
 
 
-def run_commands(project_dir, stages, engine, script_args=()):
+def host_ram_bytes():
+    """Return the total RAM of the host in bytes, or None if it cannot be determined."""
+    try:
+        with open("/proc/meminfo") as meminfo:
+            for line in meminfo:
+                if line.startswith("MemTotal:"):
+                    return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def default_shm_size_args(engine_opts=()):
+    """Return the --shm-size argument for `<engine> run`: 90% of the host RAM, which is only a ceiling
+    (/dev/shm is RAM-backed and used on demand). The container engines default to 64 MB, too small for
+    the row context of big tables. Return [] if the user's engine options already set --shm-size
+    (theirs wins) or the host RAM is unknown."""
+    if any(o == "--shm-size" or o.startswith("--shm-size=") for o in engine_opts):
+        return []
+    ram = host_ram_bytes()
+    return [f"--shm-size={int(ram * SHM_RAM_FRACTION)}"] if ram else []
+
+
+def run_commands(project_dir, stages, engine, script_args=(), engine_opts=()):
     """Return the list of commands (argument lists) that build the image and run each stage,
-    passing script_args to every stage script."""
+    passing script_args to every stage script. engine_opts are extra options of `<engine> run`."""
+    engine_opts = list(engine_opts)
     project_dir = os.path.abspath(project_dir)
     run_dir = os.path.join(project_dir, RUN_DIR_NAME)
     image = image_name(project_dir)
@@ -419,18 +445,20 @@ def run_commands(project_dir, stages, engine, script_args=()):
     # Symlinks to data outside the project (the recommended way to provide datasets) are mounted where the link points
     link_args = [a for host, cont in symlink_mounts(project_dir) for a in ("-v", f"{host}:{cont}")]
     for _, script in stages:
-        commands.append([engine, "run", "--rm", *tty_args, "-e", "PYTHONUNBUFFERED=1", *user_args, "-v", f"{project_dir}:/work", *link_args,
+        commands.append([engine, "run", "--rm", *tty_args, "-e", "PYTHONUNBUFFERED=1", *user_args,
+                         *default_shm_size_args(engine_opts), *engine_opts, "-v", f"{project_dir}:/work", *link_args,
                          "-w", "/work", image, "python", script, *script_args])
     return commands
 
 
 def split_run_args(tokens):
-    """Split the tokens following `enb run` into (engine, dry_run, stage, script_args).
-    The options of `enb run` itself (--engine, --dry-run) are only recognized before anything else.
+    """Split the tokens following `enb run` into (engine, dry_run, stage, script_args, engine_opts).
+    engine_opts is the list of extra container engine options given with --opts "<options>".
+    The options of `enb run` itself (--engine, --dry-run, --opts) are only recognized before anything else.
     Then, if the next token does not start with '-', it is the stage selector. Everything else
     (including a leading `--`) is passed unchanged to the script of every selected stage."""
     tokens = list(tokens)
-    engine, dry_run = None, False
+    engine, dry_run, engine_opts = None, False, []
     while tokens:
         if tokens[0] == "--dry-run":
             dry_run = True
@@ -440,17 +468,23 @@ def split_run_args(tokens):
             tokens = tokens[2:]
         elif tokens[0].startswith("--engine="):
             engine = tokens.pop(0).split("=", 1)[1]
+        elif tokens[0] == "--opts" and len(tokens) > 1:
+            engine_opts += shlex.split(tokens[1])
+            tokens = tokens[2:]
+        elif tokens[0].startswith("--opts="):
+            engine_opts += shlex.split(tokens.pop(0).split("=", 1)[1])
         else:
             break
     stage = tokens.pop(0) if tokens and not tokens[0].startswith("-") else None
     if tokens and tokens[0] == "--":
         tokens.pop(0)
-    return engine, dry_run, stage, tokens
+    return engine, dry_run, stage, tokens, engine_opts
 
 
-def run_project(selector=None, project_dir=".", engine=None, dry_run=False, script_args=()):
+def run_project(selector=None, project_dir=".", engine=None, dry_run=False, script_args=(), engine_opts=()):
     """Run the selected stages of the project in the container. Return the exit status.
-    script_args are passed to the script of every selected stage."""
+    script_args are passed to the script of every selected stage; engine_opts are extra options
+    appended to `<engine> run` (e.g. ["--shm-size=8g"])."""
     script_args = [a for a in script_args]
     if script_args and script_args[0] == "--":
         script_args = script_args[1:]
@@ -468,7 +502,7 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
             "(or set ENB_CONTAINER_ENGINE), or run the stage scripts manually from the project dir "
             "with the following requirements:\n"
             + (requirements or "(no container definition is available to list them)"))
-    commands = run_commands(project_dir, stages, found_engine or engine or "podman", script_args)
+    commands = run_commands(project_dir, stages, found_engine or engine or "podman", script_args, engine_opts)
     stage_names = [name for _, name in stages]
     for index, command in enumerate(commands):
         if dry_run:
