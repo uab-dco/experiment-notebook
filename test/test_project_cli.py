@@ -74,6 +74,75 @@ class TestFirstRun(unittest.TestCase):
             self.assertNotIn("add them", plain(result.stdout))
             self.assertIn("dependencies.txt in the project dir", plain(result.stdout).replace("\n", " "))
 
+    def test_project_dependencies_changes_are_picked_up(self):
+        with tempfile.TemporaryDirectory() as d:
+            project_file = os.path.join(d, "dependencies.txt")
+            run_file = os.path.join(d, "run", "dependencies.txt")
+            with open(project_file, "w") as f:
+                f.write("tifffile==2026.10.15\n")
+            project.create_container_definition(d)
+            self.assertFalse(project.sync_project_dependencies(d))          # nothing changed
+            with open(project_file, "w") as f:
+                f.write("tifffile==2026.10.15\ntorch==2.0.0\n")
+            self.assertTrue(project.sync_project_dependencies(d))
+            with open(run_file) as f:
+                self.assertIn("torch==2.0.0", f.read())
+            with open(run_file + ".bak") as f:
+                self.assertNotIn("torch==2.0.0", f.read())
+            self.assertFalse(project.sync_project_dependencies(d))          # now in sync
+            # Without a project file, the file of run/ is the user's
+            os.remove(project_file)
+            with open(run_file, "a") as f:
+                f.write("mine==1\n")
+            self.assertFalse(project.sync_project_dependencies(d))
+            with open(run_file) as f:
+                self.assertIn("mine==1", f.read())
+
+    def test_build_is_skipped_if_nothing_changed(self):
+        import unittest.mock
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "s0_a.py"), "w").close()
+            project.create_container_definition(d)
+            with unittest.mock.patch.object(project, "image_exists", lambda engine, image: True):
+                self.assertFalse(project.build_is_up_to_date("podman", d))     # never built
+                with open(os.path.join(d, "run", project.BUILD_HASH_NAME), "w") as f:
+                    f.write(project.build_inputs_hash(d) + "\n")
+                self.assertTrue(project.build_is_up_to_date("podman", d))
+                with open(os.path.join(d, "run", "dependencies.txt"), "a") as f:
+                    f.write("torch\n")
+                self.assertFalse(project.build_is_up_to_date("podman", d))    # changed
+            with open(os.path.join(d, "run", project.BUILD_HASH_NAME), "w") as f:
+                f.write(project.build_inputs_hash(d) + "\n")
+            with unittest.mock.patch.object(project, "image_exists", lambda engine, image: False):
+                self.assertFalse(project.build_is_up_to_date("podman", d))    # image removed
+
+    def test_symlink_scan_skips_directories_with_many_entries(self):
+        import unittest.mock
+        with tempfile.TemporaryDirectory() as base:
+            base = os.path.realpath(base)
+            proj, data = os.path.join(base, "proj"), os.path.join(base, "data")
+            os.makedirs(os.path.join(proj, "datasets", "deep"))
+            os.makedirs(os.path.join(proj, "small"))
+            os.makedirs(data)
+            for i in range(6):
+                open(os.path.join(proj, "datasets", f"f{i}"), "w").close()
+            os.symlink(data, os.path.join(proj, "datasets", "deep", "hidden"))   # not searched: big parent
+            os.symlink(data, os.path.join(proj, "datasets", "link"))              # entry of the big dir: found
+            with unittest.mock.patch.object(project, "MAX_SCAN_DIR_ENTRIES", 5):
+                self.assertEqual(project.symlink_mounts(proj), [(data, data)])
+                os.remove(os.path.join(proj, "datasets", "link"))
+                self.assertEqual(project.symlink_mounts(proj), [])
+            self.assertEqual(project.symlink_mounts(proj), [(data, data)])        # with the default limit
+
+    def test_symlink_scan_announces_when_slow(self):
+        import unittest.mock
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "a", "b"))
+            with unittest.mock.patch.object(project, "SCAN_NOTICE_SECONDS", -1), \
+                    unittest.mock.patch.object(project.enb.logger, "verbose") as verbose:
+                project.symlink_mounts(d)
+            self.assertTrue(any("scanning the project for symlinks" in str(c) for c in verbose.call_args_list))
+
     def test_init_command_is_gone(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertNotEqual(enb_cli("init", cwd=d).returncode, 0)

@@ -12,6 +12,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/05"
 
 import ast
+import hashlib
 import importlib.metadata
 import json
 import os
@@ -20,6 +21,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 import urllib.parse
 import urllib.request
 
@@ -33,7 +35,7 @@ FIRST_RUN_MESSAGE = (
     "\nenb run: no container definition found, so a default one was created in {run}/ ({cont}, {deps}).\n"
     "  >> If your stage scripts import packages other than enb's own dependencies, add them to\n"
     "  >> {run}/{deps} (one pip requirement per line, e.g. `tifffile==2026.10.15`).\n"
-    "  >> The container is rebuilt on every `enb run`, so the change is picked up the next time.\n")
+    "  >> The container is rebuilt when {run}/{deps} or the Containerfile change.\n")
 STAGE_RE = re.compile(r"^s(\d+(?:\.\d+)?)_.+\.py$")
 STAGE_NUMBER_RE = re.compile(r"^\d+(?:\.\d+)?$")
 
@@ -159,6 +161,77 @@ def _copy_enb_source(source_root, destination):
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
 
 
+PROJECT_DEPENDENCIES_HASH_NAME = ".project_dependencies.sha256"
+
+
+def _file_sha256(path):
+    with open(path, "rb") as input_file:
+        return hashlib.sha256(input_file.read()).hexdigest()
+
+
+def _enb_requirements(info):
+    if info["mode"] == "source":
+        return _requirements_from_setup(info["source_root"])
+    dist_requires = importlib.metadata.distribution("enb").requires \
+        if info["mode"] in ("pypi", "vcs") and _dist_installed() else None
+    return [r for r in (dist_requires or []) if "extra ==" not in r]
+
+
+def _dependencies_file_text(target_dir, requirements):
+    """Return the text of run/dependencies.txt: the pinned requirements of enb followed by the contents of
+    the project's dependencies.txt, if there is one."""
+    project_dependencies = os.path.join(os.path.abspath(target_dir), DEPENDENCIES_FILE_NAME)
+    dependency_lines = pinned_dependencies(requirements)
+    header = ("# Pinned pip dependencies of enb (versions installed when this file was created).\n"
+              "# ADD THE PYTHON PACKAGES REQUIRED BY YOUR STAGE SCRIPTS BELOW (one pip requirement per line,\n"
+              "# pinned, e.g. tifffile==2026.10.15). The container installs them before enb.\n")
+    if os.path.isfile(project_dependencies):
+        with open(project_dependencies) as project_file:
+            dependency_lines = merge_dependencies(dependency_lines, project_file.read())
+        header = ("# Pinned pip dependencies of enb (versions installed when this file was created), followed by\n"
+                  f"# the contents of the project's {DEPENDENCIES_FILE_NAME}. `enb run` writes this file again\n"
+                  f"# (keeping the old one as {DEPENDENCIES_FILE_NAME}.bak) whenever that file changes:\n"
+                  "# edit the project's file, not this one.\n")
+    return header + "\n".join(dependency_lines) + "\n"
+
+
+def _write_project_dependencies_hash(target_dir):
+    """Record the hash of the project's dependencies.txt used to write run/dependencies.txt."""
+    project_dependencies = os.path.join(os.path.abspath(target_dir), DEPENDENCIES_FILE_NAME)
+    hash_path = os.path.join(os.path.abspath(target_dir), RUN_DIR_NAME, PROJECT_DEPENDENCIES_HASH_NAME)
+    if os.path.isfile(project_dependencies):
+        with open(hash_path, "w") as hash_file:
+            hash_file.write(_file_sha256(project_dependencies) + "\n")
+    elif os.path.exists(hash_path):
+        os.remove(hash_path)
+
+
+def sync_project_dependencies(target_dir="."):
+    """If the project's dependencies.txt is new or changed since run/dependencies.txt was written, write
+    run/dependencies.txt again from it (the old one is kept as dependencies.txt.bak). Return True if rewritten."""
+    target_dir = os.path.abspath(target_dir)
+    run_dir = os.path.join(target_dir, RUN_DIR_NAME)
+    project_dependencies = os.path.join(target_dir, DEPENDENCIES_FILE_NAME)
+    run_dependencies = os.path.join(run_dir, DEPENDENCIES_FILE_NAME)
+    if not (os.path.isfile(project_dependencies) and os.path.isfile(run_dependencies)):
+        return False
+    try:
+        with open(os.path.join(run_dir, PROJECT_DEPENDENCIES_HASH_NAME)) as hash_file:
+            stored = hash_file.read().strip()
+    except OSError:
+        stored = None
+    if stored == _file_sha256(project_dependencies):
+        return False
+    requirements = _enb_requirements(_enb_install_info())
+    shutil.copy2(run_dependencies, run_dependencies + ".bak")
+    with open(run_dependencies, "w") as output_file:
+        output_file.write(_dependencies_file_text(target_dir, requirements))
+    _write_project_dependencies_hash(target_dir)
+    enb.logger.verbose(f"enb run: {DEPENDENCIES_FILE_NAME} changed, so {RUN_DIR_NAME}/{DEPENDENCIES_FILE_NAME} "
+                       f"was written again (the old one is {DEPENDENCIES_FILE_NAME}.bak)")
+    return True
+
+
 def create_container_definition(target_dir="."):
     """Create run/Containerfile, run/dependencies.txt and, if enb is installed from source,
     run/enb_src with a copy of it. Existing Containerfile and dependencies.txt are kept.
@@ -183,19 +256,9 @@ def create_container_definition(target_dir="."):
         requirements = [r for r in (dist_requires or []) if "extra ==" not in r]
         install_lines = f"RUN pip install --no-cache-dir --no-deps '{info['requirement']}'\n"
 
-    project_dependencies = os.path.join(os.path.abspath(target_dir), DEPENDENCIES_FILE_NAME)
-    dependency_lines = pinned_dependencies(requirements)
-    header = ("# Pinned pip dependencies of enb (versions installed when this file was created).\n"
-              "# ADD THE PYTHON PACKAGES REQUIRED BY YOUR STAGE SCRIPTS BELOW (one pip requirement per line,\n"
-              "# pinned, e.g. tifffile==2026.10.15). The container installs them before enb.\n")
-    from_project = os.path.isfile(project_dependencies)
-    if from_project:
-        with open(project_dependencies) as project_file:
-            dependency_lines = merge_dependencies(dependency_lines, project_file.read())
-        header = ("# Pinned pip dependencies of enb (versions installed when this file was created), followed by\n"
-                  f"# the contents of the project's {DEPENDENCIES_FILE_NAME} (copied when this file was created;\n"
-                  "# edit THIS file from now on, `enb run` does not copy it again).\n")
-    _write_if_missing(os.path.join(run_dir, DEPENDENCIES_FILE_NAME), header + "\n".join(dependency_lines) + "\n")
+    _write_if_missing(os.path.join(run_dir, DEPENDENCIES_FILE_NAME),
+                      _dependencies_file_text(target_dir, requirements))
+    _write_project_dependencies_hash(target_dir)
     python_version = f"{sys.version_info.major}.{sys.version_info.minor}"
     _write_if_missing(os.path.join(run_dir, CONTAINER_FILE_NAME),
                       f"# Container used by `enb run`. Edit {DEPENDENCIES_FILE_NAME} to add packages.\n"
@@ -205,10 +268,10 @@ def create_container_definition(target_dir="."):
                       f"{install_lines}"
                       f"ENV PYTHONUNBUFFERED=1\n"
                       f"WORKDIR /work\n")
-    if from_project:
+    if os.path.isfile(os.path.join(os.path.abspath(target_dir), DEPENDENCIES_FILE_NAME)):
         enb.logger.verbose(f"\nenb run: no container definition found, so one was created in {RUN_DIR_NAME}/ with the pip "
-              f"dependencies of enb plus those of {DEPENDENCIES_FILE_NAME} in the project dir (copied now; "
-              f"to change them, edit {RUN_DIR_NAME}/{DEPENDENCIES_FILE_NAME}).\n")
+              f"dependencies of enb plus those of {DEPENDENCIES_FILE_NAME} in the project dir (they are copied "
+              f"again whenever that file changes).\n")
     else:
         enb.logger.verbose(FIRST_RUN_MESSAGE.format(run=RUN_DIR_NAME, deps=DEPENDENCIES_FILE_NAME,
                                                     cont=CONTAINER_FILE_NAME))
@@ -300,6 +363,11 @@ CONTAINER_PROJECT_DIR = "/work"
 #: Container paths that a mount must never shadow.
 FORBIDDEN_MOUNT_ROOTS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/proc", "/sys", "/dev", "/opt/enb_src")
 SKIPPED_SCAN_DIRS = (RUN_DIR_NAME, ".git", "__pycache__")
+#: Directories with more entries than this are not searched for symlinks in their subdirectories (the dataset
+#: directories with many files are not where the links are, and walking them can take minutes on remote file systems).
+MAX_SCAN_DIR_ENTRIES = 5000
+#: Seconds of scanning after which the user is told what is happening
+SCAN_NOTICE_SECONDS = 3
 
 
 def _is_inside(path, directory):
@@ -308,7 +376,8 @@ def _is_inside(path, directory):
 
 def symlink_mounts(project_dir):
     """Return the list of (host_path, container_path) bind mounts needed so that every symlink under project_dir
-    (searched recursively, not following symlinks; `run/`, `.git` and `__pycache__` are skipped) works inside the
+    (searched recursively, not following symlinks; `run/`, `.git` and `__pycache__` are skipped, and so are the
+    subdirectories of directories with more than MAX_SCAN_DIR_ENTRIES entries) works inside the
     container, where the project is mounted at /work.
 
     For each symlink, the text of the link is resolved as it would be inside the container (relative to the
@@ -346,13 +415,31 @@ def symlink_mounts(project_dir):
             raise ValueError(f"Symlinks need two different host paths at the same container path {dest_container}: "
                              f"{mounts[dest_container]} and {dest_host}.")
 
-    for root, dirnames, filenames in os.walk(project_dir):
-        dirnames[:] = [d for d in dirnames if d not in SKIPPED_SCAN_DIRS[1:]
-                       and not (root == project_dir and d == RUN_DIR_NAME)]
-        for name in dirnames + filenames:
-            path = os.path.join(root, name)
-            if os.path.islink(path):
-                follow(path, container_path(path))
+    scan_start = time.time()
+    announced = False
+    pending = [project_dir]
+    while pending:
+        directory = pending.pop()
+        if not announced and time.time() - scan_start > SCAN_NOTICE_SECONDS:
+            enb.logger.verbose(f"enb run: scanning the project for symlinks (slow, e.g. a remote file system): "
+                               f"now in {directory}")
+            announced = True
+        # scandir gives the file type without one stat per file (a stat per file is very slow on remote file systems)
+        try:
+            with os.scandir(directory) as iterator:
+                entries = list(iterator)
+        except OSError:
+            continue  # unreadable or vanished directory (os.walk ignores these errors too)
+        for entry in entries:
+            if entry.is_symlink():
+                follow(entry.path, container_path(entry.path))
+        if len(entries) > MAX_SCAN_DIR_ENTRIES:
+            enb.logger.verbose(f"enb run: not looking for symlinks inside {directory}: it has {len(entries)} entries")
+            continue
+        for entry in entries:
+            if entry.is_dir(follow_symlinks=False) and entry.name not in SKIPPED_SCAN_DIRS[1:] \
+                    and not (directory == project_dir and entry.name == RUN_DIR_NAME):
+                pending.append(entry.path)
     for link, text in dangling:
         enb.logger.warn(f"The symlink {link} -> {text} points outside the project and its target does not exist; "
               f"it will not work in the container.")
@@ -405,6 +492,38 @@ def run_build(command, cwd):
     else:
         enb.logger.verbose("enb run: the container is ready")
     return status
+
+
+BUILD_HASH_NAME = ".build.sha256"
+
+
+def build_inputs_hash(project_dir):
+    """Hash of what decides the image: run/Containerfile and run/dependencies.txt (enb_src is only copied when
+    run/ is created, so a new enb version means deleting run/)."""
+    digest = hashlib.sha256()
+    for name in (CONTAINER_FILE_NAME, DEPENDENCIES_FILE_NAME):
+        digest.update(name.encode())
+        path = os.path.join(project_dir, RUN_DIR_NAME, name)
+        if os.path.isfile(path):
+            with open(path, "rb") as input_file:
+                digest.update(input_file.read())
+    return digest.hexdigest()
+
+
+def image_exists(engine, image):
+    command = [engine, "image", "exists", image] if os.path.basename(engine) == "podman" \
+        else [engine, "image", "inspect", image]
+    return subprocess.call(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+
+
+def build_is_up_to_date(engine, project_dir):
+    """True if the image was built from the current Containerfile and dependencies and still exists."""
+    try:
+        with open(os.path.join(project_dir, RUN_DIR_NAME, BUILD_HASH_NAME)) as hash_file:
+            stored = hash_file.read().strip()
+    except OSError:
+        return False
+    return stored == build_inputs_hash(project_dir) and image_exists(engine, image_name(project_dir))
 
 
 def host_ram_bytes():
@@ -536,6 +655,7 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
     gpu_message = gpu_args(found_engine or engine or "podman", engine_opts)[1]
     if gpu_message:
         enb.logger.warn(gpu_message)
+    sync_project_dependencies(project_dir)
     commands = run_commands(project_dir, stages, found_engine or engine or "podman", script_args, engine_opts)
     stage_names = [name for _, name in stages]
     for index, command in enumerate(commands):
@@ -545,7 +665,14 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
             continue
         # Only the image build is captured; the stages run with the terminal attached, untouched
         if index == 0:
+            if build_is_up_to_date(found_engine, project_dir):
+                enb.logger.verbose("enb run: the container is up to date (no change in the Containerfile or "
+                                   f"{DEPENDENCIES_FILE_NAME}), not building it")
+                continue
             status = run_build(command, project_dir)
+            if status == 0:
+                with open(os.path.join(project_dir, RUN_DIR_NAME, BUILD_HASH_NAME), "w") as hash_file:
+                    hash_file.write(build_inputs_hash(project_dir) + "\n")
         else:
             enb.logger.verbose(f"enb run: running {stage_names[index - 1]}")
             status = subprocess.call(command, cwd=project_dir)
