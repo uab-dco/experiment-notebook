@@ -2255,44 +2255,6 @@ class SummaryTable(ATable):
         return index
 
 
-def string_or_float(cell_value):
-    """Takes the input value from an |ATable| cell and returns either its
-    float value or its string value. In the latter case, one level of
-    surrounding ' or " is removed from the value before returning. :return:
-    the string or float value given by cell_value
-    """
-    try:
-        v = float(cell_value)
-    except ValueError:
-        v = str(cell_value)
-        v = v.strip()
-        if (v.startswith("'") and v.endswith("'")) \
-                or (v.startswith('"') and v.endswith('"')):
-            v = v[1:-1]
-    return v
-
-
-def get_nonscalar_value(cell_value):
-    """Parse a |DataFrame|'s cell value in a column declared to contain
-    non-scalar types, i.e., dict, list or tuple.
-    Return an instance of one of those types.
-
-    If cell_value is a string, ast is employed to parse it.
-    If cell_Value is a dict, list or tuple, it is returned without modification.
-    Otherwise, an error is raised.
-
-    Note that |ATable| subclasses produce dataframes with the intended data
-    types also for non-scalar types. This method is provided as a convenience
-    tool for the case when raw CSV files produced by |enb| are read directly,
-    and not through |ATable|'s persistence system.
-    """
-    if isinstance(cell_value, (dict, list, tuple)):
-        return cell_value
-    if isinstance(cell_value, str):
-        return ast.literal_eval(cell_value)
-    raise ValueError(f"Cannot identify non-scalar value {repr(cell_value)}")
-
-
 def persistence_folder_of(csv_support_path):
     """Return the folder of the Parquet persistence that corresponds to a table's csv_support_path, or None
     if there is no persistence (empty path or os.devnull). `dir/persistence_MyTable.csv` -> `dir/MyTable.parquet`;
@@ -2305,12 +2267,6 @@ def persistence_folder_of(csv_support_path):
     if stem.startswith("persistence_") and len(stem) > len("persistence_"):
         stem = stem[len("persistence_"):]
     return os.path.join(directory, stem + ".parquet")
-
-
-def _is_nan_float(value):
-    """Return True if and only if value is a float NaN, i.e., how pandas reads empty CSV cells.
-    """
-    return isinstance(value, float) and math.isnan(value)
 
 
 def check_unique_indices(df):

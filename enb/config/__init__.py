@@ -48,8 +48,6 @@ is initialized for each of those process, with the catch that ray does **not** p
 Therefore, different enb.config.option values would be present in the parent script and the ray workers.
 To mitigate this problem, an `options` parameter is defined and passed to many these functions,
 e.g., with `f.remote(options=ray.put(enb.config.options))` if f is your `@enb.parallel.parallel`-decorated function.
-The `@enb.config.propagates_options` decorator provides a slightly cleaner way of automating
-this mitigation.
 
 ## enb.config.ini file-based configuration
 
@@ -79,7 +77,7 @@ __since__ = "2021/08/01"
 # enb.config.ini : file-based config management
 from .aini import ini
 # enb.config.options : CLI-based config management, defaulting to enb.config.ini
-from .aoptions import propagates_options, get_options, set_options
+from .aoptions import set_options
 
 options = aoptions.Options()
 assert options is aoptions.Options(), "Singleton not working"

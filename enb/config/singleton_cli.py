@@ -58,35 +58,10 @@ class ValidationAction(argparse.Action):
         setattr(namespace, self.dest, value)
 
 
-class ValidationTemplateNameAction(ValidationAction):
-    """Validate that a name for a template is propper
-    """
-
-    @classmethod
-    def assert_valid_value(cls, value):
-        assert value, f"Cannot name template {value}"
-
-
-class ListAddOptionsAction(ValidationAction):
-    @classmethod
-    def assert_valid_value(cls, value):
-        print(cls._subparsers_template)
-        assert True, ""
-
-
 class PathAction(ValidationAction):
     @classmethod
     def modify_value(cls, value):
         return os.path.abspath(os.path.realpath(os.path.expanduser(value)))
-
-
-class ReadableFileAction(PathAction):
-    """Validate that an argument is an existing file.
-    """
-
-    @classmethod
-    def assert_valid_value(cls, value):
-        return os.path.isfile(value) and os.access(value, os.R_OK)
 
 
 class ExistingDirAction(PathAction):
@@ -183,15 +158,6 @@ class PositiveFloatAction(ValidationAction):
     @classmethod
     def assert_valid_value(cls, value):
         assert float(value) > 0
-
-
-class NonnegativeFloatAction(ValidationAction):
-    """Check that a numerical value is greater or equal than zero.
-    """
-
-    @classmethod
-    def assert_valid_value(cls, value):
-        assert float(value) >= 0
 
 
 class PositiveIntegerAction(PositiveFloatAction):

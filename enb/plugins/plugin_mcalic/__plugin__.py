@@ -16,6 +16,7 @@ class MCALICPlugin(enb.plugins.Plugin):
         ("https://github.com/miguelinux314/experiment-notebook/blob/dev/contrib/mcalic/Mcalic_dec_nl?raw=true",
          "Mcalic_dec_nl"),
     ]
+    required_pip_modules = ["sortedcontainers"]
     tested_on = {"linux"}
     
     @classmethod

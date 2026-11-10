@@ -10,7 +10,6 @@ import re
 import pdb
 import signal
 import socket
-import csv
 import time
 import rich
 
@@ -156,64 +155,12 @@ class CircularList(list):
         return super().__getitem__(item % len(self))
 
 
-class LapTimer:
-    """Keep track of time duration similar to a lap timer. Useful to track
-    the time elapsed between consecutive calls to print_lap.
-    """
-
-    # pylint: disable=too-few-public-methods
-
-    def __init__(self):
-        self.last_time = time.time()
-
-    def print_lap(self, msg=None):
-        """Print the elapsed time since the last time this method was called,
-        or when this instance was created if it is the first time this method
-        is called.
-        """
-        print(f"Elapsed{' ' + msg if msg is not None else ''}: "
-              f"{time.time() - self.last_time}")
-        self.last_time = time.time()
-
-
 def class_to_fqn(cls):
     """Given a class (type instance), return its fully qualified name (FQN).
     """
     return f"{str(cls.__module__) + '.' if cls.__module__ is not None else ''}" \
            f"{cls.__name__}"
 
-
-def csv_to_latex_tabular(input_csv_path, output_tex_path, contains_header=True,
-                         use_booktabks=True):
-    """Read a CSV table from a file and output it as a latex table to another
-    file. The first row is assumed to be the header.
-
-    :param input_csv_path: path to a file containing CSV data.
-    :param output_tex_file: path where the tex contents are to be stored,
-      ready to be added to latex with the `input` command.
-    :param contains_header: if True, the first line is assumed to be a header
-      containing column names.
-    :param use_booktabs: if True, a booktabs-based decoration style is used
-      for the table. Otherwise, standard latex is used only.
-    """
-    with open(input_csv_path, "r", encoding="utf-8") as csv_file, \
-            open(output_tex_path, "w", encoding="utf-8") as tex_file:
-        tex_file.write("\\begin{tabular}{")
-
-        for i, row in enumerate(csv.reader(csv_file)):
-            if i == 0:
-                tex_file.write("l" * len(row) + "}\n")
-
-            if i == 0 and contains_header:
-                tex_file.write("\\toprule\n" if use_booktabks else "\\hline\n")
-                tex_file.write(
-                    " & ".join(f"\\textbf{{{escape_latex(c)}}}" for c in row) + r" \\" + "\n")
-                tex_file.write("\\midrule\n" if use_booktabks else "\\hline\n")
-            else:
-                tex_file.write(" & ".join(escape_latex(row)) + r" \\" + "\n")
-
-        tex_file.write("\\bottomrule\n" if use_booktabks else "\\hline\n")
-        tex_file.write("\\end{tabular}\n")
 
 def escape_latex(s):
     """Return a latex-scaped version of string s.
@@ -263,8 +210,8 @@ class BootstrapLogger:
     """
 
     def __init__(self):
-        from .config.aoptions import get_options
-        self.options = get_options()
+        from .config.aoptions import Options
+        self.options = Options()
         self.console = rich.console.Console(highlight=False, markup=False)
 
     def log(self, *args, style=None, **kwargs):

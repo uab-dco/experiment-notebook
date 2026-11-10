@@ -10,9 +10,7 @@ import filecmp
 import shutil
 
 import enb.atable
-from enb.config import get_options
-
-options = get_options(from_main=False)
+from enb.config import options
 
 import enb
 import enb.sets

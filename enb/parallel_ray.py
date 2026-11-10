@@ -537,10 +537,6 @@ def is_remote_node():
     return True
 
 
-def is_ray_initialized():
-    """Return True if and only if ray is enabled and initialized.
-    """
-    return is_ray_enabled() and ray.is_initialized
 
 
 def parallel_decorator(*args, **kwargs):

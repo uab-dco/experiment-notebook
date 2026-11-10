@@ -35,8 +35,6 @@ __since__ = "2019/08/04"
 
 import os
 import tempfile
-import functools
-import deprecation
 
 from .. import default_base_dataset_dir
 from .. import default_persistence_dir
@@ -547,13 +545,6 @@ class Options(GeneralOptions, ExecutionOptions, DirOptions, RayOptions, LoggingO
     pass
 
 
-@deprecation.deprecated(deprecated_in="0.2.7", removed_in="0.3.1")
-def get_options(from_main=False):
-    """Deprecated - use `from enb.config import options`.
-    """
-    return Options()
-
-
 def set_options(new_option_dict):
     """Update global options with a dictionary of values
     """
@@ -562,18 +553,3 @@ def set_options(new_option_dict):
             Options().__setattr__(k, v)
 
 
-def propagates_options(f):
-    """Decorator for local (as opposed to ray.remote) functions so that they
-    propagate options properly to child workers.
-    The decorated function must accept an "options" argument.
-    Furthermore, the current working dir is set to the project root so that
-    any relative paths stored are correctly handled.
-    """
-
-    @functools.wraps(f)
-    def wrapper(*args, **kwargs):
-        os.chdir(kwargs["options"].project_root)
-        set_options(kwargs["options"])
-        return f(*args, **kwargs)
-
-    return wrapper

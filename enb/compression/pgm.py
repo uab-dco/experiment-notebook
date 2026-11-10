@@ -234,22 +234,6 @@ def write_ppm(array, bytes_per_sample, output_path):
             array=array, file_or_path=output_file, dtype=np.uint8)
 
 
-def pgm_to_raw(input_path, output_path):
-    """Read a file in PGM format and write its contents in raw format,
-    which does not include any geometry or data type information.
-    """
-    enb.isets.dump_array_bsq(array=read_pgm(input_path),
-                             file_or_path=output_path)
-
-
-def ppm_to_raw(input_path, output_path):
-    """Read a file in PPM format and write its contents in raw format,
-    which does not include any geometry or data type information.
-    """
-    enb.isets.dump_array_bsq(array=read_ppm(input_path),
-                             file_or_path=output_path)
-
-
 def read_pam(input_path, byteorder='>'):
     """Return image data from a raw PAM file as a numpy array."""
     with open(input_path, 'rb') as input_file:

@@ -3,18 +3,37 @@
 
 # Current development version v2.0.0-dev
 
+- **Breaking change:** five confirmed-dead symbols removed (no callers anywhere in `enb`, and none in
+  `~/Dropbox/work/projects` either): `enb.config.singleton_cli.ValidationTemplateNameAction`,
+  `ListAddOptionsAction`, `ReadableFileAction` and `NonnegativeFloatAction` (orphaned `argparse.Action`
+  subclasses, never wired into any CLI option); `enb.parallel_ray.is_ray_initialized()` (also buggy:
+  it returned the bound method `ray.is_initialized` instead of calling it); `enb.atable.string_or_float`,
+  `get_nonscalar_value` and `_is_nan_float` (superseded by `enb.column_encoding`); `enb.sets.parallel_version_one_path` and
+  `version_one_path_local` (an unreachable two-function chain); `enb.compression.pgm.pgm_to_raw`,
+  `ppm_to_raw` (unused siblings of the PNG conversion helpers actually in use; unrelated to the
+  differently-implemented `ppm_to_raw` of the `template_ppm_to_raw` plugin, which is untouched).
 - `jinja2` is no longer a core dependency: it is only needed by the `Template` plugin mechanism
   (`enb plugin install <a template> <dir>`), which now declares it as a `required_pip_modules` of
   `enb.plugins.Template` (installed automatically, same as `h5py`/`sortedcontainers` for their
   plugins) instead of being imported at `enb` import time. New `Installable.install_required_pip_modules()`
   factors out that pip-install + project-`dependencies.txt`-sync step so `Template.install()` (which
   does not call `super().install()`) can call it too.
+- **Breaking change:** `enb.misc.LapTimer`, `enb.misc.csv_to_latex_tabular` and
+  `enb.config.propagates_options` are removed (dead code: no callers anywhere in `enb`, confirmed with
+  no callers in `~/Dropbox/work/projects` either).
 - `enb plugin install` now also keeps the project's `dependencies.txt` (and, if present,
   `run/dependencies.txt`) in sync with a plugin's `required_pip_modules`: after installing them into
   the current (bare-metal) environment as before, any not already listed in `dependencies.txt` are
   appended there too, so a containerized `enb run` installs them as well, not just the environment the
   install command happened to run in. Nothing is created for a project that has no `dependencies.txt`
   yet (new `enb.project.add_project_pip_modules`).
+- **Breaking change:** `enb.config.get_options()` (deprecated since v0.3.1, and a plain alias for
+  `Options()`) is removed; use `enb.config.options` (or `from enb.config import options`) instead. The
+  `deprecation` pip dependency, which existed only for this, is removed too.
+- The `bitio` pip dependency, unused anywhere in `enb`, is removed.
+- `sortedcontainers` is only used by the `lcnl`, `jpeg` and `mcalic` plugins, which now declare it
+  themselves (`required_pip_modules`); it stays a core dependency for now (see the roadmap pin about
+  plugins installing their own dependencies).
 - The image is built from a local, non-network copy of `run/` (`~/.cache/enb/run_build/`), not from `run/`
   itself: building directly from a project mounted with sshfs (as enb projects commonly are) was both slow
   (every build re-reads `run/enb_src`, often well over 100 MB, over the network) and unreliable, because the
