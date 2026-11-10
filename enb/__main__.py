@@ -109,7 +109,7 @@ def _get_cli_parser():
         "args", nargs=argparse.REMAINDER, metavar="[--engine E] [--dry-run] [--opts OPTIONS] [stage] [script options]",
         help="Options of `enb run` (--engine E: container engine, default podman then docker; --dry-run: only show "
              "the container commands; --opts \"OPTIONS\": extra options appended to `<engine> run`, e.g. "
-             "--opts \"--shm-size=8g\"; by default --shm-size is 90%% of the host RAM) go first. Then an optional stage, given as its number x.y (e.g., 0 or 1.5) or "
+             "--opts \"--shm-size=8g\"; by default --shm-size is 90%% of the host RAM, and the NVIDIA GPUs are passed to the container if the host has them and the NVIDIA container toolkit) go first. Then an optional stage, given as its number x.y (e.g., 0 or 1.5) or "
              "its script name, to run only that one (default: all stages). Any further arguments, "
              "e.g. `enb run --chunk_size 256` or `enb run 1.5 --chunk_size 256`, are passed to the script "
              "of every selected stage.")

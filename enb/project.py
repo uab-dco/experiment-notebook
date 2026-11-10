@@ -430,6 +430,37 @@ def default_shm_size_args(engine_opts=()):
     return [f"--shm-size={int(ram * SHM_RAM_FRACTION)}"] if ram else []
 
 
+NVIDIA_CDI_SPECS = ("/run/cdi/nvidia.yaml", "/etc/cdi/nvidia.yaml")
+NVIDIA_DEVICE = "/dev/nvidia0"
+NVIDIA_TOOLKIT_MESSAGE = (
+    "An NVIDIA GPU was found (" + NVIDIA_DEVICE + ") but the NVIDIA container toolkit is not set up, so the container "
+    "will not see the GPU. Install it once on the host (Debian/Ubuntu, with the NVIDIA CUDA repository configured): "
+    "`sudo apt install nvidia-container-toolkit`. Its systemd units then write the CDI spec "
+    "/run/cdi/nvidia.yaml (podman); for docker also run `sudo nvidia-ctk runtime configure --runtime=docker` "
+    "and restart docker. See the enb agent guide, section on GPUs.")
+
+
+def gpu_args(engine, engine_opts=()):
+    """Return (args, message): the options of `<engine> run` that give the container the NVIDIA GPUs,
+    and a warning (or None). The GPUs are passed automatically when the host has one and the NVIDIA container
+    toolkit is set up: `--device nvidia.com/gpu=all` for podman (needs a readable CDI spec) and `--gpus all` for
+    docker (needs the toolkit). If the host has the GPU but not the toolkit, no option is added and the message
+    says how to install it. Nothing is added (or said) if the user's engine options already select a GPU
+    (--device nvidia.com/..., --gpus) or the host has no NVIDIA GPU."""
+    opts = list(engine_opts)
+    if any(o in ("--gpus", "--device") or o.startswith(("--gpus=", "--device=")) for o in opts) \
+            and any("nvidia" in o or "gpu" in o for o in opts):
+        return [], None
+    if not os.path.exists(NVIDIA_DEVICE):
+        return [], None
+    if os.path.basename(engine) == "podman":
+        if any(os.access(spec, os.R_OK) for spec in NVIDIA_CDI_SPECS):
+            return ["--device", "nvidia.com/gpu=all"], None
+    elif shutil.which("nvidia-ctk") or shutil.which("nvidia-container-runtime"):
+        return ["--gpus", "all"], None
+    return [], NVIDIA_TOOLKIT_MESSAGE
+
+
 def run_commands(project_dir, stages, engine, script_args=(), engine_opts=()):
     """Return the list of commands (argument lists) that build the image and run each stage,
     passing script_args to every stage script. engine_opts are extra options of `<engine> run`."""
@@ -446,7 +477,7 @@ def run_commands(project_dir, stages, engine, script_args=(), engine_opts=()):
     link_args = [a for host, cont in symlink_mounts(project_dir) for a in ("-v", f"{host}:{cont}")]
     for _, script in stages:
         commands.append([engine, "run", "--rm", *tty_args, "-e", "PYTHONUNBUFFERED=1", *user_args,
-                         *default_shm_size_args(engine_opts), *engine_opts, "-v", f"{project_dir}:/work", *link_args,
+                         *default_shm_size_args(engine_opts), *gpu_args(engine, engine_opts)[0], *engine_opts, "-v", f"{project_dir}:/work", *link_args,
                          "-w", "/work", image, "python", script, *script_args])
     return commands
 
@@ -502,6 +533,9 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
             "(or set ENB_CONTAINER_ENGINE), or run the stage scripts manually from the project dir "
             "with the following requirements:\n"
             + (requirements or "(no container definition is available to list them)"))
+    gpu_message = gpu_args(found_engine or engine or "podman", engine_opts)[1]
+    if gpu_message:
+        enb.logger.warn(gpu_message)
     commands = run_commands(project_dir, stages, found_engine or engine or "podman", script_args, engine_opts)
     stage_names = [name for _, name in stages]
     for index, command in enumerate(commands):

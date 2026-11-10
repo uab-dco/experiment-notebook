@@ -114,6 +114,40 @@ class TestRun(unittest.TestCase):
         self.assertFalse(any("shm" in a or a == "--cpus" for a in project.run_commands(
             "/tmp/x", [(0.0, "s0_a.py")], "podman", engine_opts=["--cpus", "2"])[0]))
 
+    def test_gpu_args(self):
+        import unittest.mock
+        cdi_ok = lambda path, mode: True
+        with unittest.mock.patch("os.path.exists", lambda p: True):
+            with unittest.mock.patch("os.access", cdi_ok):
+                self.assertEqual(project.gpu_args("podman"), (["--device", "nvidia.com/gpu=all"], None))
+                self.assertEqual(project.gpu_args("/usr/bin/podman", ["--cpus", "2"])[0],
+                                 ["--device", "nvidia.com/gpu=all"])
+                # The user's choice wins
+                self.assertEqual(project.gpu_args("podman", ["--device", "nvidia.com/gpu=0"]), ([], None))
+                self.assertEqual(project.gpu_args("podman", ["--device=nvidia.com/gpu=0"]), ([], None))
+                self.assertEqual(project.gpu_args("docker", ["--gpus", "device=1"]), ([], None))
+                # An unrelated --device does not disable the GPU
+                self.assertEqual(project.gpu_args("podman", ["--device", "/dev/fuse"])[0],
+                                 ["--device", "nvidia.com/gpu=all"])
+            with unittest.mock.patch("shutil.which", lambda name: "/usr/bin/" + name):
+                self.assertEqual(project.gpu_args("docker"), (["--gpus", "all"], None))
+            # GPU but no toolkit
+            with unittest.mock.patch("os.access", lambda path, mode: False), \
+                    unittest.mock.patch("shutil.which", lambda name: None):
+                for engine in ("podman", "docker"):
+                    args, message = project.gpu_args(engine)
+                    self.assertEqual(args, [])
+                    self.assertIn("nvidia-container-toolkit", message)
+        # No GPU in the host
+        with unittest.mock.patch("os.path.exists", lambda p: False):
+            self.assertEqual(project.gpu_args("podman"), ([], None))
+            command = project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman")[1]
+            self.assertNotIn("nvidia.com/gpu=all", command)
+        with unittest.mock.patch("os.path.exists", lambda p: True), unittest.mock.patch("os.access", cdi_ok):
+            command = project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman")[1]
+            self.assertIn("nvidia.com/gpu=all", command)
+            self.assertLess(command.index("nvidia.com/gpu=all"), command.index("-w"))
+
     def test_symlink_mounts(self):
         with tempfile.TemporaryDirectory() as base:
             base = os.path.realpath(base)
