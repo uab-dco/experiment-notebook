@@ -15,11 +15,12 @@
 - **Breaking change (default behavior):** `save_period`'s default is raised from 60 to 900 seconds (15
   minutes): saving every minute was excessive for most experiments. Checkpointing is still adaptive and still
   configurable with `--save_period=S` or the `save_period` entry of `enb.ini`.
-- In the progress panel, the `Jobs` line shows a short gerund (e.g. "saving") centered in the bar instead of
-  the running/allowed jobs count while the main process is busy with something that is not row computation,
-  such as writing a checkpoint to persistence, so that step no longer looks idle at "0/N". New
-  `ProgressTracker.activity(name)` context manager for this (`enb.atable` uses it around its call to
-  `_checkpoint`).
+- In the progress panel, the `Jobs` line shows a short gerund ("loading", "collecting", "saving") centered
+  in the bar instead of the running/allowed jobs count while the main process is known to be busy with
+  something that is not row computation (reading a chunk's already-stored rows from persistence, collecting
+  the computed rows of finished workers, or writing a checkpoint), so those steps no longer look idle at
+  "0/N". New `ProgressTracker.activity(name)` context manager for this (`enb.atable` uses it around its
+  calls to `_load_rows`, `parallel.get` and `_checkpoint`).
 - **Breaking change:** five confirmed-dead symbols removed (no callers anywhere in `enb`, and none in
   `~/Dropbox/work/projects` either): `enb.config.singleton_cli.ValidationTemplateNameAction`,
   `ListAddOptionsAction`, `ReadableFileAction` and `NonnegativeFloatAction` (orphaned `argparse.Action`

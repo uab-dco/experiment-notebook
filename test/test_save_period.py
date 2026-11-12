@@ -223,9 +223,10 @@ class TestAdaptiveTable(SavePeriodCase):
         table.chunk_sizes = [] if record else None
         return table
 
-    def test_checkpoint_shows_saving_activity(self):
-        # get_df_one_chunk is expected to wrap its call to _checkpoint in progress_tracker.activity("saving"),
-        # so the jobs bar shows "saving" instead of looking idle while there are no running jobs.
+    def test_get_df_one_chunk_shows_loading_collecting_and_saving_activity(self):
+        # get_df_one_chunk is expected to wrap its calls to _load_rows, parallel.get and _checkpoint in
+        # progress_tracker.activity("loading")/("collecting")/("saving"), in that order, so the jobs bar
+        # shows what it is doing instead of looking idle while there are no running jobs.
         import contextlib
 
         class RecordingTracker:
@@ -252,7 +253,17 @@ class TestAdaptiveTable(SavePeriodCase):
         table.get_df_one_chunk(target_indices=list(range(5)), target_columns=target_columns,
                                fill_needed=True, overwrite=False, run_sanity_checks=False,
                                progress_tracker=tracker)
-        self.assertEqual(tracker.activities, [("enter", "saving"), ("exit", "saving")])
+        self.assertEqual(tracker.activities, [("enter", "loading"), ("exit", "loading"),
+                                              ("enter", "collecting"), ("exit", "collecting"),
+                                              ("enter", "saving"), ("exit", "saving")])
+
+        # A second call with everything already stored still shows "loading" (there is still a persistence
+        # read), but no "collecting" or "saving" (nothing to compute or checkpoint).
+        tracker2 = RecordingTracker()
+        table.get_df_one_chunk(target_indices=list(range(5)), target_columns=target_columns,
+                               fill_needed=True, overwrite=False, run_sanity_checks=False,
+                               progress_tracker=tracker2)
+        self.assertEqual(tracker2.activities, [("enter", "loading"), ("exit", "loading")])
 
     def test_chunk_sizes_adapt_and_results_equal_fixed_chunking(self):
         indices = list(range(self.N))

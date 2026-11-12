@@ -1272,14 +1272,17 @@ class ATable(metaclass=MetaTable):
         # Either way, all columns in self.indices_and_columns are defined in loaded_table, but
         # the columns that were missing in the persistence can be retrieved.
         missing_column_list = []
+        loading_activity = progress_tracker.activity("loading") if progress_tracker else contextlib.nullcontext()
         if run_sanity_checks:
-            loaded_table = self._load_rows(target_locs=None, run_sanity_checks=True,
-                                           missing_column_list=missing_column_list, keep_nan_cells=True)
+            with loading_activity:
+                loaded_table = self._load_rows(target_locs=None, run_sanity_checks=True,
+                                               missing_column_list=missing_column_list, keep_nan_cells=True)
             loaded_table = _select_loaded_rows(loaded_table=loaded_table, target_locs=target_locs,
                                                private_index_column=self.private_index_column)
         else:
-            loaded_table = self._load_rows(target_locs=target_locs, missing_column_list=missing_column_list,
-                                           keep_nan_cells=True)
+            with loading_activity:
+                loaded_table = self._load_rows(target_locs=target_locs, missing_column_list=missing_column_list,
+                                               keep_nan_cells=True)
 
         # If the data is already available for all target indices,
         # there is no need to run the computations for those rows.
@@ -1652,7 +1655,10 @@ class ATable(metaclass=MetaTable):
                         progress_tracker.update_running_jobs(len(progressive_getter.pending_ids))
                 if progress_tracker:
                     progress_tracker.update_running_jobs(0)
-                computed_series = enb.parallel.get(pending_ids)
+                    with progress_tracker.activity("collecting"):
+                        computed_series = enb.parallel.get(pending_ids)
+                else:
+                    computed_series = enb.parallel.get(pending_ids)
         except KeyboardInterrupt:
             enb.parallel.shutdown_pool()
             raise
