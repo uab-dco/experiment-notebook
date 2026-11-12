@@ -523,9 +523,18 @@ class TestRun(unittest.TestCase):
             self.assertEqual([n for _, n in project.list_stages(d)], ["s0_a.py", "s1.5_x.py", "s2_b.py", "s10_c.py"])
 
     def test_select_stages(self):
-        stages = [(0.0, "s0_a.py"), (1.5, "s1.5_x.py")]
-        self.assertEqual(project.select_stages(stages, "1.5"), [(1.5, "s1.5_x.py")])
-        self.assertEqual(project.select_stages(stages, "0"), [(0.0, "s0_a.py")])
+        stages = [(0.0, "s0_a.py"), (0.5, "s0.5_b.py"), (1.0, "s1_c.py"), (1.5, "s1.5_d.py"), (2.0, "s2_e.py")]
+        # An exact decimal selector, with or without the leading "s", matches only that substage
+        self.assertEqual(project.select_stages(stages, "1.5"), [(1.5, "s1.5_d.py")])
+        self.assertEqual(project.select_stages(stages, "s1.5"), [(1.5, "s1.5_d.py")])
+        # A bare integer, with or without the leading "s", matches every substage of that group
+        self.assertEqual(project.select_stages(stages, "0"), [(0.0, "s0_a.py"), (0.5, "s0.5_b.py")])
+        self.assertEqual(project.select_stages(stages, "s0"), [(0.0, "s0_a.py"), (0.5, "s0.5_b.py")])
+        self.assertEqual(project.select_stages(stages, "s0.0"), [(0.0, "s0_a.py")])
+        # A bare integer range selects every substage of every group in it, inclusive
+        self.assertEqual(project.select_stages(stages, "0-1"), stages[:4])
+        self.assertEqual(project.select_stages(stages, "s0-1"), stages[:4])
+        self.assertEqual(project.select_stages(stages, "1-2"), stages[2:])
         self.assertEqual(project.select_stages(stages, "some/dir/s0_a.py"), [(0.0, "s0_a.py")])
         self.assertEqual(project.select_stages(stages, "s0_a"), [(0.0, "s0_a.py")])
         self.assertEqual(project.select_stages(stages), stages)

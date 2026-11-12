@@ -38,7 +38,10 @@ FIRST_RUN_MESSAGE = (
     "  >> {run}/{deps} (one pip requirement per line, e.g. `tifffile==2026.10.15`).\n"
     "  >> The container is rebuilt when {run}/{deps} or the Containerfile change.\n")
 STAGE_RE = re.compile(r"^s(\d+(?:\.\d+)?)_.+\.py$")
-STAGE_NUMBER_RE = re.compile(r"^\d+(?:\.\d+)?$")
+#: A stage selector: an optional leading "s", a number, and an optional "-number" for a range, e.g. "0", "s0",
+#: "1.5", "0-2", "s0-2". A bare integer endpoint selects/extends to its whole stage group (e.g. "0" is every
+#: s0*, including both s0_foo.py and s0.5_bar.py); a decimal endpoint is an exact boundary.
+STAGE_SELECTOR_RE = re.compile(r"^s?(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?$")
 
 def _write_if_missing(path, content, executable=False):
     """Write content (str or bytes) unless path exists. Return True if it was written."""
@@ -336,12 +339,25 @@ def list_stages(project_dir="."):
 
 
 def select_stages(stages, selector=None):
-    """Return the stages (see :func:`list_stages`) selected by selector: None for all of them,
-    a number x.y, or a script name (with or without directory and `.py`)."""
+    """Return the stages (see :func:`list_stages`) selected by selector: None for all of them, a stage selector
+    (see :data:`STAGE_SELECTOR_RE`: a number x.y, an optional leading "s", and an optional "-number" range;
+    e.g. "0"/"s0" selects every substage of group 0, "0-2"/"s0-2" every substage of groups 0 through 2, and
+    "1.5"/"s1.5" exactly that substage), or a script name (with or without directory and `.py`)."""
     if selector is None:
         return stages
-    if STAGE_NUMBER_RE.match(selector):
-        selected = [s for s in stages if s[0] == float(selector)]
+    match = STAGE_SELECTOR_RE.match(selector)
+    if match:
+        low_text, high_text = match.group(1), match.group(2)
+        low = float(low_text)
+        if high_text is None:
+            high, high_inclusive = (low + 1, False) if "." not in low_text else (low, True)
+        else:
+            high = float(high_text)
+            high_inclusive = "." in high_text
+            if not high_inclusive:
+                high += 1
+        selected = [s for s in stages if low <= s[0] <= high] if high_inclusive \
+            else [s for s in stages if low <= s[0] < high]
     else:
         base = os.path.basename(selector)
         base = base if base.endswith(".py") else base + ".py"

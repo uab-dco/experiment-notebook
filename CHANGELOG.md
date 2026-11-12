@@ -43,6 +43,10 @@
   and shielded from a Ctrl-C landing in the middle, so an interrupted build never leaves a missing or stale
   marker that forces a needless rebuild, and reinstall, next time.
 - `enb run` fixes for projects on remote file systems (sshfs) and for edited dependencies: (1) the search for symlinks no longer stats every file (it uses the file types of the directory listing) and does not look inside the subdirectories of directories with more than 5000 entries (datasets); a verbose message is shown if it takes more than 3 seconds; (2) the image is not built again when `run/Containerfile` and `run/dependencies.txt` did not change since the last successful build and the image still exists (the 170 MB of `run/enb_src` were read in every build); (3) `run/dependencies.txt` is written again from the project's `dependencies.txt` (after enb's pins) whenever that file changes, keeping the old one as `run/dependencies.txt.bak`; edit the project's file, not the one in `run/`.
+- **Breaking change:** `enb run`'s stage selector now understands stage groups: a bare integer (`0`, or `s0`)
+  selects every substage of that group, including `s0_*.py` (previously it selected only the exact `0.0`
+  substage); `x-y` (`0-2`, or `s0-2`) selects every substage of every group in that inclusive range. An exact
+  decimal (`1.5`, or `s1.5`) still selects just that one substage, as before.
 - `enb run`'s symlink scan now also resolves symlinks found inside an externally mounted directory (e.g. a
   dataset repo's own convenience link to another location), chaining as needed; each newly mounted root is
   searched with its own fresh `--symlink-depth` budget, same as the project itself. Previously only the

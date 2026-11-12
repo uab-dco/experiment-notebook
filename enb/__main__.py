@@ -113,9 +113,11 @@ def _get_cli_parser():
              "--engine-opts \"--shm-size=8g\"; by default --shm-size is 90%% of the host RAM, and the NVIDIA GPUs "
              "are passed to the container if the host has them and the NVIDIA container toolkit; --symlink-depth N: "
              "directory levels below the project dir searched for symlinks to mount in the container "
-             "(default 2; raise it if a symlink sits deeper)) go first. Then an optional stage, given as its number "
-             "x.y (e.g., 0 or 1.5) or "
-             "its script name, to run only that one (default: all stages). Any further arguments, "
+             "(default 2; raise it if a symlink sits deeper)) go first. Then an optional stage selector (default: "
+             "all stages): a bare integer (e.g. `0`, or `s0`) selects every substage of that group, including "
+             "s0_*.py; `x.y` (e.g. `1.5`, or `s1.5`) selects exactly that substage; `x-y` (e.g. `0-2`) selects "
+             "every substage of every group in that range; or a script name, to run only that one. Any further "
+             "arguments, "
              "e.g. `enb run --chunk_size 256` or `enb run 1.5 --chunk_size 256`, are passed to the script "
              "of every selected stage.")
 
