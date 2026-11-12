@@ -64,7 +64,8 @@
   inside an sshfs mount without its `follow_symlinks` option, which makes `readlink` fail with `EPERM` even
   though the entry is correctly reported as a symlink) is now a warning instead of crashing the scan.
 - **Breaking change:** `enb run`'s `--opts` is renamed `--engine-opts` (it appends options to `<engine> run`,
-  not to the stage scripts, and the old name read as if it did). New `enb run --symlink-depth N` caps how many
+  not to the stage scripts, and the old name read as if it did); `--opts` before the stage is now an error that names
+  `--engine-opts` instead of being passed silently to the scripts of every stage. New `enb run --symlink-depth N` caps how many
   directory levels below the project root are searched for symlinks to mount in the container (default 2, the
   project root itself being level 0); directories past that depth are skipped with a verbose message naming how
   many and where. The scan also now skips `.venv`, `venv`, `node_modules`, `.tox`, `.pytest_cache` and

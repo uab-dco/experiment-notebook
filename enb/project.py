@@ -788,6 +788,10 @@ def split_run_args(tokens):
             tokens = tokens[2:]
         elif tokens[0].startswith("--engine-opts="):
             engine_opts += shlex.split(tokens.pop(0).split("=", 1)[1])
+        elif tokens[0] == "--opts" or tokens[0].startswith("--opts="):
+            # The old name: without this, it would silently be passed to the scripts of every stage
+            raise ValueError("`enb run --opts` was renamed `--engine-opts`; use "
+                             "`enb run --engine-opts \"<options>\" [stage] ...`.")
         elif tokens[0] == "--symlink-depth" and len(tokens) > 1:
             symlink_depth = int(tokens[1])
             tokens = tokens[2:]

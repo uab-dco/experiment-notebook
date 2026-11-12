@@ -494,6 +494,11 @@ class TestRun(unittest.TestCase):
         self.assertEqual(split(["--engine-opts=--memory 4g", "--dry-run"])[4], ["--memory", "4g"])
         self.assertEqual(split(["--symlink-depth", "5", "1.5"]), (None, False, "1.5", [], [], 5))
         self.assertEqual(split(["--symlink-depth=0"])[5], 0)
+        # The old --opts name is an error (it used to be silently passed to the scripts), only in leading position
+        for tokens in (["--opts", "--shm-size=1g", "1.5"], ["--opts=--shm-size=1g"], ["--dry-run", "--opts", "x"]):
+            with self.assertRaisesRegex(ValueError, "--engine-opts"):
+                split(tokens)
+        self.assertEqual(split(["1.5", "--opts", "x"])[3], ["--opts", "x"])
 
     def test_dry_run_shows_shm_size_and_opts(self):
         with tempfile.TemporaryDirectory() as d:
