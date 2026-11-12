@@ -398,29 +398,40 @@ SHM_RAM_FRACTION = 0.9
 CONTAINER_PROJECT_DIR = "/work"
 #: Container paths that a mount must never shadow.
 FORBIDDEN_MOUNT_ROOTS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/proc", "/sys", "/dev", "/opt/enb_src")
-SKIPPED_SCAN_DIRS = (RUN_DIR_NAME, ".git", "__pycache__")
+#: Directories never searched for symlinks (entry 0, run/, only at the project root; the rest at any depth): these
+#: are either enb's own (run/) or typical large, irrelevant trees (VCS metadata, caches, virtualenvs) that are
+#: never where a project points a symlink to its data.
+SKIPPED_SCAN_DIRS = (RUN_DIR_NAME, ".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".tox", ".venv", "venv",
+                     "node_modules")
 #: Directories with more entries than this are not searched for symlinks in their subdirectories (the dataset
 #: directories with many files are not where the links are, and walking them can take minutes on remote file systems).
 MAX_SCAN_DIR_ENTRIES = 5000
 #: Seconds of scanning after which the user is told what is happening
 SCAN_NOTICE_SECONDS = 3
+#: Default value of `enb run --symlink-depth`: directory levels below project_dir (which is depth 0 itself)
+#: that are searched for symlinks. Project symlinks (e.g. to datasets) are expected close to the root, so a
+#: shallow default keeps the scan fast on large, deeply nested codebases; raise it if a symlink sits deeper.
+DEFAULT_SYMLINK_SCAN_DEPTH = 2
 
 
 def _is_inside(path, directory):
     return path == directory or path.startswith(directory.rstrip(os.sep) + os.sep)
 
 
-def symlink_mounts(project_dir):
-    """Return the list of (host_path, container_path) bind mounts needed so that every symlink under project_dir
-    (searched recursively, not following symlinks; `run/`, `.git` and `__pycache__` are skipped, and so are the
-    subdirectories of directories with more than MAX_SCAN_DIR_ENTRIES entries) works inside the
-    container, where the project is mounted at /work.
+def symlink_mounts(project_dir, max_depth=DEFAULT_SYMLINK_SCAN_DEPTH):
+    """Return the list of (host_path, container_path) bind mounts needed so that every symlink under project_dir,
+    or under an externally mounted directory reached through one, works inside the container, where the project
+    is mounted at /work. Each such root (project_dir, and every directory a symlink is mounted to) is searched
+    recursively, not following symlinks, down to its own max_depth directory levels (the root itself is depth 0);
+    `SKIPPED_SCAN_DIRS` are skipped, and so are the subdirectories of directories with more than
+    MAX_SCAN_DIR_ENTRIES entries. A verbose message is shown for either kind of skip.
 
     For each symlink, the text of the link is resolved as it would be inside the container (relative to the
     container location of the link). If the result is inside the project there is nothing to do; otherwise the
     real host file or directory (chains of links are fully resolved on the host) is mounted at exactly that
-    container path. Mounts nested in another mount are dropped. Links found inside the mounted external trees
-    are not followed (they are outside the project, and scanning them could mean walking terabytes).
+    container path, and, if it is a directory, scanned the same way for further symlinks pointing elsewhere,
+    chained as needed (each root is scanned only once, even if reached again through a different chain). Mounts
+    nested in another mount are dropped.
 
     Raise ValueError if more than MAX_SYMLINK_MOUNTS mounts are needed, if two links need different host paths
     at the same container path, or if a mount would shadow a system path. External links whose target does not
@@ -429,14 +440,20 @@ def symlink_mounts(project_dir):
     project_dir = os.path.realpath(project_dir)
     mounts = {}
     dangling = []
-
-    def container_path(host_path):
-        return CONTAINER_PROJECT_DIR + os.sep + os.path.relpath(host_path, project_dir) \
-            if _is_inside(host_path, project_dir) else host_path
+    scanned_roots = set()
+    scan_start = time.time()
+    announced = False
 
     def follow(link_host, link_container):
         """Resolve the link whose host location is link_host and container location link_container."""
-        text = os.readlink(link_host)
+        try:
+            text = os.readlink(link_host)
+        except OSError as ex:
+            # e.g. a symlink inside an sshfs mount without its "follow_symlinks" option: readlink raises
+            # EPERM there even though the entry is correctly reported as a symlink by scandir/lstat.
+            enb.logger.warn(f"The symlink {link_host} could not be read ({ex}); it will not work in the "
+                           f"container unless mounted manually.")
+            return
         dest_container = os.path.normpath(os.path.join(os.path.dirname(link_container), text))
         if _is_inside(dest_container, CONTAINER_PROJECT_DIR):
             return  # inside the project: the scan finds every link in it
@@ -450,32 +467,61 @@ def symlink_mounts(project_dir):
         if mounts.setdefault(dest_container, dest_host) != dest_host:
             raise ValueError(f"Symlinks need two different host paths at the same container path {dest_container}: "
                              f"{mounts[dest_container]} and {dest_host}.")
+        if os.path.isdir(dest_host):
+            scan(dest_host, dest_container)
 
-    scan_start = time.time()
-    announced = False
-    pending = [project_dir]
-    while pending:
-        directory = pending.pop()
-        if not announced and time.time() - scan_start > SCAN_NOTICE_SECONDS:
-            enb.logger.verbose(f"enb run: scanning the project for symlinks (slow, e.g. a remote file system): "
-                               f"now in {directory}")
-            announced = True
-        # scandir gives the file type without one stat per file (a stat per file is very slow on remote file systems)
-        try:
-            with os.scandir(directory) as iterator:
-                entries = list(iterator)
-        except OSError:
-            continue  # unreadable or vanished directory (os.walk ignores these errors too)
-        for entry in entries:
-            if entry.is_symlink():
-                follow(entry.path, container_path(entry.path))
-        if len(entries) > MAX_SCAN_DIR_ENTRIES:
-            enb.logger.verbose(f"enb run: not looking for symlinks inside {directory}: it has {len(entries)} entries")
-            continue
-        for entry in entries:
-            if entry.is_dir(follow_symlinks=False) and entry.name not in SKIPPED_SCAN_DIRS[1:] \
-                    and not (directory == project_dir and entry.name == RUN_DIR_NAME):
-                pending.append(entry.path)
+    def scan(root_host, root_container):
+        """Breadth-first search for symlinks under root_host (depth 0, relative to root_host itself) down to
+        max_depth directory levels, resolving each one via follow() (which recurses into a newly mounted
+        directory the same way, with its own fresh depth budget). root_host is only scanned once."""
+        nonlocal announced
+        if root_host in scanned_roots:
+            return
+        scanned_roots.add(root_host)
+        pending = [(root_host, 0)]
+        while pending:
+            directory, depth = pending.pop()
+            if not announced and time.time() - scan_start > SCAN_NOTICE_SECONDS:
+                enb.logger.verbose(f"enb run: scanning for symlinks (slow, e.g. a remote file system): "
+                                   f"now in {directory}")
+                announced = True
+            # scandir gives the file type without one stat per file (a stat per file is very slow on remote
+            # file systems)
+            try:
+                with os.scandir(directory) as iterator:
+                    entries = list(iterator)
+            except OSError:
+                continue  # unreadable or vanished directory (os.walk ignores these errors too)
+            for entry in entries:
+                try:
+                    is_link = entry.is_symlink()
+                except OSError:
+                    continue  # e.g. the entry vanished, or its type cannot be determined remotely
+                if is_link:
+                    follow(entry.path, os.path.join(root_container, os.path.relpath(entry.path, root_host)))
+            subdirs = []
+            for entry in entries:
+                try:
+                    if not entry.is_dir(follow_symlinks=False):
+                        continue
+                except OSError:
+                    continue
+                if entry.name not in SKIPPED_SCAN_DIRS[1:] and not (directory == project_dir
+                                                                     and entry.name == RUN_DIR_NAME):
+                    subdirs.append(entry)
+            if depth >= max_depth:
+                if subdirs:
+                    enb.logger.verbose(f"enb run: {len(subdirs)} directories inside {directory} were not scanned "
+                                       f"for symlinks (--symlink-depth {max_depth} reached; raise it to scan "
+                                       f"deeper)")
+                continue
+            if len(entries) > MAX_SCAN_DIR_ENTRIES:
+                enb.logger.verbose(f"enb run: not looking for symlinks inside {directory}: it has "
+                                   f"{len(entries)} entries")
+                continue
+            pending.extend((entry.path, depth + 1) for entry in subdirs)
+
+    scan(project_dir, CONTAINER_PROJECT_DIR)
     for link, text in dangling:
         enb.logger.warn(f"The symlink {link} -> {text} points outside the project and its target does not exist; "
               f"it will not work in the container.")
@@ -679,9 +725,11 @@ def gpu_args(engine, engine_opts=()):
     return [], NVIDIA_TOOLKIT_MESSAGE
 
 
-def run_commands(project_dir, stages, engine, script_args=(), engine_opts=()):
+def run_commands(project_dir, stages, engine, script_args=(), engine_opts=(),
+                 symlink_depth=DEFAULT_SYMLINK_SCAN_DEPTH):
     """Return the list of commands (argument lists) that build the image and run each stage,
-    passing script_args to every stage script. engine_opts are extra options of `<engine> run`."""
+    passing script_args to every stage script. engine_opts are extra options of `<engine> run`.
+    symlink_depth is passed to :func:`symlink_mounts`."""
     engine_opts = list(engine_opts)
     project_dir = os.path.abspath(project_dir)
     image = image_name(project_dir)
@@ -693,7 +741,7 @@ def run_commands(project_dir, stages, engine, script_args=(), engine_opts=()):
     # A pseudo-terminal (when we have one) makes the stage output, including progress bars, appear in real time
     tty_args = (["-i"] if sys.stdin.isatty() else []) + (["-t"] if sys.stdout.isatty() else [])
     # Symlinks to data outside the project (the recommended way to provide datasets) are mounted where the link points
-    link_args = [a for host, cont in symlink_mounts(project_dir) for a in ("-v", f"{host}:{cont}")]
+    link_args = [a for host, cont in symlink_mounts(project_dir, max_depth=symlink_depth) for a in ("-v", f"{host}:{cont}")]
     for _, script in stages:
         commands.append([engine, "run", "--rm", *tty_args, "-e", "PYTHONUNBUFFERED=1", *user_args,
                          *default_shm_size_args(engine_opts), *gpu_args(engine, engine_opts)[0], *engine_opts, "-v", f"{project_dir}:/work", *link_args,
@@ -702,13 +750,14 @@ def run_commands(project_dir, stages, engine, script_args=(), engine_opts=()):
 
 
 def split_run_args(tokens):
-    """Split the tokens following `enb run` into (engine, dry_run, stage, script_args, engine_opts).
-    engine_opts is the list of extra container engine options given with --opts "<options>".
-    The options of `enb run` itself (--engine, --dry-run, --opts) are only recognized before anything else.
-    Then, if the next token does not start with '-', it is the stage selector. Everything else
-    (including a leading `--`) is passed unchanged to the script of every selected stage."""
+    """Split the tokens following `enb run` into (engine, dry_run, stage, script_args, engine_opts, symlink_depth).
+    engine_opts is the list of extra container engine options given with --engine-opts "<options>". symlink_depth
+    is the --symlink-depth value as an int, or None if not given (callers apply DEFAULT_SYMLINK_SCAN_DEPTH).
+    The options of `enb run` itself (--engine, --dry-run, --engine-opts, --symlink-depth) are only recognized
+    before anything else. Then, if the next token does not start with '-', it is the stage selector. Everything
+    else (including a leading `--`) is passed unchanged to the script of every selected stage."""
     tokens = list(tokens)
-    engine, dry_run, engine_opts = None, False, []
+    engine, dry_run, engine_opts, symlink_depth = None, False, [], None
     while tokens:
         if tokens[0] == "--dry-run":
             dry_run = True
@@ -718,23 +767,31 @@ def split_run_args(tokens):
             tokens = tokens[2:]
         elif tokens[0].startswith("--engine="):
             engine = tokens.pop(0).split("=", 1)[1]
-        elif tokens[0] == "--opts" and len(tokens) > 1:
+        elif tokens[0] == "--engine-opts" and len(tokens) > 1:
             engine_opts += shlex.split(tokens[1])
             tokens = tokens[2:]
-        elif tokens[0].startswith("--opts="):
+        elif tokens[0].startswith("--engine-opts="):
             engine_opts += shlex.split(tokens.pop(0).split("=", 1)[1])
+        elif tokens[0] == "--symlink-depth" and len(tokens) > 1:
+            symlink_depth = int(tokens[1])
+            tokens = tokens[2:]
+        elif tokens[0].startswith("--symlink-depth="):
+            symlink_depth = int(tokens.pop(0).split("=", 1)[1])
         else:
             break
     stage = tokens.pop(0) if tokens and not tokens[0].startswith("-") else None
     if tokens and tokens[0] == "--":
         tokens.pop(0)
-    return engine, dry_run, stage, tokens, engine_opts
+    return engine, dry_run, stage, tokens, engine_opts, symlink_depth
 
 
-def run_project(selector=None, project_dir=".", engine=None, dry_run=False, script_args=(), engine_opts=()):
+def run_project(selector=None, project_dir=".", engine=None, dry_run=False, script_args=(), engine_opts=(),
+                symlink_depth=None):
     """Run the selected stages of the project in the container. Return the exit status.
     script_args are passed to the script of every selected stage; engine_opts are extra options
-    appended to `<engine> run` (e.g. ["--shm-size=8g"])."""
+    appended to `<engine> run` (e.g. ["--shm-size=8g"]). symlink_depth is passed to
+    :func:`symlink_mounts` (None uses DEFAULT_SYMLINK_SCAN_DEPTH)."""
+    symlink_depth = symlink_depth if symlink_depth is not None else DEFAULT_SYMLINK_SCAN_DEPTH
     script_args = [a for a in script_args]
     if script_args and script_args[0] == "--":
         script_args = script_args[1:]
@@ -756,7 +813,8 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
     if gpu_message:
         enb.logger.warn(gpu_message)
     sync_project_dependencies(project_dir)
-    commands = run_commands(project_dir, stages, found_engine or engine or "podman", script_args, engine_opts)
+    commands = run_commands(project_dir, stages, found_engine or engine or "podman", script_args, engine_opts,
+                            symlink_depth=symlink_depth)
     stage_names = [name for _, name in stages]
     for index, command in enumerate(commands):
         if dry_run:

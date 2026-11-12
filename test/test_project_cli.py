@@ -226,7 +226,33 @@ class TestFirstRun(unittest.TestCase):
             with unittest.mock.patch.object(project, "SCAN_NOTICE_SECONDS", -1), \
                     unittest.mock.patch.object(project.enb.logger, "verbose") as verbose:
                 project.symlink_mounts(d)
-            self.assertTrue(any("scanning the project for symlinks" in str(c) for c in verbose.call_args_list))
+            self.assertTrue(any("scanning for symlinks" in str(c) for c in verbose.call_args_list))
+
+    def test_symlink_scan_depth_limit(self):
+        import unittest.mock
+        with tempfile.TemporaryDirectory() as base:
+            base = os.path.realpath(base)
+            proj, data = os.path.join(base, "proj"), os.path.join(base, "data")
+            deep_dir = os.path.join(proj, "a", "b", "c")
+            os.makedirs(deep_dir)
+            os.makedirs(data)
+            os.symlink(data, os.path.join(deep_dir, "link"))  # proj/a/b/c/link: 3 levels below proj
+            self.assertEqual(project.symlink_mounts(proj), [])  # default depth (2) does not reach it
+            self.assertEqual(project.symlink_mounts(proj, max_depth=3), [(data, data)])
+            self.assertEqual(project.symlink_mounts(proj, max_depth=0), [])
+            with unittest.mock.patch.object(project.enb.logger, "verbose") as verbose:
+                project.symlink_mounts(proj)
+            self.assertTrue(any("were not scanned for symlinks" in str(c) for c in verbose.call_args_list))
+
+    def test_symlink_scan_skips_vcs_and_cache_dirs(self):
+        with tempfile.TemporaryDirectory() as base:
+            base = os.path.realpath(base)
+            proj, data = os.path.join(base, "proj"), os.path.join(base, "data")
+            os.makedirs(data)
+            for skipped in ("node_modules", ".venv", "venv", ".tox", ".pytest_cache", ".mypy_cache"):
+                os.makedirs(os.path.join(proj, skipped))
+                os.symlink(data, os.path.join(proj, skipped, "link"))
+            self.assertEqual(project.symlink_mounts(proj, max_depth=5), [])
 
     def test_init_command_is_gone(self):
         with tempfile.TemporaryDirectory() as d:
@@ -324,6 +350,63 @@ class TestRun(unittest.TestCase):
             command = project.run_commands(proj, [(0.0, "s0_a.py")], "podman")[1]
             self.assertIn(f"{data}:{data}", command)
 
+    def test_symlink_mounts_follows_links_inside_an_external_mount(self):
+        # A project symlink may point to an external dataset repo that itself has symlinks pointing further
+        # outside (e.g. a convenience link to another location); those should be resolved and mounted too,
+        # chained from the first, scanned with the same max_depth as the project itself (each newly mounted
+        # root gets its own fresh depth budget).
+        with tempfile.TemporaryDirectory() as base:
+            base = os.path.realpath(base)
+            proj, repo, real, other = (os.path.join(base, n) for n in ("proj", "repo", "real", "other"))
+            os.makedirs(proj)
+            os.makedirs(real)
+            os.makedirs(os.path.join(repo, "sub"))
+            os.makedirs(os.path.join(repo, "a", "b", "c"))
+            os.makedirs(other)
+            os.symlink(real, os.path.join(repo, "original"))                  # at the top of the external repo
+            os.symlink(other, os.path.join(repo, "sub", "deeper"))            # within the default depth: followed
+            os.symlink(other, os.path.join(repo, "a", "b", "c", "too_deep"))  # beyond the default depth: not
+            os.symlink(repo, os.path.join(proj, "datasets"))                  # the project's own link into the repo
+            mounts = project.symlink_mounts(proj)
+            self.assertIn((repo, repo), mounts)
+            self.assertIn((real, real), mounts)
+            self.assertIn((other, other), mounts)
+            # max_depth=0 still finds a symlink right at the top of each newly mounted root (repo, then real),
+            # since the root's own direct entries are always scanned; it just does not enqueue any subdirectory.
+            mounts = project.symlink_mounts(proj, max_depth=0)
+            self.assertIn((repo, repo), mounts)
+            self.assertIn((real, real), mounts)
+            self.assertNotIn((other, other), mounts)
+            mounts = project.symlink_mounts(proj, max_depth=3)
+            self.assertIn((other, other), mounts)
+            os.remove(os.path.join(repo, "sub", "deeper"))
+            self.assertEqual(project.symlink_mounts(proj, max_depth=2).count((other, other)), 0)
+            self.assertEqual(project.symlink_mounts(proj, max_depth=3).count((other, other)), 1)
+
+    def test_symlink_mounts_tolerates_unreadable_links(self):
+        # e.g. a symlink inside an sshfs mount without its "follow_symlinks" option: readlink raises EPERM
+        # even though scandir/lstat correctly reports the entry as a symlink.
+        import unittest.mock
+        with tempfile.TemporaryDirectory() as base:
+            base = os.path.realpath(base)
+            proj, data = os.path.join(base, "proj"), os.path.join(base, "data")
+            os.makedirs(proj)
+            os.makedirs(data)
+            os.symlink(data, os.path.join(proj, "ok"))
+            os.symlink(data, os.path.join(proj, "unreadable"))
+            real_readlink = os.readlink
+
+            def flaky_readlink(path, *args, **kwargs):
+                if os.path.basename(path) == "unreadable":
+                    raise PermissionError(1, "Operation not permitted")
+                return real_readlink(path, *args, **kwargs)
+
+            with unittest.mock.patch("os.readlink", flaky_readlink), \
+                    unittest.mock.patch.object(project.enb.logger, "warn") as warn:
+                mounts = project.symlink_mounts(proj)
+            self.assertEqual(mounts, [(data, data)])
+            self.assertTrue(any("could not be read" in str(c) for c in warn.call_args_list))
+
     def test_symlink_mount_limit_and_conflicts(self):
         with tempfile.TemporaryDirectory() as base:
             base = os.path.realpath(base)
@@ -400,22 +483,25 @@ class TestRun(unittest.TestCase):
 
     def test_split_run_args(self):
         split = project.split_run_args
-        self.assertEqual(split([]), (None, False, None, [], []))
-        self.assertEqual(split(["--opt", "3", "-v"]), (None, False, None, ["--opt", "3", "-v"], []))
-        self.assertEqual(split(["1.5", "--opt", "3"]), (None, False, "1.5", ["--opt", "3"], []))
+        self.assertEqual(split([]), (None, False, None, [], [], None))
+        self.assertEqual(split(["--opt", "3", "-v"]), (None, False, None, ["--opt", "3", "-v"], [], None))
+        self.assertEqual(split(["1.5", "--opt", "3"]), (None, False, "1.5", ["--opt", "3"], [], None))
         self.assertEqual(split(["--dry-run", "--engine=docker", "s1_b", "--", "-x"]),
-                         ("docker", True, "s1_b", ["-x"], []))
-        self.assertEqual(split(["--engine", "podman", "--a", "b"]), ("podman", False, None, ["--a", "b"], []))
-        self.assertEqual(split(["--opts", "--shm-size=1g --cpus 2", "1.5", "--opts", "x"]),
-                         (None, False, "1.5", ["--opts", "x"], ["--shm-size=1g", "--cpus", "2"]))
-        self.assertEqual(split(["--opts=--memory 4g", "--dry-run"])[4], ["--memory", "4g"])
+                         ("docker", True, "s1_b", ["-x"], [], None))
+        self.assertEqual(split(["--engine", "podman", "--a", "b"]), ("podman", False, None, ["--a", "b"], [], None))
+        self.assertEqual(split(["--engine-opts", "--shm-size=1g --cpus 2", "1.5", "--engine-opts", "x"]),
+                         (None, False, "1.5", ["--engine-opts", "x"], ["--shm-size=1g", "--cpus", "2"], None))
+        self.assertEqual(split(["--engine-opts=--memory 4g", "--dry-run"])[4], ["--memory", "4g"])
+        self.assertEqual(split(["--symlink-depth", "5", "1.5"]), (None, False, "1.5", [], [], 5))
+        self.assertEqual(split(["--symlink-depth=0"])[5], 0)
 
     def test_dry_run_shows_shm_size_and_opts(self):
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "s0_a.py"), "w").close()
             text = plain(enb_cli("run", "--dry-run", cwd=d).stdout)
             self.assertIn("--shm-size=", text)
-            text = plain(enb_cli("run", "--dry-run", "--opts", "--shm-size=3g --cpus 2", cwd=d).stdout).replace("\n", "")
+            text = plain(enb_cli("run", "--dry-run", "--engine-opts", "--shm-size=3g --cpus 2",
+                                 cwd=d).stdout).replace("\n", "")
             self.assertIn("--shm-size=3g", text)
             self.assertIn("--cpus", text)
             self.assertEqual(text.count("--shm-size"), 1)
