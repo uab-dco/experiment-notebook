@@ -1347,7 +1347,11 @@ class ATable(metaclass=MetaTable):
 
             # The new df is available. Store the new and updated rows into persistence (one atomic checkpoint)
             if self.csv_support_path:
-                self._checkpoint(computed_df=computed_df, stored_locs=stored_locs)
+                if progress_tracker:
+                    with progress_tracker.activity("saving"):
+                        self._checkpoint(computed_df=computed_df, stored_locs=stored_locs)
+                else:
+                    self._checkpoint(computed_df=computed_df, stored_locs=stored_locs)
 
         if progress_tracker:
             progress_tracker.update_chunk_completed_rows(len(target_indices))

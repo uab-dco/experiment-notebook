@@ -8,6 +8,7 @@ import os
 import math
 import inspect
 import collections
+import contextlib
 import rich
 import rich.progress
 import rich.panel
@@ -111,6 +112,9 @@ class ProgressTracker(rich.live.Live):
         #: Number of jobs that can run at the same time, and number of jobs currently running (an estimate)
         self.max_jobs = cpu_limit if cpu_limit and cpu_limit > 0 else (os.cpu_count() or 1)
         self.running_jobs = 0
+        #: Short gerund (e.g. "saving") shown in the jobs bar instead of the running/allowed jobs count while
+        #: the main process is known to be busy with something that is not row computation (see :meth:`activity`).
+        self.current_activity = None
 
         row_progress_column = _RowProgressColumn(self)
         elapsed_and_expected_column = _ElapsedAndExpectedColumn(self)
@@ -201,6 +205,21 @@ class ProgressTracker(rich.live.Live):
         jobs bar. It is capped to the number of jobs that can run at the same time.
         """
         self.running_jobs = max(0, min(self.max_jobs, running_jobs))
+
+    @contextlib.contextmanager
+    def activity(self, name):
+        """Context manager: show `name` (a short gerund, e.g. "saving") centered in the jobs bar instead of
+        the running/allowed jobs count, for as long as the block runs. Use this around a step that makes the
+        main process busy with something that is not row computation (no jobs running, so the bar would
+        otherwise show e.g. "0/12" and look idle), such as writing a checkpoint to persistence. Restores the
+        previous activity (usually None) on exit, even if the block raises.
+        """
+        previous = self.current_activity
+        self.current_activity = name
+        try:
+            yield
+        finally:
+            self.current_activity = previous
 
     def update_chunk_completed_rows(self, chunk_completed_rows):
         """Set the number of rows completed for the current chunk.
@@ -407,18 +426,23 @@ class _JobsProgressColumn(_ProgressTextColumn):
     """Displays a small bar with the fraction of the jobs that can run at the same time (the allowed CPUs)
     that are running now, with the label "running/allowed" in its center, as wide as the completed/total
     row count of the row above (or wider if the label does not fit), and the speed in rows per second,
-    if available.
+    if available. While the tracker has a `current_activity` (see :meth:`ProgressTracker.activity`), that
+    short gerund is shown centered instead of the running/allowed count, so a step with no running jobs
+    (e.g. writing a checkpoint) does not look idle.
     """
 
     def get_render_str(self) -> str:
         tracker = self.progress_tracker
         bar_width = tracker.jobs_bar_width()
-        filled = round(bar_width * tracker.running_jobs / tracker.max_jobs)
-        if tracker.running_jobs > 0:
-            filled = max(1, filled)
-
-        # The bar, with the "running/allowed" label in its center
-        label = f" {tracker.running_jobs}/{tracker.max_jobs} "
+        if tracker.current_activity:
+            filled = 0
+            label = f" {tracker.current_activity} "[:bar_width]
+        else:
+            filled = round(bar_width * tracker.running_jobs / tracker.max_jobs)
+            if tracker.running_jobs > 0:
+                filled = max(1, filled)
+            # The bar, with the "running/allowed" label in its center
+            label = f" {tracker.running_jobs}/{tracker.max_jobs} "
         label_start = (bar_width - len(label)) // 2
         bar_str = ""
         for position in range(bar_width):

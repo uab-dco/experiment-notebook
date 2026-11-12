@@ -223,6 +223,37 @@ class TestAdaptiveTable(SavePeriodCase):
         table.chunk_sizes = [] if record else None
         return table
 
+    def test_checkpoint_shows_saving_activity(self):
+        # get_df_one_chunk is expected to wrap its call to _checkpoint in progress_tracker.activity("saving"),
+        # so the jobs bar shows "saving" instead of looking idle while there are no running jobs.
+        import contextlib
+
+        class RecordingTracker:
+            def __init__(self):
+                self.activities = []
+
+            def update_chunk_completed_rows(self, n):
+                pass
+
+            def update_running_jobs(self, n):
+                pass
+
+            @contextlib.contextmanager
+            def activity(self, name):
+                self.activities.append(("enter", name))
+                try:
+                    yield
+                finally:
+                    self.activities.append(("exit", name))
+
+        table = self.table("activity_check")
+        target_columns = [c for c in table.column_to_properties.keys() if c not in table.ignored_columns]
+        tracker = RecordingTracker()
+        table.get_df_one_chunk(target_indices=list(range(5)), target_columns=target_columns,
+                               fill_needed=True, overwrite=False, run_sanity_checks=False,
+                               progress_tracker=tracker)
+        self.assertEqual(tracker.activities, [("enter", "saving"), ("exit", "saving")])
+
     def test_chunk_sizes_adapt_and_results_equal_fixed_chunking(self):
         indices = list(range(self.N))
         adaptive = self.table("adaptive")

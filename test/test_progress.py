@@ -68,6 +68,32 @@ class TestPanelColumns(unittest.TestCase):
         _, jobs = self.lines(self.tracker(total=10, completed=0, speed=None))
         self.assertNotIn("rows/s", jobs)
 
+    def test_current_activity_replaces_the_jobs_count(self):
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        tracker.max_jobs, tracker.running_jobs = 12, 0
+        tracker.current_activity = "saving"
+        _, jobs = self.lines(tracker)
+        self.assertIn(" saving ", jobs)
+        self.assertNotIn("/12", jobs)
+        # Bar is all "incomplete" style while an activity is shown (no jobs fraction to fill)
+        start = jobs.index(": ") + 2
+        bar = jobs[start:start + tracker.jobs_bar_width()]
+        self.assertEqual(set(bar.replace(" saving ", "")), {"━"})
+
+    def test_activity_context_manager_sets_and_restores(self):
+        tracker = self.tracker(total=10, completed=0, speed=None)
+        self.assertIsNone(tracker.current_activity)
+        with tracker.activity("saving"):
+            self.assertEqual(tracker.current_activity, "saving")
+            with tracker.activity("nested"):
+                self.assertEqual(tracker.current_activity, "nested")
+            self.assertEqual(tracker.current_activity, "saving")
+        self.assertIsNone(tracker.current_activity)
+        with self.assertRaises(ValueError):
+            with tracker.activity("saving"):
+                raise ValueError
+        self.assertIsNone(tracker.current_activity)
+
 
 class TestLiveConsole(unittest.TestCase):
     def test_class_console_is_the_console_of_the_newest_tracker(self):
