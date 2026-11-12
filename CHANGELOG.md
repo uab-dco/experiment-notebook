@@ -12,6 +12,9 @@
   them can be obtained without the others; `compressed_size_bytes`/`bpppc`/`compression_ratio_dr`/the
   entropy-efficiency columns, which do not need decompression, are unaffected). Default False: unchanged
   behavior.
+- **Breaking change (default behavior):** `save_period`'s default is raised from 60 to 900 seconds (15
+  minutes): saving every minute was excessive for most experiments. Checkpointing is still adaptive and still
+  configurable with `--save_period=S` or the `save_period` entry of `enb.ini`.
 - **Breaking change:** five confirmed-dead symbols removed (no callers anywhere in `enb`, and none in
   `~/Dropbox/work/projects` either): `enb.config.singleton_cli.ValidationTemplateNameAction`,
   `ListAddOptionsAction`, `ReadableFileAction` and `NonnegativeFloatAction` (orphaned `argparse.Action`

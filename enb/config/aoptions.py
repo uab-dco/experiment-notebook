@@ -208,7 +208,8 @@ class ExecutionOptions:
 
     @OptionsBase.property(type=float)
     def save_period(self, value):
-        """Target number of seconds between two saves of the results to persistent storage (default 60).
+        """Target number of seconds between two saves of the results to persistent storage (default 900, i.e.
+        15 minutes).
         The tables' get_df() process the rows in chunks (the unit of task computation and checkpointing)
         whose size is adapted to the observed speed so that each chunk takes about save_period seconds,
         including its saving time. Shorter periods lose less work if a run is interrupted; longer periods

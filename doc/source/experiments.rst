@@ -214,7 +214,7 @@ The rows of a table are computed in *chunks*: a chunk is the unit of task comput
 i.e., the results of a chunk are made persistent before the next one is started. If a run is interrupted,
 only the work of the chunk in progress is lost.
 
-By default, enb saves the results every `save_period` seconds (60 by default, set with the `--save_period`
+By default, enb saves the results every `save_period` seconds (900, i.e. 15 minutes, by default, set with the `--save_period`
 command-line option or the `save_period` entry of `enb.ini`). The number of rows per chunk is adaptive:
 the first chunk is a small probe, and the size of each following chunk is chosen from the observed speed
 (including the time spent saving) so that it takes about `save_period` seconds. Rows that are already
