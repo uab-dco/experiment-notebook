@@ -3,6 +3,15 @@
 
 # Current development version v2.0.0-dev
 
+- New `CompressionExperiment(..., skip_decompression=True)` (inherited by `LosslessCompressionExperiment`,
+  `LossyCompressionExperiment` and other subclasses): decompression is never run, for stages that only need
+  the compressed size (e.g. parameter tuning). `CompressionExperiment.DECOMPRESSION_DEPENDENT_COLUMNS`
+  (`compression_ratio`, `lossless_reconstruction`, `compression_time_seconds`, `decompression_time_seconds`,
+  `repetitions`, `compressed_file_sha256`, `compression_memory_kb`, `decompression_memory_kb`) are added to
+  `ignored_columns`, same as setting them there by hand (they are all set by one column function, so none of
+  them can be obtained without the others; `compressed_size_bytes`/`bpppc`/`compression_ratio_dr`/the
+  entropy-efficiency columns, which do not need decompression, are unaffected). Default False: unchanged
+  behavior.
 - **Breaking change:** five confirmed-dead symbols removed (no callers anywhere in `enb`, and none in
   `~/Dropbox/work/projects` either): `enb.config.singleton_cli.ValidationTemplateNameAction`,
   `ListAddOptionsAction`, `ReadableFileAction` and `NonnegativeFloatAction` (orphaned `argparse.Action`

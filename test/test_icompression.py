@@ -123,6 +123,36 @@ class TestGeneralLosslessExperiment(unittest.TestCase):
             df = ce.get_df()
             assert (df["lossless_reconstruction"] == True).all()
 
+    def test_skip_decompression(self):
+        """skip_decompression=True must never call the codec's decompress(), and must leave the
+        DECOMPRESSION_DEPENDENT_COLUMNS (including compression-only ones like compression_time_seconds,
+        which are set by the same function) out of the resulting table, same as ignoring them by hand.
+        The compression-only columns (e.g. compressed_size_bytes) are still computed."""
+        width, height, component_count = 37, 64, 7
+        fill_value = 10
+        dtype = ">u1"
+        array = np.full((width, height, component_count), fill_value=fill_value, dtype=dtype)
+        with tempfile.TemporaryDirectory() as tmp_dir, \
+                tempfile.TemporaryDirectory() as persistence_dir, \
+                tempfile.NamedTemporaryFile(dir=tmp_dir, suffix=".exotic") as tmp_file:
+            isets.dump_array_bsq(array=array, file_or_path=tmp_file.name)
+            options.persistence_dir = persistence_dir
+            codec = ConstantOutputCodec(reconstruct_value=fill_value)
+            original_decompress = codec.decompress
+            codec.decompress = lambda *a, **k: self.fail("decompress() must not run when skip_decompression=True")
+            ce = GeneralLosslessExperiment(
+                codecs=[codec],
+                dataset_paths=[tmp_file.name],
+                skip_decompression=True)
+            self.assertEqual(ce.ignored_columns,
+                             sorted(GeneralLosslessExperiment.DECOMPRESSION_DEPENDENT_COLUMNS))
+            df = ce.get_df()
+            for column in GeneralLosslessExperiment.DECOMPRESSION_DEPENDENT_COLUMNS:
+                self.assertNotIn(column, df.columns)
+            self.assertGreater(df["compressed_size_bytes"].iloc[0], 0)
+            self.assertIn("bpppc", df.columns)
+            codec.decompress = original_decompress  # avoid leaking the failing stub past this test
+
 
 class TestSpectralAngle(unittest.TestCase):
     def get_expected_angles_deg(self, img_a, img_b):

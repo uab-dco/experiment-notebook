@@ -136,6 +136,14 @@ class CompressionExperiment(enb.experiment.Experiment):
     default_file_properties_table_class = enb.isets.ImagePropertiesTable
     row_wrapper_column_name = "_codec_wrapper"
 
+    #: Columns set by `set_comparison_results` (and, in `LosslessCompressionExperiment`, by the override that
+    #: also raises on a non-lossless reconstruction): they are all computed by the same call, so none of them
+    #: can be obtained without the others, and three of them (lossless_reconstruction, decompression_time_seconds,
+    #: decompression_memory_kb) need decompression. Added to `ignored_columns` by `skip_decompression=True`.
+    DECOMPRESSION_DEPENDENT_COLUMNS = (
+        "compression_ratio", "lossless_reconstruction", "compression_time_seconds", "decompression_time_seconds",
+        "repetitions", "compressed_file_sha256", "compression_memory_kb", "decompression_memory_kb")
+
     class CompressionDecompressionWrapper:
         """This class is instantiated for each row of the table, and added to a temporary
         column row_wrapper_column_name. Column-setting methods can then access this wrapper,
@@ -382,7 +390,7 @@ class CompressionExperiment(enb.experiment.Experiment):
                  reconstructed_dir_path=None,
                  compressed_copy_dir_path=None,
                  task_families=None,
-                 ram_fraction=None, input_ram_scale=None):
+                 ram_fraction=None, input_ram_scale=None, skip_decompression=False):
         """
         :param codecs: list of :py:class:`AbstractCodec` instances. Note that
           codecs are compatible with the interface of :py:class:`ExperimentTask`.
@@ -416,6 +424,14 @@ class CompressionExperiment(enb.experiment.Experiment):
         :param ram_fraction: see :meth:`enb.experiment.Experiment.__init__`.
         :param input_ram_scale: see :meth:`enb.experiment.Experiment.__init__`. Compression experiments
           typically hold the original, compressed and reconstructed data: consider values above 1.
+        :param skip_decompression: if True, decompression is never run (`DecompressionResults` is never
+          computed), and `DECOMPRESSION_DEPENDENT_COLUMNS` (`compression_ratio`, `lossless_reconstruction`,
+          `compression_time_seconds`, `decompression_time_seconds`, `repetitions`, `compressed_file_sha256`,
+          `compression_memory_kb`, `decompression_memory_kb`: they are all set by the same column function,
+          so none of them can be computed without the others) are added to `ignored_columns`, same as setting
+          them there by hand. The compression-only columns (`compressed_size_bytes`, `bpppc`,
+          `compression_ratio_dr`, the `compression_efficiency_*byte_entropy` ones) are still computed. Default
+          False: the experiment behaves exactly as before this option existed.
         """
         # pylint: disable=too-many-arguments
         table_class = type(dataset_info_table) if dataset_info_table is not None \
@@ -458,6 +474,9 @@ class CompressionExperiment(enb.experiment.Experiment):
         # column-setting functions, then set back to None after that. It
         # enables lazy and at-most-once compression/decompression.
         self.codec_results: Optional[CompressionExperiment.CompressionDecompressionWrapper] = None
+        self.skip_decompression = skip_decompression
+        if self.skip_decompression:
+            self.ignored_columns = sorted(set(self.ignored_columns) | set(self.DECOMPRESSION_DEPENDENT_COLUMNS))
 
     @property
     def codecs(self):
