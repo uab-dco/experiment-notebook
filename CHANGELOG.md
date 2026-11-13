@@ -3,6 +3,7 @@
 
 # Current development version v2.0.0-dev
 
+- New `enb touch` command: sets the modification time of the stage scripts `s<x.y>_*.py` of the working dir in the order in which `enb run` executes them (the first one is the oldest, one second apart), so that `ls -tr` lists them in execution order.
 - `enb run`: when `run/` is created again (e.g., after deleting it), the previous image of the project and its local build context (`~/.cache/enb/run_build/`) are removed, so the container is built from the current enb source; and the files of `run/enb_src` (names, sizes and times) are part of the check that decides whether the image is up to date, so a changed `run/enb_src` also rebuilds it.
 - New `all` parameter of `ATable.get_df` (default False; also in `FilePropertiesTable.get_df`): with `get_df(all=True, fill=False)` the complete persisted table is returned as stored, without scanning the dataset folder, computing anything or selecting rows. `target_indices` must be None and `fill` must be explicitly False (ValueError otherwise, also for `fill=None`).
 - New `CompressionExperiment(..., skip_decompression=True)` (inherited by `LosslessCompressionExperiment`,

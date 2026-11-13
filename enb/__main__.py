@@ -121,6 +121,13 @@ def _get_cli_parser():
              "e.g. `enb run --chunk_size 256` or `enb run 1.5 --chunk_size 256`, are passed to the script "
              "of every selected stage.")
 
+    # touch command
+    cli_parser.touch_parser = cli_parser.subparsers.add_parser(
+        "touch",
+        help="Set the modification time of the stage scripts s<x.y>_*.py of the working dir in the order in "
+             "which `enb run` executes them (the first one is the oldest), so that `ls -tr` lists them in "
+             "execution order.")
+
     # Help command
     cli_parser.help_parser = cli_parser.subparsers.add_parser(
         "help", help="Show this help and exit.")
@@ -386,6 +393,9 @@ def main():
         except (ValueError, RuntimeError) as ex:
             print(f"Error: {ex}")
             sys.exit(1)
+    elif cli_options.command == "touch":
+        for _, name in enb.project.touch_stages("."):
+            print(name)
     elif cli_options.command == "csv":
         sys.exit(csv_command(cli_options.paths))
     else:

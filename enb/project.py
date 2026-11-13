@@ -338,6 +338,18 @@ def list_stages(project_dir="."):
     return sorted(stages)
 
 
+def touch_stages(project_dir="."):
+    """Set the modification time of the stage scripts of project_dir so that it grows in the order in which
+    `enb run` executes them: the first stage is the oldest and the last one gets the current time, one second
+    apart, so that `ls -tr` lists them in execution order. Return the list of the touched (number, file name)."""
+    stages = list_stages(project_dir)
+    now_ns = time.time_ns()
+    for position, (_, name) in enumerate(stages):
+        timestamp_ns = now_ns - (len(stages) - 1 - position) * 1_000_000_000
+        os.utime(os.path.join(project_dir, name), ns=(timestamp_ns, timestamp_ns))
+    return stages
+
+
 def select_stages(stages, selector=None):
     """Return the stages (see :func:`list_stages`) selected by selector: None for all of them, a stage selector
     (see :data:`STAGE_SELECTOR_RE`: a number x.y, an optional leading "s", and an optional "-number" range;

@@ -556,6 +556,23 @@ class TestRun(unittest.TestCase):
                 open(os.path.join(d, name), "w").close()
             self.assertEqual([n for _, n in project.list_stages(d)], ["s0_a.py", "s1.5_x.py", "s2_b.py", "s10_c.py"])
 
+    def test_touch_stages_orders_modification_times(self):
+        with tempfile.TemporaryDirectory() as d:
+            names = ("s10_c.py", "s2_b.py", "s1.5_x.py", "s0_a.py", "notastage.py")
+            for name in names:
+                open(os.path.join(d, name), "w").close()
+                os.utime(os.path.join(d, name), (1000, 1000))
+            touched = project.touch_stages(d)
+            order = [n for _, n in touched]
+            self.assertEqual(order, ["s0_a.py", "s1.5_x.py", "s2_b.py", "s10_c.py"])
+            times = [os.stat(os.path.join(d, n)).st_mtime_ns for n in order]
+            self.assertEqual(times, sorted(times))
+            self.assertEqual(len(set(times)), len(times))
+            self.assertEqual(os.stat(os.path.join(d, "notastage.py")).st_mtime, 1000)
+            result = enb_cli("touch", cwd=d)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(re.findall(r"s[\d.]+_\w+\.py", plain(result.stdout)), order)
+
     def test_select_stages(self):
         stages = [(0.0, "s0_a.py"), (0.5, "s0.5_b.py"), (1.0, "s1_c.py"), (1.5, "s1.5_d.py"), (2.0, "s2_e.py")]
         # An exact decimal selector, with or without the leading "s", matches only that substage
