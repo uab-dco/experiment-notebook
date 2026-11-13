@@ -195,6 +195,35 @@ class TestFirstRun(unittest.TestCase):
             with open(os.path.join(local_dir, "dependencies.txt")) as f:
                 self.assertIn("torch", f.read())
 
+    def test_new_run_dir_discards_previous_build_and_changed_enb_src_is_noticed(self):
+        import unittest.mock
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "s0_a.py"), "w").close()
+            project.create_container_definition(d)
+            enb_src = os.path.join(d, "run", "enb_src")
+            os.makedirs(enb_src, exist_ok=True)
+            with open(os.path.join(enb_src, "x.py"), "w") as f:
+                f.write("old")
+            first_hash = project.build_inputs_hash(d)
+            local_dir = project.local_build_context(d)
+            with open(os.path.join(local_dir, "enb_src", "x.py")) as f:
+                self.assertEqual(f.read(), "old")
+            # A different enb_src changes the build hash and refreshes the local copy
+            with open(os.path.join(enb_src, "x.py"), "w") as f:
+                f.write("newer")
+            self.assertNotEqual(project.build_inputs_hash(d), first_hash)
+            project.local_build_context(d)
+            with open(os.path.join(local_dir, "enb_src", "x.py")) as f:
+                self.assertEqual(f.read(), "newer")
+            # Creating run/ again removes the local copy and the image
+            calls = []
+            with unittest.mock.patch.object(project, "image_exists", lambda engine, image: True), \
+                    unittest.mock.patch.object(project.subprocess, "call", lambda command, **kw: calls.append(command) or 0):
+                project.discard_previous_build("podman", d)
+            self.assertFalse(os.path.exists(local_dir))
+            self.assertEqual(calls, [["podman", "rmi", "-f", project.image_name(d)]])
+            project.discard_previous_build(None, d)           # no engine: only the local copy
+
     def test_local_build_context_does_not_crash_without_a_run_dir(self):
         # run_commands is also called with paths that have no run/ (e.g. in command-construction tests)
         local_dir = project.local_build_context("/tmp/x")

@@ -595,10 +595,31 @@ def run_build(command, cwd):
 BUILD_HASH_NAME = ".build.sha256"
 
 
-def build_inputs_hash(project_dir):
-    """Hash of what decides the image: run/Containerfile and run/dependencies.txt (enb_src is only copied when
-    run/ is created, so a new enb version means deleting run/)."""
+def _enb_src_fingerprint(run_dir):
+    """Hash of the names, sizes and modification times of the files of run/enb_src (empty string if there is
+    none): it changes if the copy of enb is replaced, without reading the (many) files, which is slow on
+    remote file systems."""
+    top = os.path.join(run_dir, ENB_SOURCE_DIR_NAME)
+    if not os.path.isdir(top):
+        return ""
     digest = hashlib.sha256()
+    for directory, dirnames, filenames in os.walk(top):
+        dirnames.sort()
+        for name in sorted(filenames):
+            path = os.path.join(directory, name)
+            try:
+                status = os.stat(path)
+            except OSError:
+                continue
+            digest.update(f"{os.path.relpath(path, top)}\0{status.st_size}\0{status.st_mtime_ns}\n".encode())
+    return digest.hexdigest()
+
+
+def build_inputs_hash(project_dir):
+    """Hash of what decides the image: run/Containerfile, run/dependencies.txt and (the names, sizes and times of)
+    the files of run/enb_src."""
+    digest = hashlib.sha256()
+    digest.update(_enb_src_fingerprint(os.path.join(project_dir, RUN_DIR_NAME)).encode())
     for name in (CONTAINER_FILE_NAME, DEPENDENCIES_FILE_NAME):
         digest.update(name.encode())
         path = os.path.join(project_dir, RUN_DIR_NAME, name)
@@ -660,6 +681,23 @@ def _copy_if_different(source, destination):
     shutil.copy2(source, destination)
 
 
+def local_build_dir(project_dir):
+    """Directory where the local build context of the project is staged (see :func:`local_build_context`)."""
+    cache_key = image_name(project_dir) + "-" + hashlib.sha256(os.path.abspath(project_dir).encode()).hexdigest()[:12]
+    return os.path.join(LOCAL_BUILD_CACHE_ROOT, cache_key)
+
+
+def discard_previous_build(engine, project_dir):
+    """Remove the image of the project (if the engine is known and has it) and its local build context, so that
+    the next build starts from the current run/. Called when run/ is (re)created."""
+    shutil.rmtree(local_build_dir(project_dir), ignore_errors=True)
+    if engine:
+        image = image_name(project_dir)
+        if image_exists(engine, image):
+            enb.logger.verbose(f"enb run: run/ is new, removing the previous image {image}")
+            subprocess.call([engine, "rmi", "-f", image], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def local_build_context(project_dir):
     """Stage run/Containerfile, run/dependencies.txt and run/enb_src (if present) under a local, non-network
     directory, and return its path. `podman build`/`docker build` read every file of the build context to
@@ -674,16 +712,27 @@ def local_build_context(project_dir):
     source files are skipped rather than raising, so a project without a container definition yet (or a
     project_dir given only to build a command, as in some tests) does not fail here."""
     run_dir = os.path.join(project_dir, RUN_DIR_NAME)
-    cache_key = image_name(project_dir) + "-" + hashlib.sha256(os.path.abspath(project_dir).encode()).hexdigest()[:12]
-    local_dir = os.path.join(LOCAL_BUILD_CACHE_ROOT, cache_key)
+    local_dir = local_build_dir(project_dir)
     for name in (CONTAINER_FILE_NAME, DEPENDENCIES_FILE_NAME):
         source = os.path.join(run_dir, name)
         if os.path.isfile(source):
             _copy_if_different(source, os.path.join(local_dir, name))
     source_enb_src = os.path.join(run_dir, ENB_SOURCE_DIR_NAME)
     local_enb_src = os.path.join(local_dir, ENB_SOURCE_DIR_NAME)
-    if os.path.isdir(source_enb_src) and not os.path.isdir(local_enb_src):
-        shutil.copytree(source_enb_src, local_enb_src)
+    if os.path.isdir(source_enb_src):
+        # The local copy is replaced when the files of run/enb_src changed (e.g., run/ was created again)
+        fingerprint = _enb_src_fingerprint(run_dir)
+        fingerprint_path = os.path.join(local_dir, ".enb_src.fingerprint")
+        try:
+            with open(fingerprint_path) as fingerprint_file:
+                stored_fingerprint = fingerprint_file.read().strip()
+        except OSError:
+            stored_fingerprint = None
+        if not os.path.isdir(local_enb_src) or stored_fingerprint != fingerprint:
+            shutil.rmtree(local_enb_src, ignore_errors=True)
+            shutil.copytree(source_enb_src, local_enb_src)
+            with open(fingerprint_path, "w") as fingerprint_file:
+                fingerprint_file.write(fingerprint + "\n")
     return local_dir
 
 
@@ -822,6 +871,8 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
         return 1
     created = create_container_definition(project_dir)
     found_engine = find_engine(engine)
+    if created and not dry_run:
+        discard_previous_build(found_engine, project_dir)
     if found_engine is None and not dry_run:
         requirements = manual_requirements(project_dir)
         raise RuntimeError(
