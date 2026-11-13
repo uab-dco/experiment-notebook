@@ -3,6 +3,7 @@
 
 # Current development version v2.0.0-dev
 
+- New `all` parameter of `ATable.get_df` (default False; also in `FilePropertiesTable.get_df`): with `get_df(all=True, fill=False)` the complete persisted table is returned as stored, without scanning the dataset folder, computing anything or selecting rows. `target_indices` must be None and `fill` must be explicitly False (ValueError otherwise, also for `fill=None`).
 - New `CompressionExperiment(..., skip_decompression=True)` (inherited by `LosslessCompressionExperiment`,
   `LossyCompressionExperiment` and other subclasses): decompression is never run, for stages that only need
   the compressed size (e.g. parameter tuning). `CompressionExperiment.DECOMPRESSION_DEPENDENT_COLUMNS`

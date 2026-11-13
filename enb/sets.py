@@ -75,8 +75,10 @@ class FilePropertiesTable(atable.ATable):
             else options.base_dataset_dir
 
     def get_df(self, target_indices=None, fill=True,
-               overwrite=None, chunk_size=None):
+               overwrite=None, chunk_size=None, all=False):
         # pylint: disable=too-many-arguments
+        if all:
+            return super().get_df(target_indices=target_indices, fill=fill, all=True)
         if target_indices is None:
             target_indices = enb.atable.get_all_input_files(
                 ext=self.dataset_files_extension,

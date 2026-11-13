@@ -1026,7 +1026,7 @@ class ATable(metaclass=MetaTable):
     @with_persistence_scope
     def get_df(self, target_indices=None,
                fill=None, overwrite=None, chunk_size=None,
-               progress_tracker=None):
+               progress_tracker=None, all=False):
         """Core method for all |ATable| subclasses to obtain the table's content.
         The following principles guide the way `get_df` works:
 
@@ -1084,10 +1084,23 @@ class ATable(metaclass=MetaTable):
           is performed outside, i.e., by an Experiment class).
         :param progress_tracker: if not None, the enb.progress.ProgressTracker
           instance being used to keep track of an ATable instance at an upper level.
+        :param all: if True, the complete persisted table is returned as stored (in the stored order):
+          the dataset is not scanned, nothing is computed and no rows are selected. Then `target_indices`
+          must be None and `fill` must be explicitly False, i.e., `get_df(fill=False, all=True)` is the only
+          accepted form (ValueError otherwise). If False (default), the behavior
+          is the one described above.
         :return: a DataFrame instance containing the requested data
         :raises: CorruptedTableError, ColumnFailedError, when an error is
           encountered processing the data.
         """
+        if all:
+            if target_indices is not None:
+                raise ValueError(f"{self.__class__.__name__}.get_df(all=True) does not accept target_indices.")
+            if fill is not False:
+                raise ValueError(f"{self.__class__.__name__}.get_df(all=True) requires an explicit fill=False.")
+            self._was_get_df_called = True
+            return self._load_rows(target_locs=None)
+
         if target_indices is not None and len(target_indices) != len(set(target_indices)):
             raise ValueError(f"{self.__class__.__name__}.get_df() "
                              f"invoked with duplicated parameters.")

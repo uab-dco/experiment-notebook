@@ -879,3 +879,44 @@ class TestRowsAreNotDispatchedAgain(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestGetDfAll(unittest.TestCase):
+    """get_df(all=True) returns the complete persisted table without computing or selecting anything."""
+
+    def test_all(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "persistence_TypesTable.csv")
+            indices = ["a", "bc", "def"]
+            TypesTable(index="index", csv_support_path=path).get_df(target_indices=indices[:2])
+            table = TypesTable(index="index", csv_support_path=path)
+            everything = table.get_df(all=True, fill=False)
+            self.assertEqual(list(everything["index"]), indices[:2])
+            self.assertEqual(list(everything["uppercase"]), ["A", "BC"])
+            # Same as asking for those rows, and nothing was added
+            selected = table.get_df(target_indices=indices[:2], fill=False)
+            self.assertEqual(list(everything.columns), list(selected.columns))
+            self.assertEqual(list(everything["uppercase"]), list(selected["uppercase"]))
+            with self.assertRaises(ValueError):
+                table.get_df(all=True)                                       # fill must be explicitly False
+            with self.assertRaises(ValueError):
+                table.get_df(all=True, target_indices=["a"])
+            with self.assertRaises(ValueError):
+                table.get_df(all=True, fill=True)
+
+    def test_all_in_file_properties_table_does_not_scan_the_dataset(self):
+        with tempfile.TemporaryDirectory() as d:
+            data = os.path.join(d, "data")
+            os.makedirs(data)
+            for name in ("x.raw", "y.raw"):
+                with open(os.path.join(data, name), "wb") as f:
+                    f.write(b"abc")
+            path = os.path.join(d, "persistence_FilePropertiesTable.csv")
+            table = enb.sets.FilePropertiesTable(base_dir=data, csv_support_path=path)
+            self.assertEqual(len(table.get_df()), 2)
+            os.remove(os.path.join(data, "y.raw"))        # no longer in the dataset, still stored
+            table = enb.sets.FilePropertiesTable(base_dir=data, csv_support_path=path)
+            self.assertEqual(len(table.get_df(all=True, fill=False)), 2)
+            with self.assertRaises(ValueError):
+                table.get_df(all=True)                      # fill defaults to True here
+            self.assertEqual(len(table.get_df()), 1)        # the usual call still selects from the dataset
