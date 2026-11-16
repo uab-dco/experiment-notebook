@@ -17,6 +17,14 @@ from . import parallel_ray
 from . import _interrupt
 
 
+def share(df, **kwargs):
+    """Share a DataFrame with the workers without sending it with every task (see :class:`enb.shared_frame.SharedFrame`).
+    Use as a context manager, pass `.handle()` to the tasks and call `handle.read(columns)` in them."""
+    # pylint: disable=import-outside-toplevel
+    from .shared_frame import SharedFrame
+    return SharedFrame(df, **kwargs)
+
+
 def init():
     """If ray is present, this method initializes it.
     If the fallback engine is used, it is ensured that all globals
