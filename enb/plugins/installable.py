@@ -115,7 +115,7 @@ class Installable(metaclass=InstallableMeta):
     @classmethod
     def install_required_pip_modules(cls):
         """Pip-install `cls.required_pip_modules` into the current (bare-metal) environment, and keep
-        the project's `dependencies.txt` (and, if present, `run/dependencies.txt`) in sync with them too,
+        the project's `dependencies.txt` (and, if present, the container definition's dependencies.txt) in sync with them too,
         so a containerized `enb run` installs them as well. Called by `install()`; subclasses that
         override `install()` without calling `super().install()` (e.g. `Template`) must call this
         themselves if they declare `required_pip_modules`. Does nothing if the list is empty."""

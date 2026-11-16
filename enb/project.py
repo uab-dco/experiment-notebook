@@ -4,9 +4,10 @@
 `enb run [stage]` runs the stage scripts `s<x.y>_*.py` of the project, ordered by the number x.y
 (as a float), inside the container defined in `run/`. The container installs the enb version that
 created it, and the pinned versions of its dependencies, so that results are reproducible.
-The first time, if `run/` has no container definition, `enb run` creates it (`run/Containerfile` and
-`run/dependencies.txt`) and tells the user to list the Python packages the stage scripts need in
-`run/dependencies.txt`.
+The container definition (Containerfile, dependencies.txt and, if enb is installed from source, enb_src) is not
+part of the project: it is stored in the user configuration dir (see :func:`project_run_dir`). The first time,
+`enb run` creates it and tells the user to list the Python packages the stage scripts need in the project's
+`dependencies.txt`; `enb clean` removes it together with the image.
 """
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/05"
@@ -29,19 +30,29 @@ import urllib.request
 import enb
 
 RUN_DIR_NAME = "run"
+#: Folder of the user configuration dir (see enb.user_config_dir) where the container definitions are stored
+RUN_ROOT_NAME = "run"
 CONTAINER_FILE_NAME = "Containerfile"
 DEPENDENCIES_FILE_NAME = "dependencies.txt"
 ENB_SOURCE_DIR_NAME = "enb_src"
 FIRST_RUN_MESSAGE = (
-    "\nenb run: no container definition found, so a default one was created in {run}/ ({cont}, {deps}).\n"
-    "  >> If your stage scripts import packages other than enb's own dependencies, add them to\n"
-    "  >> {run}/{deps} (one pip requirement per line, e.g. `tifffile==2026.10.15`).\n"
-    "  >> The container is rebuilt when {run}/{deps} or the Containerfile change.\n")
+    "\nenb run: no container definition found, so a default one was created in {run} ({cont}, {deps}).\n"
+    "  >> If your stage scripts import packages other than enb's own dependencies, add them to the file\n"
+    "  >> {deps} in the project dir (one pip requirement per line, e.g. `tifffile==2026.10.15`).\n"
+    "  >> The container is rebuilt when that file or the Containerfile change; `enb clean` removes it.\n")
 STAGE_RE = re.compile(r"^s(\d+(?:\.\d+)?)_.+\.py$")
 #: A stage selector: an optional leading "s", a number, and an optional "-number" for a range, e.g. "0", "s0",
 #: "1.5", "0-2", "s0-2". A bare integer endpoint selects/extends to its whole stage group (e.g. "0" is every
 #: s0*, including both s0_foo.py and s0.5_bar.py); a decimal endpoint is an exact boundary.
 STAGE_SELECTOR_RE = re.compile(r"^s?(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?$")
+
+def project_run_dir(project_dir):
+    """Return the folder with the container definition of the project, outside of it: <enb.user_config_dir>/run/
+    followed by the absolute path of the project with each path separator replaced by '-', e.g.,
+    ~/.config/enb/run/-home-user-my-project (the folder is not created here)."""
+    key = os.path.abspath(project_dir).replace(os.sep, "-")
+    return os.path.join(enb.user_config_dir, RUN_ROOT_NAME, key)
+
 
 def _write_if_missing(path, content, executable=False):
     """Write content (str or bytes) unless path exists. Return True if it was written."""
@@ -202,7 +213,7 @@ def _dependencies_file_text(target_dir, requirements):
 def _write_project_dependencies_hash(target_dir):
     """Record the hash of the project's dependencies.txt used to write run/dependencies.txt."""
     project_dependencies = os.path.join(os.path.abspath(target_dir), DEPENDENCIES_FILE_NAME)
-    hash_path = os.path.join(os.path.abspath(target_dir), RUN_DIR_NAME, PROJECT_DEPENDENCIES_HASH_NAME)
+    hash_path = os.path.join(project_run_dir(target_dir), PROJECT_DEPENDENCIES_HASH_NAME)
     if os.path.isfile(project_dependencies):
         with open(hash_path, "w") as hash_file:
             hash_file.write(_file_sha256(project_dependencies) + "\n")
@@ -214,7 +225,7 @@ def sync_project_dependencies(target_dir="."):
     """If the project's dependencies.txt is new or changed since run/dependencies.txt was written, write
     run/dependencies.txt again from it (the old one is kept as dependencies.txt.bak). Return True if rewritten."""
     target_dir = os.path.abspath(target_dir)
-    run_dir = os.path.join(target_dir, RUN_DIR_NAME)
+    run_dir = project_run_dir(target_dir)
     project_dependencies = os.path.join(target_dir, DEPENDENCIES_FILE_NAME)
     run_dependencies = os.path.join(run_dir, DEPENDENCIES_FILE_NAME)
     if not (os.path.isfile(project_dependencies) and os.path.isfile(run_dependencies)):
@@ -231,7 +242,7 @@ def sync_project_dependencies(target_dir="."):
     with open(run_dependencies, "w") as output_file:
         output_file.write(_dependencies_file_text(target_dir, requirements))
     _write_project_dependencies_hash(target_dir)
-    enb.logger.verbose(f"enb run: {DEPENDENCIES_FILE_NAME} changed, so {RUN_DIR_NAME}/{DEPENDENCIES_FILE_NAME} "
+    enb.logger.verbose(f"enb run: {DEPENDENCIES_FILE_NAME} changed, so the container definition's {DEPENDENCIES_FILE_NAME} "
                        f"was written again (the old one is {DEPENDENCIES_FILE_NAME}.bak)")
     return True
 
@@ -242,7 +253,7 @@ def add_project_pip_modules(modules, source_name, project_dir=None):
     the current working directory, like `enb run`'s own default), append any of `modules` not already
     listed there as a plain requirement line (no version pin: this is the user-edited file), with a
     comment naming `source_name` (typically the plugin's name) as the reason it was added. If
-    project_dir/run/dependencies.txt also already exists (the project has a container definition), it
+    the container definition of the project (see :func:`project_run_dir`) also already exists (the project has a container definition), it
     is refreshed from the just-updated project file so the next `enb run` installs the new modules in
     the container too (:func:`sync_project_dependencies`). Nothing is created: a project with no
     dependencies.txt yet (so not using `enb run`) is left untouched. Return the list of modules
@@ -266,16 +277,16 @@ def add_project_pip_modules(modules, source_name, project_dir=None):
             dependencies_file.write(f"# added by `enb plugin install {source_name}`\n")
             for module in added:
                 dependencies_file.write(module + "\n")
-    if os.path.isfile(os.path.join(project_dir, RUN_DIR_NAME, DEPENDENCIES_FILE_NAME)):
+    if os.path.isfile(os.path.join(project_run_dir(project_dir), DEPENDENCIES_FILE_NAME)):
         sync_project_dependencies(project_dir)
     return added
 
 
 def create_container_definition(target_dir="."):
-    """Create run/Containerfile, run/dependencies.txt and, if enb is installed from source,
-    run/enb_src with a copy of it. Existing Containerfile and dependencies.txt are kept.
+    """Create the Containerfile, dependencies.txt and, if enb is installed from source,
+    enb_src with a copy of it. Existing Containerfile and dependencies.txt are kept.
     Return True if the container definition was created now, False if it already existed."""
-    run_dir = os.path.join(os.path.abspath(target_dir), RUN_DIR_NAME)
+    run_dir = project_run_dir(target_dir)
     if os.path.isfile(os.path.join(run_dir, CONTAINER_FILE_NAME)):
         return False
     os.makedirs(run_dir, exist_ok=True)
@@ -308,11 +319,11 @@ def create_container_definition(target_dir="."):
                       f"ENV PYTHONUNBUFFERED=1\n"
                       f"WORKDIR /work\n")
     if os.path.isfile(os.path.join(os.path.abspath(target_dir), DEPENDENCIES_FILE_NAME)):
-        enb.logger.verbose(f"\nenb run: no container definition found, so one was created in {RUN_DIR_NAME}/ with the pip "
+        enb.logger.verbose(f"\nenb run: no container definition found, so one was created in {project_run_dir(target_dir)} with the pip "
               f"dependencies of enb plus those of {DEPENDENCIES_FILE_NAME} in the project dir (they are copied "
               f"again whenever that file changes).\n")
     else:
-        enb.logger.verbose(FIRST_RUN_MESSAGE.format(run=RUN_DIR_NAME, deps=DEPENDENCIES_FILE_NAME,
+        enb.logger.verbose(FIRST_RUN_MESSAGE.format(run=project_run_dir(target_dir), deps=DEPENDENCIES_FILE_NAME,
                                                     cont=CONTAINER_FILE_NAME))
     return True
 
@@ -391,7 +402,7 @@ def find_engine(requested=None):
 def manual_requirements(project_dir):
     """Return a text listing the requirements to run the stages without a container, as read from
     the container definition in project_dir/run (what is not available is omitted)."""
-    run_dir = os.path.join(project_dir, RUN_DIR_NAME)
+    run_dir = project_run_dir(project_dir)
     lines = []
     try:
         with open(os.path.join(run_dir, CONTAINER_FILE_NAME)) as container_file:
@@ -409,7 +420,7 @@ def manual_requirements(project_dir):
         with open(os.path.join(run_dir, DEPENDENCIES_FILE_NAME)) as dependencies_file:
             packages = [l.strip() for l in dependencies_file if l.strip() and not l.startswith("#")]
         if packages:
-            lines.append(f"- pip packages ({RUN_DIR_NAME}/{DEPENDENCIES_FILE_NAME}): " + ", ".join(packages))
+            lines.append(f"- pip packages ({DEPENDENCIES_FILE_NAME}): " + ", ".join(packages))
     except OSError:
         pass
     return "\n".join(lines)
@@ -631,10 +642,10 @@ def build_inputs_hash(project_dir):
     """Hash of what decides the image: run/Containerfile, run/dependencies.txt and (the names, sizes and times of)
     the files of run/enb_src."""
     digest = hashlib.sha256()
-    digest.update(_enb_src_fingerprint(os.path.join(project_dir, RUN_DIR_NAME)).encode())
+    digest.update(_enb_src_fingerprint(project_run_dir(project_dir)).encode())
     for name in (CONTAINER_FILE_NAME, DEPENDENCIES_FILE_NAME):
         digest.update(name.encode())
-        path = os.path.join(project_dir, RUN_DIR_NAME, name)
+        path = os.path.join(project_run_dir(project_dir), name)
         if os.path.isfile(path):
             with open(path, "rb") as input_file:
                 digest.update(input_file.read())
@@ -650,7 +661,7 @@ def image_exists(engine, image):
 def build_is_up_to_date(engine, project_dir):
     """True if the image was built from the current Containerfile and dependencies and still exists."""
     try:
-        with open(os.path.join(project_dir, RUN_DIR_NAME, BUILD_HASH_NAME)) as hash_file:
+        with open(os.path.join(project_run_dir(project_dir), BUILD_HASH_NAME)) as hash_file:
             stored = hash_file.read().strip()
     except OSError:
         return False
@@ -665,7 +676,7 @@ def write_build_hash(project_dir):
     can never leave a missing or truncated marker that would force a needless rebuild (and a needless pip
     reinstall) next time. If a SIGINT did arrive, it is raised again right after, so the interruption still
     happens, just delayed by that short write."""
-    run_dir = os.path.join(project_dir, RUN_DIR_NAME)
+    run_dir = project_run_dir(project_dir)
     final_path = os.path.join(run_dir, BUILD_HASH_NAME)
     temp_path = final_path + ".tmp"
     interrupted = []
@@ -710,6 +721,21 @@ def discard_previous_build(engine, project_dir):
             subprocess.call([engine, "rmi", "-f", image], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def clean_project(project_dir=".", engine=None):
+    """Remove everything `enb run` keeps for the project: its image (if the container engine is found and has it),
+    the local build context and the container definition in the user configuration dir. Return the removed
+    container definition folder, or None if there was none."""
+    project_dir = os.path.abspath(project_dir)
+    found_engine = find_engine(engine)
+    discard_previous_build(found_engine, project_dir)
+    run_dir = project_run_dir(project_dir)
+    if os.path.isdir(run_dir):
+        shutil.rmtree(run_dir)
+        enb.logger.verbose(f"enb clean: removed {run_dir}")
+        return run_dir
+    return None
+
+
 def local_build_context(project_dir):
     """Stage run/Containerfile, run/dependencies.txt and run/enb_src (if present) under a local, non-network
     directory, and return its path. `podman build`/`docker build` read every file of the build context to
@@ -723,7 +749,7 @@ def local_build_context(project_dir):
     does not exist, mirroring the one-shot nature of run/enb_src itself) and is reused across runs. Missing
     source files are skipped rather than raising, so a project without a container definition yet (or a
     project_dir given only to build a command, as in some tests) does not fail here."""
-    run_dir = os.path.join(project_dir, RUN_DIR_NAME)
+    run_dir = project_run_dir(project_dir)
     local_dir = local_build_dir(project_dir)
     for name in (CONTAINER_FILE_NAME, DEPENDENCIES_FILE_NAME):
         source = os.path.join(run_dir, name)
@@ -920,7 +946,7 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
                 enb.logger.error(f"enb run: {stage_names[index - 1]} failed (status {status})")
         if status != 0:
             if created:
-                enb.logger.error(FIRST_RUN_MESSAGE.format(run=RUN_DIR_NAME, deps=DEPENDENCIES_FILE_NAME,
+                enb.logger.error(FIRST_RUN_MESSAGE.format(run=project_run_dir(target_dir), deps=DEPENDENCIES_FILE_NAME,
                                                cont=CONTAINER_FILE_NAME))
             return status
     if not dry_run:

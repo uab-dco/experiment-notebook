@@ -104,7 +104,7 @@ def _get_cli_parser():
     cli_parser.run_parser = cli_parser.subparsers.add_parser(
         "run",
         help="Run the stage scripts s<x.y>_*.py of the working dir, in the order of x.y, "
-             "inside the container defined in run/.")
+             "inside the container whose definition is stored in the user configuration dir (`enb clean` removes it).")
     cli_parser.run_parser.add_argument(
         "args", nargs=argparse.REMAINDER,
         metavar="[--engine E] [--dry-run] [--engine-opts OPTIONS] [--symlink-depth N] [stage] [script options]",
@@ -127,6 +127,12 @@ def _get_cli_parser():
         help="Set the modification time of the stage scripts s<x.y>_*.py of the working dir in the order in "
              "which `enb run` executes them (the first one is the oldest), so that `ls -tr` lists them in "
              "execution order.")
+
+    # clean command
+    cli_parser.clean_parser = cli_parser.subparsers.add_parser(
+        "clean",
+        help="Remove what `enb run` keeps for the project in the working dir: its container image, its local "
+             "build context and its container definition (in the user configuration dir).")
 
     # Help command
     cli_parser.help_parser = cli_parser.subparsers.add_parser(
@@ -393,6 +399,9 @@ def main():
         except (ValueError, RuntimeError) as ex:
             print(f"Error: {ex}")
             sys.exit(1)
+    elif cli_options.command == "clean":
+        removed = enb.project.clean_project(".")
+        print(f"Removed {removed}" if removed else "Nothing to remove")
     elif cli_options.command == "touch":
         for _, name in enb.project.touch_stages("."):
             print(name)

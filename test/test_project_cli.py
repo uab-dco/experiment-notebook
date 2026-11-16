@@ -12,6 +12,22 @@ import enb
 import enb.project as project
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_CONFIG_HOME = None
+
+
+def setUpModule():
+    """The container definitions go to the user configuration dir: use a temporary one, here and in the
+    `enb` processes started by these tests."""
+    global _CONFIG_HOME
+    _CONFIG_HOME = tempfile.mkdtemp(prefix="enb_test_config_")
+    os.environ["XDG_CONFIG_HOME"] = _CONFIG_HOME
+    enb.user_config_dir = os.path.join(_CONFIG_HOME, "enb")
+    os.makedirs(enb.user_config_dir, exist_ok=True)
+
+
+def tearDownModule():
+    import shutil
+    shutil.rmtree(_CONFIG_HOME, ignore_errors=True)
 
 
 def plain(text):
@@ -31,14 +47,15 @@ class TestFirstRun(unittest.TestCase):
             open(os.path.join(d, "s0_a.py"), "w").close()
             result = enb_cli("-v", "run", "--dry-run", cwd=d)
             self.assertEqual(result.returncode, 0, result.stdout)
-            for rel in ("run/Containerfile", "run/dependencies.txt"):
-                self.assertTrue(os.path.exists(os.path.join(d, rel)), rel)
+            for name in ("Containerfile", "dependencies.txt"):
+                self.assertTrue(os.path.exists(os.path.join(project.project_run_dir(d), name)), name)
+            self.assertFalse(os.path.exists(os.path.join(d, "run")))
             self.assertFalse(os.path.exists(os.path.join(d, "datasets", "dummy-u16be-1x64x64.raw")))
             self.assertFalse(os.path.exists(os.path.join(d, "s0_analyze.py")))
             text = plain(result.stdout)
-            self.assertIn("run/dependencies.txt", text)
+            self.assertIn(project.project_run_dir(d), text)
             self.assertIn("add them", text)
-            with open(os.path.join(d, "run", "Containerfile")) as f:
+            with open(os.path.join(project.project_run_dir(d), "Containerfile")) as f:
                 container = f.read()
             self.assertIn("dependencies.txt", container)
             self.assertIn("pip install", container)
@@ -47,7 +64,7 @@ class TestFirstRun(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "s0_a.py"), "w").close()
             enb_cli("run", "--dry-run", cwd=d)
-            path = os.path.join(d, "run", "dependencies.txt")
+            path = os.path.join(project.project_run_dir(d), "dependencies.txt")
             with open(path, "a") as f:
                 f.write("tifffile==1.0\n")
             result = enb_cli("-v", "run", "--dry-run", cwd=d)
@@ -63,7 +80,7 @@ class TestFirstRun(unittest.TestCase):
                 f.write("# mine\ntifffile==2026.10.15\nNumPy==2.0.0  # conflicts with enb's pin\nenb==1.0\n-e ./pkg\n")
             result = enb_cli("-v", "run", "--dry-run", cwd=d)
             self.assertEqual(result.returncode, 0, result.stdout)
-            with open(os.path.join(d, "run", "dependencies.txt")) as f:
+            with open(os.path.join(project.project_run_dir(d), "dependencies.txt")) as f:
                 lines = [l.strip() for l in f]
             self.assertIn("tifffile==2026.10.15", lines)
             self.assertIn("NumPy==2.0.0  # conflicts with enb's pin", lines)
@@ -77,7 +94,7 @@ class TestFirstRun(unittest.TestCase):
     def test_project_dependencies_changes_are_picked_up(self):
         with tempfile.TemporaryDirectory() as d:
             project_file = os.path.join(d, "dependencies.txt")
-            run_file = os.path.join(d, "run", "dependencies.txt")
+            run_file = os.path.join(project.project_run_dir(d), "dependencies.txt")
             with open(project_file, "w") as f:
                 f.write("tifffile==2026.10.15\n")
             project.create_container_definition(d)
@@ -120,7 +137,7 @@ class TestFirstRun(unittest.TestCase):
             project.create_container_definition(d)
             added = project.add_project_pip_modules(["sortedcontainers"], "lcnl", d)
             self.assertEqual(added, ["sortedcontainers"])
-            with open(os.path.join(d, "run", "dependencies.txt")) as f:
+            with open(os.path.join(project.project_run_dir(d), "dependencies.txt")) as f:
                 self.assertIn("sortedcontainers", f.read())
 
     def test_build_is_skipped_if_nothing_changed(self):
@@ -130,13 +147,13 @@ class TestFirstRun(unittest.TestCase):
             project.create_container_definition(d)
             with unittest.mock.patch.object(project, "image_exists", lambda engine, image: True):
                 self.assertFalse(project.build_is_up_to_date("podman", d))     # never built
-                with open(os.path.join(d, "run", project.BUILD_HASH_NAME), "w") as f:
+                with open(os.path.join(project.project_run_dir(d), project.BUILD_HASH_NAME), "w") as f:
                     f.write(project.build_inputs_hash(d) + "\n")
                 self.assertTrue(project.build_is_up_to_date("podman", d))
-                with open(os.path.join(d, "run", "dependencies.txt"), "a") as f:
+                with open(os.path.join(project.project_run_dir(d), "dependencies.txt"), "a") as f:
                     f.write("torch\n")
                 self.assertFalse(project.build_is_up_to_date("podman", d))    # changed
-            with open(os.path.join(d, "run", project.BUILD_HASH_NAME), "w") as f:
+            with open(os.path.join(project.project_run_dir(d), project.BUILD_HASH_NAME), "w") as f:
                 f.write(project.build_inputs_hash(d) + "\n")
             with unittest.mock.patch.object(project, "image_exists", lambda engine, image: False):
                 self.assertFalse(project.build_is_up_to_date("podman", d))    # image removed
@@ -146,7 +163,7 @@ class TestFirstRun(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "s0_a.py"), "w").close()
             project.create_container_definition(d)
-            hash_path = os.path.join(d, "run", project.BUILD_HASH_NAME)
+            hash_path = os.path.join(project.project_run_dir(d), project.BUILD_HASH_NAME)
             with unittest.mock.patch.object(project, "image_exists", lambda engine, image: True):
                 self.assertFalse(project.build_is_up_to_date("podman", d))
                 project.write_build_hash(d)
@@ -171,7 +188,7 @@ class TestFirstRun(unittest.TestCase):
                 with self.assertRaises(KeyboardInterrupt):
                     project.write_build_hash(d)
             # The write (and the atomic rename) completed before the deferred signal was raised
-            with open(os.path.join(d, "run", project.BUILD_HASH_NAME)) as f:
+            with open(os.path.join(project.project_run_dir(d), project.BUILD_HASH_NAME)) as f:
                 self.assertEqual(f.read(), project.build_inputs_hash(d) + "\n")
             self.assertEqual(signal.getsignal(signal.SIGINT), signal.default_int_handler)
 
@@ -180,16 +197,16 @@ class TestFirstRun(unittest.TestCase):
             open(os.path.join(d, "s0_a.py"), "w").close()
             project.create_container_definition(d)
             local_dir = project.local_build_context(d)
-            self.assertNotEqual(os.path.realpath(local_dir), os.path.realpath(os.path.join(d, "run")))
+            self.assertNotEqual(os.path.realpath(local_dir), os.path.realpath(project.project_run_dir(d)))
             with open(os.path.join(local_dir, "Containerfile")) as a, \
-                    open(os.path.join(d, "run", "Containerfile")) as b:
+                    open(os.path.join(project.project_run_dir(d), "Containerfile")) as b:
                 self.assertEqual(a.read(), b.read())
             # Calling it again with nothing changed does not touch the already-staged Containerfile
             staged_mtime = os.stat(os.path.join(local_dir, "Containerfile")).st_mtime_ns
             self.assertEqual(project.local_build_context(d), local_dir)
             self.assertEqual(os.stat(os.path.join(local_dir, "Containerfile")).st_mtime_ns, staged_mtime)
             # A change in run/dependencies.txt is picked up
-            with open(os.path.join(d, "run", "dependencies.txt"), "a") as f:
+            with open(os.path.join(project.project_run_dir(d), "dependencies.txt"), "a") as f:
                 f.write("torch\n")
             project.local_build_context(d)
             with open(os.path.join(local_dir, "dependencies.txt")) as f:
@@ -200,7 +217,7 @@ class TestFirstRun(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "s0_a.py"), "w").close()
             project.create_container_definition(d)
-            enb_src = os.path.join(d, "run", "enb_src")
+            enb_src = os.path.join(project.project_run_dir(d), "enb_src")
             os.makedirs(enb_src, exist_ok=True)
             with open(os.path.join(enb_src, "x.py"), "w") as f:
                 f.write("old")
@@ -592,13 +609,31 @@ class TestRun(unittest.TestCase):
         with self.assertRaises(ValueError):
             project.select_stages(stages, "7")
 
+    def test_run_dir_is_in_the_config_dir_named_after_the_project_path(self):
+        run_dir = project.project_run_dir("/some/where/my project")
+        self.assertEqual(os.path.dirname(os.path.dirname(run_dir)), enb.user_config_dir)
+        self.assertEqual(os.path.basename(run_dir), "-some-where-my project")
+
+    def test_clean_removes_the_container_definition_and_the_local_build_context(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "s0_a.py"), "w").close()
+            self.assertEqual(enb_cli("run", "--dry-run", cwd=d).returncode, 0)
+            self.assertTrue(os.path.isdir(project.project_run_dir(d)))
+            os.makedirs(project.local_build_dir(d), exist_ok=True)
+            result = enb_cli("clean", cwd=d)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertFalse(os.path.exists(project.project_run_dir(d)))
+            self.assertFalse(os.path.exists(project.local_build_dir(d)))
+            self.assertTrue(os.path.isfile(os.path.join(d, "s0_a.py")))
+            self.assertIn("Nothing to remove", plain(enb_cli("clean", cwd=d).stdout))
+
     def test_run_dry_run_creates_container_if_missing(self):
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "s0_a.py"), "w").close()
             open(os.path.join(d, "s1_b.py"), "w").close()
             result = enb_cli("run", "--dry-run", cwd=d)
             self.assertEqual(result.returncode, 0, result.stdout)
-            self.assertTrue(os.path.isfile(os.path.join(d, "run", "Containerfile")))
+            self.assertTrue(os.path.isfile(os.path.join(project.project_run_dir(d), "Containerfile")))
             self.assertLess(result.stdout.index("s0_a.py"), result.stdout.index("s1_b.py"))
             single = enb_cli("run", "--dry-run", "1", cwd=d)
             self.assertIn("s1_b.py", single.stdout)
