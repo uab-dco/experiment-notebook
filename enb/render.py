@@ -149,6 +149,9 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
                          legend_position=None,
                          # Matplotlib styles
                          style_list=("default",),
+                         # Output files. None keeps the historical behavior: the file at
+                         # output_plot_path and, if it is a .pdf, a 300 dpi transparent PNG next to it.
+                         output_formats=None, png_dpi=300, deterministic_output=False,
                          ):
     """Render lists of plotdata.PlottableData instances indexed by group
     name. Each group is rendered in a row (subplot), with a shared X axis.
@@ -257,6 +260,15 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
       or a path to a valid matplotlibrc. Styles are applied from left to right,
       overwriting definitions without warning. By default, matplotlib's
       "default" mode is applied.
+
+    Output files:
+
+    :param output_formats: if None, the figure is saved at output_plot_path and, when that is a PDF,
+      also as a PNG. Otherwise, an iterable of extensions (e.g., ("pdf",) or ("pdf", "png", "svg")): one file
+      with the stem of output_plot_path is saved for each of them.
+    :param png_dpi: resolution of the PNG file, when one is saved.
+    :param deterministic_output: if True, no creation date is written into the PDF, so that
+      equal input produces byte-identical files.
     """
     # pylint: disable=too-many-arguments,too-many-locals
     with (enb.logger.debug_context(
@@ -338,7 +350,8 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
                 axis=groupname_axis_tuples[0][1],
                 title_y=title_y)
 
-            _save_figure(output_plot_path)
+            _save_figure(output_plot_path, output_formats=output_formats, png_dpi=png_dpi,
+                         deterministic_output=deterministic_output)
 
             plt.close()
 
@@ -926,17 +939,28 @@ def _adjust_subplot_position(group_row_margin, pds_by_group_name):
         plt.subplots_adjust(hspace=group_row_margin)
 
 
-def _save_figure(output_plot_path):
+def _save_figure(output_plot_path, output_formats=None, png_dpi=300, deterministic_output=False):
     """Private to render_plds_by_group.
-    Save the final figure into PDF and PNG formats.
+    Save the final figure. By default (output_formats is None), into the PDF path and, if
+    output_plot_path ends in .pdf, also as a PNG.
     """
     if os.path.dirname(output_plot_path):
         os.makedirs(os.path.dirname(output_plot_path), exist_ok=True)
-    if os.path.dirname(output_plot_path):
-        os.makedirs(os.path.dirname(output_plot_path),
-                    exist_ok=True)
-    plt.savefig(output_plot_path, bbox_inches="tight")
-    if output_plot_path.endswith(".pdf"):
-        plt.savefig(output_plot_path[:-3] + "png",
-                    bbox_inches="tight", dpi=300, transparent=True)
+    pdf_kwargs = dict(metadata={"CreationDate": None, "ModDate": None}) if deterministic_output else {}
+    if output_formats is None:
+        plt.savefig(output_plot_path, bbox_inches="tight", **(
+            pdf_kwargs if output_plot_path.endswith(".pdf") else {}))
+        if output_plot_path.endswith(".pdf"):
+            plt.savefig(output_plot_path[:-3] + "png",
+                        bbox_inches="tight", dpi=png_dpi, transparent=True)
+    else:
+        stem = os.path.splitext(output_plot_path)[0]
+        for extension in output_formats:
+            extension = extension.lstrip(".").lower()
+            if extension == "png":
+                plt.savefig(f"{stem}.png", bbox_inches="tight", dpi=png_dpi, transparent=True)
+            elif extension == "pdf":
+                plt.savefig(f"{stem}.pdf", bbox_inches="tight", **pdf_kwargs)
+            else:
+                plt.savefig(f"{stem}.{extension}", bbox_inches="tight")
     enb.logger.debug(f"Saved plot to {output_plot_path}")
