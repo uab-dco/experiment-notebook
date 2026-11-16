@@ -48,22 +48,24 @@ def deserialize(data):
 
 @dataclasses.dataclass
 class PlotConfig:
-    """The single options object of one figure: drawing options grouped by topic (figure, groups, axes, ticks and
-    grid, legend and title, extras) and output options (formats, PNG dpi, deterministic PDFs). Its fields are
-    exactly the keyword arguments of :func:`enb.render.render_plds_by_group` other than the data and labels, and
-    every field can be given to `Analyzer.add`/`get_df` as a keyword argument (or all at once as
-    ``plot_config=PlotConfig(...)``; explicit keyword arguments win). Defaults reproduce the historical output.
-    What is analyzed (columns, grouping, reference group, modes) stays in the arguments of `add`."""
+    """The rendering options (for matplotlib) of one figure, and nothing bound to the data: figure size and style,
+    layout of the groups, axes limits, scale, tick direction and grid, legend, title, and the output files
+    (formats, PNG dpi and deterministic PDFs, i.e., without a creation date, so that the same job always writes the
+    same bytes; ``deterministic_output=False`` restores the date).
+
+    What belongs to the data (group names and order, colors by group, row labels, tick positions and labels in data
+    coordinates, extra plottable data) lives in :class:`PlotJob`, and what is analyzed (columns, grouping, reference
+    group, render modes) stays in the arguments of `Analyzer.add`. Every field of this class and of the data side of
+    PlotJob can still be given to `Analyzer.add`/`get_df` as a keyword argument (each is routed to its object);
+    all the rendering options can also be given at once as ``plot_config=PlotConfig(...)`` (explicit keyword arguments
+    win). Defaults reproduce the historical output."""
     # -- figure
     fig_width: float = None
     fig_height: float = None
     style_list: typing.Sequence = ()
     # -- groups (rows of subplots)
     combine_groups: bool = False
-    color_by_group_name: dict = None
-    group_name_order: list = None
     force_monochrome_group: bool = True
-    y_labels_by_group_name: dict = None
     left_y_label: bool = False
     group_row_margin: float = None
     # -- axes: limits and scale
@@ -82,11 +84,7 @@ class PlotConfig:
     grid_alpha: float = 0.6
     subgrid_alpha: float = 0.4
     tick_direction: str = "in"
-    x_tick_list: list = None
-    x_tick_label_list: list = None
     x_tick_label_angle: float = 0
-    y_tick_list: list = None
-    y_tick_label_list: list = None
     global_y_label_margin: float = None
     # -- legend and title
     show_legend: bool = True
@@ -94,8 +92,6 @@ class PlotConfig:
     legend_column_count: int = None
     plot_title: str = None
     title_y: float = None
-    # -- extra elements drawn in every subplot
-    extra_plds: typing.Sequence = ()
     # -- output files (the same configuration object carries them: there is no separate output class).
     # Extensions written next to each other with the stem of the job's output path; the default is today's PDF + PNG.
     output_formats: typing.Sequence = ("pdf", "png")
@@ -131,6 +127,11 @@ class PlotBatchError(Exception):
             f"  {label}: {message}" for label, message in self.failures))
 
 
+#: Options of the renderer that are bound to the data and live in PlotJob, not in PlotConfig
+DATA_SIDE_OPTIONS = ("group_name_order", "color_by_group_name", "y_labels_by_group_name", "x_tick_list",
+                     "x_tick_label_list", "y_tick_list", "y_tick_label_list", "extra_plds")
+
+
 @dataclasses.dataclass
 class PlotJob:
     """Everything needed to draw one figure, picklable and independent of the analyzer that made it."""
@@ -144,6 +145,19 @@ class PlotJob:
     config: PlotConfig = dataclasses.field(default_factory=PlotConfig)
     # Human readable identification used in progress and error reports
     label: str = ""
+    # -- data side options, bound to the group names and to the data coordinates (all optional)
+    # Display order of the groups (default: alphabetical), and their colors
+    group_name_order: list = None
+    color_by_group_name: dict = None
+    # Text of the label of each group (row)
+    y_labels_by_group_name: dict = None
+    # Tick positions and labels, in data coordinates
+    x_tick_list: list = None
+    x_tick_label_list: list = None
+    y_tick_list: list = None
+    y_tick_label_list: list = None
+    # Additional plottable data drawn in every subplot
+    extra_plds: typing.Sequence = ()
 
     @classmethod
     def from_render_kwargs(cls, render_kwargs, label=""):
@@ -151,12 +165,14 @@ class PlotJob:
         :func:`enb.render.render_plds_by_group`). Unknown keys raise TypeError."""
         render_kwargs = dict(render_kwargs)
         config_names = {f.name for f in dataclasses.fields(PlotConfig)}
+        data_side_names = DATA_SIDE_OPTIONS
         job_kwargs = dict(
             output_path=render_kwargs.pop("output_plot_path"),
             pds_by_group_name=render_kwargs.pop("pds_by_group_name"),
             column_properties=render_kwargs.pop("column_properties"),
             global_x_label=render_kwargs.pop("global_x_label"),
             global_y_label=render_kwargs.pop("global_y_label"))
+        job_kwargs.update({k: render_kwargs.pop(k) for k in list(render_kwargs) if k in data_side_names})
         config_kwargs = {k: render_kwargs.pop(k) for k in list(render_kwargs) if k in config_names}
         if render_kwargs:
             raise TypeError(f"Unknown plot options: {sorted(render_kwargs)}")
@@ -166,6 +182,7 @@ class PlotJob:
     def render_kwargs(self):
         """The keyword arguments of :func:`enb.render.render_plds_by_group` that draw this job."""
         kwargs = {f.name: getattr(self.config, f.name) for f in dataclasses.fields(self.config)}
+        kwargs.update({name: getattr(self, name) for name in DATA_SIDE_OPTIONS})
         kwargs.update(
             output_plot_path=self.output_path, pds_by_group_name=self.pds_by_group_name,
             column_properties=self.column_properties,

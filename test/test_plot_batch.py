@@ -485,11 +485,54 @@ class TestQueueApi(Env):
         job_fields = {"pds_by_group_name", "output_plot_path", "column_properties", "global_x_label",
                       "global_y_label"}
         config = {f.name for f in dataclasses.fields(A.PlotConfig)}
-        self.assertEqual(renderer - job_fields, config)
+        data_side = set(enb._plotjob.DATA_SIDE_OPTIONS)
+        self.assertEqual(renderer - job_fields - data_side, config)
+        self.assertFalse(config & data_side)
+        self.assertTrue(data_side <= {f.name for f in dataclasses.fields(A.PlotJob)})
         with self.assertRaises(TypeError):
             A.PlotJob.from_render_kwargs(dict(
                 output_plot_path="a.pdf", pds_by_group_name={}, column_properties=None,
                 global_x_label="", global_y_label="", not_an_option=1))
+
+    def test_plot_config_holds_no_data(self):
+        """PlotConfig only has rendering options: it pickles to a few hundred bytes without any array or dataframe,
+        and the data-bound options of the old keyword list live in PlotJob."""
+        config = A.PlotConfig(fig_width=7, fig_height=3, style_list=["default"], show_grid=True, y_min=0, y_max=10,
+                              legend_position="title", plot_title="t", output_formats=("png",), png_dpi=100)
+        data = pickle.dumps(config)
+        self.assertLess(len(data), 1500)
+        self.assertNotIn(b"numpy", data)
+        self.assertNotIn(b"pandas", data)
+        self.assertEqual(pickle.loads(data), config)
+        for name in ("extra_plds", "color_by_group_name", "group_name_order", "y_labels_by_group_name",
+                     "x_tick_list", "x_tick_label_list", "y_tick_list", "y_tick_label_list"):
+            self.assertFalse(hasattr(config, name), name)
+            self.assertTrue(hasattr(A.PlotJob(output_path="a", pds_by_group_name={}, column_properties=None,
+                                              global_x_label="", global_y_label=""), name), name)
+
+    def test_old_keywords_are_routed_to_the_right_object(self):
+        plots = self.out("routing")
+        order, colors = ["corp2", "corp0", "corp1"], {"corp0": "red", "corp1": "green", "corp2": "blue"}
+        extra = enb.plotdata.HorizontalLine(y_position=2.5)
+        analyzer = A.ScalarNumericAnalyzer()
+        request = analyzer.add(
+            full_df=self.df, target_columns=["rate"], group_by="corpus", selected_render_modes=["boxplot"],
+            fig_width=6, show_grid=True, png_dpi=100, group_name_order=order, color_by_group_name=colors,
+            y_labels_by_group_name={"corp0": "zero"}, x_tick_list=[1, 2], x_tick_label_list=["a", "b"],
+            extra_plds=[extra], output_plot_dir=plots)
+        analyzer.analyze()
+        job = request.jobs[0]
+        self.assertEqual((job.config.fig_width, job.config.show_grid, job.config.png_dpi), (6, True, 100))
+        self.assertEqual(job.group_name_order, order)
+        self.assertEqual(job.color_by_group_name, colors)
+        self.assertEqual(job.y_labels_by_group_name, {"corp0": "zero"})
+        self.assertEqual((job.x_tick_list, job.x_tick_label_list), ([1, 2], ["a", "b"]))
+        self.assertEqual(job.extra_plds, [extra])
+        kwargs = job.render_kwargs()
+        for name, value in (("fig_width", 6), ("group_name_order", order), ("extra_plds", [extra]),
+                            ("png_dpi", 100)):
+            self.assertEqual(kwargs[name], value, name)
+        self.assertEqual(len(glob.glob(plots + "/*.png")), 1)
 
     def test_defaults_are_pdf_and_300_dpi_png_without_creation_date(self):
         config = A.PlotConfig()
