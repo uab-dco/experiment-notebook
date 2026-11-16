@@ -3,6 +3,49 @@
 
 # Current development version v2.0.0-dev
 
+- **New (analyzers): plan many figures, render them in one parallel batch.** `Analyzer.plan(...)` takes the
+  arguments of `get_df` and only queues a request (it returns a `PlotRequest`; nothing is computed or drawn);
+  `Analyzer.render()` computes all the requests planned in that analyzer, writes their tables and draws all
+  their figures in one parallel batch, and `enb.aanalysis.render_all([analyzer, ...])` does the same for
+  several analyzers at once (one task per figure, one progress panel; a failing request or figure does not
+  stop the others, a `PlotBatchError` summarizes the failures at the end; Ctrl-C stops the pool). Both return
+  the summary dataframes. `get_df` keeps its parameters and its result (same tables, pixel-identical PNG, same
+  PDF content): it is now `plan` followed by the rendering of that one request (requests planned earlier stay
+  planned). An analyzer destroyed with planned requests that were never rendered logs a warning. Column
+  statistics shared by several requests of one batch (same dataframe object, grouping, reference group and
+  modes) are computed once.
+- **Breaking change (analyzers):** figures are now described by picklable `PlotJob` objects (the reduced data
+  and its data-bound options: group order and colors, row labels, tick lists, extra plottable data) plus one
+  `enb.aanalysis.PlotConfig` that holds only matplotlib rendering options and the output options
+  `output_formats` (default pdf and png), `png_dpi` (default 300) and `deterministic_output`. All the old
+  keyword names are still accepted by `plan`/`get_df` and routed to the right object; the rendering options
+  can also be given as `plan(..., plot_config=PlotConfig(...))`. What breaks: PDFs no longer contain a
+  creation date (`deterministic_output=False` restores it); analyzer attributes (`show_grid`, `main_alpha`,
+  ...) are read when a request is rendered, not when it is planned; subclasses that override `get_df` should
+  override `plan` instead (the `_prepare_request`/`_finish_request` hooks and `request.analyzer_state` hold
+  per-request state), and `render_all_modes` returns a list of `PlotJob` instead of drawing; a failing figure
+  raises `PlotBatchError` instead of the worker's exception; `enb.render.parallel_render_plds_by_group` is
+  removed (`render_plds_by_group` stays); the render modes in the file names of multi-mode analysis tables are
+  sorted (their order used to depend on the hash seed, and so did the order of the `*_render-*` columns of the
+  summary).
+- **Breaking change (analyzers):** `serial_summary` now chooses where requests are reduced: `None` (new
+  default) is automatic (a single request, or tiny work, stays in the main process; otherwise the requests are
+  reduced and drawn by workers), `True` forces the main process and `False` the workers. The summary rows of a
+  request are always computed in the process that reduces it (no per-row pool tasks anymore). In workers, the
+  dataframe is not copied into every task: it is shared once with `enb.parallel.share` (only the target,
+  grouping, `task_name` and `family_label` columns; set `share_all_columns = True` in analyzers whose custom
+  summaries read other columns), each worker reads only the columns it needs, and only the summary frame
+  (without the `*_render-*` plottable data columns) comes back; tables are written by the main process in
+  request order. `DictNumericAnalyzer` always reduces in the main process. Jobs and requests are sent with the
+  standard pickle (about 10x faster than dill for plot data), with dill as the fallback.
+- New `enb.parallel.share(df)` / `enb.shared_frame.SharedFrame`: shares a DataFrame with the workers without
+  pickling it into every task. With the local pool the data are written once to an Arrow IPC file in the
+  system temp dir (owner and size checked, random token, deleted on close, exit, Ctrl-C and, if the process
+  was killed, by the next use) and each worker memory-maps it and reads only the columns it asks for
+  (`handle.read(columns)`: 6 ms for 3 of 100 columns of a 100,000-row table, against 189 ms to unpickle the
+  whole frame); with ray the Arrow bytes are put once in the object store. dtypes, index and column labels are
+  preserved; columns of python objects travel pickled in the handle, and lists of numbers are stored as arrays
+  (read back as python lists).
 - New `enb touch` command: sets the modification time of the stage scripts `s<x.y>_*.py` of the working dir in the order in which `enb run` executes them (the first one is the oldest, one second apart), so that `ls -tr` lists them in execution order.
 - `enb run`: when `run/` is created again (e.g., after deleting it), the previous image of the project and its local build context (`~/.cache/enb/run_build/`) are removed, so the container is built from the current enb source; and the files of `run/enb_src` (names, sizes and times) are part of the check that decides whether the image is up to date, so a changed `run/enb_src` also rebuilds it.
 - New `all` parameter of `ATable.get_df` (default False; also in `FilePropertiesTable.get_df`): with `get_df(all=True, fill=False)` the complete persisted table is returned as stored, without scanning the dataset folder, computing anything or selecting rows. `target_indices` must be None and `fill` must be explicitly False (ValueError otherwise, also for `fill=None`).
