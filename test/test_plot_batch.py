@@ -1,0 +1,410 @@
+#!/usr/bin/env python3
+"""Tests of the queue model of enb.aanalysis analyzers (`add`, `analyze`, `analyze_all`, `get_df`), of its plot
+jobs, and of its equivalence with the previous renderer (`legacy_render`), for every Analyzer subclass.
+Fast (small data, Agg backend, at most 4 workers). Not part of test_all.py's default set:
+run `cd test && ./test_plot_batch.py`, or `python -m unittest test_plot_batch` from test/.
+"""
+__author__ = "Miguel Hernández-Cabronero"
+__since__ = "2026/10/21"
+
+import dataclasses
+import gc
+import glob
+import inspect
+import os
+import pickle
+import re
+import shutil
+import tempfile
+import unittest
+
+import matplotlib
+
+matplotlib.use("Agg")
+import numpy as np
+import pandas as pd
+
+import enb
+from enb.config import options
+
+options.cpu_limit = 4
+A = enb.aanalysis
+
+
+def make_df(n_files=40, n_codecs=4):
+    rng = np.random.default_rng(1)
+    rows = []
+    for c in range(n_codecs):
+        for i in range(n_files):
+            rows.append(dict(file=f"f{i:03d}", codec=f"codec{c}", family=f"fam{c // 2}", corpus=f"corp{i % 3}",
+                             rate=2 + c + rng.uniform(0, 1), psnr=40 + 2 * c + rng.normal(),
+                             ratio=rng.uniform(1, 3), x=rng.uniform(0, 10), y=rng.uniform(0, 5),
+                             d=dict(a=rng.uniform(0, 1), b=rng.uniform(1, 2), c=rng.uniform(2, 3))))
+    return pd.DataFrame(rows)
+
+
+def read_png(path):
+    return matplotlib.image.imread(path)
+
+
+def pdf_body(path):
+    """The content (streams) of a PDF, without the info dictionary (dates) and the cross reference table."""
+    with open(path, "rb") as pdf_file:
+        return re.findall(rb"stream\r?\n(.*?)endstream", pdf_file.read(), flags=re.S)
+
+
+def comparable(df):
+    """The summary dataframe without the columns that hold figures or timestamps."""
+    return df.drop(columns=[c for c in df if "_render-" in c or c.startswith("row_")])
+
+
+class Env(unittest.TestCase):
+    """Temporary plot and analysis directories, and the test dataframe."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="test_plot_batch_")
+        self.saved_options = (options.plot_dir, options.analysis_dir)
+        self.df = make_df()
+        self.cp = {c: enb.atable.ColumnProperties(c, label=c) for c in self.df.columns}
+        self.cp["d"] = enb.atable.ColumnProperties("d", label="d", has_dict_values=True)
+        self.warnings = []
+        self.saved_warn = enb.logger.warn
+        enb.logger.warn = lambda message, *args, **kwargs: self.warnings.append(str(message))
+
+    def tearDown(self):
+        enb.logger.warn = self.saved_warn
+        options.plot_dir, options.analysis_dir = self.saved_options
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def out(self, name):
+        """Set plot and analysis dirs to <tmp>/<name>/{plots,analysis} and return the plots dir."""
+        options.plot_dir = os.path.join(self.tmp, name, "plots")
+        options.analysis_dir = os.path.join(self.tmp, name, "analysis")
+        return options.plot_dir
+
+    def files(self, name, kind):
+        return sorted(glob.glob(os.path.join(self.tmp, name, kind, "*")))
+
+    def assert_same_outputs(self, name_a, name_b):
+        """Same file names; PNGs pixel-identical, PDF contents identical, CSV/TeX byte-identical."""
+        for kind in ("plots", "analysis"):
+            files_a, files_b = self.files(name_a, kind), self.files(name_b, kind)
+            self.assertEqual([os.path.basename(p) for p in files_a], [os.path.basename(p) for p in files_b])
+            for path_a, path_b in zip(files_a, files_b):
+                if path_a.endswith(".png"):
+                    np.testing.assert_array_equal(read_png(path_a), read_png(path_b), err_msg=path_a)
+                elif path_a.endswith(".pdf"):
+                    self.assertEqual(pdf_body(path_a), pdf_body(path_b), msg=path_a)
+                else:
+                    with open(path_a, "rb") as file_a, open(path_b, "rb") as file_b:
+                        self.assertEqual(file_a.read(), file_b.read(), msg=path_a)
+
+
+class SubclassModel:
+    """Tests of the queue model that every Analyzer subclass must pass. Subclasses define `analyzer_class`,
+    `calls()` (list of kwargs for add/get_df, using self.df/self.cp), `bad_columns` (target_columns that make
+    the request fail), `reuses_statistics` and `n_figures`."""
+    analyzer_class = None
+    reuses_statistics = False
+    n_figures = None
+    bad_columns = None
+
+    def make(self, legacy=False, **attributes):
+        analyzer = self.analyzer_class()
+        analyzer.legacy_render = legacy
+        for name, value in attributes.items():
+            setattr(analyzer, name, value)
+        return analyzer
+
+    def calls(self):
+        raise NotImplementedError()
+
+    def test_add_defers_and_analyze_draws(self):
+        plots = self.out("queued")
+        analyzer = self.make()
+        requests = [analyzer.add(full_df=self.df, **kwargs) for kwargs in self.calls()]
+        self.assertEqual(len(analyzer._queue), len(requests))
+        self.assertEqual(self.files("queued", "plots"), [], "nothing is drawn by add")
+        self.assertEqual(self.files("queued", "analysis"), [], "nothing is computed by add")
+        summaries = analyzer.analyze()
+        self.assertEqual(len(summaries), len(requests))
+        self.assertEqual(analyzer._queue, [])
+        for request, summary in zip(requests, summaries):
+            self.assertIs(request.summary_df, summary)
+            self.assertTrue(request.results and all(r.ok for r in request.results))
+            for path in request.output_paths:
+                self.assertTrue(os.path.isfile(path) and os.path.isfile(path[:-3] + "png"), path)
+        self.assertEqual(len(glob.glob(plots + "/*.pdf")), self.n_figures)
+        self.assertEqual(len(glob.glob(plots + "/*.png")), self.n_figures)
+        self.assertTrue(self.files("queued", "analysis"))
+        self.assertEqual(self.warnings, [])
+
+    def test_get_df_matches_legacy_renderer(self):
+        """Old path (immediate per-call rendering) against get_df (add + analyze of one request) and against
+        add-all + analyze: identical dataframes, images, PDF contents and tables."""
+        self.out("legacy")
+        legacy = self.make(legacy=True)
+        legacy_dfs = [legacy.get_df(full_df=self.df, **kwargs) for kwargs in self.calls()]
+        self.out("get_df")
+        analyzer = self.make()
+        get_df_dfs = [analyzer.get_df(full_df=self.df, **kwargs) for kwargs in self.calls()]
+        self.out("batched")
+        analyzer = self.make()
+        for kwargs in self.calls():
+            analyzer.add(full_df=self.df, **kwargs)
+        batched_dfs = analyzer.analyze()
+        for old, new_get_df, new_batched in zip(legacy_dfs, get_df_dfs, batched_dfs):
+            pd.testing.assert_frame_equal(comparable(old), comparable(new_get_df))
+            pd.testing.assert_frame_equal(comparable(old), comparable(new_batched))
+        self.assert_same_outputs("legacy", "get_df")
+        self.assert_same_outputs("legacy", "batched")
+        self.assertEqual(len(self.files("batched", "plots")), 2 * self.n_figures)
+
+    def test_warning_when_destroyed_with_a_queue(self):
+        self.out("warn")
+        analyzer = self.make()
+        analyzer.add(full_df=self.df, **self.calls()[0])
+        analyzer.add(full_df=self.df, **self.calls()[0])
+        del analyzer
+        gc.collect()
+        self.assertTrue(any("never analyzed" in w and "2 added request" in w for w in self.warnings), self.warnings)
+        self.assertEqual(self.files("warn", "plots"), [], "the warning does not draw anything")
+
+        self.warnings.clear()
+        analyzer = self.make()
+        analyzer.add(full_df=self.df, **self.calls()[0])
+        analyzer.analyze()
+        del analyzer
+        gc.collect()
+        self.assertEqual(self.warnings, [])
+
+    def test_statistics_are_shared_between_requests(self):
+        self.out("shared")
+        analyzer = self.make()
+        first = analyzer.add(full_df=self.df, **self.calls()[0])
+        # Same data and grouping, different drawing options and output directory
+        second_kwargs = dict(self.calls()[0], output_plot_dir=os.path.join(self.tmp, "shared", "plots2"),
+                             fig_width=7)
+        second = analyzer.add(full_df=self.df, **second_kwargs)
+        analyzer.analyze()
+        if self.reuses_statistics:
+            self.assertGreater(analyzer._stats_cache_hits, 0)
+        self.assertIsNone(analyzer._stats_cache, "the cache does not outlive the analysis")
+        pd.testing.assert_frame_equal(comparable(first.summary_df), comparable(second.summary_df))
+        # The same results as when nothing is shared
+        self.out("alone")
+        alone = self.make().get_df(full_df=self.df, **self.calls()[0])
+        pd.testing.assert_frame_equal(comparable(first.summary_df), comparable(alone))
+
+    def test_failing_request_does_not_stop_the_others(self):
+        plots = self.out("isolation")
+        analyzer = self.make()
+        good = analyzer.add(full_df=self.df, **self.calls()[0])
+        bad = analyzer.add(full_df=self.df, **dict(self.calls()[0], target_columns=self.bad_columns))
+        with self.assertRaises(A.PlotBatchError) as context:
+            analyzer.analyze()
+        self.assertEqual(len(context.exception.failures), 1)
+        self.assertIsNotNone(bad.error)
+        self.assertIsNone(good.error)
+        self.assertIsNotNone(good.summary_df)
+        for path in good.output_paths:
+            self.assertTrue(os.path.isfile(path), path)
+        self.assertEqual(analyzer._queue, [])
+        self.assertTrue(glob.glob(plots + "/*.pdf"))
+
+    def test_failing_figure_does_not_stop_the_others(self):
+        plots = self.out("isolation_figure")
+        good, bad = self.make(), self.make(style_list=["no_such_style"])
+        request = good.add(full_df=self.df, **self.calls()[0])
+        bad_request = bad.add(full_df=self.df, **dict(self.calls()[0], output_plot_dir=plots + "_bad"))
+        with self.assertRaises(A.PlotBatchError) as context:
+            A.analyze_all([good, bad])
+        self.assertIn("no_such_style", str(context.exception))
+        self.assertTrue(all(os.path.isfile(p) for p in request.output_paths))
+        self.assertFalse(any(os.path.exists(p) for p in bad_request.output_paths))
+        self.assertFalse(any(r.ok for r in bad_request.results))
+
+    def test_analyze_all_across_analyzers(self):
+        self.out("separate")
+        for _ in range(2):
+            self.make().get_df(full_df=self.df, **self.calls()[0])
+        self.out("together")
+        analyzers = [self.make(), self.make()]
+        for analyzer in analyzers:
+            analyzer.add(full_df=self.df, **self.calls()[0])
+        results = A.analyze_all(analyzers)
+        self.assertEqual([len(r) for r in results], [1, 1])
+        self.assertTrue(all(a._queue == [] for a in analyzers))
+        self.assert_same_outputs("separate", "together")
+
+    def test_interrupt_stops_the_pool(self):
+        self.out("interrupt")
+        analyzer = self.make()
+        analyzer.add(full_df=self.df, **self.calls()[0])
+        calls = []
+        real_shutdown, real_getter = enb.parallel.shutdown_pool, enb.parallel.ProgressiveGetter
+
+        class InterruptedGetter(real_getter):
+            def __iter__(self):
+                raise KeyboardInterrupt()
+
+        enb.parallel.shutdown_pool = lambda: (calls.append(1), real_shutdown())
+        enb.parallel.ProgressiveGetter = InterruptedGetter
+        try:
+            with self.assertRaises(KeyboardInterrupt):
+                analyzer.analyze()
+        finally:
+            enb.parallel.shutdown_pool, enb.parallel.ProgressiveGetter = real_shutdown, real_getter
+        self.assertEqual(calls, [1])
+        self.assertEqual(analyzer._queue, [], "interrupted requests are not left to warn at destruction")
+
+    def test_jobs_are_light_and_picklable(self):
+        self.out("jobs")
+        analyzer = self.make()
+        request = analyzer.add(full_df=self.df, **self.calls()[0])
+        analyzer.analyze()
+        self.assertEqual(len(request.jobs), self.n_figures)
+        for job in request.jobs:
+            self.assertIsInstance(job, A.PlotJob)
+            self.assertIsInstance(job.config, A.PlotConfig)
+            restored = A.PlotJob.from_bytes(job.to_bytes())
+            self.assertEqual(restored.output_path, job.output_path)
+            self.assertEqual(restored.config, job.config)
+            # No analyzer nor dataframe inside the job
+            self.assertLess(len(pickle.dumps(job)), 5 * 10 ** 6)
+            self.assertNotIn(b"DataFrame", pickle.dumps(job))
+
+
+class TestScalarNumericAnalyzer(SubclassModel, Env):
+    analyzer_class = A.ScalarNumericAnalyzer
+    reuses_statistics = True
+    n_figures = 3 * 2
+    bad_columns = ["no_such_column"]
+
+    def calls(self):
+        return [dict(target_columns=["rate", "ratio"], group_by="corpus", column_to_properties=self.cp)]
+
+
+class TestTwoNumericAnalyzer(SubclassModel, Env):
+    analyzer_class = A.TwoNumericAnalyzer
+    reuses_statistics = True
+    n_figures = 2
+    bad_columns = [("no_such_column", "psnr")]
+
+    def calls(self):
+        return [dict(target_columns=[("rate", "psnr")], group_by="codec", column_to_properties=self.cp)]
+
+
+class TestScalarNumeric2DAnalyzer(SubclassModel, Env):
+    analyzer_class = A.ScalarNumeric2DAnalyzer
+    reuses_statistics = True
+    n_figures = 1
+    bad_columns = [("x", "y", "no_such_column")]
+
+    def calls(self):
+        return [dict(target_columns=[("x", "y", "rate")], column_to_properties=self.cp)]
+
+
+class TestScalarNumericJointAnalyzer(SubclassModel, Env):
+    analyzer_class = A.ScalarNumericJointAnalyzer
+    n_figures = 1
+    bad_columns = [("corpus", "codec", "no_such_column")]
+
+    def calls(self):
+        return [dict(target_columns=[("corpus", "codec", "rate")], column_to_properties=self.cp)]
+
+
+class TestDictNumericAnalyzer(SubclassModel, Env):
+    analyzer_class = A.DictNumericAnalyzer
+    n_figures = 1
+    bad_columns = ["no_such_column"]
+
+    def calls(self):
+        return [dict(target_columns=["d"], group_by="corpus", column_to_properties=self.cp,
+                     key_to_x=dict(a=1, b=2, c=3))]
+
+    def test_per_request_state_does_not_leak(self):
+        """key_to_x and the combined keys are set per request while analyzing, and cleared afterwards."""
+        self.out("state")
+        analyzer = self.make()
+        analyzer.add(full_df=self.df, target_columns=["d"], group_by="corpus", column_to_properties=self.cp,
+                     key_to_x=dict(a=1, b=2, c=3))
+        analyzer.add(full_df=self.df, target_columns=["d"], group_by="corpus", column_to_properties=self.cp,
+                     key_to_x=dict(a=10, b=20, c=30), output_plot_dir=os.path.join(self.tmp, "state", "plots2"))
+        first, second = analyzer.analyze()
+        self.assertIsNone(analyzer.key_to_x)
+        first_x = [pld.x_values for plds in first["d_render-line"] for pld in plds]
+        second_x = [pld.x_values for plds in second["d_render-line"] for pld in plds]
+        self.assertNotEqual(first_x, second_x)
+
+
+class TestQueueApi(Env):
+    def test_empty_queue(self):
+        self.out("empty")
+        analyzer = A.ScalarNumericAnalyzer()
+        self.assertEqual(analyzer._queue, [])
+        self.assertEqual(analyzer.analyze(), [])
+        self.assertEqual(self.warnings, [])
+
+    def test_get_df_leaves_other_queued_requests(self):
+        self.out("others")
+        analyzer = A.ScalarNumericAnalyzer()
+        queued = analyzer.add(full_df=self.df, target_columns=["rate"], group_by="corpus",
+                              selected_render_modes=["hbar"])
+        analyzer.get_df(full_df=self.df, target_columns=["ratio"], group_by="corpus",
+                        selected_render_modes=["hbar"])
+        self.assertEqual(analyzer._queue, [queued])
+        self.assertEqual(len(glob.glob(self.tmp + "/others/plots/*.pdf")), 1)
+        analyzer.analyze()
+        self.assertEqual(len(glob.glob(self.tmp + "/others/plots/*.pdf")), 2)
+
+    def test_pickling_an_analyzer_drops_the_queue(self):
+        analyzer = A.ScalarNumericAnalyzer()
+        analyzer.add(full_df=self.df, target_columns=["rate"])
+        clone = pickle.loads(pickle.dumps(analyzer))
+        self.assertEqual(clone._queue, [])
+        analyzer._queue.clear()
+
+    def test_same_output_path_is_drawn_once(self):
+        plots = self.out("same_path")
+        analyzer = A.ScalarNumericAnalyzer()
+        for _ in range(2):
+            analyzer.add(full_df=self.df, target_columns=["rate"], group_by="corpus", selected_render_modes=["hbar"])
+        analyzer.analyze()
+        self.assertEqual(len(glob.glob(plots + "/*.pdf")), 1)
+        self.assertTrue(any("only the last one" in w for w in self.warnings))
+
+    def test_dill_fallback_for_unpicklable_options(self):
+        pld = enb.plotdata.LineData(x_values=[1, 2], y_values=[3, 4])
+        pld.callback = lambda value: value + 1
+        job = A.PlotJob(output_path=os.path.join(self.tmp, "x.pdf"), pds_by_group_name={"g": [pld]},
+                        column_properties=enb.atable.ColumnProperties("c"), global_x_label="x", global_y_label="y")
+        job_bytes = job.to_bytes()
+        self.assertEqual(job_bytes[:1], b"D")
+        self.assertEqual(A.PlotJob.from_bytes(job_bytes).pds_by_group_name["g"][0].callback(1), 2)
+        plain = A.PlotJob(output_path="x.pdf", pds_by_group_name={}, column_properties=None,
+                          global_x_label="", global_y_label="")
+        self.assertEqual(plain.to_bytes()[:1], b"P")
+
+    def test_config_covers_the_renderer_options(self):
+        renderer = set(inspect.signature(enb.render.render_plds_by_group).parameters)
+        job_fields = {"pds_by_group_name", "output_plot_path", "column_properties", "global_x_label",
+                      "global_y_label"}
+        config = {f.name for f in dataclasses.fields(A.PlotConfig)}
+        self.assertEqual(renderer - job_fields, config)
+        with self.assertRaises(TypeError):
+            A.PlotJob.from_render_kwargs(dict(
+                output_plot_path="a.pdf", pds_by_group_name={}, column_properties=None,
+                global_x_label="", global_y_label="", not_an_option=1))
+
+    def test_png_stays_300_dpi(self):
+        plots = self.out("dpi")
+        A.ScalarNumericAnalyzer().get_df(full_df=self.df, target_columns=["rate"], group_by="corpus",
+                                         selected_render_modes=["hbar"])
+        png = read_png(glob.glob(plots + "/*.png")[0])
+        # 5 x 4 inches default figure at 300 dpi is about 1500 pixels wide
+        self.assertGreater(png.shape[1], 1000)
+
+
+if __name__ == "__main__":
+    unittest.main()
