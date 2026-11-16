@@ -1,5 +1,4 @@
-"""Dataframe and analyzer calls shared by test_plot_batch.py and make_aanalysis_reference.py, which writes the frozen
-reference outputs (aanalysis_reference/) with the code of enb dev before the analyzer queue existed."""
+"""Dataframe and analyzer calls used by test_plot_batch.py."""
 import numpy as np
 import pandas as pd
 

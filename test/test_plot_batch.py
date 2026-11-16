@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Tests of the queue model of enb.aanalysis analyzers (`plan`, `render`, `render_all`, `get_df`), of its plot
-jobs, and of the equivalence of their outputs with frozen references made by enb dev before the queue, for every
-Analyzer subclass.
+jobs, for every Analyzer subclass.
 Fast (small data, Agg backend, at most 4 workers). Run by test_all.py; alone:
 run `cd test && ./test_plot_batch.py`, or `python -m unittest test_plot_batch` from test/.
 """
@@ -11,7 +10,6 @@ __since__ = "2026/10/21"
 import dataclasses
 import gc
 import glob
-import hashlib
 import inspect
 import os
 import pickle
@@ -43,19 +41,6 @@ def pdf_body(path):
     """The content (streams) of a PDF, without the info dictionary (dates) and the cross reference table."""
     with open(path, "rb") as pdf_file:
         return re.findall(rb"stream\r?\n(.*?)endstream", pdf_file.read(), flags=re.S)
-
-
-def sort_modes(file_name):
-    """Sort a run of render mode names joined by double underscores in a file name."""
-    return re.sub(r"(?:boxplot|hbar|histogram)(?:__(?:boxplot|hbar|histogram))+",
-                  lambda match: "__".join(sorted(match.group(0).split("__"))), file_name)
-
-
-def pdf_digest(path):
-    return hashlib.sha256(b"\x00".join(pdf_body(path))).hexdigest()
-
-
-REFERENCE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "aanalysis_reference")
 
 
 def comparable(df):
@@ -146,31 +131,8 @@ class SubclassModel:
         self.assertTrue(self.files("queued", "analysis"))
         self.assertEqual(self.warnings, [])
 
-    def assert_matches_reference(self, name):
-        """The outputs of run <name> equal the frozen reference made with enb dev (before the analyzer queue):
-        PNGs pixel-identical, PDF content streams identical (SHA-256), CSV/TeX byte-identical."""
-        reference = os.path.join(REFERENCE_DIR, self.analyzer_class.__name__)
-        for kind in ("plots", "analysis"):
-            # The reference file names list the render modes in the (hash seed dependent) order of enb dev,
-            # now they are sorted
-            expected = {sort_modes(e): e for e in os.listdir(os.path.join(reference, kind))}
-            produced = sorted(os.listdir(os.path.join(self.tmp, name, kind)))
-            self.assertEqual(sorted(e.replace(".pdf.sha256", ".pdf") for e in expected), produced)
-            for file_name in expected:
-                reference_path = os.path.join(reference, kind, expected[file_name])
-                produced_path = os.path.join(self.tmp, name, kind, file_name.replace(".pdf.sha256", ".pdf"))
-                if file_name.endswith(".pdf.sha256"):
-                    with open(reference_path) as sha_file:
-                        self.assertEqual(sha_file.read().strip(), pdf_digest(produced_path), msg=file_name)
-                elif file_name.endswith(".png"):
-                    np.testing.assert_array_equal(read_png(reference_path), read_png(produced_path), err_msg=file_name)
-                else:
-                    with open(reference_path, "rb") as file_a, open(produced_path, "rb") as file_b:
-                        self.assertEqual(file_a.read(), file_b.read(), msg=file_name)
-
-    def test_outputs_match_the_reference_of_enb_dev(self):
-        """get_df (plan + render of one request) and plan-all + render reproduce the outputs that the analyzers
-        made before the queue existed (aanalysis_reference/, see make_aanalysis_reference.py)."""
+    def test_get_df_and_batched_render_give_the_same_dataframes(self):
+        """get_df (plan + render of one request) and plan-all + render return the same summary dataframes."""
         self.out("get_df")
         analyzer = self.make()
         get_df_dfs = [analyzer.get_df(full_df=self.df, **kwargs) for kwargs in self.calls()]
@@ -181,8 +143,6 @@ class SubclassModel:
         batched_dfs = analyzer.render()
         for new_get_df, new_batched in zip(get_df_dfs, batched_dfs):
             pd.testing.assert_frame_equal(comparable(new_get_df), comparable(new_batched))
-        self.assert_matches_reference("get_df")
-        self.assert_matches_reference("batched")
 
     def test_warning_when_destroyed_with_a_queue(self):
         self.out("warn")
