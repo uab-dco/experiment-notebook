@@ -475,7 +475,7 @@ class Analyzer(enb.atable.ATable):
         """
         return render_all([self])[0]
 
-    def get_df(self, full_df, target_columns=None,
+    def get_df(self, full_df, target_columns,
                selected_render_modes=None,
                output_plot_dir=None, group_by=None, reference_group=None,
                column_to_properties=None,
@@ -483,8 +483,9 @@ class Analyzer(enb.atable.ATable):
         """
         Analyze a :class:`pandas.DataFrame` instance, optionally producing
         plots, and returning the computed dataframe with the analysis results.
-        This is :meth:`plan` followed by the analysis of that single request (other queued requests are not
-        touched); use :meth:`plan` and :meth:`render` to draw several figures in parallel.
+        This is a convenience wrapper: :meth:`plan` followed by the rendering of that single request
+        (requests planned earlier stay queued); use :meth:`plan` and :meth:`render` (or
+        :func:`enb.aanalysis.render_all`) to draw several figures in parallel.
 
         Rendering is performed for all modes contained
         self.selected_render_modes, which must be in self.valid_render_modes.
@@ -523,11 +524,15 @@ class Analyzer(enb.atable.ATable):
         :return: a |DataFrame| instance with analysis results
         """
         # pylint: disable=too-many-arguments
-        request = self.plan(
+        return self._render_now(self.plan(
             full_df=full_df, target_columns=target_columns, selected_render_modes=selected_render_modes,
             output_plot_dir=output_plot_dir, group_by=group_by, reference_group=reference_group,
             column_to_properties=column_to_properties, show_global=show_global, show_count=show_count,
-            **render_kwargs)
+            **render_kwargs))
+
+    def _render_now(self, request):
+        """Take a just planned request out of the queue, render it alone (strictly: its own exception is raised
+        if it fails) and return its summary dataframe. Used by :meth:`get_df` and its overrides."""
         self._queue.remove(request)
         try:
             return render_all([(self, [request])], strict=True)[0][0]
@@ -2955,6 +2960,26 @@ class DictNumericAnalyzer(Analyzer):
         request.analyzer_state["key_to_x"] = dict(key_to_x) if key_to_x is not None else None
         return request
 
+    def get_df(self, full_df, target_columns,
+               selected_render_modes=None,
+               output_plot_dir=None, group_by=None, reference_group=None,
+               column_to_properties=None,
+               show_global=None,
+               show_count=None,
+               key_to_x=None,
+               **render_kwargs):
+        """Analyze and plot columns containing dictionaries with numeric data
+        (:meth:`plan` followed by the rendering of that single request; the parameters are those of :meth:`plan`).
+
+        :return: a |DataFrame| instance with analysis results
+        """
+        # pylint: disable=too-many-arguments,arguments-differ
+        return self._render_now(self.plan(
+            full_df=full_df, target_columns=target_columns, selected_render_modes=selected_render_modes,
+            output_plot_dir=output_plot_dir, group_by=group_by, reference_group=reference_group,
+            column_to_properties=column_to_properties, show_global=show_global, show_count=show_count,
+            key_to_x=key_to_x, **render_kwargs))
+
     def _prepare_request(self, request):
         """Combine the keys of the dictionaries (once, so that the key_to_x mapping is shared across all
         groups) and set the per-request state used while analyzing and rendering."""
@@ -3660,6 +3685,30 @@ class ScalarNumericJointAnalyzer(Analyzer):
                             column_to_properties=column_to_properties,
                             show_count=show_count,
                             **render_kwargs)
+
+    def get_df(self, full_df, target_columns,
+               selected_render_modes=None,
+               output_plot_dir=None, group_by=None, reference_group=None,
+               column_to_properties=None,
+               show_global_row=None, show_global_column=None,
+               show_count=None,
+               x_header_list=None, y_header_list=None,
+               highlight_best_column=None, highlight_best_row=None,
+               **render_kwargs):
+        """Analyze and render a table (:meth:`plan` followed by the rendering of that single request; the
+        parameters are those of :meth:`plan`).
+
+        :return: a |DataFrame| instance with analysis results
+        """
+        # pylint: disable=too-many-arguments,arguments-differ
+        return self._render_now(self.plan(
+            full_df=full_df, target_columns=target_columns, selected_render_modes=selected_render_modes,
+            output_plot_dir=output_plot_dir, group_by=group_by, reference_group=reference_group,
+            column_to_properties=column_to_properties,
+            show_global_row=show_global_row, show_global_column=show_global_column, show_count=show_count,
+            x_header_list=x_header_list, y_header_list=y_header_list,
+            highlight_best_column=highlight_best_column, highlight_best_row=highlight_best_row,
+            **render_kwargs))
 
     def update_render_kwargs_one_case(
             self, column_selection, reference_group, render_mode,

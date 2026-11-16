@@ -452,6 +452,32 @@ class TestQueueApi(Env):
         analyzer.render()
         self.assertEqual(len(glob.glob(self.tmp + "/others/plots/*.pdf")), 2)
 
+    def test_get_df_keeps_the_signatures_of_enb_dev(self):
+        """get_df is a wrapper of plan + render, with exactly the parameters it had before the queue."""
+        common = ["self", "full_df", "target_columns", "selected_render_modes", "output_plot_dir", "group_by",
+                  "reference_group", "column_to_properties"]
+        expected = {
+            A.Analyzer: common + ["show_global", "show_count", "render_kwargs"],
+            A.ScalarNumericAnalyzer: common + ["show_global", "show_count", "render_kwargs"],
+            A.TwoNumericAnalyzer: common + ["show_global", "show_count", "render_kwargs"],
+            A.ScalarNumeric2DAnalyzer: common + ["show_global", "show_count", "render_kwargs"],
+            A.DictNumericAnalyzer: common + ["show_global", "show_count", "key_to_x", "render_kwargs"],
+            A.ScalarNumericJointAnalyzer: common + [
+                "show_global_row", "show_global_column", "show_count", "x_header_list", "y_header_list",
+                "highlight_best_column", "highlight_best_row", "render_kwargs"]}
+        for cls, names in expected.items():
+            parameters = inspect.signature(cls.get_df).parameters
+            self.assertEqual(list(parameters), names, cls.__name__)
+            self.assertIs(parameters["target_columns"].default, inspect.Parameter.empty, cls.__name__)
+            self.assertTrue(all(p.default is None for n, p in parameters.items()
+                                if n not in ("self", "full_df", "target_columns", "render_kwargs")), cls.__name__)
+
+    def test_joint_get_df_does_not_warn_about_show_global(self):
+        self.out("joint_get_df")
+        A.ScalarNumericJointAnalyzer().get_df(self.df, [("corpus", "codec", "rate")],
+                                              column_to_properties=self.cp)
+        self.assertFalse(any("show_global" in w for w in self.warnings), self.warnings)
+
     def test_pickling_an_analyzer_drops_the_queue(self):
         analyzer = A.ScalarNumericAnalyzer()
         analyzer.plan(full_df=self.df, target_columns=["rate"])
