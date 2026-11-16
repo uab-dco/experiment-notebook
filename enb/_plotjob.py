@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Plot jobs of :mod:`enb.aanalysis`: light, picklable descriptions of one figure, and the runner that draws many of
+them in the enb parallel pool. Users reach these classes through :class:`enb.aanalysis.Analyzer`
+(`add`/`analyze`), as `enb.aanalysis.PlotJob`, `PlotConfig`, `PlotResult` and `PlotBatchError`.
+
+A :class:`PlotJob` holds the already reduced data of one figure (the :class:`enb.plotdata.PlottableData` instances
+of each group), its :class:`PlotConfig` and the output path. It holds no reference to the analyzer nor to the
+dataframe that was analyzed, so it can be sent to any worker cheaply.
+
+Serialization: jobs travel to the workers as bytes made by :meth:`PlotJob.to_bytes`. The standard pickle is used
+when it can (about 10 times faster than dill for these objects: the pool serializes tasks one after another in
+the main process, so slow serialization serializes the whole batch); dill is the fallback because users may put
+lambdas or classes defined inside functions in the plot options (e.g., custom plottable data), which pickle cannot
+serialize. Both ends of the transfer are enb processes of the same run: the bytes are created and consumed in
+memory, never read from a file written by someone else, so no restricted unpickler is used. Do not use
+:meth:`PlotJob.from_bytes` on data you did not just produce.
+"""
+__author__ = "Miguel Hernández-Cabronero"
+__since__ = "2026/10/21"
+
+import dataclasses
+import os
+import pickle
+import time
+import traceback
+import typing
+
+import enb
+from enb.config import options
+
+
+@dataclasses.dataclass
+class PlotConfig:
+    """Drawing options of one figure, grouped by topic. The defaults are those of
+    :func:`enb.render.render_plds_by_group` as called by the analyzers."""
+    # -- figure
+    fig_width: float = None
+    fig_height: float = None
+    style_list: typing.Sequence = ()
+    # -- groups (rows of subplots)
+    combine_groups: bool = False
+    color_by_group_name: dict = None
+    group_name_order: list = None
+    force_monochrome_group: bool = True
+    y_labels_by_group_name: dict = None
+    left_y_label: bool = False
+    group_row_margin: float = None
+    # -- axes: limits and scale
+    x_min: float = None
+    x_max: float = None
+    y_min: float = None
+    y_max: float = None
+    horizontal_margin: float = None
+    vertical_margin: float = None
+    semilog_y: bool = None
+    semilog_y_base: float = 10
+    semilog_y_min_bound: float = 1e-10
+    # -- axes: ticks and grid
+    show_grid: bool = None
+    show_subgrid: bool = None
+    grid_alpha: float = 0.6
+    subgrid_alpha: float = 0.4
+    tick_direction: str = "in"
+    x_tick_list: list = None
+    x_tick_label_list: list = None
+    x_tick_label_angle: float = 0
+    y_tick_list: list = None
+    y_tick_label_list: list = None
+    global_y_label_margin: float = None
+    # -- legend and title
+    show_legend: bool = True
+    legend_position: str = None
+    legend_column_count: int = None
+    plot_title: str = None
+    title_y: float = None
+    # -- extra elements drawn in every subplot
+    extra_plds: typing.Sequence = ()
+
+
+@dataclasses.dataclass
+class PlotResult:
+    """Outcome of drawing one job (returned by the worker, which never raises)."""
+    label: str
+    output_path: str
+    ok: bool
+    seconds: float
+    pid: int
+    error: str = None
+    traceback: str = None
+    # Epoch times at which the worker started and finished the job (to inspect the parallelism achieved)
+    started: float = 0.0
+    finished: float = 0.0
+
+
+class PlotBatchError(Exception):
+    """Raised after everything else was done, when one or more requests or figures failed. The attribute
+    `failures` lists (label, error message) pairs, `results` all the :class:`PlotResult` instances."""
+
+    def __init__(self, failures, results=()):
+        self.failures = list(failures)
+        self.results = list(results)
+        super().__init__(f"{len(self.failures)} plot(s) failed:\n" + "\n".join(
+            f"  {label}: {message}" for label, message in self.failures))
+
+
+@dataclasses.dataclass
+class PlotJob:
+    """Everything needed to draw one figure, picklable and independent of the analyzer that made it."""
+    # Path of the main output (a PDF; the PNG is written next to it, as always)
+    output_path: str
+    # Reduced data: group name -> list of PlottableData
+    pds_by_group_name: dict
+    column_properties: typing.Any
+    global_x_label: str
+    global_y_label: str
+    config: PlotConfig = dataclasses.field(default_factory=PlotConfig)
+    # Human readable identification used in progress and error reports
+    label: str = ""
+
+    @classmethod
+    def from_render_kwargs(cls, render_kwargs, label=""):
+        """Build a job from the kwargs that `Analyzer.update_render_kwargs_one_case` returns (the arguments of
+        :func:`enb.render.render_plds_by_group`). Unknown keys raise TypeError."""
+        render_kwargs = dict(render_kwargs)
+        config_names = {f.name for f in dataclasses.fields(PlotConfig)}
+        job_kwargs = dict(
+            output_path=render_kwargs.pop("output_plot_path"),
+            pds_by_group_name=render_kwargs.pop("pds_by_group_name"),
+            column_properties=render_kwargs.pop("column_properties"),
+            global_x_label=render_kwargs.pop("global_x_label"),
+            global_y_label=render_kwargs.pop("global_y_label"))
+        config_kwargs = {k: render_kwargs.pop(k) for k in list(render_kwargs) if k in config_names}
+        if render_kwargs:
+            raise TypeError(f"Unknown plot options: {sorted(render_kwargs)}")
+        return cls(config=PlotConfig(**config_kwargs),
+                   label=label or os.path.basename(job_kwargs["output_path"]), **job_kwargs)
+
+    def render_kwargs(self):
+        """The keyword arguments of :func:`enb.render.render_plds_by_group` that draw this job."""
+        kwargs = {f.name: getattr(self.config, f.name) for f in dataclasses.fields(self.config)}
+        kwargs.update(
+            output_plot_path=self.output_path, pds_by_group_name=self.pds_by_group_name,
+            column_properties=self.column_properties,
+            global_x_label=self.global_x_label, global_y_label=self.global_y_label)
+        return kwargs
+
+    def weight(self):
+        """Rough relative cost, used to start the most expensive figures first."""
+        total = 1
+        for plds in self.pds_by_group_name.values():
+            for pld in plds:
+                try:
+                    total += len(pld.x_values)
+                except (AttributeError, TypeError):
+                    total += 1
+        return total
+
+    def to_bytes(self):
+        """Serialize this job (see the module documentation for the pickle/dill choice)."""
+        try:
+            return b"P" + pickle.dumps(self, protocol=pickle.HIGHEST_PROTOCOL)
+        except Exception:  # pylint: disable=broad-except
+            import dill  # pylint: disable=import-outside-toplevel
+            return b"D" + dill.dumps(self)
+
+    @staticmethod
+    def from_bytes(job_bytes):
+        """Inverse of :meth:`to_bytes`. Only for bytes just produced by this run (never for foreign files)."""
+        if job_bytes[:1] == b"P":
+            return pickle.loads(job_bytes[1:])
+        import dill  # pylint: disable=import-outside-toplevel
+        return dill.loads(job_bytes[1:])
+
+    def render(self):
+        """Draw this job in the current process. Never raises: a failure is reported in the returned
+        :class:`PlotResult`. Leaves matplotlib without open figures."""
+        # pylint: disable=broad-except,import-outside-toplevel
+        started = time.perf_counter()
+        started_epoch = time.time()
+        try:
+            if enb.parallel_ray.is_remote_node():
+                os.chdir(os.path.expanduser(enb.parallel_ray.RemoteNode.remote_project_mount_path))
+            else:
+                os.chdir(options.project_root)
+            enb.render.render_plds_by_group(**self.render_kwargs())
+            return PlotResult(self.label, self.output_path, True, time.perf_counter() - started, os.getpid(),
+                              started=started_epoch, finished=time.time())
+        except Exception as ex:
+            return PlotResult(self.label, self.output_path, False, time.perf_counter() - started, os.getpid(),
+                              error=repr(ex), traceback=traceback.format_exc(),
+                              started=started_epoch, finished=time.time())
+        finally:
+            from matplotlib import pyplot as plt
+            plt.close("all")
+
+
+@enb.parallel.parallel()
+def parallel_render_job(job_bytes):
+    """Worker entry point: draw the job serialized in job_bytes."""
+    return PlotJob.from_bytes(job_bytes).render()
+
+
+class PlotJobRunner:
+    """Draws a list of jobs in the enb parallel pool, one task per figure.
+
+    - The most expensive figures start first; the files written do not depend on the order or on the number of
+      workers.
+    - Jobs that write the same output path: only the last one is drawn (as if drawn one after the other).
+    - Failures are collected in the results; :meth:`run` never raises them (the caller decides).
+    - Ctrl-C stops the pool (`enb.parallel.shutdown_pool`) and is re-raised.
+    - One progress panel for the whole run (only if enb progress is enabled).
+    """
+
+    def __init__(self, jobs, progress_owner=None):
+        unique = {}
+        for job in jobs:
+            if job.output_path in unique:
+                enb.logger.warn(f"Several plots write {job.output_path}; only the last one is rendered.")
+            unique[job.output_path] = job
+        self.jobs = sorted(unique.values(), key=lambda j: -j.weight())
+        self.progress_owner = progress_owner
+        self.results = []
+        self.wall_seconds = 0.0
+
+    def run(self):
+        """Draw all jobs and return the list of :class:`PlotResult` sorted by output path."""
+        if not self.jobs:
+            return []
+        started = time.perf_counter()
+        try:
+            ids = [parallel_render_job.start(job.to_bytes()) for job in self.jobs]
+            getter = enb.parallel.ProgressiveGetter(id_list=ids, iteration_period=0.2, alive_bar=None)
+            if self.progress_owner is not None and enb.progress.is_progress_enabled():
+                with enb.progress.ProgressTracker(self.progress_owner, len(ids), len(ids)) as tracker:
+                    for _ in getter:
+                        tracker.update_chunk_completed_rows(len(getter.completed_ids))
+                    self.results = list(enb.parallel.get(ids))
+                    tracker.complete_chunk()
+                    tracker.update_chunk_completed_rows(0)
+            else:
+                for _ in getter:
+                    pass
+                self.results = list(enb.parallel.get(ids))
+        except KeyboardInterrupt:
+            enb.parallel.shutdown_pool()
+            raise
+        self.wall_seconds = time.perf_counter() - started
+        self.results.sort(key=lambda r: r.output_path)
+        return self.results
