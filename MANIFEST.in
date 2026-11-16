@@ -1,6 +1,7 @@
 include enb/__init__.py
 include enb/__main__.py
 include enb/_interrupt.py
+include enb/_plotjob.py
 include enb/_row_context.py
 include enb/aanalysis.py
 include enb/atable.py
@@ -290,4 +291,5 @@ include enb/project.py
 include enb/ram_budget.py
 include enb/render.py
 include enb/sets.py
+include enb/shared_frame.py
 include enb/tcall.py
