@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests of the queue model of enb.aanalysis analyzers (`add`, `analyze`, `analyze_all`, `get_df`), of its plot
-jobs, and of its equivalence with the previous renderer (`legacy_render`), for every Analyzer subclass.
+jobs, and of the equivalence of their outputs with frozen references made by enb dev before the queue, for every
+Analyzer subclass.
 Fast (small data, Agg backend, at most 4 workers). Not part of test_all.py's default set:
 run `cd test && ./test_plot_batch.py`, or `python -m unittest test_plot_batch` from test/.
 """
@@ -10,6 +11,7 @@ __since__ = "2026/10/21"
 import dataclasses
 import gc
 import glob
+import hashlib
 import inspect
 import os
 import pickle
@@ -27,20 +29,10 @@ import pandas as pd
 import enb
 from enb.config import options
 
+import aanalysis_reference_cases as cases
+
 options.cpu_limit = 4
 A = enb.aanalysis
-
-
-def make_df(n_files=40, n_codecs=4):
-    rng = np.random.default_rng(1)
-    rows = []
-    for c in range(n_codecs):
-        for i in range(n_files):
-            rows.append(dict(file=f"f{i:03d}", codec=f"codec{c}", family=f"fam{c // 2}", corpus=f"corp{i % 3}",
-                             rate=2 + c + rng.uniform(0, 1), psnr=40 + 2 * c + rng.normal(),
-                             ratio=rng.uniform(1, 3), x=rng.uniform(0, 10), y=rng.uniform(0, 5),
-                             d=dict(a=rng.uniform(0, 1), b=rng.uniform(1, 2), c=rng.uniform(2, 3))))
-    return pd.DataFrame(rows)
 
 
 def read_png(path):
@@ -51,6 +43,19 @@ def pdf_body(path):
     """The content (streams) of a PDF, without the info dictionary (dates) and the cross reference table."""
     with open(path, "rb") as pdf_file:
         return re.findall(rb"stream\r?\n(.*?)endstream", pdf_file.read(), flags=re.S)
+
+
+def sort_modes(file_name):
+    """Sort a run of render mode names joined by double underscores in a file name."""
+    return re.sub(r"(?:boxplot|hbar|histogram)(?:__(?:boxplot|hbar|histogram))+",
+                  lambda match: "__".join(sorted(match.group(0).split("__"))), file_name)
+
+
+def pdf_digest(path):
+    return hashlib.sha256(b"\x00".join(pdf_body(path))).hexdigest()
+
+
+REFERENCE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "aanalysis_reference")
 
 
 def comparable(df):
@@ -64,9 +69,8 @@ class Env(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="test_plot_batch_")
         self.saved_options = (options.plot_dir, options.analysis_dir)
-        self.df = make_df()
-        self.cp = {c: enb.atable.ColumnProperties(c, label=c) for c in self.df.columns}
-        self.cp["d"] = enb.atable.ColumnProperties("d", label="d", has_dict_values=True)
+        self.df = cases.make_df()
+        self.cp = cases.column_to_properties(self.df)
         self.warnings = []
         self.saved_warn = enb.logger.warn
         enb.logger.warn = lambda message, *args, **kwargs: self.warnings.append(str(message))
@@ -111,18 +115,16 @@ class SubclassModel:
     # None: automatic; True: reduce in the main process; False: in workers, from the shared dataframe
     serial_summary_mode = None
 
-    def make(self, legacy=False, **attributes):
+    def make(self, **attributes):
         analyzer = self.analyzer_class()
-        analyzer.legacy_render = legacy
         if self.serial_summary_mode is not None:
-            # The legacy renderer starts its own tasks: it cannot run inside a worker
-            analyzer.serial_summary = True if legacy else self.serial_summary_mode
+            analyzer.serial_summary = self.serial_summary_mode
         for name, value in attributes.items():
             setattr(analyzer, name, value)
         return analyzer
 
     def calls(self):
-        raise NotImplementedError()
+        return cases.calls(self.analyzer_class.__name__, self.df)
 
     def test_add_defers_and_analyze_draws(self):
         plots = self.out("queued")
@@ -144,12 +146,31 @@ class SubclassModel:
         self.assertTrue(self.files("queued", "analysis"))
         self.assertEqual(self.warnings, [])
 
-    def test_get_df_matches_legacy_renderer(self):
-        """Old path (immediate per-call rendering) against get_df (add + analyze of one request) and against
-        add-all + analyze: identical dataframes, images, PDF contents and tables."""
-        self.out("legacy")
-        legacy = self.make(legacy=True)
-        legacy_dfs = [legacy.get_df(full_df=self.df, **kwargs) for kwargs in self.calls()]
+    def assert_matches_reference(self, name):
+        """The outputs of run <name> equal the frozen reference made with enb dev (before the analyzer queue):
+        PNGs pixel-identical, PDF content streams identical (SHA-256), CSV/TeX byte-identical."""
+        reference = os.path.join(REFERENCE_DIR, self.analyzer_class.__name__)
+        for kind in ("plots", "analysis"):
+            # The reference file names list the render modes in the (hash seed dependent) order of enb dev,
+            # now they are sorted
+            expected = {sort_modes(e): e for e in os.listdir(os.path.join(reference, kind))}
+            produced = sorted(os.listdir(os.path.join(self.tmp, name, kind)))
+            self.assertEqual(sorted(e.replace(".pdf.sha256", ".pdf") for e in expected), produced)
+            for file_name in expected:
+                reference_path = os.path.join(reference, kind, expected[file_name])
+                produced_path = os.path.join(self.tmp, name, kind, file_name.replace(".pdf.sha256", ".pdf"))
+                if file_name.endswith(".pdf.sha256"):
+                    with open(reference_path) as sha_file:
+                        self.assertEqual(sha_file.read().strip(), pdf_digest(produced_path), msg=file_name)
+                elif file_name.endswith(".png"):
+                    np.testing.assert_array_equal(read_png(reference_path), read_png(produced_path), err_msg=file_name)
+                else:
+                    with open(reference_path, "rb") as file_a, open(produced_path, "rb") as file_b:
+                        self.assertEqual(file_a.read(), file_b.read(), msg=file_name)
+
+    def test_outputs_match_the_reference_of_enb_dev(self):
+        """get_df (add + analyze of one request) and add-all + analyze reproduce the outputs that the analyzers
+        made before the queue existed (aanalysis_reference/, see make_aanalysis_reference.py)."""
         self.out("get_df")
         analyzer = self.make()
         get_df_dfs = [analyzer.get_df(full_df=self.df, **kwargs) for kwargs in self.calls()]
@@ -158,12 +179,10 @@ class SubclassModel:
         for kwargs in self.calls():
             analyzer.add(full_df=self.df, **kwargs)
         batched_dfs = analyzer.analyze()
-        for old, new_get_df, new_batched in zip(legacy_dfs, get_df_dfs, batched_dfs):
-            pd.testing.assert_frame_equal(comparable(old), comparable(new_get_df))
-            pd.testing.assert_frame_equal(comparable(old), comparable(new_batched))
-        self.assert_same_outputs("legacy", "get_df")
-        self.assert_same_outputs("legacy", "batched")
-        self.assertEqual(len(self.files("batched", "plots")), 2 * self.n_figures)
+        for new_get_df, new_batched in zip(get_df_dfs, batched_dfs):
+            pd.testing.assert_frame_equal(comparable(new_get_df), comparable(new_batched))
+        self.assert_matches_reference("get_df")
+        self.assert_matches_reference("batched")
 
     def test_warning_when_destroyed_with_a_queue(self):
         self.out("warn")
@@ -286,8 +305,6 @@ class TestScalarNumericAnalyzer(SubclassModel, Env):
     n_figures = 3 * 2
     bad_columns = ["no_such_column"]
 
-    def calls(self):
-        return [dict(target_columns=["rate", "ratio"], group_by="corpus", column_to_properties=self.cp)]
 
 
 class TestTwoNumericAnalyzer(SubclassModel, Env):
@@ -296,8 +313,6 @@ class TestTwoNumericAnalyzer(SubclassModel, Env):
     n_figures = 2
     bad_columns = [("no_such_column", "psnr")]
 
-    def calls(self):
-        return [dict(target_columns=[("rate", "psnr")], group_by="codec", column_to_properties=self.cp)]
 
 
 class TestScalarNumeric2DAnalyzer(SubclassModel, Env):
@@ -306,8 +321,6 @@ class TestScalarNumeric2DAnalyzer(SubclassModel, Env):
     n_figures = 1
     bad_columns = [("x", "y", "no_such_column")]
 
-    def calls(self):
-        return [dict(target_columns=[("x", "y", "rate")], column_to_properties=self.cp)]
 
 
 class TestScalarNumericJointAnalyzer(SubclassModel, Env):
@@ -315,8 +328,6 @@ class TestScalarNumericJointAnalyzer(SubclassModel, Env):
     n_figures = 1
     bad_columns = [("corpus", "codec", "no_such_column")]
 
-    def calls(self):
-        return [dict(target_columns=[("corpus", "codec", "rate")], column_to_properties=self.cp)]
 
 
 class TestDictNumericAnalyzer(SubclassModel, Env):
@@ -324,9 +335,6 @@ class TestDictNumericAnalyzer(SubclassModel, Env):
     n_figures = 1
     bad_columns = ["no_such_column"]
 
-    def calls(self):
-        return [dict(target_columns=["d"], group_by="corpus", column_to_properties=self.cp,
-                     key_to_x=dict(a=1, b=2, c=3))]
 
     def test_per_request_state_does_not_leak(self):
         """key_to_x and the combined keys are set per request while analyzing, and cleared afterwards."""

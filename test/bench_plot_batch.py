@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Benchmark of the analyzer queue: the same 24 plots (7 analyzer requests on a 1,673 files x 16 codecs table)
-with the legacy renderer, with one get_df call per request, and queued with add() + analyze_all().
-Usage: bench_plot_batch.py {legacy,get_df,queue} [attrs]
+with one get_df call per request and queued with add() + analyze_all().
+Usage: bench_plot_batch.py {get_df,queue} [attrs]
 where attrs is a dict literal of analyzer attributes, e.g. '{"serial_summary": False}'. Writes into ./bench_out_<mode>.
 Run it capped in memory and under the machine-wide lock; it uses at most 4 workers (set below)."""
 import os, sys, time, shutil
@@ -53,9 +53,6 @@ extra = eval(sys.argv[2]) if len(sys.argv) > 2 else {}  # analyzer attributes, e
 
 def make(cls):
     analyzer = getattr(A, cls)()
-    if mode == "legacy":
-        analyzer.legacy_render = True
-        analyzer.serial_summary = False
     for k, v in extra.items():
         setattr(analyzer, k, v)
     return analyzer
