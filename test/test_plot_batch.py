@@ -108,10 +108,15 @@ class SubclassModel:
     reuses_statistics = False
     n_figures = None
     bad_columns = None
+    # None: automatic; True: reduce in the main process; False: in workers, from the shared dataframe
+    serial_summary_mode = None
 
     def make(self, legacy=False, **attributes):
         analyzer = self.analyzer_class()
         analyzer.legacy_render = legacy
+        if self.serial_summary_mode is not None:
+            # The legacy renderer starts its own tasks: it cannot run inside a worker
+            analyzer.serial_summary = True if legacy else self.serial_summary_mode
         for name, value in attributes.items():
             setattr(analyzer, name, value)
         return analyzer
@@ -336,6 +341,87 @@ class TestDictNumericAnalyzer(SubclassModel, Env):
         first_x = [pld.x_values for plds in first["d_render-line"] for pld in plds]
         second_x = [pld.x_values for plds in second["d_render-line"] for pld in plds]
         self.assertNotEqual(first_x, second_x)
+
+
+class WorkerReduction:
+    """The same tests with the reduction (and the drawing) done by workers from the shared dataframe. The
+    workers return only the summary frame and the figure results, and share nothing between requests."""
+    serial_summary_mode = False
+    reuses_statistics = False
+
+    def test_jobs_are_light_and_picklable(self):
+        self.out("jobs_workers")
+        analyzer = self.make()
+        request = analyzer.add(full_df=self.df, **self.calls()[0])
+        analyzer.analyze()
+        self.assertEqual(request.jobs, [], "workers keep the plot data to themselves")
+        self.assertEqual(len(request.results), self.n_figures)
+        self.assertEqual(len(request.output_paths), self.n_figures)
+        self.assertFalse([c for c in request.summary_df.columns if "_render-" in c])
+        for timing in ("share_write", "worker_read", "worker_reduce", "worker_render"):
+            self.assertIn(timing, request.timings)
+
+
+class TestScalarNumericAnalyzerWorkers(WorkerReduction, TestScalarNumericAnalyzer):
+    pass
+
+
+class TestTwoNumericAnalyzerWorkers(WorkerReduction, TestTwoNumericAnalyzer):
+    pass
+
+
+class TestScalarNumeric2DAnalyzerWorkers(WorkerReduction, TestScalarNumeric2DAnalyzer):
+    pass
+
+
+class TestScalarNumericJointAnalyzerWorkers(WorkerReduction, TestScalarNumericJointAnalyzer):
+    pass
+
+
+class TestAutomaticRule(Env):
+    def test_one_request_never_uses_workers(self):
+        self.out("auto_one")
+        analyzer = A.ScalarNumericAnalyzer()
+        self.assertIsNone(analyzer.serial_summary)
+        request = analyzer.add(full_df=self.df, target_columns=["rate"], group_by="corpus", selected_render_modes=["hbar"])
+        analyzer.analyze()
+        self.assertIn("main_reduce", request.timings)
+        self.assertNotIn("worker_read", request.timings)
+        self.assertTrue(request.jobs)
+
+    def test_tiny_work_stays_in_the_main_process_and_heavy_work_goes_to_workers(self):
+        self.out("auto_many")
+        analyzer = A.ScalarNumericAnalyzer()
+        requests = [analyzer.add(full_df=self.df, target_columns=[c], group_by="corpus",
+                                 selected_render_modes=["hbar"], output_plot_dir=self.tmp + f"/auto_many/p{i}")
+                    for i, c in enumerate(["rate", "ratio", "psnr"])]
+        analyzer.analyze()
+        self.assertTrue(all("worker_read" not in r.timings for r in requests), "tiny work stays in the main process")
+        # A tiny threshold makes the same work go to workers (all but the first request, which is timed in the main process)
+        saved = A.AUTO_MAIN_PROCESS_SECONDS
+        A.AUTO_MAIN_PROCESS_SECONDS = 0.0
+        try:
+            analyzer = A.ScalarNumericAnalyzer()
+            requests = [analyzer.add(full_df=self.df, target_columns=[c], group_by="corpus",
+                                     selected_render_modes=["hbar"], output_plot_dir=self.tmp + f"/auto_many2/p{i}")
+                        for i, c in enumerate(["rate", "ratio", "psnr"])]
+            analyzer.analyze()
+        finally:
+            A.AUTO_MAIN_PROCESS_SECONDS = saved
+        self.assertIn("main_reduce", requests[0].timings)
+        self.assertTrue(all("worker_read" in r.timings for r in requests[1:]))
+
+    def test_dict_analyzer_is_always_reduced_in_the_main_process(self):
+        self.assertTrue(A.DictNumericAnalyzer.serial_summary)
+
+    def test_custom_summaries_can_ask_for_all_columns(self):
+        analyzer = A.ScalarNumericAnalyzer()
+        request = analyzer.add(full_df=self.df, target_columns=["rate"], group_by="corpus")
+        analyzer._normalize_request(request)
+        self.assertEqual(analyzer._needed_columns(request), {"rate", "corpus"})
+        analyzer.share_all_columns = True
+        self.assertIsNone(analyzer._needed_columns(request))
+        analyzer._queue.clear()
 
 
 class TestQueueApi(Env):

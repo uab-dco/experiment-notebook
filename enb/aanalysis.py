@@ -9,14 +9,18 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2020/01/01"
 
 import ast
+import contextlib
 import dataclasses
 import functools
 import os
 import math
+import shutil
+import tempfile
 import collections
 import collections.abc
 import numbers
 import re
+import time
 import traceback
 import typing
 import warnings
@@ -53,16 +57,90 @@ class PlotRequest:
     jobs: list = dataclasses.field(default_factory=list)
     results: list = dataclasses.field(default_factory=list)
     error: BaseException = None
+    # Seconds spent in each stage of this request (keys depend on where it ran, see analyze_all)
+    timings: dict = dataclasses.field(default_factory=dict)
 
     @property
     def output_paths(self):
         """Paths of the (PDF) figures of this request, once analyzed."""
-        return [job.output_path for job in self.jobs]
+        return [job.output_path for job in self.jobs] or [result.output_path for result in self.results]
+
+
+#: With `serial_summary=None` (auto), the first request of an analysis is reduced in the main process and timed:
+#: if that time multiplied by the number of requests is below this many seconds, everything is reduced in the
+#: main process (no pool overhead for tiny work); otherwise the other requests are reduced and drawn by workers.
+AUTO_MAIN_PROCESS_SECONDS = 0.5
+
+
+@dataclasses.dataclass
+class WorkerOutcome:
+    """What a worker returns for one request: only the (small) summary frame and the figure results."""
+    summary_df: typing.Any = None
+    results: list = dataclasses.field(default_factory=list)
+    error: str = None
+    traceback: str = None
+    timings: dict = dataclasses.field(default_factory=dict)
+    # Analysis tables written by the worker in a private directory: relative path -> bytes. The main process
+    # writes them in request order, so that when several requests write the same file the last one wins,
+    # as when they are analyzed one after the other.
+    files: dict = dataclasses.field(default_factory=dict)
+
+
+@enb.parallel.parallel()
+def parallel_reduce_and_render(payload_bytes):
+    """Worker: read the needed columns of the shared dataframe, reduce one request (summary, statistics, tables)
+    and draw its figures, returning only the summary dataframe (without the plottable data) and the figure results."""
+    # pylint: disable=broad-except
+    timings = {}
+    private_analysis_dir = None
+    try:
+        payload = enb._plotjob.deserialize(payload_bytes)
+        if enb.parallel_ray.is_remote_node():
+            os.chdir(os.path.expanduser(enb.parallel_ray.RemoteNode.remote_project_mount_path))
+        else:
+            os.chdir(options.project_root)
+        # Setting an option validates it; only change what differs (the directories exist: see analyze_all)
+        if options.plot_dir != payload["plot_dir"]:
+            options.plot_dir = payload["plot_dir"]
+        private_analysis_dir = tempfile.mkdtemp(prefix="enb_analysis_")
+        options.analysis_dir = private_analysis_dir if payload["analysis_dir"] else payload["analysis_dir"]
+        analyzer = payload["analyzer"]
+        started = time.perf_counter()
+        full_df = payload["handle"].read(payload["columns"])
+        timings["worker_read"] = time.perf_counter() - started
+        request = PlotRequest(full_df=full_df, **payload["request"])
+        started = time.perf_counter()
+        summary_df, jobs = analyzer._reduce_request(request)
+        timings["worker_reduce"] = time.perf_counter() - started
+        started = time.perf_counter()
+        results = [job.render() for job in jobs]
+        timings["worker_render"] = time.perf_counter() - started
+        summary_df = summary_df.drop(columns=[c for c in summary_df.columns if "_render-" in str(c)])
+        files = {}
+        for directory, _, names in os.walk(private_analysis_dir):
+            for name in names:
+                path = os.path.join(directory, name)
+                with open(path, "rb") as table_file:
+                    files[os.path.relpath(path, private_analysis_dir)] = table_file.read()
+        return WorkerOutcome(summary_df=summary_df, results=results, timings=timings, files=files)
+    except Exception as ex:
+        return WorkerOutcome(error=repr(ex), traceback=traceback.format_exc(), timings=timings)
+    finally:
+        if private_analysis_dir:
+            shutil.rmtree(private_analysis_dir, ignore_errors=True)
 
 
 def analyze_all(analyzers, strict=False):
     """Analyze the queued requests of several analyzers at once and draw all their figures in a single
     parallel batch, with no global state: the queues live in the analyzer instances.
+
+    Where the reduction of each request runs depends on `serial_summary` of its analyzer: True, in the
+    main process (the figures are then drawn by workers, one task per figure); False, in a worker that reads only the
+    columns it needs from a copy of the dataframe shared once (`enb.parallel.share`), reduces its request
+    and draws its figures, returning only the summary frame (without the plottable data) and the figure paths;
+    None (default, automatic), the first request is reduced in the main process and timed, and if the work is
+    tiny (`AUTO_MAIN_PROCESS_SECONDS`) or there is a single request, everything stays in the main process,
+    so that a one-figure call pays no pool overhead.
 
     :param analyzers: iterable of :class:`Analyzer` instances (each is analyzed with its whole queue), or of
       `(analyzer, requests)` pairs to analyze only those requests of the analyzer.
@@ -72,47 +150,146 @@ def analyze_all(analyzers, strict=False):
     :return: a list with, for each analyzer, the list of summary dataframes of its requests (in the order added;
       failed requests are omitted).
     """
+    # pylint: disable=too-many-locals,too-many-branches,too-many-statements
     work = []
     for item in analyzers:
         analyzer, requests = item if isinstance(item, tuple) else (item, None)
         if requests is None:
             requests, analyzer._queue = list(analyzer._queue), []
         work.append((analyzer, list(requests)))
+    flat = [(analyzer, request) for analyzer, requests in work for request in requests]
 
     failures = []
-    all_jobs = []
-    try:
-        for analyzer, requests in work:
-            analyzer._stats_cache = {}
-            analyzer._stats_cache_hits = 0
-            for request in requests:
-                label = f"{analyzer.__class__.__name__} {request.target_columns}"
+    main_jobs = []
+    all_results = []
+
+    def fail(analyzer, request, message, exception=None):
+        request.error = exception if exception is not None else RuntimeError(message)
+        label = f"{analyzer.__class__.__name__} {request.target_columns}"
+        failures.append((label, message))
+        enb.logger.error(f"Error analyzing {label}: {message}")
+
+    def reduce_in_main(analyzer, request):
+        started = time.perf_counter()
+        try:
+            request.summary_df, request.jobs = analyzer._reduce_request(request)
+            main_jobs.extend(request.jobs)
+        except Exception as ex:  # pylint: disable=broad-except
+            if strict:
+                raise
+            fail(analyzer, request, repr(ex), ex)
+            enb.logger.error(traceback.format_exc())
+        request.timings["main_reduce"] = time.perf_counter() - started
+        return request.timings["main_reduce"]
+
+    futures, future_owners = [], []
+    with contextlib.ExitStack() as shared_stack:
+        try:
+            for analyzer, _ in work:
+                analyzer._stats_cache = {}
+                analyzer._stats_cache_hits = 0
+            for analyzer, request in flat:
                 try:
-                    request.summary_df, request.jobs = analyzer._reduce_request(request)
-                    all_jobs.extend(request.jobs)
+                    analyzer._normalize_request(request)
                 except Exception as ex:  # pylint: disable=broad-except
                     if strict:
                         raise
-                    request.error = ex
-                    failures.append((label, repr(ex)))
-                    enb.logger.error(f"Error analyzing {label}: {repr(ex)}\n{traceback.format_exc()}")
-    finally:
-        for analyzer, _ in work:
-            analyzer._stats_cache = None
+                    fail(analyzer, request, repr(ex), ex)
+            live = [(a, r) for a, r in flat if r.error is None]
+            forced_main = [(a, r) for a, r in live if a.serial_summary is True]
+            forced_workers = [(a, r) for a, r in live if a.serial_summary is False]
+            auto = [(a, r) for a, r in live if a.serial_summary is None]
+            to_main, to_workers = list(forced_main), list(forced_workers)
+            if auto:
+                if len(live) == 1:
+                    to_main.extend(auto)
+                else:
+                    first_seconds = reduce_in_main(*auto[0])
+                    rest = auto[1:]
+                    if first_seconds * len(auto) <= AUTO_MAIN_PROCESS_SECONDS:
+                        to_main.extend(rest)
+                    else:
+                        to_workers.extend(rest)
 
-    runner = PlotJobRunner(all_jobs, progress_owner=work[0][0] if work else None)
-    results = runner.run()
-    by_path = {result.output_path: result for result in results}
+            # Requests reduced by workers: each distinct dataframe is shared once, with the union of the
+            # columns that its requests need
+            if to_workers:
+                # The directories must exist before workers set them as options (the validation of a missing
+                # directory creates and deletes it, which would race between workers)
+                for directory in (options.plot_dir, options.analysis_dir):
+                    if directory:
+                        os.makedirs(directory, exist_ok=True)
+                analysis_dir = options.analysis_dir
+                started = time.perf_counter()
+                needed = {}
+                for analyzer, request in to_workers:
+                    columns = analyzer._needed_columns(request)
+                    entry = needed.setdefault(id(request.full_df), [request.full_df, set()])
+                    if columns is None or entry[1] is None:
+                        entry[1] = None
+                    else:
+                        entry[1].update(columns)
+                handles = {}
+                for key, (full_df, columns) in needed.items():
+                    columns = list(full_df.columns) if columns is None else [c for c in full_df.columns if c in columns]
+                    handles[key] = (shared_stack.enter_context(enb.parallel.share(full_df[columns])).handle(),
+                                    columns)
+                write_seconds = (time.perf_counter() - started) / len(to_workers)
+                for analyzer, request in to_workers:
+                    handle, columns = handles[id(request.full_df)]
+                    payload = enb._plotjob.serialize(dict(
+                        analyzer=analyzer, handle=handle, columns=columns,
+                        plot_dir=options.plot_dir, analysis_dir=options.analysis_dir,
+                        request={f.name: getattr(request, f.name) for f in dataclasses.fields(request)
+                                 if f.name in _REQUEST_ARGUMENTS}))
+                    request.timings["share_write"] = write_seconds
+                    futures.append(parallel_reduce_and_render.start(payload))
+                    future_owners.append((analyzer, request))
+            for analyzer, request in to_main:
+                reduce_in_main(analyzer, request)
+        finally:
+            for analyzer, _ in work:
+                analyzer._stats_cache = None
+
+        runner = PlotJobRunner(main_jobs, progress_owner=work[0][0] if work else None)
+        main_results = runner.run(extra_futures=futures)
+        outcomes = runner.extra_results
+
+    by_path = {result.output_path: result for result in main_results}
+    all_results.extend(main_results)
+    for (analyzer, request), outcome in zip(future_owners, outcomes):
+        request.timings.update(outcome.timings)
+        if outcome.error is not None:
+            fail(analyzer, request, outcome.error)
+            enb.logger.error(outcome.traceback)
+            continue
+        request.summary_df, request.results = outcome.summary_df, outcome.results
+        all_results.extend(outcome.results)
+        for relative_path, content in outcome.files.items():
+            table_path = os.path.join(analysis_dir, relative_path)
+            os.makedirs(os.path.dirname(table_path), exist_ok=True)
+            with open(table_path, "wb") as table_file:
+                table_file.write(content)
     for _, requests in work:
         for request in requests:
-            request.results = [by_path[path] for path in request.output_paths if path in by_path]
-    failures.extend((r.output_path, r.error) for r in results if not r.ok)
-    for result in results:
+            if not request.results:
+                request.results = [by_path[path] for path in request.output_paths if path in by_path]
+    seen_paths = set()
+    for result in all_results:
+        if result.output_path in seen_paths:
+            enb.logger.warn(f"Several plots write {result.output_path}; which one remains is not defined.")
+        seen_paths.add(result.output_path)
+    failures.extend((r.output_path, r.error) for r in all_results if not r.ok)
+    for result in all_results:
         if not result.ok:
             enb.logger.error(f"Error rendering {result.output_path}: {result.error}\n{result.traceback}")
     if failures:
-        raise PlotBatchError(failures, results)
+        raise PlotBatchError(failures, all_results)
     return [[r.summary_df for r in requests if r.error is None] for _, requests in work]
+
+
+_REQUEST_ARGUMENTS = ("target_columns", "selected_render_modes", "output_plot_dir", "group_by", "reference_group",
+                      "column_to_properties", "show_global", "show_count", "render_kwargs", "analyzer_state")
 
 
 @enb.config.aini.managed_attributes
@@ -223,9 +400,14 @@ class Analyzer(enb.atable.ATable):
     # If True, figures are drawn right away with the previous per-call parallel renderer instead of being
     # queued as PlotJobs (kept only to check output equivalence; to be removed).
     legacy_render = False
-    # If True, the (few, small) rows of the summary table are computed in this process, in order, instead of
-    # sending each one to a worker together with a serialized copy of the whole dataframe.
-    serial_summary = True
+    # Where the requests of analyze() are reduced (summary, statistics, tables): True, in the main process; False,
+    # each in a worker that reads the columns it needs from a shared copy of the dataframe and also draws its
+    # figures; None (default), automatic: in the main process if the work is tiny (see analyze_all).
+    # The rows of one summary table are always computed in the process that reduces the request.
+    serial_summary = None
+    # If True, workers get all the columns of the dataframe, not only the target and grouping columns.
+    # Set it in analyzers whose custom summaries read other columns.
+    share_all_columns = False
 
     def __init__(self, csv_support_path=None, column_to_properties=None,
                  progress_report_period=None):
@@ -378,6 +560,49 @@ class Analyzer(enb.atable.ATable):
         state["_queue"] = []
         state["_stats_cache"] = None
         return state
+
+    def _normalize_request(self, request):
+        """Resolve, in the main process, the request arguments that depend on the dataframe or on global options
+        (default target columns, a single column name, default output directory), and complete
+        column_to_properties for every column of the dataframe (as the analysis always did)."""
+        full_df = request.full_df
+        if request.target_columns is None:
+            request.target_columns = [c for c in full_df.columns if isinstance(full_df.iloc[0][c], numbers.Number)]
+            if not request.target_columns:
+                raise ValueError(f"Cannot find any numeric columns in {repr(full_df.columns)} "
+                                 f"and no specific column was chosen")
+        elif isinstance(request.target_columns, str):
+            request.target_columns = [request.target_columns]
+        if request.output_plot_dir is None:
+            request.output_plot_dir = options.plot_dir
+        if request.column_to_properties is None:
+            request.column_to_properties = collections.OrderedDict()
+        for column in full_df.columns:
+            if column not in request.column_to_properties:
+                request.column_to_properties[column] = enb.atable.ColumnProperties(clean_column_name(column))
+
+    def _needed_columns(self, request):
+        """Names of the dataframe columns a worker needs to reduce the request: the target and grouping columns
+        (and the task and family columns, if present), or None for all columns (if share_all_columns is True or the
+        grouping is a callable). Analyzers whose summaries read other columns must set share_all_columns."""
+        if self.share_all_columns:
+            return None
+        columns = []
+        for selection in request.target_columns:
+            columns.extend([selection] if isinstance(selection, str) else list(selection))
+        group_by = request.group_by
+        if group_by is None:
+            pass
+        elif isinstance(group_by, str):
+            columns.append(group_by)
+        elif is_family_grouping(group_by):
+            columns.extend(["family_label", "task_name"])
+        elif isinstance(group_by, (list, tuple)) and all(isinstance(g, str) for g in group_by):
+            columns.extend(group_by)
+        else:
+            return None
+        columns.extend(c for c in ("task_name", "family_label") if c in request.full_df.columns)
+        return set(columns)
 
     def _prepare_request(self, request):
         """Hook for subclasses: called before a request is analyzed. Return the dataframe to analyze (by default,
@@ -1045,14 +1270,10 @@ class AnalyzerSummary(enb.atable.SummaryTable):
 
     def compute_target_rows(self, loaded_df, target_df, target_indices, target_columns,
                             overwrite, progress_tracker=None):
-        """Summary rows are cheap and few (one per group): unless the analyzer's serial_summary is False,
-        they are computed here, in order, instead of in the pool (where each row gets a serialized copy of
-        the table, including the full dataframe being analyzed)."""
+        """Summary rows are cheap and few (one per group): they are computed here, in order, in the process
+        that reduces the request, instead of in the pool (where each row would get a serialized copy of the
+        table, including the dataframe being analyzed, and workers cannot start their own pool anyway)."""
         # pylint: disable=too-many-arguments
-        if not getattr(self.analyzer, "serial_summary", False):
-            return super().compute_target_rows(
-                loaded_df=loaded_df, target_df=target_df, target_indices=target_indices,
-                target_columns=target_columns, overwrite=overwrite, progress_tracker=progress_tracker)
         column_fun_tuples = [(c, self.column_to_properties[c].fun) for c in target_columns
                              if self.column_to_properties[c].fun is not None]
         computed_series = [
@@ -2707,6 +2928,9 @@ class DictNumericAnalyzer(Analyzer):
 
     # Specific analyzer attributes:
     show_individual_samples = True
+    # Columns of dictionaries are not stored in the shared Arrow data (they would be turned into structs):
+    # requests are always reduced in the main process.
+    serial_summary = True
 
     def __init__(self, csv_support_path=None,
                  column_to_properties=None,

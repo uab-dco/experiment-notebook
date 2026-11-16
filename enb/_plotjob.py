@@ -29,6 +29,23 @@ import enb
 from enb.config import options
 
 
+def serialize(obj):
+    """Serialize obj for a worker: standard pickle if it can, dill otherwise (see the module documentation)."""
+    try:
+        return b"P" + pickle.dumps(obj, protocol=pickle.HIGHEST_PROTOCOL)
+    except Exception:  # pylint: disable=broad-except
+        import dill  # pylint: disable=import-outside-toplevel
+        return b"D" + dill.dumps(obj)
+
+
+def deserialize(data):
+    """Inverse of :func:`serialize`. Only for bytes just produced by this run (never for foreign files)."""
+    if data[:1] == b"P":
+        return pickle.loads(data[1:])
+    import dill  # pylint: disable=import-outside-toplevel
+    return dill.loads(data[1:])
+
+
 @dataclasses.dataclass
 class PlotConfig:
     """The single options object of one figure: drawing options grouped by topic (figure, groups, axes, ticks and
@@ -168,19 +185,12 @@ class PlotJob:
 
     def to_bytes(self):
         """Serialize this job (see the module documentation for the pickle/dill choice)."""
-        try:
-            return b"P" + pickle.dumps(self, protocol=pickle.HIGHEST_PROTOCOL)
-        except Exception:  # pylint: disable=broad-except
-            import dill  # pylint: disable=import-outside-toplevel
-            return b"D" + dill.dumps(self)
+        return serialize(self)
 
     @staticmethod
     def from_bytes(job_bytes):
         """Inverse of :meth:`to_bytes`. Only for bytes just produced by this run (never for foreign files)."""
-        if job_bytes[:1] == b"P":
-            return pickle.loads(job_bytes[1:])
-        import dill  # pylint: disable=import-outside-toplevel
-        return dill.loads(job_bytes[1:])
+        return deserialize(job_bytes)
 
     def render(self):
         """Draw this job in the current process. Never raises: a failure is reported in the returned
@@ -231,15 +241,19 @@ class PlotJobRunner:
         self.jobs = sorted(unique.values(), key=lambda j: -j.weight())
         self.progress_owner = progress_owner
         self.results = []
+        self.extra_results = []
         self.wall_seconds = 0.0
 
-    def run(self):
-        """Draw all jobs and return the list of :class:`PlotResult` sorted by output path."""
-        if not self.jobs:
+    def run(self, extra_futures=()):
+        """Draw all jobs and return the list of :class:`PlotResult` sorted by output path. The results of
+        `extra_futures` (other tasks started in the pool by the caller) are waited for in the same progress
+        panel and left in `self.extra_results`."""
+        extra_futures = list(extra_futures)
+        if not self.jobs and not extra_futures:
             return []
         started = time.perf_counter()
         try:
-            ids = [parallel_render_job.start(job.to_bytes()) for job in self.jobs]
+            ids = [parallel_render_job.start(job.to_bytes()) for job in self.jobs] + extra_futures
             getter = enb.parallel.ProgressiveGetter(id_list=ids, iteration_period=0.2, alive_bar=None)
             if self.progress_owner is not None and enb.progress.is_progress_enabled():
                 with enb.progress.ProgressTracker(self.progress_owner, len(ids), len(ids)) as tracker:
@@ -256,5 +270,6 @@ class PlotJobRunner:
             enb.parallel.shutdown_pool()
             raise
         self.wall_seconds = time.perf_counter() - started
-        self.results.sort(key=lambda r: r.output_path)
+        self.extra_results = self.results[len(self.jobs):]
+        self.results = sorted(self.results[:len(self.jobs)], key=lambda r: r.output_path)
         return self.results
