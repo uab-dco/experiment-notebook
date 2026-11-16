@@ -2,7 +2,7 @@
 """Tests of the queue model of enb.aanalysis analyzers (`plan`, `render`, `render_all`, `get_df`), of its plot
 jobs, and of the equivalence of their outputs with frozen references made by enb dev before the queue, for every
 Analyzer subclass.
-Fast (small data, Agg backend, at most 4 workers). Not part of test_all.py's default set:
+Fast (small data, Agg backend, at most 4 workers). Run by test_all.py; alone:
 run `cd test && ./test_plot_batch.py`, or `python -m unittest test_plot_batch` from test/.
 """
 __author__ = "Miguel Hernández-Cabronero"
