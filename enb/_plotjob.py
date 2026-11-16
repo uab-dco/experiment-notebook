@@ -31,8 +31,12 @@ from enb.config import options
 
 @dataclasses.dataclass
 class PlotConfig:
-    """Drawing options of one figure, grouped by topic. The defaults are those of
-    :func:`enb.render.render_plds_by_group` as called by the analyzers."""
+    """The single options object of one figure: drawing options grouped by topic (figure, groups, axes, ticks and
+    grid, legend and title, extras) and output options (formats, PNG dpi, deterministic PDFs). Its fields are
+    exactly the keyword arguments of :func:`enb.render.render_plds_by_group` other than the data and labels, and
+    every field can be given to `Analyzer.add`/`get_df` as a keyword argument (or all at once as
+    ``plot_config=PlotConfig(...)``; explicit keyword arguments win). Defaults reproduce the historical output.
+    What is analyzed (columns, grouping, reference group, modes) stays in the arguments of `add`."""
     # -- figure
     fig_width: float = None
     fig_height: float = None
@@ -75,6 +79,13 @@ class PlotConfig:
     title_y: float = None
     # -- extra elements drawn in every subplot
     extra_plds: typing.Sequence = ()
+    # -- output files (the same configuration object carries them: there is no separate output class).
+    # Extensions written next to each other with the stem of the job's output path; the default is today's PDF + PNG.
+    output_formats: typing.Sequence = ("pdf", "png")
+    # Resolution of the PNG (the PDF is vector graphics and has no resolution)
+    png_dpi: int = 300
+    # No creation date in PDFs, so that the same job always writes the same bytes
+    deterministic_output: bool = True
 
 
 @dataclasses.dataclass

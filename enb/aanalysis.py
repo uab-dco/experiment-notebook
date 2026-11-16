@@ -251,7 +251,7 @@ class Analyzer(enb.atable.ATable):
             selected_render_modes=None,
             output_plot_dir=None, group_by=None, reference_group=None,
             column_to_properties=None,
-            show_global=None, show_count=None, **render_kwargs):
+            show_global=None, show_count=None, plot_config=None, **render_kwargs):
         """Queue the analysis (and figures) of a dataframe, without computing anything yet.
         Call :meth:`analyze` (or :func:`enb.aanalysis.analyze_all`, to include other analyzers)
         to compute all queued requests and draw their figures in parallel. The parameters are those of
@@ -261,12 +261,20 @@ class Analyzer(enb.atable.ATable):
         dataframe in between. Analyzer attributes (e.g., ``show_grid``) are read when the request is
         analyzed, not when it is added.
 
+        :param plot_config: optional :class:`enb.aanalysis.PlotConfig` with the drawing and output options of the
+          figures of this request. Only the fields that differ from the PlotConfig defaults are used, and
+          keyword arguments in render_kwargs take precedence over them.
         :return: a :class:`enb.aanalysis.PlotRequest`. After the analysis, its `summary_df` attribute holds the
           returned dataframe, and `jobs` and `results` the figures drawn.
         """
         # pylint: disable=too-many-arguments
         # ATable get_df is not called here, the flag is changed to avoid incorrect warning messages
         self._was_get_df_called = True
+        if plot_config is not None:
+            defaults = PlotConfig()
+            render_kwargs = {**{f.name: getattr(plot_config, f.name) for f in dataclasses.fields(PlotConfig)
+                                if getattr(plot_config, f.name) != getattr(defaults, f.name)},
+                             **render_kwargs}
         request = PlotRequest(
             full_df=full_df, target_columns=target_columns, selected_render_modes=selected_render_modes,
             output_plot_dir=output_plot_dir, group_by=group_by, reference_group=reference_group,

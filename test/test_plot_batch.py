@@ -397,13 +397,46 @@ class TestQueueApi(Env):
                 output_plot_path="a.pdf", pds_by_group_name={}, column_properties=None,
                 global_x_label="", global_y_label="", not_an_option=1))
 
-    def test_png_stays_300_dpi(self):
+    def test_defaults_are_pdf_and_300_dpi_png_without_creation_date(self):
+        config = A.PlotConfig()
+        self.assertEqual((tuple(config.output_formats), config.png_dpi, config.deterministic_output),
+                         (("pdf", "png"), 300, True))
         plots = self.out("dpi")
         A.ScalarNumericAnalyzer().get_df(full_df=self.df, target_columns=["rate"], group_by="corpus",
                                          selected_render_modes=["hbar"])
+        self.assertEqual(len(glob.glob(plots + "/*.pdf")), 1)
         png = read_png(glob.glob(plots + "/*.png")[0])
         # 5 x 4 inches default figure at 300 dpi is about 1500 pixels wide
         self.assertGreater(png.shape[1], 1000)
+        with open(glob.glob(plots + "/*.pdf")[0], "rb") as pdf:
+            self.assertNotIn(b"CreationDate", pdf.read())
+
+    def test_output_options_are_part_of_the_single_configuration(self):
+        plots = self.out("options")
+        kwargs = dict(target_columns=["rate"], group_by="corpus", selected_render_modes=["hbar"])
+        analyzer = A.ScalarNumericAnalyzer()
+        # As keyword arguments of add ...
+        analyzer.add(full_df=self.df, output_plot_dir=plots + "/a", output_formats=("pdf",), **kwargs)
+        analyzer.add(full_df=self.df, output_plot_dir=plots + "/b", png_dpi=50, **kwargs)
+        # ... or as one PlotConfig object (explicit keyword arguments win)
+        analyzer.add(full_df=self.df, output_plot_dir=plots + "/c", plot_config=A.PlotConfig(
+            output_formats=("png",), png_dpi=100, fig_width=3), png_dpi=150, **kwargs)
+        analyzer.add(full_df=self.df, output_plot_dir=plots + "/d", **kwargs)
+        analyzer.analyze()
+        self.assertEqual((len(glob.glob(plots + "/a/*.pdf")), len(glob.glob(plots + "/a/*.png"))), (1, 0))
+        width = {k: read_png(glob.glob(plots + f"/{k}/*.png")[0]).shape[1] for k in "bcd"}
+        self.assertLess(width["b"], width["d"] / 4)
+        self.assertEqual(len(glob.glob(plots + "/c/*.pdf")), 0)
+        self.assertGreater(width["c"], width["b"])
+
+    def test_pdfs_are_deterministic(self):
+        for name in ("one", "two"):
+            self.out(name)
+            A.TwoNumericAnalyzer().get_df(full_df=self.df, target_columns=[("rate", "psnr")], group_by="codec")
+        for path in self.files("one", "plots"):
+            with open(path, "rb") as file_one, open(path.replace("/one/", "/two/"), "rb") as file_two:
+                if path.endswith(".pdf"):
+                    self.assertEqual(file_one.read(), file_two.read(), msg=path)
 
 
 if __name__ == "__main__":
