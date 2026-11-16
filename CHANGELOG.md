@@ -3,6 +3,7 @@
 
 # Current development version v2.0.0-dev
 
+- **New:** `enb.aanalysis.write_latex_table(full_df, group_by, columns, output_path, ...)` writes a standalone booktabs `tabular` with one row per group and one column per `LatexColumn(column, statistic, format, header)`; the statistic (mean, median, min, max, sum, std, or range for a "min--max" cell) and the number format (e.g., `".1f"`, `"d"`, `"sci"`, or a callable) are chosen per table column, so one target column can appear several times; headers default to the `ColumnProperties` labels and rows to alphabetical order or `group_name_order`.
 - The `enb run` messages about directories not scanned for symlinks because of `--symlink-depth` are `debug` messages (they were `verbose`).
 - **Behavior change:** the container definition of `enb run` (Containerfile, dependencies.txt, enb_src) is no longer created in the project's `run/` folder: it is stored in `<user config dir>/run/<absolute project path with each / replaced by ->` (e.g., `~/.config/enb/run/-home-user-project`). The project's `dependencies.txt` is checked on every run and the image is built again when it changes. The `run/` folders that older versions created in projects are no longer used (delete them). New `enb clean`: removes the project's image, local build context and container definition.
 - **New (analyzers): plan many figures, render them in one parallel batch.** `Analyzer.plan(...)` takes the
