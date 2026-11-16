@@ -93,6 +93,41 @@ More specifically,
 
 Note that grouping (described in :ref:`sec_grouping`) is employed in these examples to make it a bit clearer.
 
+Plotting many figures at once
+-----------------------------
+
+Every analyzer can also plan its requests and render all of them in a single batch, which is much faster
+than calling `get_df` once per figure because the figures are drawn in parallel by the worker processes:
+
+.. code-block:: python
+
+    scalar_analyzer = enb.aanalysis.ScalarNumericAnalyzer()
+    two_analyzer = enb.aanalysis.TwoNumericAnalyzer()
+    for column in ["sepal_length", "petal_length"]:
+        scalar_analyzer.plan(full_df=df, target_columns=[column], group_by="class")
+    two_analyzer.plan(full_df=df, target_columns=[("sepal_width", "petal_width")], group_by="class")
+
+    # Nothing has been computed or drawn yet. This renders everything planned in both analyzers
+    enb.aanalysis.render_all([scalar_analyzer, two_analyzer])
+
+* `plan` takes the same arguments as `get_df` and returns a request object. It does not compute or draw anything.
+* `render()` processes all the requests planned in one analyzer, and `enb.aanalysis.render_all([...])` those of
+  several analyzers in one batch. Both return the summary dataframes.
+* `get_df` is unchanged (same parameters, same result): it is `plan` followed by the rendering of that request.
+* Rendering options (figure size, axis limits, styles, legend, output formats, png dpi...) can be passed as keywords
+  or all at once with `plot_config=enb.aanalysis.PlotConfig(...)`. `PlotConfig` holds only how figures are drawn;
+  what is analyzed (columns, grouping, reference group, render modes) stays in the arguments of `plan`.
+  By default, a pdf and a 300 dpi png are written, and pdf files carry no creation date, so that they are identical
+  across runs (`deterministic_output=False` restores the date).
+* Analyzer attributes are read when the request is rendered, so set them before calling `render()`.
+* An analyzer destroyed with planned requests that were never rendered logs a warning.
+* If one figure fails, the others are still drawn and a `PlotBatchError` is raised at the end.
+* `serial_summary` selects where requests are reduced: `True` in the main process, `False` in the workers,
+  and `None` (default) automatically (tiny work stays in the main process). Workers do not receive a copy of the
+  dataframe with every task: it is shared once (`enb.parallel.share`, an Arrow file that workers memory-map, or the
+  ray object store), and each worker reads only the columns it needs. Analyzers whose custom summaries read columns
+  other than the target and grouping ones need `share_all_columns = True` to run in the workers.
+
 Two numeric columns
 -------------------
 
