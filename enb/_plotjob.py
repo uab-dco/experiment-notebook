@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Plot jobs of :mod:`enb.aanalysis`: light, picklable descriptions of one figure, and the runner that draws many of
 them in the enb parallel pool. Users reach these classes through :class:`enb.aanalysis.Analyzer`
-(`add`/`analyze`), as `enb.aanalysis.PlotJob`, `PlotConfig`, `PlotResult` and `PlotBatchError`.
+(`plan`/`render`), as `enb.aanalysis.PlotJob`, `PlotConfig`, `PlotResult` and `PlotBatchError`.
 
 A :class:`PlotJob` holds the already reduced data of one figure (the :class:`enb.plotdata.PlottableData` instances
 of each group), its :class:`PlotConfig` and the output path. It holds no reference to the analyzer nor to the
@@ -55,8 +55,8 @@ class PlotConfig:
 
     What belongs to the data (group names and order, colors by group, row labels, tick positions and labels in data
     coordinates, extra plottable data) lives in :class:`PlotJob`, and what is analyzed (columns, grouping, reference
-    group, render modes) stays in the arguments of `Analyzer.add`. Every field of this class and of the data side of
-    PlotJob can still be given to `Analyzer.add`/`get_df` as a keyword argument (each is routed to its object);
+    group, render modes) stays in the arguments of `Analyzer.plan`. Every field of this class and of the data side of
+    PlotJob can still be given to `Analyzer.plan`/`get_df` as a keyword argument (each is routed to its object);
     all the rendering options can also be given at once as ``plot_config=PlotConfig(...)`` (explicit keyword arguments
     win). Defaults reproduce the historical output."""
     # -- figure

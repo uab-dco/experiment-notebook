@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of the queue model of enb.aanalysis analyzers (`add`, `analyze`, `analyze_all`, `get_df`), of its plot
+"""Tests of the queue model of enb.aanalysis analyzers (`plan`, `render`, `render_all`, `get_df`), of its plot
 jobs, and of the equivalence of their outputs with frozen references made by enb dev before the queue, for every
 Analyzer subclass.
 Fast (small data, Agg backend, at most 4 workers). Not part of test_all.py's default set:
@@ -106,7 +106,7 @@ class Env(unittest.TestCase):
 
 class SubclassModel:
     """Tests of the queue model that every Analyzer subclass must pass. Subclasses define `analyzer_class`,
-    `calls()` (list of kwargs for add/get_df, using self.df/self.cp), `bad_columns` (target_columns that make
+    `calls()` (list of kwargs for plan/get_df, using self.df/self.cp), `bad_columns` (target_columns that make
     the request fail), `reuses_statistics` and `n_figures`."""
     analyzer_class = None
     reuses_statistics = False
@@ -126,14 +126,14 @@ class SubclassModel:
     def calls(self):
         return cases.calls(self.analyzer_class.__name__, self.df)
 
-    def test_add_defers_and_analyze_draws(self):
+    def test_plan_defers_and_render_draws(self):
         plots = self.out("queued")
         analyzer = self.make()
-        requests = [analyzer.add(full_df=self.df, **kwargs) for kwargs in self.calls()]
+        requests = [analyzer.plan(full_df=self.df, **kwargs) for kwargs in self.calls()]
         self.assertEqual(len(analyzer._queue), len(requests))
-        self.assertEqual(self.files("queued", "plots"), [], "nothing is drawn by add")
-        self.assertEqual(self.files("queued", "analysis"), [], "nothing is computed by add")
-        summaries = analyzer.analyze()
+        self.assertEqual(self.files("queued", "plots"), [], "nothing is drawn by plan")
+        self.assertEqual(self.files("queued", "analysis"), [], "nothing is computed by plan")
+        summaries = analyzer.render()
         self.assertEqual(len(summaries), len(requests))
         self.assertEqual(analyzer._queue, [])
         for request, summary in zip(requests, summaries):
@@ -169,7 +169,7 @@ class SubclassModel:
                         self.assertEqual(file_a.read(), file_b.read(), msg=file_name)
 
     def test_outputs_match_the_reference_of_enb_dev(self):
-        """get_df (add + analyze of one request) and add-all + analyze reproduce the outputs that the analyzers
+        """get_df (plan + render of one request) and plan-all + render reproduce the outputs that the analyzers
         made before the queue existed (aanalysis_reference/, see make_aanalysis_reference.py)."""
         self.out("get_df")
         analyzer = self.make()
@@ -177,8 +177,8 @@ class SubclassModel:
         self.out("batched")
         analyzer = self.make()
         for kwargs in self.calls():
-            analyzer.add(full_df=self.df, **kwargs)
-        batched_dfs = analyzer.analyze()
+            analyzer.plan(full_df=self.df, **kwargs)
+        batched_dfs = analyzer.render()
         for new_get_df, new_batched in zip(get_df_dfs, batched_dfs):
             pd.testing.assert_frame_equal(comparable(new_get_df), comparable(new_batched))
         self.assert_matches_reference("get_df")
@@ -187,17 +187,17 @@ class SubclassModel:
     def test_warning_when_destroyed_with_a_queue(self):
         self.out("warn")
         analyzer = self.make()
-        analyzer.add(full_df=self.df, **self.calls()[0])
-        analyzer.add(full_df=self.df, **self.calls()[0])
+        analyzer.plan(full_df=self.df, **self.calls()[0])
+        analyzer.plan(full_df=self.df, **self.calls()[0])
         del analyzer
         gc.collect()
-        self.assertTrue(any("never analyzed" in w and "2 added request" in w for w in self.warnings), self.warnings)
+        self.assertTrue(any("never rendered" in w and "2 planned request" in w for w in self.warnings), self.warnings)
         self.assertEqual(self.files("warn", "plots"), [], "the warning does not draw anything")
 
         self.warnings.clear()
         analyzer = self.make()
-        analyzer.add(full_df=self.df, **self.calls()[0])
-        analyzer.analyze()
+        analyzer.plan(full_df=self.df, **self.calls()[0])
+        analyzer.render()
         del analyzer
         gc.collect()
         self.assertEqual(self.warnings, [])
@@ -205,12 +205,12 @@ class SubclassModel:
     def test_statistics_are_shared_between_requests(self):
         self.out("shared")
         analyzer = self.make()
-        first = analyzer.add(full_df=self.df, **self.calls()[0])
+        first = analyzer.plan(full_df=self.df, **self.calls()[0])
         # Same data and grouping, different drawing options and output directory
         second_kwargs = dict(self.calls()[0], output_plot_dir=os.path.join(self.tmp, "shared", "plots2"),
                              fig_width=7)
-        second = analyzer.add(full_df=self.df, **second_kwargs)
-        analyzer.analyze()
+        second = analyzer.plan(full_df=self.df, **second_kwargs)
+        analyzer.render()
         if self.reuses_statistics:
             self.assertGreater(analyzer._stats_cache_hits, 0)
         self.assertIsNone(analyzer._stats_cache, "the cache does not outlive the analysis")
@@ -223,10 +223,10 @@ class SubclassModel:
     def test_failing_request_does_not_stop_the_others(self):
         plots = self.out("isolation")
         analyzer = self.make()
-        good = analyzer.add(full_df=self.df, **self.calls()[0])
-        bad = analyzer.add(full_df=self.df, **dict(self.calls()[0], target_columns=self.bad_columns))
+        good = analyzer.plan(full_df=self.df, **self.calls()[0])
+        bad = analyzer.plan(full_df=self.df, **dict(self.calls()[0], target_columns=self.bad_columns))
         with self.assertRaises(A.PlotBatchError) as context:
-            analyzer.analyze()
+            analyzer.render()
         self.assertEqual(len(context.exception.failures), 1)
         self.assertIsNotNone(bad.error)
         self.assertIsNone(good.error)
@@ -239,24 +239,24 @@ class SubclassModel:
     def test_failing_figure_does_not_stop_the_others(self):
         plots = self.out("isolation_figure")
         good, bad = self.make(), self.make(style_list=["no_such_style"])
-        request = good.add(full_df=self.df, **self.calls()[0])
-        bad_request = bad.add(full_df=self.df, **dict(self.calls()[0], output_plot_dir=plots + "_bad"))
+        request = good.plan(full_df=self.df, **self.calls()[0])
+        bad_request = bad.plan(full_df=self.df, **dict(self.calls()[0], output_plot_dir=plots + "_bad"))
         with self.assertRaises(A.PlotBatchError) as context:
-            A.analyze_all([good, bad])
+            A.render_all([good, bad])
         self.assertIn("no_such_style", str(context.exception))
         self.assertTrue(all(os.path.isfile(p) for p in request.output_paths))
         self.assertFalse(any(os.path.exists(p) for p in bad_request.output_paths))
         self.assertFalse(any(r.ok for r in bad_request.results))
 
-    def test_analyze_all_across_analyzers(self):
+    def test_render_all_across_analyzers(self):
         self.out("separate")
         for _ in range(2):
             self.make().get_df(full_df=self.df, **self.calls()[0])
         self.out("together")
         analyzers = [self.make(), self.make()]
         for analyzer in analyzers:
-            analyzer.add(full_df=self.df, **self.calls()[0])
-        results = A.analyze_all(analyzers)
+            analyzer.plan(full_df=self.df, **self.calls()[0])
+        results = A.render_all(analyzers)
         self.assertEqual([len(r) for r in results], [1, 1])
         self.assertTrue(all(a._queue == [] for a in analyzers))
         self.assert_same_outputs("separate", "together")
@@ -264,7 +264,7 @@ class SubclassModel:
     def test_interrupt_stops_the_pool(self):
         self.out("interrupt")
         analyzer = self.make()
-        analyzer.add(full_df=self.df, **self.calls()[0])
+        analyzer.plan(full_df=self.df, **self.calls()[0])
         calls = []
         real_shutdown, real_getter = enb.parallel.shutdown_pool, enb.parallel.ProgressiveGetter
 
@@ -276,7 +276,7 @@ class SubclassModel:
         enb.parallel.ProgressiveGetter = InterruptedGetter
         try:
             with self.assertRaises(KeyboardInterrupt):
-                analyzer.analyze()
+                analyzer.render()
         finally:
             enb.parallel.shutdown_pool, enb.parallel.ProgressiveGetter = real_shutdown, real_getter
         self.assertEqual(calls, [1])
@@ -285,8 +285,8 @@ class SubclassModel:
     def test_jobs_are_light_and_picklable(self):
         self.out("jobs")
         analyzer = self.make()
-        request = analyzer.add(full_df=self.df, **self.calls()[0])
-        analyzer.analyze()
+        request = analyzer.plan(full_df=self.df, **self.calls()[0])
+        analyzer.render()
         self.assertEqual(len(request.jobs), self.n_figures)
         for job in request.jobs:
             self.assertIsInstance(job, A.PlotJob)
@@ -340,11 +340,11 @@ class TestDictNumericAnalyzer(SubclassModel, Env):
         """key_to_x and the combined keys are set per request while analyzing, and cleared afterwards."""
         self.out("state")
         analyzer = self.make()
-        analyzer.add(full_df=self.df, target_columns=["d"], group_by="corpus", column_to_properties=self.cp,
-                     key_to_x=dict(a=1, b=2, c=3))
-        analyzer.add(full_df=self.df, target_columns=["d"], group_by="corpus", column_to_properties=self.cp,
-                     key_to_x=dict(a=10, b=20, c=30), output_plot_dir=os.path.join(self.tmp, "state", "plots2"))
-        first, second = analyzer.analyze()
+        analyzer.plan(full_df=self.df, target_columns=["d"], group_by="corpus", column_to_properties=self.cp,
+                      key_to_x=dict(a=1, b=2, c=3))
+        analyzer.plan(full_df=self.df, target_columns=["d"], group_by="corpus", column_to_properties=self.cp,
+                      key_to_x=dict(a=10, b=20, c=30), output_plot_dir=os.path.join(self.tmp, "state", "plots2"))
+        first, second = analyzer.render()
         self.assertIsNone(analyzer.key_to_x)
         first_x = [pld.x_values for plds in first["d_render-line"] for pld in plds]
         second_x = [pld.x_values for plds in second["d_render-line"] for pld in plds]
@@ -360,8 +360,8 @@ class WorkerReduction:
     def test_jobs_are_light_and_picklable(self):
         self.out("jobs_workers")
         analyzer = self.make()
-        request = analyzer.add(full_df=self.df, **self.calls()[0])
-        analyzer.analyze()
+        request = analyzer.plan(full_df=self.df, **self.calls()[0])
+        analyzer.render()
         self.assertEqual(request.jobs, [], "workers keep the plot data to themselves")
         self.assertEqual(len(request.results), self.n_figures)
         self.assertEqual(len(request.output_paths), self.n_figures)
@@ -391,8 +391,8 @@ class TestAutomaticRule(Env):
         self.out("auto_one")
         analyzer = A.ScalarNumericAnalyzer()
         self.assertIsNone(analyzer.serial_summary)
-        request = analyzer.add(full_df=self.df, target_columns=["rate"], group_by="corpus", selected_render_modes=["hbar"])
-        analyzer.analyze()
+        request = analyzer.plan(full_df=self.df, target_columns=["rate"], group_by="corpus", selected_render_modes=["hbar"])
+        analyzer.render()
         self.assertIn("main_reduce", request.timings)
         self.assertNotIn("worker_read", request.timings)
         self.assertTrue(request.jobs)
@@ -400,20 +400,20 @@ class TestAutomaticRule(Env):
     def test_tiny_work_stays_in_the_main_process_and_heavy_work_goes_to_workers(self):
         self.out("auto_many")
         analyzer = A.ScalarNumericAnalyzer()
-        requests = [analyzer.add(full_df=self.df, target_columns=[c], group_by="corpus",
-                                 selected_render_modes=["hbar"], output_plot_dir=self.tmp + f"/auto_many/p{i}")
+        requests = [analyzer.plan(full_df=self.df, target_columns=[c], group_by="corpus",
+                                  selected_render_modes=["hbar"], output_plot_dir=self.tmp + f"/auto_many/p{i}")
                     for i, c in enumerate(["rate", "ratio", "psnr"])]
-        analyzer.analyze()
+        analyzer.render()
         self.assertTrue(all("worker_read" not in r.timings for r in requests), "tiny work stays in the main process")
         # A tiny threshold makes the same work go to workers (all but the first request, which is timed in the main process)
         saved = A.AUTO_MAIN_PROCESS_SECONDS
         A.AUTO_MAIN_PROCESS_SECONDS = 0.0
         try:
             analyzer = A.ScalarNumericAnalyzer()
-            requests = [analyzer.add(full_df=self.df, target_columns=[c], group_by="corpus",
-                                     selected_render_modes=["hbar"], output_plot_dir=self.tmp + f"/auto_many2/p{i}")
+            requests = [analyzer.plan(full_df=self.df, target_columns=[c], group_by="corpus",
+                                      selected_render_modes=["hbar"], output_plot_dir=self.tmp + f"/auto_many2/p{i}")
                         for i, c in enumerate(["rate", "ratio", "psnr"])]
-            analyzer.analyze()
+            analyzer.render()
         finally:
             A.AUTO_MAIN_PROCESS_SECONDS = saved
         self.assertIn("main_reduce", requests[0].timings)
@@ -424,7 +424,7 @@ class TestAutomaticRule(Env):
 
     def test_custom_summaries_can_ask_for_all_columns(self):
         analyzer = A.ScalarNumericAnalyzer()
-        request = analyzer.add(full_df=self.df, target_columns=["rate"], group_by="corpus")
+        request = analyzer.plan(full_df=self.df, target_columns=["rate"], group_by="corpus")
         analyzer._normalize_request(request)
         self.assertEqual(analyzer._needed_columns(request), {"rate", "corpus"})
         analyzer.share_all_columns = True
@@ -437,24 +437,24 @@ class TestQueueApi(Env):
         self.out("empty")
         analyzer = A.ScalarNumericAnalyzer()
         self.assertEqual(analyzer._queue, [])
-        self.assertEqual(analyzer.analyze(), [])
+        self.assertEqual(analyzer.render(), [])
         self.assertEqual(self.warnings, [])
 
     def test_get_df_leaves_other_queued_requests(self):
         self.out("others")
         analyzer = A.ScalarNumericAnalyzer()
-        queued = analyzer.add(full_df=self.df, target_columns=["rate"], group_by="corpus",
-                              selected_render_modes=["hbar"])
+        queued = analyzer.plan(full_df=self.df, target_columns=["rate"], group_by="corpus",
+                               selected_render_modes=["hbar"])
         analyzer.get_df(full_df=self.df, target_columns=["ratio"], group_by="corpus",
                         selected_render_modes=["hbar"])
         self.assertEqual(analyzer._queue, [queued])
         self.assertEqual(len(glob.glob(self.tmp + "/others/plots/*.pdf")), 1)
-        analyzer.analyze()
+        analyzer.render()
         self.assertEqual(len(glob.glob(self.tmp + "/others/plots/*.pdf")), 2)
 
     def test_pickling_an_analyzer_drops_the_queue(self):
         analyzer = A.ScalarNumericAnalyzer()
-        analyzer.add(full_df=self.df, target_columns=["rate"])
+        analyzer.plan(full_df=self.df, target_columns=["rate"])
         clone = pickle.loads(pickle.dumps(analyzer))
         self.assertEqual(clone._queue, [])
         analyzer._queue.clear()
@@ -463,8 +463,8 @@ class TestQueueApi(Env):
         plots = self.out("same_path")
         analyzer = A.ScalarNumericAnalyzer()
         for _ in range(2):
-            analyzer.add(full_df=self.df, target_columns=["rate"], group_by="corpus", selected_render_modes=["hbar"])
-        analyzer.analyze()
+            analyzer.plan(full_df=self.df, target_columns=["rate"], group_by="corpus", selected_render_modes=["hbar"])
+        analyzer.render()
         self.assertEqual(len(glob.glob(plots + "/*.pdf")), 1)
         self.assertTrue(any("only the last one" in w for w in self.warnings))
 
@@ -515,12 +515,12 @@ class TestQueueApi(Env):
         order, colors = ["corp2", "corp0", "corp1"], {"corp0": "red", "corp1": "green", "corp2": "blue"}
         extra = enb.plotdata.HorizontalLine(y_position=2.5)
         analyzer = A.ScalarNumericAnalyzer()
-        request = analyzer.add(
+        request = analyzer.plan(
             full_df=self.df, target_columns=["rate"], group_by="corpus", selected_render_modes=["boxplot"],
             fig_width=6, show_grid=True, png_dpi=100, group_name_order=order, color_by_group_name=colors,
             y_labels_by_group_name={"corp0": "zero"}, x_tick_list=[1, 2], x_tick_label_list=["a", "b"],
             extra_plds=[extra], output_plot_dir=plots)
-        analyzer.analyze()
+        analyzer.render()
         job = request.jobs[0]
         self.assertEqual((job.config.fig_width, job.config.show_grid, job.config.png_dpi), (6, True, 100))
         self.assertEqual(job.group_name_order, order)
@@ -552,14 +552,14 @@ class TestQueueApi(Env):
         plots = self.out("options")
         kwargs = dict(target_columns=["rate"], group_by="corpus", selected_render_modes=["hbar"])
         analyzer = A.ScalarNumericAnalyzer()
-        # As keyword arguments of add ...
-        analyzer.add(full_df=self.df, output_plot_dir=plots + "/a", output_formats=("pdf",), **kwargs)
-        analyzer.add(full_df=self.df, output_plot_dir=plots + "/b", png_dpi=50, **kwargs)
+        # As keyword arguments of plan ...
+        analyzer.plan(full_df=self.df, output_plot_dir=plots + "/a", output_formats=("pdf",), **kwargs)
+        analyzer.plan(full_df=self.df, output_plot_dir=plots + "/b", png_dpi=50, **kwargs)
         # ... or as one PlotConfig object (explicit keyword arguments win)
-        analyzer.add(full_df=self.df, output_plot_dir=plots + "/c", plot_config=A.PlotConfig(
+        analyzer.plan(full_df=self.df, output_plot_dir=plots + "/c", plot_config=A.PlotConfig(
             output_formats=("png",), png_dpi=100, fig_width=3), png_dpi=150, **kwargs)
-        analyzer.add(full_df=self.df, output_plot_dir=plots + "/d", **kwargs)
-        analyzer.analyze()
+        analyzer.plan(full_df=self.df, output_plot_dir=plots + "/d", **kwargs)
+        analyzer.render()
         self.assertEqual((len(glob.glob(plots + "/a/*.pdf")), len(glob.glob(plots + "/a/*.png"))), (1, 0))
         width = {k: read_png(glob.glob(plots + f"/{k}/*.png")[0]).shape[1] for k in "bcd"}
         self.assertLess(width["b"], width["d"] / 4)

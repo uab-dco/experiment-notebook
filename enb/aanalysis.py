@@ -37,7 +37,7 @@ from enb._plotjob import PlotConfig, PlotJob, PlotResult, PlotBatchError, PlotJo
 
 @dataclasses.dataclass(eq=False)
 class PlotRequest:
-    """One queued analysis, created by :meth:`Analyzer.add`. The arguments are those of
+    """One queued analysis, created by :meth:`Analyzer.plan`. The arguments are those of
     :meth:`Analyzer.get_df`. After the analysis, `summary_df`, `jobs` and `results` are filled
     (`error` instead if the request failed)."""
     full_df: typing.Any
@@ -57,12 +57,12 @@ class PlotRequest:
     jobs: list = dataclasses.field(default_factory=list)
     results: list = dataclasses.field(default_factory=list)
     error: BaseException = None
-    # Seconds spent in each stage of this request (keys depend on where it ran, see analyze_all)
+    # Seconds spent in each stage of this request (keys depend on where it ran, see render_all)
     timings: dict = dataclasses.field(default_factory=dict)
 
     @property
     def output_paths(self):
-        """Paths of the (PDF) figures of this request, once analyzed."""
+        """Paths of the (PDF) figures of this request, once rendered."""
         return [job.output_path for job in self.jobs] or [result.output_path for result in self.results]
 
 
@@ -82,7 +82,7 @@ class WorkerOutcome:
     timings: dict = dataclasses.field(default_factory=dict)
     # Analysis tables written by the worker in a private directory: relative path -> bytes. The main process
     # writes them in request order, so that when several requests write the same file the last one wins,
-    # as when they are analyzed one after the other.
+    # as when they are rendered one after the other.
     files: dict = dataclasses.field(default_factory=dict)
 
 
@@ -99,7 +99,7 @@ def parallel_reduce_and_render(payload_bytes):
             os.chdir(os.path.expanduser(enb.parallel_ray.RemoteNode.remote_project_mount_path))
         else:
             os.chdir(options.project_root)
-        # Setting an option validates it; only change what differs (the directories exist: see analyze_all)
+        # Setting an option validates it; only change what differs (the directories exist: see render_all)
         if options.plot_dir != payload["plot_dir"]:
             options.plot_dir = payload["plot_dir"]
         private_analysis_dir = tempfile.mkdtemp(prefix="enb_analysis_")
@@ -130,8 +130,8 @@ def parallel_reduce_and_render(payload_bytes):
             shutil.rmtree(private_analysis_dir, ignore_errors=True)
 
 
-def analyze_all(analyzers, strict=False):
-    """Analyze the queued requests of several analyzers at once and draw all their figures in a single
+def render_all(analyzers, strict=False):
+    """Render the queued requests of several analyzers at once: compute them and draw all their figures in a single
     parallel batch, with no global state: the queues live in the analyzer instances.
 
     Where the reduction of each request runs depends on `serial_summary` of its analyzer: True, in the
@@ -142,12 +142,12 @@ def analyze_all(analyzers, strict=False):
     tiny (`AUTO_MAIN_PROCESS_SECONDS`) or there is a single request, everything stays in the main process,
     so that a one-figure call pays no pool overhead.
 
-    :param analyzers: iterable of :class:`Analyzer` instances (each is analyzed with its whole queue), or of
-      `(analyzer, requests)` pairs to analyze only those requests of the analyzer.
+    :param analyzers: iterable of :class:`Analyzer` instances (each is rendered with its whole queue), or of
+      `(analyzer, requests)` pairs to render only those requests of the analyzer.
     :param strict: if True, the first failing request raises its own exception right away, and a failing figure
       raises :class:`enb.aanalysis.PlotBatchError` after the batch. If False (default), failures are
       collected and one :class:`PlotBatchError` is raised at the end, after everything else was produced.
-    :return: a list with, for each analyzer, the list of summary dataframes of its requests (in the order added;
+    :return: a list with, for each analyzer, the list of summary dataframes of its requests (in the order planned;
       failed requests are omitted).
     """
     # pylint: disable=too-many-locals,too-many-branches,too-many-statements
@@ -397,9 +397,9 @@ class Analyzer(enb.atable.ATable):
     # Number of decimals used when showing decimal values in latex
     latex_decimal_count = 3
 
-    # Where the requests of analyze() are reduced (summary, statistics, tables): True, in the main process; False,
+    # Where the requests of render() are reduced (summary, statistics, tables): True, in the main process; False,
     # each in a worker that reads the columns it needs from a shared copy of the dataframe and also draws its
-    # figures; None (default), automatic: in the main process if the work is tiny (see analyze_all).
+    # figures; None (default), automatic: in the main process if the work is tiny (see render_all).
     # The rows of one summary table are always computed in the process that reduces the request.
     serial_summary = None
     # If True, workers get all the columns of the dataframe, not only the target and grouping columns.
@@ -411,9 +411,9 @@ class Analyzer(enb.atable.ATable):
         super().__init__(csv_support_path=csv_support_path,
                          column_to_properties=column_to_properties,
                          progress_report_period=progress_report_period)
-        # Requests added with add() and not analyzed yet
+        # Requests planned with plan() and not rendered yet
         self._queue = []
-        # Column statistics shared by the requests of one analyze() call (None outside of it)
+        # Column statistics shared by the requests of one render() call (None outside of it)
         self._stats_cache = None
         self._stats_cache_hits = 0
         self._stats_scope_token = None
@@ -426,19 +426,19 @@ class Analyzer(enb.atable.ATable):
                     f"list of available modes ({repr(self.valid_render_modes)}. "
                     f"(self.selected_render_modes = {self.selected_render_modes})")
 
-    def add(self, full_df, target_columns=None,
-            selected_render_modes=None,
-            output_plot_dir=None, group_by=None, reference_group=None,
-            column_to_properties=None,
-            show_global=None, show_count=None, plot_config=None, **render_kwargs):
+    def plan(self, full_df, target_columns=None,
+             selected_render_modes=None,
+             output_plot_dir=None, group_by=None, reference_group=None,
+             column_to_properties=None,
+             show_global=None, show_count=None, plot_config=None, **render_kwargs):
         """Queue the analysis (and figures) of a dataframe, without computing anything yet.
-        Call :meth:`analyze` (or :func:`enb.aanalysis.analyze_all`, to include other analyzers)
+        Call :meth:`render` (or :func:`enb.aanalysis.render_all`, to include other analyzers)
         to compute all queued requests and draw their figures in parallel. The parameters are those of
-        :meth:`get_df`, which is equivalent to ``add`` followed by ``analyze`` for a single request.
+        :meth:`get_df`, which is equivalent to ``plan`` followed by ``render`` for a single request.
 
-        The request keeps a reference to `full_df` (not a copy) until it is analyzed: do not modify the
+        The request keeps a reference to `full_df` (not a copy) until it is rendered: do not modify the
         dataframe in between. Analyzer attributes (e.g., ``show_grid``) are read when the request is
-        analyzed, not when it is added.
+        rendered, not when it is planned.
 
         :param plot_config: optional :class:`enb.aanalysis.PlotConfig` with the drawing and output options of the
           figures of this request. Only the fields that differ from the PlotConfig defaults are used, and
@@ -462,7 +462,7 @@ class Analyzer(enb.atable.ATable):
         self._queue.append(request)
         return request
 
-    def analyze(self):
+    def render(self):
         """Compute the analysis of all queued requests, write their tables, draw all their figures in
         parallel (one task per figure, with one progress panel) and empty the queue. Column statistics shared by
         several requests (same dataframe object, grouping and columns) are computed once.
@@ -470,10 +470,10 @@ class Analyzer(enb.atable.ATable):
         A failing request or figure does not prevent the others from being produced; a
         :class:`enb.aanalysis.PlotBatchError` summarizing the failures is raised at the end.
 
-        :return: the list of summary dataframes, one per request, in the order in which they were added.
+        :return: the list of summary dataframes, one per request, in the order in which they were planned.
           Failed requests are not included (see the error).
         """
-        return analyze_all([self])[0]
+        return render_all([self])[0]
 
     def get_df(self, full_df, target_columns=None,
                selected_render_modes=None,
@@ -483,8 +483,8 @@ class Analyzer(enb.atable.ATable):
         """
         Analyze a :class:`pandas.DataFrame` instance, optionally producing
         plots, and returning the computed dataframe with the analysis results.
-        This is :meth:`add` followed by the analysis of that single request (other queued requests are not
-        touched); use :meth:`add` and :meth:`analyze` to draw several figures in parallel.
+        This is :meth:`plan` followed by the analysis of that single request (other queued requests are not
+        touched); use :meth:`plan` and :meth:`render` to draw several figures in parallel.
 
         Rendering is performed for all modes contained
         self.selected_render_modes, which must be in self.valid_render_modes.
@@ -523,25 +523,25 @@ class Analyzer(enb.atable.ATable):
         :return: a |DataFrame| instance with analysis results
         """
         # pylint: disable=too-many-arguments
-        request = self.add(
+        request = self.plan(
             full_df=full_df, target_columns=target_columns, selected_render_modes=selected_render_modes,
             output_plot_dir=output_plot_dir, group_by=group_by, reference_group=reference_group,
             column_to_properties=column_to_properties, show_global=show_global, show_count=show_count,
             **render_kwargs)
         self._queue.remove(request)
         try:
-            return analyze_all([(self, [request])], strict=True)[0][0]
+            return render_all([(self, [request])], strict=True)[0][0]
         finally:
             enb.logger.info("")
 
     def __del__(self):
-        """Warn if the analyzer is destroyed with requests that were added but never analyzed."""
+        """Warn if the analyzer is destroyed with requests that were planned but never rendered."""
         try:
             pending = len(self.__dict__.get("_queue") or ())
             if pending:
-                msg = f"\nWARNING: Instance {self.__class__.__name__} was destroyed with {pending} added " \
-                      f"request(s) that were never analyzed (their figures were not drawn).\n" \
-                      f"Please call its analyze() method, or enb.aanalysis.analyze_all, after add()."
+                msg = f"\nWARNING: Instance {self.__class__.__name__} was destroyed with {pending} planned " \
+                      f"request(s) that were never rendered (their figures were not drawn).\n" \
+                      f"Please call its render() method, or enb.aanalysis.render_all, after plan()."
                 try:
                     enb.logger.warn(msg)
                 except Exception:  # pylint: disable=broad-except
@@ -602,13 +602,13 @@ class Analyzer(enb.atable.ATable):
         return set(columns)
 
     def _prepare_request(self, request):
-        """Hook for subclasses: called before a request is analyzed. Return the dataframe to analyze (by default,
-        the one passed to add). Subclasses may set per-request state in self (cleared in
+        """Hook for subclasses: called before a request is reduced. Return the dataframe to analyze (by default,
+        the one passed to plan). Subclasses may set per-request state in self (cleared in
         :meth:`_finish_request`)."""
         return request.full_df
 
     def _finish_request(self, request):
-        """Hook for subclasses: called after a request was analyzed, also if it failed."""
+        """Hook for subclasses: called after a request was reduced, also if it failed."""
 
     def _reduce_request(self, request):
         """Compute the summary dataframe of a request and write its analysis tables. Return
@@ -738,7 +738,7 @@ class Analyzer(enb.atable.ATable):
             # render.render_plds_by_group
             **render_kwargs):
         """Build the :class:`enb.aanalysis.PlotJob` of every target mode and column, to be drawn into
-        output_plot_dir by :meth:`analyze`, with file names based on self's class name, the target column and the
+        output_plot_dir by :meth:`render`, with file names based on self's class name, the target column and the
         target render mode. Return the list of jobs.
 
         Subclasses may overwrite their update_render_kwargs_one_case method
@@ -778,7 +778,7 @@ class Analyzer(enb.atable.ATable):
                     label=f"{self.__class__.__name__} {column_selection} {render_mode}"
                           f"{' by ' + get_groupby_str(group_by) if group_by else ''}"))
 
-        # The figures are drawn by analyze(), all together
+        # The figures are drawn by render(), all together
         return plot_jobs
 
     def update_render_kwargs_one_case(
@@ -1309,7 +1309,7 @@ class AnalyzerSummary(enb.atable.SummaryTable):
         self.column_to_properties = column_to_properties
 
     def cached_statistics(self, kind, group_label, columns, compute):
-        """Return `compute()`, reusing the value computed earlier in the same `Analyzer.analyze` call by another
+        """Return `compute()`, reusing the value computed earlier in the same `Analyzer.render` call by another
         request on the same dataframe object, with the same grouping, reference group and render modes (which
         determine the data that is analyzed). `kind` and `columns` identify the statistic. Without a shared
         scope (e.g., in a worker process) `compute()` is simply called."""
@@ -2913,16 +2913,16 @@ class DictNumericAnalyzer(Analyzer):
         # Overwritten with every call to self.get_df
         self.column_name_to_keys = {}
 
-    def add(self, full_df, target_columns,
-            selected_render_modes=None,
-            output_plot_dir=None, group_by=None, reference_group=None,
-            column_to_properties=None,
-            show_global=None,
-            show_count=None,
-            key_to_x=None,
-            **render_kwargs):
+    def plan(self, full_df, target_columns,
+             selected_render_modes=None,
+             output_plot_dir=None, group_by=None, reference_group=None,
+             column_to_properties=None,
+             show_global=None,
+             show_count=None,
+             key_to_x=None,
+             **render_kwargs):
         """Queue the analysis of columns containing dictionaries with numeric data
-        (see :meth:`enb.aanalysis.Analyzer.add`; `get_df` accepts the same parameters).
+        (see :meth:`enb.aanalysis.Analyzer.plan`; `get_df` accepts the same parameters).
 
         :param full_df: full DataFrame instance with data to be plotted
           and/or analyzed.
@@ -2947,7 +2947,7 @@ class DictNumericAnalyzer(Analyzer):
         :return: the queued :class:`enb.aanalysis.PlotRequest`
         """
         # pylint: disable=too-many-arguments,arguments-differ
-        request = super().add(
+        request = super().plan(
             full_df=full_df, target_columns=target_columns, selected_render_modes=selected_render_modes,
             output_plot_dir=output_plot_dir, group_by=group_by, reference_group=reference_group,
             column_to_properties=column_to_properties, show_global=show_global, show_count=show_count,
@@ -3590,16 +3590,16 @@ class ScalarNumericJointAnalyzer(Analyzer):
     # (substring of 'BRTL' or {'open', 'closed', 'horizontal', 'vertical'})
     edges = "closed"
 
-    def add(self, full_df, target_columns=None,
-            selected_render_modes=None,
-            output_plot_dir=None, group_by=None, reference_group=None,
-            column_to_properties=None,
-            show_global_row=None, show_global_column=None,
-            show_count=None,
-            x_header_list=None, y_header_list=None,
-            highlight_best_column=None, highlight_best_row=None,
-            **render_kwargs):
-        """Wrapper for enb.aanalysis.Analyzer.add (get_df accepts the same parameters), adding support for the
+    def plan(self, full_df, target_columns=None,
+             selected_render_modes=None,
+             output_plot_dir=None, group_by=None, reference_group=None,
+             column_to_properties=None,
+             show_global_row=None, show_global_column=None,
+             show_count=None,
+             x_header_list=None, y_header_list=None,
+             highlight_best_column=None, highlight_best_row=None,
+             **render_kwargs):
+        """Wrapper for enb.aanalysis.Analyzer.plan (get_df accepts the same parameters), adding support for the
         x_header_list and y_header_list parameters to control the row and column order.
 
         :param x_header_list: non-empty list of strings corresponding to the x categories (column headers).
@@ -3652,14 +3652,14 @@ class ScalarNumericJointAnalyzer(Analyzer):
         render_kwargs["highlight_best_row"] = highlight_best_row
         render_kwargs["show_global_row"] = show_global_row
         render_kwargs["show_global_column"] = show_global_column
-        return super().add(full_df=full_df, target_columns=target_columns,
-                           selected_render_modes=selected_render_modes,
-                           output_plot_dir=output_plot_dir,
-                           group_by=group_by,
-                           reference_group=reference_group,
-                           column_to_properties=column_to_properties,
-                           show_count=show_count,
-                           **render_kwargs)
+        return super().plan(full_df=full_df, target_columns=target_columns,
+                            selected_render_modes=selected_render_modes,
+                            output_plot_dir=output_plot_dir,
+                            group_by=group_by,
+                            reference_group=reference_group,
+                            column_to_properties=column_to_properties,
+                            show_count=show_count,
+                            **render_kwargs)
 
     def update_render_kwargs_one_case(
             self, column_selection, reference_group, render_mode,

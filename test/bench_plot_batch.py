@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Benchmark of the analyzer queue: the same 24 plots (7 analyzer requests on a 1,673 files x 16 codecs table)
-with one get_df call per request and queued with add() + analyze_all().
+with one get_df call per request and queued with plan() + render_all().
 Usage: bench_plot_batch.py {get_df,queue} [attrs]
 where attrs is a dict literal of analyzer attributes, e.g. '{"serial_summary": False}'. Writes into ./bench_out_<mode>.
 Run it capped in memory and under the machine-wide lock; it uses at most 4 workers (set below)."""
@@ -63,9 +63,9 @@ if mode == "queue":
     # One analyzer per class; every request is queued and all figures are drawn in one parallel batch
     analyzers = {}
     for cls, kw in w:
-        analyzers.setdefault(cls, make(cls)).add(full_df=df, **kw)
+        analyzers.setdefault(cls, make(cls)).plan(full_df=df, **kw)
     print(f"  queued {sum(len(a._queue) for a in analyzers.values())} requests in {time.perf_counter() - t0:.2f} s")
-    A.analyze_all(list(analyzers.values()))
+    A.render_all(list(analyzers.values()))
 else:
     for cls, kw in w:
         t = time.perf_counter()

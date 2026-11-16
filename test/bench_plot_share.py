@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark of where analyze() reduces requests: python3 bench_plot_share.py {one,heavy} {main,workers,auto}.
+"""Benchmark of where render() reduces requests: python3 bench_plot_share.py {one,heavy} {main,workers,auto}.
 Cases: a one-plot get_df call, and 24 requests on a table with 60 columns and a heavy custom summarizer."""
 import os, sys, time, shutil, functools
 import numpy as np, pandas as pd
@@ -46,12 +46,12 @@ if case == "one":
     an.get_df(full_df=df, target_columns=["m01"], group_by="group", selected_render_modes=["hbar"])
 elif case == "heavy":
     a = HeavyAnalyzer(); a.serial_summary = mode
-    reqs = [a.add(full_df=df, target_columns=[f"m{i:02d}"], group_by="group", selected_render_modes=["boxplot"])
+    reqs = [a.plan(full_df=df, target_columns=[f"m{i:02d}"], group_by="group", selected_render_modes=["boxplot"])
             for i in range(24)]
     t1 = time.perf_counter()
-    a.analyze()
+    a.render()
     split = {}
     for r in reqs:
         for k, v in getattr(r, 'timings', {}).items(): split[k] = split.get(k, 0) + v
     print("SPLIT (sum over requests, s):", {k: round(v, 2) for k, v in split.items()})
-print(f"CASE {case} {sys.argv[2] if len(sys.argv)>2 else ''}: total {time.perf_counter()-t0:.2f} s", f"(add {t1-t0:.2f})" if case == "heavy" else "")
+print(f"CASE {case} {sys.argv[2] if len(sys.argv)>2 else ''}: total {time.perf_counter()-t0:.2f} s", f"(plan {t1-t0:.2f})" if case == "heavy" else "")
