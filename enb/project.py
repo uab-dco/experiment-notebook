@@ -550,9 +550,9 @@ def symlink_mounts(project_dir, max_depth=DEFAULT_SYMLINK_SCAN_DEPTH):
                     subdirs.append(entry)
             if depth >= max_depth:
                 if subdirs:
-                    enb.logger.verbose(f"enb run: {len(subdirs)} directories inside {directory} were not scanned "
-                                       f"for symlinks (--symlink-depth {max_depth} reached; raise it to scan "
-                                       f"deeper)")
+                    enb.logger.debug(f"enb run: {len(subdirs)} directories inside {directory} were not scanned "
+                                     f"for symlinks (--symlink-depth {max_depth} reached; raise it to scan "
+                                     f"deeper)")
                 continue
             if len(entries) > MAX_SCAN_DIR_ENTRIES:
                 enb.logger.verbose(f"enb run: not looking for symlinks inside {directory}: it has "

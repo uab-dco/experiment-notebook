@@ -286,9 +286,11 @@ class TestFirstRun(unittest.TestCase):
             self.assertEqual(project.symlink_mounts(proj), [])  # default depth (2) does not reach it
             self.assertEqual(project.symlink_mounts(proj, max_depth=3), [(data, data)])
             self.assertEqual(project.symlink_mounts(proj, max_depth=0), [])
-            with unittest.mock.patch.object(project.enb.logger, "verbose") as verbose:
+            with unittest.mock.patch.object(project.enb.logger, "debug") as debug, \
+                    unittest.mock.patch.object(project.enb.logger, "verbose") as verbose:
                 project.symlink_mounts(proj)
-            self.assertTrue(any("were not scanned for symlinks" in str(c) for c in verbose.call_args_list))
+            self.assertTrue(any("were not scanned for symlinks" in str(c) for c in debug.call_args_list))
+            self.assertFalse(any("were not scanned for symlinks" in str(c) for c in verbose.call_args_list))
 
     def test_symlink_scan_skips_vcs_and_cache_dirs(self):
         with tempfile.TemporaryDirectory() as base:
