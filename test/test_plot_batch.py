@@ -431,6 +431,44 @@ class TestAutomaticRule(Env):
         self.assertIsNone(analyzer._needed_columns(request))
         analyzer._queue.clear()
 
+    def test_a_large_dataframe_is_shared_once_not_copied_per_task(self):
+        """With workers, the dataframe of several requests is written once (only the columns they need), and
+        each task carries a small handle to it, not a copy of the data."""
+        self.out("large")
+        rng = np.random.default_rng(0)
+        rows = 100_000
+        big = pd.DataFrame({f"m{i:02d}": rng.random(rows) for i in range(40)})
+        big["group"] = np.repeat(["g0", "g1", "g2", "g3"], rows // 4)
+        frame_bytes = int(big.memory_usage(deep=True).sum())
+        shared_shapes, payload_sizes = [], []
+        saved_share, saved_serialize = enb.parallel.share, enb._plotjob.serialize
+
+        def counting_share(df, *args, **kwargs):
+            shared_shapes.append(df.shape)
+            return saved_share(df, *args, **kwargs)
+
+        def measuring_serialize(obj):
+            data = saved_serialize(obj)
+            payload_sizes.append(len(data))
+            return data
+
+        enb.parallel.share, enb._plotjob.serialize = counting_share, measuring_serialize
+        try:
+            analyzer = A.ScalarNumericAnalyzer()
+            analyzer.serial_summary = False
+            requests = [analyzer.plan(full_df=big, target_columns=[f"m{i:02d}"], group_by="group",
+                                      selected_render_modes=["hbar"], output_plot_dir=self.tmp + f"/large/p{i}")
+                        for i in range(6)]
+            summaries = analyzer.render()
+        finally:
+            enb.parallel.share, enb._plotjob.serialize = saved_share, saved_serialize
+        self.assertEqual(len(summaries), 6)
+        self.assertTrue(all("worker_read" in r.timings for r in requests))
+        self.assertEqual(shared_shapes, [(rows, 7)], "one shared copy with the 6 target columns and the grouping one")
+        self.assertGreaterEqual(len(payload_sizes), 6)
+        self.assertLess(max(payload_sizes), frame_bytes / 100, (max(payload_sizes), frame_bytes))
+        self.assertEqual(len(glob.glob(self.tmp + "/large/p*/*.pdf")), 6)
+
 
 class TestQueueApi(Env):
     def test_empty_queue(self):
