@@ -397,9 +397,6 @@ class Analyzer(enb.atable.ATable):
     # Number of decimals used when showing decimal values in latex
     latex_decimal_count = 3
 
-    # If True, figures are drawn right away with the previous per-call parallel renderer instead of being
-    # queued as PlotJobs (kept only to check output equivalence; to be removed).
-    legacy_render = False
     # Where the requests of analyze() are reduced (summary, statistics, tables): True, in the main process; False,
     # each in a worker that reads the columns it needs from a shared copy of the dataframe and also draws its
     # figures; None (default), automatic: in the main process if the work is tiny (see analyze_all).
@@ -742,8 +739,7 @@ class Analyzer(enb.atable.ATable):
             **render_kwargs):
         """Build the :class:`enb.aanalysis.PlotJob` of every target mode and column, to be drawn into
         output_plot_dir by :meth:`analyze`, with file names based on self's class name, the target column and the
-        target render mode. Return the list of jobs. (If `legacy_render` is True, figures are drawn
-        here with the previous renderer and an empty list is returned.)
+        target render mode. Return the list of jobs.
 
         Subclasses may overwrite their update_render_kwargs_one_case method
         to customize the rendering parameters that are passed to the parallel
@@ -754,8 +750,6 @@ class Analyzer(enb.atable.ATable):
         function.
         """
         # pylint: disable=too-many-arguments,too-many-locals
-        # If plot rendering is requested, do so for all selected modes, in parallel
-        render_ids = []
         plot_jobs = []
         for render_mode in selected_render_modes:
             for column_selection in target_columns:
@@ -778,49 +772,14 @@ class Analyzer(enb.atable.ATable):
                     self.update_render_kwargs_reference_group(column_kwargs,
                                                               reference_group)
 
-                # All arguments to the parallel rendering function are ready;
-                # their associated tasks as created
-                if self.legacy_render:
-                    render_ids.append(
-                        enb.render.parallel_render_plds_by_group.start(
-                            **dict(column_kwargs)))
-                else:
-                    plot_jobs.append(PlotJob.from_render_kwargs(
-                        column_kwargs,
-                        label=f"{self.__class__.__name__} {column_selection} {render_mode}"
-                              f"{' by ' + get_groupby_str(group_by) if group_by else ''}"))
+                # All arguments of the rendering function are ready: they become a picklable job
+                plot_jobs.append(PlotJob.from_render_kwargs(
+                    column_kwargs,
+                    label=f"{self.__class__.__name__} {column_selection} {render_mode}"
+                          f"{' by ' + get_groupby_str(group_by) if group_by else ''}"))
 
-        if not self.legacy_render:
-            # The figures are drawn by analyze(), all together
-            return plot_jobs
-
-        # Legacy renderer: wait until all rendering tasks are done while updating about progress
-        with enb.logger.debug_context(
-                f"Rendering {len(render_ids)} plots with "
-                f"{self.__class__.__name__}...\n"):
-            if not enb.progress.is_progress_enabled():
-                # Silent processing
-                for _ in enb.parallel.ProgressiveGetter(
-                        id_list=render_ids,
-                        iteration_period=self.progress_report_period,
-                        alive_bar=None):
-                    pass
-                enb.parallel.get(render_ids)
-            else:
-                # Rich progress reporting
-                with enb.progress.ProgressTracker(self, len(render_ids),
-                                                  len(render_ids)) as progress_tracker:
-                    progressive_getter = enb.parallel.ProgressiveGetter(
-                        id_list=render_ids,
-                        iteration_period=self.progress_report_period,
-                        alive_bar=None)
-                    for _ in progressive_getter:
-                        progress_tracker.update_chunk_completed_rows(
-                            len(progressive_getter.completed_ids))
-                    enb.parallel.get(render_ids)
-                    progress_tracker.complete_chunk()  # A single chunk is employed
-                    progress_tracker.update_chunk_completed_rows(0)
-        return []
+        # The figures are drawn by analyze(), all together
+        return plot_jobs
 
     def update_render_kwargs_one_case(
             self, column_selection, reference_group, render_mode,
@@ -1007,7 +966,7 @@ class Analyzer(enb.atable.ATable):
         if options.analysis_dir:
             # Generate full csv summary
             try:
-                render_mode_str = "__".join(selected_render_modes)
+                render_mode_str = "__".join(sorted(selected_render_modes))
             except TypeError:
                 render_mode_str = str(render_mode_str).replace(os.sep, "__")
             analysis_output_path = self.get_output_pdf_path(
@@ -3784,7 +3743,7 @@ class ScalarNumericJointAnalyzer(Analyzer):
         if options.analysis_dir:
             # Generate the base output path
             try:
-                render_mode_str = "__".join(selected_render_modes)
+                render_mode_str = "__".join(sorted(selected_render_modes))
             except TypeError:
                 render_mode_str = str(render_mode_str).replace(os.sep, "__")
             analysis_output_path = self.get_output_pdf_path(
