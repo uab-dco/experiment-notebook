@@ -920,3 +920,18 @@ class TestGetDfAll(unittest.TestCase):
             with self.assertRaises(ValueError):
                 table.get_df(all=True)                      # fill defaults to True here
             self.assertEqual(len(table.get_df()), 1)        # the usual call still selects from the dataset
+
+
+class TestSlowStepMessage(unittest.TestCase):
+    """The messages of the silent steps of big tables (reloading the table, fsync) are debug messages."""
+
+    def test_messages_are_debug_and_only_for_big_tables(self):
+        import unittest.mock
+        with unittest.mock.patch.object(enb.logger, "debug") as debug, \
+                unittest.mock.patch("builtins.print") as printed:
+            with atable.ATable._slow_step_message(atable.SLOW_STEP_MIN_ROWS - 1, "small"):
+                pass
+            with atable.ATable._slow_step_message(atable.SLOW_STEP_MIN_ROWS, "big"):
+                pass
+        debug.assert_called_once_with("big...")
+        printed.assert_not_called()

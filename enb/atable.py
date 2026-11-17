@@ -2030,10 +2030,10 @@ class ATable(metaclass=MetaTable):
     @staticmethod
     @contextlib.contextmanager
     def _slow_step_message(rows, message):
-        """Print message before a block that is silent and takes long for big tables
-        (the progress panel is already closed when these steps run). Nothing is printed for small tables."""
+        """Log message (debug level) before a block that is silent and takes long for big tables
+        (the progress panel is already closed when these steps run). Nothing is logged for small tables."""
         if rows >= SLOW_STEP_MIN_ROWS:
-            print(f"{message}...")
+            enb.logger.debug(f"{message}...")
         yield
 
     def _sync_persistence(self):
