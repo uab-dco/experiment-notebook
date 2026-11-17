@@ -923,15 +923,15 @@ class TestGetDfAll(unittest.TestCase):
 
 
 class TestSlowStepMessage(unittest.TestCase):
-    """The messages of the silent steps of big tables (reloading the table, fsync) are debug messages."""
+    """The messages of the silent steps of big tables (reloading the table, fsync) are info messages."""
 
     def test_messages_are_debug_and_only_for_big_tables(self):
         import unittest.mock
-        with unittest.mock.patch.object(enb.logger, "debug") as debug, \
+        with unittest.mock.patch.object(enb.logger, "info") as info, \
                 unittest.mock.patch("builtins.print") as printed:
             with atable.ATable._slow_step_message(atable.SLOW_STEP_MIN_ROWS - 1, "small"):
                 pass
             with atable.ATable._slow_step_message(atable.SLOW_STEP_MIN_ROWS, "big"):
                 pass
-        debug.assert_called_once_with("big...")
+        info.assert_called_once_with("big...")
         printed.assert_not_called()
