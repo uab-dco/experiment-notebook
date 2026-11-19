@@ -266,6 +266,90 @@ class TestRealEntryPoint(unittest.TestCase):
         self.assertIn("ENB_CLUSTER_HEAD_IP=192.0.2.1", re.sub(r"\s+", "", output))
 
 
+class TestNodeFilter(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def read(self, text):
+        header = "address,node_ip,node_interface,head_ip,head_interface,datasets\n"
+        return cluster.read_cluster_csv(write(self.tmp.name, "c.csv", header + text))
+
+    def test_default_and_star_match_everything(self):
+        import enb.parallel_ray as parallel_ray
+        nodes = self.read("a,10.0.0.2,i,10.0.0.1,j,\nb,10.0.0.3,i,10.0.0.1,j,*\n")
+        self.assertEqual([".*", ".*"], [n.pattern for n in nodes])
+        self.assertIsNone(cluster.filters_json(nodes))
+        self.assertEqual([], cluster.filter_summary(nodes))
+        self.assertTrue(parallel_ray.path_matches("raw/c1/x/a.raw", ".*"))
+        # without the datasets column at all
+        nodes = cluster.read_cluster_csv(write(self.tmp.name, "d.csv", CSV))
+        self.assertEqual(".*", nodes[0].pattern)
+
+    def test_regular_expression_with_alternatives_and_commas(self):
+        import enb.parallel_ray as parallel_ray
+        nodes = self.read('a,10.0.0.2,i,10.0.0.1,j,"mhdc|aviris_moffett|x{1,3}y"\n')
+        self.assertEqual("mhdc|aviris_moffett|x{1,3}y", nodes[0].pattern)
+        for path, expected in (("raw/cohort3/mhdc/s.raw", True), ("mask-fire/cohort3/mhdc/s.raw", True),
+                               ("raw/cohort1/aviris_moffett/z.raw", True), ("raw/cohort2/landsat8/z.raw", False),
+                               ("raw/c/xxy/z.raw", True)):
+            self.assertEqual(expected, parallel_ray.path_matches(path, nodes[0].pattern), path)
+
+    def test_invalid_regular_expression_is_an_error_at_startup(self):
+        with self.assertRaisesRegex(ValueError, "Invalid regular expression"):
+            self.read("a,10.0.0.2,i,10.0.0.1,j,(unclosed\n")
+
+    def test_summary_json_and_resources(self):
+        import enb.parallel_ray as parallel_ray
+        nodes = self.read("a,10.0.0.2,i,10.0.0.1,j,mhdc\nb,10.0.0.3,i,10.0.0.1,j,\n")
+        self.assertEqual([dict(node_ip="10.0.0.2", pattern="mhdc"), dict(node_ip="10.0.0.3", pattern=".*")],
+                         __import__("json").loads(cluster.filters_json(nodes)))
+        summary = " ".join(cluster.filter_summary(nodes))
+        self.assertIn("a runs only dataset entries matching mhdc", summary)
+        self.assertIn("b runs every dataset entry", summary)
+        self.assertEqual({"enb_grp_0", "enb_grp_1", "enb_grp_2", "enb_grp_3"}, set(parallel_ray.group_resources(2)))
+        self.assertEqual({"enb_grp_1", "enb_grp_3"}, set(parallel_ray.group_resources(2, 0)))
+        self.assertEqual({"enb_grp_2", "enb_grp_3"}, set(parallel_ray.group_resources(2, 1)))
+        with self.assertRaises(ValueError):
+            parallel_ray.group_resources(parallel_ray.MAX_FILTERED_NODES + 1)
+
+    def test_rows_ask_for_the_nodes_that_may_run_them(self):
+        import json
+        import enb.parallel_ray as parallel_ray
+        from unittest import mock
+        filters = json.dumps([dict(node_ip="10.0.0.2", pattern="mhdc"), dict(node_ip="10.0.0.3", pattern="hypso")])
+        base = os.path.abspath(parallel_ray.options.base_dataset_dir)
+        with mock.patch.dict(os.environ, {parallel_ray.CLUSTER_FILTERS_VARIABLE: filters}):
+            demand = parallel_ray.GROUP_RESOURCE_DEMAND
+            self.assertEqual({"enb_grp_1": demand}, parallel_ray.row_resources(base + "/raw/c3/mhdc/a.raw"))
+            self.assertEqual({"enb_grp_2": demand}, parallel_ray.row_resources((base + "/raw/c1/hypso1/a.raw", "t")))
+            self.assertEqual({"enb_grp_0": demand}, parallel_ray.row_resources(base + "/raw/c1/other/a.raw"))
+            # both nodes may run it: no restriction
+            self.assertIsNone(parallel_ray.row_resources(base + "/raw/c1/mhdc_hypso/a.raw"))
+            self.assertIsNone(parallel_ray.row_resources(7))
+        with mock.patch.dict(os.environ):
+            os.environ.pop(parallel_ray.CLUSTER_FILTERS_VARIABLE, None)
+            self.assertIsNone(parallel_ray.row_resources(base + "/raw/c3/mhdc/a.raw"))
+
+    def test_nodes_get_their_resources_in_the_start_command(self):
+        import json
+        nodes = self.read("a,10.0.0.2,i,10.0.0.1,j,mhdc\nb,10.0.0.3,i,10.0.0.1,j,\n")
+        remote_cluster = cluster.Cluster(nodes, "podman", "img", self.tmp.name, 11000, 1000)
+        resources = remote_cluster.node_resources(nodes[0])
+        self.assertEqual({"enb_grp_1", "enb_grp_3"}, set(resources))
+        command = cluster.node_start_command(nodes[0], "img", self.tmp.name, 11000, 1000, resources=resources)
+        self.assertIn("--resources=", command)
+        self.assertIn("enb_grp_1", command)
+        unfiltered = self.read("a,10.0.0.2,i,10.0.0.1,j,\n")
+        self.assertIsNone(cluster.Cluster(unfiltered, "podman", "img", self.tmp.name, 11000, 1000)
+                          .node_resources(unfiltered[0]))
+        import enb.parallel_ray as parallel_ray
+        head = parallel_ray.head_start_command(11000, 1000, "10.0.0.1", resources=parallel_ray.group_resources(2))
+        self.assertIn("--resources '{", head)
+        self.assertEqual({"enb_grp_0", "enb_grp_1", "enb_grp_2", "enb_grp_3"},
+                         set(json.loads(head.split("--resources ")[1].strip("'"))))
+
+
 class TestHeadCommand(unittest.TestCase):
     def test_options_of_the_current_ray_command_line(self):
         import enb.parallel_ray as parallel_ray

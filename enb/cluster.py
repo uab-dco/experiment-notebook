@@ -35,6 +35,7 @@ __since__ = "2026/11/19"
 
 import concurrent.futures
 import dataclasses
+import json
 import os
 import re
 import shlex
@@ -51,7 +52,7 @@ import pandas as pd
 import enb
 
 REQUIRED_COLUMNS = ("address", "node_ip", "node_interface", "head_ip", "head_interface")
-OPTIONAL_COLUMNS = ("engine", "image", "cpu_limit")
+OPTIONAL_COLUMNS = ("engine", "image", "cpu_limit", "datasets")
 DEFAULT_NODE_ENGINE = "podman"
 #: Ports that are used by other services of the owner's machines; the ray ports must not include them
 RESERVED_PORTS = (4664, 4665)
@@ -104,6 +105,14 @@ class ClusterNode:
     engine: str = DEFAULT_NODE_ENGINE
     image: str = None
     cpu_limit: int = None
+    #: Regular expression (alternatives joined with `|`) searched in the path of the dataset entries (relative to the
+    #: base dataset dir) that the node may run; see enb.parallel_ray.path_matches. Empty or `*`: all of them.
+    datasets: str = ".*"
+
+    @property
+    def pattern(self):
+        """The regular expression of `datasets`."""
+        return enb.parallel_ray.normalized_pattern(self.datasets)
 
 
 def script_option_value(script_args, names):
@@ -184,13 +193,33 @@ def read_cluster_csv(path):
         values["image"] = values.get("image") or None
         cpu_limit = values.get("cpu_limit")
         values["cpu_limit"] = int(cpu_limit) if cpu_limit else None
+        values["datasets"] = enb.parallel_ray.normalized_pattern(values.get("datasets"))
         nodes.append(ClusterNode(**values))
     if not nodes:
         raise ValueError(f"The cluster file {path} defines no node.")
+    if any(not enb.parallel_ray.default_pattern(n.pattern) for n in nodes):
+        enb.parallel_ray.group_resources(len(nodes))  # raises ValueError if there are too many nodes
     if len({n.head_ip for n in nodes}) > 1:
         raise ValueError(f"The cluster file {path} has different head_ip values: the head advertises one address, "
                          "so it has to be the same in all the rows.")
     return nodes
+
+
+def filters_json(nodes):
+    """Return the JSON text for ENB_CLUSTER_FILTERS (see enb.parallel_ray) or None if no node has a filter."""
+    if all(enb.parallel_ray.default_pattern(n.pattern) for n in nodes):
+        return None
+    return json.dumps([dict(node_ip=n.node_ip, pattern=n.pattern) for n in nodes])
+
+
+def filter_summary(nodes):
+    """Return the lines that tell which node runs which dataset entries (empty if all run all of them)."""
+    if filters_json(nodes) is None:
+        return []
+    return ["enb cluster: the head runs every dataset entry"] + [
+        f"enb cluster: {n.address} runs only dataset entries matching {n.pattern}"
+        if not enb.parallel_ray.default_pattern(n.pattern) else f"enb cluster: {n.address} runs every dataset entry"
+        for n in nodes]
 
 
 def ufw_rules(nodes, ray_port, ray_port_count):
@@ -418,7 +447,7 @@ def unmount_data(node, project_dir, path):
         enb.logger.debug(f"enb cluster: cannot unmount {path} in {node.address}: {output.strip()}")
 
 
-def node_start_command(node, image, project_dir, head_port, port_count, mounts=()):
+def node_start_command(node, image, project_dir, head_port, port_count, mounts=(), resources=None):
     """Return the command line (a string) that the remote shell runs to start the ray node in a detached
     container, with host networking, the same image and /work as in the head, and the given extra mounts, a list of
     (path, container_path) that exist in the node."""
@@ -440,6 +469,8 @@ def node_start_command(node, image, project_dir, head_port, port_count, mounts=(
               f"--min-worker-port={head_port + 5}", f"--max-worker-port={head_port + port_count - 1}"]
     if node.cpu_limit:
         parts.append(f"--num-cpus={node.cpu_limit}")
+    if resources:
+        parts.append(f"--resources={json.dumps(resources)}")
     return remote_command(parts)
 
 
@@ -450,10 +481,10 @@ def stop_node(node, project_dir):
         enb.logger.debug(f"enb cluster: cannot remove the container of {node.address}: {output.strip()}")
 
 
-def start_node(node, image, project_dir, head_port, port_count, mounts=()):
+def start_node(node, image, project_dir, head_port, port_count, mounts=(), resources=None):
     """Start the ray node of the project in the node (replacing any previous one) and check that it stays up."""
     stop_node(node, project_dir)
-    command = node_start_command(node, image, project_dir, head_port, port_count, mounts)
+    command = node_start_command(node, image, project_dir, head_port, port_count, mounts, resources)
     status, output = run_ssh(node, command)
     if status != 0:
         raise RuntimeError(f"Cannot start the ray node in {node.address} (status {status}): {output.strip()}")
@@ -531,6 +562,13 @@ class Cluster:
         if failures:
             raise RuntimeError("\n".join(f"{node.address}: {ex}" for node, ex in failures))
 
+    def node_resources(self, node):
+        """The custom ray resources of the node, which make it run only the dataset entries of its filter (None if
+        no node has a filter)."""
+        if filters_json(self.nodes) is None:
+            return None
+        return enb.parallel_ray.group_resources(len(self.nodes), self.nodes.index(node))
+
     def _write_failed_file(self, text, append=False):
         """Write (or append) text to the file of the nodes that failed to start, if there is a status dir."""
         if self.status_dir:
@@ -554,7 +592,8 @@ class Cluster:
                 lines.append(f"# if {path} does not exist in {node.address}, it is mounted read only from here: "
                              + shlex.join(mount_data_command(node, self.project_dir, path)))
             lines.append(shlex.join(ssh_command(node, node_start_command(
-                node, self.image, self.project_dir, self.ray_port, self.ray_port_count))))
+                node, self.image, self.project_dir, self.ray_port, self.ray_port_count,
+                resources=self.node_resources(node)))))
         return lines
 
     def start_when_head_is_up(self):
@@ -581,7 +620,8 @@ class Cluster:
                         continue
                     self._data_mounts.append((node, path, process))
                     mounts.append((data_mount_dir(self.project_dir, path), container_path))
-                start_node(node, self.image, self.project_dir, self.ray_port, self.ray_port_count, mounts)
+                start_node(node, self.image, self.project_dir, self.ray_port, self.ray_port_count, mounts,
+                           self.node_resources(node))
                 enb.logger.info(f"enb cluster: node {node.address} joined the head {self.head_ip}")
 
             for node, ex in self._map(start):

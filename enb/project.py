@@ -993,7 +993,9 @@ def _create_cluster(cluster_csv, script_args, engine, project_dir, mounts, dry_r
     else:
         remote_cluster.status_dir = tempfile.mkdtemp(prefix="enb_cluster_")
         atexit.register(shutil.rmtree, remote_cluster.status_dir, ignore_errors=True)
-    extra_args = ["--network=host", "-e", f"{enb.parallel_ray.CLUSTER_HEAD_IP_VARIABLE}={remote_cluster.head_ip}",
+    filters = enb.cluster.filters_json(nodes)
+    extra_args = (["-e", f"{enb.parallel_ray.CLUSTER_FILTERS_VARIABLE}={filters}"] if filters else [])
+    extra_args += ["--network=host", "-e", f"{enb.parallel_ray.CLUSTER_HEAD_IP_VARIABLE}={remote_cluster.head_ip}",
                   "-e", f"{enb.parallel_ray.CLUSTER_NODES_VARIABLE}={len(nodes)}",
                   "-e", f"{enb.parallel_ray.CLUSTER_FAILED_FILE_VARIABLE}="
                         f"{enb.cluster.STATUS_DIR_IN_CONTAINER}/{enb.cluster.FAILED_FILE_NAME}",
@@ -1062,6 +1064,8 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
                             symlink_depth=symlink_depth, mounts=mounts, extra_args=extra_args)
     stage_names = [name for _, name in stages]
     if remote_cluster is not None:
+        for line in enb.cluster.filter_summary(remote_cluster.nodes):
+            enb.logger.info(line)
         enb.logger.info(enb.cluster.ufw_message(remote_cluster.nodes, remote_cluster.ray_port,
                                                 remote_cluster.ray_port_count))
     for index, command in enumerate(commands):
@@ -1070,6 +1074,8 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
             if remote_cluster is not None and index == 0:
                 for line in remote_cluster.dry_run_commands():
                     print("+ " + line)
+                for line in enb.cluster.filter_summary(remote_cluster.nodes):
+                    print(line)
                 print("\n" + enb.cluster.ufw_message(remote_cluster.nodes, remote_cluster.ray_port,
                                                       remote_cluster.ray_port_count) + "\n")
             sys.stdout.flush()

@@ -6,6 +6,8 @@ __since__ = "2019/11/21"
 
 import os
 import sys
+import json
+import re
 import glob
 import logging
 import math
@@ -13,6 +15,7 @@ import threading
 import time
 import builtins
 import ast
+import shlex
 import shutil
 import string
 import subprocess
@@ -55,6 +58,17 @@ CLUSTER_HEAD_IP_VARIABLE = "ENB_CLUSTER_HEAD_IP"
 #: Number of remote nodes that `enb run` starts, and the file where it writes the addresses of those that could not
 CLUSTER_NODES_VARIABLE = "ENB_CLUSTER_NODES"
 CLUSTER_FAILED_FILE_VARIABLE = "ENB_CLUSTER_FAILED_FILE"
+#: JSON list, one item per remote node in the order of the cluster CSV, with the "node_ip" of the node and the
+#: "pattern" (a regular expression, see :func:`path_matches`) of the dataset entries that the node may run; set by
+#: `enb run`
+CLUSTER_FILTERS_VARIABLE = "ENB_CLUSTER_FILTERS"
+#: Scheduling of rows by dataset: a custom ray resource per subset of the remote nodes (bit i of the number of the
+#: subset is the i-th remote node of the cluster CSV). The head has all of them, a node those of the subsets that
+#: contain it, and a row asks for the one of the nodes whose filter its dataset entry matches.
+GROUP_RESOURCE_PREFIX = "enb_grp_"
+GROUP_RESOURCE_AMOUNT = 1000
+GROUP_RESOURCE_DEMAND = 0.01
+MAX_FILTERED_NODES = 8
 #: Seconds that the head waits for the remote nodes started by `enb run` to join before going on without them
 NODE_WAIT_SECONDS = 300
 #: Where the project is mounted in the containers of all the nodes of a cluster managed by `enb run`
@@ -146,7 +160,81 @@ def is_ray_enabled():
     return True
 
 
-def head_start_command(ray_port, ray_port_count, node_ip=None, cpu_limit=None):
+def normalized_pattern(pattern):
+    """Return the regular expression of a node filter: empty or a lone `*` mean every dataset entry (`.*`).
+    Raise ValueError if it is not a valid regular expression."""
+    pattern = (pattern or "").strip()
+    if pattern in ("", "*"):
+        return ".*"
+    try:
+        re.compile(pattern)
+    except re.error as ex:
+        raise ValueError(f"Invalid regular expression {pattern!r} in the datasets filter of a cluster node: "
+                         f"{ex}") from ex
+    return pattern
+
+
+def default_pattern(pattern):
+    """True if the filter allows every dataset entry."""
+    return normalized_pattern(pattern) == ".*"
+
+
+def cluster_filters():
+    """Return the list of dicts (node_ip, pattern) of the remote nodes of the cluster, or [] if no node has a filter
+    (or the cluster is not managed by `enb run`)."""
+    try:
+        return json.loads(os.environ[CLUSTER_FILTERS_VARIABLE])
+    except (KeyError, ValueError):
+        return []
+
+
+def group_resources(node_count, bit=None):
+    """Return the dict of custom ray resources of a node (bit is its position in the cluster CSV) or, if bit is
+    None, of the head: one per subset of the remote nodes (the subsets that contain the node)."""
+    if node_count > MAX_FILTERED_NODES:
+        raise ValueError(f"At most {MAX_FILTERED_NODES} remote nodes are supported when some node has a "
+                         f"dataset filter (found {node_count}).")
+    return {f"{GROUP_RESOURCE_PREFIX}{mask}": GROUP_RESOURCE_AMOUNT for mask in range(2 ** node_count)
+            if bit is None or (mask >> bit) & 1}
+
+
+def dataset_relative_path(path):
+    """Return `path` (a dataset entry) relative to the base dataset dir, with '/' as separator, trying also the real
+    paths (the dataset dir is usually a symbolic link); `path` itself if it is not inside it."""
+    base = options.base_dataset_dir
+    for candidate, reference in ((os.path.abspath(path), os.path.abspath(base)),
+                                 (os.path.realpath(path), os.path.realpath(base))):
+        relative = os.path.relpath(candidate, reference)
+        if relative != os.pardir and not relative.startswith(os.pardir + os.sep):
+            return relative.replace(os.sep, "/")
+    return path.replace(os.sep, "/")
+
+
+def path_matches(relative_path, pattern):
+    """True if the regular expression (searched, not anchored) matches the path of the dataset entry relative to the
+    base dataset dir, with '/' as separator, e.g. `raw/cohort2/landsat8_biome/scene.raw`. Alternatives can be joined with
+    `|`, e.g. `mhdc|aviris_moffett`."""
+    return re.search(normalized_pattern(pattern), relative_path) is not None
+
+
+def row_resources(index):
+    """Return the custom ray resources that the row with the given index asks for, so that only the head and the
+    nodes whose filter matches its dataset entry (the index, or its first element if it is a tuple or list) can run
+    it; None if there is no restriction."""
+    filters = cluster_filters()
+    if not filters:
+        return None
+    candidate = index[0] if isinstance(index, (tuple, list)) and index else index
+    if not isinstance(candidate, (str, os.PathLike)):
+        return None
+    relative = dataset_relative_path(os.fspath(candidate))
+    mask = sum(1 << i for i, f in enumerate(filters) if path_matches(relative, f.get("pattern")))
+    if mask == 2 ** len(filters) - 1:
+        return None
+    return {f"{GROUP_RESOURCE_PREFIX}{mask}": GROUP_RESOURCE_DEMAND}
+
+
+def head_start_command(ray_port, ray_port_count, node_ip=None, cpu_limit=None, resources=None):
     """Return the `ray start --head` command line (a string) of the head node, with the options of the current
     ray command line: the port is the one of the head (GCS) and the rest of ports are consecutive, up to
     ray_port + ray_port_count - 1. node_ip is the address that the head advertises (ray decides if None)."""
@@ -157,7 +245,8 @@ def head_start_command(ray_port, ray_port_count, node_ip=None, cpu_limit=None):
               f"--object-manager-port {ray_port + 3} "
               f"--min-worker-port {ray_port + 5} "
               f"--max-worker-port {ray_port + ray_port_count - 1}"
-            + (f" --num-cpus {cpu_limit}" if cpu_limit else ""))
+            + (f" --num-cpus {cpu_limit}" if cpu_limit else "")
+            + (f" --resources {shlex.quote(json.dumps(resources))}" if resources else ""))
 
 
 class HeadNode:
@@ -202,7 +291,9 @@ class HeadNode:
 
         managed = managed_head_ip()
         with logger.info_context(f"Starting ray on port {self.ray_port}"):
-            invocation = head_start_command(self.ray_port, self.ray_port_count, managed, options.cpu_limit)
+            filters = cluster_filters() if managed else []
+            invocation = head_start_command(self.ray_port, self.ray_port_count, managed, options.cpu_limit,
+                                            group_resources(len(filters)) if filters else None)
             status, output = subprocess.getstatusoutput(invocation)
             if status != 0:
                 raise RuntimeError(f"Error starting head ray process\n"
@@ -388,9 +479,16 @@ class HeadNode:
                   " GPU devices"
         if managed_head_ip():
             nodes = [n for n in ray.nodes() if n.get("Alive")]
+            patterns = {f["node_ip"]: f["pattern"] for f in cluster_filters()}
+
+            def describe(node):
+                restriction = patterns.get(node["NodeManagerAddress"])
+                return (f"{node['NodeManagerAddress']} ({int(node['Resources'].get('CPU', 0))} CPUs"
+                        + (f", only datasets matching {restriction}" if restriction
+                           and not default_pattern(restriction) else "") + ")")
+
             return f"The current enb/ray cluster consists of {len(nodes)} node(s): " \
-                   + ", ".join(f"{n['NodeManagerAddress']} ({int(n['Resources'].get('CPU', 0))} CPUs)"
-                               for n in nodes) \
+                   + ", ".join(describe(n) for n in nodes) \
                    + f". Total: {cpu_str}, {gpu_str}."
         remote_node_str = "\n\t\t * ".join(str(rn) for rn in self.remote_nodes)
 
@@ -644,6 +742,14 @@ def parallel_decorator(*args, **kwargs):
 
         method_proxy = ray.remote(*args, **kwargs)(remote_method_wrapper)
         method_proxy.ray_remote = method_proxy.remote
+        method_proxy_options = method_proxy.options
+
+        class _WithOptions:
+            """Calls `.ray_remote` of the function configured with the given ray options."""
+
+            def __init__(self, **options_kwargs):
+                self.ray_remote = method_proxy_options(**options_kwargs).remote
+
 
         def local_side_remote(*a, **k):
             """Wrapper for ray's `.parallel_decorator()` method invoked in
@@ -654,9 +760,14 @@ def parallel_decorator(*args, **kwargs):
             args = []
             args.append(ray.put(dict(config.options.items())))
             args.extend(ray.put(argument) for argument in a)
+            k = dict(k)
+            # Resources that the task needs (to run only in some nodes), not an argument of the function
+            resources = k.pop("_ray_resources", None)
             kwargs = {key: ray.put(value) for key, value in k.items()}
             with (open(os.devnull, "w") as devnull,
                   contextlib.redirect_stdout(devnull)):
+                if resources:
+                    return _WithOptions(resources=resources).ray_remote(*args, **kwargs)
                 return method_proxy.ray_remote(*args, **kwargs)
 
         del method_proxy.remote

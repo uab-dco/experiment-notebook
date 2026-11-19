@@ -1618,12 +1618,17 @@ class ATable(metaclass=MetaTable):
             starters = [make_starter(index) for index in target_indices]
         else:
             context_path = None
+            def row_scheduling(index):
+                # Rows of dataset entries that some nodes of the cluster may not run (see enb.cluster)
+                resources = enb.parallel_ray.row_resources(index)
+                return dict(_ray_resources=resources) if resources else {}
+
             starters = [(lambda index=index: parallel_compute_one_row.start(
                 atable_instance=self,
                 filtered_df=target_df,
                 index=index, loc=indices_to_internal_loc(index),
                 column_fun_tuples=column_fun_tuples,
-                overwrite=overwrite)) for index in target_indices]
+                overwrite=overwrite, **row_scheduling(index))) for index in target_indices]
 
         # Rows are started right away, unless a RAM budget applies
         budget = self._ram_budget_bytes()
