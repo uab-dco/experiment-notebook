@@ -236,6 +236,35 @@ class TestClusterFromIni(unittest.TestCase):
             self.assertIn(expected, output.replace("  ", " "))
 
 
+class TestRealEntryPoint(unittest.TestCase):
+    def test_enb_command_reads_the_ini_of_the_working_dir(self):
+        """Through a script named `enb` in another folder (as the one pip installs in the bin/ of an environment),
+        not only through `python -m enb`."""
+        import re
+        import subprocess
+        import sys
+        enb_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = os.path.join(tmp, "bin")
+            project_dir = os.path.join(tmp, "proj")
+            os.makedirs(bin_dir)
+            os.makedirs(project_dir)
+            script = write(bin_dir, "enb", f"#!{sys.executable}\nimport sys\nfrom enb.__main__ import main\n"
+                                           "if __name__ == '__main__':\n    main()\n")
+            os.chmod(script, 0o755)
+            write(project_dir, "s0_a.py", "")
+            write(project_dir, "cluster.csv", CSV)
+            write(project_dir, "enb.ini", "[enb.config.options]\nssh_cluster_csv_path = cluster.csv\n")
+            env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(tmp, "config"),
+                       PYTHONPATH=enb_root + os.pathsep + os.environ.get("PYTHONPATH", ""))
+            result = subprocess.run([script, "run", "--dry-run"], cwd=project_dir, env=env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+        self.assertEqual(0, result.returncode, result.stdout)
+        output = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout).replace("\n", "").replace("'", "")
+        self.assertIn("ssd true", output.replace("  ", " "))
+        self.assertIn("ENB_CLUSTER_HEAD_IP=192.0.2.1", output.replace("  ", " "))
+
+
 class TestManagedHead(unittest.TestCase):
     def test_project_path_in_the_nodes(self):
         import enb.parallel_ray as parallel_ray

@@ -3,6 +3,7 @@
 
 # Current development version v2.0.0-dev
 
+- **Fix:** the `enb` command reads the `*.ini` files of the working dir (the project), not those of the folder of the `enb` executable, which are never the project's: e.g., `ssh_cluster_csv_path` in the `enb.ini` of the project is now used by `enb run` (it was only used with `python -m enb` or `--ini`).
 - **Behavior change:** the default `ray_port_count` is 1000 (ports 11000-11999, as its documentation said; it was 500). `enb run` also starts the cluster (nodes, image, code, data mounts) when `ssh_cluster_csv_path` is set in an `enb.ini` of the project dir, not only with `--ssh_csv` among the script options; the path is relative to the project dir.
 - **Fix:** `enb run` now copies the enb source again into the container definition (`enb_src`) when enb runs from a source tree (editable or local install) and its files changed since the copy was made, so the image is rebuilt with the enb that is being run instead of the one of the first run (a change only in modification times does not count). `enb run` also refuses, instead of running every stage, a stage selector or script name written after the values of script options (e.g. `enb run --ssh_csv c.csv --ray_port_count 1000 2.0`): the stage goes first, or after `--` to pass it to the scripts.
 

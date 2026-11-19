@@ -63,7 +63,10 @@ class Ini(metaclass=_Singleton):
     """
     global_ini_path = os.path.join(enb_installation_dir, "config", "enb.ini")
     user_ini_path = os.path.join(user_config_dir, "enb.ini")
-    local_ini_paths = sorted(glob.glob(os.path.join(calling_script_dir, "*.ini")),
+    # The folder of the *.ini files of the project: that of the calling script or, for the `enb` command, the
+    # working dir (the folder of the `enb` executable, e.g. a virtual environment's bin/, is not the project)
+    local_ini_dir = os.getcwd() if is_enb_cli else calling_script_dir
+    local_ini_paths = sorted(glob.glob(os.path.join(local_ini_dir, "*.ini")),
                              key=lambda s: os.path.basename(s).lower())
     extra_ini_paths = AdditionalIniParser().get_extra_ini_paths()
 
