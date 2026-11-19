@@ -350,6 +350,38 @@ class TestNodeFilter(unittest.TestCase):
                          set(json.loads(head.split("--resources ")[1].strip("'"))))
 
 
+class TestSpreadAndSharedPuts(unittest.TestCase):
+    def test_head_spreads_tasks_over_the_nodes(self):
+        import enb.parallel_ray as parallel_ray
+        command = parallel_ray.head_start_command(11000, 1000, "192.0.2.1", spread=True)
+        self.assertTrue(command.startswith("RAY_scheduler_spread_threshold=0 ray start --head"), command)
+        self.assertFalse(parallel_ray.head_start_command(11000, 1000).startswith("RAY_"))
+
+    def test_shared_objects_are_put_once_until_cleared(self):
+        import enb.parallel_ray as parallel_ray
+        from unittest import mock
+        fake_ray = mock.Mock()
+        fake_ray.put.side_effect = lambda value: ("ref", id(value))
+        with mock.patch.object(parallel_ray, "ray", fake_ray, create=True):
+            parallel_ray.clear_shared_puts()
+            table, other = object(), object()
+            first = parallel_ray._put_shared("table", table)
+            self.assertEqual(first, parallel_ray._put_shared("table", table))
+            self.assertEqual(1, fake_ray.put.call_count)
+            self.assertNotEqual(first, parallel_ray._put_shared("table", other))
+            self.assertEqual(2, fake_ray.put.call_count)
+            # equal options are shared, different ones are not
+            parallel_ray._put_shared("__options__", {"a": 1})
+            parallel_ray._put_shared("__options__", {"a": 1})
+            self.assertEqual(3, fake_ray.put.call_count)
+            parallel_ray._put_shared("__options__", {"a": 2})
+            self.assertEqual(4, fake_ray.put.call_count)
+            parallel_ray.clear_shared_puts()
+            parallel_ray._put_shared("table", other)
+            self.assertEqual(5, fake_ray.put.call_count)
+        parallel_ray.clear_shared_puts()
+
+
 class TestHeadCommand(unittest.TestCase):
     def test_options_of_the_current_ray_command_line(self):
         import enb.parallel_ray as parallel_ray

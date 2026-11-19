@@ -1628,7 +1628,9 @@ class ATable(metaclass=MetaTable):
                 filtered_df=target_df,
                 index=index, loc=indices_to_internal_loc(index),
                 column_fun_tuples=column_fun_tuples,
-                overwrite=overwrite, **row_scheduling(index))) for index in target_indices]
+                overwrite=overwrite, **row_scheduling(index),
+                # The same objects for all the rows: put in the object store once, not once per row
+                _ray_shared=("atable_instance", "filtered_df", "column_fun_tuples"))) for index in target_indices]
 
         # Rows are started right away, unless a RAM budget applies
         budget = self._ram_budget_bytes()
@@ -1671,6 +1673,7 @@ class ATable(metaclass=MetaTable):
                     # Shown at once; the loop below only refreshes it once per progress_report_period
                     progress_tracker.update_running_jobs(len(progressive_getter.pending_ids))
                 for _ in progressive_getter:
+                    enb.parallel_ray.log_node_usage()
                     if not progress_tracker:
                         enb.logger.debug(progressive_getter.report())
                     else:
@@ -1686,6 +1689,7 @@ class ATable(metaclass=MetaTable):
             enb.parallel.shutdown_pool()
             raise
         finally:
+            enb.parallel_ray.clear_shared_puts()
             if context_path is not None:
                 try:
                     os.remove(context_path)

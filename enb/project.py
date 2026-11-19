@@ -1065,7 +1065,7 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
     stage_names = [name for _, name in stages]
     if remote_cluster is not None:
         for line in enb.cluster.filter_summary(remote_cluster.nodes):
-            enb.logger.info(line)
+            enb.logger.verbose(line)
         enb.logger.info(enb.cluster.ufw_message(remote_cluster.nodes, remote_cluster.ray_port,
                                                 remote_cluster.ray_port_count))
     for index, command in enumerate(commands):

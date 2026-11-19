@@ -234,11 +234,18 @@ def row_resources(index):
     return {f"{GROUP_RESOURCE_PREFIX}{mask}": GROUP_RESOURCE_DEMAND}
 
 
-def head_start_command(ray_port, ray_port_count, node_ip=None, cpu_limit=None, resources=None):
+#: Environment variable of ray's scheduler: a node is filled up to this fraction of its CPUs before the tasks it
+#: submits go to other nodes (ray's default is 0.5). With 0, the tasks go to the least used node.
+SPREAD_THRESHOLD_VARIABLE = "RAY_scheduler_spread_threshold"
+
+
+def head_start_command(ray_port, ray_port_count, node_ip=None, cpu_limit=None, resources=None, spread=False):
     """Return the `ray start --head` command line (a string) of the head node, with the options of the current
     ray command line: the port is the one of the head (GCS) and the rest of ports are consecutive, up to
-    ray_port + ray_port_count - 1. node_ip is the address that the head advertises (ray decides if None)."""
-    return (f"ray start --head --include-dashboard false "
+    ray_port + ray_port_count - 1. node_ip is the address that the head advertises (ray decides if None). If spread
+    is True, the tasks submitted by the head go to the least used node instead of filling the head first."""
+    return ((f"{SPREAD_THRESHOLD_VARIABLE}=0 " if spread else "")
+            + f"ray start --head --include-dashboard false "
             + (f"--node-ip-address {node_ip} " if node_ip else "")
             + f"--port {ray_port} "
               f"--node-manager-port {ray_port + 2} "
@@ -293,7 +300,8 @@ class HeadNode:
         with logger.info_context(f"Starting ray on port {self.ray_port}"):
             filters = cluster_filters() if managed else []
             invocation = head_start_command(self.ray_port, self.ray_port_count, managed, options.cpu_limit,
-                                            group_resources(len(filters)) if filters else None)
+                                            group_resources(len(filters)) if filters else None,
+                                            spread=bool(managed))
             status, output = subprocess.getstatusoutput(invocation)
             if status != 0:
                 raise RuntimeError(f"Error starting head ray process\n"
@@ -414,7 +422,7 @@ class HeadNode:
             logger.warn(f"enb cluster: {joined} of {expected} remote node(s) joined "
                         f"({failed} failed to start, {expected - joined - failed} did not join in "
                         f"{NODE_WAIT_SECONDS} s). Going on without the rest.")
-        logger.info(self.status_str)
+        logger.verbose(self.status_str)
 
     def stop(self):
         """Stop the ray head node after disconnecting from all remote nodes.
@@ -717,6 +725,27 @@ def is_remote_node():
 
 
 
+#: Objects put in the object store once and used by many tasks: name -> (object, reference)
+_shared_puts = {}
+
+
+def _put_shared(name, value):
+    """Return the reference to `value` in the object store, putting it only if the same object (or, for the options,
+    an equal one) was not put under that name since the last :func:`clear_shared_puts`."""
+    entry = _shared_puts.get(name)
+    if entry is not None and (entry[0] is value or (name == "__options__" and entry[0] == value)):
+        return entry[1]
+    reference = ray.put(value)
+    _shared_puts[name] = (value, reference)
+    return reference
+
+
+def clear_shared_puts():
+    """Forget the objects put once for many tasks (call it when a batch of tasks was submitted: the objects may
+    change afterwards)."""
+    _shared_puts.clear()
+
+
 def parallel_decorator(*args, **kwargs):
     """Wrapper of the @`ray.remote` decorator that automatically updates
     enb.config.options for remote processes, so that they always access the
@@ -758,12 +787,15 @@ def parallel_decorator(*args, **kwargs):
             """
             # apply ray.put to all arguments before passing them
             args = []
-            args.append(ray.put(dict(config.options.items())))
+            args.append(_put_shared("__options__", dict(config.options.items())))
             args.extend(ray.put(argument) for argument in a)
             k = dict(k)
             # Resources that the task needs (to run only in some nodes), not an argument of the function
             resources = k.pop("_ray_resources", None)
-            kwargs = {key: ray.put(value) for key, value in k.items()}
+            # Names of the arguments that are the same object in all the calls of a batch: put in the object store once
+            shared_names = k.pop("_ray_shared", ())
+            kwargs = {key: _put_shared(key, value) if key in shared_names else ray.put(value)
+                      for key, value in k.items()}
             with (open(os.devnull, "w") as devnull,
                   contextlib.redirect_stdout(devnull)):
                 if resources:
@@ -793,6 +825,34 @@ def cluster_cpu_count():
         return int(ray.cluster_resources().get("CPU", 0)) or None
     except Exception:  # pylint: disable=broad-except
         return None
+
+
+_last_usage_log = [0]
+
+
+def log_node_usage(period_seconds=60):
+    """In a cluster managed by `enb run`, log (verbose level, at most once every period_seconds) how many CPUs are in use
+    in each node, so that the split of the work between the nodes can be seen."""
+    if not managed_head_ip() or not _ray_present or not ray.is_initialized():
+        return
+    now = time.time()
+    if now - _last_usage_log[0] < period_seconds:
+        return
+    _last_usage_log[0] = now
+    try:
+        from ray._private import state as ray_state  # pylint: disable=import-outside-toplevel
+        total = ray_state.total_resources_per_node()
+        available = ray_state.available_resources_per_node()
+        addresses = {n["NodeID"]: n["NodeManagerAddress"] for n in ray.nodes() if n.get("Alive")}
+        parts = []
+        for node_id, resources in total.items():
+            cpus = resources.get("CPU", 0)
+            used = cpus - available.get(node_id, {}).get("CPU", 0)
+            parts.append(f"{addresses.get(node_id, node_id[:8])} {used:g}/{cpus:g}")
+    except Exception as ex:  # pylint: disable=broad-except
+        logger.debug(f"Cannot get the CPUs in use per node: {ex!r}")
+        return
+    logger.verbose("enb cluster: CPUs in use per node: " + ", ".join(parts))
 
 
 def get_completed_pending_ids(ids, timeout=0):

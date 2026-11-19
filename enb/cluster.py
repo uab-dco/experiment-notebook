@@ -622,7 +622,7 @@ class Cluster:
                     mounts.append((data_mount_dir(self.project_dir, path), container_path))
                 start_node(node, self.image, self.project_dir, self.ray_port, self.ray_port_count, mounts,
                            self.node_resources(node))
-                enb.logger.info(f"enb cluster: node {node.address} joined the head {self.head_ip}")
+                enb.logger.verbose(f"enb cluster: node {node.address} joined the head {self.head_ip}")
 
             for node, ex in self._map(start):
                 if ex is None:
