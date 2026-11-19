@@ -178,6 +178,67 @@ def _copy_enb_source(source_root, destination):
 
 
 PROJECT_DEPENDENCIES_HASH_NAME = ".project_dependencies.sha256"
+ENB_SOURCE_MARKER_NAME = ".enb_source.marker"
+ENB_SOURCE_TOP_FILES = ("setup.py", "pyproject.toml", "README.md", "MANIFEST.in", "LICENSE.txt")
+
+
+def _enb_source_files(source_root):
+    """Return the sorted relative paths of the files that _copy_enb_source copies from source_root."""
+    paths = [name for name in ENB_SOURCE_TOP_FILES if os.path.isfile(os.path.join(source_root, name))]
+    for directory, dirnames, filenames in os.walk(os.path.join(source_root, "enb")):
+        dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+        paths += [os.path.relpath(os.path.join(directory, name), source_root)
+                  for name in filenames if not name.endswith(".pyc")]
+    return sorted(paths)
+
+
+def _enb_source_fingerprints(source_root):
+    """Return (fast, content) hashes of the files that _copy_enb_source copies: `fast` from their names, sizes and
+    modification times, `content` from their contents."""
+    fast, content = hashlib.sha256(), hashlib.sha256()
+    for relative in _enb_source_files(source_root):
+        path = os.path.join(source_root, relative)
+        try:
+            status = os.stat(path)
+            digest = _file_sha256(path)
+        except OSError:
+            continue
+        fast.update(f"{relative}\0{status.st_size}\0{status.st_mtime_ns}\n".encode())
+        content.update(f"{relative}\0{digest}\n".encode())
+    return fast.hexdigest(), content.hexdigest()
+
+
+def _write_enb_source_marker(run_dir, fingerprints):
+    with open(os.path.join(run_dir, ENB_SOURCE_MARKER_NAME), "w") as marker:
+        marker.write("\n".join(fingerprints) + "\n")
+
+
+def refresh_enb_source(project_dir):
+    """If enb runs from a source tree (an editable or local install) and the container definition of the project
+    already has a copy of it (run/enb_src), copy it again when the source changed since it was made, so that the
+    image is rebuilt with the enb that is being run, not the one of the first `enb run`. Only a change in the
+    contents of the files counts (a new modification time alone does not). Return True if the copy was
+    replaced."""
+    run_dir = project_run_dir(project_dir)
+    info = _enb_install_info()
+    destination = os.path.join(run_dir, ENB_SOURCE_DIR_NAME)
+    if info["mode"] != "source" or not os.path.isdir(destination):
+        return False
+    source_root = info["source_root"]
+    try:
+        with open(os.path.join(run_dir, ENB_SOURCE_MARKER_NAME)) as marker:
+            stored = tuple(marker.read().split())
+    except OSError:
+        stored = ()
+    fingerprints = _enb_source_fingerprints(source_root)
+    if fingerprints == stored:
+        return False
+    changed = len(stored) != 2 or fingerprints[1] != stored[1]
+    if changed:
+        enb.logger.verbose(f"enb run: the enb source in {source_root} changed, updating the copy in {destination}")
+        _copy_enb_source(source_root, destination)
+    _write_enb_source_marker(run_dir, fingerprints)
+    return changed
 
 
 def _file_sha256(path):
@@ -296,6 +357,7 @@ def create_container_definition(target_dir="."):
     if info["mode"] == "source":
         requirements = _requirements_from_setup(info["source_root"])
         _copy_enb_source(info["source_root"], os.path.join(run_dir, ENB_SOURCE_DIR_NAME))
+        _write_enb_source_marker(run_dir, _enb_source_fingerprints(info["source_root"]))
         install_lines = (f"COPY {ENB_SOURCE_DIR_NAME} /opt/enb_src\n"
                          f"RUN pip install --no-cache-dir --no-deps "
                          f"{'-e ' if info['editable'] else ''}/opt/enb_src\n"
@@ -857,6 +919,23 @@ def run_commands(project_dir, stages, engine, script_args=(), engine_opts=(),
     return commands
 
 
+def _refuse_misplaced_stage(tokens):
+    """Raise ValueError if the script options (the tokens after the options of `enb run`, which start with '-')
+    seem to contain a stage selector or script name after a value that is not an option: the stage goes before
+    the script options, and silently running every stage is not what the user meant."""
+    previous_was_value = False
+    for token in tokens:
+        if token == "--":
+            return
+        is_value = not token.startswith("-")
+        if is_value and previous_was_value and (STAGE_SELECTOR_RE.match(token) or STAGE_RE.match(token)):
+            raise ValueError(f"`{token}` looks like a stage selector placed after script options. The usage is "
+                             "`enb run [options of enb run] [stage] [script options]`: put the stage first, e.g. "
+                             f"`enb run {token} {shlex.join(t for t in tokens if t != token)}`. (To pass it to "
+                             "the scripts, write it after `--`.)")
+        previous_was_value = is_value
+
+
 def split_run_args(tokens):
     """Split the tokens following `enb run` into (engine, dry_run, stage, script_args, engine_opts, symlink_depth).
     engine_opts is the list of extra container engine options given with --engine-opts "<options>". symlink_depth
@@ -892,6 +971,8 @@ def split_run_args(tokens):
         else:
             break
     stage = tokens.pop(0) if tokens and not tokens[0].startswith("-") else None
+    if stage is None:
+        _refuse_misplaced_stage(tokens)
     if tokens and tokens[0] == "--":
         tokens.pop(0)
     return engine, dry_run, stage, tokens, engine_opts, symlink_depth
@@ -937,6 +1018,8 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
         enb.logger.error(f"No stage scripts (s<x.y>_*.py) found in {project_dir}")
         return 1
     created = create_container_definition(project_dir)
+    if not created:
+        refresh_enb_source(project_dir)
     found_engine = find_engine(engine)
     if created and not dry_run:
         discard_previous_build(found_engine, project_dir)

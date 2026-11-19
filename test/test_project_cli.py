@@ -60,6 +60,27 @@ class TestFirstRun(unittest.TestCase):
             self.assertIn("dependencies.txt", container)
             self.assertIn("pip install", container)
 
+    def test_changed_enb_source_is_copied_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "s0_a.py"), "w").close()
+            enb_cli("run", "--dry-run", cwd=d)
+            run_dir = project.project_run_dir(d)
+            copy = os.path.join(run_dir, project.ENB_SOURCE_DIR_NAME, "enb", "misc.py")
+            if not os.path.isdir(os.path.join(run_dir, project.ENB_SOURCE_DIR_NAME)):
+                self.skipTest("enb is not installed from source here")
+            self.assertTrue(os.path.isfile(copy))
+            # The copy is old: the source has changed since it was made (recorded in the marker), so it is replaced
+            with open(copy, "a") as old:
+                old.write("# old\n")
+            with open(os.path.join(run_dir, project.ENB_SOURCE_MARKER_NAME), "w") as marker:
+                marker.write("0\n1\n")
+            hash_before = project.build_inputs_hash(d)
+            self.assertTrue(project.refresh_enb_source(d))
+            self.assertTrue(os.path.isfile(copy))
+            self.assertNotEqual(hash_before, project.build_inputs_hash(d))
+            # Nothing changed: not copied again
+            self.assertFalse(project.refresh_enb_source(d))
+
     def test_second_run_keeps_files_and_does_not_repeat_message(self):
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "s0_a.py"), "w").close()
@@ -547,6 +568,13 @@ class TestRun(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "--engine-opts"):
                 split(tokens)
         self.assertEqual(split(["1.5", "--opts", "x"])[3], ["--opts", "x"])
+        # A stage after the values of script options is an error, not "run every stage"
+        for tokens in (["--ssh_csv", "c.csv", "--ray_port_count", "1000", "2.0"], ["--a", "b", "s1_x.py"],
+                       ["--dry-run", "--a", "1", "0-2"]):
+            with self.assertRaisesRegex(ValueError, "put the stage first"):
+                split(tokens)
+        self.assertEqual(split(["--a", "3", "-v"])[3], ["--a", "3", "-v"])
+        self.assertEqual(split(["--a", "1", "--", "2.0"])[3], ["--a", "1", "--", "2.0"])
 
     def test_dry_run_shows_shm_size_and_opts(self):
         with tempfile.TemporaryDirectory() as d:
