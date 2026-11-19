@@ -295,14 +295,13 @@ The following aspects are assumed:
 
 First, on 192.168.1.3, start ray ::
 
-    ray start --head --port=11000 --ray-client-server-port=11001 \
+    ray start --head --port=11000 \
         --node-manager-port=11002 --object-manager-port=11003 \
-        --gcs-server-port=11004 \
         --min-worker-port=11005 --max-worker-port=11999
 
 Second, on 192.168.1.2, start ray ::
 
-    ray start --address=192.168.1.3:11000 --ray-client-server-port=11001 \
+    ray start --address=192.168.1.3:11000 \
         --node-manager-port=11002 --object-manager-port=11003 \
         --min-worker-port=11005 --max-worker-port=11999
 

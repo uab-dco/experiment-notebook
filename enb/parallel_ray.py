@@ -129,6 +129,20 @@ def is_ray_enabled():
     return True
 
 
+def head_start_command(ray_port, ray_port_count, node_ip=None, cpu_limit=None):
+    """Return the `ray start --head` command line (a string) of the head node, with the options of the current
+    ray command line: the port is the one of the head (GCS) and the rest of ports are consecutive, up to
+    ray_port + ray_port_count - 1. node_ip is the address that the head advertises (ray decides if None)."""
+    return (f"ray start --head --include-dashboard false "
+            + (f"--node-ip-address {node_ip} " if node_ip else "")
+            + f"--port {ray_port} "
+              f"--node-manager-port {ray_port + 2} "
+              f"--object-manager-port {ray_port + 3} "
+              f"--min-worker-port {ray_port + 5} "
+              f"--max-worker-port {ray_port + ray_port_count - 1}"
+            + (f" --num-cpus {cpu_limit}" if cpu_limit else ""))
+
+
 class HeadNode:
     """Class used to initialize and stop a ray head node.
 
@@ -171,19 +185,7 @@ class HeadNode:
 
         managed = managed_head_ip()
         with logger.info_context(f"Starting ray on port {self.ray_port}"):
-            invocation = f"ray start --head " \
-                         f"--include-dashboard false " \
-                         + (f"--node-ip-address {managed} " if managed else "") + \
-                         f"--port {self.ray_port} " \
-                         f"--ray-client-server-port {self.ray_port + 1} " \
-                         f"--node-manager-port {self.ray_port + 2} " \
-                         f"--object-manager-port {self.ray_port + 3} " \
-                         f"--gcs-server-port  {self.ray_port + 4} " \
-                         f"--min-worker-port  {self.ray_port + 5} " \
-                         f"--max-worker-port  {self.ray_port + self.ray_port_count - 1} " \
-                         + ("" if managed else f"--redis-password='{self.session_password}' ") \
-                         + (
-                             f" --num-cpus {options.cpu_limit}" if options.cpu_limit else "")
+            invocation = head_start_command(self.ray_port, self.ray_port_count, managed, options.cpu_limit)
             status, output = subprocess.getstatusoutput(invocation)
             if status != 0:
                 raise RuntimeError(f"Error starting head ray process\n"
@@ -200,22 +202,25 @@ class HeadNode:
                    and m.__name__ not in options._initial_module_names
                    and not m.__name__.startswith("_")]
 
+            # Workers of nodes started by `enb run` do not have the environment of the head: the path of the project
+            # in the nodes is computed here and sent, with the variable that tells that the nodes are managed
+            project_path = remote_project_path()
             ray.init(address=f"{managed or 'localhost'}:{self.ray_port}",
-                     **({} if managed else dict(_redis_password=self.session_password)),
                      runtime_env=dict(
                          env_vars=dict(
+                             **({CLUSTER_HEAD_IP_VARIABLE: managed} if managed else {}),
                              # List of modules to import when enb is imported remotely
                              _needed_modules=str(modules_needed_remotely),
                              # Easy way to determine whether a worker is on a remote node or not
                              _head_node_ip=enb.misc.get_node_ip(),
                              # Add the remotely mounted project to sys.path so that ray
                              # can perform adequate deserialization
-                             PYTHONPATH=str(remote_project_path()
+                             PYTHONPATH=str(project_path
                                             if options.ssh_cluster_csv_path else options.project_root),
                          ),
                          # Workers need to chdir to the remotely mounted dir so that
                          # all imports work as expected
-                         worker_process_setup_hook=lambda: os.chdir(remote_project_path()),
+                         worker_process_setup_hook=lambda: os.chdir(project_path),
                      ),
                      logging_level=logging.CRITICAL)
 
@@ -429,13 +434,11 @@ class RemoteNode:
                 f"{self.ssh_user + '@' if self.ssh_user else ''}{self.address} " \
                 f"ray start --address " \
                 f"{self.head_node.address}:{self.head_node.ray_port} " \
-                f"--ray-client-server-port {self.head_node.ray_port + 1} " \
                 f"--node-manager-port {self.head_node.ray_port + 2} " \
                 f"--object-manager-port {self.head_node.ray_port + 3} " \
                 f"--min-worker-port {self.head_node.ray_port + 5} " \
                 f"--max-worker-port " \
-                f"{self.head_node.ray_port + self.head_node.ray_port_count - 1} " \
-                f"--redis-password='{self.head_node.session_password}' " \
+                f"{self.head_node.ray_port + self.head_node.ray_port_count - 1}" \
                 + (f" --num-cpus {self.cpu_limit}" if self.cpu_limit else "")
             status, output = subprocess.getstatusoutput(invocation)
             if status != 0:

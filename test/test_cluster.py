@@ -265,6 +265,19 @@ class TestRealEntryPoint(unittest.TestCase):
         self.assertIn("ENB_CLUSTER_HEAD_IP=192.0.2.1", output.replace("  ", " "))
 
 
+class TestHeadCommand(unittest.TestCase):
+    def test_options_of_the_current_ray_command_line(self):
+        import enb.parallel_ray as parallel_ray
+        command = parallel_ray.head_start_command(11000, 1000, "192.0.2.1", 8)
+        self.assertEqual("ray start --head --include-dashboard false --node-ip-address 192.0.2.1 --port 11000 "
+                         "--node-manager-port 11002 --object-manager-port 11003 --min-worker-port 11005 "
+                         "--max-worker-port 11999 --num-cpus 8", command)
+        for removed in ("gcs-server-port", "redis-password", "ray-client-server-port"):
+            self.assertNotIn(removed, command)
+        self.assertNotIn("--node-ip-address", parallel_ray.head_start_command(11000, 1000))
+        self.assertNotIn("--num-cpus", parallel_ray.head_start_command(11000, 1000))
+
+
 class TestManagedHead(unittest.TestCase):
     def test_project_path_in_the_nodes(self):
         import enb.parallel_ray as parallel_ray
