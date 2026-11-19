@@ -70,13 +70,13 @@ In each computer of the cluster, you will need to do the following (once).
            `enb.config.options.ray_port + enb.config.options.ray_port_count - 1` (both included)
            are required.
 
-           The default values for `ray_port` and `ray_port_count` are 11000 and 500, respectively.
-           For these, ports 11000 to 11499 should be open.
+           The default values for `ray_port` and `ray_port_count` are 11000 and 1000, respectively.
+           For these, ports 11000 to 11999 should be open.
            If you use `ufw` for firewalling, you can use or adapt the following command:
 
            .. code:: bash
 
-                sudo ufw allow proto tcp from any to any port 11000:11499 comment 'enb-ray'
+                sudo ufw allow proto tcp from any to any port 11000:11999 comment 'enb-ray'
 
            Please refer to your firewall documentation should you need a more restrictive rule configuration.
 
@@ -287,24 +287,24 @@ way.
 
 The following aspects are assumed:
 
-- The default port configuration (`ray_port=11000`, `ray_port_count=500`) is employed.
+- The default port configuration (`ray_port=11000`, `ray_port_count=1000`) is employed.
 - The head node where the script is initially run is on 192.168.1.2.
 - There is one remote node in 192.168.1.3.
 - The steps described above for the first installation are followed for both the head and the remote node.
-  In particular, ports 11000 to 11499 (both included) are open on both nodes.
+  In particular, ports 11000 to 11999 (both included) are open on both nodes.
 
 First, on 192.168.1.3, start ray ::
 
     ray start --head --port=11000 --ray-client-server-port=11001 \
         --node-manager-port=11002 --object-manager-port=11003 \
         --gcs-server-port=11004 \
-        --min-worker-port=11005 --max-worker-port=11499
+        --min-worker-port=11005 --max-worker-port=11999
 
 Second, on 192.168.1.2, start ray ::
 
     ray start --address=192.168.1.3:11000 --ray-client-server-port=11001 \
         --node-manager-port=11002 --object-manager-port=11003 \
-        --min-worker-port=11005 --max-worker-port=11499
+        --min-worker-port=11005 --max-worker-port=11999
 
 Finally, on either node, run `ray status` and verify that two nodes are available.
 You probably want to run `ray stop` on all nodes after this test.

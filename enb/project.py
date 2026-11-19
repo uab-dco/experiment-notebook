@@ -1036,6 +1036,12 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
     sync_project_dependencies(project_dir)
     remote_cluster, mounts, extra_args = None, None, ()
     cluster_csv = enb.cluster.cluster_csv_path(script_args)
+    if not cluster_csv and enb.config.options.ssh_cluster_csv_path \
+            and os.path.samefile(project_dir, os.getcwd()):
+        # Selected in an enb.ini (or the like) read by this enb process, whose working dir is the project: it is
+        # relative to it. The scripts get the absolute path, which may be outside of the project
+        cluster_csv = os.path.abspath(enb.config.options.ssh_cluster_csv_path)
+        script_args = [*script_args, "--ssh_cluster_csv_path", cluster_csv]
     if cluster_csv:
         script_args = enb.cluster.absolute_cluster_option(script_args)
         mounts = symlink_mounts(project_dir, max_depth=symlink_depth)

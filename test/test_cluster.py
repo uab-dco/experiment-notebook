@@ -215,6 +215,27 @@ class TestDataMount(TestCluster):
         self.assertIn("-data/", command[-1])
 
 
+class TestClusterFromIni(unittest.TestCase):
+    def test_dry_run_with_the_csv_set_in_enb_ini(self):
+        import re
+        import subprocess
+        import sys
+        enb_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with tempfile.TemporaryDirectory() as tmp:
+            write(tmp, "s0_a.py", "")
+            write(tmp, "cluster.csv", CSV)
+            write(tmp, "enb.ini", "[enb.config.options]\nssh_cluster_csv_path = cluster.csv\n")
+            env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(tmp, "config"),
+                       PYTHONPATH=enb_root + os.pathsep + os.environ.get("PYTHONPATH", ""))
+            result = subprocess.run([sys.executable, "-m", "enb", "run", "--dry-run"], cwd=tmp, env=env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+        self.assertEqual(0, result.returncode, result.stdout)
+        output = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout).replace("\n", "").replace("'", "")
+        for expected in ("--network=host", "ENB_CLUSTER_HEAD_IP=192.0.2.1", "ssd true", "ray start --block",
+                         "port 11000:11999 proto tcp"):
+            self.assertIn(expected, output.replace("  ", " "))
+
+
 class TestManagedHead(unittest.TestCase):
     def test_project_path_in_the_nodes(self):
         import enb.parallel_ray as parallel_ray
