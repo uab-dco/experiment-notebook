@@ -52,6 +52,11 @@ _ray_disabled_warning_issued = False
 #: Environment variable that `enb run` sets in the stage container when the remote nodes of the cluster are managed
 #: by the host (see enb.cluster): its value is the address that the head advertises.
 CLUSTER_HEAD_IP_VARIABLE = "ENB_CLUSTER_HEAD_IP"
+#: Number of remote nodes that `enb run` starts, and the file where it writes the addresses of those that could not
+CLUSTER_NODES_VARIABLE = "ENB_CLUSTER_NODES"
+CLUSTER_FAILED_FILE_VARIABLE = "ENB_CLUSTER_FAILED_FILE"
+#: Seconds that the head waits for the remote nodes started by `enb run` to join before going on without them
+NODE_WAIT_SECONDS = 300
 #: Where the project is mounted in the containers of all the nodes of a cluster managed by `enb run`
 MANAGED_PROJECT_DIR = "/work"
 
@@ -64,6 +69,18 @@ def managed_head_ip():
 def remote_project_path():
     """Return the path of the project in the remote nodes."""
     return MANAGED_PROJECT_DIR if managed_head_ip() else RemoteNode.remote_project_mount_path
+
+
+def wait_until_nodes_joined(count_joined, count_failed, expected, timeout_seconds=NODE_WAIT_SECONDS,
+                            poll_seconds=2, sleep=time.sleep, now=time.time):
+    """Wait until `expected` nodes joined or failed to start (count_joined() + count_failed() >= expected), or the
+    timeout expires. Return (joined, failed) at that moment."""
+    deadline = now() + timeout_seconds
+    while True:
+        joined, failed = count_joined(), count_failed()
+        if joined + failed >= expected or now() >= deadline:
+            return joined, failed
+        sleep(poll_seconds)
 
 
 def is_ray_enabled():
@@ -224,6 +241,10 @@ class HeadNode:
                      ),
                      logging_level=logging.CRITICAL)
 
+        expected = int(os.environ.get(CLUSTER_NODES_VARIABLE, 0)) if managed else 0
+        if expected:
+            self.wait_for_managed_nodes(expected)
+
         if options.ssh_cluster_csv_path and not managed:
             failing_tool = None
             needed_package = None
@@ -277,6 +298,32 @@ class HeadNode:
                             f".\nExecution will continue without node {rn.address}:{rn.ssh_port}.")
                 self.remote_nodes = connected_nodes
                 logger.info(f"Done connecting {len(self.remote_nodes)} remote nodes.")
+
+    @staticmethod
+    def _joined_nodes():
+        """Number of nodes, besides the head, that are alive in the cluster."""
+        return max(0, len([n for n in ray.nodes() if n.get("Alive")]) - 1)
+
+    @staticmethod
+    def _failed_nodes():
+        """Number of nodes that `enb run` could not start (it writes one address per line in a file)."""
+        try:
+            with open(os.environ[CLUSTER_FAILED_FILE_VARIABLE]) as failed_file:
+                return len([line for line in failed_file.read().splitlines() if line.strip()])
+        except (KeyError, OSError):
+            return 0
+
+    def wait_for_managed_nodes(self, expected):
+        """Wait (up to NODE_WAIT_SECONDS) until the `expected` nodes that `enb run` starts joined the cluster, or
+        were reported as failed, so that no chunk is dispatched before them. Warn about the nodes that are not
+        there, and report the cluster."""
+        with logger.info_context(f"Waiting for the {expected} remote node(s) of the cluster to join"):
+            joined, failed = wait_until_nodes_joined(self._joined_nodes, self._failed_nodes, expected)
+        if joined < expected:
+            logger.warn(f"enb cluster: {joined} of {expected} remote node(s) joined "
+                        f"({failed} failed to start, {expected - joined - failed} did not join in "
+                        f"{NODE_WAIT_SECONDS} s). Going on without the rest.")
+        logger.info(self.status_str)
 
     def stop(self):
         """Stop the ray head node after disconnecting from all remote nodes.
@@ -339,6 +386,12 @@ class HeadNode:
         gpu_str = str(int(ray.cluster_resources()['GPU'])
                       if 'GPU' in ray.cluster_resources() else 0) + \
                   " GPU devices"
+        if managed_head_ip():
+            nodes = [n for n in ray.nodes() if n.get("Alive")]
+            return f"The current enb/ray cluster consists of {len(nodes)} node(s): " \
+                   + ", ".join(f"{n['NodeManagerAddress']} ({int(n['Resources'].get('CPU', 0))} CPUs)"
+                               for n in nodes) \
+                   + f". Total: {cpu_str}, {gpu_str}."
         remote_node_str = "\n\t\t * ".join(str(rn) for rn in self.remote_nodes)
 
         return f"The current enb/ray cluster consists of:\n" \
@@ -529,7 +582,8 @@ def init_ray():
                               ray_port_count=options.ray_port_count)
         _head_node.start()
         options.head_address = _head_node.get_node_ip()
-        logger.verbose(_head_node.status_str + "\n")
+        if not managed_head_ip():
+            logger.verbose(_head_node.status_str + "\n")
 
 
 def stop_ray():

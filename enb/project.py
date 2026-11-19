@@ -13,6 +13,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/05"
 
 import ast
+import atexit
 import hashlib
 import importlib.metadata
 import json
@@ -23,6 +24,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.parse
 import urllib.request
@@ -978,7 +980,7 @@ def split_run_args(tokens):
     return engine, dry_run, stage, tokens, engine_opts, symlink_depth
 
 
-def _create_cluster(cluster_csv, script_args, engine, project_dir, mounts):
+def _create_cluster(cluster_csv, script_args, engine, project_dir, mounts, dry_run=False):
     """Return (cluster, extra_args): the :class:`enb.cluster.Cluster` of the remote nodes defined in the CSV, and the
     options of `<engine> run` that the stages need to be its head (host networking, the address to advertise and the
     CSV itself, mounted read-only at the same path)."""
@@ -986,7 +988,16 @@ def _create_cluster(cluster_csv, script_args, engine, project_dir, mounts):
     ray_port, ray_port_count = enb.cluster.ray_ports(script_args)
     remote_cluster = enb.cluster.Cluster(nodes, engine, image_name(project_dir), project_dir, ray_port,
                                          ray_port_count, mounts)
+    if dry_run:
+        remote_cluster.status_dir = os.path.join(tempfile.gettempdir(), "enb_cluster_<random>")
+    else:
+        remote_cluster.status_dir = tempfile.mkdtemp(prefix="enb_cluster_")
+        atexit.register(shutil.rmtree, remote_cluster.status_dir, ignore_errors=True)
     extra_args = ["--network=host", "-e", f"{enb.parallel_ray.CLUSTER_HEAD_IP_VARIABLE}={remote_cluster.head_ip}",
+                  "-e", f"{enb.parallel_ray.CLUSTER_NODES_VARIABLE}={len(nodes)}",
+                  "-e", f"{enb.parallel_ray.CLUSTER_FAILED_FILE_VARIABLE}="
+                        f"{enb.cluster.STATUS_DIR_IN_CONTAINER}/{enb.cluster.FAILED_FILE_NAME}",
+                  "-v", f"{remote_cluster.status_dir}:{enb.cluster.STATUS_DIR_IN_CONTAINER}",
                   "-v", f"{cluster_csv}:{cluster_csv}:ro"]
     return remote_cluster, extra_args
 
@@ -1046,7 +1057,7 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
         script_args = enb.cluster.absolute_cluster_option(script_args)
         mounts = symlink_mounts(project_dir, max_depth=symlink_depth)
         remote_cluster, extra_args = _create_cluster(cluster_csv, script_args, found_engine or engine or "podman",
-                                                     project_dir, mounts)
+                                                     project_dir, mounts, dry_run)
     commands = run_commands(project_dir, stages, found_engine or engine or "podman", script_args, engine_opts,
                             symlink_depth=symlink_depth, mounts=mounts, extra_args=extra_args)
     stage_names = [name for _, name in stages]

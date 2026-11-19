@@ -161,12 +161,13 @@ class TestCluster(unittest.TestCase):
     def test_start_command(self):
         command = cluster.node_start_command(self.node, "enb-run-p", self.project, 11000, 1000,
                                              [("/data", "/data")])
-        for expected in ("podman run -d --rm --name enb-ray-", "--network=host", "--userns=keep-id",
+        for expected in ("podman run -d --rm --name enb-ray-", "--network=host",
                          '-v "$HOME"/', ":/work", "-v /data:/data", "enb-run-p ray start --block",
                          "--address=192.0.2.1:11000", "--node-ip-address=192.0.2.2", "--num-cpus=4",
                          "--max-worker-port=11999"):
             self.assertIn(expected, command)
         self.assertNotIn("sudo", command)
+        self.assertNotIn("--userns", command)
 
     def test_start_and_stop(self):
         remote_cluster = self.make(mounts=[("/data", "/data"), ("/gone", "/gone")])
@@ -233,7 +234,7 @@ class TestClusterFromIni(unittest.TestCase):
         output = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout).replace("\n", "").replace("'", "")
         for expected in ("--network=host", "ENB_CLUSTER_HEAD_IP=192.0.2.1", "ssd true", "ray start --block",
                          "port 11000:11999 proto tcp"):
-            self.assertIn(expected, output.replace("  ", " "))
+            self.assertIn(re.sub(r"\s+", "", expected), re.sub(r"\s+", "", output))
 
 
 class TestRealEntryPoint(unittest.TestCase):
@@ -261,8 +262,8 @@ class TestRealEntryPoint(unittest.TestCase):
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
         self.assertEqual(0, result.returncode, result.stdout)
         output = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout).replace("\n", "").replace("'", "")
-        self.assertIn("ssd true", output.replace("  ", " "))
-        self.assertIn("ENB_CLUSTER_HEAD_IP=192.0.2.1", output.replace("  ", " "))
+        self.assertIn("ssdtrue", re.sub(r"\s+", "", output))
+        self.assertIn("ENB_CLUSTER_HEAD_IP=192.0.2.1", re.sub(r"\s+", "", output))
 
 
 class TestHeadCommand(unittest.TestCase):
@@ -276,6 +277,49 @@ class TestHeadCommand(unittest.TestCase):
             self.assertNotIn(removed, command)
         self.assertNotIn("--node-ip-address", parallel_ray.head_start_command(11000, 1000))
         self.assertNotIn("--num-cpus", parallel_ray.head_start_command(11000, 1000))
+
+
+class TestMountFailure(TestCluster):
+    def test_process_group_not_session_and_real_error_is_reported(self):
+        process = mock.Mock()
+        process.poll.return_value = 1
+        process.returncode = 1
+        process.stderr.read.return_value = b"Err: cannot create pgrp\n"
+
+        def run(command, input_pipe_from=None):
+            self.recorder.calls.append((list(command), input_pipe_from))
+            return (32, "") if "mountpoint" in " ".join(command) else (0, "")
+
+        with mock.patch.object(cluster, "run", run), \
+                mock.patch.object(cluster.shutil, "which", return_value="/usr/bin/dpipe"), \
+                mock.patch.object(cluster, "sftp_server_path", return_value="/usr/lib/openssh/sftp-server"), \
+                mock.patch.object(cluster.subprocess, "Popen", return_value=process) as popen:
+            with self.assertRaisesRegex(RuntimeError, r"dpipe exit status 1.*status 32.*cannot create pgrp"):
+                cluster.mount_data(self.node, self.project, "/data/x")
+        self.assertNotIn("start_new_session", popen.call_args.kwargs)
+
+
+class TestWaitForNodes(unittest.TestCase):
+    def test_wait_until_joined_or_failed_or_timeout(self):
+        import enb.parallel_ray as parallel_ray
+        clock = [0]
+        sleeps = []
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            clock[0] += seconds
+
+        joined_counts = iter([0, 0, 1, 2])
+        self.assertEqual((2, 0), parallel_ray.wait_until_nodes_joined(
+            lambda: next(joined_counts), lambda: 0, 2, 100, 2, sleep, lambda: clock[0]))
+        self.assertEqual(3, len(sleeps))
+        clock[0] = 0
+        self.assertEqual((1, 1), parallel_ray.wait_until_nodes_joined(
+            lambda: 1, lambda: 1, 2, 100, 2, sleep, lambda: clock[0]))
+        clock[0] = 0
+        self.assertEqual((0, 0), parallel_ray.wait_until_nodes_joined(
+            lambda: 0, lambda: 0, 1, 10, 2, sleep, lambda: clock[0]))
+        self.assertGreaterEqual(clock[0], 10)
 
 
 class TestManagedHead(unittest.TestCase):
@@ -311,7 +355,7 @@ class TestRunWithCluster(unittest.TestCase):
         for expected in ("--network=host", "ENB_CLUSTER_HEAD_IP=192.0.2.1", csv_path + ":ro", "ssd true",
                          "rsync", "ray start --block", "sudo ufw allow in on eno1 from 192.0.2.1",
                          "sudo ufw allow in on enp7s0 from 192.0.2.2"):
-            self.assertIn(expected, output.replace("  ", " "))
+            self.assertIn(re.sub(r"\s+", "", expected), re.sub(r"\s+", "", output))
 
 
 if __name__ == "__main__":

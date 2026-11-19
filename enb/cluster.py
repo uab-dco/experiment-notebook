@@ -42,6 +42,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import threading
 import time
 
@@ -77,6 +78,10 @@ SFTP_SERVER_CANDIDATES = ("/usr/lib/openssh/sftp-server", "/usr/lib/ssh/sftp-ser
 SSHFS_OPTIONS = ("slave,ro,kernel_cache,auto_cache,cache_timeout=86400,attr_timeout=86400,entry_timeout=86400,"
                  "negative_timeout=86400")
 MOUNT_WAIT_SECONDS = 20
+#: Name of the file (in the status dir of the cluster) with the addresses of the nodes that could not start
+FAILED_FILE_NAME = "failed"
+#: Where the status dir of the cluster is mounted in the stage container
+STATUS_DIR_IN_CONTAINER = "/enb_cluster"
 #: A mount path of a node starting with this is relative to the home of the user of the node
 HOME_PREFIX = "~/"
 SSH_HELP = ("`ssh {address} true` must work without any interaction (enb calls ssh with BatchMode=yes, and only "
@@ -373,10 +378,14 @@ def mount_data(node, project_dir, path):
     if status != 0:
         raise RuntimeError(f"Cannot create the mount point of {path} in {node.address}: {output.strip()}")
     unmount_data(node, project_dir, path)
+    # A process group of its own, to stop the whole pipe; not a session of its own: dpipe aborts with
+    # "cannot create pgrp" if it is a session leader
+    group = dict(process_group=0) if sys.version_info >= (3, 11) else dict(preexec_fn=os.setpgrp)
     # pylint: disable=consider-using-with
     process = subprocess.Popen(mount_data_command(node, project_dir, path), stdout=subprocess.DEVNULL,
-                               stderr=subprocess.PIPE, start_new_session=True)
+                               stderr=subprocess.PIPE, **group)
     deadline = time.time() + MOUNT_WAIT_SECONDS
+    status = None
     while time.time() < deadline:
         status, _ = run_ssh(node, remote_command(["mountpoint", "-q", _home_mountpoint(project_dir, path)]),
                             retries=0)
@@ -386,7 +395,9 @@ def mount_data(node, project_dir, path):
             break
         time.sleep(1)
     stop_process(process)
-    raise RuntimeError(f"Cannot mount {path} in {node.address} with sshfs (is sshfs installed there?)")
+    error_output = process.stderr.read().decode(errors="replace").strip()
+    raise RuntimeError(f"Cannot mount {path} in {node.address} with sshfs: dpipe exit status {process.returncode}, "
+                       f"`mountpoint -q` status {status} in the node. Output of dpipe/ssh: {error_output!r}")
 
 
 def stop_process(process):
@@ -411,8 +422,9 @@ def node_start_command(node, image, project_dir, head_port, port_count, mounts=(
     """Return the command line (a string) that the remote shell runs to start the ray node in a detached
     container, with host networking, the same image and /work as in the head, and the given extra mounts, a list of
     (path, container_path) that exist in the node."""
-    user_args = ["--userns=keep-id"] if os.path.basename(node.engine) == "podman" \
-        else ["--user", Raw('"$(id -u):$(id -g)"')]
+    # Rootless podman: no --userns=keep-id, so that root of the container is the user of the node, who owns the sshfs
+    # mounts of the data (with keep-id, crun cannot access them: "cannot stat /proc/self/fd/N: Permission denied")
+    user_args = [] if os.path.basename(node.engine) == "podman" else ["--user", Raw('"$(id -u):$(id -g)"')]
     ram = Raw("--shm-size=$(awk '/MemTotal/ {printf \"%d\", $2 * 1024 * 0.9}' /proc/meminfo)")
     work = Raw(f'"$HOME"/{shlex.quote(remote_project_dir(project_dir))}:{CONTAINER_PROJECT_DIR}')
     parts = [node.engine, "run", "-d", "--rm", "--name", container_name(project_dir), "--network=host",
@@ -486,6 +498,9 @@ class Cluster:
         self._stop_event = None
         self.started = []
         self._data_mounts = []
+        #: Folder shared with the head (the stage container), where the nodes that cannot start are written, one
+        #: address per line, in FAILED_FILE_NAME, so that the head does not wait for them
+        self.status_dir = None
 
     @property
     def head_ip(self):
@@ -516,6 +531,12 @@ class Cluster:
         if failures:
             raise RuntimeError("\n".join(f"{node.address}: {ex}" for node, ex in failures))
 
+    def _write_failed_file(self, text, append=False):
+        """Write (or append) text to the file of the nodes that failed to start, if there is a status dir."""
+        if self.status_dir:
+            with open(os.path.join(self.status_dir, FAILED_FILE_NAME), "a" if append else "w") as failed_file:
+                failed_file.write(text)
+
     def dry_run_commands(self):
         """Return the list of the commands, as text, that enb run runs on the host (and in the nodes) for each node,
         for the --dry-run option."""
@@ -540,6 +561,7 @@ class Cluster:
         """In a thread, wait for the head to accept connections and then start the ray node of every cluster node.
         Nodes that cannot start are reported and skipped. Call stop() when the stage ends."""
         self._stop_event = threading.Event()
+        self._write_failed_file("")
 
         def work():
             if not wait_for_head(self.head_ip, self.ray_port, self._stop_event):
@@ -567,6 +589,7 @@ class Cluster:
                     self.started.append(node)
                 else:
                     enb.logger.warn(f"enb cluster: continuing without {node.address}: {ex}")
+                    self._write_failed_file(node.address + "\n", append=True)
 
         self._thread = threading.Thread(target=work, daemon=True)
         self._thread.start()
