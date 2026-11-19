@@ -1634,7 +1634,12 @@ class ATable(metaclass=MetaTable):
             if not any(weights):
                 budget = None  # no known input sizes: nothing to limit
         if budget is None:
-            pending_ids = [starter() for starter in starters]
+            pending_ids = []
+            for starter in starters:
+                pending_ids.append(starter())
+                if progress_tracker:
+                    # Starting a row can take long (e.g., serializing it for ray): show the jobs meanwhile
+                    progress_tracker.update_running_jobs(len(pending_ids))
         else:
             pending_ids = None
 

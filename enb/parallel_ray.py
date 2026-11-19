@@ -673,6 +673,17 @@ def get(ids, **kwargs):
     return ray.get(ids, **kwargs)
 
 
+def cluster_cpu_count():
+    """Return the total number of CPUs of the ray cluster (the head and all its nodes), or None if ray is not
+    in use or not started yet."""
+    if not _ray_present or not is_ray_enabled() or not ray.is_initialized():
+        return None
+    try:
+        return int(ray.cluster_resources().get("CPU", 0)) or None
+    except Exception:  # pylint: disable=broad-except
+        return None
+
+
 def get_completed_pending_ids(ids, timeout=0):
     """Return the list of completed and pending ids.
     """

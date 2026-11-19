@@ -113,5 +113,20 @@ class TestNoBanner(unittest.TestCase):
         self.assertNotIn("Powered by", result.stdout)
 
 
+
+class TestJobsBarWithRay(unittest.TestCase):
+    def test_max_jobs_are_the_cpus_of_the_cluster(self):
+        from unittest import mock
+        tracker = progress.ProgressTracker(enb.atable.ATable(index="i"), row_count=100, chunk_size=None)
+        local_cpus = tracker.max_jobs
+        with mock.patch.object(enb.parallel_ray, "cluster_cpu_count", return_value=local_cpus + 12):
+            tracker._max_jobs_checked_at = 0
+            tracker.update_running_jobs(10 ** 6)
+            self.assertEqual(local_cpus + 12, tracker.max_jobs)
+            self.assertEqual(local_cpus + 12, tracker.running_jobs)
+        with mock.patch.object(enb.parallel_ray, "cluster_cpu_count", return_value=None):
+            tracker.update_running_jobs(3)
+            self.assertEqual(3, tracker.running_jobs)
+
 if __name__ == '__main__':
     unittest.main()

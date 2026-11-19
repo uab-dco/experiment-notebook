@@ -5,6 +5,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2024/01/01"
 
 import os
+import time
 import math
 import inspect
 import collections
@@ -111,6 +112,7 @@ class ProgressTracker(rich.live.Live):
         cpu_limit = enb.config.options.cpu_limit
         #: Number of jobs that can run at the same time, and number of jobs currently running (an estimate)
         self.max_jobs = cpu_limit if cpu_limit and cpu_limit > 0 else (os.cpu_count() or 1)
+        self._max_jobs_checked_at = 0
         self.running_jobs = 0
         #: Short gerund (e.g. "saving") shown in the jobs bar instead of the running/allowed jobs count while
         #: the main process is known to be busy with something that is not row computation (see :meth:`activity`).
@@ -204,7 +206,22 @@ class ProgressTracker(rich.live.Live):
         """Set the number of jobs (rows being computed) that are running at this moment, shown in the
         jobs bar. It is capped to the number of jobs that can run at the same time.
         """
+        self._refresh_max_jobs()
         self.running_jobs = max(0, min(self.max_jobs, running_jobs))
+
+    #: Seconds between two queries of the number of CPUs of the ray cluster
+    MAX_JOBS_REFRESH_SECONDS = 2
+
+    def _refresh_max_jobs(self):
+        """With ray, the number of jobs that can run at the same time is the number of CPUs of the whole cluster
+        (the head and the remote nodes, which may join after the table started), not those of this host."""
+        now = time.time()
+        if now - self._max_jobs_checked_at < self.MAX_JOBS_REFRESH_SECONDS:
+            return
+        self._max_jobs_checked_at = now
+        cluster_cpus = enb.parallel_ray.cluster_cpu_count()
+        if cluster_cpus:
+            self.max_jobs = cluster_cpus
 
     @contextlib.contextmanager
     def activity(self, name):
