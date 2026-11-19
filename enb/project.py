@@ -28,6 +28,7 @@ import urllib.parse
 import urllib.request
 
 import enb
+import enb.cluster
 
 RUN_DIR_NAME = "run"
 #: Folder of the user configuration dir (see enb.user_config_dir) where the container definitions are stored
@@ -829,10 +830,11 @@ def gpu_args(engine, engine_opts=()):
 
 
 def run_commands(project_dir, stages, engine, script_args=(), engine_opts=(),
-                 symlink_depth=DEFAULT_SYMLINK_SCAN_DEPTH):
+                 symlink_depth=DEFAULT_SYMLINK_SCAN_DEPTH, mounts=None, extra_args=()):
     """Return the list of commands (argument lists) that build the image and run each stage,
     passing script_args to every stage script. engine_opts are extra options of `<engine> run`.
-    symlink_depth is passed to :func:`symlink_mounts`."""
+    symlink_depth is passed to :func:`symlink_mounts`, unless mounts (its result) is given.
+    extra_args are further options of `<engine> run` of the stages, before engine_opts."""
     engine_opts = list(engine_opts)
     project_dir = os.path.abspath(project_dir)
     image = image_name(project_dir)
@@ -844,10 +846,13 @@ def run_commands(project_dir, stages, engine, script_args=(), engine_opts=(),
     # A pseudo-terminal (when we have one) makes the stage output, including progress bars, appear in real time
     tty_args = (["-i"] if sys.stdin.isatty() else []) + (["-t"] if sys.stdout.isatty() else [])
     # Symlinks to data outside the project (the recommended way to provide datasets) are mounted where the link points
-    link_args = [a for host, cont in symlink_mounts(project_dir, max_depth=symlink_depth) for a in ("-v", f"{host}:{cont}")]
+    if mounts is None:
+        mounts = symlink_mounts(project_dir, max_depth=symlink_depth)
+    link_args = [a for host, cont in mounts for a in ("-v", f"{host}:{cont}")]
     for _, script in stages:
         commands.append([engine, "run", "--rm", *tty_args, "-e", "PYTHONUNBUFFERED=1", *user_args,
-                         *default_shm_size_args(engine_opts), *gpu_args(engine, engine_opts)[0], *engine_opts, "-v", f"{project_dir}:/work", *link_args,
+                         *default_shm_size_args(engine_opts), *gpu_args(engine, engine_opts)[0], *extra_args, *engine_opts,
+                         "-v", f"{project_dir}:/work", *link_args,
                          "-w", "/work", image, "python", script, *script_args])
     return commands
 
@@ -892,6 +897,30 @@ def split_run_args(tokens):
     return engine, dry_run, stage, tokens, engine_opts, symlink_depth
 
 
+def _create_cluster(cluster_csv, script_args, engine, project_dir, mounts):
+    """Return (cluster, extra_args): the :class:`enb.cluster.Cluster` of the remote nodes defined in the CSV, and the
+    options of `<engine> run` that the stages need to be its head (host networking, the address to advertise and the
+    CSV itself, mounted read-only at the same path)."""
+    nodes = enb.cluster.read_cluster_csv(cluster_csv)
+    ray_port, ray_port_count = enb.cluster.ray_ports(script_args)
+    remote_cluster = enb.cluster.Cluster(nodes, engine, image_name(project_dir), project_dir, ray_port,
+                                         ray_port_count, mounts)
+    extra_args = ["--network=host", "-e", f"{enb.parallel_ray.CLUSTER_HEAD_IP_VARIABLE}={remote_cluster.head_ip}",
+                  "-v", f"{cluster_csv}:{cluster_csv}:ro"]
+    return remote_cluster, extra_args
+
+
+def _call_with_cluster(command, project_dir, remote_cluster, first_stage):
+    """Run the command of a stage, with the remote nodes of the cluster joining its ray head while it runs."""
+    if first_stage:
+        remote_cluster.prepare()
+    remote_cluster.start_when_head_is_up()
+    try:
+        return subprocess.call(command, cwd=project_dir)
+    finally:
+        remote_cluster.stop()
+
+
 def run_project(selector=None, project_dir=".", engine=None, dry_run=False, script_args=(), engine_opts=(),
                 symlink_depth=None):
     """Run the selected stages of the project in the container. Return the exit status.
@@ -922,12 +951,27 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
     if gpu_message:
         enb.logger.warn(gpu_message)
     sync_project_dependencies(project_dir)
+    remote_cluster, mounts, extra_args = None, None, ()
+    cluster_csv = enb.cluster.cluster_csv_path(script_args)
+    if cluster_csv:
+        script_args = enb.cluster.absolute_cluster_option(script_args)
+        mounts = symlink_mounts(project_dir, max_depth=symlink_depth)
+        remote_cluster, extra_args = _create_cluster(cluster_csv, script_args, found_engine or engine or "podman",
+                                                     project_dir, mounts)
     commands = run_commands(project_dir, stages, found_engine or engine or "podman", script_args, engine_opts,
-                            symlink_depth=symlink_depth)
+                            symlink_depth=symlink_depth, mounts=mounts, extra_args=extra_args)
     stage_names = [name for _, name in stages]
+    if remote_cluster is not None:
+        enb.logger.info(enb.cluster.ufw_message(remote_cluster.nodes, remote_cluster.ray_port,
+                                                remote_cluster.ray_port_count))
     for index, command in enumerate(commands):
         if dry_run:
             print("+ " + shlex.join(command))
+            if remote_cluster is not None and index == 0:
+                for line in remote_cluster.dry_run_commands():
+                    print("+ " + line)
+                print("\n" + enb.cluster.ufw_message(remote_cluster.nodes, remote_cluster.ray_port,
+                                                      remote_cluster.ray_port_count) + "\n")
             sys.stdout.flush()
             continue
         # Only the image build is captured; the stages run with the terminal attached, untouched
@@ -941,7 +985,10 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
                 write_build_hash(project_dir)
         else:
             enb.logger.verbose(f"enb run: running {stage_names[index - 1]}")
-            status = subprocess.call(command, cwd=project_dir)
+            if remote_cluster is None:
+                status = subprocess.call(command, cwd=project_dir)
+            else:
+                status = _call_with_cluster(command, project_dir, remote_cluster, first_stage=index == 1)
             if status != 0:
                 enb.logger.error(f"enb run: {stage_names[index - 1]} failed (status {status})")
         if status != 0:

@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Tests for the host-side management of multi-host ray clusters (enb/cluster.py) and its use by `enb run`.
+No ssh, rsync or container engine is needed: the processes are replaced by a recorder.
+"""
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+import enb.cluster as cluster
+import enb.project as project
+
+CSV = """# comment
+address,node_ip,node_interface,head_ip,head_interface,engine,image,cpu_limit
+ssd,192.0.2.2,eno1,192.0.2.1,enp7s0,,,8
+other,192.0.2.3,eth3,192.0.2.1,enp8s0,docker,registry/x:1,
+"""
+
+
+def write(directory, name, text):
+    path = os.path.join(directory, name)
+    with open(path, "w") as output:
+        output.write(text)
+    return path
+
+
+class TestClusterCsv(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_read(self):
+        nodes = cluster.read_cluster_csv(write(self.tmp.name, "c.csv", CSV))
+        self.assertEqual(2, len(nodes))
+        self.assertEqual(cluster.ClusterNode("ssd", "192.0.2.2", "eno1", "192.0.2.1", "enp7s0", "podman", None, 8),
+                         nodes[0])
+        self.assertEqual("docker", nodes[1].engine)
+        self.assertEqual("registry/x:1", nodes[1].image)
+        self.assertIsNone(nodes[1].cpu_limit)
+
+    def test_missing_column(self):
+        with self.assertRaisesRegex(ValueError, "node_interface"):
+            cluster.read_cluster_csv(write(self.tmp.name, "c.csv", "address,node_ip,head_ip,head_interface\na,b,c,d\n"))
+
+    def test_empty_value_and_bad_address(self):
+        header = "address,node_ip,node_interface,head_ip,head_interface\n"
+        with self.assertRaisesRegex(ValueError, "node_ip"):
+            cluster.read_cluster_csv(write(self.tmp.name, "c.csv", header + "a,,i,h,j\n"))
+        with self.assertRaisesRegex(ValueError, "address"):
+            cluster.read_cluster_csv(write(self.tmp.name, "c.csv", header + "-oProxyCommand=x,n,i,h,j\n"))
+
+    def test_different_head_ips(self):
+        header = "address,node_ip,node_interface,head_ip,head_interface\n"
+        with self.assertRaisesRegex(ValueError, "head_ip"):
+            cluster.read_cluster_csv(write(self.tmp.name, "c.csv", header + "a,n1,i,h1,j\nb,n2,i,h2,j\n"))
+
+    def test_script_options(self):
+        self.assertIsNone(cluster.cluster_csv_path(["--x", "1"]))
+        self.assertEqual(os.path.abspath("a.csv"), cluster.cluster_csv_path(["--ssh_csv", "a.csv"]))
+        self.assertEqual(os.path.abspath("b.csv"), cluster.cluster_csv_path(["--ssh_cluster_csv_path=b.csv"]))
+        self.assertEqual(["--ssh_csv", os.path.abspath("a.csv"), "-v"],
+                         cluster.absolute_cluster_option(["--ssh_csv", "a.csv", "-v"]))
+        self.assertEqual((12000, 100), cluster.ray_ports(["--ray_port", "12000", "--ray_port_count=100"]))
+
+
+class TestPortsAndFirewall(unittest.TestCase):
+    NODES = [cluster.ClusterNode("ssd", "192.0.2.2", "eno1", "192.0.2.1", "enp7s0")]
+
+    def test_reserved_ports(self):
+        cluster.check_ray_ports(11000, 1000)
+        for port, count in ((4000, 1000), (4665, 10), (11000, 3), (70000, 10)):
+            with self.assertRaises(ValueError):
+                cluster.check_ray_ports(port, count)
+
+    def test_ufw_rules_name_the_interface_and_the_peer(self):
+        rules = cluster.ufw_rules(self.NODES, 11000, 1000)
+        self.assertEqual([
+            ("head", "sudo ufw allow in on enp7s0 from 192.0.2.2 to any port 11000:11999 proto tcp "
+                     "comment 'enb-ray'"),
+            ("ssd", "sudo ufw allow in on eno1 from 192.0.2.1 to any port 11000:11999 proto tcp "
+                    "comment 'enb-ray'")], rules)
+        self.assertNotIn("michelle", " ".join(c for _, c in rules).lower())
+
+
+class Recorder:
+    """Replacement of enb.cluster.run: records the commands and answers them."""
+
+    def __init__(self, local_id="sha256:abc", remote_id="sha256:old"):
+        self.calls = []
+        self.local_id, self.remote_id = local_id, remote_id
+
+    def __call__(self, command, input_pipe_from=None):
+        self.calls.append((list(command), input_pipe_from))
+        text = " ".join(command)
+        if command[0] == "ssh" and "image inspect" in text:
+            return 0, self.remote_id + "\n"
+        if command[:3] == ["podman", "image", "inspect"]:
+            return 0, self.local_id + "\n"
+        if command[0] == "ssh" and "ps -q" in text:
+            return 0, "abcdef\n"
+        if command[0] == "ssh" and "test -e" in text:
+            return 0, "/data\n"
+        return 0, ""
+
+    def texts(self):
+        return [" ".join(c) for c, _ in self.calls]
+
+
+class TestCluster(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.project = os.path.join(self.tmp.name, "my proj")
+        os.makedirs(self.project)
+        self.node = cluster.ClusterNode("ssd", "192.0.2.2", "eno1", "192.0.2.1", "enp7s0", cpu_limit=4)
+        self.recorder = Recorder()
+        patcher = mock.patch.object(cluster, "run", self.recorder)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(cluster.time, "sleep", lambda *_: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def make(self, node=None, mounts=()):
+        return cluster.Cluster([node or self.node], "podman", "enb-run-p", self.project, 11000, 1000, mounts)
+
+    def test_ssh_only_gets_the_address(self):
+        command = cluster.ssh_command(self.node, "true")
+        self.assertEqual(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "ssd", "true"], command)
+
+    def test_prepare_sends_the_image_and_the_code(self):
+        self.make().prepare()
+        texts = self.recorder.texts()
+        self.assertTrue(any(t.endswith("ssd true") for t in texts))
+        load = [(c, p) for c, p in self.recorder.calls if c[-1] == "podman load"]
+        self.assertEqual(1, len(load))
+        self.assertEqual(["podman", "save", "enb-run-p"], load[0][1])
+        rsync = [c for c, _ in self.recorder.calls if c[0] == "rsync"]
+        self.assertEqual(1, len(rsync))
+        self.assertTrue(rsync[0][-1].startswith("ssd:.config/enb/remote/-"))
+        self.assertTrue(rsync[0][-1].endswith("-my proj/"))
+        self.assertIn("--exclude=/run", rsync[0])
+
+    def test_prepare_does_not_send_an_image_the_node_has(self):
+        self.recorder.remote_id = self.recorder.local_id
+        self.make().prepare()
+        self.assertFalse(any(c[-1] == "podman load" for c, _ in self.recorder.calls))
+
+    def test_prepare_does_not_send_the_image_if_the_node_has_its_own(self):
+        node = cluster.ClusterNode("ssd", "192.0.2.2", "eno1", "192.0.2.1", "enp7s0", image="reg/x:1")
+        self.make(node).prepare()
+        self.assertFalse(any(c[-1] == "podman load" for c, _ in self.recorder.calls))
+
+    def test_prepare_fails_with_instructions_if_ssh_fails(self):
+        def failing(command, input_pipe_from=None):
+            return 255, "Permission denied"
+        with mock.patch.object(cluster, "run", failing):
+            with self.assertRaisesRegex(RuntimeError, "ssd true.*without any interaction"):
+                self.make().prepare()
+
+    def test_start_command(self):
+        command = cluster.node_start_command(self.node, "enb-run-p", self.project, 11000, 1000,
+                                             [("/data", "/data")])
+        for expected in ("podman run -d --rm --name enb-ray-", "--network=host", "--userns=keep-id",
+                         '-v "$HOME"/', ":/work", "-v /data:/data", "enb-run-p ray start --block",
+                         "--address=192.0.2.1:11000", "--node-ip-address=192.0.2.2", "--num-cpus=4",
+                         "--max-worker-port=11999"):
+            self.assertIn(expected, command)
+        self.assertNotIn("sudo", command)
+
+    def test_start_and_stop(self):
+        remote_cluster = self.make(mounts=[("/data", "/data"), ("/gone", "/gone")])
+        with mock.patch.object(cluster, "wait_for_head", return_value=True), \
+                mock.patch.object(cluster, "mount_data", side_effect=RuntimeError("no dpipe")), \
+                mock.patch.object(cluster.enb.logger, "warn") as warn:
+            remote_cluster.start_when_head_is_up()
+            remote_cluster._thread.join()
+            self.assertEqual([self.node], remote_cluster.started)
+            self.assertTrue(any("/gone" in str(c) for c in warn.call_args_list))
+        started = [t for t in self.recorder.texts() if "run -d" in t]
+        self.assertEqual(1, len(started))
+        self.assertIn("-v /data:/data", started[0])
+        self.assertNotIn("/gone:/gone", started[0])
+        remote_cluster.stop()
+        self.assertTrue(self.recorder.texts()[-1].endswith("rm -f " + cluster.container_name(self.project)))
+        self.assertEqual([], remote_cluster.started)
+
+
+class TestDataMount(TestCluster):
+    def test_missing_path_is_mounted_with_sshfs_and_bind_mounted(self):
+        remote_cluster = self.make(mounts=[("/data", "/data"), ("/big/ds", "/big/ds")])
+        process = mock.Mock()
+        with mock.patch.object(cluster, "wait_for_head", return_value=True), \
+                mock.patch.object(cluster, "mount_data", return_value=process) as mount, \
+                mock.patch.object(cluster, "stop_process") as stop:
+            remote_cluster.start_when_head_is_up()
+            remote_cluster._thread.join()
+            mount.assert_called_once_with(self.node, remote_cluster.project_dir, "/big/ds")
+            started = [t for t in self.recorder.texts() if "run -d" in t][0]
+            self.assertIn("-v /data:/data", started)
+            self.assertIn('-v "$HOME"/', started)
+            self.assertIn("-data/-big-ds':/big/ds", started)
+            remote_cluster.stop()
+            stop.assert_called_once_with(process)
+        self.assertTrue(any("fusermount3 -u" in t for t in self.recorder.texts()))
+
+    def test_mount_command(self):
+        command = cluster.mount_data_command(self.node, self.project, "/data/paper123_datasets")
+        self.assertEqual("dpipe", command[0])
+        self.assertEqual(["-R", "="], command[2:4])
+        self.assertEqual(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "ssd"], command[4:10])
+        self.assertIn("sshfs :/data/paper123_datasets", command[-1])
+        self.assertIn("slave,ro,", command[-1])
+        self.assertIn("kernel_cache", command[-1])
+        self.assertIn("-data/", command[-1])
+
+
+class TestManagedHead(unittest.TestCase):
+    def test_project_path_in_the_nodes(self):
+        import enb.parallel_ray as parallel_ray
+        with mock.patch.dict(os.environ, {parallel_ray.CLUSTER_HEAD_IP_VARIABLE: "192.0.2.1"}):
+            self.assertEqual("192.0.2.1", parallel_ray.managed_head_ip())
+            self.assertEqual("/work", parallel_ray.remote_project_path())
+        with mock.patch.dict(os.environ):
+            os.environ.pop(parallel_ray.CLUSTER_HEAD_IP_VARIABLE, None)
+            self.assertIsNone(parallel_ray.managed_head_ip())
+            self.assertNotEqual("/work", parallel_ray.remote_project_path())
+
+
+class TestRunWithCluster(unittest.TestCase):
+    def test_dry_run_shows_every_step(self):
+        import re
+        import subprocess
+        import sys
+        enb_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with tempfile.TemporaryDirectory() as tmp:
+            project_dir = os.path.join(tmp, "proj")
+            os.makedirs(project_dir)
+            write(project_dir, "s0_a.py", "")
+            csv_path = write(tmp, "c.csv", CSV)
+            env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(tmp, "config"),
+                       PYTHONPATH=enb_root + os.pathsep + os.environ.get("PYTHONPATH", ""))
+            result = subprocess.run([sys.executable, "-m", "enb", "run", "--dry-run", "0", "--ssh_csv", csv_path],
+                                    cwd=project_dir, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True, check=False)
+        self.assertEqual(0, result.returncode, result.stdout)
+        output = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout).replace("\n", "").replace("'", "")
+        for expected in ("--network=host", "ENB_CLUSTER_HEAD_IP=192.0.2.1", csv_path + ":ro", "ssd true",
+                         "rsync", "ray start --block", "sudo ufw allow in on eno1 from 192.0.2.1",
+                         "sudo ufw allow in on enp7s0 from 192.0.2.2"):
+            self.assertIn(expected, output.replace("  ", " "))
+
+
+if __name__ == "__main__":
+    unittest.main()

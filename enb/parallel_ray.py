@@ -49,6 +49,23 @@ _ray_cli_present = shutil.which("ray") is not None
 _ray_disabled_warning_issued = False
 
 
+#: Environment variable that `enb run` sets in the stage container when the remote nodes of the cluster are managed
+#: by the host (see enb.cluster): its value is the address that the head advertises.
+CLUSTER_HEAD_IP_VARIABLE = "ENB_CLUSTER_HEAD_IP"
+#: Where the project is mounted in the containers of all the nodes of a cluster managed by `enb run`
+MANAGED_PROJECT_DIR = "/work"
+
+
+def managed_head_ip():
+    """Return the address the head advertises if the remote nodes are started by `enb run` on the host, else None."""
+    return os.environ.get(CLUSTER_HEAD_IP_VARIABLE) or None
+
+
+def remote_project_path():
+    """Return the path of the project in the remote nodes."""
+    return MANAGED_PROJECT_DIR if managed_head_ip() else RemoteNode.remote_project_mount_path
+
+
 def is_ray_enabled():
     """Return True if and only if ray is available and the current platform
     is one of the supported for ray clustering (currently only linux).
@@ -81,6 +98,10 @@ def is_ray_enabled():
                 "but ray is not currently supported on Windows.")
             _ray_disabled_warning_issued = True
         return False
+
+    # The ssh, sshfs and dpipe tools are used by the host, not here, when `enb run` manages the nodes
+    if managed_head_ip():
+        return True
 
     # ray is disabled in any of the needed tools are missing
     failing_tool = None
@@ -135,7 +156,7 @@ class HeadNode:
             random.choices(string.ascii_letters, k=128))
         # List of RemoteNode instances started by this head node
         self.remote_nodes = []
-        self.address = self.get_node_ip()
+        self.address = managed_head_ip() or self.get_node_ip()
 
     def start(self):
         """Start or restart a ray head node.
@@ -148,9 +169,11 @@ class HeadNode:
                                 f"Input={repr(invocation)}].\n"
                                 f"Output={repr(output)}")
 
+        managed = managed_head_ip()
         with logger.info_context(f"Starting ray on port {self.ray_port}"):
             invocation = f"ray start --head " \
                          f"--include-dashboard false " \
+                         + (f"--node-ip-address {managed} " if managed else "") + \
                          f"--port {self.ray_port} " \
                          f"--ray-client-server-port {self.ray_port + 1} " \
                          f"--node-manager-port {self.ray_port + 2} " \
@@ -158,7 +181,7 @@ class HeadNode:
                          f"--gcs-server-port  {self.ray_port + 4} " \
                          f"--min-worker-port  {self.ray_port + 5} " \
                          f"--max-worker-port  {self.ray_port + self.ray_port_count - 1} " \
-                         f"--redis-password='{self.session_password}' " \
+                         + ("" if managed else f"--redis-password='{self.session_password}' ") \
                          + (
                              f" --num-cpus {options.cpu_limit}" if options.cpu_limit else "")
             status, output = subprocess.getstatusoutput(invocation)
@@ -177,8 +200,8 @@ class HeadNode:
                    and m.__name__ not in options._initial_module_names
                    and not m.__name__.startswith("_")]
 
-            ray.init(address=f"localhost:{self.ray_port}",
-                     _redis_password=self.session_password,
+            ray.init(address=f"{managed or 'localhost'}:{self.ray_port}",
+                     **({} if managed else dict(_redis_password=self.session_password)),
                      runtime_env=dict(
                          env_vars=dict(
                              # List of modules to import when enb is imported remotely
@@ -187,16 +210,16 @@ class HeadNode:
                              _head_node_ip=enb.misc.get_node_ip(),
                              # Add the remotely mounted project to sys.path so that ray
                              # can perform adequate deserialization
-                             PYTHONPATH=str(RemoteNode.remote_project_mount_path
+                             PYTHONPATH=str(remote_project_path()
                                             if options.ssh_cluster_csv_path else options.project_root),
                          ),
                          # Workers need to chdir to the remotely mounted dir so that
                          # all imports work as expected
-                         worker_process_setup_hook=lambda: os.chdir(RemoteNode.remote_project_mount_path),
+                         worker_process_setup_hook=lambda: os.chdir(remote_project_path()),
                      ),
                      logging_level=logging.CRITICAL)
 
-        if options.ssh_cluster_csv_path:
+        if options.ssh_cluster_csv_path and not managed:
             failing_tool = None
             needed_package = None
             if not _ssh_present:
@@ -604,7 +627,7 @@ def chdir_project_root():
     the invoking script.
     """
     if is_remote_node():
-        os.chdir(os.path.expanduser(RemoteNode.remote_project_mount_path))
+        os.chdir(os.path.expanduser(remote_project_path()))
     elif not enb.is_enb_cli:
         os.chdir(options.project_root)
 
