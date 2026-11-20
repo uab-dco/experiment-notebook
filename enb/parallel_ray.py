@@ -827,34 +827,6 @@ def cluster_cpu_count():
         return None
 
 
-_last_usage_log = [0]
-
-
-def log_node_usage(period_seconds=60):
-    """In a cluster managed by `enb run`, log (verbose level, at most once every period_seconds) how many CPUs are in use
-    in each node, so that the split of the work between the nodes can be seen."""
-    if not managed_head_ip() or not _ray_present or not ray.is_initialized():
-        return
-    now = time.time()
-    if now - _last_usage_log[0] < period_seconds:
-        return
-    _last_usage_log[0] = now
-    try:
-        from ray._private import state as ray_state  # pylint: disable=import-outside-toplevel
-        total = ray_state.total_resources_per_node()
-        available = ray_state.available_resources_per_node()
-        addresses = {n["NodeID"]: n["NodeManagerAddress"] for n in ray.nodes() if n.get("Alive")}
-        parts = []
-        for node_id, resources in total.items():
-            cpus = resources.get("CPU", 0)
-            used = cpus - available.get(node_id, {}).get("CPU", 0)
-            parts.append(f"{addresses.get(node_id, node_id[:8])} {used:g}/{cpus:g}")
-    except Exception as ex:  # pylint: disable=broad-except
-        logger.debug(f"Cannot get the CPUs in use per node: {ex!r}")
-        return
-    logger.verbose("enb cluster: CPUs in use per node: " + ", ".join(parts))
-
-
 def get_completed_pending_ids(ids, timeout=0):
     """Return the list of completed and pending ids.
     """
