@@ -394,6 +394,43 @@ class TestCanonicalPathOnNodes(unittest.TestCase):
                              enb.atable.get_canonical_path("/work/datasets/raw/c3/mhdc/a.raw"))
 
 
+class TestHeadCpus(unittest.TestCase):
+    def test_head_command_accepts_zero_cpus(self):
+        import enb.parallel_ray as parallel_ray
+        self.assertIn("--num-cpus 0", parallel_ray.head_start_command(11000, 1000, "192.0.2.1", 0))
+        self.assertNotIn("--num-cpus", parallel_ray.head_start_command(11000, 1000, "192.0.2.1", None))
+        self.assertIn("--num-cpus 3", parallel_ray.head_start_command(11000, 1000, "192.0.2.1", 3))
+
+    def test_option(self):
+        options = enb.config.options
+        previous = options.ray_head_cpus
+        self.addCleanup(setattr, options, "ray_head_cpus", previous)
+        options.ray_head_cpus = 0
+        self.assertEqual(0, options.ray_head_cpus)
+        options.ray_head_cpus = None
+        self.assertIsNone(options.ray_head_cpus)
+        with self.assertRaises(ValueError):
+            options.ray_head_cpus = -1
+
+    def test_rows_no_node_can_run_are_refused_when_the_head_has_no_cpus(self):
+        import json
+        import enb.parallel_ray as parallel_ray
+        from unittest import mock
+        options = enb.config.options
+        previous = options.ray_head_cpus
+        self.addCleanup(setattr, options, "ray_head_cpus", previous)
+        filters = json.dumps([dict(node_ip="10.0.0.2", pattern="mhdc")])
+        base = os.path.abspath(options.base_dataset_dir)
+        with mock.patch.dict(os.environ, {parallel_ray.CLUSTER_FILTERS_VARIABLE: filters}):
+            options.ray_head_cpus = 0
+            with self.assertRaisesRegex(RuntimeError, "No node of the cluster can run"):
+                parallel_ray.row_resources(base + "/raw/c1/other/a.raw")
+            self.assertIsNone(parallel_ray.row_resources(base + "/raw/c3/mhdc/a.raw"))
+            options.ray_head_cpus = None
+            self.assertEqual({"enb_grp_0": parallel_ray.GROUP_RESOURCE_DEMAND},
+                             parallel_ray.row_resources(base + "/raw/c1/other/a.raw"))
+
+
 class TestDisableCluster(unittest.TestCase):
     def test_none_disables_the_cluster_silently(self):
         options = enb.config.options

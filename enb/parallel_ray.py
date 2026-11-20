@@ -223,12 +223,18 @@ def row_resources(index):
     it; None if there is no restriction."""
     filters = cluster_filters()
     if not filters:
+        if options.ray_head_cpus == 0 and managed_head_ip() and os.environ.get(CLUSTER_NODES_VARIABLE, "0") == "0":
+            raise RuntimeError("ray_head_cpus=0 but the cluster has no remote node to compute the rows.")
         return None
     candidate = index[0] if isinstance(index, (tuple, list)) and index else index
     if not isinstance(candidate, (str, os.PathLike)):
         return None
     relative = dataset_relative_path(os.fspath(candidate))
     mask = sum(1 << i for i, f in enumerate(filters) if path_matches(relative, f.get("pattern")))
+    if mask == 0 and options.ray_head_cpus == 0:
+        raise RuntimeError(f"No node of the cluster can run the dataset entry {relative!r}: it matches the `datasets` "
+                           "filter of no node and the head has no CPUs (ray_head_cpus=0), so it would wait forever. "
+                           "Remove it from the experiment or change the filters.")
     if mask == 2 ** len(filters) - 1:
         return None
     return {f"{GROUP_RESOURCE_PREFIX}{mask}": GROUP_RESOURCE_DEMAND}
@@ -252,7 +258,7 @@ def head_start_command(ray_port, ray_port_count, node_ip=None, cpu_limit=None, r
               f"--object-manager-port {ray_port + 3} "
               f"--min-worker-port {ray_port + 5} "
               f"--max-worker-port {ray_port + ray_port_count - 1}"
-            + (f" --num-cpus {cpu_limit}" if cpu_limit else "")
+            + (f" --num-cpus {cpu_limit}" if cpu_limit is not None else "")
             + (f" --resources {shlex.quote(json.dumps(resources))}" if resources else ""))
 
 
@@ -299,7 +305,9 @@ class HeadNode:
         managed = managed_head_ip()
         with logger.info_context(f"Starting ray on port {self.ray_port}"):
             filters = cluster_filters() if managed else []
-            invocation = head_start_command(self.ray_port, self.ray_port_count, managed, options.cpu_limit,
+            head_cpus = options.ray_head_cpus if managed and options.ray_head_cpus is not None \
+                else (options.cpu_limit or None)
+            invocation = head_start_command(self.ray_port, self.ray_port_count, managed, head_cpus,
                                             group_resources(len(filters)) if filters else None,
                                             spread=bool(managed))
             status, output = subprocess.getstatusoutput(invocation)

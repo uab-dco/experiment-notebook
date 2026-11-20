@@ -434,6 +434,20 @@ class RayOptions:
             value = None
         return value
 
+    @OptionsBase.property(type=int)
+    def ray_head_cpus(self, value):
+        """Number of CPUs that the head of a ray cluster started by `enb run` offers for computation (it defaults to
+        cpu_limit, or all of them if that is not set). 0 is allowed: the head then only coordinates, and the rows are
+        computed by the remote nodes of the cluster. With 0, every dataset entry must be allowed to some node (see the
+        `datasets` column of the cluster CSV), or enb stops instead of waiting forever for a CPU.
+        """
+        if value is None:
+            return None
+        value = int(value)
+        if value < 0:
+            raise ValueError(f"ray_head_cpus must be 0 or greater, not {value}.")
+        return value
+
     @OptionsBase.property(action="store_true")
     def disable_swap(self, value):
         """If this flag is used, then swap memory will not be allowed by ray. By default, swap memory is enabled.

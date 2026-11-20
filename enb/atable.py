@@ -2659,7 +2659,7 @@ class AdaptiveChunker:
 
 def get_default_workers():
     """Number of parallel workers assumed by the adaptive chunk size."""
-    return options.cpu_limit or os.cpu_count() or 1
+    return enb.parallel_ray.cluster_cpu_count() or options.cpu_limit or os.cpu_count() or 1
 
 
 def resolve_chunking(chunk_size, warn=True):
