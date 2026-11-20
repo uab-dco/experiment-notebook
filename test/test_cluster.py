@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import enb
 import enb.cluster as cluster
 import enb.project as project
 
@@ -380,6 +381,30 @@ class TestSpreadAndSharedPuts(unittest.TestCase):
             parallel_ray._put_shared("table", other)
             self.assertEqual(5, fake_ray.put.call_count)
         parallel_ray.clear_shared_puts()
+
+
+class TestCanonicalPathOnNodes(unittest.TestCase):
+    def test_same_key_on_the_head_and_on_nodes_started_by_enb_run(self):
+        import enb.atable
+        import enb.parallel_ray as parallel_ray
+        from unittest import mock
+        with mock.patch.dict(os.environ, {parallel_ray.CLUSTER_HEAD_IP_VARIABLE: "192.0.2.1"}), \
+                mock.patch.object(parallel_ray, "is_remote_node", return_value=True):
+            self.assertEqual("datasets/raw/c3/mhdc/a.raw",
+                             enb.atable.get_canonical_path("/work/datasets/raw/c3/mhdc/a.raw"))
+
+
+class TestDisableCluster(unittest.TestCase):
+    def test_none_disables_the_cluster_silently(self):
+        options = enb.config.options
+        previous = options.ssh_cluster_csv_path
+        self.addCleanup(setattr, options, "ssh_cluster_csv_path", previous)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write(tmp, "c.csv", CSV)
+            options.ssh_cluster_csv_path = path
+            self.assertEqual(path, options.ssh_cluster_csv_path)
+            options.ssh_cluster_csv_path = None
+            self.assertIsNone(options.ssh_cluster_csv_path)
 
 
 class TestHeadCommand(unittest.TestCase):

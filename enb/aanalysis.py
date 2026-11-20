@@ -96,7 +96,7 @@ def parallel_reduce_and_render(payload_bytes):
     try:
         payload = enb._plotjob.deserialize(payload_bytes)
         if enb.parallel_ray.is_remote_node():
-            os.chdir(os.path.expanduser(enb.parallel_ray.RemoteNode.remote_project_mount_path))
+            os.chdir(os.path.expanduser(enb.parallel_ray.remote_project_path()))
         else:
             os.chdir(options.project_root)
         # Setting an option validates it; only change what differs (the directories exist: see render_all)

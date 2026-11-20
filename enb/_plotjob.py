@@ -217,7 +217,7 @@ class PlotJob:
         started_epoch = time.time()
         try:
             if enb.parallel_ray.is_remote_node():
-                os.chdir(os.path.expanduser(enb.parallel_ray.RemoteNode.remote_project_mount_path))
+                os.chdir(os.path.expanduser(enb.parallel_ray.remote_project_path()))
             else:
                 os.chdir(options.project_root)
             enb.render.render_plds_by_group(**self.render_kwargs())

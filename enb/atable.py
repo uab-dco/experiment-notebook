@@ -2717,5 +2717,5 @@ def get_canonical_path(file_path):
       indexing is consistent across code using |ATable| and its subclasses.
     """
     if enb.parallel_ray.is_remote_node():
-        return os.path.relpath(file_path, enb.parallel_ray.RemoteNode.remote_project_mount_path)
+        return os.path.relpath(file_path, enb.parallel_ray.remote_project_path())
     return os.path.relpath(file_path, options.project_root)

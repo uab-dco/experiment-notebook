@@ -424,7 +424,10 @@ class RayOptions:
     def ssh_cluster_csv_path(self, value):
         """Path to the CSV file containing a enb ssh cluster configuration.
         See https://miguelinux314.github.io/experiment-notebook/installation.html.
+        None means no cluster, also when an `enb.ini` file selects one.
         """
+        if value is None:
+            return None
         if not os.path.exists(value):
             print(f"Selected ssh_cluster_csv_path={repr(value)}, but it is not a valid file. "
                   f"Setting to None instead.")
