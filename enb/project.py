@@ -980,14 +980,29 @@ def split_run_args(tokens):
     return engine, dry_run, stage, tokens, engine_opts, symlink_depth
 
 
+def persistence_mount(project_dir, script_args=()):
+    """Return (host_path, container_path) of the persistence dir of the project, which the nodes of a cluster read
+    (e.g., the tables of earlier stages) through a read-only mount, or None if the folder does not exist or is outside
+    the project. The dir is --persistence_dir (script options or an enb.ini of the project) or `persistence/`."""
+    project_dir = os.path.abspath(project_dir)
+    value = enb.cluster.script_option_value(script_args, ("--persistence_dir",))
+    if not value and enb.config.options.persistence_dir != enb.default_persistence_dir:
+        value = enb.config.options.persistence_dir
+    path = os.path.abspath(os.path.join(project_dir, value or "persistence"))
+    if not os.path.isdir(path) or not _is_inside(path, project_dir) or path == project_dir:
+        return None
+    return path, os.path.join(CONTAINER_PROJECT_DIR, os.path.relpath(path, project_dir))
+
+
 def _create_cluster(cluster_csv, script_args, engine, project_dir, mounts, dry_run=False):
     """Return (cluster, extra_args): the :class:`enb.cluster.Cluster` of the remote nodes defined in the CSV, and the
     options of `<engine> run` that the stages need to be its head (host networking, the address to advertise and the
     CSV itself, mounted read-only at the same path)."""
     nodes = enb.cluster.read_cluster_csv(cluster_csv)
     ray_port, ray_port_count = enb.cluster.ray_ports(script_args)
+    persistence = persistence_mount(project_dir, script_args)
     remote_cluster = enb.cluster.Cluster(nodes, engine, image_name(project_dir), project_dir, ray_port,
-                                         ray_port_count, mounts)
+                                         ray_port_count, mounts, forced_mounts=[persistence] if persistence else [])
     if dry_run:
         remote_cluster.status_dir = os.path.join(tempfile.gettempdir(), "enb_cluster_<random>")
     else:

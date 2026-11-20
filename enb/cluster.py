@@ -515,7 +515,8 @@ class Cluster:
     """The remote nodes of a project: prepared once (ssh check, image, code), and started and stopped around
     each stage."""
 
-    def __init__(self, nodes, local_engine, image, project_dir, ray_port, ray_port_count, mounts=()):
+    def __init__(self, nodes, local_engine, image, project_dir, ray_port, ray_port_count, mounts=(),
+                 forced_mounts=()):
         # pylint: disable=too-many-arguments
         check_ray_ports(ray_port, ray_port_count)
         self.nodes = list(nodes)
@@ -525,6 +526,9 @@ class Cluster:
         self.ray_port = ray_port
         self.ray_port_count = ray_port_count
         self.mounts = list(mounts)
+        #: Like mounts, but always mounted (read only, with sshfs) in the nodes, even if the path exists there: e.g.,
+        #: the persistence dir of the head, which the rows may read (earlier stages' tables) and must never write
+        self.forced_mounts = list(forced_mounts)
         self._thread = None
         self._stop_event = None
         self.started = []
@@ -591,6 +595,9 @@ class Cluster:
             for path, _ in self.mounts:
                 lines.append(f"# if {path} does not exist in {node.address}, it is mounted read only from here: "
                              + shlex.join(mount_data_command(node, self.project_dir, path)))
+            for path, container_path in self.forced_mounts:
+                lines.append(f"# {path} is always mounted read only in {node.address} (as {container_path} in its "
+                             "container): " + shlex.join(mount_data_command(node, self.project_dir, path)))
             lines.append(shlex.join(ssh_command(node, node_start_command(
                 node, self.image, self.project_dir, self.ray_port, self.ray_port_count,
                 resources=self.node_resources(node)))))
@@ -612,6 +619,15 @@ class Cluster:
                 for path, container_path in self.mounts:
                     if path in present:
                         continue
+                    try:
+                        process = mount_data(node, self.project_dir, path)
+                    except RuntimeError as ex:
+                        enb.logger.warn(f"enb cluster: {path} is not available in {node.address} ({ex}), so the "
+                                        f"rows that read it will fail on that node.")
+                        continue
+                    self._data_mounts.append((node, path, process))
+                    mounts.append((data_mount_dir(self.project_dir, path), container_path))
+                for path, container_path in self.forced_mounts:
                     try:
                         process = mount_data(node, self.project_dir, path)
                     except RuntimeError as ex:

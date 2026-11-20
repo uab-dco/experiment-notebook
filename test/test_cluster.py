@@ -444,6 +444,41 @@ class TestDisableCluster(unittest.TestCase):
             self.assertIsNone(options.ssh_cluster_csv_path)
 
 
+class TestPersistenceOnNodes(unittest.TestCase):
+    def test_persistence_dir_of_the_project(self):
+        import enb.project as project
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(project.persistence_mount(tmp))
+            os.makedirs(os.path.join(tmp, "persistence"))
+            self.assertEqual((os.path.join(tmp, "persistence"), "/work/persistence"), project.persistence_mount(tmp))
+            os.makedirs(os.path.join(tmp, "stuff", "tables"))
+            self.assertEqual((os.path.join(tmp, "stuff", "tables"), "/work/stuff/tables"),
+                             project.persistence_mount(tmp, ["--persistence_dir", "stuff/tables"]))
+            with tempfile.TemporaryDirectory() as outside:
+                self.assertIsNone(project.persistence_mount(tmp, [f"--persistence_dir={outside}"]))
+
+    def test_mounted_read_only_in_the_nodes_even_if_the_path_exists_there(self):
+        from unittest import mock
+        node = cluster.ClusterNode("ssd", "192.0.2.2", "eno1", "192.0.2.1", "enp7s0")
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "persistence"))
+            recorder = Recorder()
+            remote_cluster = cluster.Cluster([node], "podman", "img", tmp, 11000, 1000, [],
+                                             forced_mounts=[(os.path.join(tmp, "persistence"), "/work/persistence")])
+            process = mock.Mock()
+            with mock.patch.object(cluster, "run", recorder), mock.patch.object(cluster.time, "sleep", lambda *_: None), \
+                    mock.patch.object(cluster, "wait_for_head", return_value=True), \
+                    mock.patch.object(cluster, "mount_data", return_value=process) as mount, \
+                    mock.patch.object(cluster, "stop_process"):
+                remote_cluster.start_when_head_is_up()
+                remote_cluster._thread.join()
+                mount.assert_called_once_with(node, remote_cluster.project_dir, os.path.join(tmp, "persistence"))
+                started = [t for t in recorder.texts() if "run -d" in t][0]
+                self.assertIn(":/work/persistence", started)
+                remote_cluster.stop()
+            self.assertTrue(any("always mounted read only" in line for line in remote_cluster.dry_run_commands()))
+
+
 class TestHeadCommand(unittest.TestCase):
     def test_options_of_the_current_ray_command_line(self):
         import enb.parallel_ray as parallel_ray
