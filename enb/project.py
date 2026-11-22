@@ -723,6 +723,22 @@ def image_exists(engine, image):
     return subprocess.call(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
 
 
+def image_id(engine, image):
+    """Return the id of the image of the container engine, or None if there is no such image."""
+    result = subprocess.run([engine, "image", "inspect", "--format", "{{.Id}}", image], stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, text=True, check=False)
+    return result.stdout.strip() or None if result.returncode == 0 else None
+
+
+def remove_replaced_image(engine, old_id, image):
+    """After a build, remove the previous image of the project (it is left without a name by the new one, and each is
+    several GB). It is kept if a container still uses it (`rmi` without force). Return True if it was removed."""
+    new_id = image_id(engine, image)
+    if not old_id or not new_id or old_id == new_id:
+        return False
+    return subprocess.call([engine, "rmi", old_id], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+
+
 def build_is_up_to_date(engine, project_dir):
     """True if the image was built from the current Containerfile and dependencies and still exists."""
     try:
@@ -1000,9 +1016,12 @@ def _create_cluster(cluster_csv, script_args, engine, project_dir, mounts, dry_r
     CSV itself, mounted read-only at the same path)."""
     nodes = enb.cluster.read_cluster_csv(cluster_csv)
     ray_port, ray_port_count = enb.cluster.ray_ports(script_args)
+    object_store = enb.cluster.script_option_value(script_args, ("--ray_object_store_gb",)) \
+        or enb.config.options.ray_object_store_gb
     persistence = persistence_mount(project_dir, script_args)
     remote_cluster = enb.cluster.Cluster(nodes, engine, image_name(project_dir), project_dir, ray_port,
                                          ray_port_count, mounts, forced_mounts=[persistence] if persistence else [])
+    remote_cluster.object_store_gb = float(object_store) if object_store else None
     if dry_run:
         remote_cluster.status_dir = os.path.join(tempfile.gettempdir(), "enb_cluster_<random>")
     else:
@@ -1101,9 +1120,11 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
                 enb.logger.verbose("enb run: the container is up to date (no change in the Containerfile or "
                                    f"{DEPENDENCIES_FILE_NAME}), not building it")
                 continue
+            previous_image_id = image_id(found_engine, image_name(project_dir))
             status = run_build(command, project_dir)
             if status == 0:
                 write_build_hash(project_dir)
+                remove_replaced_image(found_engine, previous_image_id, image_name(project_dir))
         else:
             enb.logger.verbose(f"enb run: running {stage_names[index - 1]}")
             if remote_cluster is None:

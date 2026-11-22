@@ -81,6 +81,23 @@ class TestFirstRun(unittest.TestCase):
             # Nothing changed: not copied again
             self.assertFalse(project.refresh_enb_source(d))
 
+    def test_replaced_image_is_removed_after_a_build(self):
+        from unittest import mock
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append(command)
+            return mock.Mock(returncode=0, stdout="sha256:new\n")
+
+        with mock.patch.object(project.subprocess, "run", fake_run), \
+                mock.patch.object(project.subprocess, "call", lambda command, **kw: calls.append(command) or 0):
+            self.assertTrue(project.remove_replaced_image("podman", "sha256:old", "enb-run-x"))
+            self.assertEqual(["podman", "rmi", "sha256:old"], calls[-1])
+            calls.clear()
+            self.assertFalse(project.remove_replaced_image("podman", "sha256:new", "enb-run-x"))
+            self.assertFalse(project.remove_replaced_image("podman", None, "enb-run-x"))
+            self.assertFalse(any(c[1] == "rmi" for c in calls))
+
     def test_second_run_keeps_files_and_does_not_repeat_message(self):
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "s0_a.py"), "w").close()

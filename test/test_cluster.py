@@ -479,6 +479,57 @@ class TestPersistenceOnNodes(unittest.TestCase):
             self.assertTrue(any("always mounted read only" in line for line in remote_cluster.dry_run_commands()))
 
 
+class TestRayDisk(unittest.TestCase):
+    def test_commands_have_the_temp_dir_and_the_object_store_size(self):
+        import enb.parallel_ray as parallel_ray
+        command = parallel_ray.head_start_command(11000, 1000, "192.0.2.1", temp_dir="/big disk/ray", object_store_gb=2)
+        self.assertIn("--temp-dir '/big disk/ray'", command)
+        self.assertIn(f"--object-store-memory {2 * 2 ** 30}", command)
+        for absent in ("--temp-dir", "--object-store-memory"):
+            self.assertNotIn(absent, parallel_ray.head_start_command(11000, 1000))
+        node = cluster.ClusterNode("ssd", "192.0.2.2", "eno1", "192.0.2.1", "enp7s0")
+        self.assertIn(f"--object-store-memory={4 * 2 ** 30}",
+                      cluster.node_start_command(node, "img", "/p", 11000, 1000, object_store_gb=4))
+        self.assertNotIn("--object-store-memory", cluster.node_start_command(node, "img", "/p", 11000, 1000))
+
+    def test_only_dead_old_sessions_are_removed(self):
+        import time
+        import enb.parallel_ray as parallel_ray
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            old = time.time() - 2 * parallel_ray.STALE_SESSION_SECONDS
+            names = ["session_dead_old", "session_alive_old", "session_latest_target", "session_dead_young"]
+            for name in names:
+                os.makedirs(os.path.join(tmp, name, "ray_spilled_objects"))
+                write(os.path.join(tmp, name), "x", "x")
+            for name in names[:3]:
+                os.utime(os.path.join(tmp, name), (old, old))
+            os.symlink(os.path.join(tmp, "session_latest_target"), os.path.join(tmp, "session_latest"))
+            os.makedirs(os.path.join(tmp, "other_folder"))
+            alive = mock.Mock()
+            alive.info = {"cmdline": ["raylet", "--session_dir=" + os.path.join(tmp, "session_alive_old")]}
+            with mock.patch.object(parallel_ray.psutil, "process_iter", return_value=[alive]):
+                self.assertEqual(1, parallel_ray.clean_stale_sessions(tmp))
+            self.assertEqual({"session_alive_old", "session_latest_target", "session_dead_young", "session_latest",
+                              "other_folder"}, set(os.listdir(tmp)))
+            self.assertEqual(0, parallel_ray.clean_stale_sessions(os.path.join(tmp, "missing")))
+
+    def test_one_warning_only_when_space_is_low(self):
+        import collections
+        import enb.parallel_ray as parallel_ray
+        from unittest import mock
+        usage = collections.namedtuple("usage", "total used free")
+        gb = 2 ** 30
+        with mock.patch.object(parallel_ray.logger, "warn") as warn:
+            with mock.patch.object(parallel_ray.shutil, "disk_usage", return_value=usage(1000 * gb, 500 * gb, 500 * gb)):
+                self.assertFalse(parallel_ray.warn_if_low_space("/tmp"))
+            self.assertEqual(0, warn.call_count)
+            with mock.patch.object(parallel_ray.shutil, "disk_usage", return_value=usage(3665 * gb, 3664 * gb, 0.87 * gb)):
+                self.assertTrue(parallel_ray.warn_if_low_space("/tmp"))
+            self.assertEqual(1, warn.call_count)
+            self.assertIn("0.9 GB free", warn.call_args[0][0])
+
+
 class TestHeadCommand(unittest.TestCase):
     def test_options_of_the_current_ray_command_line(self):
         import enb.parallel_ray as parallel_ray

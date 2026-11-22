@@ -245,7 +245,69 @@ def row_resources(index):
 SPREAD_THRESHOLD_VARIABLE = "RAY_scheduler_spread_threshold"
 
 
-def head_start_command(ray_port, ray_port_count, node_ip=None, cpu_limit=None, resources=None, spread=False):
+#: Ray's default temporary dir, which holds one `session_*` folder per ray instance
+DEFAULT_RAY_TEMP_DIR = "/tmp/ray"
+#: A warning is issued if the disk of the ray temp dir has less than this free (fraction of its capacity, and GB)
+LOW_SPACE_FRACTION = 0.10
+LOW_SPACE_GB = 20
+#: `session_*` folders younger than this (seconds) are never removed
+STALE_SESSION_SECONDS = 3600
+
+
+def clean_stale_sessions(temp_dir=None):
+    """Remove the `session_*` folders of the ray temp dir that belong to ray instances that are not running anymore
+    (they keep the objects they spilled to disk, and fill the disk if ray was killed). A folder is kept if it is the
+    target of `session_latest`, was modified less than an hour ago, or any running process mentions it.
+    Return the number of folders removed."""
+    base = temp_dir or DEFAULT_RAY_TEMP_DIR
+    if not os.path.isdir(base):
+        return 0
+    try:
+        command_lines = " ".join(" ".join(p.info["cmdline"] or []) for p in psutil.process_iter(["cmdline"]))
+    except Exception:  # pylint: disable=broad-except
+        return 0
+    removed = 0
+    latest = os.path.realpath(os.path.join(base, "session_latest"))
+    for name in os.listdir(base):
+        path = os.path.join(base, name)
+        if not name.startswith("session_") or name == "session_latest" or os.path.islink(path) \
+                or not os.path.isdir(path) or os.path.realpath(path) == latest or name in command_lines:
+            continue
+        try:
+            if time.time() - os.path.getmtime(path) < STALE_SESSION_SECONDS:
+                continue
+        except OSError:
+            continue
+        shutil.rmtree(path, ignore_errors=True)
+        removed += 1
+    if removed:
+        logger.debug(f"Removed {removed} stale ray session folder(s) of {base}")
+    return removed
+
+
+def warn_if_low_space(temp_dir=None):
+    """Warn, once, if the disk of the ray temp dir is almost full: ray spills objects there, and fails to create
+    them when it is over 95% full. Return True if the warning was issued."""
+    base = temp_dir or DEFAULT_RAY_TEMP_DIR
+    probe = base
+    while probe and not os.path.exists(probe):
+        probe = os.path.dirname(probe)
+    try:
+        usage = shutil.disk_usage(probe or os.sep)
+    except OSError:
+        return False
+    free_gb = usage.free / 2 ** 30
+    if usage.free / usage.total >= LOW_SPACE_FRACTION and free_gb >= LOW_SPACE_GB:
+        return False
+    logger.warn(f"The disk of the ray temporary folder {base} has only {free_gb:.1f} GB free "
+                f"({100 * usage.free / usage.total:.1f}% of {usage.total / 2 ** 30:.0f} GB). Ray spills objects there and "
+                "fails when it is over 95% full: free space, or set another folder (--ray_temp_dir; in a container, "
+                "mount a bigger disk at /tmp/ray with --engine-opts) and/or a smaller --ray_object_store_gb.")
+    return True
+
+
+def head_start_command(ray_port, ray_port_count, node_ip=None, cpu_limit=None, resources=None, spread=False,
+                       temp_dir=None, object_store_gb=None):
     """Return the `ray start --head` command line (a string) of the head node, with the options of the current
     ray command line: the port is the one of the head (GCS) and the rest of ports are consecutive, up to
     ray_port + ray_port_count - 1. node_ip is the address that the head advertises (ray decides if None). If spread
@@ -259,7 +321,9 @@ def head_start_command(ray_port, ray_port_count, node_ip=None, cpu_limit=None, r
               f"--min-worker-port {ray_port + 5} "
               f"--max-worker-port {ray_port + ray_port_count - 1}"
             + (f" --num-cpus {cpu_limit}" if cpu_limit is not None else "")
-            + (f" --resources {shlex.quote(json.dumps(resources))}" if resources else ""))
+            + (f" --resources {shlex.quote(json.dumps(resources))}" if resources else "")
+            + (f" --temp-dir {shlex.quote(temp_dir)}" if temp_dir else "")
+            + (f" --object-store-memory {int(object_store_gb * 2 ** 30)}" if object_store_gb else ""))
 
 
 class HeadNode:
@@ -302,6 +366,8 @@ class HeadNode:
                                 f"Input={repr(invocation)}].\n"
                                 f"Output={repr(output)}")
 
+        clean_stale_sessions(options.ray_temp_dir)
+        warn_if_low_space(options.ray_temp_dir)
         managed = managed_head_ip()
         with logger.info_context(f"Starting ray on port {self.ray_port}"):
             filters = cluster_filters() if managed else []
@@ -309,7 +375,8 @@ class HeadNode:
                 else (options.cpu_limit or None)
             invocation = head_start_command(self.ray_port, self.ray_port_count, managed, head_cpus,
                                             group_resources(len(filters)) if filters else None,
-                                            spread=bool(managed))
+                                            spread=bool(managed), temp_dir=options.ray_temp_dir,
+                                            object_store_gb=options.ray_object_store_gb)
             status, output = subprocess.getstatusoutput(invocation)
             if status != 0:
                 raise RuntimeError(f"Error starting head ray process\n"

@@ -447,7 +447,8 @@ def unmount_data(node, project_dir, path):
         enb.logger.debug(f"enb cluster: cannot unmount {path} in {node.address}: {output.strip()}")
 
 
-def node_start_command(node, image, project_dir, head_port, port_count, mounts=(), resources=None):
+def node_start_command(node, image, project_dir, head_port, port_count, mounts=(), resources=None,
+                       object_store_gb=None):
     """Return the command line (a string) that the remote shell runs to start the ray node in a detached
     container, with host networking, the same image and /work as in the head, and the given extra mounts, a list of
     (path, container_path) that exist in the node."""
@@ -471,6 +472,8 @@ def node_start_command(node, image, project_dir, head_port, port_count, mounts=(
         parts.append(f"--num-cpus={node.cpu_limit}")
     if resources:
         parts.append(f"--resources={json.dumps(resources)}")
+    if object_store_gb:
+        parts.append(f"--object-store-memory={int(object_store_gb * 2 ** 30)}")
     return remote_command(parts)
 
 
@@ -481,10 +484,11 @@ def stop_node(node, project_dir):
         enb.logger.debug(f"enb cluster: cannot remove the container of {node.address}: {output.strip()}")
 
 
-def start_node(node, image, project_dir, head_port, port_count, mounts=(), resources=None):
+def start_node(node, image, project_dir, head_port, port_count, mounts=(), resources=None, object_store_gb=None):
     """Start the ray node of the project in the node (replacing any previous one) and check that it stays up."""
     stop_node(node, project_dir)
-    command = node_start_command(node, image, project_dir, head_port, port_count, mounts, resources)
+    command = node_start_command(node, image, project_dir, head_port, port_count, mounts, resources,
+                                 object_store_gb)
     status, output = run_ssh(node, command)
     if status != 0:
         raise RuntimeError(f"Cannot start the ray node in {node.address} (status {status}): {output.strip()}")
@@ -529,6 +533,8 @@ class Cluster:
         #: Like mounts, but always mounted (read only, with sshfs) in the nodes, even if the path exists there: e.g.,
         #: the persistence dir of the head, which the rows may read (earlier stages' tables) and must never write
         self.forced_mounts = list(forced_mounts)
+        #: Size of the ray object store of the nodes in GB (ray's default if None)
+        self.object_store_gb = None
         self._thread = None
         self._stop_event = None
         self.started = []
@@ -600,7 +606,7 @@ class Cluster:
                              "container): " + shlex.join(mount_data_command(node, self.project_dir, path)))
             lines.append(shlex.join(ssh_command(node, node_start_command(
                 node, self.image, self.project_dir, self.ray_port, self.ray_port_count,
-                resources=self.node_resources(node)))))
+                resources=self.node_resources(node), object_store_gb=self.object_store_gb))))
         return lines
 
     def start_when_head_is_up(self):
@@ -637,7 +643,7 @@ class Cluster:
                     self._data_mounts.append((node, path, process))
                     mounts.append((data_mount_dir(self.project_dir, path), container_path))
                 start_node(node, self.image, self.project_dir, self.ray_port, self.ray_port_count, mounts,
-                           self.node_resources(node))
+                           self.node_resources(node), self.object_store_gb)
                 enb.logger.verbose(f"enb cluster: node {node.address} joined the head {self.head_ip}")
 
             for node, ex in self._map(start):

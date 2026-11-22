@@ -448,6 +448,27 @@ class RayOptions:
             raise ValueError(f"ray_head_cpus must be 0 or greater, not {value}.")
         return value
 
+    @OptionsBase.property(type=str)
+    def ray_temp_dir(self, value):
+        """Folder where the head of ray keeps its temporary files, including the objects that do not fit in the
+        object store and are spilled to disk (`<dir>/session_*/ray_spilled_objects`). Ray's default is /tmp/ray (in
+        a container, the container's own storage: mount a big disk there, e.g., with
+        `enb run --engine-opts "-v /big/disk/ray:/tmp/ray"`).
+        """
+        return value if value else None
+
+    @OptionsBase.property(type=float)
+    def ray_object_store_gb(self, value):
+        """Size in GB of the ray object store of the head and the nodes started by `enb run` (ray's default, a
+        fraction of the RAM, if not set). What does not fit is spilled to disk, see ray_temp_dir.
+        """
+        if value is None:
+            return None
+        value = float(value)
+        if value <= 0:
+            raise ValueError(f"ray_object_store_gb must be greater than 0, not {value}.")
+        return value
+
     @OptionsBase.property(action="store_true")
     def disable_swap(self, value):
         """If this flag is used, then swap memory will not be allowed by ray. By default, swap memory is enabled.
