@@ -263,8 +263,8 @@ To check that your code respects the contract, compute your table once with `reu
 and once with ``True`` (using different persistence files) and compare the resulting DataFrames, ignoring
 columns that measure time or memory.
 
-Preventing out-of-memory events (`ram_fraction` and `input_ram_scale`)
------------------------------------------------------------------------
+Preventing out-of-memory events (`ram_fraction` and `min_ram_scale`)
+--------------------------------------------------------------------
 
 Rows are computed in parallel, so several input files may be in memory at the same time. To avoid
 out-of-memory events, |enb| dispatches the rows to compute with a RAM budget (rows loaded from
@@ -272,8 +272,10 @@ persistence are not affected):
 
 - The weight of a row is the size of its input file (for an |Experiment|, the dataset file; any table whose index
   is an existing path is handled the same way) times
-  `input_ram_scale`. With 1 (default) |enb| assumes that one full copy of the file is kept in RAM by each
-  running row, 2 means two copies (e.g., the original and a reconstruction), and 0.5 means at most half of the file.
+  `min_ram_scale`, a lower bound (`input_ram_scale` is its deprecated name). With 1 (default) |enb| assumes that
+  one full copy of the file is kept in RAM by each running row, 2 means two copies (e.g., the original and a
+  reconstruction), and 0.5 means at most half of the file. |enb| also measures the RAM that the worker processes use
+  and uses the larger of `min_ram_scale` and what it measures.
 - Rows are started in order, so the rows of the same file (the order of dispatch is controlled by the
   `dispatch_order` attribute of |Experiment|, all the tasks of a file together by default) tend to run together
   and read the same, cached, file. A new row only starts when the total weight of the running rows
@@ -284,9 +286,9 @@ persistence are not affected):
 Both can be passed to the initializer of the table or experiment (subclasses of |Experiment| should accept them
 and pass them on)::
 
-    exp = MyExperiment(tasks=tasks, ram_fraction=0.6, input_ram_scale=2)
+    exp = MyExperiment(tasks=tasks, ram_fraction=0.6, min_ram_scale=2)
 
-When they are not given (or are ``None``), the `--ram_fraction` and `--input_ram_scale` command-line
+When they are not given (or are ``None``), the `--ram_fraction` and `--min_ram_scale` command-line
 options (or the entries of `enb.ini`) are used. Custom tables with a different notion of input can override
 `ATable.row_input_bytes(index)`, which returns the weight of a row before scaling. By default, if the index
 (or the first element of a tuple or list index, as in an |Experiment|) is an existing path, the size of the file

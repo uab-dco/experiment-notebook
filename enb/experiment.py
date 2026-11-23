@@ -117,7 +117,7 @@ class Experiment(enb.atable.ATable):
                  dataset_info_table=None,
                  overwrite_file_properties=False,
                  task_families=None,
-                 ram_fraction=None, input_ram_scale=None):
+                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None):
         """
         :param tasks: an iterable of :py:class:`ExperimentTask` instances.
           Each test file is processed by all defined tasks. For each (file,
@@ -153,9 +153,11 @@ class Experiment(enb.atable.ATable):
           indicating so.
         :param ram_fraction: fraction of the available RAM that the rows computed at the same time
           may use (default 0.8; 0 disables the limit). A row weighs the size of its input file
-          times `input_ram_scale`. See :meth:`enb.atable.ATable.__init__`.
-        :param input_ram_scale: linear factor applied to the input file size to estimate the RAM used by a row:
-          1 (default) means one full copy of the file in RAM, 2 two copies, 0.5 half of the file at most.
+          times `min_ram_scale` or what is measured, if larger. See :meth:`enb.atable.ATable.__init__`.
+        :param min_ram_scale: lower bound of the linear factor applied to the input file size to estimate the RAM used
+          by a row (the larger of this and what the dispatcher measures is used): 1 (default) means one full copy of
+          the file in RAM, 2 two copies, 0.5 half of the file at most.
+        :param input_ram_scale: deprecated name of `min_ram_scale`.
         """
         # pylint: disable=too-many-arguments
         overwrite_file_properties = overwrite_file_properties \
@@ -237,7 +239,8 @@ class Experiment(enb.atable.ATable):
         super().__init__(csv_support_path=csv_experiment_path,
                          index=self.dataset_info_table.indices + [
                              self.task_name_column],
-                         ram_fraction=ram_fraction, input_ram_scale=input_ram_scale)
+                         ram_fraction=ram_fraction, input_ram_scale=input_ram_scale,
+                         min_ram_scale=min_ram_scale)
 
     @enb.atable.with_persistence_scope
     def get_df(self, target_indices=None,

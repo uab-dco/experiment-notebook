@@ -742,7 +742,7 @@ class ATable(metaclass=MetaTable):
     def __init__(self, index="index", csv_support_path=None,
                  column_to_properties=None,
                  progress_report_period=None,
-                 ram_fraction=None, input_ram_scale=None):
+                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None):
         """
         :param index: string with column name or list of column names that will be
           used for indexing. Indices provided to self.get_df must be
@@ -756,13 +756,17 @@ class ATable(metaclass=MetaTable):
         :param progress_report_period: if not None, it must be a positive number of seconds
           that are waited between progress report messages (if applicable).
         :param ram_fraction: fraction of the available RAM that the rows being computed at the same time
-          may use, estimated with :meth:`row_input_bytes` and `input_ram_scale`. Rows are dispatched in order,
+          may use, estimated with :meth:`row_input_bytes` and `min_ram_scale` (and measured while the rows run). Rows are dispatched in order,
           but a new one only starts when it fits in this budget (a row always runs if it is the only one). If None,
           the `ram_fraction` option is used (0.8 by default); 0 disables the limit. Only applies to the rows that are computed, not to those loaded
           from persistence, and it is not applied when ray is used.
-        :param input_ram_scale: linear factor applied to the size returned by :meth:`row_input_bytes` to estimate
-          the RAM a row needs: if None, the `input_ram_scale` option (1 by default). 1 means that one full copy of the input is kept in RAM, 2 means two
-          copies, 0.5 means half of it at most.
+        :param min_ram_scale: lower bound of the linear factor applied to the size returned by
+          :meth:`row_input_bytes` to estimate the RAM a row needs: if None, the `min_ram_scale` option (1 by default).
+          1 means that one full copy of the input is kept in RAM, 2 means two copies, 0.5 means half of it at most.
+          The dispatcher measures the RAM that the workers use and applies the larger of this value and the measured
+          one, so it is only needed as a hint for the very first rows (set it to the expansion that you know, e.g. 8
+          for float64 copies of 16-bit data, if the first rows could use too much).
+        :param input_ram_scale: deprecated name of `min_ram_scale`.
         """
         # Set up the index, column properties and persistence CSV file for this table
         self.index = index
@@ -797,7 +801,8 @@ class ATable(metaclass=MetaTable):
             raise ValueError(
                 f"Invalid progress_report_period {progress_report_period}")
         self.progress_report_period = progress_report_period
-        self.ram_fraction, self.input_ram_scale = enb.ram_budget.validate_parameters(ram_fraction, input_ram_scale)
+        self.ram_fraction, self.min_ram_scale = enb.ram_budget.validate_parameters(
+            ram_fraction, min_ram_scale, input_ram_scale)
 
         # ATable instances are intended to be instantiated and their get_df method called.
         # This variable helps send a user-friendly message if an ATable subclass is instantiated
@@ -1487,9 +1492,14 @@ class ATable(metaclass=MetaTable):
         needed_locs = set(indices_to_internal_loc(i) for i in needed_indices)
         return [index for index, loc in zip(target_indices, target_locs) if loc in needed_locs]
 
+    @property
+    def input_ram_scale(self):
+        """Deprecated name of :attr:`min_ram_scale`."""
+        return self.min_ram_scale
+
     def row_input_bytes(self, index):
         """Return the size in bytes of the input data that the computation of the row with the given index
-        reads, used as a surrogate of the RAM needed by that row (see `ram_fraction` and `input_ram_scale`).
+        reads, used as a surrogate of the RAM needed by that row (see `ram_fraction` and `min_ram_scale`).
 
         By default, if the index is a path to an existing file, or a tuple or list whose first element is
         (e.g., (file_path, task_name) in an :class:`enb.experiment.Experiment`), the size of the file that the
@@ -1636,7 +1646,7 @@ class ATable(metaclass=MetaTable):
         budget = self._ram_budget_bytes()
         weights = None
         if budget is not None:
-            weights = [self.row_input_bytes(index) * self.input_ram_scale for index in target_indices]
+            weights = [self.row_input_bytes(index) * self.min_ram_scale for index in target_indices]
             self.__dict__.pop("_input_size_cache", None)  # not part of the table that workers receive
             if not any(weights):
                 budget = None  # no known input sizes: nothing to limit
@@ -1658,10 +1668,10 @@ class ATable(metaclass=MetaTable):
                     sep="...\n"):
                 if pending_ids is None:
                     enb.logger.debug(f"RAM budget: {budget / 2 ** 20:.0f} MiB "
-                                     f"(ram_fraction={self.ram_fraction}, input_ram_scale={self.input_ram_scale}); "
+                                     f"(ram_fraction={self.ram_fraction}, min_ram_scale={self.min_ram_scale}); "
                                      f"largest row: {max(weights, default=0) / 2 ** 20:.0f} MiB")
                     pending_ids = enb.ram_budget.dispatch_within_budget(
-                        starters, weights, budget,
+                        starters, weights, budget, state=self.__dict__.setdefault("_ram_state", {}),
                         on_completed=(lambda n: progress_tracker.update_chunk_completed_rows(n))
                         if progress_tracker else None,
                         on_running=progress_tracker.update_running_jobs if progress_tracker else None)
@@ -1722,7 +1732,13 @@ class ATable(metaclass=MetaTable):
     def _ram_budget_bytes(self):
         """Return the RAM budget in bytes for the rows being computed at the same time, or None if
         no limit applies (disabled or ray)."""
-        if not self.ram_fraction or enb.parallel_ray.is_ray_enabled():
+        if not self.ram_fraction:
+            return None
+        if enb.parallel_ray.is_ray_enabled():
+            if not enb.ram_budget.ray_note_issued[0]:
+                enb.ram_budget.ray_note_issued[0] = True
+                enb.logger.verbose("The RAM of the rows is not measured nor limited with ray: only the memory "
+                                   "limits of the containers apply.")
             return None
         return self.ram_fraction * self.available_ram_bytes()
 

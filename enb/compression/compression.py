@@ -390,7 +390,8 @@ class CompressionExperiment(enb.experiment.Experiment):
                  reconstructed_dir_path=None,
                  compressed_copy_dir_path=None,
                  task_families=None,
-                 ram_fraction=None, input_ram_scale=None, skip_decompression=False):
+                 ram_fraction=None, input_ram_scale=None, skip_decompression=False,
+                 min_ram_scale=None):
         """
         :param codecs: list of :py:class:`AbstractCodec` instances. Note that
           codecs are compatible with the interface of :py:class:`ExperimentTask`.
@@ -422,8 +423,9 @@ class CompressionExperiment(enb.experiment.Experiment):
           If the codec is not found within the families, a default label is set
           indicating so.
         :param ram_fraction: see :meth:`enb.experiment.Experiment.__init__`.
-        :param input_ram_scale: see :meth:`enb.experiment.Experiment.__init__`. Compression experiments
+        :param min_ram_scale: see :meth:`enb.experiment.Experiment.__init__`. Compression experiments
           typically hold the original, compressed and reconstructed data: consider values above 1.
+        :param input_ram_scale: deprecated name of `min_ram_scale`.
         :param skip_decompression: if True, decompression is never run (`DecompressionResults` is never
           computed), and `DECOMPRESSION_DEPENDENT_COLUMNS` (`compression_ratio`, `lossless_reconstruction`,
           `compression_time_seconds`, `decompression_time_seconds`, `repetitions`, `compressed_file_sha256`,
@@ -467,7 +469,8 @@ class CompressionExperiment(enb.experiment.Experiment):
                          dataset_info_table=imageinfo_table,
                          overwrite_file_properties=overwrite_file_properties,
                          task_families=task_families,
-                         ram_fraction=ram_fraction, input_ram_scale=input_ram_scale)
+                         ram_fraction=ram_fraction, input_ram_scale=input_ram_scale,
+                         min_ram_scale=min_ram_scale)
         self.reconstructed_dir_path = reconstructed_dir_path
         self.compressed_copy_dir_path = compressed_copy_dir_path
         # This attribute is automatically set before running the defined

@@ -117,6 +117,109 @@ class TestMemoryProbe(unittest.TestCase):
         self.assertLess(time_module.time() - start, 3)
 
 
+class OverheadProbe:
+    """Every running row makes its worker use `overhead` bytes, whatever the size of the input."""
+
+    def __init__(self, overhead, available=10 ** 15):
+        self.overhead, self._available = overhead, available
+
+    def children_rss(self):
+        return [100 * 2 ** 20] + [100 * 2 ** 20 + self.overhead for _ in FakeFuture.running]
+
+    def available(self):
+        return self._available
+
+    def total(self):
+        return 10 ** 15
+
+
+class TestMinRamScaleParameter(unittest.TestCase):
+    def setUp(self):
+        ram_budget._deprecation_issued[0] = False
+
+    def test_defaults_and_new_name(self):
+        self.assertEqual((options.ram_fraction, options.min_ram_scale), ram_budget.validate_parameters(None, None))
+        self.assertEqual((0.5, 7.0), ram_budget.validate_parameters(0.5, 7))
+        self.assertFalse(ram_budget._deprecation_issued[0])
+        with self.assertRaises(ValueError):
+            ram_budget.validate_parameters(0.5, -1)
+
+    def test_old_name_works_with_one_warning(self):
+        with mock.patch.object(enb.logger, "warn") as warn:
+            self.assertEqual((0.5, 3.0), ram_budget.validate_parameters(0.5, input_ram_scale=3))
+            self.assertEqual((0.5, 4.0), ram_budget.validate_parameters(0.5, input_ram_scale=4))
+        self.assertEqual(1, warn.call_count)
+        self.assertIn("min_ram_scale", warn.call_args[0][0])
+        with mock.patch.object(enb.logger, "warn"):
+            self.assertEqual((0.5, 2.0), ram_budget.validate_parameters(0.5, 2, 2))
+            with self.assertRaisesRegex(ValueError, "different values"):
+                ram_budget.validate_parameters(0.5, 2, 3)
+
+    def test_tables_accept_both_names(self):
+        table = atable.ATable(index="i", min_ram_scale=6)
+        self.assertEqual(6.0, table.min_ram_scale)
+        self.assertEqual(6.0, table.input_ram_scale)
+        with mock.patch.object(enb.logger, "warn"):
+            self.assertEqual(5.0, atable.ATable(index="i", input_ram_scale=5).min_ram_scale)
+
+
+class TestMeasuredOverhead(unittest.TestCase):
+    TINY = 1024
+
+    def setUp(self):
+        FakeFuture.running, FakeFuture.peak, FakeFuture.start_order = {}, 0.0, []
+        ConcurrencyFuture.concurrency = []
+        patcher = mock.patch.object(ram_budget, "PROBE_PERIOD", 0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def dispatch(self, probe, state, rows=30, budget=2 * 2 ** 30, polls=6):
+        weights = [self.TINY] * rows
+        starters = [(lambda i=i, w=w: ConcurrencyFuture(i, w, polls)) for i, w in enumerate(weights)]
+        with mock.patch.object(enb.parallel, "get_completed_pending_ids", fake_get_completed_pending_ids):
+            return ram_budget.dispatch_within_budget(starters, weights, budget, probe=probe, state=state)
+
+    def test_small_inputs_that_use_a_lot_of_ram_limit_the_next_rows_and_chunks(self):
+        state = {}
+        probe = OverheadProbe(overhead=500 * 2 ** 20)
+        self.dispatch(probe, state)  # the first rows are all started before anything can be measured
+        self.assertGreaterEqual(state["row_overhead"], 500 * 2 ** 20)
+        ConcurrencyFuture.concurrency = []
+        self.dispatch(probe, state)  # the next chunk knows: 2 GiB / 500 MiB = 4 rows at most
+        self.assertLessEqual(max(ConcurrencyFuture.concurrency), 3)
+        self.assertGreaterEqual(max(ConcurrencyFuture.concurrency), 1)
+
+    def test_a_small_overhead_is_ignored(self):
+        state = {}
+        self.dispatch(OverheadProbe(overhead=10 * 2 ** 20), state)
+        ConcurrencyFuture.concurrency = []
+        self.dispatch(OverheadProbe(overhead=10 * 2 ** 20), state)
+        self.assertGreater(max(ConcurrencyFuture.concurrency), 10)
+
+    def test_many_small_rows_do_not_teach_a_big_ratio_for_big_rows(self):
+        state = {}
+        weights = [2 * 2 ** 20] * 100  # their sum is over the big row size
+        starters = [(lambda i=i, w=w: FakeFuture(i, w, 5)) for i, w in enumerate(weights)]
+        with mock.patch.object(enb.parallel, "get_completed_pending_ids", fake_get_completed_pending_ids):
+            ram_budget.dispatch_within_budget(starters, weights, 10 ** 12, probe=OverheadProbe(300 * 2 ** 20),
+                                              state=state)
+        self.assertEqual(1.0, state["factor"])
+
+    def test_unreadable_memory_is_said_once_and_only_the_weights_are_used(self):
+        class BlindProbe(FakeProbe):
+            def children_rss(self):
+                return []
+
+        state = {}
+        with mock.patch.object(enb.logger, "verbose") as verbose:
+            self.dispatch(BlindProbe(scale=0), state, rows=12)
+            self.dispatch(BlindProbe(scale=0), state, rows=12)
+        messages = [c[0][0] for c in verbose.call_args_list if "cannot be read" in c[0][0]]
+        self.assertEqual(1, len(messages))
+        self.assertIn("min_ram_scale", messages[0])
+        self.assertEqual(1.0, state["factor"])
+
+
 class TestMeasuredScale(unittest.TestCase):
     BIG = 300 * 2 ** 20
 
