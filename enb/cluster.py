@@ -79,6 +79,8 @@ SFTP_SERVER_CANDIDATES = ("/usr/lib/openssh/sftp-server", "/usr/lib/ssh/sftp-ser
 SSHFS_OPTIONS = ("slave,ro,kernel_cache,auto_cache,cache_timeout=86400,attr_timeout=86400,entry_timeout=86400,"
                  "negative_timeout=86400")
 MOUNT_WAIT_SECONDS = 20
+#: oom_score_adj of the ray containers of the nodes: the kernel kills them before the services of the node
+NODE_OOM_SCORE_ADJ = 1000
 #: Name of the file (in the status dir of the cluster) with the addresses of the nodes that could not start
 FAILED_FILE_NAME = "failed"
 #: Where the status dir of the cluster is mounted in the stage container
@@ -462,7 +464,7 @@ def node_start_command(node, image, project_dir, head_port, port_count, mounts=(
     ram = Raw("--shm-size=$(awk '/MemTotal/ {printf \"%d\", $2 * 1024 * 0.9}' /proc/meminfo)")
     work = Raw(f'"$HOME"/{shlex.quote(remote_project_dir(project_dir))}:{CONTAINER_PROJECT_DIR}')
     parts = [node.engine, "run", "-d", "--rm", "--name", container_name(project_dir), "--network=host",
-             *user_args, ram, "-e", "PYTHONUNBUFFERED=1", "-v", work]
+             f"--oom-score-adj={NODE_OOM_SCORE_ADJ}", *user_args, ram, "-e", "PYTHONUNBUFFERED=1", "-v", work]
     for path, container_path in mounts:
         if path.startswith(HOME_PREFIX):
             parts += ["-v", Raw(f'"$HOME"/{shlex.quote(path[len(HOME_PREFIX):])}:{shlex.quote(container_path)}')]

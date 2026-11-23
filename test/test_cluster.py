@@ -174,6 +174,7 @@ class TestCluster(unittest.TestCase):
             self.assertIn(expected, command)
         self.assertNotIn("sudo", command)
         self.assertNotIn("--userns", command)
+        self.assertIn("--oom-score-adj=1000", command)
 
     def test_start_and_stop(self):
         remote_cluster = self.make(mounts=[("/data", "/data"), ("/gone", "/gone")])

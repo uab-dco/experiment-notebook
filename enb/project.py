@@ -910,7 +910,7 @@ def default_shm_size_args(engine_opts=()):
 #: Fraction of the host RAM that a stage container may use (also as RAM+swap, so that it never swaps)
 CONTAINER_MEMORY_FRACTION = 0.85
 #: oom_score_adj of the stage containers: higher than the services of the host, so the kernel kills the stage first
-CONTAINER_OOM_SCORE_ADJ = 500
+CONTAINER_OOM_SCORE_ADJ = 1000
 MEMORY_LIMIT_UNAVAILABLE_MESSAGE = (
     "enb run: the container engine cannot set a memory limit here ({reason}), so the stage runs without one: if it "
     "uses all the RAM of the host, the kernel may kill other programs (the container still gets --oom-score-adj={adj}). "
