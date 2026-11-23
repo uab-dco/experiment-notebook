@@ -268,6 +268,15 @@ def cast_array(array, from_kind, to_kind):
     return pc.cast(array, target_type)
 
 
+def with_large_types(table):
+    """Return the table with its string and binary columns as large_string and large_binary (64-bit offsets).
+    Taking rows from a table with several chunks joins the chunks, and with the 32-bit offsets of string and binary
+    that fails ("offset overflow while concatenating arrays") as soon as a column holds more than 2 GiB of data."""
+    large = {pa.string(): pa.large_string(), pa.binary(): pa.large_binary()}
+    schema = pa.schema([field.with_type(large.get(field.type, field.type)) for field in table.schema])
+    return table if schema.equals(table.schema) else table.cast(schema)
+
+
 def arrow_to_frame(table, key_column, kinds, nulls, nan_columns=None):
     """Convert an Arrow table of stored blocks into a DataFrame indexed by the key column, with the
     pandas dtypes that the CSV-based persistence produced (see the module documentation).
@@ -635,7 +644,7 @@ class ParquetStore:
             entry = manifest["blocks"][block_id]
             table = self._read_block_table(entry, columns)
             local = positions[selected] - self._starts[block_id]
-            pieces.append(table.take(pa.array(local)))
+            pieces.append(with_large_types(table).take(pa.array(local)))
             piece_order.append(selected)
         table = pa.concat_tables(pieces) if len(pieces) > 1 else pieces[0]
         # Restore the order of the requested keys

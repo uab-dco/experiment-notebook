@@ -122,6 +122,22 @@ class TestUpdate(StoreTestCase):
         self.assertEqual(len(self.store.read_rows(["nope"])), 0)
         self.assertEqual(list(self.store.read_rows(["r1"], columns=["b", "zzz"]).columns), ["b"])
 
+    def test_large_types_avoid_the_2_gib_offset_overflow_when_taking_rows(self):
+        # Taking rows of a multi-chunk table with string columns of more than 2 GiB fails with 32-bit offsets
+        # ("offset overflow while concatenating arrays"); the rows read are taken from large_string columns.
+        import pyarrow as pa
+        table = pa.table({"k": ["a", "b"], "s": ["x", "y"], "b": pa.array([b"1", b"2"], type=pa.binary()),
+                          "i": [1, 2]})
+        large = ps.with_large_types(table)
+        self.assertEqual([pa.large_string(), pa.large_string(), pa.large_binary(), pa.int64()],
+                         [field.type for field in large.schema])
+        self.assertEqual(table.to_pylist(), large.to_pylist())
+        self.assertIs(large, ps.with_large_types(large))
+        self.store.commit(["a", "b"], appends=rows(0, 12))
+        df = self.store.read_rows(["r11", "r0", "r5"])
+        self.assertEqual(["s11", "s0", "s5"], list(df["b"]))
+        self.assertTrue(is_text_dtype(df["b"].dtype))
+
     def test_keys_after_reopening(self):
         self.store.commit(["a", "b"], appends=rows(0, 10))
         other = ps.ParquetStore(self.folder, "k")
