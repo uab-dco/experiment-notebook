@@ -67,7 +67,7 @@ def validate_parameters(ram_fraction, input_ram_scale):
 
 
 #: Rows whose (scaled) input is at least this big are the ones that decide how many can run at the same time
-BIG_ROW_BYTES = 256 * 2 ** 20
+BIG_ROW_BYTES = 64 * 2 ** 20
 #: Until the RAM actually used by the workers has been measured, a big row is assumed to need at least this times its
 #: (scaled) input size (decoding to floating point and a few copies of the data are typical)
 UNMEASURED_BIG_ROW_SCALE = 4.0
@@ -128,7 +128,7 @@ def dispatch_within_budget(starters, weights, budget, on_completed=None, poll_pe
     the rows running (when they are big) multiplies the weights from then on, so that rows that need many times their
     input size do not run all at the same time. Until a big row completes, big rows count for at least
     UNMEASURED_BIG_ROW_SCALE times their weight, and no more than one big row is started between two measurements
-    (PROBE_PERIOD), so that the memory of the first ones is seen before more are started. A row is also held while the available RAM would fall below
+    (PROBE_PERIOD, only until the first big row completes), so that the memory of the first ones is seen before more are started. A row is also held while the available RAM would fall below
     RAM_FLOOR_FRACTION of the total.
     :return: the list of futures, in the order of starters. All of them are complete.
     """
@@ -146,11 +146,20 @@ def dispatch_within_budget(starters, weights, budget, on_completed=None, poll_pe
     big_completed = False  # once a big row is done, its measured factor replaces the assumed one
     hold_big = False  # a big row was started since the last measurement: wait for it before starting another
 
+    # Sums of the weights of the running rows, small and big (updated when a row starts or ends), so that the cost
+    # of everything that is running is O(1) to get however many rows are queued
+    small_weight, big_weight = 0.0, 0.0
+
     def cost(weight):
         """RAM that a row is assumed to need: its weight times the measured (or, if big and nothing big completed yet,
         assumed) factor."""
         assumed = UNMEASURED_BIG_ROW_SCALE if weight >= BIG_ROW_BYTES and not big_completed else 1.0
         return weight * max(factor, assumed)
+
+    def running_cost():
+        """RAM that the rows being computed are assumed to need."""
+        return small_weight * max(factor, 1.0) + big_weight * max(
+            factor, 1.0 if big_completed else UNMEASURED_BIG_ROW_SCALE)
 
     while completed < len(starters):
         if not running:
@@ -172,11 +181,10 @@ def dispatch_within_budget(starters, weights, budget, on_completed=None, poll_pe
                                 f"{factor:.1f} times their input size in RAM: limiting how many run at once.")
         while next_position < len(starters):
             weight = weights[next_position]
-            if running and hold_big and weight >= BIG_ROW_BYTES:
+            if running and hold_big and weight >= BIG_ROW_BYTES and not big_completed:
                 break
             if running:
-                running_cost = sum(cost(weights[p]) for p in running)
-                if running_cost + cost(weight) > budget:
+                if running_cost() + cost(weight) > budget:
                     break
                 if probe.available() < cost(weight) + RAM_FLOOR_FRACTION * probe.total():
                     break
@@ -187,7 +195,11 @@ def dispatch_within_budget(starters, weights, budget, on_completed=None, poll_pe
             futures[next_position] = starters[next_position]()
             running[next_position] = futures[next_position]
             running_weight += weight
-            hold_big = hold_big or weight >= BIG_ROW_BYTES
+            if weight >= BIG_ROW_BYTES:
+                big_weight += weight
+                hold_big = True
+            else:
+                small_weight += weight
             next_position += 1
         if on_running is not None:
             on_running(len(running))
@@ -200,6 +212,10 @@ def dispatch_within_budget(starters, weights, budget, on_completed=None, poll_pe
         for position in finished:
             big_completed = big_completed or weights[position] >= BIG_ROW_BYTES
             running_weight -= weights[position]
+            if weights[position] >= BIG_ROW_BYTES:
+                big_weight -= weights[position]
+            else:
+                small_weight -= weights[position]
             del running[position]
         if finished:
             completed += len(finished)

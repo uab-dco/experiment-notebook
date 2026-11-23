@@ -72,6 +72,28 @@ class FakeProbe:
         return 10 ** 15
 
 
+class TestDispatchSpeed(unittest.TestCase):
+    def test_many_tiny_rows_are_started_in_linear_time(self):
+        """Starting a row must not depend on how many rows are queued (it used to sum the cost of all of them)."""
+        import time as time_module
+        class QuickFuture:
+            """Completes at the first poll; constant time to create."""
+
+            def poll(self):
+                return True
+
+        rows = 40000
+        weights = [3000] * rows
+        starters = [QuickFuture for _ in range(rows)]
+        start = time_module.time()
+        with mock.patch.object(enb.parallel, "get_completed_pending_ids", fake_get_completed_pending_ids):
+            futures = ram_budget.dispatch_within_budget(starters, weights, budget=10 ** 12,
+                                                        probe=FakeProbe(scale=0))
+        elapsed = time_module.time() - start
+        self.assertEqual(rows, len(futures))
+        self.assertLess(elapsed, 5, f"{rows} tiny rows took {elapsed:.1f} s to dispatch")
+
+
 class TestMeasuredScale(unittest.TestCase):
     BIG = 300 * 2 ** 20
 
@@ -93,6 +115,15 @@ class TestMeasuredScale(unittest.TestCase):
         # 5 GiB budget, 300 MiB rows counted 4 times until one completes: the first wave has 4 rows, not 12
         self.assertEqual([0, 1, 2, 3], ConcurrencyFuture.concurrency[:4])
         self.assertLessEqual(ConcurrencyFuture.concurrency[4], 3)
+
+    def test_rows_between_64_and_256_mib_are_bounded_too(self):
+        weights = [150 * 2 ** 20] * 20
+        starters = [(lambda i=i, w=w: ConcurrencyFuture(i, w, 200)) for i, w in enumerate(weights)]
+        with mock.patch.object(enb.parallel, "get_completed_pending_ids", fake_get_completed_pending_ids):
+            ram_budget.dispatch_within_budget(starters, weights, 5 * 2 ** 30, probe=FakeProbe(scale=0))
+        # 150 MiB rows count 4 times (600 MiB) until one completes: 5 GiB holds 8 of them in the first wave, not 20
+        self.assertEqual(list(range(8)), ConcurrencyFuture.concurrency[:8])
+        self.assertLessEqual(ConcurrencyFuture.concurrency[8], 7)
 
     def test_assumed_scale_is_dropped_when_a_big_row_completed(self):
         self.dispatch(FakeProbe(scale=0))
