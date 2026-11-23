@@ -12,6 +12,7 @@ import rich.text
 
 import enb
 import enb.atable
+import enb.parallel
 import enb.progress as progress
 
 
@@ -127,6 +128,131 @@ class TestJobsBarWithRay(unittest.TestCase):
         with mock.patch.object(enb.parallel_ray, "cluster_cpu_count", return_value=None):
             tracker.update_running_jobs(3)
             self.assertEqual(3, tracker.running_jobs)
+
+
+class TestCalibrationRow(unittest.TestCase):
+    """The row of the info level with the calibration of the RAM dispatcher and the use of RAM, swap and disk."""
+
+    USAGE = dict(ram_total=125 * 2 ** 30, ram_used=22 * 2 ** 30, swap_total=256 * 2 ** 30, swap_used=2 * 2 ** 30,
+                 disk_total=3600 * 2 ** 30, disk_used=2900 * 2 ** 30, disk_free=700 * 2 ** 30)
+
+    def tracker(self, info_level):
+        from unittest import mock
+        with mock.patch.object(enb.logger, "level_active", return_value=info_level):
+            return progress.ProgressTracker(enb.atable.ATable(index="i", min_ram_scale=2), row_count=10,
+                                            chunk_size=None)
+
+    def text(self, tracker, width):
+        from unittest import mock
+        column = list(tracker.calibration_progress.columns)[0]
+        with mock.patch.object(type(tracker), "console", new_callable=mock.PropertyMock) as console, \
+                mock.patch.object(progress, "system_usage", return_value=self.USAGE):
+            console.return_value.width = width
+            return plain(column.get_render_str())
+
+    def test_only_at_the_info_level(self):
+        self.assertFalse(hasattr(self.tracker(False), "calibration_progress"))
+        self.assertEqual(3, len(self.tracker(True).group.renderables))
+        self.assertEqual(2, len(self.tracker(False).group.renderables))
+
+    def test_scale_is_the_larger_of_the_minimum_and_the_measurement(self):
+        tracker = self.tracker(True)
+        self.assertIn("scale x2 (min)", self.text(tracker, 200))  # nothing known yet
+        tracker.update_calibration(dict(factor=1.0, row_overhead=0, big_running=0, big_completed=False, started=3,
+                                        held=False))
+        self.assertIn("scale x2.0 = max(min 2, measured -)", self.text(tracker, 200))
+        tracker.update_calibration(dict(factor=4.5, row_overhead=0, big_running=5, big_completed=True, started=99,
+                                        held=True))
+        text = self.text(tracker, 200)
+        self.assertIn("scale x9.0 = max(min 2, measured 9.0)", text)
+        self.assertIn("5 big rows", text)
+        self.assertIn("99 started", text)
+        self.assertIn("holding", text)
+        tracker.update_calibration(dict(factor=1.0, row_overhead=300 * 2 ** 20, big_running=1, big_completed=False,
+                                        started=1, held=False))
+        text = self.text(tracker, 200)
+        self.assertIn("assumed 8.0", text)  # 4 times the minimum until a big row completes
+        self.assertIn("+300M/row", text)
+
+    def test_ram_swap_and_disk_figures(self):
+        text = self.text(self.tracker(True), 300)
+        self.assertIn("ram: ", text)
+        self.assertIn("22G+2.0G/125G+256G", text)
+        self.assertIn("disk: ", text)
+        self.assertIn("700G free of 3.5T", text)
+
+    def test_narrow_terminals_drop_the_disk_first_then_the_bars(self):
+        from unittest import mock
+        tracker = self.tracker(True)
+        tracker.update_calibration(dict(factor=4.5, row_overhead=0, big_running=5, big_completed=True, started=99,
+                                        held=True))
+        column = list(tracker.calibration_progress.columns)[0]
+        candidates = [plain(c) for c in column.candidates(self.USAGE)]
+        self.assertEqual(5, len(candidates))
+        self.assertIn("disk:", candidates[0])
+        self.assertNotIn("disk:", candidates[1])
+        self.assertIn("━", candidates[1])        # the bars stay when the disk goes
+        self.assertNotIn("━", candidates[2])     # then the bars become numbers
+        self.assertIn("ram: 22G+2.0G/125G+256G", candidates[2])
+        self.assertNotIn("max(", candidates[3])  # then the scale text is shortened
+        self.assertTrue(candidates[4].startswith("scale") and "ram" not in candidates[4])
+        # each width picks the fullest candidate that fits (the panel and its border take 6 columns)
+        for candidate in candidates[:4]:
+            self.assertEqual(candidate, self.text(tracker, len(candidate) + 6))
+        self.assertEqual(candidates[4], self.text(tracker, 20))
+        self.assertTrue(all(len(c) > len(d) for c, d in zip(candidates, candidates[1:])))
+
+    def test_segmented_bar_two_consecutive_segments(self):
+        bar = progress.segmented_bar(10, [0.3, 0.2], ["a", "b", "c"])
+        self.assertEqual("[a]━[/a]" * 3 + "[b]━[/b]" * 2 + "[c]─[/c]" * 5, bar)
+        self.assertEqual("[a]━[/a]" + "[b]━[/b]" + "[c]─[/c]" * 8, progress.segmented_bar(10, [0.001, 0.001], ["a", "b", "c"]))
+        self.assertEqual("[c]─[/c]" * 4, progress.segmented_bar(4, [0, 0], ["a", "b", "c"]))
+
+    def test_format_bytes(self):
+        self.assertEqual(["512B", "1.5K", "22G", "3.5T"], [progress.format_bytes(n) for n in (
+            512, 1536, 22 * 2 ** 30, 3.5 * 2 ** 40)])
+
+    def test_readings_are_cached(self):
+        from unittest import mock
+        progress._usage_cache.update(time=0.0, value=None)
+        with mock.patch("psutil.virtual_memory", return_value=mock.Mock(total=10, available=4)) as memory, \
+                mock.patch("psutil.swap_memory", return_value=mock.Mock(total=20, used=1)):
+            first = progress.system_usage(now=100.0)
+            self.assertEqual((10, 6, 20, 1), (first["ram_total"], first["ram_used"], first["swap_total"],
+                                              first["swap_used"]))
+            progress.system_usage(now=100.5)
+            self.assertEqual(1, memory.call_count)
+            progress.system_usage(now=101.5)
+            self.assertEqual(2, memory.call_count)
+        progress._usage_cache.update(time=0.0, value=None)
+
+    def test_the_dispatcher_reports_its_calibration_a_few_times_not_per_row(self):
+        from unittest import mock
+        import enb.ram_budget as ram_budget
+
+        class Future:
+            def poll(self):
+                return True
+
+        class Probe:
+            def children_rss(self):
+                return [100 * 2 ** 20] * 4
+
+            def available(self):
+                return 10 ** 15
+
+            def total(self):
+                return 10 ** 15
+
+        reports = []
+        rows = 20000
+        with mock.patch.object(enb.parallel, "get_completed_pending_ids", lambda ids, timeout=0: (list(ids), [])):
+            ram_budget.dispatch_within_budget([Future] * rows, [3000] * rows, 10 ** 12, probe=Probe(),
+                                              on_calibration=reports.append)
+        self.assertLess(len(reports), 50)
+        for report in reports:
+            self.assertEqual({"factor", "row_overhead", "big_running", "big_completed", "started", "held"},
+                             set(report))
 
 if __name__ == '__main__':
     unittest.main()

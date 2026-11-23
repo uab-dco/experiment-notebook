@@ -1674,7 +1674,8 @@ class ATable(metaclass=MetaTable):
                         starters, weights, budget, state=self.__dict__.setdefault("_ram_state", {}),
                         on_completed=(lambda n: progress_tracker.update_chunk_completed_rows(n))
                         if progress_tracker else None,
-                        on_running=progress_tracker.update_running_jobs if progress_tracker else None)
+                        on_running=progress_tracker.update_running_jobs if progress_tracker else None,
+                        on_calibration=progress_tracker.update_calibration if progress_tracker else None)
                 progressive_getter = enb.parallel.ProgressiveGetter(
                     id_list=pending_ids,
                     iteration_period=self.progress_report_period,

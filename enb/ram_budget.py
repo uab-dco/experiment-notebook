@@ -132,7 +132,7 @@ class MemoryProbe:
 
 
 def dispatch_within_budget(starters, weights, budget, on_completed=None, poll_period=0.05, on_running=None,
-                           probe=None, state=None):
+                           probe=None, state=None, on_calibration=None):
     """Start the rows `starters[i]()` (each returns a future usable with enb.parallel) in order, keeping the sum
     of the weights of the running ones within `budget`, and wait until all are complete.
 
@@ -144,6 +144,10 @@ def dispatch_within_budget(starters, weights, budget, on_completed=None, poll_pe
       each time that number changes.
     :param on_running: if not None, called with the number of rows running each time that number changes.
     :param probe: object with children_rss(), available() and total() (see :class:`MemoryProbe`, the default).
+    :param on_calibration: if not None, called (at most once per PROBE_PERIOD, never per row) with a dict with what the
+      dispatcher knows: `factor` (largest measured ratio of the RAM used to the weights of the big rows),
+      `row_overhead` (bytes a worker uses above idle for small rows), `big_running` (number of big rows running),
+      `big_completed`, `started` (rows started so far) and `held` (True if the next row is being held back).
     :param state: if not None, a dict where what is measured is kept and from where it is read at the start, so that
       the next calls (e.g., the next chunk of rows of the same table) start knowing the RAM that the rows need.
 
@@ -180,6 +184,8 @@ def dispatch_within_budget(starters, weights, budget, on_completed=None, poll_pe
     unreadable_noted = state.get("unreadable_noted", False)
     overhead_announced = row_overhead >= MIN_ROW_OVERHEAD_BYTES
     big_completed = state.get("big_completed", False)  # once a big row is done, its measured factor replaces the assumed one
+    big_running = 0
+    held = False
     hold_big = False  # a big row was started since the last measurement: wait for it before starting another
 
     # Sums of the weights of the running rows, small and big (updated when a row starts or ends), so that the cost
@@ -234,21 +240,28 @@ def dispatch_within_budget(starters, weights, budget, on_completed=None, poll_pe
                         enb.logger.verbose(
                             f"Each row being computed uses about {row_overhead / 2 ** 20:.0f} MiB of RAM, "
                             "whatever the size of its input: limiting how many run at once.")
+                if on_calibration is not None:
+                    on_calibration(dict(factor=factor, row_overhead=row_overhead, big_running=big_running,
+                                        big_completed=big_completed, started=next_position, held=held))
             else:
                 unreadable_probes += 1
                 if unreadable_probes >= 3 and not unreadable_noted:
                     unreadable_noted = True
                     enb.logger.verbose("The RAM used by the worker processes cannot be read: the rows are weighed "
                                        "only with their input size times min_ram_scale.")
+        held = False
         while next_position < len(starters):
             weight = weights[next_position]
             if running and hold_big and weight >= BIG_ROW_BYTES and not big_completed:
+                held = True
                 break
             if running:
                 extra = cost(weight) + overhead_cost(len(running) + 1) - overhead_cost(len(running))
                 if running_cost() + extra > budget:
+                    held = True
                     break
                 if probe.available() < extra + RAM_FLOOR_FRACTION * probe.total():
+                    held = True
                     break
             if weight > budget and not warned:
                 warned = True
@@ -259,6 +272,7 @@ def dispatch_within_budget(starters, weights, budget, on_completed=None, poll_pe
             running_weight += weight
             if weight >= BIG_ROW_BYTES:
                 big_weight += weight
+                big_running += 1
                 hold_big = True
             else:
                 small_weight += weight
@@ -276,6 +290,7 @@ def dispatch_within_budget(starters, weights, budget, on_completed=None, poll_pe
             running_weight -= weights[position]
             if weights[position] >= BIG_ROW_BYTES:
                 big_weight -= weights[position]
+                big_running -= 1
             else:
                 small_weight -= weights[position]
             del running[position]

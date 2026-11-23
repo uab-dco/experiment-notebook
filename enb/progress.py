@@ -5,6 +5,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2024/01/01"
 
 import os
+import shutil
 import time
 import math
 import inspect
@@ -117,6 +118,8 @@ class ProgressTracker(rich.live.Live):
         #: Short gerund (e.g. "saving") shown in the jobs bar instead of the running/allowed jobs count while
         #: the main process is known to be busy with something that is not row computation (see :meth:`activity`).
         self.current_activity = None
+        #: What the RAM dispatcher knows (see :func:`enb.ram_budget.dispatch_within_budget`), shown at the info level
+        self.calibration = {}
 
         row_progress_column = _RowProgressColumn(self)
         elapsed_and_expected_column = _ElapsedAndExpectedColumn(self)
@@ -151,8 +154,14 @@ class ProgressTracker(rich.live.Live):
         row_progress_column.width = first_column_width
         chunk_progress_column.width = first_column_width
 
-        # Display the progress rows one above the other
-        self.group = rich.console.Group(self.upper_progress, self.lower_progress)
+        # Display the progress rows one above the other; with the info level, a third one with the calibration
+        # of the RAM dispatcher and the use of the RAM and the disk
+        rows = [self.upper_progress, self.lower_progress]
+        if enb.logger.level_active(enb.logger.level_info.name):
+            self.calibration_progress = rich.progress.Progress(_CalibrationColumn(self))
+            self.calibration_progress.add_task("Calibration", total=None)
+            rows.append(self.calibration_progress)
+        self.group = rich.console.Group(*rows)
 
         title = (f"[{self._instance_to_title_style(atable)}]"
                  f"{atable.__class__.__name__}"
@@ -196,6 +205,11 @@ class ProgressTracker(rich.live.Live):
             self._rows_in_completed_chunks += rows
         if self.chunk_task_id is not None:
             self.lower_progress.advance(self.chunk_task_id)
+
+    def update_calibration(self, calibration):
+        """Set what the RAM dispatcher knows (a dict, see `enb.ram_budget.dispatch_within_budget`), shown at the info
+        level. Called by the dispatcher, a couple of times per second at most."""
+        self.calibration = dict(calibration)
 
     def jobs_bar_width(self):
         """Width in characters of the jobs bar: that of the completed/total rows count of the row above,
@@ -292,6 +306,60 @@ class ProgressTracker(rich.live.Live):
         if last is not self:
             enb.logger.warn(
                 "Warning! The ProgressTracker instance stack seems not not be in the right order.")
+
+
+#: Seconds during which the readings of the RAM, swap and disk of the calibration row are reused
+_USAGE_CACHE_SECONDS = 1.0
+_usage_cache = {"time": 0.0, "value": None}
+
+
+def system_usage(project_root=None, now=None):
+    """Return a dict with the use of the memory and the disk, read at most once per _USAGE_CACHE_SECONDS: ram_total,
+    ram_used (total minus available), swap_total, swap_used (bytes) of the machine (inside a container, the
+    host's: /proc/meminfo is not virtualized) and disk_total, disk_used, disk_free (bytes) of the file system of the
+    project root. Values that cannot be read are None."""
+    now = time.time() if now is None else now
+    if _usage_cache["value"] is not None and now - _usage_cache["time"] < _USAGE_CACHE_SECONDS:
+        return _usage_cache["value"]
+    usage = dict(ram_total=None, ram_used=None, swap_total=None, swap_used=None,
+                 disk_total=None, disk_used=None, disk_free=None)
+    try:
+        import psutil  # pylint: disable=import-outside-toplevel
+        memory, swap = psutil.virtual_memory(), psutil.swap_memory()
+        usage.update(ram_total=memory.total, ram_used=memory.total - memory.available,
+                     swap_total=swap.total, swap_used=swap.used)
+    except Exception:  # pylint: disable=broad-except
+        pass
+    try:
+        disk = shutil.disk_usage(project_root or options.project_root)
+        usage.update(disk_total=disk.total, disk_used=disk.used, disk_free=disk.free)
+    except (OSError, TypeError):
+        pass
+    _usage_cache.update(time=now, value=usage)
+    return usage
+
+
+def format_bytes(size):
+    """Short text of a number of bytes, e.g. '512M', '22G', '3.6T' (binary units)."""
+    size = float(size)
+    for unit in "BKMGT":
+        if abs(size) < 1024 or unit == "T":
+            return f"{size:.0f}{unit}" if abs(size) >= 10 or unit == "B" else f"{size:.1f}{unit}"
+        size /= 1024
+
+
+def segmented_bar(width, segments, styles):
+    """Return the markup of a bar `width` characters wide: consecutive segments, each filled in proportion to its
+    fraction of the whole (a list of fractions in [0, 1] summing up to at most 1) with the style at the same position
+    of `styles`, then the empty rest (style `styles[-1]`). A segment that is not zero gets at least one character."""
+    cells = []
+    for fraction, style in zip(segments, styles):
+        count = round(width * min(max(fraction, 0.0), 1.0))
+        if fraction > 0 and count == 0:
+            count = 1
+        cells += [style] * count
+    cells = cells[:width] + [styles[-1]] * max(0, width - len(cells))
+    return "".join(f"[{style}]{'━' if style != styles[-1] else '─'}[/{style}]" for style in cells)
 
 
 #: Visible width of the right-aligned field (percentage, speed) at the end of the rows and jobs lines
@@ -420,6 +488,88 @@ class _RowProgressColumn(_ProgressTextColumn):
             f"[{self.progress_tracker.style_text_unit}]%[/{self.progress_tracker.style_text_unit}]",
             _RIGHT_FIELD_WIDTH)
         return render_str
+
+
+class _CalibrationColumn(_ProgressTextColumn):
+    """The extra row of the info level: the effective RAM scale of the dispatcher, with a bar for the RAM used and,
+    right after it in another shade, the swap used (relative to RAM + swap), and a bar for the disk of the project root.
+    If the terminal is too narrow, the disk goes first, then the bars become numbers, then the text is shortened."""
+
+    BAR_WIDTH = 24
+
+    def scale_text(self, short=False):
+        """Text with the effective scale: the larger of min_ram_scale and what is measured."""
+        calibration = self.progress_tracker.calibration
+        minimum = getattr(self.progress_tracker.atable, "min_ram_scale", 1.0) or 0.0
+        factor = calibration.get("factor", 1.0)
+        measured = minimum * factor
+        assumed = enb.ram_budget.UNMEASURED_BIG_ROW_SCALE * minimum if calibration.get("big_running") \
+            and not calibration.get("big_completed") else 0.0
+        effective = max(minimum, measured, assumed)
+        if not calibration:
+            return f"scale x{minimum:g} (min)"
+        if short:
+            return f"scale x{effective:.1f}"
+        text = f"scale x{effective:.1f} = max(min {minimum:g}, measured "
+        text += f"{measured:.1f}" if factor > 1 else "-"
+        if assumed:
+            text += f", assumed {assumed:.1f}"
+        text += ")"
+        if calibration.get("row_overhead", 0) >= enb.ram_budget.MIN_ROW_OVERHEAD_BYTES:
+            text += f" +{format_bytes(calibration['row_overhead'])}/row"
+        text += f", {calibration.get('big_running', 0)} big rows"
+        text += f", {calibration.get('started', 0)} started"
+        if calibration.get("held"):
+            text += ", holding"
+        return text
+
+    def ram_text(self, usage, bar):
+        """Text with the RAM and swap in use: a bar (or only numbers) and the figures."""
+        if usage["ram_total"] is None:
+            return "ram: ?"
+        used, swap_used = format_bytes(usage["ram_used"]), format_bytes(usage["swap_used"] or 0)
+        figures = f"{used}+{swap_used}/{format_bytes(usage['ram_total'])}+{format_bytes(usage['swap_total'] or 0)}"
+        if not bar:
+            return f"ram: {figures}"
+        whole = (usage["ram_total"] + (usage["swap_total"] or 0)) or 1
+        tracker = self.progress_tracker
+        return "ram: " + segmented_bar(
+            self.BAR_WIDTH, [usage["ram_used"] / whole, (usage["swap_used"] or 0) / whole],
+            [tracker.style_bar_complete, tracker.style_bar_finished, tracker.style_bar_incomplete]) + " " + figures
+
+    def disk_text(self, usage, bar):
+        """Text with the use of the disk of the project root."""
+        if usage["disk_total"] is None:
+            return "disk: ?"
+        figures = f"{format_bytes(usage['disk_free'])} free of {format_bytes(usage['disk_total'])}"
+        if not bar:
+            return f"disk: {figures}"
+        tracker = self.progress_tracker
+        return "disk: " + segmented_bar(
+            self.BAR_WIDTH, [usage["disk_used"] / (usage["disk_total"] or 1)],
+            [tracker.style_bar_complete, tracker.style_bar_incomplete]) + " " + figures
+
+    def candidates(self, usage):
+        """The texts that can be shown, from the fullest to the shortest."""
+        separator = f" [{self.progress_tracker.style_text_separator}]|[/{self.progress_tracker.style_text_separator}] "
+        return [
+            separator.join([self.scale_text(), self.ram_text(usage, True), self.disk_text(usage, True)]),
+            separator.join([self.scale_text(), self.ram_text(usage, True)]),
+            separator.join([self.scale_text(), self.ram_text(usage, False)]),
+            separator.join([self.scale_text(short=True), self.ram_text(usage, False)]),
+            self.scale_text(short=True)]
+
+    def get_render_str(self) -> str:
+        usage = system_usage()
+        try:
+            width = max(10, self.progress_tracker.console.width - 6)
+        except AttributeError:
+            width = 80
+        chosen = None
+        for chosen in self.candidates(usage):
+            if len(rich.text.Text.from_markup(chosen).plain) <= width:
+                break
+        return f"[{self.progress_tracker.style_text_label}]{chosen}[/{self.progress_tracker.style_text_label}]"
 
 
 class _ElapsedAndExpectedColumn(_ProgressTextColumn):
