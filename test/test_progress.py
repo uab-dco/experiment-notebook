@@ -144,7 +144,7 @@ class TestCalibrationRow(unittest.TestCase):
 
     def text(self, tracker, width):
         from unittest import mock
-        column = list(tracker.calibration_progress.columns)[0]
+        column = list(tracker.calibration_progress.columns)[1]
         with mock.patch.object(type(tracker), "console", new_callable=mock.PropertyMock) as console, \
                 mock.patch.object(progress, "system_usage", return_value=self.USAGE):
             console.return_value.width = width
@@ -157,14 +157,14 @@ class TestCalibrationRow(unittest.TestCase):
 
     def test_scale_is_the_larger_of_the_minimum_and_the_measurement(self):
         tracker = self.tracker(True)
-        self.assertIn("scale x2 (min)", self.text(tracker, 200))  # nothing known yet
+        self.assertIn("Scale : x2 (min)", self.text(tracker, 200))  # nothing known yet
         tracker.update_calibration(dict(factor=1.0, row_overhead=0, big_running=0, big_completed=False, started=3,
                                         held=False))
-        self.assertIn("scale x2.0 = max(min 2, measured -)", self.text(tracker, 200))
+        self.assertIn("Scale : x2.0 = max(min 2, measured -)", self.text(tracker, 200))
         tracker.update_calibration(dict(factor=4.5, row_overhead=0, big_running=5, big_completed=True, started=99,
                                         held=True))
         text = self.text(tracker, 200)
-        self.assertIn("scale x9.0 = max(min 2, measured 9.0)", text)
+        self.assertIn("Scale : x9.0 = max(min 2, measured 9.0)", text)
         self.assertIn("5 big rows", text)
         self.assertIn("99 started", text)
         self.assertIn("holding", text)
@@ -174,32 +174,48 @@ class TestCalibrationRow(unittest.TestCase):
         self.assertIn("assumed 8.0", text)  # 4 times the minimum until a big row completes
         self.assertIn("+300M/row", text)
 
-    def test_ram_swap_and_disk_figures(self):
-        text = self.text(self.tracker(True), 300)
-        self.assertIn("ram: ", text)
-        self.assertIn("22G+2.0G/125G+256G", text)
-        self.assertIn("disk: ", text)
-        self.assertIn("700G free of 3.5T", text)
+    def test_ram_swap_and_disk_are_equal_bars_with_the_percentage_inside(self):
+        tracker = self.tracker(True)
+        text = self.text(tracker, 300)
+        # 22/125 = 18% of the RAM, 2/256 = 1% of the swap, 2900/3600 = 81% of the disk
+        for label, percentage in (("RAM:", "18%"), ("Swap:", "1%"), ("Disk:", "81%")):
+            self.assertIn(label, text)
+            self.assertIn(f" {percentage} ", text)
+        column = list(tracker.calibration_progress.columns)[1]
+        width = tracker.jobs_bar_width()
+        bars = [part.split(" ", 1)[1] for part in plain(column.bars_text(self.USAGE, True)).split(" | ")]
+        self.assertEqual([width] * 3, [len(bar) for bar in bars])
+        self.assertEqual(width, len(plain(progress.labeled_bar(tracker, width, 3, " 5/9 "))))
+        # without swap: a dash
+        no_swap = dict(self.USAGE, swap_total=0, swap_used=0)
+        self.assertIn("Swap: -", plain(column.bars_text(no_swap, False)))
 
-    def test_narrow_terminals_drop_the_disk_first_then_the_bars(self):
-        from unittest import mock
+    def test_scale_is_aligned_with_the_first_column_of_the_rows(self):
+        tracker = self.tracker(True)
+        columns = list(tracker.calibration_progress.columns)
+        self.assertIsInstance(columns[0], progress._SeparatorColumn)
+        self.assertEqual(list(tracker.lower_progress.columns)[0].width, columns[0].width)
+        rows = plain(progress._RowProgressColumn(tracker).get_render_str())
+        self.assertEqual(rows.index(":"), self.text(tracker, 300).index(":"))
+
+    def test_narrow_terminals_shorten_the_scale_then_the_bars_become_numbers(self):
         tracker = self.tracker(True)
         tracker.update_calibration(dict(factor=4.5, row_overhead=0, big_running=5, big_completed=True, started=99,
                                         held=True))
-        column = list(tracker.calibration_progress.columns)[0]
+        column = list(tracker.calibration_progress.columns)[1]
         candidates = [plain(c) for c in column.candidates(self.USAGE)]
-        self.assertEqual(5, len(candidates))
-        self.assertIn("disk:", candidates[0])
-        self.assertNotIn("disk:", candidates[1])
-        self.assertIn("━", candidates[1])        # the bars stay when the disk goes
+        self.assertEqual(4, len(candidates))
+        self.assertIn("max(", candidates[0])
+        self.assertIn("━", candidates[0])
+        self.assertNotIn("max(", candidates[1])  # the scale text is shortened first
+        self.assertIn("━", candidates[1])
         self.assertNotIn("━", candidates[2])     # then the bars become numbers
-        self.assertIn("ram: 22G+2.0G/125G+256G", candidates[2])
-        self.assertNotIn("max(", candidates[3])  # then the scale text is shortened
-        self.assertTrue(candidates[4].startswith("scale") and "ram" not in candidates[4])
+        self.assertIn("RAM: 18%", candidates[2])
+        self.assertTrue(candidates[3].startswith("Scale") and "RAM" not in candidates[3])
         # each width picks the fullest candidate that fits (the panel and its border take 6 columns)
-        for candidate in candidates[:4]:
+        for candidate in candidates[:3]:
             self.assertEqual(candidate, self.text(tracker, len(candidate) + 6))
-        self.assertEqual(candidates[4], self.text(tracker, 20))
+        self.assertEqual(candidates[3], self.text(tracker, 20))
         self.assertTrue(all(len(c) > len(d) for c, d in zip(candidates, candidates[1:])))
 
     def test_segmented_bar_two_consecutive_segments(self):

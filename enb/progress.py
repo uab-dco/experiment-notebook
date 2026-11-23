@@ -158,7 +158,8 @@ class ProgressTracker(rich.live.Live):
         # of the RAM dispatcher and the use of the RAM and the disk
         rows = [self.upper_progress, self.lower_progress]
         if enb.logger.level_active(enb.logger.level_info.name):
-            self.calibration_progress = rich.progress.Progress(_CalibrationColumn(self))
+            self.calibration_progress = rich.progress.Progress(_SeparatorColumn(self, width=1),
+                                                               _CalibrationColumn(self))
             self.calibration_progress.add_task("Calibration", total=None)
             rows.append(self.calibration_progress)
         self.group = rich.console.Group(*rows)
@@ -362,6 +363,22 @@ def segmented_bar(width, segments, styles):
     return "".join(f"[{style}]{'━' if style != styles[-1] else '─'}[/{style}]" for style in cells)
 
 
+def labeled_bar(tracker, width, filled, label):
+    """Return the markup of a bar `width` characters wide with its first `filled` characters in the filled style
+    and `label` in its center (e.g. ' 24/36 ' or ' 34% ')."""
+    label = label[:width]
+    label_start = (width - len(label)) // 2
+    bar_str = ""
+    for position in range(width):
+        if label_start <= position < label_start + len(label):
+            style, char = tracker.style_text_completed, label[position - label_start]
+        else:
+            style = tracker.style_bar_complete if position < filled else tracker.style_bar_incomplete
+            char = "━"
+        bar_str += f"[{style}]{char}[/{style}]"
+    return bar_str
+
+
 #: Visible width of the right-aligned field (percentage, speed) at the end of the rows and jobs lines
 _RIGHT_FIELD_WIDTH = 17
 
@@ -491,11 +508,13 @@ class _RowProgressColumn(_ProgressTextColumn):
 
 
 class _CalibrationColumn(_ProgressTextColumn):
-    """The extra row of the info level: the effective RAM scale of the dispatcher, with a bar for the RAM used and,
-    right after it in another shade, the swap used (relative to RAM + swap), and a bar for the disk of the project root.
-    If the terminal is too narrow, the disk goes first, then the bars become numbers, then the text is shortened."""
+    """The extra row of the info level: `Scale : xN` (the effective RAM scale of the dispatcher), aligned with the
+    first column of the rows above, followed by three bars as wide as the jobs bar, with the percentage inside them
+    like the jobs count: the RAM used, the swap used and the disk used (of the file system of the project root).
+    If the terminal is too narrow, the scale text is shortened, then the bars become numbers."""
 
-    BAR_WIDTH = 24
+    #: Bars with a label to the left, in this order: key of the usage, label
+    BARS = (("ram", "RAM:"), ("swap", "Swap:"), ("disk", "Disk:"))
 
     def scale_text(self, short=False):
         """Text with the effective scale: the larger of min_ram_scale and what is measured."""
@@ -506,11 +525,13 @@ class _CalibrationColumn(_ProgressTextColumn):
         assumed = enb.ram_budget.UNMEASURED_BIG_ROW_SCALE * minimum if calibration.get("big_running") \
             and not calibration.get("big_completed") else 0.0
         effective = max(minimum, measured, assumed)
+        # "Scale :" has the colon of the "Rows  :" and "Jobs  :" labels of the rows above
+        label = "Scale :"
         if not calibration:
-            return f"scale x{minimum:g} (min)"
+            return f"{label} x{minimum:g} (min)"
         if short:
-            return f"scale x{effective:.1f}"
-        text = f"scale x{effective:.1f} = max(min {minimum:g}, measured "
+            return f"{label} x{effective:.1f}"
+        text = f"{label} x{effective:.1f} = max(min {minimum:g}, measured "
         text += f"{measured:.1f}" if factor > 1 else "-"
         if assumed:
             text += f", assumed {assumed:.1f}"
@@ -523,40 +544,40 @@ class _CalibrationColumn(_ProgressTextColumn):
             text += ", holding"
         return text
 
-    def ram_text(self, usage, bar):
-        """Text with the RAM and swap in use: a bar (or only numbers) and the figures."""
-        if usage["ram_total"] is None:
-            return "ram: ?"
-        used, swap_used = format_bytes(usage["ram_used"]), format_bytes(usage["swap_used"] or 0)
-        figures = f"{used}+{swap_used}/{format_bytes(usage['ram_total'])}+{format_bytes(usage['swap_total'] or 0)}"
-        if not bar:
-            return f"ram: {figures}"
-        whole = (usage["ram_total"] + (usage["swap_total"] or 0)) or 1
-        tracker = self.progress_tracker
-        return "ram: " + segmented_bar(
-            self.BAR_WIDTH, [usage["ram_used"] / whole, (usage["swap_used"] or 0) / whole],
-            [tracker.style_bar_complete, tracker.style_bar_finished, tracker.style_bar_incomplete]) + " " + figures
+    @staticmethod
+    def fractions(usage):
+        """The used fraction (0 to 1) of the RAM, the swap and the disk, None if unknown (or no swap)."""
+        def fraction(used, total):
+            return None if used is None or not total else min(1.0, max(0.0, used / total))
+        return dict(ram=fraction(usage["ram_used"], usage["ram_total"]),
+                    swap=fraction(usage["swap_used"], usage["swap_total"]),
+                    disk=fraction(usage["disk_used"], usage["disk_total"]))
 
-    def disk_text(self, usage, bar):
-        """Text with the use of the disk of the project root."""
-        if usage["disk_total"] is None:
-            return "disk: ?"
-        figures = f"{format_bytes(usage['disk_free'])} free of {format_bytes(usage['disk_total'])}"
-        if not bar:
-            return f"disk: {figures}"
+    def bars_text(self, usage, bars):
+        """Text with the RAM, swap and disk used: bars with the percentage inside (or, if bars is False, only the
+        percentages)."""
         tracker = self.progress_tracker
-        return "disk: " + segmented_bar(
-            self.BAR_WIDTH, [usage["disk_used"] / (usage["disk_total"] or 1)],
-            [tracker.style_bar_complete, tracker.style_bar_incomplete]) + " " + figures
+        fractions = self.fractions(usage)
+        parts = []
+        for key, label in self.BARS:
+            value = fractions[key]
+            percentage = "-" if value is None else f"{100 * value:.0f}%"
+            if bars:
+                width = tracker.jobs_bar_width()
+                bar = labeled_bar(tracker, width, round(width * (value or 0)), f" {percentage} ")
+                parts.append(f"[{tracker.style_text_label}]{label}[/{tracker.style_text_label}] {bar}")
+            else:
+                parts.append(f"{label} {percentage}")
+        separator = f" [{tracker.style_text_separator}]|[/{tracker.style_text_separator}] "
+        return separator.join(parts)
 
     def candidates(self, usage):
         """The texts that can be shown, from the fullest to the shortest."""
         separator = f" [{self.progress_tracker.style_text_separator}]|[/{self.progress_tracker.style_text_separator}] "
         return [
-            separator.join([self.scale_text(), self.ram_text(usage, True), self.disk_text(usage, True)]),
-            separator.join([self.scale_text(), self.ram_text(usage, True)]),
-            separator.join([self.scale_text(), self.ram_text(usage, False)]),
-            separator.join([self.scale_text(short=True), self.ram_text(usage, False)]),
+            separator.join([self.scale_text(), self.bars_text(usage, True)]),
+            separator.join([self.scale_text(short=True), self.bars_text(usage, True)]),
+            separator.join([self.scale_text(short=True), self.bars_text(usage, False)]),
             self.scale_text(short=True)]
 
     def get_render_str(self) -> str:
@@ -610,15 +631,7 @@ class _JobsProgressColumn(_ProgressTextColumn):
                 filled = max(1, filled)
             # The bar, with the "running/allowed" label in its center
             label = f" {tracker.running_jobs}/{tracker.max_jobs} "
-        label_start = (bar_width - len(label)) // 2
-        bar_str = ""
-        for position in range(bar_width):
-            if label_start <= position < label_start + len(label):
-                style, char = tracker.style_text_completed, label[position - label_start]
-            else:
-                style = tracker.style_bar_complete if position < filled else tracker.style_bar_incomplete
-                char = "━"
-            bar_str += f"[{style}]{char}[/{style}]"
+        bar_str = labeled_bar(tracker, bar_width, filled, label)
         render_str = (f"[{tracker.style_text_label}]Jobs"
                       f"[/{tracker.style_text_label}]  "
                       f"[{tracker.style_text_separator}]"
