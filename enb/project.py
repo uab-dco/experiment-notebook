@@ -1135,7 +1135,7 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
                 enb.logger.error(f"enb run: {stage_names[index - 1]} failed (status {status})")
         if status != 0:
             if created:
-                enb.logger.error(FIRST_RUN_MESSAGE.format(run=project_run_dir(target_dir), deps=DEPENDENCIES_FILE_NAME,
+                enb.logger.error(FIRST_RUN_MESSAGE.format(run=project_run_dir(project_dir), deps=DEPENDENCIES_FILE_NAME,
                                                cont=CONTAINER_FILE_NAME))
             return status
     if not dry_run:

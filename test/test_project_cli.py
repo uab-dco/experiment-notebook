@@ -81,6 +81,27 @@ class TestFirstRun(unittest.TestCase):
             # Nothing changed: not copied again
             self.assertFalse(project.refresh_enb_source(d))
 
+    def test_failed_first_build_explains_requirements_instead_of_crashing(self):
+        """The first `enb run` of a project (container definition just created) whose image build fails (here, a
+        fake engine that fails on everything) reports the failure and the requirements message; it used to raise a
+        NameError (target_dir) on that path."""
+        with tempfile.TemporaryDirectory() as d:
+            engine = os.path.join(d, "failing_engine")
+            with open(engine, "w") as f:
+                f.write("#!/bin/sh\nexit 3\n")
+            os.chmod(engine, 0o755)
+            project_dir = os.path.join(d, "proj")
+            os.makedirs(project_dir)
+            open(os.path.join(project_dir, "s0_a.py"), "w").close()
+            result = enb_cli("run", "--engine", engine, cwd=project_dir)
+            text = plain(result.stdout)
+            self.assertNotEqual(result.returncode, 0, text)
+            self.assertNotIn("NameError", text)
+            self.assertNotIn("Traceback", text)
+            self.assertIn("building the container failed (status 3)", text)
+            self.assertIn("no container definition found", text)
+            self.assertIn(project.project_run_dir(project_dir), text)
+
     def test_replaced_image_is_removed_after_a_build(self):
         from unittest import mock
         calls = []

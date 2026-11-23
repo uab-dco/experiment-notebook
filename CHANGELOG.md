@@ -2,6 +2,7 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Fix:** `enb run` crashed with a `NameError` (`target_dir`) instead of explaining the requirements when the image build of a first run failed.
 
 - **Fix (disk use):** when `enb run` builds the image again, the previous image of the project (several GB, left without a name by the new one) is removed, unless a container still uses it; they used to pile up until the disk was full.
 - **New (ray disk use):** when the head of ray starts, enb removes the `session_*` folders of the ray temp dir that belong to ray instances that are not running anymore (older than an hour; they keep spilled objects), and warns once if the disk of that folder has less than 10% or 20 GB free. New options `ray_temp_dir` (`--temp-dir` of the head; default ray's /tmp/ray: in a container use `--engine-opts '-v /big/disk/ray:/tmp/ray'` to put it on a big disk) and `ray_object_store_gb` (size of the object store of the head and the nodes started by `enb run`; the rest is spilled to the temp dir), both unset by default.
