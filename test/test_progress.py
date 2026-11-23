@@ -27,22 +27,44 @@ class TestPanelColumns(unittest.TestCase):
             completed=completed, total=total, speed=speed, finished=finished, time_remaining=None, elapsed=1)
         return tracker
 
-    def lines(self, tracker):
+    def lines(self, tracker, width=None):
         return (plain(progress._RowProgressColumn(tracker).get_render_str()),
-                plain(progress._JobsProgressColumn(tracker).get_render_str()))
+                plain(progress._JobsProgressColumn(tracker).get_render_str(width)))
 
-    def test_percentage_on_rows_line_and_speed_on_jobs_line(self):
-        rows, jobs = self.lines(self.tracker(total=200, completed=50, speed=12.345))
+    def bar(self, tracker, width=60):
+        return plain(progress._RowProgressBar(tracker).get_render_str(width))
+
+    def test_percentage_is_on_the_rows_line_and_speed_and_times_are_in_its_bar(self):
+        tracker = self.tracker(total=200, completed=50, speed=12.345)
+        rows, jobs = self.lines(tracker)
         self.assertTrue(rows.rstrip().endswith("25.0%"), rows)
         self.assertNotIn("rows/s", rows)
-        self.assertTrue(jobs.rstrip().endswith("+12.35 rows/s"), jobs)
-        self.assertNotIn("%", jobs)
+        self.assertNotIn("rows/s", jobs)
+        bar = self.bar(tracker)
+        self.assertEqual(60, len(bar))
+        self.assertIn(" 12.35 rows/s  ", bar)
+        self.assertNotIn("+", bar.replace("+~", ""))
+        # centered
+        label = bar.strip("━")
+        left, right = bar.index(label), len(bar) - bar.index(label) - len(label)
+        self.assertLessEqual(abs(left - right), 1)
+        self.assertEqual({"━"}, set(bar.replace(label, "")))
 
-    def test_lines_have_the_same_width(self):
-        for total, completed, speed, finished in ((200, 50, 12.3, False), (5, 5, 1234.5, True),
-                                                  (99999, 3, None, False), (10, 0, 99999.99, False)):
-            rows, jobs = self.lines(self.tracker(total, completed, speed, finished))
-            self.assertEqual(len(rows), len(jobs), (rows, jobs))
+    def test_rows_bar_is_filled_in_proportion_and_has_the_finished_color(self):
+        tracker = self.tracker(total=200, completed=50, speed=None)
+        column = progress._RowProgressBar(tracker)
+        markup = column.get_render_str(40)
+        self.assertEqual(10, markup.count(f"[{tracker.style_bar_complete}]━"))
+        self.assertNotIn(tracker.style_bar_finished, markup)
+        tracker = self.tracker(total=10, completed=10, speed=3.0, finished=True)
+        self.assertIn(tracker.style_bar_finished, progress._RowProgressBar(tracker).get_render_str(40))
+        self.assertIn("3.00 rows/s", self.bar(tracker))
+        self.assertNotIn("rows/s", self.bar(self.tracker(total=10, completed=0, speed=None)))
+
+    def test_jobs_line_fills_the_given_width(self):
+        for width in (50, 80, 130):
+            _, jobs = self.lines(self.tracker(total=200, completed=50, speed=1.0), width)
+            self.assertEqual(width, len(jobs))
 
     def test_jobs_label_is_centered_in_the_bar(self):
         tracker = self.tracker(total=200, completed=50, speed=1.0)
@@ -56,44 +78,85 @@ class TestPanelColumns(unittest.TestCase):
         self.assertLessEqual(abs(left - right), 1)
         self.assertEqual(set(bar.replace(" 7/12 ", "")), {"━"})
 
-    def test_narrow_row_count_widens_the_bar_in_both_lines(self):
+    def test_narrow_row_count_widens_the_jobs_bar(self):
         tracker = self.tracker(total=5, completed=1, speed=None)
         tracker.max_jobs, tracker.running_jobs = 16, 16
-        rows, jobs = self.lines(tracker)
+        _, jobs = self.lines(tracker)
         self.assertIn("16/16", jobs)
-        self.assertEqual(len(rows), len(jobs))
 
-    def test_finished_speed_has_no_plus_and_missing_speed_is_blank(self):
-        _, jobs = self.lines(self.tracker(total=10, completed=10, speed=3.0, finished=True))
-        self.assertTrue(jobs.rstrip().endswith("3.00 rows/s") and "+" not in jobs, jobs)
-        _, jobs = self.lines(self.tracker(total=10, completed=0, speed=None))
-        self.assertNotIn("rows/s", jobs)
+    def test_cpu_bar_takes_the_rest_of_the_jobs_line_with_the_heat_of_its_fill(self):
+        from unittest import mock
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        column = progress._JobsProgressColumn(tracker)
+        width = 100
+        cpu_width = width - len("Jobs  : ") - tracker.jobs_bar_width() - 1
+        with mock.patch.object(progress, "cpu_usage", return_value=0.5):
+            markup = column.get_render_str(width)
+        self.assertIn(" CPU: 50% ", plain(markup))
+        self.assertEqual(cpu_width, len(plain(markup)) - len("Jobs  : ") - tracker.jobs_bar_width() - 1)
+        self.assertIn(progress.heat_style(0.5), markup)
+        with mock.patch.object(progress, "cpu_usage", return_value=None):
+            self.assertIn(" CPU: - ", plain(column.get_render_str(width)))
+        with mock.patch.object(progress, "cpu_usage", return_value=0.95):
+            self.assertIn(progress.heat_style(0.95), column.get_render_str(width))
+        # No room for the CPU bar: only the jobs
+        self.assertNotIn("CPU", plain(column.get_render_str(len("Jobs  : ") + tracker.jobs_bar_width() + 3)))
 
-    def test_current_activity_replaces_the_jobs_count(self):
+    def test_heat_goes_from_blue_to_green_at_half_then_orange_and_red(self):
+        self.assertEqual("#3f7fff bold", progress.heat_style(0))
+        self.assertEqual("#2fd04f bold", progress.heat_style(0.5))
+        self.assertEqual("#ff9f1c bold", progress.heat_style(0.75))
+        self.assertEqual("#ff3b30 bold", progress.heat_style(1))
+        self.assertEqual(progress.heat_style(0), progress.heat_style(-3))
+        self.assertEqual(progress.heat_style(1), progress.heat_style(7))
+        self.assertNotIn(progress.heat_style(0.25), (progress.heat_style(0), progress.heat_style(0.5)))
+
+    def test_current_activity_replaces_the_jobs_count_and_its_detail_is_next_to_the_cpu(self):
+        from unittest import mock
         tracker = self.tracker(total=200, completed=50, speed=1.0)
         tracker.max_jobs, tracker.running_jobs = 12, 0
         tracker.current_activity = "saving"
         _, jobs = self.lines(tracker)
         self.assertIn(" saving ", jobs)
         self.assertNotIn("/12", jobs)
+        self.assertNotIn("1000 rows", jobs)
         # Bar is all "incomplete" style while an activity is shown (no jobs fraction to fill)
         start = jobs.index(": ") + 2
         bar = jobs[start:start + tracker.jobs_bar_width()]
         self.assertEqual(set(bar.replace(" saving ", "")), {"━"})
+        tracker.current_detail = "1000 rows to persistence"
+        with mock.patch.object(progress, "cpu_usage", return_value=0.25):
+            _, jobs = self.lines(tracker, 100)
+        self.assertIn(" CPU: 25% | saving 1000 rows to persistence ", jobs)
+        # too narrow for the detail: only the CPU
+        with mock.patch.object(progress, "cpu_usage", return_value=0.25):
+            _, jobs = self.lines(tracker, 45)
+        self.assertNotIn("1000 rows", jobs)
 
     def test_activity_context_manager_sets_and_restores(self):
         tracker = self.tracker(total=10, completed=0, speed=None)
         self.assertIsNone(tracker.current_activity)
-        with tracker.activity("saving"):
+        with tracker.activity("saving", "3 rows"):
             self.assertEqual(tracker.current_activity, "saving")
+            self.assertEqual(tracker.current_detail, "3 rows")
             with tracker.activity("nested"):
                 self.assertEqual(tracker.current_activity, "nested")
+                self.assertIsNone(tracker.current_detail)
             self.assertEqual(tracker.current_activity, "saving")
+            self.assertEqual(tracker.current_detail, "3 rows")
         self.assertIsNone(tracker.current_activity)
+        self.assertIsNone(tracker.current_detail)
         with self.assertRaises(ValueError):
             with tracker.activity("saving"):
                 raise ValueError
         self.assertIsNone(tracker.current_activity)
+
+    def test_cpu_usage_is_a_cached_fraction(self):
+        progress._cpu_state.update(time=0.0, value=None)
+        first = progress.cpu_usage(now=100.0)
+        self.assertTrue(first is None or 0.0 <= first <= 1.0)
+        self.assertEqual(first, progress.cpu_usage(now=100.2))
+        progress._cpu_state.update(time=0.0, value=None)
 
 
 class TestLiveConsole(unittest.TestCase):
@@ -142,81 +205,125 @@ class TestCalibrationRow(unittest.TestCase):
             return progress.ProgressTracker(enb.atable.ATable(index="i", min_ram_scale=2), row_count=10,
                                             chunk_size=None)
 
-    def text(self, tracker, width):
+    def scale_column(self, tracker):
+        return list(tracker.calibration_progress.columns)[1]
+
+    def usage_column(self, tracker):
+        return list(tracker.calibration_progress.columns)[3]
+
+    def usage(self, tracker, width):
         from unittest import mock
-        column = list(tracker.calibration_progress.columns)[1]
-        with mock.patch.object(type(tracker), "console", new_callable=mock.PropertyMock) as console, \
-                mock.patch.object(progress, "system_usage", return_value=self.USAGE):
-            console.return_value.width = width
-            return plain(column.get_render_str())
+        with mock.patch.object(progress, "system_usage", return_value=self.USAGE):
+            return plain(self.usage_column(tracker).get_render_str(width))
 
     def test_only_at_the_info_level(self):
         self.assertFalse(hasattr(self.tracker(False), "calibration_progress"))
         self.assertEqual(3, len(self.tracker(True).group.renderables))
-        self.assertEqual(2, len(self.tracker(False).group.renderables))
+        # at the verbose level only the rows bar is shown, not the jobs and CPU row
+        self.assertEqual(1, len(self.tracker(False).group.renderables))
 
     def test_scale_is_the_larger_of_the_minimum_and_the_measurement(self):
         tracker = self.tracker(True)
-        self.assertIn("Scale : x2 (min)", self.text(tracker, 200))  # nothing known yet
+        column = self.scale_column(tracker)
+        self.assertIn(" 2x ", plain(column.get_render_str()))  # nothing known yet
         tracker.update_calibration(dict(factor=1.0, row_overhead=0, big_running=0, big_completed=False, started=3,
                                         held=False))
-        self.assertIn("Scale : x2.0 = max(min 2, measured -)", self.text(tracker, 200))
+        self.assertEqual(2.0, column.effective_scale())
         tracker.update_calibration(dict(factor=4.5, row_overhead=0, big_running=5, big_completed=True, started=99,
                                         held=True))
-        text = self.text(tracker, 200)
-        self.assertIn("Scale : x9.0 = max(min 2, measured 9.0)", text)
-        self.assertIn("5 big rows", text)
-        self.assertIn("99 started", text)
-        self.assertIn("holding", text)
+        self.assertEqual(9.0, column.effective_scale())
+        self.assertIn(" 9x ", plain(column.get_render_str()))
         tracker.update_calibration(dict(factor=1.0, row_overhead=300 * 2 ** 20, big_running=1, big_completed=False,
                                         started=1, held=False))
-        text = self.text(tracker, 200)
-        self.assertIn("assumed 8.0", text)  # 4 times the minimum until a big row completes
-        self.assertIn("+300M/row", text)
+        self.assertEqual(8.0, column.effective_scale())  # 4 times the minimum until a big row completes
 
-    def test_ram_swap_and_disk_are_equal_bars_with_the_percentage_inside(self):
-        tracker = self.tracker(True)
-        text = self.text(tracker, 300)
-        # 22/125 = 18% of the RAM, 2/256 = 1% of the swap, 2900/3600 = 81% of the disk
-        for label, percentage in (("RAM:", "18%"), ("Swap:", "1%"), ("Disk:", "81%")):
-            self.assertIn(label, text)
-            self.assertIn(f" {percentage} ", text)
-        column = list(tracker.calibration_progress.columns)[1]
-        width = tracker.jobs_bar_width()
-        bars = [part.split(" ", 1)[1] for part in plain(column.bars_text(self.USAGE, True)).split(" | ")]
-        self.assertEqual([width] * 3, [len(bar) for bar in bars])
-        self.assertEqual(width, len(plain(progress.labeled_bar(tracker, width, 3, " 5/9 "))))
-        # without swap: a dash
-        no_swap = dict(self.USAGE, swap_total=0, swap_used=0)
-        self.assertIn("Swap: -", plain(column.bars_text(no_swap, False)))
+    def test_scale_bar_is_logarithmic_with_one_x_at_half_and_the_heat_color(self):
+        scale_fraction = progress._CalibrationColumn.scale_fraction
+        self.assertEqual(0.5, scale_fraction(1))
+        self.assertEqual(1.0, scale_fraction(16))
+        self.assertEqual(1.0, scale_fraction(1000))
+        self.assertEqual(0.0, scale_fraction(1 / 16))
+        self.assertEqual(0.0, scale_fraction(0))
+        self.assertAlmostEqual(0.625, scale_fraction(2))
+        self.assertAlmostEqual(0.375, scale_fraction(0.5))
+        self.assertAlmostEqual(scale_fraction(4) - scale_fraction(2), scale_fraction(8) - scale_fraction(4))
+        from unittest import mock
+        with mock.patch.object(enb.logger, "level_active", return_value=True):
+            tracker = progress.ProgressTracker(enb.atable.ATable(index="i", min_ram_scale=1), row_count=10,
+                                               chunk_size=None)
+        column = self.scale_column(tracker)
+        markup = column.get_render_str(40)
+        # half of the 32 characters, minus the 2 that the label " 1x " overwrites
+        self.assertEqual(14, markup.count(f"[{progress.heat_style(0.5)}]━"))
+        self.assertIn(" 1x ", plain(markup))
+        tracker.update_calibration(dict(factor=16.0, row_overhead=0, big_running=0, big_completed=True, started=1,
+                                        held=False))
+        self.assertIn(progress.heat_style(1.0), column.get_render_str(40))
 
-    def test_scale_is_aligned_with_the_first_column_of_the_rows(self):
+    def test_scale_cell_is_as_wide_as_the_first_column_of_the_rows(self):
         tracker = self.tracker(True)
-        columns = list(tracker.calibration_progress.columns)
-        self.assertIsInstance(columns[0], progress._SeparatorColumn)
-        self.assertEqual(list(tracker.lower_progress.columns)[0].width, columns[0].width)
         rows = plain(progress._RowProgressColumn(tracker).get_render_str())
-        self.assertEqual(rows.index(":"), self.text(tracker, 300).index(":"))
+        scale = plain(self.scale_column(tracker).get_render_str())
+        self.assertEqual(len(rows), len(scale))
+        self.assertTrue(scale.startswith("MScale:"))
+        self.assertEqual(rows.index(":"), scale.index(":"))
+        columns = list(tracker.calibration_progress.columns)
+        self.assertEqual(4, len(columns))
+        self.assertEqual(len(rows), self.scale_column(tracker).width)
 
-    def test_narrow_terminals_shorten_the_scale_then_the_bars_become_numbers(self):
+    def test_ram_swap_and_disk_bars_share_the_width_with_the_label_inside(self):
         tracker = self.tracker(True)
-        tracker.update_calibration(dict(factor=4.5, row_overhead=0, big_running=5, big_completed=True, started=99,
-                                        held=True))
-        column = list(tracker.calibration_progress.columns)[1]
-        candidates = [plain(c) for c in column.candidates(self.USAGE)]
-        self.assertEqual(4, len(candidates))
-        self.assertIn("max(", candidates[0])
-        self.assertIn("━", candidates[0])
-        self.assertNotIn("max(", candidates[1])  # the scale text is shortened first
-        self.assertIn("━", candidates[1])
-        self.assertNotIn("━", candidates[2])     # then the bars become numbers
-        self.assertIn("RAM: 18%", candidates[2])
-        self.assertTrue(candidates[3].startswith("Scale") and "RAM" not in candidates[3])
-        # each width picks the fullest candidate that fits (the panel and its border take 6 columns)
-        for candidate in candidates[:3]:
-            self.assertEqual(candidate, self.text(tracker, len(candidate) + 6))
-        self.assertEqual(candidates[3], self.text(tracker, 20))
-        self.assertTrue(all(len(c) > len(d) for c, d in zip(candidates, candidates[1:])))
+        for width in (100, 101, 102, 57):
+            text = self.usage(tracker, width)
+            self.assertEqual(width, len(text))
+            self.assertEqual(text, text.strip())
+            for label, percentage in (("RAM:", "18%"), ("Swap:", "1%"), ("Disk:", "81%")):
+                self.assertIn(f" {label} {percentage} ", text)
+        text = self.usage(tracker, 100)
+        # 22/125 = 18%, 2/256 = 1%, 2900/3600 = 81%; widths differ by at most 1
+        pieces = text.replace(" RAM: 18% ", "|").replace(" Swap: 1% ", "|").replace(" Disk: 81% ", "|").split("|")
+        self.assertEqual(4, len(pieces))
+        self.assertTrue(all(set(piece) <= {"━", " "} for piece in pieces))
+        # without swap: a dash
+        from unittest import mock
+        no_swap = dict(self.USAGE, swap_total=0, swap_used=0)
+        with mock.patch.object(progress, "system_usage", return_value=no_swap):
+            self.assertIn(" Swap: - ", plain(self.usage_column(tracker).get_render_str(100)))
+        # narrow: the percentage only
+        narrow = self.usage(tracker, 24)
+        self.assertNotIn("RAM", narrow)
+        self.assertIn(" 18% ", narrow)
+
+    def test_usage_bars_are_filled_in_proportion_with_the_heat_color(self):
+        from unittest import mock
+        tracker = self.tracker(True)
+        usage = dict(ram_total=100, ram_used=10, swap_total=100, swap_used=50, disk_total=100, disk_used=90,
+                     disk_free=10)
+        with mock.patch.object(progress, "system_usage", return_value=usage):
+            markup = self.usage_column(tracker).get_render_str(90)
+        for fraction in (0.1, 0.5, 0.9):
+            self.assertIn(progress.heat_style(fraction), markup)
+
+    def test_bars_start_in_the_same_column_as_the_rows_bar(self):
+        from unittest import mock
+        tracker = self.tracker(True)
+        console = rich.console.Console(width=120, color_system=None, force_terminal=False, record=True,
+                                        file=__import__("io").StringIO())
+        with mock.patch.object(progress, "system_usage", return_value=self.USAGE):
+            console.print(tracker.panel)
+        lines = console.export_text().splitlines()
+        rows = [line for line in lines if "Rows" in line][0]
+        jobs = [line for line in lines if "Jobs" in line][0]
+        scale = [line for line in lines if "MScale" in line][0]
+        first_width = self.scale_column(tracker).width
+        end = scale.index("MScale") + first_width
+        self.assertEqual("   ━", scale[end:end + 4])
+        self.assertEqual("   ━", rows[end:end + 4])
+        # the rows, jobs and scale labels start in the same column, and the lines have the same width
+        self.assertEqual(rows.index("Rows"), jobs.index("Jobs"))
+        self.assertEqual(rows.index("Rows"), scale.index("MScale"))
+        self.assertEqual(len(rows), len(jobs))
+        self.assertEqual(len(rows), len(scale))
 
     def test_segmented_bar_two_consecutive_segments(self):
         bar = progress.segmented_bar(10, [0.3, 0.2], ["a", "b", "c"])

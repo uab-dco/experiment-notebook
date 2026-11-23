@@ -1290,7 +1290,8 @@ class ATable(metaclass=MetaTable):
         # Either way, all columns in self.indices_and_columns are defined in loaded_table, but
         # the columns that were missing in the persistence can be retrieved.
         missing_column_list = []
-        loading_activity = progress_tracker.activity("loading") if progress_tracker else contextlib.nullcontext()
+        loading_activity = progress_tracker.activity("loading", f"{len(target_locs)} rows from persistence") \
+            if progress_tracker else contextlib.nullcontext()
         if run_sanity_checks:
             with loading_activity:
                 loaded_table = self._load_rows(target_locs=None, run_sanity_checks=True,
@@ -1369,7 +1370,7 @@ class ATable(metaclass=MetaTable):
             # The new df is available. Store the new and updated rows into persistence (one atomic checkpoint)
             if self.csv_support_path:
                 if progress_tracker:
-                    with progress_tracker.activity("saving"):
+                    with progress_tracker.activity("saving", f"{len(computed_df)} rows to persistence"):
                         self._checkpoint(computed_df=computed_df, stored_locs=stored_locs)
                 else:
                     self._checkpoint(computed_df=computed_df, stored_locs=stored_locs)
@@ -1691,7 +1692,7 @@ class ATable(metaclass=MetaTable):
                         progress_tracker.update_running_jobs(len(progressive_getter.pending_ids))
                 if progress_tracker:
                     progress_tracker.update_running_jobs(0)
-                    with progress_tracker.activity("collecting"):
+                    with progress_tracker.activity("collecting", f"{len(pending_ids)} results"):
                         computed_series = enb.parallel.get(pending_ids)
                 else:
                     computed_series = enb.parallel.get(pending_ids)

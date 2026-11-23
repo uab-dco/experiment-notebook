@@ -17,6 +17,9 @@ import rich.panel
 import rich.layout
 import rich.console
 import rich.progress_bar
+import rich.measure
+import rich.table
+import rich.text
 
 import enb.experiment
 from .config import options
@@ -118,11 +121,12 @@ class ProgressTracker(rich.live.Live):
         #: Short gerund (e.g. "saving") shown in the jobs bar instead of the running/allowed jobs count while
         #: the main process is known to be busy with something that is not row computation (see :meth:`activity`).
         self.current_activity = None
+        #: What is being processed during the current activity (e.g. "1000 rows"), shown next to the CPU use
+        self.current_detail = None
         #: What the RAM dispatcher knows (see :func:`enb.ram_budget.dispatch_within_budget`), shown at the info level
         self.calibration = {}
 
         row_progress_column = _RowProgressColumn(self)
-        elapsed_and_expected_column = _ElapsedAndExpectedColumn(self)
         chunk_progress_column = _JobsProgressColumn(self)
         self.row_progress_bar = _RowProgressBar(self)
 
@@ -132,12 +136,12 @@ class ProgressTracker(rich.live.Live):
             row_progress_column,
             _SeparatorColumn(self, width=1),
             self.row_progress_bar,
+            expand=True,
         )
         self.lower_progress = rich.progress.Progress(
             _SeparatorColumn(self, width=1),
             chunk_progress_column,
-            _SeparatorColumn(self, width=1),
-            elapsed_and_expected_column,
+            expand=True,
         )
 
         # Create the tasks that keep track of the completed rows and chunks
@@ -148,18 +152,18 @@ class ProgressTracker(rich.live.Live):
         self.chunk_task = [t for t in self.lower_progress.tasks if t.id == self.chunk_task_id][0]
 
         # Fix some column widths for a visually pleasant distribution
-        first_column_width = max(
-            len(rich.text.Text.from_markup(row_progress_column.get_render_str()).plain),
-            len(rich.text.Text.from_markup(chunk_progress_column.get_render_str()).plain))
+        first_column_width = len(rich.text.Text.from_markup(row_progress_column.get_render_str()).plain)
         row_progress_column.width = first_column_width
-        chunk_progress_column.width = first_column_width
 
-        # Display the progress rows one above the other; with the info level, a third one with the calibration
-        # of the RAM dispatcher and the use of the RAM and the disk
-        rows = [self.upper_progress, self.lower_progress]
+        # Display the rows bar; with the info level, below it the jobs and CPU row, and the row with the
+        # scale of the RAM dispatcher and the use of the RAM, the swap and the disk
+        rows = [self.upper_progress]
         if enb.logger.level_active(enb.logger.level_info.name):
-            self.calibration_progress = rich.progress.Progress(_SeparatorColumn(self, width=1),
-                                                               _CalibrationColumn(self))
+            rows.append(self.lower_progress)
+            scale_column = _CalibrationColumn(self, width=first_column_width)
+            self.calibration_progress = rich.progress.Progress(
+                _SeparatorColumn(self, width=1), scale_column, _SeparatorColumn(self, width=1), _UsageBarsColumn(self),
+                expand=True)
             self.calibration_progress.add_task("Calibration", total=None)
             rows.append(self.calibration_progress)
         self.group = rich.console.Group(*rows)
@@ -239,19 +243,20 @@ class ProgressTracker(rich.live.Live):
             self.max_jobs = cluster_cpus
 
     @contextlib.contextmanager
-    def activity(self, name):
+    def activity(self, name, detail=None):
         """Context manager: show `name` (a short gerund, e.g. "saving") centered in the jobs bar instead of
-        the running/allowed jobs count, for as long as the block runs. Use this around a step that makes the
-        main process busy with something that is not row computation (no jobs running, so the bar would
-        otherwise show e.g. "0/12" and look idle), such as writing a checkpoint to persistence. Restores the
-        previous activity (usually None) on exit, even if the block raises.
+        the running/allowed jobs count, for as long as the block runs, and `detail` (e.g. "1000 rows") next to
+        the CPU use. Use this around a step that makes the main process busy with something that is not row
+        computation (no jobs running, so the bar would otherwise show e.g. "0/12" and look idle), such as
+        writing a checkpoint to persistence. Restores the previous activity (usually None) on exit, even if
+        the block raises.
         """
-        previous = self.current_activity
-        self.current_activity = name
+        previous = self.current_activity, self.current_detail
+        self.current_activity, self.current_detail = name, detail
         try:
             yield
         finally:
-            self.current_activity = previous
+            self.current_activity, self.current_detail = previous
 
     def update_chunk_completed_rows(self, chunk_completed_rows):
         """Set the number of rows completed for the current chunk.
@@ -264,8 +269,6 @@ class ProgressTracker(rich.live.Live):
         self.upper_progress.update(
             self.row_task_id,
             completed=previously_completed + chunk_completed_rows)
-        self.row_progress_bar.total = self.row_count
-        self.row_progress_bar.completed = self.row_task.completed
 
     @property
     def chunk_count(self):
@@ -363,9 +366,26 @@ def segmented_bar(width, segments, styles):
     return "".join(f"[{style}]{'━' if style != styles[-1] else '─'}[/{style}]" for style in cells)
 
 
-def labeled_bar(tracker, width, filled, label):
+#: Colors of the "heat" of a bar, from empty to full: (fraction, (r, g, b)), blue, green (half), orange, red
+HEAT_STOPS = ((0.0, (63, 127, 255)), (0.5, (47, 208, 79)), (0.75, (255, 159, 28)), (1.0, (255, 59, 48)))
+
+
+def heat_style(fraction):
+    """Return the style (color) of the filled part of a bar that is `fraction` (0 to 1) full: blue when empty,
+    green at half, then orange and red when full, interpolated, so that the color tells how hot the resource is."""
+    fraction = min(1.0, max(0.0, fraction))
+    for (start, color_start), (stop, color_stop) in zip(HEAT_STOPS, HEAT_STOPS[1:]):
+        if fraction <= stop:
+            t = (fraction - start) / (stop - start)
+            red, green, blue = (round(a + t * (b - a)) for a, b in zip(color_start, color_stop))
+            return f"#{red:02x}{green:02x}{blue:02x} bold"
+    return "#{:02x}{:02x}{:02x} bold".format(*HEAT_STOPS[-1][1])
+
+
+def labeled_bar(tracker, width, filled, label, fill_style=None):
     """Return the markup of a bar `width` characters wide with its first `filled` characters in the filled style
-    and `label` in its center (e.g. ' 24/36 ' or ' 34% ')."""
+    (`fill_style`, by default that of the tracker) and `label` centered in it (e.g. ' 24/36 ' or ' 34% ')."""
+    fill_style = fill_style or tracker.style_bar_complete
     label = label[:width]
     label_start = (width - len(label)) // 2
     bar_str = ""
@@ -373,10 +393,64 @@ def labeled_bar(tracker, width, filled, label):
         if label_start <= position < label_start + len(label):
             style, char = tracker.style_text_completed, label[position - label_start]
         else:
-            style = tracker.style_bar_complete if position < filled else tracker.style_bar_incomplete
+            style = fill_style if position < filled else tracker.style_bar_incomplete
             char = "━"
         bar_str += f"[{style}]{char}[/{style}]"
     return bar_str
+
+
+def _flex_column():
+    """Table column that takes all the width the other columns of the row leave."""
+    return rich.table.Column(no_wrap=True, ratio=1)
+
+
+class _FlexRenderable:
+    """Renderable that fills the width it is given: its markup is produced by `markup_for_width(width)`."""
+
+    def __init__(self, markup_for_width, minimum=4):
+        self.markup_for_width = markup_for_width
+        self.minimum = minimum
+
+    def __rich_console__(self, console, options):
+        text = rich.text.Text.from_markup(self.markup_for_width(options.max_width))
+        text.no_wrap, text.overflow = True, "crop"
+        yield text
+
+    def __rich_measure__(self, console, options):
+        # The column takes the width that is left over, see FLEX_COLUMN
+        return rich.measure.Measurement(self.minimum, self.minimum)
+
+
+_cpu_state = {"time": 0.0, "value": None, "processes": {}}
+
+
+def cpu_usage(now=None):
+    """Return the fraction (0 to 1) of the CPU capacity of this machine that this process and all of its descendants
+    (the workers) are using, measured since the previous call (read at most once per _USAGE_CACHE_SECONDS), or None
+    if it cannot be read. Remote nodes of a cluster are not included."""
+    now = time.time() if now is None else now
+    if _cpu_state["value"] is not None and now - _cpu_state["time"] < _USAGE_CACHE_SECONDS:
+        return _cpu_state["value"]
+    value = None
+    try:
+        import psutil  # pylint: disable=import-outside-toplevel
+        known = _cpu_state["processes"]
+        me = psutil.Process()
+        current = {process.pid: process for process in [me] + me.children(recursive=True)}
+        total = 0.0
+        for pid, process in current.items():
+            process = known.setdefault(pid, process)  # the object that has the baseline of the previous reading
+            try:
+                total += process.cpu_percent(None)
+            except psutil.Error:
+                pass
+        for pid in set(known) - set(current):
+            del known[pid]
+        value = min(1.0, total / (100.0 * (psutil.cpu_count() or 1)))
+    except Exception:  # pylint: disable=broad-except
+        pass
+    _cpu_state.update(time=now, value=value)
+    return value
 
 
 #: Visible width of the right-aligned field (percentage, speed) at the end of the rows and jobs lines
@@ -418,8 +492,8 @@ class _ProgressTextColumn(_ProgressColumn, rich.progress.TextColumn):
     """Base class for progress columns that display text.
     """
 
-    def __init__(self, progress_tracker: ProgressTracker, width: int = 0):
-        rich.progress.TextColumn.__init__(self, "")
+    def __init__(self, progress_tracker: ProgressTracker, width: int = 0, table_column=None):
+        rich.progress.TextColumn.__init__(self, "", table_column=table_column)
         self.progress_tracker = progress_tracker
         self.width = width
 
@@ -508,41 +582,59 @@ class _RowProgressColumn(_ProgressTextColumn):
 
 
 class _CalibrationColumn(_ProgressTextColumn):
-    """The extra row of the info level: `Scale : xN` (the effective RAM scale of the dispatcher), aligned with the
-    first column of the rows above, followed by three bars as wide as the jobs bar, with the percentage inside them
-    like the jobs count: the RAM used, the swap used and the disk used (of the file system of the project root).
-    If the terminal is too narrow, the scale text is shortened, then the bars become numbers."""
+    """First cell of the scale row of the info level: `MScale:` and a bar with the effective RAM scale of the
+    dispatcher (the larger of min_ram_scale and what is measured) in its center, as wide as the first column of
+    the rows above. The bar grows logarithmically: 1x (the default) fills half of it, each doubling adds 1/8 of
+    it, and it is full at 16x. Its color is the heat of its fill: green at 1x, blue below, orange and red above.
+    """
 
-    #: Bars with a label to the left, in this order: key of the usage, label
-    BARS = (("ram", "RAM:"), ("swap", "Swap:"), ("disk", "Disk:"))
+    #: Number of doublings from 1x to a full bar (and from an empty bar to 1x)
+    DOUBLINGS = 4
+    #: Width of "MScale: ", before the bar
+    LABEL_WIDTH = 8
 
-    def scale_text(self, short=False):
-        """Text with the effective scale: the larger of min_ram_scale and what is measured."""
+    def effective_scale(self):
+        """The larger of min_ram_scale, what is measured and what is assumed for a big row that did not finish."""
         calibration = self.progress_tracker.calibration
         minimum = getattr(self.progress_tracker.atable, "min_ram_scale", 1.0) or 0.0
-        factor = calibration.get("factor", 1.0)
-        measured = minimum * factor
+        measured = minimum * calibration.get("factor", 1.0)
         assumed = enb.ram_budget.UNMEASURED_BIG_ROW_SCALE * minimum if calibration.get("big_running") \
             and not calibration.get("big_completed") else 0.0
-        effective = max(minimum, measured, assumed)
-        # "Scale :" has the colon of the "Rows  :" and "Jobs  :" labels of the rows above
-        label = "Scale :"
-        if not calibration:
-            return f"{label} x{minimum:g} (min)"
-        if short:
-            return f"{label} x{effective:.1f}"
-        text = f"{label} x{effective:.1f} = max(min {minimum:g}, measured "
-        text += f"{measured:.1f}" if factor > 1 else "-"
-        if assumed:
-            text += f", assumed {assumed:.1f}"
-        text += ")"
-        if calibration.get("row_overhead", 0) >= enb.ram_budget.MIN_ROW_OVERHEAD_BYTES:
-            text += f" +{format_bytes(calibration['row_overhead'])}/row"
-        text += f", {calibration.get('big_running', 0)} big rows"
-        text += f", {calibration.get('started', 0)} started"
-        if calibration.get("held"):
-            text += ", holding"
-        return text
+        return max(minimum, measured, assumed)
+
+    @classmethod
+    def scale_fraction(cls, scale):
+        """Fraction of the bar filled by a scale: logarithmic, 0.5 at 1x."""
+        if scale <= 0:
+            return 0.0
+        return min(1.0, max(0.0, 0.5 + math.log2(scale) / (2 * cls.DOUBLINGS)))
+
+    def get_render_str(self, width=None) -> str:
+        tracker = self.progress_tracker
+        width = width or self.width or 40
+        bar_width = max(4, width - self.LABEL_WIDTH)
+        scale = self.effective_scale()
+        fraction = self.scale_fraction(scale)
+        bar = labeled_bar(tracker, bar_width, round(bar_width * fraction), f" {round(scale, 1):g}x ",
+                          heat_style(fraction))
+        return (f"[{tracker.style_text_label}]MScale[/{tracker.style_text_label}]"
+                f"[{tracker.style_text_separator}]:[/{tracker.style_text_separator}] {bar}")
+
+
+class _UsageBarsColumn(_ProgressTextColumn):
+    """Rest of the scale row: three bars that share the width, one space between them, for the RAM, the swap and
+    the disk (of the project root) used. The label (e.g. "RAM: 18%") is inside each bar, which is filled in
+    proportion to the usage with the color of its heat (blue, green, orange, red)."""
+
+    #: Bars: key of the usage, label
+    BARS = (("ram", "RAM"), ("swap", "Swap"), ("disk", "Disk"))
+    DEFAULT_WIDTH = 80
+
+    def __init__(self, progress_tracker, width=0):
+        super().__init__(progress_tracker, width, table_column=_flex_column())
+
+    def render(self, task):
+        return _FlexRenderable(self.get_render_str, minimum=len(self.BARS) * 4)
 
     @staticmethod
     def fractions(usage):
@@ -553,74 +645,48 @@ class _CalibrationColumn(_ProgressTextColumn):
                     swap=fraction(usage["swap_used"], usage["swap_total"]),
                     disk=fraction(usage["disk_used"], usage["disk_total"]))
 
-    def bars_text(self, usage, bars):
-        """Text with the RAM, swap and disk used: bars with the percentage inside (or, if bars is False, only the
-        percentages)."""
+    def get_render_str(self, width=None) -> str:
         tracker = self.progress_tracker
-        fractions = self.fractions(usage)
+        width = width or self.DEFAULT_WIDTH
+        fractions = self.fractions(system_usage())
+        available = max(len(self.BARS), width - (len(self.BARS) - 1))
+        base, extra = divmod(available, len(self.BARS))
         parts = []
-        for key, label in self.BARS:
+        for position, (key, label) in enumerate(self.BARS):
+            bar_width = base + (1 if position < extra else 0)
             value = fractions[key]
             percentage = "-" if value is None else f"{100 * value:.0f}%"
-            if bars:
-                width = tracker.jobs_bar_width()
-                bar = labeled_bar(tracker, width, round(width * (value or 0)), f" {percentage} ")
-                parts.append(f"[{tracker.style_text_label}]{label}[/{tracker.style_text_label}] {bar}")
-            else:
-                parts.append(f"{label} {percentage}")
-        separator = f" [{tracker.style_text_separator}]|[/{tracker.style_text_separator}] "
-        return separator.join(parts)
-
-    def candidates(self, usage):
-        """The texts that can be shown, from the fullest to the shortest."""
-        separator = f" [{self.progress_tracker.style_text_separator}]|[/{self.progress_tracker.style_text_separator}] "
-        return [
-            separator.join([self.scale_text(), self.bars_text(usage, True)]),
-            separator.join([self.scale_text(short=True), self.bars_text(usage, True)]),
-            separator.join([self.scale_text(short=True), self.bars_text(usage, False)]),
-            self.scale_text(short=True)]
-
-    def get_render_str(self) -> str:
-        usage = system_usage()
-        try:
-            width = max(10, self.progress_tracker.console.width - 6)
-        except AttributeError:
-            width = 80
-        chosen = None
-        for chosen in self.candidates(usage):
-            if len(rich.text.Text.from_markup(chosen).plain) <= width:
-                break
-        return f"[{self.progress_tracker.style_text_label}]{chosen}[/{self.progress_tracker.style_text_label}]"
-
-
-class _ElapsedAndExpectedColumn(_ProgressTextColumn):
-    """Display the total elapsed and expected times.
-    """
-
-    def get_render_str(self) -> str:
-        render_str = (f"[{self.progress_tracker.style_text_total}]"
-                      f"{self.seconds_to_time_str(self.chunk_task.elapsed, markup=True)}"
-                      f"[/{self.progress_tracker.style_text_total}]")
-        if self.row_task.time_remaining:
-            render_str += (f" [{self.progress_tracker.style_text_separator}]"
-                           f"+~[/{self.progress_tracker.style_text_separator}] "
-                           f"[{self.progress_tracker.style_text_total}]"
-                           f"{self.seconds_to_time_str(self.row_task.time_remaining, markup=True)}"
-                           f"[/{self.progress_tracker.style_text_total}]")
-        return render_str
+            text = f" {label}: {percentage} "
+            if len(text) > bar_width:
+                text = f" {percentage} "
+            filled = 0 if not value else max(1, round(bar_width * value))
+            parts.append(labeled_bar(tracker, bar_width, filled, text,
+                                     None if value is None else heat_style(value)))
+        return " ".join(parts)
 
 
 class _JobsProgressColumn(_ProgressTextColumn):
-    """Displays a small bar with the fraction of the jobs that can run at the same time (the allowed CPUs)
-    that are running now, with the label "running/allowed" in its center, as wide as the completed/total
-    row count of the row above (or wider if the label does not fit), and the speed in rows per second,
-    if available. While the tracker has a `current_activity` (see :meth:`ProgressTracker.activity`), that
-    short gerund is shown centered instead of the running/allowed count, so a step with no running jobs
-    (e.g. writing a checkpoint) does not look idle.
+    """The jobs row of the info level: `Jobs  :` and a small bar with the fraction of the jobs that can run at the
+    same time (the allowed CPUs) that are running now, with the label "running/allowed" in its center, as wide as
+    the completed/total row count of the row above (or wider if the label does not fit); then, to the end of the
+    row, a bar with the fraction of the CPU capacity of this machine that the experiment is using (this process and
+    its workers), with the percentage in its center and the color of its heat. While the tracker has a
+    `current_activity` (see :meth:`ProgressTracker.activity`), that short gerund is shown centered in the jobs bar
+    instead of the running/allowed count, and its detail (e.g. "saving 1000 rows") next to the CPU percentage,
+    so a step with no running jobs (e.g. writing a checkpoint) does not look idle.
     """
 
-    def get_render_str(self) -> str:
+    DEFAULT_WIDTH = 80
+
+    def __init__(self, progress_tracker, width=0):
+        super().__init__(progress_tracker, width, table_column=_flex_column())
+
+    def render(self, task):
+        return _FlexRenderable(self.get_render_str)
+
+    def get_render_str(self, width=None) -> str:
         tracker = self.progress_tracker
+        width = width or self.DEFAULT_WIDTH
         bar_width = tracker.jobs_bar_width()
         if tracker.current_activity:
             filled = 0
@@ -638,34 +704,52 @@ class _JobsProgressColumn(_ProgressTextColumn):
                       f":[/{tracker.style_text_separator}] "
                       f"{bar_str} ")
 
-        # Add extra spaces so that any row count up to 5 digits generates the same width as the row above
-        render_str += " " * 2 * (5 - len(str(self.row_task.total)))
-
-        # Add the speed, if available, in a fixed-width, right-aligned field
-        speed_str = ""
-        if self.row_task.speed:
-            speed_str = ((f"[{tracker.style_text_unit}]+[/{tracker.style_text_unit}]"
-                          if not self.row_task.finished else "") +
-                         f"[{tracker.style_text_speed}]{self.row_task.speed:.2f}[/{tracker.style_text_speed}]"
-                         f"[{tracker.style_text_unit}] rows/s[/{tracker.style_text_unit}]")
-        render_str += _right_align(speed_str, _RIGHT_FIELD_WIDTH)
+        # The CPU bar takes the rest of the row
+        cpu_width = width - (len("Jobs  : ") + bar_width + 1)
+        if cpu_width >= 6:
+            cpu = cpu_usage()
+            label = f" CPU: {'-' if cpu is None else f'{100 * cpu:.0f}%'} "
+            if tracker.current_activity and tracker.current_detail:
+                with_detail = f" CPU: {'-' if cpu is None else f'{100 * cpu:.0f}%'} | " \
+                              f"{tracker.current_activity} {tracker.current_detail} "
+                if len(with_detail) <= cpu_width:
+                    label = with_detail
+            render_str += labeled_bar(tracker, cpu_width, 0 if not cpu else max(1, round(cpu_width * cpu)), label,
+                                      None if cpu is None else heat_style(cpu))
         return render_str
 
 
-class _RowProgressBar(rich.progress.BarColumn):
-    """Display a progress bar based on the current row completion and total row count.
-    """
+class _RowProgressBar(_ProgressTextColumn):
+    """The bar of the rows completed (to the end of the row), with the speed and the elapsed and expected time
+    centered in it, e.g. `44029.73 rows/s  43.0s +~ 1m 02s`."""
 
-    def __init__(self, progress_tracker: ProgressTracker):
-        super().__init__(bar_width=None)
-        self.progress_tracker = progress_tracker
-        self.complete_style = progress_tracker.style_bar_complete
-        self.finished_style = progress_tracker.style_bar_finished
-        self.style = progress_tracker.style_bar_incomplete
-        self.pulse_style = "#0000ff"
+    DEFAULT_WIDTH = 60
+
+    def __init__(self, progress_tracker, width=0):
+        super().__init__(progress_tracker, width, table_column=_flex_column())
 
     def render(self, task):
-        return super().render(self.progress_tracker.row_task)
+        return _FlexRenderable(self.get_render_str)
+
+    def label(self):
+        """The text in the center of the bar: speed (if known), time elapsed and time expected to finish."""
+        parts = []
+        if self.row_task.speed:
+            parts.append(f"{self.row_task.speed:.2f} rows/s")
+        parts.append(self.seconds_to_time_str(self.chunk_task.elapsed or 0, markup=False))
+        if self.row_task.time_remaining:
+            parts.append(f"+~ {self.seconds_to_time_str(self.row_task.time_remaining, markup=False)}")
+        return " " + "  ".join(parts) + " "
+
+    def get_render_str(self, width=None) -> str:
+        tracker = self.progress_tracker
+        width = width or self.DEFAULT_WIDTH
+        task = self.row_task
+        filled = round(width * task.completed / task.total) if task.total else 0
+        if task.completed:
+            filled = max(1, filled)
+        return labeled_bar(tracker, width, filled, self.label(),
+                           tracker.style_bar_finished if task.finished else None)
 
 
 class _SeparatorColumn(_ProgressTextColumn):

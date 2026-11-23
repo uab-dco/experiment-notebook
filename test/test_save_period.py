@@ -240,7 +240,7 @@ class TestAdaptiveTable(SavePeriodCase):
                 pass
 
             @contextlib.contextmanager
-            def activity(self, name):
+            def activity(self, name, detail=None):
                 self.activities.append(("enter", name))
                 try:
                     yield
@@ -399,12 +399,13 @@ class TestProgressTrackerAdaptive(unittest.TestCase):
             self.assertEqual(tracker.running_jobs, min(running, 4))
             label = f" {min(running, 4)}/4 "
             self.assertIn(label, plain())
-            self.assertEqual(plain().count("━"), bar_width - len(label))
+            jobs_only = column.get_render_str(len("Jobs  : ") + bar_width + 1)  # without the CPU bar
+            self.assertEqual(rich.text.Text.from_markup(jobs_only).plain.count("━"), bar_width - len(label))
             if running == 0:
-                self.assertNotIn(complete, column.get_render_str())
+                self.assertNotIn(complete, jobs_only)
             if running >= 4:
-                self.assertNotIn(incomplete, column.get_render_str())
-                self.assertIn(complete, column.get_render_str())
+                self.assertNotIn(incomplete, jobs_only)
+                self.assertIn(complete, jobs_only)
         del tracker
 
         fixed = enb.progress.ProgressTracker(table, 100, 25)
