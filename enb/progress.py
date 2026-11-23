@@ -11,6 +11,8 @@ import math
 import inspect
 import collections
 import contextlib
+import threading
+import weakref
 import rich
 import rich.progress
 import rich.panel
@@ -60,6 +62,8 @@ class ProgressTracker(rich.live.Live):
     style_bar_complete = "#9b5ccb bold"
     # Style for the incomplete portion of the progress bar
     style_bar_incomplete = "#252525"
+    # Style for the dim line of the CPU, RAM, swap and disk bars, over which their filled part is drawn
+    style_bar_track = "#5a5a5a"
     # Style for the bar once the task is finished
     style_bar_finished = "#f3ac05"
 
@@ -123,6 +127,8 @@ class ProgressTracker(rich.live.Live):
         self.current_activity = None
         #: What is being processed during the current activity (e.g. "1000 rows"), shown next to the CPU use
         self.current_detail = None
+        #: With a ray cluster with remote nodes, what each node is doing (see `_NodesThread`), the head first
+        self.nodes = []
         #: What the RAM dispatcher knows (see :func:`enb.ram_budget.dispatch_within_budget`), shown at the info level
         self.calibration = {}
 
@@ -154,6 +160,7 @@ class ProgressTracker(rich.live.Live):
         # Fix some column widths for a visually pleasant distribution
         first_column_width = len(rich.text.Text.from_markup(row_progress_column.get_render_str()).plain)
         row_progress_column.width = first_column_width
+        self.first_column_width = first_column_width
 
         # Display the rows bar; with the info level, below it the jobs and CPU row, and the row with the
         # scale of the RAM dispatcher and the use of the RAM, the swap and the disk
@@ -166,6 +173,7 @@ class ProgressTracker(rich.live.Live):
                 expand=True)
             self.calibration_progress.add_task("Calibration", total=None)
             rows.append(self.calibration_progress)
+            rows.append(_NodeBlocks(self))
         self.group = rich.console.Group(*rows)
 
         title = (f"[{self._instance_to_title_style(atable)}]"
@@ -183,8 +191,9 @@ class ProgressTracker(rich.live.Live):
                 break
 
         # Combine all widgets into a single renderable for this progress tracker
-        self.panel = rich.panel.Panel(
+        self.panel = _TimedPanel(
             self.group,
+            self,
             title=title,
             title_align="left",
             expand=True,
@@ -200,6 +209,18 @@ class ProgressTracker(rich.live.Live):
 
         # Keep track of current instances so that the console of the most recent progress can be employed
         ProgressTracker._current_instance_stack.append(self)
+
+        # With a ray cluster, the nodes are read in the background and shown at the info level
+        self._nodes_thread = None
+        if enb.logger.level_active(enb.logger.level_info.name) and enb.parallel_ray.is_ray_enabled():
+            self._nodes_thread = _NodesThread(self)
+            self._nodes_thread.start()
+
+    def stop(self):
+        """Stop the live display and the reading of the nodes."""
+        if getattr(self, "_nodes_thread", None) is not None:
+            self._nodes_thread.stopped.set()
+        super().stop()
 
     def complete_chunk(self, rows=None):
         """Add 1 to the number of completed chunks if a chunk task has been defined.
@@ -382,9 +403,10 @@ def heat_style(fraction):
     return "#{:02x}{:02x}{:02x} bold".format(*HEAT_STOPS[-1][1])
 
 
-def labeled_bar(tracker, width, filled, label, fill_style=None):
+def labeled_bar(tracker, width, filled, label, fill_style=None, track=False):
     """Return the markup of a bar `width` characters wide with its first `filled` characters in the filled style
-    (`fill_style`, by default that of the tracker) and `label` centered in it (e.g. ' 24/36 ' or ' 34% ')."""
+    (`fill_style`, by default that of the tracker) and `label` centered in it (e.g. ' 24/36 ' or ' 34% ').
+    With `track`, the rest of the bar is a dim thin line, so that the whole width of the bar is visible."""
     fill_style = fill_style or tracker.style_bar_complete
     label = label[:width]
     label_start = (width - len(label)) // 2
@@ -392,9 +414,12 @@ def labeled_bar(tracker, width, filled, label, fill_style=None):
     for position in range(width):
         if label_start <= position < label_start + len(label):
             style, char = tracker.style_text_completed, label[position - label_start]
+        elif position < filled:
+            style, char = fill_style, "━"
+        elif track:
+            style, char = tracker.style_bar_track, "─"
         else:
-            style = fill_style if position < filled else tracker.style_bar_incomplete
-            char = "━"
+            style, char = tracker.style_bar_incomplete, "━"
         bar_str += f"[{style}]{char}[/{style}]"
     return bar_str
 
@@ -402,6 +427,38 @@ def labeled_bar(tracker, width, filled, label, fill_style=None):
 def _flex_column():
     """Table column that takes all the width the other columns of the row leave."""
     return rich.table.Column(no_wrap=True, ratio=1)
+
+
+#: Clock icon shown before the times (one cell wide)
+TIME_ICON = "⏱"
+
+
+class _TimedPanel(rich.panel.Panel):
+    """Panel with the time elapsed in the top right corner of its border, as `⏱ 43.0s`."""
+
+    def __init__(self, renderable, progress_tracker, **kwargs):
+        super().__init__(renderable, **kwargs)
+        self.progress_tracker = progress_tracker
+        self.left_title = self.title
+
+    def timed_title(self, width):
+        """The title for a panel `width` characters wide: the left title and the elapsed time, with a line between."""
+        tracker = self.progress_tracker
+        left = rich.text.Text.from_markup(self.left_title)
+        elapsed = tracker.chunk_task.elapsed or 0
+        right = rich.text.Text(f"{TIME_ICON} {tracker.row_progress_bar.seconds_to_time_str(elapsed, markup=False)}",
+                               style=tracker.style_text_time)
+        # The border takes 2 characters on each side of the title, and the panel pads the title with 1 on each side
+        gap = width - 6 - left.cell_len - right.cell_len
+        if gap < 3:
+            return left
+        line = rich.text.Text(f" {self.box.top * (gap - 2)} ", style=self.border_style)
+        return rich.text.Text.assemble(left, line, right)
+
+    def __rich_console__(self, console, options):
+        width = options.max_width if self.width is None else min(options.max_width, self.width)
+        self.title = self.timed_title(width)
+        yield from super().__rich_console__(console, options)
 
 
 class _FlexRenderable:
@@ -424,10 +481,25 @@ class _FlexRenderable:
 _cpu_state = {"time": 0.0, "value": None, "processes": {}}
 
 
-def cpu_usage(now=None):
+def _ray_node_root(psutil):
+    """The raylet process above this one (the root of the workers of this ray node), or this process."""
+    process = psutil.Process()
+    try:
+        ancestor = process
+        while ancestor is not None:
+            if ancestor.name() == "raylet":
+                return ancestor
+            ancestor = ancestor.parent()
+    except psutil.Error:
+        pass
+    return process
+
+
+def cpu_usage(now=None, on_ray_node=False):
     """Return the fraction (0 to 1) of the CPU capacity of this machine that this process and all of its descendants
     (the workers) are using, measured since the previous call (read at most once per _USAGE_CACHE_SECONDS), or None
-    if it cannot be read. Remote nodes of a cluster are not included."""
+    if it cannot be read. Remote nodes of a cluster are not included here (see `node_sample`). With `on_ray_node`
+    (a process started by ray on a node), the workers are those of the raylet that started it."""
     now = time.time() if now is None else now
     if _cpu_state["value"] is not None and now - _cpu_state["time"] < _USAGE_CACHE_SECONDS:
         return _cpu_state["value"]
@@ -435,7 +507,7 @@ def cpu_usage(now=None):
     try:
         import psutil  # pylint: disable=import-outside-toplevel
         known = _cpu_state["processes"]
-        me = psutil.Process()
+        me = _ray_node_root(psutil) if on_ray_node else psutil.Process()
         current = {process.pid: process for process in [me] + me.children(recursive=True)}
         total = 0.0
         for pid, process in current.items():
@@ -451,6 +523,136 @@ def cpu_usage(now=None):
         pass
     _cpu_state.update(time=now, value=value)
     return value
+
+
+def node_sample(disk_path="/tmp"):
+    """What a ray node reports to the head for the progress panel: the CPU used by the workers (a fraction of the
+    capacity of the machine) and the usage of the memory and of the disk of `disk_path` (see `system_usage`)."""
+    return dict(cpu=cpu_usage(on_ray_node=True), usage=system_usage(disk_path))
+
+
+_node_monitor_class = []
+
+
+def _get_node_monitor_class():
+    """The ray actor class that samples a node (created on first use, as ray may not be started before)."""
+    if not _node_monitor_class:
+        import ray  # pylint: disable=import-outside-toplevel
+
+        @ray.remote(num_cpus=0)
+        class NodeMonitor:
+            """Lives in a ray node and tells how busy it is."""
+
+            def sample(self):
+                import enb.progress  # pylint: disable=import-outside-toplevel,redefined-outer-name,reimported
+                return enb.progress.node_sample()
+
+        _node_monitor_class.append(NodeMonitor)
+    return _node_monitor_class[0]
+
+
+class _NodesThread(threading.Thread):
+    """Daemon thread of a progress tracker that, every few seconds while the ray cluster has remote nodes, reads what
+    each node is doing (see `enb.parallel_ray.nodes_snapshot`, and `node_sample` through one small actor per remote
+    node) and sets it in `tracker.nodes` (the head first), or an empty list if there are no remote nodes. It only
+    keeps a weak reference to the tracker, so it does not keep it alive."""
+
+    #: Seconds between two readings
+    PERIOD = 2.0
+    #: Seconds to wait for the answers of the nodes
+    TIMEOUT = 1.5
+
+    def __init__(self, tracker):
+        super().__init__(daemon=True, name="enb-progress-nodes")
+        self.tracker = weakref.ref(tracker)
+        self.stopped = threading.Event()
+        self.actors = {}
+
+    def run(self):
+        try:
+            while not self.stopped.wait(self.PERIOD):
+                tracker = self.tracker()
+                if tracker is None:
+                    return
+                try:
+                    tracker.nodes = self.poll()
+                except Exception as ex:  # pylint: disable=broad-except
+                    enb.logger.debug(f"Cannot read the nodes for the progress panel: {ex!r}")
+                del tracker
+        finally:
+            self.kill_actors()
+
+    def poll(self):
+        """Return the list of nodes (dicts, see `enb.parallel_ray.nodes_snapshot`) with their `cpu` and `usage`."""
+        snapshot = enb.parallel_ray.nodes_snapshot()
+        if not snapshot or len(snapshot) < 2:
+            return []
+        stats = self.remote_stats([node for node in snapshot if not node["head"]])
+        for node in snapshot:
+            if node["head"]:
+                node.update(cpu=cpu_usage(), usage=system_usage())
+            else:
+                sample = stats.get(node["ip"]) or {}
+                node.update(cpu=sample.get("cpu"), usage=sample.get("usage"))
+        return snapshot
+
+    def remote_stats(self, remote_nodes):
+        """Return a dict ip -> `node_sample` of the nodes that answered in time."""
+        import ray  # pylint: disable=import-outside-toplevel
+        references = {}
+        for node in remote_nodes:
+            actor = self.actors.get(node["ip"])
+            if actor is None:
+                actor = self.actors[node["ip"]] = _get_node_monitor_class().options(
+                    resources={f"node:{node['ip']}": 0.001}).remote()
+            references[node["ip"]] = actor.sample.remote()
+        if not references:
+            return {}
+        ready, _ = ray.wait(list(references.values()), num_returns=len(references), timeout=self.TIMEOUT)
+        stats = {}
+        for ip, reference in references.items():
+            if reference in ready:
+                try:
+                    stats[ip] = ray.get(reference)
+                except Exception:  # pylint: disable=broad-except
+                    pass
+        return stats
+
+    def kill_actors(self):
+        """Terminate the actors that sample the nodes."""
+        try:
+            import ray  # pylint: disable=import-outside-toplevel
+            for actor in self.actors.values():
+                ray.kill(actor)
+        except Exception:  # pylint: disable=broad-except
+            pass
+        self.actors = {}
+
+
+def usage_bars(tracker, usage, width, bars=(("ram", "RAM"), ("swap", "Swap"), ("disk", "Disk"))):
+    """Return the markup of bars that share `width` characters with one space between them, for the RAM, the swap and
+    the disk used in `usage` (see `system_usage`; values may be None): the label (e.g. "RAM: 18%") is inside each bar,
+    which is filled in proportion to the usage with the color of its heat (blue, green, orange, red)."""
+    def fraction(used, total):
+        return None if used is None or not total else min(1.0, max(0.0, used / total))
+    usage = usage or {}
+    fractions = dict(ram=fraction(usage.get("ram_used"), usage.get("ram_total")),
+                     swap=fraction(usage.get("swap_used"), usage.get("swap_total")),
+                     disk=fraction(usage.get("disk_used"), usage.get("disk_total")))
+    available = max(len(bars), width - (len(bars) - 1))
+    base, extra = divmod(available, len(bars))
+    parts = []
+    for position, (key, label) in enumerate(bars):
+        bar_width = base + (1 if position < extra else 0)
+        value = fractions[key]
+        percentage = "-" if value is None else f"{100 * value:.0f}%"
+        text = f" {label}: {percentage} "
+        if len(text) > bar_width:
+            text = f" {percentage} "
+        filled = 0 if not value else max(1, round(bar_width * value))
+        parts.append(labeled_bar(tracker, bar_width, filled, text, None if value is None else heat_style(value),
+                                 track=True))
+    return " ".join(parts)
 
 
 #: Visible width of the right-aligned field (percentage, speed) at the end of the rows and jobs lines
@@ -646,23 +848,7 @@ class _UsageBarsColumn(_ProgressTextColumn):
                     disk=fraction(usage["disk_used"], usage["disk_total"]))
 
     def get_render_str(self, width=None) -> str:
-        tracker = self.progress_tracker
-        width = width or self.DEFAULT_WIDTH
-        fractions = self.fractions(system_usage())
-        available = max(len(self.BARS), width - (len(self.BARS) - 1))
-        base, extra = divmod(available, len(self.BARS))
-        parts = []
-        for position, (key, label) in enumerate(self.BARS):
-            bar_width = base + (1 if position < extra else 0)
-            value = fractions[key]
-            percentage = "-" if value is None else f"{100 * value:.0f}%"
-            text = f" {label}: {percentage} "
-            if len(text) > bar_width:
-                text = f" {percentage} "
-            filled = 0 if not value else max(1, round(bar_width * value))
-            parts.append(labeled_bar(tracker, bar_width, filled, text,
-                                     None if value is None else heat_style(value)))
-        return " ".join(parts)
+        return usage_bars(self.progress_tracker, system_usage(), width or self.DEFAULT_WIDTH, self.BARS)
 
 
 class _JobsProgressColumn(_ProgressTextColumn):
@@ -688,17 +874,20 @@ class _JobsProgressColumn(_ProgressTextColumn):
         tracker = self.progress_tracker
         width = width or self.DEFAULT_WIDTH
         bar_width = tracker.jobs_bar_width()
+        # With remote nodes, this row is that of the head (the jobs and CPUs of the head), the others are below
+        head = next((node for node in tracker.nodes if node["head"]), None) if len(tracker.nodes) > 1 else None
+        running, allowed = (head["running"], head["cpus"]) if head else (tracker.running_jobs, tracker.max_jobs)
         if tracker.current_activity:
             filled = 0
             label = f" {tracker.current_activity} "[:bar_width]
         else:
-            filled = round(bar_width * tracker.running_jobs / tracker.max_jobs)
-            if tracker.running_jobs > 0:
+            filled = round(bar_width * running / allowed) if allowed else 0
+            if running > 0:
                 filled = max(1, filled)
             # The bar, with the "running/allowed" label in its center
-            label = f" {tracker.running_jobs}/{tracker.max_jobs} "
+            label = f" {running}/{allowed} "
         bar_str = labeled_bar(tracker, bar_width, filled, label)
-        render_str = (f"[{tracker.style_text_label}]Jobs"
+        render_str = (f"[{tracker.style_text_label}]{'head' if head else 'Jobs'}"
                       f"[/{tracker.style_text_label}]  "
                       f"[{tracker.style_text_separator}]"
                       f":[/{tracker.style_text_separator}] "
@@ -715,13 +904,13 @@ class _JobsProgressColumn(_ProgressTextColumn):
                 if len(with_detail) <= cpu_width:
                     label = with_detail
             render_str += labeled_bar(tracker, cpu_width, 0 if not cpu else max(1, round(cpu_width * cpu)), label,
-                                      None if cpu is None else heat_style(cpu))
+                                      None if cpu is None else heat_style(cpu), track=True)
         return render_str
 
 
 class _RowProgressBar(_ProgressTextColumn):
-    """The bar of the rows completed (to the end of the row), with the speed and the elapsed and expected time
-    centered in it, e.g. `44029.73 rows/s  43.0s +~ 1m 02s`."""
+    """The bar of the rows completed (to the end of the row), with the speed and the expected remaining time
+    centered in it, e.g. `44029.73 rows/s  +⏱ 1m 02s` (the elapsed time is in the top right corner of the box)."""
 
     DEFAULT_WIDTH = 60
 
@@ -732,14 +921,13 @@ class _RowProgressBar(_ProgressTextColumn):
         return _FlexRenderable(self.get_render_str)
 
     def label(self):
-        """The text in the center of the bar: speed (if known), time elapsed and time expected to finish."""
+        """The text in the center of the bar: speed (if known) and time expected to finish (if known)."""
         parts = []
         if self.row_task.speed:
             parts.append(f"{self.row_task.speed:.2f} rows/s")
-        parts.append(self.seconds_to_time_str(self.chunk_task.elapsed or 0, markup=False))
         if self.row_task.time_remaining:
-            parts.append(f"+~ {self.seconds_to_time_str(self.row_task.time_remaining, markup=False)}")
-        return " " + "  ".join(parts) + " "
+            parts.append(f"+{TIME_ICON} {self.seconds_to_time_str(self.row_task.time_remaining, markup=False)}")
+        return " " + "  ".join(parts) + " " if parts else ""
 
     def get_render_str(self, width=None) -> str:
         tracker = self.progress_tracker
@@ -750,6 +938,50 @@ class _RowProgressBar(_ProgressTextColumn):
             filled = max(1, filled)
         return labeled_bar(tracker, width, filled, self.label(),
                            tracker.style_bar_finished if task.finished else None)
+
+
+class _NodeBlocks:
+    """The rows of the remote nodes of a ray cluster, below those of the head, two per node: its name, a jobs bar (the
+    CPUs in use over those it has) and a CPU bar (what the workers of the node use of its capacity), and below, aligned
+    with the bars of the scale row, its RAM, swap and disk bars. Nothing is shown until there are remote nodes."""
+
+    def __init__(self, progress_tracker):
+        self.progress_tracker = progress_tracker
+
+    def lines(self, width):
+        """The markup of the rows, for a panel `width` characters wide."""
+        tracker = self.progress_tracker
+        if len(tracker.nodes) < 2:
+            return []
+        lines = []
+        indent = 2  # the leading separator column and the padding, as in the jobs and scale rows
+        bar_width = tracker.jobs_bar_width()
+        bars_start = tracker.first_column_width + 5  # where the bars of the scale row begin
+        for node in (node for node in tracker.nodes if not node["head"]):
+            label = f"{node['name'][:6]:<6}"
+            allowed, running = node["cpus"], node["running"]
+            filled = round(bar_width * running / allowed) if allowed else 0
+            if running > 0:
+                filled = max(1, filled)
+            line = (f"{' ' * indent}[{tracker.style_text_label}]{label}[/{tracker.style_text_label}]"
+                    f"[{tracker.style_text_separator}]:[/{tracker.style_text_separator}] "
+                    + labeled_bar(tracker, bar_width, filled, f" {running}/{allowed} ") + " ")
+            cpu_width = width - (indent + len("Jobs  : ") + bar_width + 1)
+            if cpu_width >= 6:
+                cpu = node.get("cpu")
+                line += labeled_bar(tracker, cpu_width, 0 if not cpu else max(1, round(cpu_width * cpu)),
+                                    f" CPU: {'-' if cpu is None else f'{100 * cpu:.0f}%'} ",
+                                    None if cpu is None else heat_style(cpu), track=True)
+            lines.append(line)
+            if width - bars_start >= 12:
+                lines.append(" " * bars_start + usage_bars(tracker, node.get("usage"), width - bars_start))
+        return lines
+
+    def __rich_console__(self, console, options):
+        for line in self.lines(options.max_width):
+            text = rich.text.Text.from_markup(line)
+            text.no_wrap, text.overflow = True, "crop"
+            yield text
 
 
 class _SeparatorColumn(_ProgressTextColumn):

@@ -902,6 +902,40 @@ def cluster_cpu_count():
         return None
 
 
+def nodes_snapshot():
+    """Return a list with a dict per alive node of the ray cluster, the head first (then by name): `ip`, `hostname`,
+    `name` (the address in the cluster CSV for the remote nodes, "head" for the head), `cpus`, `running` (CPUs in use
+    now, i.e. the jobs) and `head`. Return None if ray is not in use, not started yet, or cannot be asked."""
+    if not _ray_present or not is_ray_enabled() or not ray.is_initialized():
+        return None
+    try:
+        import ray._private.state as ray_state  # pylint: disable=import-outside-toplevel
+        head_ip = ray.util.get_node_ip_address()
+        available = ray_state.available_resources_per_node()
+        names = {}
+        try:
+            import enb.cluster  # pylint: disable=import-outside-toplevel
+            names = {node.node_ip: node.address for node in enb.cluster.read_cluster_csv(options.ssh_cluster_csv_path)}
+        except Exception:  # pylint: disable=broad-except
+            pass
+        snapshot = []
+        for node in ray.nodes():
+            if not node.get("Alive"):
+                continue
+            ip = node["NodeManagerAddress"]
+            cpus = float(node.get("Resources", {}).get("CPU", 0))
+            free = float(available.get(node["NodeID"], {}).get("CPU", 0))
+            hostname = node.get("NodeManagerHostname", "") or ip
+            snapshot.append(dict(ip=ip, hostname=hostname, head=ip == head_ip, cpus=int(cpus),
+                                 running=max(0, int(round(cpus - free))),
+                                 name="head" if ip == head_ip else names.get(ip) or hostname))
+        snapshot.sort(key=lambda node: (not node["head"], node["name"]))
+        return snapshot
+    except Exception as ex:  # pylint: disable=broad-except
+        enb.logger.debug(f"Cannot read the nodes of the ray cluster: {ex!r}")
+        return None
+
+
 def get_completed_pending_ids(ids, timeout=0):
     """Return the list of completed and pending ids.
     """

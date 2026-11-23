@@ -42,13 +42,56 @@ class TestPanelColumns(unittest.TestCase):
         self.assertNotIn("rows/s", jobs)
         bar = self.bar(tracker)
         self.assertEqual(60, len(bar))
-        self.assertIn(" 12.35 rows/s  ", bar)
-        self.assertNotIn("+", bar.replace("+~", ""))
+        self.assertIn(" 12.35 rows/s ", bar)
+        self.assertNotIn("+", bar)  # no eta known: no "+⏱" and no elapsed time (that is in the top right corner)
+        self.assertNotRegex(bar, r"\d+(\.\d)?s")
         # centered
         label = bar.strip("━")
         left, right = bar.index(label), len(bar) - bar.index(label) - len(label)
         self.assertLessEqual(abs(left - right), 1)
         self.assertEqual({"━"}, set(bar.replace(label, "")))
+
+    def test_rows_bar_shows_the_eta_after_the_speed(self):
+        tracker = self.tracker(total=200, completed=50, speed=1234.5)
+        tracker.row_task.time_remaining = 62.0
+        bar = self.bar(tracker, 60)
+        self.assertIn(f" 1234.50 rows/s  +{progress.TIME_ICON} 01m 02s ", bar)
+        self.assertEqual(60, len(bar))
+        tracker.row_task.speed = None
+        self.assertIn(f" +{progress.TIME_ICON} 01m 02s ", self.bar(tracker, 60))
+        tracker.row_task.time_remaining = None
+        self.assertEqual({"━"}, set(self.bar(tracker, 60)))  # nothing known: the bar without label
+
+    def test_elapsed_time_is_in_the_top_right_corner_of_the_box(self):
+        import io
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        for width in (60, 130):
+            console = rich.console.Console(width=width, color_system=None, force_terminal=False, record=True,
+                                           file=io.StringIO())
+            console.print(tracker.panel)
+            top = console.export_text().splitlines()[0]
+            self.assertEqual(width, len(top))
+            self.assertTrue(top.startswith("╭─ ") and top.endswith(f" {progress.TIME_ICON} 0.0s ─╮") or
+                            f" {progress.TIME_ICON} " in top[-14:] and top.endswith("s ─╮"), top)
+            self.assertIn("─ ATable", top[:12] + "─ ATable")
+        # too narrow for both: only the title
+        console = rich.console.Console(width=12, color_system=None, force_terminal=False, record=True,
+                                       file=io.StringIO())
+        console.print(tracker.panel)
+        self.assertNotIn(progress.TIME_ICON, console.export_text().splitlines()[0])
+
+    def test_dim_line_of_the_bars_with_a_track(self):
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        with_track = progress.labeled_bar(tracker, 10, 3, " 5% ", progress.heat_style(0.3), track=True)
+        text = plain(with_track)
+        self.assertEqual(10, len(text))
+        self.assertEqual("━" * 3, text[:3])
+        self.assertIn(" 5% ", text)
+        self.assertEqual({"─"}, set(text[7:]))
+        self.assertIn(f"[{tracker.style_bar_track}]─", with_track)
+        without_track = progress.labeled_bar(tracker, 10, 3, " 5% ", progress.heat_style(0.3))
+        self.assertEqual({"━"}, set(plain(without_track).replace(" 5% ", "")))
+        self.assertNotIn(tracker.style_bar_track, without_track)
 
     def test_rows_bar_is_filled_in_proportion_and_has_the_finished_color(self):
         tracker = self.tracker(total=200, completed=50, speed=None)
@@ -218,7 +261,7 @@ class TestCalibrationRow(unittest.TestCase):
 
     def test_only_at_the_info_level(self):
         self.assertFalse(hasattr(self.tracker(False), "calibration_progress"))
-        self.assertEqual(3, len(self.tracker(True).group.renderables))
+        self.assertEqual(4, len(self.tracker(True).group.renderables))  # rows, jobs, scale, nodes
         # at the verbose level only the rows bar is shown, not the jobs and CPU row
         self.assertEqual(1, len(self.tracker(False).group.renderables))
 
@@ -283,7 +326,7 @@ class TestCalibrationRow(unittest.TestCase):
         # 22/125 = 18%, 2/256 = 1%, 2900/3600 = 81%; widths differ by at most 1
         pieces = text.replace(" RAM: 18% ", "|").replace(" Swap: 1% ", "|").replace(" Disk: 81% ", "|").split("|")
         self.assertEqual(4, len(pieces))
-        self.assertTrue(all(set(piece) <= {"━", " "} for piece in pieces))
+        self.assertTrue(all(set(piece) <= {"━", "─", " "} for piece in pieces))  # bar, dim line and spaces
         # without swap: a dash
         from unittest import mock
         no_swap = dict(self.USAGE, swap_total=0, swap_used=0)
@@ -303,6 +346,7 @@ class TestCalibrationRow(unittest.TestCase):
             markup = self.usage_column(tracker).get_render_str(90)
         for fraction in (0.1, 0.5, 0.9):
             self.assertIn(progress.heat_style(fraction), markup)
+        self.assertIn(f"[{tracker.style_bar_track}]─", markup)  # the dim line of the bars
 
     def test_bars_start_in_the_same_column_as_the_rows_bar(self):
         from unittest import mock
@@ -376,6 +420,169 @@ class TestCalibrationRow(unittest.TestCase):
         for report in reports:
             self.assertEqual({"factor", "row_overhead", "big_running", "big_completed", "started", "held"},
                              set(report))
+
+class TestNodeBlocks(unittest.TestCase):
+    """The rows of the remote nodes of a ray cluster."""
+
+    @staticmethod
+    def usage(ram, swap, disk):
+        total = 100 * 2 ** 30
+        return dict(ram_total=total, ram_used=ram * total // 100, swap_total=total, swap_used=swap * total // 100,
+                    disk_total=total, disk_used=disk * total // 100, disk_free=total - disk * total // 100)
+
+    def tracker(self, nodes=True):
+        from unittest import mock
+        with mock.patch.object(enb.logger, "level_active", return_value=True):
+            tracker = progress.ProgressTracker(enb.atable.ATable(index="i"), row_count=10, chunk_size=None)
+        if nodes:
+            tracker.nodes = [
+                dict(name="head", ip="10.0.0.1", hostname="hw", head=True, cpus=0, running=0, cpu=0.02,
+                     usage=self.usage(20, 1, 90)),
+                dict(name="ssd", ip="10.0.0.2", hostname="node-d", head=False, cpus=8, running=5, cpu=0.5,
+                     usage=self.usage(55, 0, 20)),
+                dict(name="node-c", ip="10.0.0.3", hostname="pe", head=False, cpus=12, running=12, cpu=None,
+                     usage=None)]
+        return tracker
+
+    def lines(self, tracker, width=120):
+        return [plain(line) for line in progress._NodeBlocks(tracker).lines(width)]
+
+    def test_two_rows_per_remote_node_and_none_without_remote_nodes(self):
+        tracker = self.tracker()
+        lines = self.lines(tracker)
+        self.assertEqual(4, len(lines))
+        self.assertTrue(all(len(line) == 120 for line in lines), [len(line) for line in lines])
+        self.assertIn("ssd   :", lines[0])
+        self.assertIn(" 5/8 ", lines[0])
+        self.assertIn(" CPU: 50% ", lines[0])
+        for label in (" RAM: 55% ", " Swap: 0% ", " Disk: 20% "):
+            self.assertIn(label, lines[1])
+        self.assertIn("planet:", lines[2])  # names have at most 6 characters
+        self.assertIn(" 12/12 ", lines[2])
+        self.assertIn(" CPU: - ", lines[2])  # not known yet
+        self.assertIn(" RAM: - ", lines[3])
+        tracker.nodes = tracker.nodes[:1]  # only the head
+        self.assertEqual([], self.lines(tracker))
+        self.assertEqual([], self.lines(self.tracker(nodes=False)))
+
+    def test_node_bars_start_where_the_bars_of_the_scale_row_start(self):
+        tracker = self.tracker()
+        lines = self.lines(tracker)
+        start = tracker.first_column_width + 5
+        self.assertEqual(" " * start, lines[1][:start])
+        self.assertNotEqual(" ", lines[1][start])
+        scale = plain(list(tracker.calibration_progress.columns)[1].get_render_str())
+        self.assertEqual(start, 2 + len(scale) + 3)
+
+    def test_the_head_row_shows_the_jobs_and_cpus_of_the_head(self):
+        tracker = self.tracker()
+        tracker.max_jobs, tracker.running_jobs = 20, 13
+        column = progress._JobsProgressColumn(tracker)
+        row = plain(column.get_render_str(100))
+        self.assertTrue(row.startswith("head  : "), row)
+        self.assertIn(" 0/0 ", row)  # the head has no CPUs: no 13/20 of the cluster
+        tracker.nodes[0].update(cpus=4, running=3)
+        self.assertIn(" 3/4 ", plain(column.get_render_str(100)))
+        tracker.nodes = []
+        row = plain(column.get_render_str(100))
+        self.assertTrue(row.startswith("Jobs  : "), row)
+        self.assertIn(" 13/20 ", row)
+
+    def test_the_rows_are_part_of_the_panel_at_the_info_level_only(self):
+        tracker = self.tracker()
+        console = rich.console.Console(width=120, color_system=None, force_terminal=False, record=True,
+                                       file=__import__("io").StringIO())
+        console.print(tracker.panel)
+        text = console.export_text()
+        self.assertEqual(1, text.count("ssd   :"))
+        self.assertEqual(1, text.count("head  :"))
+        self.assertEqual(1, text.count("MScale:"))
+        self.assertFalse(any(isinstance(row, progress._NodeBlocks) for row in self.verbose_tracker().group.renderables))
+
+    def verbose_tracker(self):
+        from unittest import mock
+        with mock.patch.object(enb.logger, "level_active", return_value=False):
+            return progress.ProgressTracker(enb.atable.ATable(index="i"), row_count=10, chunk_size=None)
+
+
+class TestNodesThread(unittest.TestCase):
+    SNAPSHOT = [dict(name="head", ip="10.0.0.1", hostname="hw", head=True, cpus=0, running=0),
+                dict(name="ssd", ip="10.0.0.2", hostname="s", head=False, cpus=8, running=5)]
+
+    def tracker(self):
+        from unittest import mock
+        with mock.patch.object(enb.logger, "level_active", return_value=True):
+            return progress.ProgressTracker(enb.atable.ATable(index="i"), row_count=10, chunk_size=None)
+
+    def test_poll_merges_the_nodes_and_what_they_report(self):
+        from unittest import mock
+        thread = progress._NodesThread(self.tracker())
+        usage = dict(ram_total=10, ram_used=5, swap_total=0, swap_used=0, disk_total=10, disk_used=1, disk_free=9)
+        snapshot = [dict(node) for node in self.SNAPSHOT]
+        with mock.patch.object(enb.parallel_ray, "nodes_snapshot", return_value=snapshot), \
+                mock.patch.object(progress, "cpu_usage", return_value=0.1), \
+                mock.patch.object(progress, "system_usage", return_value=usage), \
+                mock.patch.object(thread, "remote_stats", return_value={"10.0.0.2": dict(cpu=0.7, usage=usage)}) as remote:
+            nodes = thread.poll()
+        self.assertEqual([self.SNAPSHOT[1]["ip"]], [node["ip"] for node in remote.call_args[0][0]])
+        self.assertEqual(["head", "ssd"], [node["name"] for node in nodes])
+        self.assertEqual([0.1, 0.7], [node["cpu"] for node in nodes])
+        self.assertEqual(usage, nodes[1]["usage"])
+        # a node that did not answer in time
+        with mock.patch.object(enb.parallel_ray, "nodes_snapshot", return_value=[dict(n) for n in self.SNAPSHOT]), \
+                mock.patch.object(thread, "remote_stats", return_value={}):
+            nodes = thread.poll()
+        self.assertIsNone(nodes[1]["cpu"])
+        self.assertIsNone(nodes[1]["usage"])
+
+    def test_no_remote_nodes_or_no_ray_means_no_nodes(self):
+        from unittest import mock
+        thread = progress._NodesThread(self.tracker())
+        for snapshot in (None, [], [dict(self.SNAPSHOT[0])]):
+            with mock.patch.object(enb.parallel_ray, "nodes_snapshot", return_value=snapshot):
+                self.assertEqual([], thread.poll())
+        self.assertIsNone(enb.parallel_ray.nodes_snapshot())  # ray is not started here
+
+    def test_the_thread_sets_the_nodes_of_the_tracker_and_does_not_keep_it_alive(self):
+        import gc
+        import weakref
+        from unittest import mock
+
+        class Holder:
+            nodes = []
+
+        holder = Holder()
+        thread = progress._NodesThread(holder)
+        thread.PERIOD = 0.01
+        sentinel = [dict(self.SNAPSHOT[0], cpu=None, usage=None)]
+        with mock.patch.object(thread, "poll", return_value=sentinel):
+            thread.start()
+            for _ in range(200):
+                if holder.nodes:
+                    break
+                thread.stopped.wait(0.01)
+            self.assertEqual(sentinel, holder.nodes)
+            reference = weakref.ref(holder)
+            del holder
+            gc.collect()
+            self.assertIsNone(reference())  # the thread only has a weak reference
+            thread.join(2)
+            self.assertFalse(thread.is_alive())
+
+    def test_stop_stops_the_thread(self):
+        tracker = self.tracker()
+        thread = progress._NodesThread(tracker)
+        tracker._nodes_thread = thread
+        thread.start()
+        tracker.stop()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+
+    def test_node_sample_reports_the_cpu_and_the_usage(self):
+        sample = progress.node_sample()
+        self.assertEqual({"cpu", "usage"}, set(sample))
+        self.assertIn("ram_total", sample["usage"])
+
 
 if __name__ == '__main__':
     unittest.main()
