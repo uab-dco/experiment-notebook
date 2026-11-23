@@ -7,6 +7,8 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2021/07/11"
 
 import re
+import gc
+import ctypes
 import pdb
 import signal
 import socket
@@ -240,3 +242,35 @@ class BootstrapLogger:
     def debug(self, *args, **kwargs):
         if self.options.verbose >= 3:
             self.log(*args, **kwargs, style="#909090 on #000000")
+
+
+#: A worker returns its free memory to the OS (see :func:`release_free_memory`) only when its resident memory
+#: is at least this many bytes and grew by this fraction since the last time
+RELEASE_MIN_RSS_BYTES = 512 * 2 ** 20
+RELEASE_GROWTH_FACTOR = 1.5
+_rss_after_last_release = [0]
+
+
+def release_free_memory(force=False):
+    """Give back to the operating system the memory that this process has freed but its allocator keeps (glibc
+    keeps the arenas of big numpy arrays): long-lived pool workers that processed a big row would otherwise keep
+    its peak for the next ones. It is a no-op (and cheap) unless the resident memory of the process is at least
+    RELEASE_MIN_RSS_BYTES and RELEASE_GROWTH_FACTOR times what it was after the previous release, or `force`.
+    Return True if memory was released."""
+    try:
+        import psutil  # pylint: disable=import-outside-toplevel
+        rss = psutil.Process().memory_info().rss
+    except Exception:  # pylint: disable=broad-except
+        return False
+    if not force and (rss < RELEASE_MIN_RSS_BYTES or rss < RELEASE_GROWTH_FACTOR * _rss_after_last_release[0]):
+        return False
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        return False
+    try:
+        _rss_after_last_release[0] = psutil.Process().memory_info().rss
+    except Exception:  # pylint: disable=broad-except
+        pass
+    return True

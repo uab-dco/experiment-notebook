@@ -119,6 +119,42 @@ class TestFirstRun(unittest.TestCase):
             self.assertFalse(project.remove_replaced_image("podman", None, "enb-run-x"))
             self.assertFalse(any(c[1] == "rmi" for c in calls))
 
+    def test_memory_args_protect_the_host(self):
+        from unittest import mock
+        with mock.patch.object(project, "host_ram_bytes", return_value=100 * 2 ** 30), \
+                mock.patch.object(project, "memory_limit_unavailable_reason", return_value=None):
+            args, message = project.memory_args("podman")
+            self.assertIsNone(message)
+            limit = int(100 * 2 ** 30 * project.CONTAINER_MEMORY_FRACTION)
+            self.assertEqual([f"--oom-score-adj={project.CONTAINER_OOM_SCORE_ADJ}", f"--memory={limit}",
+                              f"--memory-swap={limit}"], args)
+            # the options of the user win
+            self.assertEqual([], project.memory_args("podman", ["--oom-score-adj=0", "--memory=5g"])[0])
+            self.assertEqual(["--oom-score-adj=500"], project.memory_args("podman", ["-m", "5g"])[0])
+            self.assertEqual(["--oom-score-adj=500"], project.memory_args("podman", ["--memory-swap=5g"])[0])
+        with mock.patch.object(project, "host_ram_bytes", return_value=100 * 2 ** 30), \
+                mock.patch.object(project, "memory_limit_unavailable_reason", return_value="no memory controller"):
+            args, message = project.memory_args("podman")
+            self.assertEqual(["--oom-score-adj=500"], args)
+            self.assertIn("no memory controller", message)
+            self.assertIn("cannot set a memory limit", message)
+            self.assertIsNone(project.memory_args("podman", ["--memory=5g"])[1])
+
+    def test_dry_run_has_the_memory_options(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "s0_a.py"), "w").close()
+            text = plain(enb_cli("run", "--dry-run", cwd=d).stdout).replace(" ", "")
+            self.assertIn("--oom-score-adj=500", text)
+            text = plain(enb_cli("run", "--dry-run", "--engine-opts", "--memory=5g --oom-score-adj=100",
+                                 cwd=d).stdout).replace(" ", "")
+            self.assertIn("--oom-score-adj=100", text)
+            self.assertNotIn("--oom-score-adj=500", text)
+
+    def test_release_free_memory(self):
+        import enb.misc
+        self.assertTrue(enb.misc.release_free_memory(force=True))
+        self.assertFalse(enb.misc.release_free_memory())  # not grown since the last release
+
     def test_second_run_keeps_files_and_does_not_repeat_message(self):
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "s0_a.py"), "w").close()

@@ -878,6 +878,57 @@ def default_shm_size_args(engine_opts=()):
     return [f"--shm-size={int(ram * SHM_RAM_FRACTION)}"] if ram else []
 
 
+#: Fraction of the host RAM that a stage container may use (also as RAM+swap, so that it never swaps)
+CONTAINER_MEMORY_FRACTION = 0.85
+#: oom_score_adj of the stage containers: higher than the services of the host, so the kernel kills the stage first
+CONTAINER_OOM_SCORE_ADJ = 500
+MEMORY_LIMIT_UNAVAILABLE_MESSAGE = (
+    "enb run: the container engine cannot set a memory limit here ({reason}), so the stage runs without one: if it "
+    "uses all the RAM of the host, the kernel may kill other programs (the container still gets --oom-score-adj={adj}). "
+    "To get the limit with rootless podman, delegate the memory controller to the user "
+    "(`systemctl edit user@.service`: [Service] Delegate=cpu cpuset io memory pids), or set your own limit with "
+    "--engine-opts \"--memory=...\".")
+
+
+def memory_limit_unavailable_reason(engine):
+    """Return None if the container engine can set memory limits for the user, or a short text with the reason why
+    it cannot (or why it could not be verified)."""
+    if os.path.basename(engine) != "podman":
+        return None
+    path = f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service/cgroup.controllers"
+    try:
+        with open(path) as controllers_file:
+            controllers = controllers_file.read().split()
+    except OSError:
+        return "the cgroup controllers of the user could not be read, it may be a cgroup v1 host"
+    return None if "memory" in controllers else "the memory cgroup controller is not delegated to the user"
+
+
+def memory_args(engine, engine_opts=()):
+    """Return (args, message): the options of `<engine> run` that protect the host from a stage that uses too much RAM:
+    --oom-score-adj (the kernel kills the stage before the services of the host) and --memory/--memory-swap at
+    CONTAINER_MEMORY_FRACTION of the host RAM (the stage fails inside its container instead of thrashing the swap). Options
+    given in engine_opts win. If the engine cannot set the memory limit, it is not added and the message says why
+    (None otherwise)."""
+    opts = list(engine_opts)
+
+    def given(*names):
+        return any(o in names or any(o.startswith(name + "=") for name in names) for o in opts)
+
+    args, message = [], None
+    if not given("--oom-score-adj"):
+        args.append(f"--oom-score-adj={CONTAINER_OOM_SCORE_ADJ}")
+    if not given("--memory", "-m", "--memory-swap"):
+        ram = host_ram_bytes()
+        reason = memory_limit_unavailable_reason(engine)
+        if ram and reason is None:
+            limit = int(ram * CONTAINER_MEMORY_FRACTION)
+            args += [f"--memory={limit}", f"--memory-swap={limit}"]
+        elif ram:
+            message = MEMORY_LIMIT_UNAVAILABLE_MESSAGE.format(reason=reason, adj=CONTAINER_OOM_SCORE_ADJ)
+    return args, message
+
+
 NVIDIA_CDI_SPECS = ("/run/cdi/nvidia.yaml", "/etc/cdi/nvidia.yaml")
 NVIDIA_DEVICE = "/dev/nvidia0"
 NVIDIA_TOOLKIT_MESSAGE = (
@@ -931,7 +982,8 @@ def run_commands(project_dir, stages, engine, script_args=(), engine_opts=(),
     link_args = [a for host, cont in mounts for a in ("-v", f"{host}:{cont}")]
     for _, script in stages:
         commands.append([engine, "run", "--rm", *tty_args, "-e", "PYTHONUNBUFFERED=1", *user_args,
-                         *default_shm_size_args(engine_opts), *gpu_args(engine, engine_opts)[0], *extra_args, *engine_opts,
+                         *default_shm_size_args(engine_opts), *gpu_args(engine, engine_opts)[0],
+                         *memory_args(engine, engine_opts)[0], *extra_args, *engine_opts,
                          "-v", f"{project_dir}:/work", *link_args,
                          "-w", "/work", image, "python", script, *script_args])
     return commands
@@ -1080,6 +1132,9 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
     gpu_message = gpu_args(found_engine or engine or "podman", engine_opts)[1]
     if gpu_message:
         enb.logger.warn(gpu_message)
+    memory_message = memory_args(found_engine or engine or "podman", engine_opts)[1]
+    if memory_message:
+        enb.logger.warn(memory_message)
     sync_project_dependencies(project_dir)
     remote_cluster, mounts, extra_args = None, None, ()
     cluster_csv = enb.cluster.cluster_csv_path(script_args)

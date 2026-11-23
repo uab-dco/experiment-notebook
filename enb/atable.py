@@ -2385,12 +2385,15 @@ def parallel_compute_one_row(atable_instance, filtered_df, index, loc,
     """Ray wrapper for :meth:`ATable.process_row`
     """
     # pylint: disable=too-many-arguments
-    return atable_instance.compute_one_row(
-        filtered_df=filtered_df,
-        index=index,
-        loc=loc,
-        column_fun_tuples=column_fun_tuples,
-        overwrite=overwrite)
+    try:
+        return atable_instance.compute_one_row(
+            filtered_df=filtered_df,
+            index=index,
+            loc=loc,
+            column_fun_tuples=column_fun_tuples,
+            overwrite=overwrite)
+    finally:
+        enb.misc.release_free_memory()
 
 
 #: True if rows are computed with the local (fallback) engine, which serializes every
@@ -2439,12 +2442,15 @@ def parallel_compute_one_row_serialized(serialized_context, row_df, index, loc, 
     else:
         import dill
         atable_instance, column_fun_tuples, empty_df = dill.loads(serialized_context)
-    return atable_instance.compute_one_row(
-        filtered_df=pickle.loads(row_df) if row_df is not None else empty_df,
-        index=index,
-        loc=loc,
-        column_fun_tuples=column_fun_tuples,
-        overwrite=overwrite)
+    try:
+        return atable_instance.compute_one_row(
+            filtered_df=pickle.loads(row_df) if row_df is not None else empty_df,
+            index=index,
+            loc=loc,
+            column_fun_tuples=column_fun_tuples,
+            overwrite=overwrite)
+    finally:
+        enb.misc.release_free_memory()
 
 
 def column_function(*column_property_list, **kwargs):

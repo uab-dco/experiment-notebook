@@ -46,6 +46,72 @@ def fake_get_completed_pending_ids(ids, timeout=0):
     return done, pending
 
 
+
+class ConcurrencyFuture(FakeFuture):
+    """FakeFuture that records how many rows were running when it started."""
+    concurrency = []
+
+    def __init__(self, position, weight, polls):
+        ConcurrencyFuture.concurrency.append(len(FakeFuture.running))
+        super().__init__(position, weight, polls)
+
+
+class FakeProbe:
+    """Memory probe: the workers use `scale` times the weight of the running rows above an idle baseline."""
+
+    def __init__(self, scale, available=10 ** 15):
+        self.scale, self._available = scale, available
+
+    def children_rss(self):
+        return [100 * 2 ** 20] + [100 * 2 ** 20 + self.scale * w for w in FakeFuture.running.values()]
+
+    def available(self):
+        return self._available
+
+    def total(self):
+        return 10 ** 15
+
+
+class TestMeasuredScale(unittest.TestCase):
+    BIG = 300 * 2 ** 20
+
+    def setUp(self):
+        FakeFuture.running, FakeFuture.peak, FakeFuture.start_order = {}, 0.0, []
+        ConcurrencyFuture.concurrency = []
+        patcher = mock.patch.object(ram_budget, "PROBE_PERIOD", 0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def dispatch(self, probe, rows=12, budget=5 * 2 ** 30):
+        weights = [self.BIG] * rows
+        starters = [(lambda i=i, w=w: ConcurrencyFuture(i, w, 5)) for i, w in enumerate(weights)]
+        with mock.patch.object(enb.parallel, "get_completed_pending_ids", fake_get_completed_pending_ids):
+            return ram_budget.dispatch_within_budget(starters, weights, budget, probe=probe)
+
+    def test_unmeasured_big_rows_count_several_times_their_input(self):
+        self.dispatch(FakeProbe(scale=0))
+        # 5 GiB budget, 300 MiB rows counted 4 times until one completes: the first wave has 4 rows, not 12
+        self.assertEqual([0, 1, 2, 3], ConcurrencyFuture.concurrency[:4])
+        self.assertLessEqual(ConcurrencyFuture.concurrency[4], 3)
+
+    def test_assumed_scale_is_dropped_when_a_big_row_completed(self):
+        self.dispatch(FakeProbe(scale=0))
+        # nothing measured above the input size: afterwards more rows than the assumed 4 run together
+        self.assertGreater(max(ConcurrencyFuture.concurrency), 3)
+
+    def test_measured_ratio_limits_the_rows_that_run_at_once(self):
+        self.dispatch(FakeProbe(scale=30))
+        # the workers use 30 times the input: 9 GB per row, over the budget: after the first measurement, rows run alone
+        self.assertEqual(0, ConcurrencyFuture.concurrency[-1])
+        self.assertLessEqual(ConcurrencyFuture.concurrency.count(0), 12)
+        self.assertTrue(all(c <= 3 for c in ConcurrencyFuture.concurrency))
+        self.assertGreaterEqual(sum(1 for c in ConcurrencyFuture.concurrency if c == 0), 6)
+
+    def test_rows_are_held_when_the_available_ram_is_low_but_one_always_runs(self):
+        futures = self.dispatch(FakeProbe(scale=0, available=1))
+        self.assertEqual(12, len(futures))
+        self.assertEqual({0}, set(ConcurrencyFuture.concurrency))
+
 class TestDispatchWithinBudget(unittest.TestCase):
     def setUp(self):
         FakeFuture.running, FakeFuture.peak, FakeFuture.start_order = {}, 0.0, []
