@@ -85,6 +85,7 @@ class MemoryProbe:
         self._psutil = psutil
         self._available_at = 0
         self._available = None
+        self._total = None
 
     def children_rss(self):
         """List of the resident memory (bytes) of each child process of this process."""
@@ -105,8 +106,10 @@ class MemoryProbe:
         return self._available
 
     def total(self):
-        """Total RAM of the machine (bytes)."""
-        return self._psutil.virtual_memory().total
+        """Total RAM of the machine (bytes), measured once (it is constant and reading it is slow)."""
+        if self._total is None:
+            self._total = self._psutil.virtual_memory().total
+        return self._total
 
 
 def dispatch_within_budget(starters, weights, budget, on_completed=None, poll_period=0.05, on_running=None,

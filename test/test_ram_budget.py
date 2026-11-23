@@ -94,6 +94,29 @@ class TestDispatchSpeed(unittest.TestCase):
         self.assertLess(elapsed, 5, f"{rows} tiny rows took {elapsed:.1f} s to dispatch")
 
 
+class TestMemoryProbe(unittest.TestCase):
+    def test_total_ram_is_read_once(self):
+        probe = ram_budget.MemoryProbe()
+        with mock.patch.object(probe._psutil, "virtual_memory", return_value=mock.Mock(total=123)) as virtual_memory:
+            self.assertEqual(123, probe.total())
+            self.assertEqual(123, probe.total())
+            self.assertEqual(1, virtual_memory.call_count)
+
+    def test_many_tiny_rows_with_the_real_probe(self):
+        import time as time_module
+
+        class QuickFuture:
+            def poll(self):
+                return True
+
+        rows = 100000
+        start = time_module.time()
+        with mock.patch.object(enb.parallel, "get_completed_pending_ids", lambda ids, timeout=0: (list(ids), [])):
+            ram_budget.dispatch_within_budget([QuickFuture] * rows, [3000] * rows, budget=10 ** 12,
+                                              probe=ram_budget.MemoryProbe())
+        self.assertLess(time_module.time() - start, 3)
+
+
 class TestMeasuredScale(unittest.TestCase):
     BIG = 300 * 2 ** 20
 
