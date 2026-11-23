@@ -21,6 +21,9 @@ def setUpModule():
     global _CONFIG_HOME
     _CONFIG_HOME = tempfile.mkdtemp(prefix="enb_test_config_")
     os.environ["XDG_CONFIG_HOME"] = _CONFIG_HOME
+    # The build contexts (a copy of enb each) of the temporary projects of the tests go to a temporary cache too
+    os.environ["XDG_CACHE_HOME"] = os.path.join(_CONFIG_HOME, "cache")
+    project.LOCAL_BUILD_CACHE_ROOT = os.path.join(_CONFIG_HOME, "cache", "enb", "run_build")
     enb.user_config_dir = os.path.join(_CONFIG_HOME, "enb")
     os.makedirs(enb.user_config_dir, exist_ok=True)
 
@@ -154,6 +157,21 @@ class TestFirstRun(unittest.TestCase):
         import enb.misc
         self.assertTrue(enb.misc.release_free_memory(force=True))
         self.assertFalse(enb.misc.release_free_memory())  # not grown since the last release
+
+    def test_old_build_contexts_are_pruned(self):
+        import time
+        with tempfile.TemporaryDirectory() as cache:
+            from unittest import mock
+            with mock.patch.object(project, "LOCAL_BUILD_CACHE_ROOT", cache):
+                old, recent, kept = (os.path.join(cache, n) for n in ("old", "recent", "kept"))
+                for path in (old, recent, kept):
+                    os.makedirs(path)
+                    open(os.path.join(path, "f"), "w").close()
+                long_ago = time.time() - (project.BUILD_CACHE_MAX_AGE_DAYS + 1) * 24 * 3600
+                os.utime(old, (long_ago, long_ago))
+                os.utime(kept, (long_ago, long_ago))
+                self.assertEqual(1, project.prune_old_build_contexts(keep=kept))
+                self.assertEqual({"recent", "kept"}, set(os.listdir(cache)))
 
     def test_second_run_keeps_files_and_does_not_repeat_message(self):
         with tempfile.TemporaryDirectory() as d:

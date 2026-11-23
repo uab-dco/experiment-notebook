@@ -772,7 +772,33 @@ def write_build_hash(project_dir):
         raise KeyboardInterrupt
 
 
-LOCAL_BUILD_CACHE_ROOT = os.path.join(os.path.expanduser("~"), ".cache", "enb", "run_build")
+LOCAL_BUILD_CACHE_ROOT = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"),
+                                      "enb", "run_build")
+#: Build contexts that no `enb run` used for this many days are removed (they are copies, made again when needed)
+BUILD_CACHE_MAX_AGE_DAYS = 14
+
+
+def prune_old_build_contexts(max_age_days=BUILD_CACHE_MAX_AGE_DAYS, keep=None):
+    """Remove the local build contexts (each has a copy of enb, over 100 MB) of the projects that were not used by an
+    `enb run` for max_age_days days, so that the cache of projects that do not exist anymore does not grow forever.
+    `keep` is a directory never removed. Return the number of directories removed."""
+    removed = 0
+    try:
+        names = os.listdir(LOCAL_BUILD_CACHE_ROOT)
+    except OSError:
+        return 0
+    limit = time.time() - max_age_days * 24 * 3600
+    for name in names:
+        path = os.path.join(LOCAL_BUILD_CACHE_ROOT, name)
+        try:
+            if os.path.isdir(path) and path != keep and os.path.getmtime(path) < limit:
+                shutil.rmtree(path, ignore_errors=True)
+                removed += 1
+        except OSError:
+            continue
+    if removed:
+        enb.logger.debug(f"enb run: removed {removed} old build context(s) from {LOCAL_BUILD_CACHE_ROOT}")
+    return removed
 
 
 def _copy_if_different(source, destination):
@@ -832,6 +858,9 @@ def local_build_context(project_dir):
     project_dir given only to build a command, as in some tests) does not fail here."""
     run_dir = project_run_dir(project_dir)
     local_dir = local_build_dir(project_dir)
+    prune_old_build_contexts(keep=local_dir)
+    if os.path.isdir(local_dir):
+        os.utime(local_dir)  # in use now: see prune_old_build_contexts
     for name in (CONTAINER_FILE_NAME, DEPENDENCIES_FILE_NAME):
         source = os.path.join(run_dir, name)
         if os.path.isfile(source):

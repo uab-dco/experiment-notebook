@@ -142,6 +142,11 @@ class TestCluster(unittest.TestCase):
         self.assertTrue(rsync[0][-1].endswith("-my proj/"))
         self.assertIn("--exclude=/run", rsync[0])
 
+    def test_replaced_image_of_the_node_is_removed(self):
+        self.make().prepare()
+        removed = [t for t in self.recorder.texts() if t.endswith("podman rmi sha256:old")]
+        self.assertEqual(1, len(removed))
+
     def test_prepare_does_not_send_an_image_the_node_has(self):
         self.recorder.remote_id = self.recorder.local_id
         self.make().prepare()
@@ -227,7 +232,7 @@ class TestClusterFromIni(unittest.TestCase):
             write(tmp, "s0_a.py", "")
             write(tmp, "cluster.csv", CSV)
             write(tmp, "enb.ini", "[enb.config.options]\nssh_cluster_csv_path = cluster.csv\n")
-            env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(tmp, "config"),
+            env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(tmp, "config"), XDG_CACHE_HOME=os.path.join(tmp, "cache"),
                        PYTHONPATH=enb_root + os.pathsep + os.environ.get("PYTHONPATH", ""))
             result = subprocess.run([sys.executable, "-m", "enb", "run", "--dry-run"], cwd=tmp, env=env,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
@@ -257,7 +262,7 @@ class TestRealEntryPoint(unittest.TestCase):
             write(project_dir, "s0_a.py", "")
             write(project_dir, "cluster.csv", CSV)
             write(project_dir, "enb.ini", "[enb.config.options]\nssh_cluster_csv_path = cluster.csv\n")
-            env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(tmp, "config"),
+            env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(tmp, "config"), XDG_CACHE_HOME=os.path.join(tmp, "cache"),
                        PYTHONPATH=enb_root + os.pathsep + os.environ.get("PYTHONPATH", ""))
             result = subprocess.run([script, "run", "--dry-run"], cwd=project_dir, env=env,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
@@ -609,7 +614,7 @@ class TestRunWithCluster(unittest.TestCase):
             os.makedirs(project_dir)
             write(project_dir, "s0_a.py", "")
             csv_path = write(tmp, "c.csv", CSV)
-            env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(tmp, "config"),
+            env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(tmp, "config"), XDG_CACHE_HOME=os.path.join(tmp, "cache"),
                        PYTHONPATH=enb_root + os.pathsep + os.environ.get("PYTHONPATH", ""))
             result = subprocess.run([sys.executable, "-m", "enb", "run", "--dry-run", "0", "--ssh_csv", csv_path],
                                     cwd=project_dir, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

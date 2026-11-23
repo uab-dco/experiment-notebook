@@ -349,11 +349,15 @@ def ensure_image(node, local_engine, image):
     status, remote_id = run_ssh(node, remote_command([node.engine, *inspect]))
     if status == 0 and remote_id.strip() == local_id.strip():
         return False
+    previous_id = remote_id.strip() if status == 0 else None
     enb.logger.info(f"enb cluster: sending the image {image} to {node.address}")
     status, output = run(ssh_command(node, remote_command([node.engine, "load"])),
                          input_pipe_from=[local_engine, "save", image])
     if status != 0:
         raise RuntimeError(f"Cannot send the image to {node.address} (status {status}): {output.strip()}")
+    if previous_id:
+        # The image that the new one replaced is left without a name and several GB big: remove it (not if in use)
+        run_ssh(node, remote_command([node.engine, "rmi", previous_id]), retries=0)
     return True
 
 
