@@ -162,17 +162,11 @@ class ProgressTracker(rich.live.Live):
         row_progress_column.width = first_column_width
         self.first_column_width = first_column_width
 
-        # Display the rows bar; with the info level, below it the jobs and CPU row, and the row with the
-        # scale of the RAM dispatcher and the use of the RAM, the swap and the disk
+        # Display the rows bar; with the info level, below it one line per host (this machine, and the remote nodes of a
+        # ray cluster) with all its bars: jobs, CPU, RAM, swap and disk
         rows = [self.upper_progress]
         if enb.logger.level_active(enb.logger.level_info.name):
             rows.append(self.lower_progress)
-            scale_column = _CalibrationColumn(self, width=first_column_width)
-            self.calibration_progress = rich.progress.Progress(
-                _SeparatorColumn(self, width=1), scale_column, _SeparatorColumn(self, width=1), _UsageBarsColumn(self),
-                expand=True)
-            self.calibration_progress.add_task("Calibration", total=None)
-            rows.append(self.calibration_progress)
             rows.append(_NodeBlocks(self))
         self.group = rich.console.Group(*rows)
 
@@ -403,23 +397,22 @@ def heat_style(fraction):
     return "#{:02x}{:02x}{:02x} bold".format(*HEAT_STOPS[-1][1])
 
 
-def labeled_bar(tracker, width, filled, label, fill_style=None, track=False):
-    """Return the markup of a bar `width` characters wide with its first `filled` characters in the filled style
-    (`fill_style`, by default that of the tracker) and `label` centered in it (e.g. ' 24/36 ' or ' 34% ').
-    With `track`, the rest of the bar is a dim thin line, so that the whole width of the bar is visible."""
+def labeled_bar(tracker, width, filled, label, fill_style=None):
+    """Return the markup of a bar `width` characters wide: a dim thin outline (the track) whose first `filled`
+    characters are a thick line in the filled style (`fill_style`, by default that of the tracker), with `label`
+    centered in it (e.g. ' 24/36 ' or ' 34% '). The letters of the label follow the bar: they have the color of the
+    fill where they are over the filled part and the color of the text labels where they are over the track."""
     fill_style = fill_style or tracker.style_bar_complete
     label = label[:width]
     label_start = (width - len(label)) // 2
     bar_str = ""
     for position in range(width):
-        if label_start <= position < label_start + len(label):
-            style, char = tracker.style_text_completed, label[position - label_start]
-        elif position < filled:
-            style, char = fill_style, "━"
-        elif track:
-            style, char = tracker.style_bar_track, "─"
+        in_label = label_start <= position < label_start + len(label)
+        if position < filled:
+            style, char = fill_style, label[position - label_start] if in_label else "━"
         else:
-            style, char = tracker.style_bar_incomplete, "━"
+            style, char = (tracker.style_text_label, label[position - label_start]) if in_label \
+                else (tracker.style_bar_track, "─")
         bar_str += f"[{style}]{char}[/{style}]"
     return bar_str
 
@@ -629,16 +622,28 @@ class _NodesThread(threading.Thread):
         self.actors = {}
 
 
-def usage_bars(tracker, usage, width, bars=(("ram", "RAM"), ("swap", "Swap"), ("disk", "Disk"))):
-    """Return the markup of bars that share `width` characters with one space between them, for the RAM, the swap and
-    the disk used in `usage` (see `system_usage`; values may be None): the label (e.g. "RAM: 18%") is inside each bar,
-    which is filled in proportion to the usage with the color of its heat (blue, green, orange, red)."""
+#: Bars of a host, after its jobs bar: key, label
+HOST_BARS = (("cpu", "CPU"), ("ram", "RAM"), ("swap", "Swap"), ("disk", "Disk"))
+#: Narrowest bar that is shown; if the bars of a host do not fit, the last ones (disk, swap, RAM) are dropped
+MIN_BAR_WIDTH = 10
+
+
+def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None):
+    """Return the markup of bars that share `width` characters with one space between them, for the CPU, RAM, swap and
+    disk used in `usage` (see `system_usage`, plus the key `cpu`, a fraction; values may be None): the label (e.g.
+    "RAM: 18%") is inside each bar, which is filled in proportion to the usage with the color of its heat (blue,
+    green, orange, red). `labels` maps keys to a preferred label, used if it fits."""
     def fraction(used, total):
         return None if used is None or not total else min(1.0, max(0.0, used / total))
     usage = usage or {}
-    fractions = dict(ram=fraction(usage.get("ram_used"), usage.get("ram_total")),
+    cpu = usage.get("cpu")
+    fractions = dict(cpu=None if cpu is None else min(1.0, max(0.0, cpu)),
+                     ram=fraction(usage.get("ram_used"), usage.get("ram_total")),
                      swap=fraction(usage.get("swap_used"), usage.get("swap_total")),
                      disk=fraction(usage.get("disk_used"), usage.get("disk_total")))
+    bars = list(bars)
+    while len(bars) > 1 and (width - (len(bars) - 1)) // len(bars) < MIN_BAR_WIDTH:
+        bars.pop()
     available = max(len(bars), width - (len(bars) - 1))
     base, extra = divmod(available, len(bars))
     parts = []
@@ -647,11 +652,12 @@ def usage_bars(tracker, usage, width, bars=(("ram", "RAM"), ("swap", "Swap"), ("
         value = fractions[key]
         percentage = "-" if value is None else f"{100 * value:.0f}%"
         text = f" {label}: {percentage} "
+        if labels and key in labels and len(labels[key]) <= bar_width:
+            text = labels[key]
         if len(text) > bar_width:
             text = f" {percentage} "
         filled = 0 if not value else max(1, round(bar_width * value))
-        parts.append(labeled_bar(tracker, bar_width, filled, text, None if value is None else heat_style(value),
-                                 track=True))
+        parts.append(labeled_bar(tracker, bar_width, filled, text, None if value is None else heat_style(value)))
     return " ".join(parts)
 
 
@@ -783,84 +789,37 @@ class _RowProgressColumn(_ProgressTextColumn):
         return render_str
 
 
-class _CalibrationColumn(_ProgressTextColumn):
-    """First cell of the scale row of the info level: `MScale:` and a bar with the effective RAM scale of the
-    dispatcher (the larger of min_ram_scale and what is measured) in its center, as wide as the first column of
-    the rows above. The bar grows logarithmically: 1x (the default) fills half of it, each doubling adds 1/8 of
-    it, and it is full at 16x. Its color is the heat of its fill: green at 1x, blue below, orange and red above.
-    """
-
-    #: Number of doublings from 1x to a full bar (and from an empty bar to 1x)
-    DOUBLINGS = 4
-    #: Width of "MScale: ", before the bar
-    LABEL_WIDTH = 8
-
-    def effective_scale(self):
-        """The larger of min_ram_scale, what is measured and what is assumed for a big row that did not finish."""
-        calibration = self.progress_tracker.calibration
-        minimum = getattr(self.progress_tracker.atable, "min_ram_scale", 1.0) or 0.0
-        measured = minimum * calibration.get("factor", 1.0)
-        assumed = enb.ram_budget.UNMEASURED_BIG_ROW_SCALE * minimum if calibration.get("big_running") \
-            and not calibration.get("big_completed") else 0.0
-        return max(minimum, measured, assumed)
-
-    @classmethod
-    def scale_fraction(cls, scale):
-        """Fraction of the bar filled by a scale: logarithmic, 0.5 at 1x."""
-        if scale <= 0:
-            return 0.0
-        return min(1.0, max(0.0, 0.5 + math.log2(scale) / (2 * cls.DOUBLINGS)))
-
-    def get_render_str(self, width=None) -> str:
-        tracker = self.progress_tracker
-        width = width or self.width or 40
-        bar_width = max(4, width - self.LABEL_WIDTH)
-        scale = self.effective_scale()
-        fraction = self.scale_fraction(scale)
-        bar = labeled_bar(tracker, bar_width, round(bar_width * fraction), f" {round(scale, 1):g}x ",
-                          heat_style(fraction))
-        return (f"[{tracker.style_text_label}]MScale[/{tracker.style_text_label}]"
-                f"[{tracker.style_text_separator}]:[/{tracker.style_text_separator}] {bar}")
-
-
-class _UsageBarsColumn(_ProgressTextColumn):
-    """Rest of the scale row: three bars that share the width, one space between them, for the RAM, the swap and
-    the disk (of the project root) used. The label (e.g. "RAM: 18%") is inside each bar, which is filled in
-    proportion to the usage with the color of its heat (blue, green, orange, red)."""
-
-    #: Bars: key of the usage, label
-    BARS = (("ram", "RAM"), ("swap", "Swap"), ("disk", "Disk"))
-    DEFAULT_WIDTH = 80
-
-    def __init__(self, progress_tracker, width=0):
-        super().__init__(progress_tracker, width, table_column=_flex_column())
-
-    def render(self, task):
-        return _FlexRenderable(self.get_render_str, minimum=len(self.BARS) * 4)
-
-    @staticmethod
-    def fractions(usage):
-        """The used fraction (0 to 1) of the RAM, the swap and the disk, None if unknown (or no swap)."""
-        def fraction(used, total):
-            return None if used is None or not total else min(1.0, max(0.0, used / total))
-        return dict(ram=fraction(usage["ram_used"], usage["ram_total"]),
-                    swap=fraction(usage["swap_used"], usage["swap_total"]),
-                    disk=fraction(usage["disk_used"], usage["disk_total"]))
-
-    def get_render_str(self, width=None) -> str:
-        return usage_bars(self.progress_tracker, system_usage(), width or self.DEFAULT_WIDTH, self.BARS)
+def host_line(tracker, name, running, allowed, usage, width, indent=0, activity=None, detail=None):
+    """The line of a host: its name, a jobs bar (the CPUs in use over the CPUs it has, as wide as the completed/total
+    row count of the row above, or wider if the label does not fit) and, on the same line, the bars of its CPU, RAM,
+    swap and disk (see `usage_bars`; the last ones are dropped if the line is narrow). With an `activity` (see
+    :meth:`ProgressTracker.activity`) its short gerund is shown centered in the jobs bar instead of the running/allowed
+    count, and its `detail` (e.g. "saving 1000 rows") in the CPU bar, so that a step with no running jobs (e.g.
+    writing a checkpoint) does not look idle."""
+    bar_width = tracker.jobs_bar_width()
+    if activity:
+        filled, label = 0, f" {activity} "[:bar_width]
+    else:
+        filled = round(bar_width * running / allowed) if allowed else 0
+        if running > 0:
+            filled = max(1, filled)
+        label = f" {running}/{allowed} "
+    line = (f"{' ' * indent}[{tracker.style_text_label}]{name[:6]:<6}[/{tracker.style_text_label}]"
+            f"[{tracker.style_text_separator}]:[/{tracker.style_text_separator}] "
+            + labeled_bar(tracker, bar_width, filled, label) + " ")
+    rest = width - (indent + len("Jobs  : ") + bar_width + 1)
+    if rest >= 6:
+        labels = None
+        cpu = (usage or {}).get("cpu")
+        if activity and detail:
+            labels = {"cpu": f" CPU: {'-' if cpu is None else f'{100 * cpu:.0f}%'} | {activity} {detail} "}
+        line += usage_bars(tracker, usage, rest, labels=labels)
+    return line
 
 
 class _JobsProgressColumn(_ProgressTextColumn):
-    """The jobs row of the info level: `Jobs  :` and a small bar with the fraction of the jobs that can run at the
-    same time (the allowed CPUs) that are running now, with the label "running/allowed" in its center, as wide as
-    the completed/total row count of the row above (or wider if the label does not fit); then, to the end of the
-    row, a bar with the fraction of the CPU capacity of this machine that the experiment is using (this process and
-    its workers), with the percentage in its center and the color of its heat. While the tracker has a
-    `current_activity` (see :meth:`ProgressTracker.activity`), that short gerund is shown centered in the jobs bar
-    instead of the running/allowed count, and its detail (e.g. "saving 1000 rows") next to the CPU percentage,
-    so a step with no running jobs (e.g. writing a checkpoint) does not look idle.
-    """
+    """The line of the info level of this machine (the head, with a ray cluster): see `host_line`. With remote nodes,
+    it shows the jobs and CPUs of the head, the other hosts are in the lines below (see `_NodeBlocks`)."""
 
     DEFAULT_WIDTH = 80
 
@@ -873,39 +832,12 @@ class _JobsProgressColumn(_ProgressTextColumn):
     def get_render_str(self, width=None) -> str:
         tracker = self.progress_tracker
         width = width or self.DEFAULT_WIDTH
-        bar_width = tracker.jobs_bar_width()
-        # With remote nodes, this row is that of the head (the jobs and CPUs of the head), the others are below
+        # With remote nodes, this line is that of the head (the jobs and CPUs of the head), the others are below
         head = next((node for node in tracker.nodes if node["head"]), None) if len(tracker.nodes) > 1 else None
         running, allowed = (head["running"], head["cpus"]) if head else (tracker.running_jobs, tracker.max_jobs)
-        if tracker.current_activity:
-            filled = 0
-            label = f" {tracker.current_activity} "[:bar_width]
-        else:
-            filled = round(bar_width * running / allowed) if allowed else 0
-            if running > 0:
-                filled = max(1, filled)
-            # The bar, with the "running/allowed" label in its center
-            label = f" {running}/{allowed} "
-        bar_str = labeled_bar(tracker, bar_width, filled, label)
-        render_str = (f"[{tracker.style_text_label}]{'head' if head else 'Jobs'}"
-                      f"[/{tracker.style_text_label}]  "
-                      f"[{tracker.style_text_separator}]"
-                      f":[/{tracker.style_text_separator}] "
-                      f"{bar_str} ")
-
-        # The CPU bar takes the rest of the row
-        cpu_width = width - (len("Jobs  : ") + bar_width + 1)
-        if cpu_width >= 6:
-            cpu = cpu_usage()
-            label = f" CPU: {'-' if cpu is None else f'{100 * cpu:.0f}%'} "
-            if tracker.current_activity and tracker.current_detail:
-                with_detail = f" CPU: {'-' if cpu is None else f'{100 * cpu:.0f}%'} | " \
-                              f"{tracker.current_activity} {tracker.current_detail} "
-                if len(with_detail) <= cpu_width:
-                    label = with_detail
-            render_str += labeled_bar(tracker, cpu_width, 0 if not cpu else max(1, round(cpu_width * cpu)), label,
-                                      None if cpu is None else heat_style(cpu), track=True)
-        return render_str
+        usage = dict(system_usage(), cpu=cpu_usage())
+        return host_line(tracker, "head" if head else "Jobs", running, allowed, usage, width,
+                         activity=tracker.current_activity, detail=tracker.current_detail)
 
 
 class _RowProgressBar(_ProgressTextColumn):
@@ -941,41 +873,21 @@ class _RowProgressBar(_ProgressTextColumn):
 
 
 class _NodeBlocks:
-    """The rows of the remote nodes of a ray cluster, below those of the head, two per node: its name, a jobs bar (the
-    CPUs in use over those it has) and a CPU bar (what the workers of the node use of its capacity), and below, aligned
-    with the bars of the scale row, its RAM, swap and disk bars. Nothing is shown until there are remote nodes."""
+    """The lines of the remote nodes of a ray cluster, below that of the head, one per node, with the same bars (see
+    `host_line`). Nothing is shown until there are remote nodes."""
 
     def __init__(self, progress_tracker):
         self.progress_tracker = progress_tracker
 
     def lines(self, width):
-        """The markup of the rows, for a panel `width` characters wide."""
+        """The markup of the lines, for a panel `width` characters wide."""
         tracker = self.progress_tracker
         if len(tracker.nodes) < 2:
             return []
-        lines = []
-        indent = 2  # the leading separator column and the padding, as in the jobs and scale rows
-        bar_width = tracker.jobs_bar_width()
-        bars_start = tracker.first_column_width + 5  # where the bars of the scale row begin
-        for node in (node for node in tracker.nodes if not node["head"]):
-            label = f"{node['name'][:6]:<6}"
-            allowed, running = node["cpus"], node["running"]
-            filled = round(bar_width * running / allowed) if allowed else 0
-            if running > 0:
-                filled = max(1, filled)
-            line = (f"{' ' * indent}[{tracker.style_text_label}]{label}[/{tracker.style_text_label}]"
-                    f"[{tracker.style_text_separator}]:[/{tracker.style_text_separator}] "
-                    + labeled_bar(tracker, bar_width, filled, f" {running}/{allowed} ") + " ")
-            cpu_width = width - (indent + len("Jobs  : ") + bar_width + 1)
-            if cpu_width >= 6:
-                cpu = node.get("cpu")
-                line += labeled_bar(tracker, cpu_width, 0 if not cpu else max(1, round(cpu_width * cpu)),
-                                    f" CPU: {'-' if cpu is None else f'{100 * cpu:.0f}%'} ",
-                                    None if cpu is None else heat_style(cpu), track=True)
-            lines.append(line)
-            if width - bars_start >= 12:
-                lines.append(" " * bars_start + usage_bars(tracker, node.get("usage"), width - bars_start))
-        return lines
+        indent = 2  # the leading separator column and the padding, as in the line of the head
+        return [host_line(tracker, node["name"], node["running"], node["cpus"],
+                          dict(node.get("usage") or {}, cpu=node.get("cpu")), width, indent=indent)
+                for node in tracker.nodes if not node["head"]]
 
     def __rich_console__(self, console, options):
         for line in self.lines(options.max_width):

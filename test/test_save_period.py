@@ -393,19 +393,22 @@ class TestProgressTrackerAdaptive(unittest.TestCase):
         tracker.max_jobs = 4
         bar_width = tracker.jobs_bar_width()
         self.assertGreaterEqual(bar_width, 2 * len("100") + 1)
-        complete, incomplete = "[" + tracker.style_bar_complete + "]━", "[" + tracker.style_bar_incomplete + "]━"
+        complete, track = "[" + tracker.style_bar_complete + "]", "[" + tracker.style_bar_track + "]─"
         for running in (0, 1, 2, 4, 10):
             tracker.update_running_jobs(running)
             self.assertEqual(tracker.running_jobs, min(running, 4))
             label = f" {min(running, 4)}/4 "
             self.assertIn(label, plain())
-            jobs_only = column.get_render_str(len("Jobs  : ") + bar_width + 1)  # without the CPU bar
-            self.assertEqual(rich.text.Text.from_markup(jobs_only).plain.count("━"), bar_width - len(label))
+            jobs_only = column.get_render_str(len("Jobs  : ") + bar_width + 1)  # without the other bars
+            jobs_text = rich.text.Text.from_markup(jobs_only).plain
             if running == 0:
-                self.assertNotIn(complete, jobs_only)
-            if running >= 4:
-                self.assertNotIn(incomplete, jobs_only)
+                self.assertNotIn(complete, jobs_only)  # only the outline
+                self.assertNotIn("━", jobs_text)
+            else:
                 self.assertIn(complete, jobs_only)
+            if running >= 4:
+                self.assertNotIn(track, jobs_only)  # the whole bar is filled
+                self.assertNotIn("─", jobs_text)
         del tracker
 
         fixed = enb.progress.ProgressTracker(table, 100, 25)
