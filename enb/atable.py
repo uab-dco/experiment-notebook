@@ -1164,7 +1164,7 @@ class ATable(metaclass=MetaTable):
                 enb.logger.debug(f"[{self.__class__.__name__}:get_df] All {len(target_indices)} rows are stored.")
                 chunk_iterator = iter(())
                 if progress_tracker:
-                    progress_tracker.update_chunk_completed_rows(len(target_indices))
+                    progress_tracker.update_chunk_stored_rows(len(target_indices))
             own_progress = None
             if progress_tracker is None:
                 tracker_chunk_size = None if adaptive else (
@@ -1342,6 +1342,16 @@ class ATable(metaclass=MetaTable):
             if loc not in target_df.index]
         fill_needed = fill_needed_now
 
+        computed_count = 0  # rows of this chunk that are computed; the rest are stored
+        if fill_needed or overwrite:
+            # With overwrite, all target rows are computed again, not only the incomplete ones
+            indices_to_compute = list(target_indices) if overwrite \
+                else self._in_target_order(target_indices, target_locs,
+                                           null_target_indices + missing_target_indices)
+            computed_count = len(indices_to_compute)
+        if progress_tracker:
+            progress_tracker.update_chunk_stored_rows(len(target_indices) - computed_count)
+
         if fill_needed or overwrite:
             stored_locs = set(target_df.index)  # rows that are in persistence: storing them again replaces them
             saved_locs = set()  # rows already stored while the others were computed
@@ -1359,10 +1369,7 @@ class ATable(metaclass=MetaTable):
                 # there is less memory (and possibly network traffic) footprint.
                 loaded_df=loaded_table,
                 target_df=target_df,
-                # With overwrite, all target rows are computed again, not only the incomplete ones
-                target_indices=list(target_indices) if overwrite
-                else self._in_target_order(target_indices, target_locs,
-                                           null_target_indices + missing_target_indices),
+                target_indices=indices_to_compute,
                 target_columns=target_columns,
                 overwrite=overwrite,
                 progress_tracker=progress_tracker)
@@ -1391,7 +1398,7 @@ class ATable(metaclass=MetaTable):
                     self._checkpoint(computed_df=computed_df, stored_locs=stored_locs)
 
         if progress_tracker:
-            progress_tracker.update_chunk_completed_rows(len(target_indices))
+            progress_tracker.update_chunk_completed_rows(computed_count)
 
         return self._nan_columns_to_float(target_df)
 

@@ -293,6 +293,9 @@ class TestAdaptiveTable(SavePeriodCase):
             def __init__(self):
                 self.activities = []
 
+            def update_chunk_stored_rows(self, n):
+                pass
+
             def update_chunk_completed_rows(self, n):
                 pass
 

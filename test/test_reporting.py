@@ -104,6 +104,28 @@ class TestTableReporters(ReportingCase):
         self.assertEqual(["start", "stop"], recorder.events)
         self.assertTrue(recorder.messages)
 
+    def test_stored_rows_count_at_once_while_the_rest_of_the_chunk_is_computed(self):
+        """After a restart, a chunk may be mostly stored: those rows must not wait for the chunk to end."""
+
+        class Counting(Recorder):
+            def on_change(self, progress):
+                self.snapshots.append((progress.status, progress.completed_rows))
+
+        self.compute()  # rows 0 to 5 are stored
+        for ram_fraction in (0.9, 0):
+            recorder = Counting()
+            table_class = type("T", (SquareTable,), {"recorder": recorder})
+            table = table_class(index="i", csv_support_path=os.path.join(self._tmp.name, f"{ram_fraction}.csv"),
+                                ram_fraction=ram_fraction)
+            table.get_df(target_indices=[0, 2, 4, 6, 8, 10], chunk_size=-1)  # scattered among those computed next
+            recorder.snapshots.clear()
+            table.get_df(target_indices=list(range(12)), chunk_size=-1)
+            counts = [completed for status, completed in recorder.snapshots if status != reporting.Status.LOADING]
+            first = next(count for count in counts if count)
+            self.assertEqual(6, first, counts)  # the stored ones, before any of the others is computed
+            self.assertEqual(sorted(counts[counts.index(6):]), counts[counts.index(6):])  # never back
+            self.assertEqual(12, recorder.last.completed_rows)
+
     def test_without_reporters_nothing_is_reported(self):
         self.assertIsNone(reporting.create_progress(SquareTable(index="i"), 3, None))
         _, df = self.compute()
@@ -165,6 +187,26 @@ class TestModel(ReportingCase):
             with model.activity("saving"):
                 raise KeyError
         self.assertIsNone(model.status)
+
+    def test_stored_rows_are_not_part_of_the_speed(self):
+        clock = [100.0]
+        with mock.patch.object(reporting.time, "monotonic", lambda: clock[0]):
+            model = self.model(rows=1000)
+            model.update_chunk_stored_rows(500)  # chunk of 600 rows, 500 of them stored
+            self.assertEqual(500, model.completed_rows)
+            self.assertIsNone(model.speed)
+            for computed in (10, 20, 30):
+                clock[0] += 5
+                model.update_chunk_completed_rows(computed)
+            self.assertEqual(530, model.completed_rows)
+            self.assertAlmostEqual(2.0, model.speed)
+            model.update_chunk_completed_rows(100)
+            model.complete_chunk(rows=600)
+            speed = model.speed
+            model.update_chunk_stored_rows(400)  # the next chunk is all stored
+            model.update_chunk_completed_rows(0)
+            self.assertEqual(1000, model.completed_rows)
+            self.assertEqual(speed, model.speed)
 
     def test_speed_and_time_remaining(self):
         clock = [100.0]

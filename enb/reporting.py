@@ -250,6 +250,7 @@ class TableProgress:
         self.completed_rows = 0
         self.completed_chunks = 0
         self._rows_in_completed_chunks = 0
+        self._chunk_stored_rows = 0  # rows of the current chunk that are not computed: they were stored
         cpu_limit = enb.config.options.cpu_limit
         #: Number of jobs that can run at the same time, and number of jobs currently running (an estimate)
         self.max_jobs = cpu_limit if cpu_limit and cpu_limit > 0 else (os.cpu_count() or 1)
@@ -335,11 +336,20 @@ class TableProgress:
         self.calibration = dict(calibration)
         self._notify("on_change")
 
-    def update_chunk_completed_rows(self, chunk_completed_rows):
-        """Set the number of rows completed for the current chunk."""
-        previously_completed = self._rows_in_completed_chunks if self.adaptive \
-            else self.completed_chunks * self.chunk_size
-        completed = previously_completed + chunk_completed_rows
+    def _rows_before_chunk(self):
+        return self._rows_in_completed_chunks if self.adaptive else self.completed_chunks * self.chunk_size
+
+    def update_chunk_stored_rows(self, chunk_stored_rows):
+        """Set the number of rows of the current chunk that need no computation, because they are stored. They count as
+        completed at once, but not for the speed."""
+        self._chunk_stored_rows = chunk_stored_rows
+        self.completed_rows = self._rows_before_chunk() + chunk_stored_rows
+        self._notify("on_change")
+
+    def update_chunk_completed_rows(self, chunk_computed_rows):
+        """Set the number of rows of the current chunk computed so far (apart from the stored ones, see
+        :meth:`update_chunk_stored_rows`)."""
+        completed = self._rows_before_chunk() + self._chunk_stored_rows + chunk_computed_rows
         now = time.monotonic()
         while self._samples and self._samples[0][0] < now - self.SPEED_PERIOD:
             self._samples.popleft()
@@ -356,6 +366,7 @@ class TableProgress:
         if rows is not None:
             self._rows_in_completed_chunks += rows
         self.completed_chunks += 1
+        self._chunk_stored_rows = 0
         self._notify("on_change")
 
     def update_nodes(self, nodes):
@@ -391,7 +402,7 @@ class TableProgress:
 
     @property
     def speed(self):
-        """Rows per second completed lately, or None if not known."""
+        """Rows per second computed lately, or None if not known."""
         if not self._samples:
             return None
         total_time = self._samples[-1][0] - self._samples[0][0]
