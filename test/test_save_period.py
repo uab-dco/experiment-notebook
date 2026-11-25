@@ -411,6 +411,33 @@ class TestAdaptiveExperiment(SavePeriodCase):
         exp.chunk_sizes = [] if record else None
         return exp
 
+    def test_the_progress_stays_open_while_the_results_are_loaded(self):
+        events = []
+
+        class Watcher(enb.reporting.Reporter):
+            def on_change(self, progress):
+                events.append(progress.status)
+
+            def on_stop(self, progress):
+                events.append("stop")
+
+        exp = self.experiment("watched", record=False)
+        exp.progress_reporters = lambda progress: [Watcher()]
+        original = enb.atable.ATable.get_df
+
+        def get_df(table, *args, **kwargs):
+            if table is exp and kwargs.get("chunk_size") == 90:
+                events.append("loading the results")
+            return original(table, *args, **kwargs)
+
+        from unittest import mock
+        with mock.patch.object(enb.atable.ATable, "get_df", get_df):
+            df = exp.get_df()
+        self.assertEqual(90, len(df))
+        position = events.index("loading the results")
+        self.assertEqual(enb.reporting.Status.LOADING, events[position - 1])
+        self.assertGreater(events.index("stop"), position)
+
     def test_adaptive_experiment_equals_fixed_chunking(self):
         adaptive = self.experiment("adaptive")
         df_adaptive = adaptive.get_df()

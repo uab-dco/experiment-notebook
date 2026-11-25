@@ -1156,6 +1156,19 @@ class ATable(metaclass=MetaTable):
 
         # Split in chunks and add/update the persistent storage
         df = None
+        complete_table_loaded = False
+
+        def load_complete_table(tracker):
+            """Return the df of all the target rows, showing in the progress of `tracker` that it is being loaded."""
+            with _progress_activity(tracker, enb.reporting.Status.LOADING,
+                                    f"{len(target_indices)} rows from persistence"):
+                return self.get_df_one_chunk(
+                    target_indices=target_indices,
+                    target_columns=target_columns,
+                    fill_needed=fill or overwrite,
+                    overwrite=False,
+                    run_sanity_checks=enb.config.options.force_sanity_checks,
+                    progress_tracker=False)
 
         if fill or overwrite:
             chunk_iterator = iter_chunks(target_indices, fixed_size, adaptive)
@@ -1177,6 +1190,8 @@ class ATable(metaclass=MetaTable):
                 own_progress = enb.reporting.create_progress(self, len(target_indices), tracker_chunk_size)
             if own_progress is not None:
                 with own_progress as tracker:
+                    if nothing_to_compute:
+                        tracker.update_chunk_stored_rows(len(target_indices))
                     for chunk in chunk_iterator:
                         chunk_count += 1
                         df = self.get_df_one_chunk(
@@ -1186,6 +1201,10 @@ class ATable(metaclass=MetaTable):
                             run_sanity_checks=False,
                             progress_tracker=tracker)
                         tracker.complete_chunk(rows=len(chunk))
+                    # Loaded before the progress box is closed, so that it tells what is going on
+                    if not self._fill_only and (chunk_count > 1 or df is None):
+                        df = load_complete_table(tracker)
+                        complete_table_loaded = True
             else:
                 rows_before = 0
                 for chunk in chunk_iterator:
@@ -1211,14 +1230,8 @@ class ATable(metaclass=MetaTable):
             return None
 
         # Get the target df again
-        if chunk_count > 1 or df is None:
-            df = self.get_df_one_chunk(
-                target_indices=target_indices,
-                target_columns=target_columns,
-                fill_needed=fill or overwrite,
-                overwrite=False,
-                run_sanity_checks=enb.config.options.force_sanity_checks,
-                progress_tracker=False)
+        if not complete_table_loaded and (chunk_count > 1 or df is None):
+            df = load_complete_table(progress_tracker)
 
         if fill or overwrite:
             assert len(df) == len(target_indices), (

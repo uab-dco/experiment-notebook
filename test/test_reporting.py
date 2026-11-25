@@ -126,6 +126,30 @@ class TestTableReporters(ReportingCase):
             self.assertEqual(sorted(counts[counts.index(6):]), counts[counts.index(6):])  # never back
             self.assertEqual(12, recorder.last.completed_rows)
 
+    def test_the_progress_stays_open_while_the_complete_table_is_loaded(self):
+        class Watcher(Recorder):
+            def on_change(self, progress):
+                self.events.append((progress.status, progress.completed_rows))
+
+            def on_log(self, message):
+                if "loaded df with 6 rows" in message.text:
+                    self.events.append("complete table loaded")
+
+        # computed in two chunks, and then all stored
+        for chunk_size in (3, -1):
+            watcher = Watcher(log_level="debug")
+            reporting.Reporters.log.append(watcher)
+            table_class = type("T", (SquareTable,), {"recorder": watcher})
+            table = table_class(index="i", csv_support_path=os.path.join(self._tmp.name, "loaded.csv"))
+            df = table.get_df(target_indices=list(range(6)), chunk_size=chunk_size)
+            reporting.Reporters.log.remove(watcher)
+            self.assertEqual(6, len(df))
+            events = watcher.events[:watcher.events.index("stop")]
+            self.assertIn("complete table loaded", events, watcher.events)
+            before = events[:len(events) - events[::-1].index("complete table loaded") - 1]
+            self.assertEqual((reporting.Status.LOADING, 6), [e for e in before if isinstance(e, tuple)][-1])
+            self.assertEqual(1, watcher.events.count("complete table loaded"))  # loaded once, inside the box
+
     def test_each_load_of_the_stored_table_logs_a_single_debug_message(self):
         table, _ = self.compute()
         recorder = Recorder(log_level="debug")

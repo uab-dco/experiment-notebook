@@ -6,6 +6,7 @@ __since__ = "2019/09/19"
 
 import os
 import collections
+import contextlib
 import itertools
 import random
 import inspect
@@ -320,18 +321,23 @@ class Experiment(enb.atable.ATable):
 
                 if progress_tracker:
                     progress_tracker.complete_chunk(rows=len(chunk))
+
+            if not self._fill_only:
+                # Get all dfs (single chunk). Rows were already overwritten chunk by chunk. This is done before the
+                # progress box is closed, so that it tells what is going on
+                with progress_tracker.activity(enb.reporting.Status.LOADING,
+                                               f"{len(target_indices)} rows from persistence") \
+                        if progress_tracker else contextlib.nullcontext():
+                    df = super().get_df(target_indices=target_indices, fill=fill,
+                                        overwrite=False,
+                                        chunk_size=len(target_indices),
+                                        progress_tracker=False)
         finally:
             if progress_tracker:
                 progress_tracker.__exit__(None, None, None)
 
         if self._fill_only:
             return None
-
-        # Get all dfs (single chunk). Rows were already overwritten chunk by chunk.
-        df = super().get_df(target_indices=target_indices, fill=fill,
-                            overwrite=False,
-                            chunk_size=len(target_indices),
-                            progress_tracker=False)
 
         # Add dataset columns
         with enb.logger.debug_context(
