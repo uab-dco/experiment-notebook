@@ -69,6 +69,13 @@ class FakeMeter:
         return self.host_total - self.used() if self.available is None else self.available
 
 
+def measured_model(footprint):
+    """A model that already knows what the rows need."""
+    model = ram_budget.MemoryModel()
+    model.observe(None, 0, footprint)
+    return model
+
+
 class DispatcherCase(unittest.TestCase):
     def setUp(self):
         FakeFuture.running, FakeFuture.concurrency, FakeFuture.start_order, FakeFuture.peak = {}, [], [], 0
@@ -92,6 +99,22 @@ class TestDispatch(DispatcherCase):
         self.assertEqual(8, max(FakeFuture.concurrency))
         self.assertLessEqual(FakeFuture.peak, 100 * GB)
         self.assertGreaterEqual(FakeFuture.peak, 90 * GB)
+
+    def test_only_a_few_rows_wait_in_the_queue_of_the_pool(self):
+        """Rows given to the pool beyond its workers cannot be held back any more."""
+        self.dispatch([GB] * 60, 1000 * GB, workers=8, state={"model": measured_model(GB)})
+        self.assertEqual(8 + 2 - 1, max(FakeFuture.concurrency))
+        self.assertEqual(60, len(FakeFuture.start_order))
+
+    def test_rows_without_measurable_memory_get_a_long_queue(self):
+        self.dispatch([0] * 2000, 1000 * GB, polls=1, workers=8)
+        self.assertGreater(max(FakeFuture.concurrency), 100)
+
+    def test_the_average_use_is_that_of_the_rows_that_are_computing(self):
+        """Queued rows use no RAM: they must not make the running ones look smaller."""
+        with mock.patch.object(ram_budget, "RAMP_SECONDS", 1e-9):
+            self.dispatch([20 * GB] * 12, 100 * GB, polls=5, workers=2)
+        self.assertLessEqual(max(FakeFuture.concurrency), 3)
 
     def test_only_a_few_rows_run_before_any_of_their_kind_finished(self):
         self.dispatch([GB] * 20, 100 * GB)

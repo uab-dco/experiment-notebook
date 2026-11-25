@@ -1713,7 +1713,9 @@ class ATable(metaclass=MetaTable):
                         if progress_tracker else None,
                         on_running=progress_tracker.update_running_jobs if progress_tracker else None,
                         on_calibration=getattr(progress_tracker, "update_calibration", None) if progress_tracker else None,
-                        on_finished=saver.add if saver else None)
+                        on_finished=saver.add if saver else None,
+                        workers=options.cpu_limit if options.cpu_limit and options.cpu_limit > 0
+                        else os.cpu_count())
                 progressive_getter = enb.parallel.ProgressiveGetter(
                     id_list=pending_ids,
                     iteration_period=self.progress_report_period,

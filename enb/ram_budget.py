@@ -100,6 +100,10 @@ ESTIMATE_MARGIN = 1.1
 #: Rows of a kind and size not measured yet that may run at once at first; the number doubles every RAMP_SECONDS
 PROBING_ROWS = 2
 RAMP_SECONDS = 30.0
+#: Rows that may wait in the queue of the pool, as a factor of its workers (at least MIN_QUEUED_ROWS), when the
+#: rows use memory. There is no such limit for rows too quick or small for their memory to be measured
+QUEUED_ROWS_PER_WORKER = 0.25
+MIN_QUEUED_ROWS = 2
 #: Fraction of the memory limit of the cgroup (e.g., of the container) that the rows may fill at most
 CGROUP_TARGET_FRACTION = 0.97
 #: A row is not started if it would leave less than this fraction of the RAM of the machine available
@@ -379,7 +383,7 @@ class MemoryMeter:
 
 def dispatch_within_budget(starters, sizes, target, keys=None, min_scale=1.0, on_completed=None, poll_period=0.05,
                            on_running=None, meter=None, state=None, on_calibration=None,
-                           footprint_of=result_footprint, on_finished=None):
+                           footprint_of=result_footprint, on_finished=None, workers=None):
     """Start the rows `starters[i]()` (each returns a future usable with enb.parallel) in order, as many at once as
     fit in the memory, and wait until all are complete.
 
@@ -404,6 +408,11 @@ def dispatch_within_budget(starters, sizes, target, keys=None, min_scale=1.0, on
     :param footprint_of: function that gives the RAM that the row of a completed future needed, or None.
     :param on_finished: if not None, called after each wait with the list (maybe empty) of the futures that just
       completed (e.g., to store their results).
+
+    :param workers: number of rows that can be computed at the same time (the processes of the pool), or None if
+      unknown. Rows started beyond that number wait in the pool, where they cannot be held back any more, so only a few
+      are queued, unless most of the rows that just finished needed no measurable memory (e.g., they are too quick to
+      be sampled: a long queue keeps the workers busy with them).
 
     A new row is started only if the RAM in use (or what it was with no rows running plus what is expected for the
     running ones, if that is more: they may not have allocated it yet) plus what is expected for the new row is within
@@ -431,15 +440,19 @@ def dispatch_within_budget(starters, sizes, target, keys=None, min_scale=1.0, on
     last_report = 0.0
     last_estimate = 0.0
     warned = False
+    short_queue = True  # False while most of the rows that finish need no measurable memory
 
     while completed < count:
         now = time.time()
         used = meter.used()
         if not running:
             baseline = used
-        live_per_row = max(0.0, used - baseline) / len(running) if running else 0.0
+        computing = len(running) if workers is None else min(len(running), workers)
+        live_per_row = max(0.0, used - baseline) / computing if running else 0.0
+        max_started = count if workers is None or not short_queue \
+            else workers + max(MIN_QUEUED_ROWS, int(workers * QUEUED_ROWS_PER_WORKER))
         held = False
-        while next_position < count:
+        while next_position < count and len(running) < max_started:
             key, size = keys[next_position], sizes[next_position]
             measured = model.is_measured(key, size)
             estimate = model.estimate(key, size, min_scale)
@@ -481,6 +494,7 @@ def dispatch_within_budget(starters, sizes, target, keys=None, min_scale=1.0, on
         done_ids = set(id(f) for f in done)
         finished = [p for p in positions if id(running[p][0]) in done_ids]
         learned = False
+        footprints = []
         for position in finished:
             future, estimate, was_unmeasured = running.pop(position)
             running_ram -= estimate
@@ -488,7 +502,10 @@ def dispatch_within_budget(starters, sizes, target, keys=None, min_scale=1.0, on
             unmeasured_running -= was_unmeasured
             footprint = footprint_of(future)
             if footprint is not None:
+                footprints.append(footprint)
                 learned = model.observe(keys[position], sizes[position], footprint) or learned
+        if footprints:
+            short_queue = 2 * sum(1 for footprint in footprints if footprint) >= len(footprints)
         if not unmeasured_running:
             ramp_start = None
         if learned and running:
