@@ -312,6 +312,31 @@ class TestMemoryMeter(unittest.TestCase):
         self.assertGreater(meter.host_available(), 0)
         self.assertLessEqual(meter.used(), meter.host_total)
 
+    def test_swapped_memory_counts_as_in_use(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            for name, text in (("memory.current", str(50 * GB)), ("memory.swap.current", str(7 * GB)),
+                               ("memory.stat", f"anon 1\ninactive_file {GB}\n")):
+                with open(os.path.join(directory, name), "w") as f:
+                    f.write(text)
+            meter = ram_budget.MemoryMeter()
+            meter._cgroup_dir, meter._read_at = directory, 0
+            self.assertEqual(56 * GB, meter.used())
+        # without a cgroup limit, the swap of the machine added since the meter was created
+        swap = [mock.Mock(used=3 * GB)]
+        with mock.patch("psutil.swap_memory", lambda: swap[0]), \
+                mock.patch("psutil.virtual_memory", lambda: mock.Mock(total=100 * GB, available=40 * GB)):
+            meter = ram_budget.MemoryMeter()
+            meter._cgroup_dir = None
+            self.assertEqual(60 * GB, meter.used())
+            swap[0], meter._read_at = mock.Mock(used=11 * GB), 0
+            self.assertEqual(68 * GB, meter.used())
+
+    def test_the_memory_of_a_process_includes_what_is_swapped_out(self):
+        rollup = "Rss: 300 kB\nPss: 200 kB\nSwap: 150 kB\nSwapPss: 100 kB\n"
+        with mock.patch("builtins.open", mock.mock_open(read_data=rollup)):
+            self.assertEqual(300 * 1024, ram_budget._process_memory(1))
+
     def test_the_target_is_a_fraction_of_the_ram_within_the_cgroup_limit(self):
         meter = ram_budget.MemoryMeter()
         meter.host_total, meter.cgroup_limit = 100 * GB, None

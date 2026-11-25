@@ -464,7 +464,11 @@ def node_start_command(node, image, project_dir, head_port, port_count, mounts=(
     ram = Raw("--shm-size=$(awk '/MemTotal/ {printf \"%d\", $2 * 1024 * 0.9}' /proc/meminfo)")
     work = Raw(f'"$HOME"/{shlex.quote(remote_project_dir(project_dir))}:{CONTAINER_PROJECT_DIR}')
     parts = [node.engine, "run", "-d", "--rm", "--name", container_name(project_dir), "--network=host",
-             f"--oom-score-adj={NODE_OOM_SCORE_ADJ}", *user_args, ram, "-e", "PYTHONUNBUFFERED=1", "-v", work]
+             f"--oom-score-adj={NODE_OOM_SCORE_ADJ}", *user_args, ram, "-e", "PYTHONUNBUFFERED=1"]
+    if not enb.config.options.disable_swap:
+        # No preemptive kills of rows by ray while there is swap to absorb them
+        parts += ["-e", "RAY_memory_monitor_refresh_ms=0"]
+    parts += ["-v", work]
     for path, container_path in mounts:
         if path.startswith(HOME_PREFIX):
             parts += ["-v", Raw(f'"$HOME"/{shlex.quote(path[len(HOME_PREFIX):])}:{shlex.quote(container_path)}')]

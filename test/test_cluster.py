@@ -175,6 +175,11 @@ class TestCluster(unittest.TestCase):
         self.assertNotIn("sudo", command)
         self.assertNotIn("--userns", command)
         self.assertIn("--oom-score-adj=1000", command)
+        # ray does not kill rows while there is swap, unless swap is not to be used
+        self.assertIn("-e RAY_memory_monitor_refresh_ms=0", command)
+        with mock.patch.object(cluster.enb.config, "options", mock.Mock(disable_swap=True)):
+            self.assertNotIn("RAY_memory_monitor",
+                             cluster.node_start_command(self.node, "enb-run-p", self.project, 11000, 1000))
 
     def test_start_and_stop(self):
         remote_cluster = self.make(mounts=[("/data", "/data"), ("/gone", "/gone")])

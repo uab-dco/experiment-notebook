@@ -284,6 +284,9 @@ possible without running out of it, |enb| measures what each row needs and start
   and each is assumed to need at least what the running rows use on average.
 - `min_ram_scale` (1 by default) is a lower bound: a row counts for at least the size of its input times it
   (`input_ram_scale` is its deprecated name).
+- Swapped memory counts as in use, both for the limit and for what each row needed. |enb| does not kill rows to free
+  memory: a spike beyond the limit goes to swap (the containers of `enb run` may use all the swap of the host), and
+  new rows wait.
 - A `ram_fraction` of 0 disables the limit. It is not applied when ray is used.
 
 Both can be passed to the initializer of the table or experiment (subclasses of |Experiment| should accept them

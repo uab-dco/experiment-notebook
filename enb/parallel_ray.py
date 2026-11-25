@@ -757,7 +757,8 @@ def init_ray():
             # From https://github.com/ray-project/ray/issues/10895
             # - allow using swap memory when needed,
             # avoiding early termination of jobs due to that.
-            os.environ["RAY_DEBUG_DISABLE_MEMORY_MONITOR"] = "1"
+            os.environ["RAY_DEBUG_DISABLE_MEMORY_MONITOR"] = "1"  # old ray versions
+            os.environ["RAY_memory_monitor_refresh_ms"] = "0"  # current ones: no memory monitor, no preemptive kills
 
         _head_node = HeadNode(ray_port=options.ray_port,
                               ray_port_count=options.ray_port_count)

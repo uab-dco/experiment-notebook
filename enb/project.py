@@ -907,7 +907,7 @@ def default_shm_size_args(engine_opts=()):
     return [f"--shm-size={int(ram * SHM_RAM_FRACTION)}"] if ram else []
 
 
-#: Fraction of the host RAM that a stage container may use (also as RAM+swap, so that it never swaps)
+#: Fraction of the host RAM that a stage container may use; beyond it, it uses the swap of the host
 CONTAINER_MEMORY_FRACTION = 0.95
 #: oom_score_adj of the stage containers: higher than the services of the host, so the kernel kills the stage first
 CONTAINER_OOM_SCORE_ADJ = 1000
@@ -933,10 +933,23 @@ def memory_limit_unavailable_reason(engine):
     return None if "memory" in controllers else "the memory cgroup controller is not delegated to the user"
 
 
+def host_swap_bytes():
+    """Return the size of the swap of the host in bytes, 0 if there is none or it cannot be read."""
+    try:
+        with open("/proc/meminfo") as meminfo:
+            for line in meminfo:
+                if line.startswith("SwapTotal:"):
+                    return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return 0
+
+
 def memory_args(engine, engine_opts=()):
     """Return (args, message): the options of `<engine> run` that protect the host from a stage that uses too much RAM:
-    --oom-score-adj (the kernel kills the stage before the services of the host) and --memory/--memory-swap at
-    CONTAINER_MEMORY_FRACTION of the host RAM (the stage fails inside its container instead of thrashing the swap). Options
+    --oom-score-adj (the kernel kills the stage before the services of the host), --memory at
+    CONTAINER_MEMORY_FRACTION of the host RAM and --memory-swap at that plus all the swap of the host: what does not fit
+    in that RAM goes to swap, and the stage is only killed when there is no swap left. Options
     given in engine_opts win. If the engine cannot set the memory limit, it is not added and the message says why
     (None otherwise)."""
     opts = list(engine_opts)
@@ -952,7 +965,7 @@ def memory_args(engine, engine_opts=()):
         reason = memory_limit_unavailable_reason(engine)
         if ram and reason is None:
             limit = int(ram * CONTAINER_MEMORY_FRACTION)
-            args += [f"--memory={limit}", f"--memory-swap={limit}"]
+            args += [f"--memory={limit}", f"--memory-swap={limit + host_swap_bytes()}"]
         elif ram:
             message = MEMORY_LIMIT_UNAVAILABLE_MESSAGE.format(reason=reason, adj=CONTAINER_OOM_SCORE_ADJ)
     return args, message

@@ -124,14 +124,17 @@ FOOTPRINT_ATTRIBUTE = "enb_ram_footprint"
 
 
 def _process_memory(pid):
-    """Memory of one process in bytes: its proportional set size (shared pages, e.g., those that forked workers share
-    with their parent, are divided among the processes that share them, so that adding processes up is right), or its
-    resident size if that cannot be read. 0 if the process is gone."""
+    """Memory of one process in bytes, in RAM and swapped out: its proportional set size (shared pages, e.g., those
+    that forked workers share with their parent, are divided among the processes that share them, so that adding
+    processes up is right) in both places, or its resident size if that cannot be read. 0 if the process is gone."""
     try:
+        total = None
         with open(f"/proc/{pid}/smaps_rollup") as smaps:
             for line in smaps:
-                if line.startswith("Pss:"):
-                    return int(line.split()[1]) * 1024
+                if line.startswith(("Pss:", "SwapPss:")):
+                    total = (total or 0) + int(line.split()[1]) * 1024
+        if total is not None:
+            return total
     except (OSError, ValueError, IndexError):
         pass
     try:
@@ -336,6 +339,8 @@ class MemoryMeter:
                 self._cgroup_dir, self.cgroup_limit = directory, limit
         except (OSError, IndexError):
             pass
+        #: Swap in use in the machine when the meter was created: what others had swapped out does not count
+        self._initial_host_swap = psutil.swap_memory().used
         self._read_at = 0.0
         self._used = 0
         self._host_available = 0
@@ -347,23 +352,30 @@ class MemoryMeter:
         self._read_at = now
         memory = self._psutil.virtual_memory()
         self._host_available = memory.available
-        self._used = memory.total - memory.available
-        if self._cgroup_dir is not None:
-            current = _read_int(os.path.join(self._cgroup_dir, "memory.current"))
-            if current is not None:
-                reclaimable = 0
-                try:
-                    with open(os.path.join(self._cgroup_dir, "memory.stat")) as f:
-                        for line in f:
-                            if line.startswith("inactive_file "):
-                                reclaimable = int(line.split()[1])
-                                break
-                except (OSError, ValueError):
-                    pass
-                self._used = max(0, current - reclaimable)
+        if self._cgroup_dir is None:
+            swapped = max(0, self._psutil.swap_memory().used - self._initial_host_swap)
+            self._used = memory.total - memory.available + swapped
+            return
+        current = _read_int(os.path.join(self._cgroup_dir, "memory.current"))
+        if current is None:
+            self._used = memory.total - memory.available
+            return
+        reclaimable = 0
+        try:
+            with open(os.path.join(self._cgroup_dir, "memory.stat")) as f:
+                for line in f:
+                    if line.startswith("inactive_file "):
+                        reclaimable = int(line.split()[1])
+                        break
+        except (OSError, ValueError):
+            pass
+        swapped = _read_int(os.path.join(self._cgroup_dir, "memory.swap.current")) or 0
+        self._used = max(0, current - reclaimable) + swapped
 
     def used(self):
-        """Bytes in use: by the cgroup if it has a limit, else by the whole machine."""
+        """Bytes in use, in RAM or swapped out: by the cgroup if it has a limit, else by the whole machine (of the
+        swap, only what was added since the meter was created). It may exceed the RAM while rows are in swap, so that no
+        new rows start until they fit in RAM again."""
         self._read()
         return self._used
 

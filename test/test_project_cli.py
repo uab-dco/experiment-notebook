@@ -122,8 +122,16 @@ class TestFirstRun(unittest.TestCase):
             self.assertFalse(project.remove_replaced_image("podman", None, "enb-run-x"))
             self.assertFalse(any(c[1] == "rmi" for c in calls))
 
+    def test_the_swap_of_the_host_is_read(self):
+        with open("/proc/meminfo") as meminfo:
+            expected = [int(l.split()[1]) * 1024 for l in meminfo if l.startswith("SwapTotal:")][0]
+        self.assertEqual(expected, project.host_swap_bytes())
+
     def test_memory_args_protect_the_host(self):
         from unittest import mock
+        patcher = mock.patch.object(project, "host_swap_bytes", return_value=2 ** 33)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         with mock.patch.object(project, "host_ram_bytes", return_value=100 * 2 ** 30), \
                 mock.patch.object(project, "memory_limit_unavailable_reason", return_value=None):
             args, message = project.memory_args("podman")
@@ -131,7 +139,7 @@ class TestFirstRun(unittest.TestCase):
             self.assertEqual(0.95, project.CONTAINER_MEMORY_FRACTION)
             limit = int(100 * 2 ** 30 * project.CONTAINER_MEMORY_FRACTION)
             self.assertEqual([f"--oom-score-adj={project.CONTAINER_OOM_SCORE_ADJ}", f"--memory={limit}",
-                              f"--memory-swap={limit}"], args)
+                              f"--memory-swap={limit + 2 ** 33}"], args)  # plus the swap of the host
             # the options of the user win
             self.assertEqual([], project.memory_args("podman", ["--oom-score-adj=0", "--memory=5g"])[0])
             self.assertEqual(["--oom-score-adj=1000"], project.memory_args("podman", ["-m", "5g"])[0])
