@@ -290,6 +290,7 @@ include enb/progress.py
 include enb/project.py
 include enb/ram_budget.py
 include enb/render.py
+include enb/reporting.py
 include enb/_row_context.py
 include enb/sets.py
 include enb/shared_frame.py

@@ -314,6 +314,7 @@ class TestAdaptiveTable(SavePeriodCase):
                                fill_needed=True, overwrite=False, run_sanity_checks=False,
                                progress_tracker=tracker)
         self.assertEqual(tracker.activities, [("enter", "loading"), ("exit", "loading"),
+                                              ("enter", "preparing"), ("exit", "preparing"),
                                               ("enter", "collecting"), ("exit", "collecting"),
                                               ("enter", "saving"), ("exit", "saving")])
 
@@ -433,49 +434,49 @@ class TestAdaptiveExperiment(SavePeriodCase):
 class TestProgressTrackerAdaptive(unittest.TestCase):
     def test_adaptive_and_fixed_trackers(self):
         table = SleepingTable(index="i")
-        tracker = enb.progress.ProgressTracker(table, 100, None)
+        tracker = enb.reporting.TableProgress(table, 100, None)
         self.assertTrue(tracker.adaptive)
         self.assertIsNone(tracker.chunk_count)
         tracker.update_chunk_completed_rows(5)
-        self.assertEqual(tracker.row_task.completed, 5)
+        self.assertEqual(tracker.completed_rows, 5)
         tracker.complete_chunk(rows=16)
         tracker.update_chunk_completed_rows(10)
-        self.assertEqual(tracker.row_task.completed, 26)
+        self.assertEqual(tracker.completed_rows, 26)
         tracker.complete_chunk(rows=64)
         tracker.update_chunk_completed_rows(0)
-        self.assertEqual(tracker.row_task.completed, 80)
-        column = enb.progress._JobsProgressColumn(tracker)
+        self.assertEqual(tracker.completed_rows, 80)
+        box = enb.progress.ConsoleReporter(tracker)
+        column = enb.progress._JobsProgressColumn(box)
         rendered = column.get_render_str()
         self.assertIn("Jobs", rich.text.Text.from_markup(rendered).plain)
         self.assertNotIn("Chunks", rendered)
         # The jobs bar shows the running/allowed jobs inside it, and the running fraction of the CPUs by color
         plain = lambda: rich.text.Text.from_markup(column.get_render_str()).plain
         tracker.max_jobs = 4
-        # a line with room for the MScale cell and the jobs bar only
-        narrow = enb.progress.FIRST_CELL_WIDTH + 1 + 14
-        complete, track = "[" + tracker.style_bar_complete + "]", "[" + tracker.style_bar_track + "]─"
+        narrow = box.jobs_bar_width()  # a line with room for the jobs bar only
+        complete = "[" + box.style_bar_complete + "]"
         for running in (0, 1, 2, 4, 10):
             tracker.update_running_jobs(running)
             self.assertEqual(tracker.running_jobs, min(running, 4))
             label = f" Jobs: {min(running, 4)}/4 "
             self.assertIn(label, plain())
             jobs_markup = column.get_render_str(narrow)
-            jobs_text = rich.text.Text.from_markup(jobs_markup).plain[enb.progress.FIRST_CELL_WIDTH + 1:]
+            jobs_text = rich.text.Text.from_markup(jobs_markup).plain
             if running == 0:
-                self.assertNotIn(complete, jobs_markup)  # only the outline (the MScale bar has its own colors)
+                self.assertNotIn(complete, jobs_markup)  # only the outline
                 self.assertNotIn("━", jobs_text)
             else:
                 self.assertIn(complete, jobs_markup)
             if running >= 4:
                 self.assertNotIn("─", jobs_text)  # the whole jobs bar is filled
-        del tracker
+        del box
 
-        fixed = enb.progress.ProgressTracker(table, 100, 25)
+        fixed = enb.reporting.TableProgress(table, 100, 25)
         self.assertFalse(fixed.adaptive)
         self.assertEqual(fixed.chunk_count, 4)
         fixed.complete_chunk()
         fixed.update_chunk_completed_rows(5)
-        self.assertEqual(fixed.row_task.completed, 30)
+        self.assertEqual(fixed.completed_rows, 30)
         del fixed
         table.get_df(target_indices=[1])
 

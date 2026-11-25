@@ -1086,8 +1086,8 @@ class ATable(metaclass=MetaTable):
           requests a single chunk with all the rows, without
           displaying "Starting chunk 1/1..." (useful if the chunk partitioning
           is performed outside, i.e., by an Experiment class).
-        :param progress_tracker: if not None, the enb.progress.ProgressTracker
-          instance being used to keep track of an ATable instance at an upper level.
+        :param progress_tracker: if not None, the :class:`enb.reporting.TableProgress` where the progress of an upper
+          level is being reported.
         :param all: if True, the complete persisted table is returned as stored (in the stored order):
           the dataset is not scanned, nothing is computed and no rows are selected. Then `target_indices`
           must be None and `fill` must be explicitly False, i.e., `get_df(fill=False, all=True)` is the only
@@ -1165,10 +1165,13 @@ class ATable(metaclass=MetaTable):
                 chunk_iterator = iter(())
                 if progress_tracker:
                     progress_tracker.update_chunk_completed_rows(len(target_indices))
-            if progress_tracker is None and enb.progress.is_progress_enabled():
+            own_progress = None
+            if progress_tracker is None:
                 tracker_chunk_size = None if adaptive else (
                     fixed_size if fixed_size is not None else len(target_indices))
-                with enb.progress.ProgressTracker(self, len(target_indices), tracker_chunk_size) as tracker:
+                own_progress = enb.reporting.create_progress(self, len(target_indices), tracker_chunk_size)
+            if own_progress is not None:
+                with own_progress as tracker:
                     for chunk in chunk_iterator:
                         chunk_count += 1
                         df = self.get_df_one_chunk(
@@ -1197,7 +1200,7 @@ class ATable(metaclass=MetaTable):
                         fill_needed=True,
                         overwrite=overwrite,
                         run_sanity_checks=False,
-                        progress_tracker=progress_tracker if enb.progress.is_progress_enabled() else False)
+                        progress_tracker=progress_tracker or False)
 
         if self._fill_only:
             return None
@@ -1273,7 +1276,7 @@ class ATable(metaclass=MetaTable):
         :param overwrite: values selected for filling are computed even if they are present
           in permanent storage. Otherwise, existing values are skipped from the computation.
         :param run_sanity_checks: if True, sanity checks are performed on the data
-        :param progress_tracker: the ProgressTracker instance being used to track progress
+        :param progress_tracker: the TableProgress where progress is reported
           of this call, or None if None is being used, or False if no progress tracker is
           to be employed.
 
@@ -1577,7 +1580,7 @@ class ATable(metaclass=MetaTable):
         :param overwrite: if True, all cell values are computed even when storage
           data was present. In that case, the newly computed results replace the old ones.
 
-        :param progress_tracker: if not None, an enb.progress.ProgressTracker instance
+        :param progress_tracker: if not None, an enb.reporting.TableProgress instance
           currently being used to keep track of this ATable's get_df call.
 
         :return: a |DataFrame| instance with the same column structure as loaded_df
@@ -1619,80 +1622,83 @@ class ATable(metaclass=MetaTable):
         enb.logger.debug(
             f"Filling {len(target_indices)} rows, {len(target_columns)} columns...")
 
-        # Start computation of new and updated rows in parallel_decorator
-        if _SERIALIZE_ROW_CONTEXT_ONCE:
-            # The table and its column functions are serialized once for all rows,
-            # instead of once per row (which dominated the run time with cheap columns).
-            # Workers still deserialize a fresh copy for every row, as before.
-            # Each row receives only its own data from target_df.
-            serialized_context = _serialize_row_context(atable_instance=self,
-                                                        column_fun_tuples=column_fun_tuples,
-                                                        empty_df=target_df.iloc[:0])
-            # The context is written once to a temporary file, which each worker reads once,
-            # instead of being sent with every row (it may be large, e.g., the dataset table of an Experiment)
-            context_path, context_token = _write_row_context_file(serialized_context)
-            target_df_positions = {loc: i for i, loc in enumerate(target_df.index)}
-            def make_starter(index):
-                loc = indices_to_internal_loc(index)
-                position = target_df_positions.get(loc)
-                # The row's slice is pickled here with the standard (C) pickler: the local engine would
-                # pickle the DataFrame with dill (pure Python), about 10x slower, for every stored row
-                return lambda: parallel_compute_one_row_serialized.start(
-                    serialized_context=serialized_context if context_path is None else None,
-                    row_df=pickle.dumps(target_df.iloc[[position]]) if position is not None else None,
-                    index=index, loc=loc, overwrite=overwrite,
-                    context_path=context_path, context_token=context_token,
-                    reuse_context=self.get_reuse_row_context())
+        with _progress_activity(progress_tracker, enb.reporting.Status.PREPARING, f"{len(target_indices)} rows"):
+            # Start computation of new and updated rows in parallel_decorator
+            if _SERIALIZE_ROW_CONTEXT_ONCE:
+                # The table and its column functions are serialized once for all rows,
+                # instead of once per row (which dominated the run time with cheap columns).
+                # Workers still deserialize a fresh copy for every row, as before.
+                # Each row receives only its own data from target_df.
+                serialized_context = _serialize_row_context(atable_instance=self,
+                                                            column_fun_tuples=column_fun_tuples,
+                                                            empty_df=target_df.iloc[:0])
+                # The context is written once to a temporary file, which each worker reads once,
+                # instead of being sent with every row (it may be large, e.g., the dataset table of an Experiment)
+                context_path, context_token = _write_row_context_file(serialized_context)
+                target_df_positions = {loc: i for i, loc in enumerate(target_df.index)}
+                def make_starter(index):
+                    loc = indices_to_internal_loc(index)
+                    position = target_df_positions.get(loc)
+                    # The row's slice is pickled here with the standard (C) pickler: the local engine would
+                    # pickle the DataFrame with dill (pure Python), about 10x slower, for every stored row
+                    return lambda: parallel_compute_one_row_serialized.start(
+                        serialized_context=serialized_context if context_path is None else None,
+                        row_df=pickle.dumps(target_df.iloc[[position]]) if position is not None else None,
+                        index=index, loc=loc, overwrite=overwrite,
+                        context_path=context_path, context_token=context_token,
+                        reuse_context=self.get_reuse_row_context())
 
-            starters = [make_starter(index) for index in target_indices]
-        else:
-            context_path = None
-            def row_scheduling(index):
-                # Rows of dataset entries that some nodes of the cluster may not run (see enb.cluster)
-                resources = enb.parallel_ray.row_resources(index)
-                return dict(_ray_resources=resources) if resources else {}
+                starters = [make_starter(index) for index in target_indices]
+            else:
+                context_path = None
+                def row_scheduling(index):
+                    # Rows of dataset entries that some nodes of the cluster may not run (see enb.cluster)
+                    resources = enb.parallel_ray.row_resources(index)
+                    return dict(_ray_resources=resources) if resources else {}
 
-            starters = [(lambda index=index: parallel_compute_one_row.start(
-                atable_instance=self,
-                filtered_df=target_df,
-                index=index, loc=indices_to_internal_loc(index),
-                column_fun_tuples=column_fun_tuples,
-                overwrite=overwrite, **row_scheduling(index),
-                # The same objects for all the rows: put in the object store once, not once per row
-                _ray_shared=("atable_instance", "filtered_df", "column_fun_tuples"))) for index in target_indices]
+                starters = [(lambda index=index: parallel_compute_one_row.start(
+                    atable_instance=self,
+                    filtered_df=target_df,
+                    index=index, loc=indices_to_internal_loc(index),
+                    column_fun_tuples=column_fun_tuples,
+                    overwrite=overwrite, **row_scheduling(index),
+                    # The same objects for all the rows: put in the object store once, not once per row
+                    _ray_shared=("atable_instance", "filtered_df", "column_fun_tuples"))) for index in target_indices]
 
-        def results_df(results):
-            """The DataFrame of the requested rows and columns, from the results of the rows."""
-            df = pd.DataFrame(results, columns=[self.private_index_column] + list(loaded_df.columns))
-            df.set_index(self.private_index_column, inplace=True)
-            return df
+            def results_df(results):
+                """The DataFrame of the requested rows and columns, from the results of the rows."""
+                df = pd.DataFrame(results, columns=[self.private_index_column] + list(loaded_df.columns))
+                df.set_index(self.private_index_column, inplace=True)
+                return df
 
-        saver = None
-        if store_partial is not None:
-            def store_results(results):
-                if results:
-                    if progress_tracker:
-                        with progress_tracker.activity("saving", f"{len(results)} rows to persistence"):
+            saver = None
+            if store_partial is not None:
+                def store_results(results):
+                    if results:
+                        if progress_tracker:
+                            with progress_tracker.activity("saving", f"{len(results)} rows to persistence"):
+                                store_partial(results_df(results))
+                        else:
                             store_partial(results_df(results))
-                    else:
-                        store_partial(results_df(results))
 
-            saver = _FinishedRowSaver(options.save_period, store_results)
+                saver = _FinishedRowSaver(options.save_period, store_results)
 
-        # Rows are started right away, unless the RAM they use limits how many run at once
-        ram_target = self._ram_target_bytes()
-        input_sizes, ram_keys = None, None
-        if ram_target is not None:
-            input_sizes = [self.row_input_bytes(index) for index in target_indices]
-            ram_keys = [self.row_ram_key(index) for index in target_indices]
-            self.__dict__.pop("_input_size_cache", None)  # not part of the table that workers receive
+            # Rows are started right away, unless the RAM they use limits how many run at once
+            ram_target = self._ram_target_bytes()
+            input_sizes, ram_keys = None, None
+            if ram_target is not None:
+                input_sizes = [self.row_input_bytes(index) for index in target_indices]
+                ram_keys = [self.row_ram_key(index) for index in target_indices]
+                self.__dict__.pop("_input_size_cache", None)  # not part of the table that workers receive
         if ram_target is None:
             pending_ids = []
-            for starter in starters:
-                pending_ids.append(starter())
-                if progress_tracker:
-                    # Starting a row can take long (e.g., serializing it for ray): show the jobs meanwhile
-                    progress_tracker.update_running_jobs(len(pending_ids))
+            with _progress_activity(progress_tracker, enb.reporting.Status.SUBMITTING, f"0/{len(starters)}"):
+                for starter in starters:
+                    pending_ids.append(starter())
+                    if progress_tracker:
+                        # Handing a row can take long (e.g., serializing it for ray): show how many are
+                        getattr(progress_tracker, "update_status_detail", lambda detail: None)(
+                            f"{len(pending_ids)}/{len(starters)}")
         else:
             pending_ids = None
 
@@ -1768,6 +1774,13 @@ class ATable(metaclass=MetaTable):
     def available_ram_bytes(self):
         """Return the RAM in bytes that new rows can use right now (see :func:`enb.ram_budget.available_ram_bytes`)."""
         return enb.ram_budget.available_ram_bytes()
+
+    def progress_reporters(self, progress):
+        """Return the reporters of the progress of a get_df call of this table (see :mod:`enb.reporting`). `progress` is
+        the :class:`enb.reporting.TableProgress` that they will read. By default, those of
+        `enb.reporting.Reporters.progress_factories` (the live box of the console, if progress is shown). Override it to add
+        or replace reporters for a kind of table."""
+        return enb.reporting.default_reporters(progress)
 
     def row_ram_key(self, index):
         """Return the kind of the row with the given index for the estimation of the RAM it needs: rows of the same kind
@@ -2660,6 +2673,12 @@ def get_all_input_files(ext=None, base_dataset_dir=None):
 MAX_ADAPTIVE_CHUNK_SIZE = 2 ** 17
 
 _chunk_size_deprecation_warned = False
+
+
+def _progress_activity(progress_tracker, status, detail):
+    """The context of an activity of `progress_tracker` (see :meth:`enb.reporting.TableProgress.activity`), which may
+    be None or False if progress is not reported."""
+    return progress_tracker.activity(status, detail) if progress_tracker else contextlib.nullcontext()
 
 
 class _FinishedRowSaver:

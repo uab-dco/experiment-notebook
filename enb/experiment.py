@@ -281,11 +281,11 @@ class Experiment(enb.atable.ATable):
         fixed_size, adaptive = enb.atable.resolve_chunking(chunk_size)
         chunks = enb.atable.iter_chunks(target_indices, fixed_size, adaptive)
 
-        if enb.progress.is_progress_enabled():
-            progress_tracker = enb.progress.ProgressTracker(
-                atable=self, row_count=len(target_indices),
-                chunk_size=None if adaptive else (
-                    fixed_size if fixed_size is not None else len(target_indices))).__enter__()
+        progress_tracker = enb.reporting.create_progress(
+            self, len(target_indices),
+            None if adaptive else (fixed_size if fixed_size is not None else len(target_indices)))
+        if progress_tracker is not None:
+            progress_tracker.__enter__()
         else:
             progress_tracker = False
         try:

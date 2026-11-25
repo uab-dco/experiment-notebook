@@ -272,8 +272,10 @@ class PlotJobRunner:
         try:
             ids = [parallel_render_job.start(job.to_bytes()) for job in self.jobs] + extra_futures
             getter = enb.parallel.ProgressiveGetter(id_list=ids, iteration_period=0.2, alive_bar=None)
-            if self.progress_owner is not None and enb.progress.is_progress_enabled():
-                with enb.progress.ProgressTracker(self.progress_owner, len(ids), len(ids)) as tracker:
+            progress = None if self.progress_owner is None \
+                else enb.reporting.create_progress(self.progress_owner, len(ids), len(ids))
+            if progress is not None:
+                with progress as tracker:
                     for _ in getter:
                         tracker.update_chunk_completed_rows(len(getter.completed_ids))
                     self.results = list(enb.parallel.get(ids))

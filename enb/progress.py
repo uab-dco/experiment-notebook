@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Tools to display live progress of ATable instances based on the rich library.
+"""The live box of the console that shows the progress of the get_df calls of the tables, based on the rich
+library. It is a reporter of :mod:`enb.reporting`, where what it shows comes from.
 """
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2024/01/01"
@@ -7,12 +8,9 @@ __since__ = "2024/01/01"
 import os
 import shutil
 import time
-import math
 import inspect
 import collections
 import contextlib
-import threading
-import weakref
 import rich
 import rich.progress
 import rich.panel
@@ -24,6 +22,7 @@ import rich.table
 import rich.text
 
 import enb.experiment
+from . import reporting
 from .config import options
 from .config.aini import managed_attributes
 
@@ -51,10 +50,24 @@ class _ClassProperty:
         return self.fget(owner if owner is not None else type(instance))
 
 
+class _RowView:
+    """The rows of a TableProgress, as read by the columns of the box."""
+
+    def __init__(self, progress):
+        self.progress = progress
+
+    completed = property(lambda self: self.progress.completed_rows)
+    total = property(lambda self: self.progress.row_count)
+    speed = property(lambda self: self.progress.speed)
+    finished = property(lambda self: self.progress.finished)
+    time_remaining = property(lambda self: self.progress.time_remaining)
+    elapsed = property(lambda self: self.progress.elapsed)
+
+
 @managed_attributes
-class ProgressTracker(rich.live.Live):
-    """Keep track of the progress of an ATable's (incl. Experiments') get_df.
-    """
+class ConsoleReporter(rich.live.Live, reporting.Reporter):
+    """The live box of the console with the progress of the get_df call of a table."""
+
     # Style for the panel border surrounding each progress track
     style_border = "#adadad bold"
 
@@ -103,40 +116,18 @@ class ProgressTracker(rich.live.Live):
     # Style for the spinner
     style_spinner = "#9b5ccb bold"
 
-    # Keep references to the current ProgressTracker instances in a LIFO
+    # Keep references to the current ConsoleReporter instances in a LIFO
     _current_instance_stack = collections.deque()
 
-    def __init__(self, atable, row_count: int, chunk_size: int):
+    def __init__(self, progress):
         """
-        :param atable: ATable subclass instance for which the progress is to be tracked
-        :param row_count: total number of rows that need to be computed
-        :param chunk_size: chunk size (any non-positive number
-          is also interpreted as a chunk size equal to row_count). If None, the chunk size is
-          adaptive: the number of chunks is not known in advance, only the rows and the number of completed
-          chunks are shown, and complete_chunk must be called with the number of rows of the chunk.
+        :param progress: the :class:`enb.reporting.TableProgress` to show
         """
-        self.atable = atable
-        self.row_count = row_count
-        self.adaptive = chunk_size is None
-        self.chunk_size = None if self.adaptive else min(row_count, chunk_size if chunk_size > 0 else row_count)
-        self._rows_in_completed_chunks = 0
-        cpu_limit = enb.config.options.cpu_limit
-        #: Number of jobs that can run at the same time, and number of jobs currently running (an estimate)
-        self.max_jobs = cpu_limit if cpu_limit and cpu_limit > 0 else (os.cpu_count() or 1)
-        self._max_jobs_checked_at = 0
-        self.running_jobs = 0
-        #: Short gerund (e.g. "saving") shown in the jobs bar instead of the running/allowed jobs count while
-        #: the main process is known to be busy with something that is not row computation (see :meth:`activity`).
-        self.current_activity = None
-        #: What is being processed during the current activity (e.g. "1000 rows"), shown next to the CPU use
-        self.current_detail = None
-        #: With a ray cluster with remote nodes, what each node is doing (see `_NodesThread`), the head first
-        self.nodes = []
-        #: What the RAM dispatcher knows (see :func:`enb.ram_budget.dispatch_within_budget`), shown at the info level
-        self.calibration = {}
-        #: Fraction of the RAM of this machine that the rows may not use, shown in the RAM bar, or None
-        self.ram_reserved = ram_reserved_fraction(atable) \
-            if enb.logger.level_active(enb.logger.level_info.name) else None
+        #: The model with what is shown
+        self.progress = progress
+        self.row_task = _RowView(progress)
+        atable = progress.table
+        self._shown_rows = 0
 
         row_progress_column = _RowProgressColumn(self)
         chunk_progress_column = _JobsProgressColumn(self)
@@ -146,7 +137,6 @@ class ProgressTracker(rich.live.Live):
         self.upper_progress = rich.progress.Progress(
             rich.progress.SpinnerColumn(style=self.style_spinner),
             row_progress_column,
-            _SeparatorColumn(self, width=1),
             self.row_progress_bar,
             expand=True,
         )
@@ -156,20 +146,12 @@ class ProgressTracker(rich.live.Live):
             expand=True,
         )
 
-        # Create the tasks that keep track of the completed rows and chunks
-        self.row_task_id = self.upper_progress.add_task("Rows", total=self.row_count, pulse=False)
-        self.row_task = [t for t in self.upper_progress.tasks if t.id == self.row_task_id][0]
-        self.chunk_task_id = self.lower_progress.add_task(f"Chunk", total=None if self.adaptive else math.ceil(
-            self.row_count / self.chunk_size) if self.chunk_size else 0)
-        self.chunk_task = [t for t in self.lower_progress.tasks if t.id == self.chunk_task_id][0]
-
-        # Fix some column widths for a visually pleasant distribution
-        first_column_width = len(rich.text.Text.from_markup(row_progress_column.get_render_str()).plain)
-        row_progress_column.width = first_column_width
-        self.first_column_width = first_column_width
+        # The tasks that rich needs (what is shown is read from the model)
+        self.row_task_id = self.upper_progress.add_task("Rows", total=progress.row_count, pulse=False)
+        self.lower_progress.add_task("Chunk", total=None)
 
         # Display the rows bar; with the info level, below it one line per host (this machine, and the remote nodes of a
-        # ray cluster) with all its bars: MScale (or the name of the host), jobs, CPU, RAM, swap and disk
+        # ray cluster) with all its bars: jobs, (with several hosts, the name of the host,) CPU, RAM, swap and disk
         rows = [self.upper_progress]
         if enb.logger.level_active(enb.logger.level_info.name):
             rows.append(self.lower_progress)
@@ -208,105 +190,37 @@ class ProgressTracker(rich.live.Live):
             if enb.config.options.force_live_progress else None)
 
         # Keep track of current instances so that the console of the most recent progress can be employed
-        ProgressTracker._current_instance_stack.append(self)
+        ConsoleReporter._current_instance_stack.append(self)
 
-        # With a ray cluster, the nodes are read in the background and shown at the info level
-        self._nodes_thread = None
-        if enb.logger.level_active(enb.logger.level_info.name) and enb.parallel_ray.is_ray_enabled():
-            self._nodes_thread = _NodesThread(self)
-            self._nodes_thread.start()
+    def on_start(self, progress):
+        """Show the box. With the info level, also what the nodes of a ray cluster do."""
+        if enb.logger.level_active(enb.logger.level_info.name):
+            progress.watch_nodes()
+        self.start()
 
-    def stop(self):
-        """Stop the live display and the reading of the nodes."""
-        if getattr(self, "_nodes_thread", None) is not None:
-            self._nodes_thread.stopped.set()
-        super().stop()
+    def on_change(self, progress):
+        """The box reads the model when it is refreshed; rich only needs to know the rows (to stop the spinner)."""
+        if progress.completed_rows != self._shown_rows:
+            self._shown_rows = progress.completed_rows
+            self.upper_progress.update(self.row_task_id, completed=progress.completed_rows)
 
-    def complete_chunk(self, rows=None):
-        """Add 1 to the number of completed chunks if a chunk task has been defined.
-
-        :param rows: number of rows of the completed chunk (needed if the chunk size is adaptive).
-        """
-        if rows is not None:
-            self._rows_in_completed_chunks += rows
-        if self.chunk_task_id is not None:
-            self.lower_progress.advance(self.chunk_task_id)
-
-    def update_calibration(self, calibration):
-        """Set what the RAM dispatcher knows (a dict, see `enb.ram_budget.dispatch_within_budget`), shown at the info
-        level. Called by the dispatcher, a couple of times per second at most."""
-        self.calibration = dict(calibration)
+    def on_stop(self, progress):
+        """Stop the live display."""
+        self.stop()
 
     def jobs_bar_width(self):
-        """Width in characters of the jobs bar: that of the completed/total rows count of the row above,
-        or more if the label with the number of jobs does not fit in it."""
-        return max(2 * len(str(self.row_task.total)) + 1, 2 * len(str(self.max_jobs)) + 7)
-
-    def update_running_jobs(self, running_jobs):
-        """Set the number of jobs (rows being computed) that are running at this moment, shown in the
-        jobs bar. It is capped to the number of jobs that can run at the same time.
-        """
-        self._refresh_max_jobs()
-        self.running_jobs = max(0, min(self.max_jobs, running_jobs))
-
-    #: Seconds between two queries of the number of CPUs of the ray cluster
-    MAX_JOBS_REFRESH_SECONDS = 2
-
-    def _refresh_max_jobs(self):
-        """With ray, the number of jobs that can run at the same time is the number of CPUs of the whole cluster
-        (the head and the remote nodes, which may join after the table started), not those of this host."""
-        now = time.time()
-        if now - self._max_jobs_checked_at < self.MAX_JOBS_REFRESH_SECONDS:
-            return
-        self._max_jobs_checked_at = now
-        cluster_cpus = enb.parallel_ray.cluster_cpu_count()
-        if cluster_cpus:
-            self.max_jobs = cluster_cpus
-
-    @contextlib.contextmanager
-    def activity(self, name, detail=None):
-        """Context manager: show `name` (a short gerund, e.g. "saving") centered in the jobs bar instead of
-        the running/allowed jobs count, for as long as the block runs, and `detail` (e.g. "1000 rows") next to
-        the CPU use. Use this around a step that makes the main process busy with something that is not row
-        computation (no jobs running, so the bar would otherwise show e.g. "0/12" and look idle), such as
-        writing a checkpoint to persistence. Restores the previous activity (usually None) on exit, even if
-        the block raises.
-        """
-        previous = self.current_activity, self.current_detail
-        self.current_activity, self.current_detail = name, detail
-        try:
-            yield
-        finally:
-            self.current_activity, self.current_detail = previous
-
-    def update_chunk_completed_rows(self, chunk_completed_rows):
-        """Set the number of rows completed for the current chunk.
-        """
-        if self.adaptive:
-            previously_completed = self._rows_in_completed_chunks
-        else:
-            previously_completed = self.chunk_task.completed * self.chunk_size \
-                if self.chunk_task is not None else 0
-        self.upper_progress.update(
-            self.row_task_id,
-            completed=previously_completed + chunk_completed_rows)
-
-    @property
-    def chunk_count(self):
-        """Get the number of chunks defined for this progress tracking stage, or None
-        if the chunk size is adaptive (the number is not known in advance).
-        """
-        if self.adaptive:
-            return None
-        return math.ceil(self.row_count / self.chunk_size) if self.chunk_size else 0
+        """Width in characters of the jobs bar: it fits its label with up to 999/999 jobs (more digits if there can be
+        more jobs)."""
+        digits = max(3, len(str(self.progress.max_jobs)))
+        return fitted_width(f" Jobs: {'9' * digits}/{'9' * digits} ")
 
     @_ClassProperty
     def console(cls):
-        """Return the console instance for the current instance (the only live instance) of ProgressTracker,
+        """Return the console instance for the current instance (the only live instance) of ConsoleReporter,
         or None if none are available. Instances have their own `console` attribute (set by rich.live.Live).
         """
         try:
-            return ProgressTracker._current_instance_stack[-1].console
+            return ConsoleReporter._current_instance_stack[-1].console
         except IndexError:
             return None
 
@@ -327,41 +241,10 @@ class ProgressTracker(rich.live.Live):
         return self.style_title_other
 
     def __del__(self):
-        last = ProgressTracker._current_instance_stack.pop()
+        last = ConsoleReporter._current_instance_stack.pop()
         if last is not self:
             enb.logger.warn(
-                "Warning! The ProgressTracker instance stack seems not not be in the right order.")
-
-
-#: Seconds during which the readings of the RAM, swap and disk of the calibration row are reused
-_USAGE_CACHE_SECONDS = 1.0
-_usage_cache = {"time": 0.0, "value": None}
-
-
-def system_usage(project_root=None, now=None):
-    """Return a dict with the use of the memory and the disk, read at most once per _USAGE_CACHE_SECONDS: ram_total,
-    ram_used (total minus available), swap_total, swap_used (bytes) of the machine (inside a container, the
-    host's: /proc/meminfo is not virtualized) and disk_total, disk_used, disk_free (bytes) of the file system of the
-    project root. Values that cannot be read are None."""
-    now = time.time() if now is None else now
-    if _usage_cache["value"] is not None and now - _usage_cache["time"] < _USAGE_CACHE_SECONDS:
-        return _usage_cache["value"]
-    usage = dict(ram_total=None, ram_used=None, swap_total=None, swap_used=None,
-                 disk_total=None, disk_used=None, disk_free=None)
-    try:
-        import psutil  # pylint: disable=import-outside-toplevel
-        memory, swap = psutil.virtual_memory(), psutil.swap_memory()
-        usage.update(ram_total=memory.total, ram_used=memory.total - memory.available,
-                     swap_total=swap.total, swap_used=swap.used)
-    except Exception:  # pylint: disable=broad-except
-        pass
-    try:
-        disk = shutil.disk_usage(project_root or options.project_root)
-        usage.update(disk_total=disk.total, disk_used=disk.used, disk_free=disk.free)
-    except (OSError, TypeError):
-        pass
-    _usage_cache.update(time=now, value=usage)
-    return usage
+                "Warning! The ConsoleReporter instance stack seems not not be in the right order.")
 
 
 def format_bytes(size):
@@ -451,7 +334,7 @@ class _TimedPanel(rich.panel.Panel):
         """The title for a panel `width` characters wide: the left title and the elapsed time, with a line between."""
         tracker = self.progress_tracker
         left = rich.text.Text.from_markup(self.left_title)
-        elapsed = tracker.chunk_task.elapsed or 0
+        elapsed = tracker.progress.elapsed
         right = rich.text.Text(f"{TIME_ICON} {tracker.row_progress_bar.seconds_to_time_str(elapsed, markup=False)}",
                                style=tracker.style_text_time)
         # The border takes 2 characters on each side of the title, and the panel pads the title with 1 on each side
@@ -484,199 +367,32 @@ class _FlexRenderable:
         return rich.measure.Measurement(self.minimum, self.minimum)
 
 
-_cpu_state = {"time": 0.0, "value": None, "processes": {}}
-
-
-def _ray_node_root(psutil):
-    """The raylet process above this one (the root of the workers of this ray node), or this process."""
-    process = psutil.Process()
-    try:
-        ancestor = process
-        while ancestor is not None:
-            if ancestor.name() == "raylet":
-                return ancestor
-            ancestor = ancestor.parent()
-    except psutil.Error:
-        pass
-    return process
-
-
-def cpu_usage(now=None, on_ray_node=False):
-    """Return the fraction (0 to 1) of the CPU capacity of this machine that this process and all of its descendants
-    (the workers) are using, measured since the previous call (read at most once per _USAGE_CACHE_SECONDS), or None
-    if it cannot be read. Remote nodes of a cluster are not included here (see `node_sample`). With `on_ray_node`
-    (a process started by ray on a node), the workers are those of the raylet that started it."""
-    now = time.time() if now is None else now
-    if _cpu_state["value"] is not None and now - _cpu_state["time"] < _USAGE_CACHE_SECONDS:
-        return _cpu_state["value"]
-    value = None
-    try:
-        import psutil  # pylint: disable=import-outside-toplevel
-        known = _cpu_state["processes"]
-        me = _ray_node_root(psutil) if on_ray_node else psutil.Process()
-        current = {process.pid: process for process in [me] + me.children(recursive=True)}
-        total = 0.0
-        for pid, process in current.items():
-            process = known.setdefault(pid, process)  # the object that has the baseline of the previous reading
-            try:
-                total += process.cpu_percent(None)
-            except psutil.Error:
-                pass
-        for pid in set(known) - set(current):
-            del known[pid]
-        value = min(1.0, total / (100.0 * (psutil.cpu_count() or 1)))
-    except Exception:  # pylint: disable=broad-except
-        pass
-    _cpu_state.update(time=now, value=value)
-    return value
-
-
-def node_sample(disk_path="/tmp"):
-    """What a ray node reports to the head for the progress panel: the CPU used by the workers (a fraction of the
-    capacity of the machine) and the usage of the memory and of the disk of `disk_path` (see `system_usage`)."""
-    return dict(cpu=cpu_usage(on_ray_node=True), usage=system_usage(disk_path))
-
-
-_node_monitor_class = []
-
-
-def _get_node_monitor_class():
-    """The ray actor class that samples a node (created on first use, as ray may not be started before)."""
-    if not _node_monitor_class:
-        import ray  # pylint: disable=import-outside-toplevel
-
-        @ray.remote(num_cpus=0)
-        class NodeMonitor:
-            """Lives in a ray node and tells how busy it is."""
-
-            def sample(self):
-                import enb.progress  # pylint: disable=import-outside-toplevel,redefined-outer-name,reimported
-                return enb.progress.node_sample()
-
-        _node_monitor_class.append(NodeMonitor)
-    return _node_monitor_class[0]
-
-
-class _NodesThread(threading.Thread):
-    """Daemon thread of a progress tracker that, every few seconds while the ray cluster has remote nodes, reads what
-    each node is doing (see `enb.parallel_ray.nodes_snapshot`, and `node_sample` through one small actor per remote
-    node) and sets it in `tracker.nodes` (the head first), or an empty list if there are no remote nodes. It only
-    keeps a weak reference to the tracker, so it does not keep it alive."""
-
-    #: Seconds between two readings
-    PERIOD = 2.0
-    #: Seconds to wait for the answers of the nodes
-    TIMEOUT = 1.5
-
-    def __init__(self, tracker):
-        super().__init__(daemon=True, name="enb-progress-nodes")
-        self.tracker = weakref.ref(tracker)
-        self.stopped = threading.Event()
-        self.actors = {}
-
-    def run(self):
-        try:
-            while not self.stopped.wait(self.PERIOD):
-                tracker = self.tracker()
-                if tracker is None:
-                    return
-                try:
-                    tracker.nodes = self.poll()
-                except Exception as ex:  # pylint: disable=broad-except
-                    enb.logger.debug(f"Cannot read the nodes for the progress panel: {ex!r}")
-                del tracker
-        finally:
-            self.kill_actors()
-
-    def poll(self):
-        """Return the list of nodes (dicts, see `enb.parallel_ray.nodes_snapshot`) with their `cpu` and `usage`."""
-        snapshot = enb.parallel_ray.nodes_snapshot()
-        if not snapshot or len(snapshot) < 2:
-            return []
-        stats = self.remote_stats([node for node in snapshot if not node["head"]])
-        for node in snapshot:
-            if node["head"]:
-                node.update(cpu=cpu_usage(), usage=system_usage())
-            else:
-                sample = stats.get(node["ip"]) or {}
-                node.update(cpu=sample.get("cpu"), usage=sample.get("usage"))
-        return snapshot
-
-    def remote_stats(self, remote_nodes):
-        """Return a dict ip -> `node_sample` of the nodes that answered in time."""
-        import ray  # pylint: disable=import-outside-toplevel
-        references = {}
-        for node in remote_nodes:
-            actor = self.actors.get(node["ip"])
-            if actor is None:
-                actor = self.actors[node["ip"]] = _get_node_monitor_class().options(
-                    resources={f"node:{node['ip']}": 0.001}).remote()
-            references[node["ip"]] = actor.sample.remote()
-        if not references:
-            return {}
-        ready, _ = ray.wait(list(references.values()), num_returns=len(references), timeout=self.TIMEOUT)
-        stats = {}
-        for ip, reference in references.items():
-            if reference in ready:
-                try:
-                    stats[ip] = ray.get(reference)
-                except Exception:  # pylint: disable=broad-except
-                    pass
-        return stats
-
-    def kill_actors(self):
-        """Terminate the actors that sample the nodes."""
-        try:
-            import ray  # pylint: disable=import-outside-toplevel
-            for actor in self.actors.values():
-                ray.kill(actor)
-        except Exception:  # pylint: disable=broad-except
-            pass
-        self.actors = {}
-
-
 #: Bars of a host: key, label
 HOST_BARS = (("jobs", "Jobs"), ("cpu", "CPU"), ("ram", "RAM"), ("swap", "Swap"), ("disk", "Disk"))
-#: Narrowest bar that is shown; if the bars of a host do not fit, the last ones (disk, swap, RAM, CPU) are dropped
+#: The bars whose width fits their label; the others share the rest of the line
+FITTED_BARS = ("jobs", "swap", "disk")
+#: Narrowest bar that shares the rest of the line; if the bars of a host do not fit, the last ones (disk, swap, RAM,
+#: CPU) are dropped
 MIN_BAR_WIDTH = 10
-#: Width of the first cell of the line of a host: the MScale bar or, with several hosts, the name of the host
-FIRST_CELL_WIDTH = 16
-#: Number of doublings from 1x to a full MScale bar (and from an empty bar to 1x)
-SCALE_DOUBLINGS = 4
+#: Width of the name of the host, shown after its jobs bar with several hosts
+HOST_NAME_WIDTH = 16
 
 
-def effective_scale(tracker):
-    """The RAM scale of the dispatcher: the RAM expected for the running rows over the size of their inputs, at least
-    min_ram_scale."""
-    minimum = getattr(tracker.atable, "min_ram_scale", 1.0) or 0.0
-    return max(minimum, tracker.calibration.get("scale") or 0.0)
+def fitted_width(label):
+    """Width of a bar that fits `label`, with a little of the bar visible at each side."""
+    return len(label) + 2
 
 
-def scale_fraction(scale):
-    """Fraction of the MScale bar filled by a scale: logarithmic, 0.5 at 1x, full at 16x."""
-    if scale <= 0:
-        return 0.0
-    return min(1.0, max(0.0, 0.5 + math.log2(scale) / (2 * SCALE_DOUBLINGS)))
-
-
-def scale_bar(tracker, width):
-    """Return the markup of the MScale bar, `width` characters wide: the effective RAM scale, with the heat of its
-    fill (green at 1x, blue below, orange and red above)."""
-    scale = effective_scale(tracker)
-    fraction = scale_fraction(scale)
-    text = f" MScale: {round(scale, 1):g}x "
-    if len(text) > width:
-        text = f" {round(scale, 1):g}x "
-    return labeled_bar(tracker, width, round(width * fraction), text, heat_style(fraction))
-
-
-def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None, reserved=None):
+def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None, reserved=None, before_cpu=None):
     """Return the markup of bars that share `width` characters with one space between them, for the jobs and the CPU,
-    RAM, swap and disk used in `usage` (see `system_usage`, plus the keys `cpu`, a fraction, and `jobs`, a tuple
-    (running, allowed); values may be None). The label (e.g. "RAM: 18%" or "Jobs: 7/24") is inside each bar, which is
-    filled in proportion to the usage, with the color of its heat (blue, green, orange, red) except the jobs bar, which
-    has the color of the rows bar. `labels` maps keys to a preferred label, used if it fits. `reserved` maps keys to
-    the fraction at the right end of that bar that may not be used (see `labeled_bar`), e.g. {"ram": 0.1}."""
+    RAM, swap and disk used in `usage` (see `enb.reporting.system_usage`, plus the keys `cpu`, a fraction, and `jobs`,
+    a tuple (running, allowed); values may be None). The label (e.g. "RAM: 18%" or "Jobs: 7/24") is inside each bar,
+    which is filled in proportion to the usage, with the color of its heat (blue, green, orange, red) except the jobs
+    bar, which has the color of the rows bar. The jobs, swap and disk bars fit their longest label (see `FITTED_BARS`);
+    the others share the rest. `labels` maps keys to a preferred label, or a list of them in order of preference: the
+    first one that fits is used. `reserved` maps keys to the fraction at the right end of that bar that may not be used
+    (see `labeled_bar`), e.g. {"ram": 0.1}. `before_cpu` is markup of HOST_NAME_WIDTH characters (the name of a host)
+    placed after the jobs bar."""
     def fraction(used, total):
         return None if used is None or not total else min(1.0, max(0.0, used / total))
     usage = usage or {}
@@ -687,72 +403,63 @@ def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None, reserved=None
                      ram=fraction(usage.get("ram_used"), usage.get("ram_total")),
                      swap=fraction(usage.get("swap_used"), usage.get("swap_total")),
                      disk=fraction(usage.get("disk_used"), usage.get("disk_total")))
+    fitted = dict(jobs=tracker.jobs_bar_width(), swap=fitted_width(" Swap: 100% "),
+                  disk=fitted_width(" Disk: 100% "))
+    name_width = 0 if before_cpu is None else HOST_NAME_WIDTH + 1
+
+    def needed(chosen):
+        return sum(fitted.get(key, MIN_BAR_WIDTH) for key, _ in chosen) + len(chosen) - 1 + name_width
+
     bars = list(bars)
-    while len(bars) > 1 and (width - (len(bars) - 1)) // len(bars) < MIN_BAR_WIDTH:
+    while len(bars) > 1 and needed(bars) > width:
         bars.pop()
-    available = max(len(bars), width - (len(bars) - 1))
-    base, extra = divmod(available, len(bars))
+    shared = [key for key, _ in bars if key not in FITTED_BARS]
+    left = width - (len(bars) - 1) - name_width - sum(fitted[key] for key, _ in bars if key in FITTED_BARS)
+    base, extra = divmod(max(0, left), len(shared)) if shared else (0, 0)
+    widths = {key: base + (1 if position < extra else 0) for position, key in enumerate(shared)}
     parts = []
-    for position, (key, label) in enumerate(bars):
-        bar_width = base + (1 if position < extra else 0)
+    for key, label in bars:
+        bar_width = widths[key] if key in widths else min(fitted[key], max(1, width - name_width))
         value = fractions[key]
         if key == "jobs":
             figure = f"{running}/{allowed}"
         else:
             figure = "-" if value is None else f"{100 * value:.0f}%"
         text = f" {label}: {figure} "
-        if labels and key in labels and len(labels[key]) <= bar_width:
-            text = labels[key]
-        if len(text) > bar_width:
+        preferred = (labels or {}).get(key) or []
+        fitting = [t for t in ([preferred] if isinstance(preferred, str) else preferred) if len(t) <= bar_width]
+        if fitting:
+            text = fitting[0]
+        elif len(text) > bar_width:
             text = f" {figure} "
         filled = 0 if not value else max(1, round(bar_width * value))
         style = None if value is None or key == "jobs" else heat_style(value)
         share = (reserved or {}).get(key) or 0.0
         parts.append(labeled_bar(tracker, bar_width, filled, text, style,
                                  reserved=max(1, round(bar_width * share)) if share > 0 else 0))
+        if key == "jobs" and before_cpu is not None:
+            parts.append(before_cpu)
     return " ".join(parts)
-
-
-#: Visible width of the right-aligned field (percentage, speed) at the end of the rows and jobs lines
-_RIGHT_FIELD_WIDTH = 17
-
-
-def _right_align(markup, width):
-    """Pad markup on the left with spaces so that its visible text is width characters wide."""
-    visible = len(rich.text.Text.from_markup(markup).plain)
-    return " " * max(0, width - visible) + markup
 
 
 class _ProgressColumn:
     """Base class for progress columns that can consider both the row and the chunk progress.
     """
 
-    def __init__(self, progress_tracker: ProgressTracker):
+    def __init__(self, progress_tracker: ConsoleReporter):
         super().__init__()
         self.progress_tracker = progress_tracker
 
     @property
-    def chunk_task(self):
-        return self.progress_tracker.chunk_task
-
-    @property
     def row_task(self):
         return self.progress_tracker.row_task
-
-    @property
-    def chunk_size(self):
-        return self.progress_tracker.chunk_size
-
-    @property
-    def chunk_count(self):
-        return self.progress_tracker.chunk_count
 
 
 class _ProgressTextColumn(_ProgressColumn, rich.progress.TextColumn):
     """Base class for progress columns that display text.
     """
 
-    def __init__(self, progress_tracker: ProgressTracker, width: int = 0, table_column=None):
+    def __init__(self, progress_tracker: ConsoleReporter, width: int = 0, table_column=None):
         rich.progress.TextColumn.__init__(self, "", table_column=table_column)
         self.progress_tracker = progress_tracker
         self.width = width
@@ -806,84 +513,50 @@ class _ProgressTextColumn(_ProgressColumn, rich.progress.TextColumn):
 
 
 class _RowProgressColumn(_ProgressTextColumn):
-    """Display the completed and total rows and the completion percentage.
-    """
+    """Display the completed and total rows, `Rows: x/y`, at least as wide as the first bar of the lines below (the jobs
+    bar). The completion percentage is in the rows bar."""
 
     def get_render_str(self) -> str:
-        # Add the completed and total number of rows
-        total_row_digits = len(str(self.row_task.total))
-        row_count_formatter = f"{{:0{total_row_digits}d}}"
-        render_str = (f"[{self.progress_tracker.style_text_label}]"
-                      f"Rows[/{self.progress_tracker.style_text_label}]"
-                      f"  [{self.progress_tracker.style_text_separator}]"
-                      f":[/{self.progress_tracker.style_text_separator}] "
-                      f"[{self.progress_tracker.style_text_completed}]"
-                      f"{row_count_formatter.format(self.row_task.completed)}"
-                      f"[/{self.progress_tracker.style_text_completed}]"
-                      f"[{self.progress_tracker.style_text_separator}]"
-                      f"/[/{self.progress_tracker.style_text_separator}]"
-                      f"[{self.progress_tracker.style_text_total}]"
-                      f"{self.row_task.total}[/{self.progress_tracker.style_text_total}]"
-                      f" ")
+        tracker = self.progress_tracker
+        digits = len(str(self.row_task.total))
+        completed = f"{self.row_task.completed:0{digits}d}"
+        total = str(self.row_task.total)
+        padding = " " * max(0, tracker.jobs_bar_width() - len(f"Rows: {completed}/{total}"))
+        return (f"[{tracker.style_text_label}]Rows[/{tracker.style_text_label}]"
+                f"[{tracker.style_text_separator}]:[/{tracker.style_text_separator}] "
+                f"[{tracker.style_text_completed}]{completed}[/{tracker.style_text_completed}]"
+                f"[{tracker.style_text_separator}]/[/{tracker.style_text_separator}]"
+                f"[{tracker.style_text_total}]{total}[/{tracker.style_text_total}]{padding}")
 
-        # Add extra spaces so that any row count up to 5 digits generates the same width,
-        # and so that the jobs bar below (which may be wider than the count) has the same width
-        render_str += " " * 2 * (5 - total_row_digits)
-        render_str += " " * (self.progress_tracker.jobs_bar_width() - (2 * total_row_digits + 1))
-
-        # Add a fixed-width, right-aligned completion percentage
-        percentage = 100 * self.row_task.completed / self.row_task.total if self.row_task.total else 0
-        render_str += _right_align(
-            f"[{self.progress_tracker.style_text_percentage}]{percentage:.1f}"
-            f"[/{self.progress_tracker.style_text_percentage}]"
-            f"[{self.progress_tracker.style_text_unit}]%[/{self.progress_tracker.style_text_unit}]",
-            _RIGHT_FIELD_WIDTH)
-        return render_str
+    def render(self, task):
+        return rich.progress.Text.from_markup(self.get_render_str())
 
 
-def ram_reserved_fraction(atable):
-    """Return the fraction of the RAM of this machine that the rows of `atable` may not use: above `ram_fraction`, or
-    above the memory limit of the cgroup (e.g., the container) of this process; None if there is no limit."""
-    try:
-        meter = enb.ram_budget.MemoryMeter()
-        ram_fraction = getattr(atable, "ram_fraction", 0)
-        if ram_fraction and not enb.parallel_ray.is_ray_enabled():
-            limit = meter.target(ram_fraction)
-        else:
-            limit = meter.cgroup_limit
-    except Exception:  # pylint: disable=broad-except
-        return None
-    if limit is None or limit >= meter.host_total:
-        return None
-    return 1.0 - limit / meter.host_total
-
-
-def host_line(tracker, name, running, allowed, usage, width, indent=0, activity=None, detail=None,
-              ram_reserved=None):
-    """The line of a host. Its first cell is the MScale bar (see `scale_bar`) or, with several hosts (`name` is not
-    None), the name of the host; then, on the same line, the bars of its jobs (the CPUs in use over the CPUs it has),
-    CPU, RAM, swap and disk (see `usage_bars`; the last ones are dropped if the line is narrow). With an `activity`
-    (see :meth:`ProgressTracker.activity`) its short gerund is shown in the jobs bar instead of the running/allowed
-    count, and its `detail` (e.g. "saving 1000 rows") in the CPU bar, so that a step with no running jobs (e.g.
-    writing a checkpoint) does not look idle. `ram_reserved` is the fraction of the RAM that may not be used, tinted at
-    the right end of the RAM bar."""
-    if name is None:
-        first_cell = scale_bar(tracker, FIRST_CELL_WIDTH)
-    else:
-        first_cell = (f"[{tracker.style_text_label}]{name[:FIRST_CELL_WIDTH]:<{FIRST_CELL_WIDTH}}"
-                      f"[/{tracker.style_text_label}]")
-    line = " " * indent + first_cell + " "
-    rest = width - (indent + FIRST_CELL_WIDTH + 1)
+def host_line(tracker, name, running, allowed, usage, width, indent=0, status=None, detail=None,
+              ram_reserved=None, ram_scale=None):
+    """The line of a host: the bars of its jobs (the CPUs in use over the CPUs it has), CPU, RAM, swap and disk (see
+    `usage_bars`; the last ones are dropped if the line is narrow). With several hosts (`name` is not None), the name of
+    the host follows the jobs bar. With a `status` (see :class:`enb.reporting.Status`) its text takes the place of the
+    jobs count (the bar stays filled by the running jobs), and its `detail` (e.g. "1000 rows") is shown in the CPU bar.
+    `ram_scale` is the RAM scale of the dispatcher, shown in the label of the RAM bar as `RAM (x4.4): 40%`.
+    `ram_reserved` is the fraction of the RAM that may not be used, tinted at the right end of the RAM bar."""
+    before_cpu = None if name is None else (f"[{tracker.style_text_label}]{name[:HOST_NAME_WIDTH]:<{HOST_NAME_WIDTH}}"
+                                            f"[/{tracker.style_text_label}]")
+    line = " " * indent
+    rest = width - indent
     if rest >= 6:
         cpu = (usage or {}).get("cpu")
         labels = {}
-        if activity:
-            running = 0
-            labels["jobs"] = f" {activity} "
+        if status:
+            labels["jobs"] = f" {status} "
             if detail:
-                labels["cpu"] = f" CPU: {'-' if cpu is None else f'{100 * cpu:.0f}%'} | {activity} {detail} "
+                labels["cpu"] = f" CPU: {'-' if cpu is None else f'{100 * cpu:.0f}%'} | {status} {detail} "
+        total, used = (usage or {}).get("ram_total"), (usage or {}).get("ram_used")
+        if ram_scale is not None:
+            figure = "-" if used is None or not total else f"{100 * min(1.0, used / total):.0f}%"
+            labels["ram"] = f" RAM (x{round(ram_scale, 1):g}): {figure} "
         line += usage_bars(tracker, dict(usage or {}, jobs=(running, allowed)), rest, labels=labels,
-                           reserved={"ram": ram_reserved} if ram_reserved else None)
+                           reserved={"ram": ram_reserved} if ram_reserved else None, before_cpu=before_cpu)
     return line
 
 
@@ -901,19 +574,19 @@ class _JobsProgressColumn(_ProgressTextColumn):
 
     def get_render_str(self, width=None) -> str:
         tracker = self.progress_tracker
+        progress = tracker.progress
         width = width or self.DEFAULT_WIDTH
         # With remote nodes, this line is that of the head (the jobs and CPUs of the head), the others are below
-        head = next((node for node in tracker.nodes if node["head"]), None) if len(tracker.nodes) > 1 else None
-        running, allowed = (head["running"], head["cpus"]) if head else (tracker.running_jobs, tracker.max_jobs)
-        usage = dict(system_usage(), cpu=cpu_usage())
-        return host_line(tracker, "head" if head else None, running, allowed, usage, width,
-                         activity=tracker.current_activity, detail=tracker.current_detail,
-                         ram_reserved=tracker.ram_reserved)
+        head = next((node for node in progress.nodes if node["head"]), None) if len(progress.nodes) > 1 else None
+        running, allowed = (head["running"], head["cpus"]) if head else (progress.running_jobs, progress.max_jobs)
+        return host_line(tracker, "head" if head else None, running, allowed, progress.host_usage(), width,
+                         status=progress.status, detail=progress.status_detail,
+                         ram_reserved=progress.ram_reserved, ram_scale=None if head else progress.ram_scale)
 
 
 class _RowProgressBar(_ProgressTextColumn):
-    """The bar of the rows completed (to the end of the row), with the speed and the expected remaining time
-    centered in it, e.g. `44029.73 rows/s  +⏱ 1m 02s` (the elapsed time is in the top right corner of the box)."""
+    """The bar of the rows completed (to the end of the row), with the percentage, the speed and the expected remaining
+    time centered in it, e.g. `25.0%  44029.73 rows/s  +⏱ 1m 02s` (the elapsed time is in the top right corner)."""
 
     DEFAULT_WIDTH = 60
 
@@ -924,13 +597,15 @@ class _RowProgressBar(_ProgressTextColumn):
         return _FlexRenderable(self.get_render_str)
 
     def label(self):
-        """The text in the center of the bar: speed (if known) and time expected to finish (if known)."""
-        parts = []
+        """The text in the center of the bar: completion percentage, speed (if known) and time expected to finish (if
+        known)."""
+        task = self.row_task
+        parts = [f"{100 * task.completed / task.total if task.total else 0:.1f}%"]
         if self.row_task.speed:
             parts.append(f"{self.row_task.speed:.2f} rows/s")
         if self.row_task.time_remaining:
             parts.append(f"+{TIME_ICON} {self.seconds_to_time_str(self.row_task.time_remaining, markup=False)}")
-        return " " + "  ".join(parts) + " " if parts else ""
+        return " " + "  ".join(parts) + " "
 
     def get_render_str(self, width=None) -> str:
         tracker = self.progress_tracker
@@ -953,12 +628,13 @@ class _NodeBlocks:
     def lines(self, width):
         """The markup of the lines, for a panel `width` characters wide."""
         tracker = self.progress_tracker
-        if len(tracker.nodes) < 2:
+        nodes = tracker.progress.nodes
+        if len(nodes) < 2:
             return []
         indent = 2  # the leading separator column and the padding, as in the line of the head
         return [host_line(tracker, node["name"], node["running"], node["cpus"],
                           dict(node.get("usage") or {}, cpu=node.get("cpu")), width, indent=indent)
-                for node in tracker.nodes if not node["head"]]
+                for node in nodes if not node["head"]]
 
     def __rich_console__(self, console, options):
         for line in self.lines(options.max_width):
@@ -973,3 +649,12 @@ class _SeparatorColumn(_ProgressTextColumn):
 
     def get_render_str(self) -> str:
         return ""
+
+
+def console_reporter(progress):
+    """The reporter of the console for `progress` (an :class:`enb.reporting.TableProgress`), or None if the console is not
+    to show progress (see `is_progress_enabled`)."""
+    return ConsoleReporter(progress) if is_progress_enabled() else None
+
+
+reporting.Reporters.progress_factories.append(console_reporter)

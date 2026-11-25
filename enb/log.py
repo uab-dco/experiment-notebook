@@ -2,7 +2,8 @@
 # -*- coding: utf-8 -*-
 """Logging utilities for `enb`.
 
-It uses only symbols from .misc, but no other module in enb.
+It uses only symbols from .misc and .reporting, but no other module in enb. What is logged goes to the reporters of
+`enb.reporting.Reporters.log`, of which :class:`ConsoleLogReporter` prints to the console.
 """
 __author__ = "Miguel Hernández-Cabronero"
 __date__ = "2021/08/13"
@@ -18,6 +19,7 @@ import rich.console
 from .misc import ExposedProperty
 from .misc import Singleton
 from . import config
+from . import reporting
 
 
 class LogLevel:
@@ -51,6 +53,60 @@ class LogLevel:
 
     def __repr__(self):
         return f"{self.__class__.__name__}({self.name}:{self.priority})"
+
+
+class ConsoleLogReporter(reporting.Reporter):
+    """The reporter that prints the log messages to the console, through the console of the live progress box if one
+    is shown."""
+
+    def __init__(self, logger_instance):
+        self.logger = logger_instance
+        # Level and end of the last message printed
+        self.last_end = None
+        self.last_level = None
+
+    def on_log(self, message):
+        logger_instance = self.logger
+        level = logger_instance.name_to_level[message.level]
+        file = message.file or sys.stdout
+        last_end, last_level = self.last_end, self.last_level
+
+        forfeit_prefix = last_level is level and not (last_end or "").endswith("\n")
+        forfeit_prefix = forfeit_prefix \
+                         or (logger_instance.selected_log_level.priority
+                             <= logger_instance.show_prefix_level.priority)
+        split_message_str = "" if last_level is None \
+                                  or last_level is level \
+                                  or last_end is None \
+                                  or last_end.endswith("\n") \
+            else "\n"
+
+        output_msg = \
+            f"{split_message_str}" \
+            + (str(level.prefix) if logger_instance.show_prefixes and not forfeit_prefix else '') + \
+            f"{message.text}{message.end}"
+
+        try:
+            from .progress import ConsoleReporter
+            console = ConsoleReporter.console
+            console.markup = message.markup
+            console.highlight = message.highlight
+        except (AttributeError, ImportError):
+            console = None
+        console = console or rich.console.Console(
+            file=file, markup=message.markup, highlight=message.highlight,
+            force_terminal=True, force_interactive=True, force_jupyter=False)
+
+        if message.rule:
+            console.rule(output_msg, **message.rule_options)
+        else:
+            console.print(output_msg, end="", style=message.style, highlight=message.highlight, markup=message.markup)
+            if not output_msg.endswith("\n"):
+                # A partial line is shown at once, not when the rest of the line arrives
+                console.file.flush()
+
+        self.last_end = message.end
+        self.last_level = level
 
 
 @config.aini.managed_attributes
@@ -189,53 +245,18 @@ class Logger(metaclass=Singleton):
         :param rule_kwargs: if rule_kwargs is True, these parameters are passed to console.rule
         """
         # pylint: disable=too-many-arguments
-        file = file or sys.stdout
+        def make_message():
+            return reporting.LogMessage(
+                text=f"{msg}", level=level.name, priority=level.priority, end=end, time=time.time(), markup=markup,
+                highlight=highlight, style=style or level.style, rule=rule, rule_options=dict(rule_kwargs or {}),
+                file=file)
 
+        reporting.emit_log(make_message, priority=level.priority,
+                           level_priorities={name: lev.priority for name, lev in self.name_to_level.items()}
+                           if reporting.Reporters.log else {},
+                           console_priority=self.selected_log_level.priority)
         if level.priority <= self.selected_log_level.priority:
-            try:
-                # pylint: disable=access-member-before-definition
-                last_end = self._last_end
-                last_level = self._last_level
-            except AttributeError:
-                last_end = "\n"
-                last_level = self.selected_log_level
-
-            forfeit_prefix = last_level is level and not last_end.endswith("\n")
-            forfeit_prefix = forfeit_prefix \
-                             or (self.selected_log_level.priority
-                                 <= self.show_prefix_level.priority)
-            split_message_str = "" if last_level is None \
-                                      or last_level is level \
-                                      or last_end is None \
-                                      or last_end.endswith("\n") \
-                else "\n"
-
-            output_msg = \
-                f"{split_message_str}" \
-                + (str(level.prefix) if self.show_prefixes
-                                        and not forfeit_prefix else '') + \
-                f"{msg}{end}"
-
-            try:
-                from .progress import ProgressTracker
-                console = ProgressTracker.console
-                console.markup = markup
-                console.highlight = highlight
-            except AttributeError:
-                console = None
-            console = console or rich.console.Console(
-                file=file, markup=markup, highlight=highlight,
-                force_terminal=True, force_interactive=True, force_jupyter=False)
-            style = style or level.style
-
-            if rule:
-                console.rule(output_msg, **(rule_kwargs or dict()))
-            else:
-                console.print(output_msg, end="", style=style, highlight=highlight, markup=markup)
-                if not output_msg.endswith("\n"):
-                    # A partial line is shown at once, not when the rest of the line arrives
-                    console.file.flush()
-
+            # What log_context needs to word the message that ends a block
             self._last_end = end
             self._last_level = level
 
@@ -568,6 +589,9 @@ class Logger(metaclass=Singleton):
 # Singleton instance of the logger, shared across modules even if reinstantiated.
 logger = Logger()
 assert logger is Logger(), "Singleton not working for log.py"
+# The reporter that prints to the console
+reporting.Reporters.console_log = ConsoleLogReporter(logger)
+reporting.Reporters.log.append(reporting.Reporters.console_log)
 
 # Expose logging functions
 get_level = logger.get_level

@@ -90,6 +90,7 @@ from . import _interrupt
 from . import parallel
 from . import parallel_ray
 # Live progress display
+from . import reporting
 from . import progress
 
 # Temporary fix until the dill library is fixed

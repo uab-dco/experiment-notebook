@@ -190,7 +190,29 @@ class TestDispatch(DispatcherCase):
                                               footprint_of=lambda future: 0, on_calibration=reports.append)
         self.assertTrue(0 < len(reports) < 50)
         for report in reports:
-            self.assertEqual({"scale", "row_bytes", "started", "held", "used", "target"}, set(report))
+            self.assertEqual({"scale", "row_bytes", "started", "hold", "used", "target"}, set(report))
+
+
+class TestWhyRowsAreHeld(DispatcherCase):
+    def reasons(self, footprints, **kwargs):
+        reports = []
+        with mock.patch.object(ram_budget, "REPORT_PERIOD", 0):
+            self.dispatch(footprints, kwargs.pop("target", 100 * GB), on_calibration=reports.append, **kwargs)
+        return {report["hold"] for report in reports}
+
+    def test_each_reason_is_told(self):
+        Status = enb.reporting.Status
+        self.assertEqual({None, Status.MEASURING}, self.reasons([GB] * 4))
+        FakeFuture.running = {}
+        self.assertEqual({None, Status.RAM_FULL},
+                         self.reasons([40 * GB] * 6, state={"model": measured_model(40 * GB)}))
+        FakeFuture.running = {}
+        self.assertEqual({None, Status.RAM_LOW},
+                         self.reasons([GB] * 4, meter=FakeMeter(total=100 * GB, available=GB),
+                                      state={"model": measured_model(GB)}))
+
+    def test_nothing_is_told_while_all_the_workers_are_busy(self):
+        self.assertEqual({None}, self.reasons([40 * GB] * 6, workers=2, state={"model": measured_model(40 * GB)}))
 
 
 class TestDispatchSpeed(unittest.TestCase):

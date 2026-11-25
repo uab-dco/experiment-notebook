@@ -19,6 +19,8 @@ import os
 import threading
 import time
 
+from .reporting import Status
+
 import enb
 import enb.parallel
 from enb.config import options
@@ -415,8 +417,8 @@ def dispatch_within_budget(starters, sizes, target, keys=None, min_scale=1.0, on
       the next calls (e.g., the next chunk of rows of the same table) start knowing the RAM that the rows need.
     :param on_calibration: if not None, called (at most once per REPORT_PERIOD, never per row) with a dict with
       `scale` (the RAM expected for the running rows over the size of their inputs, or None), `row_bytes` (the RAM
-      expected for the last row started), `started`, `held` (True if the next row is being held back), `used` and
-      `target`.
+      expected for the last row started), `started`, `hold` (why the next row is being held back while a worker is free,
+      an :class:`enb.reporting.Status`: MEASURING, RAM_FULL or RAM_LOW; else None), `used` and `target`.
     :param footprint_of: function that gives the RAM that the row of a completed future needed, or None.
     :param on_finished: if not None, called after each wait with the list (maybe empty) of the futures that just
       completed (e.g., to store their results).
@@ -463,7 +465,7 @@ def dispatch_within_budget(starters, sizes, target, keys=None, min_scale=1.0, on
         live_per_row = max(0.0, used - baseline) / computing if running else 0.0
         max_started = count if workers is None or not short_queue \
             else workers + max(MIN_QUEUED_ROWS, int(workers * QUEUED_ROWS_PER_WORKER))
-        held = False
+        hold = None
         while next_position < count and len(running) < max_started:
             key, size = keys[next_position], sizes[next_position]
             measured = model.is_measured(key, size)
@@ -473,12 +475,14 @@ def dispatch_within_budget(starters, sizes, target, keys=None, min_scale=1.0, on
             if running:
                 if not measured and ramp_start is not None \
                         and unmeasured_running >= PROBING_ROWS * 2 ** min(20, int((now - ramp_start) / RAMP_SECONDS)):
-                    held = True
+                    hold = Status.MEASURING
                     break
                 expected = max(used, baseline + running_ram)
-                if expected + estimate > target \
-                        or meter.host_available() - (expected - used) - estimate < floor_available:
-                    held = True
+                if expected + estimate > target:
+                    hold = Status.RAM_FULL
+                    break
+                if meter.host_available() - (expected - used) - estimate < floor_available:
+                    hold = Status.RAM_LOW
                     break
             elif estimate > target and not warned:
                 warned = True
@@ -498,7 +502,8 @@ def dispatch_within_budget(starters, sizes, target, keys=None, min_scale=1.0, on
         if on_calibration is not None and now - last_report >= REPORT_PERIOD:
             last_report = now
             on_calibration(dict(scale=running_ram / running_size if running_size else None, row_bytes=last_estimate,
-                                started=next_position, held=held, used=used, target=target))
+                                started=next_position, used=used, target=target,
+                                hold=None if workers is not None and len(running) >= workers else hold))
         if not running:
             break
         positions = list(running)
