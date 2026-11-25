@@ -386,29 +386,28 @@ class TestProgressTrackerAdaptive(unittest.TestCase):
         self.assertEqual(tracker.row_task.completed, 80)
         column = enb.progress._JobsProgressColumn(tracker)
         rendered = column.get_render_str()
-        self.assertIn("Jobs", rendered)
+        self.assertIn("Jobs", rich.text.Text.from_markup(rendered).plain)
         self.assertNotIn("Chunks", rendered)
-        # The jobs bar shows the running/allowed jobs in its center, and the running fraction of the CPUs by color
+        # The jobs bar shows the running/allowed jobs inside it, and the running fraction of the CPUs by color
         plain = lambda: rich.text.Text.from_markup(column.get_render_str()).plain
         tracker.max_jobs = 4
-        bar_width = tracker.jobs_bar_width()
-        self.assertGreaterEqual(bar_width, 2 * len("100") + 1)
+        # a line with room for the MScale cell and the jobs bar only
+        narrow = enb.progress.FIRST_CELL_WIDTH + 1 + 14
         complete, track = "[" + tracker.style_bar_complete + "]", "[" + tracker.style_bar_track + "]─"
         for running in (0, 1, 2, 4, 10):
             tracker.update_running_jobs(running)
             self.assertEqual(tracker.running_jobs, min(running, 4))
-            label = f" {min(running, 4)}/4 "
+            label = f" Jobs: {min(running, 4)}/4 "
             self.assertIn(label, plain())
-            jobs_only = column.get_render_str(len("Jobs  : ") + bar_width + 1)  # without the other bars
-            jobs_text = rich.text.Text.from_markup(jobs_only).plain
+            jobs_markup = column.get_render_str(narrow)
+            jobs_text = rich.text.Text.from_markup(jobs_markup).plain[enb.progress.FIRST_CELL_WIDTH + 1:]
             if running == 0:
-                self.assertNotIn(complete, jobs_only)  # only the outline
+                self.assertNotIn(complete, jobs_markup)  # only the outline (the MScale bar has its own colors)
                 self.assertNotIn("━", jobs_text)
             else:
-                self.assertIn(complete, jobs_only)
+                self.assertIn(complete, jobs_markup)
             if running >= 4:
-                self.assertNotIn(track, jobs_only)  # the whole bar is filled
-                self.assertNotIn("─", jobs_text)
+                self.assertNotIn("─", jobs_text)  # the whole jobs bar is filled
         del tracker
 
         fixed = enb.progress.ProgressTracker(table, 100, 25)

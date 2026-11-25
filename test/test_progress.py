@@ -117,34 +117,67 @@ class TestPanelColumns(unittest.TestCase):
         self.assertIn("3.00 rows/s", self.bar(tracker))
         self.assertNotIn("rows/s", self.bar(self.tracker(total=10, completed=0, speed=None)))
 
+    @staticmethod
+    def jobs_bar(line, width):
+        """The jobs bar of the line of the only host: the first bar after the MScale cell."""
+        start = progress.FIRST_CELL_WIDTH + 1
+        rest = width - start
+        count = len(progress.HOST_BARS)
+        base, extra = divmod(rest - (count - 1), count)
+        return line[start:start + base + (1 if extra else 0)]
+
     def test_jobs_line_fills_the_given_width(self):
         for width in (50, 80, 130):
             _, jobs = self.lines(self.tracker(total=200, completed=50, speed=1.0), width)
             self.assertEqual(width, len(jobs))
 
-    def test_jobs_label_is_centered_in_the_bar(self):
+    def test_the_jobs_label_is_inside_its_bar(self):
         tracker = self.tracker(total=200, completed=50, speed=1.0)
         tracker.max_jobs, tracker.running_jobs = 12, 7
-        _, jobs = self.lines(tracker)
-        start = jobs.index(": ") + 2
-        bar = jobs[start:start + tracker.jobs_bar_width()]
-        self.assertIn(" 7/12 ", bar)
-        self.assertEqual(len(bar), tracker.jobs_bar_width())
-        left, right = bar.index(" 7/12 "), len(bar) - bar.index(" 7/12 ") - len(" 7/12 ")
+        _, jobs = self.lines(tracker, 130)
+        bar = self.jobs_bar(jobs, 130)
+        label = " Jobs: 7/12 "
+        self.assertIn(label, bar)
+        left, right = bar.index(label), len(bar) - bar.index(label) - len(label)
         self.assertLessEqual(abs(left - right), 1)
-        self.assertEqual(set(bar.replace(" 7/12 ", "")), {"━", "─"})
+        self.assertEqual(set(bar.replace(label, "")), {"━", "─"})
+        self.assertEqual(1, jobs.count("Jobs"))  # no label outside the bar
+        self.assertNotIn("Jobs  :", jobs)
 
-    def test_narrow_row_count_widens_the_jobs_bar(self):
+    def test_a_narrow_jobs_bar_keeps_the_count(self):
         tracker = self.tracker(total=5, completed=1, speed=None)
-        tracker.max_jobs, tracker.running_jobs = 16, 16
-        _, jobs = self.lines(tracker)
-        self.assertIn("16/16", jobs)
+        tracker.max_jobs, tracker.running_jobs = 1024, 1024
+        _, jobs = self.lines(tracker, 80)
+        self.assertIn("1024/1024", jobs)
+
+    def test_the_mscale_bar_is_to_the_left_of_the_jobs_bar(self):
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        _, line = self.lines(tracker, 130)
+        cell = line[:progress.FIRST_CELL_WIDTH]
+        self.assertIn(" MScale: 1x ", cell)
+        self.assertLess(line.index("MScale"), line.index("Jobs"))
+
+    def test_the_mscale_bar_shows_the_effective_scale_with_a_logarithmic_fill_and_its_heat(self):
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        tracker.atable.min_ram_scale = 2
+        self.assertEqual(2, progress.effective_scale(tracker))  # nothing measured
+        tracker.update_calibration(dict(factor=4.5, big_running=5, big_completed=True))
+        self.assertEqual(9, progress.effective_scale(tracker))  # the measured one, larger than the minimum
+        tracker.update_calibration(dict(factor=1.0, big_running=1, big_completed=False))
+        self.assertEqual(8, progress.effective_scale(tracker))  # assumed while no big row finished
+        self.assertEqual([0.0, 0.25, 0.5, 0.625, 1.0, 1.0],
+                         [progress.scale_fraction(x) for x in (0, 0.25, 1, 2, 16, 100)])
+        markup = progress.scale_bar(tracker, progress.FIRST_CELL_WIDTH)
+        self.assertEqual(progress.FIRST_CELL_WIDTH, len(plain(markup)))
+        self.assertIn(" MScale: 8x ", plain(markup))
+        self.assertIn(progress.heat_style(progress.scale_fraction(8)), markup)
 
     def test_all_the_bars_of_a_host_are_on_its_line_with_the_heat_of_their_fills(self):
         from unittest import mock
         tracker = self.tracker(total=200, completed=50, speed=1.0)
+        tracker.max_jobs, tracker.running_jobs = 12, 7
         column = progress._JobsProgressColumn(tracker)
-        width = 120
+        width = 130
         usage = dict(ram_total=100, ram_used=50, swap_total=100, swap_used=95, disk_total=100, disk_used=10,
                      disk_free=90)
         with mock.patch.object(progress, "cpu_usage", return_value=0.5), \
@@ -152,26 +185,25 @@ class TestPanelColumns(unittest.TestCase):
             markup = column.get_render_str(width)
         text = plain(markup)
         self.assertEqual(width, len(text))
-        for label in (" CPU: 50% ", " RAM: 50% ", " Swap: 95% ", " Disk: 10% "):
+        for label in (" MScale: 1x ", " Jobs: 7/12 ", " CPU: 50% ", " RAM: 50% ", " Swap: 95% ", " Disk: 10% "):
             self.assertIn(label, text)
-        self.assertEqual(1, text.count("Jobs"))  # one line: everything is on it
         self.assertIn(progress.heat_style(0.5), markup)
         self.assertIn(progress.heat_style(0.95), markup)
+        self.assertIn(f"[{tracker.style_bar_complete}]━", markup)  # the jobs bar has the color of the rows bar
         with mock.patch.object(progress, "cpu_usage", return_value=None), \
                 mock.patch.object(progress, "system_usage", return_value=usage):
             self.assertIn(" CPU: - ", plain(column.get_render_str(width)))
-        # narrow lines drop the last bars (disk, then swap, then RAM), never the CPU
+        # narrow lines drop the last bars (disk, then swap, RAM and CPU), never the jobs
+        first = progress.FIRST_CELL_WIDTH + 1
         with mock.patch.object(progress, "cpu_usage", return_value=0.5), \
                 mock.patch.object(progress, "system_usage", return_value=usage):
-            narrower = plain(column.get_render_str(len("Jobs  : ") + tracker.jobs_bar_width() + 1 + 3 * 11 + 2))
-            self.assertIn("CPU", narrower)
+            narrower = plain(column.get_render_str(first + 3 * progress.MIN_BAR_WIDTH + 2))
             self.assertIn("RAM", narrower)
+            self.assertNotIn("Swap", narrower)
             self.assertNotIn("Disk", narrower)
-            narrowest = plain(column.get_render_str(len("Jobs  : ") + tracker.jobs_bar_width() + 1 + 12))
-            self.assertIn("CPU", narrowest)
-            self.assertNotIn("RAM", narrowest)
-        # No room for any bar: only the jobs
-        self.assertNotIn("CPU", plain(column.get_render_str(len("Jobs  : ") + tracker.jobs_bar_width() + 3)))
+            narrowest = plain(column.get_render_str(first + progress.MIN_BAR_WIDTH + 2))
+            self.assertIn("7/12", narrowest)
+            self.assertNotIn("CPU", narrowest)
 
     def test_heat_goes_from_blue_to_green_at_half_then_orange_and_red(self):
         self.assertEqual("#3f7fff bold", progress.heat_style(0))
@@ -185,24 +217,23 @@ class TestPanelColumns(unittest.TestCase):
     def test_current_activity_replaces_the_jobs_count_and_its_detail_is_next_to_the_cpu(self):
         from unittest import mock
         tracker = self.tracker(total=200, completed=50, speed=1.0)
-        tracker.max_jobs, tracker.running_jobs = 12, 0
+        tracker.max_jobs, tracker.running_jobs = 12, 5
         tracker.current_activity = "saving"
-        _, jobs = self.lines(tracker)
-        self.assertIn(" saving ", jobs)
-        self.assertNotIn("/12", jobs)
-        self.assertNotIn("1000 rows", jobs)
+        _, line = self.lines(tracker, 130)
+        bar = self.jobs_bar(line, 130)
+        self.assertIn(" saving ", bar)
+        self.assertNotIn("/12", line)
+        self.assertNotIn("1000 rows", line)
         # Bar is all outline while an activity is shown (no jobs fraction to fill)
-        start = jobs.index(": ") + 2
-        bar = jobs[start:start + tracker.jobs_bar_width()]
         self.assertEqual(set(bar.replace(" saving ", "")), {"─"})
         tracker.current_detail = "1000 rows to persistence"
         with mock.patch.object(progress, "cpu_usage", return_value=0.25):
-            _, jobs = self.lines(tracker, 300)
-        self.assertIn(" CPU: 25% | saving 1000 rows to persistence ", jobs)
+            _, line = self.lines(tracker, 300)
+        self.assertIn(" CPU: 25% | saving 1000 rows to persistence ", line)
         # too narrow for the detail: only the CPU
         with mock.patch.object(progress, "cpu_usage", return_value=0.25):
-            _, jobs = self.lines(tracker, 45)
-        self.assertNotIn("1000 rows", jobs)
+            _, line = self.lines(tracker, 80)
+        self.assertNotIn("1000 rows", line)
 
     def test_activity_context_manager_sets_and_restores(self):
         tracker = self.tracker(total=10, completed=0, speed=None)
@@ -350,11 +381,13 @@ class TestNodeBlocks(unittest.TestCase):
         lines = self.lines(tracker)
         self.assertEqual(2, len(lines))
         self.assertTrue(all(len(line) == 120 for line in lines), [len(line) for line in lines])
-        for label in (" 5/8 ", " CPU: 50% ", " RAM: 55% ", " Swap: 0% ", " Disk: 20% "):
+        for label in (" Jobs: 5/8 ", " CPU: 50% ", " RAM: 55% ", " Swap: 0% ", " Disk: 20% "):
             self.assertIn(label, lines[0])
-        self.assertIn("ssd   :", lines[0])
-        self.assertIn("planet:", lines[1])  # names have at most 6 characters
-        self.assertIn(" 12/12 ", lines[1])
+        # the name of the host takes the place of the MScale bar
+        self.assertEqual("ssd".ljust(progress.FIRST_CELL_WIDTH), lines[0][2:2 + progress.FIRST_CELL_WIDTH])
+        self.assertNotIn("MScale", "".join(lines))
+        self.assertIn("node-c", lines[1])
+        self.assertIn("12/12", lines[1])
         self.assertIn(" CPU: - ", lines[1])  # not known yet
         self.assertIn(" RAM: - ", lines[1])
         tracker.nodes = tracker.nodes[:1]  # only the head
@@ -365,15 +398,16 @@ class TestNodeBlocks(unittest.TestCase):
         tracker = self.tracker()
         tracker.max_jobs, tracker.running_jobs = 20, 13
         column = progress._JobsProgressColumn(tracker)
-        row = plain(column.get_render_str(100))
-        self.assertTrue(row.startswith("head  : "), row)
-        self.assertIn(" 0/0 ", row)  # the head has no CPUs: no 13/20 of the cluster
+        row = plain(column.get_render_str(120))
+        self.assertTrue(row.startswith("head".ljust(progress.FIRST_CELL_WIDTH) + " "), row)
+        self.assertNotIn("MScale", row)
+        self.assertIn(" Jobs: 0/0 ", row)  # the head has no CPUs: no 13/20 of the cluster
         tracker.nodes[0].update(cpus=4, running=3)
-        self.assertIn(" 3/4 ", plain(column.get_render_str(100)))
+        self.assertIn(" Jobs: 3/4 ", plain(column.get_render_str(120)))
         tracker.nodes = []
-        row = plain(column.get_render_str(100))
-        self.assertTrue(row.startswith("Jobs  : "), row)
-        self.assertIn(" 13/20 ", row)
+        row = plain(column.get_render_str(120))
+        self.assertIn(" MScale: 1x ", row[:progress.FIRST_CELL_WIDTH])
+        self.assertIn(" Jobs: 13/20 ", row)
 
     def test_the_rows_are_part_of_the_panel_at_the_info_level_only(self):
         tracker = self.tracker()
@@ -381,9 +415,9 @@ class TestNodeBlocks(unittest.TestCase):
                                        file=__import__("io").StringIO())
         console.print(tracker.panel)
         text = console.export_text()
-        self.assertEqual(1, text.count("ssd   :"))
-        self.assertEqual(1, text.count("head  :"))
-        self.assertEqual(0, text.count("MScale"))  # no row with the scale
+        self.assertEqual(1, text.count("ssd "))
+        self.assertEqual(1, text.count("head "))
+        self.assertEqual(0, text.count("MScale"))  # with several hosts, their names are there instead
         self.assertFalse(any(isinstance(row, progress._NodeBlocks) for row in self.verbose_tracker().group.renderables))
 
     def verbose_tracker(self):

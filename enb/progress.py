@@ -163,7 +163,7 @@ class ProgressTracker(rich.live.Live):
         self.first_column_width = first_column_width
 
         # Display the rows bar; with the info level, below it one line per host (this machine, and the remote nodes of a
-        # ray cluster) with all its bars: jobs, CPU, RAM, swap and disk
+        # ray cluster) with all its bars: MScale (or the name of the host), jobs, CPU, RAM, swap and disk
         rows = [self.upper_progress]
         if enb.logger.level_active(enb.logger.level_info.name):
             rows.append(self.lower_progress)
@@ -622,22 +622,58 @@ class _NodesThread(threading.Thread):
         self.actors = {}
 
 
-#: Bars of a host, after its jobs bar: key, label
-HOST_BARS = (("cpu", "CPU"), ("ram", "RAM"), ("swap", "Swap"), ("disk", "Disk"))
-#: Narrowest bar that is shown; if the bars of a host do not fit, the last ones (disk, swap, RAM) are dropped
+#: Bars of a host: key, label
+HOST_BARS = (("jobs", "Jobs"), ("cpu", "CPU"), ("ram", "RAM"), ("swap", "Swap"), ("disk", "Disk"))
+#: Narrowest bar that is shown; if the bars of a host do not fit, the last ones (disk, swap, RAM, CPU) are dropped
 MIN_BAR_WIDTH = 10
+#: Width of the first cell of the line of a host: the MScale bar or, with several hosts, the name of the host
+FIRST_CELL_WIDTH = 16
+#: Number of doublings from 1x to a full MScale bar (and from an empty bar to 1x)
+SCALE_DOUBLINGS = 4
+
+
+def effective_scale(tracker):
+    """The RAM scale of the dispatcher: the larger of min_ram_scale, what is measured and what is assumed for a big row
+    while no big row has finished."""
+    calibration = tracker.calibration
+    minimum = getattr(tracker.atable, "min_ram_scale", 1.0) or 0.0
+    measured = minimum * calibration.get("factor", 1.0)
+    assumed = enb.ram_budget.UNMEASURED_BIG_ROW_SCALE * minimum if calibration.get("big_running") \
+        and not calibration.get("big_completed") else 0.0
+    return max(minimum, measured, assumed)
+
+
+def scale_fraction(scale):
+    """Fraction of the MScale bar filled by a scale: logarithmic, 0.5 at 1x, full at 16x."""
+    if scale <= 0:
+        return 0.0
+    return min(1.0, max(0.0, 0.5 + math.log2(scale) / (2 * SCALE_DOUBLINGS)))
+
+
+def scale_bar(tracker, width):
+    """Return the markup of the MScale bar, `width` characters wide: the effective RAM scale, with the heat of its
+    fill (green at 1x, blue below, orange and red above)."""
+    scale = effective_scale(tracker)
+    fraction = scale_fraction(scale)
+    text = f" MScale: {round(scale, 1):g}x "
+    if len(text) > width:
+        text = f" {round(scale, 1):g}x "
+    return labeled_bar(tracker, width, round(width * fraction), text, heat_style(fraction))
 
 
 def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None):
-    """Return the markup of bars that share `width` characters with one space between them, for the CPU, RAM, swap and
-    disk used in `usage` (see `system_usage`, plus the key `cpu`, a fraction; values may be None): the label (e.g.
-    "RAM: 18%") is inside each bar, which is filled in proportion to the usage with the color of its heat (blue,
-    green, orange, red). `labels` maps keys to a preferred label, used if it fits."""
+    """Return the markup of bars that share `width` characters with one space between them, for the jobs and the CPU,
+    RAM, swap and disk used in `usage` (see `system_usage`, plus the keys `cpu`, a fraction, and `jobs`, a tuple
+    (running, allowed); values may be None). The label (e.g. "RAM: 18%" or "Jobs: 7/24") is inside each bar, which is
+    filled in proportion to the usage, with the color of its heat (blue, green, orange, red) except the jobs bar, which
+    has the color of the rows bar. `labels` maps keys to a preferred label, used if it fits."""
     def fraction(used, total):
         return None if used is None or not total else min(1.0, max(0.0, used / total))
     usage = usage or {}
     cpu = usage.get("cpu")
-    fractions = dict(cpu=None if cpu is None else min(1.0, max(0.0, cpu)),
+    running, allowed = usage.get("jobs") or (0, 0)
+    fractions = dict(jobs=min(1.0, max(0.0, running / allowed)) if allowed else None,
+                     cpu=None if cpu is None else min(1.0, max(0.0, cpu)),
                      ram=fraction(usage.get("ram_used"), usage.get("ram_total")),
                      swap=fraction(usage.get("swap_used"), usage.get("swap_total")),
                      disk=fraction(usage.get("disk_used"), usage.get("disk_total")))
@@ -650,14 +686,18 @@ def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None):
     for position, (key, label) in enumerate(bars):
         bar_width = base + (1 if position < extra else 0)
         value = fractions[key]
-        percentage = "-" if value is None else f"{100 * value:.0f}%"
-        text = f" {label}: {percentage} "
+        if key == "jobs":
+            figure = f"{running}/{allowed}"
+        else:
+            figure = "-" if value is None else f"{100 * value:.0f}%"
+        text = f" {label}: {figure} "
         if labels and key in labels and len(labels[key]) <= bar_width:
             text = labels[key]
         if len(text) > bar_width:
-            text = f" {percentage} "
+            text = f" {figure} "
         filled = 0 if not value else max(1, round(bar_width * value))
-        parts.append(labeled_bar(tracker, bar_width, filled, text, None if value is None else heat_style(value)))
+        style = None if value is None or key == "jobs" else heat_style(value)
+        parts.append(labeled_bar(tracker, bar_width, filled, text, style))
     return " ".join(parts)
 
 
@@ -790,30 +830,28 @@ class _RowProgressColumn(_ProgressTextColumn):
 
 
 def host_line(tracker, name, running, allowed, usage, width, indent=0, activity=None, detail=None):
-    """The line of a host: its name, a jobs bar (the CPUs in use over the CPUs it has, as wide as the completed/total
-    row count of the row above, or wider if the label does not fit) and, on the same line, the bars of its CPU, RAM,
-    swap and disk (see `usage_bars`; the last ones are dropped if the line is narrow). With an `activity` (see
-    :meth:`ProgressTracker.activity`) its short gerund is shown centered in the jobs bar instead of the running/allowed
+    """The line of a host. Its first cell is the MScale bar (see `scale_bar`) or, with several hosts (`name` is not
+    None), the name of the host; then, on the same line, the bars of its jobs (the CPUs in use over the CPUs it has),
+    CPU, RAM, swap and disk (see `usage_bars`; the last ones are dropped if the line is narrow). With an `activity`
+    (see :meth:`ProgressTracker.activity`) its short gerund is shown in the jobs bar instead of the running/allowed
     count, and its `detail` (e.g. "saving 1000 rows") in the CPU bar, so that a step with no running jobs (e.g.
     writing a checkpoint) does not look idle."""
-    bar_width = tracker.jobs_bar_width()
-    if activity:
-        filled, label = 0, f" {activity} "[:bar_width]
+    if name is None:
+        first_cell = scale_bar(tracker, FIRST_CELL_WIDTH)
     else:
-        filled = round(bar_width * running / allowed) if allowed else 0
-        if running > 0:
-            filled = max(1, filled)
-        label = f" {running}/{allowed} "
-    line = (f"{' ' * indent}[{tracker.style_text_label}]{name[:6]:<6}[/{tracker.style_text_label}]"
-            f"[{tracker.style_text_separator}]:[/{tracker.style_text_separator}] "
-            + labeled_bar(tracker, bar_width, filled, label) + " ")
-    rest = width - (indent + len("Jobs  : ") + bar_width + 1)
+        first_cell = (f"[{tracker.style_text_label}]{name[:FIRST_CELL_WIDTH]:<{FIRST_CELL_WIDTH}}"
+                      f"[/{tracker.style_text_label}]")
+    line = " " * indent + first_cell + " "
+    rest = width - (indent + FIRST_CELL_WIDTH + 1)
     if rest >= 6:
-        labels = None
         cpu = (usage or {}).get("cpu")
-        if activity and detail:
-            labels = {"cpu": f" CPU: {'-' if cpu is None else f'{100 * cpu:.0f}%'} | {activity} {detail} "}
-        line += usage_bars(tracker, usage, rest, labels=labels)
+        labels = {}
+        if activity:
+            running = 0
+            labels["jobs"] = f" {activity} "
+            if detail:
+                labels["cpu"] = f" CPU: {'-' if cpu is None else f'{100 * cpu:.0f}%'} | {activity} {detail} "
+        line += usage_bars(tracker, dict(usage or {}, jobs=(running, allowed)), rest, labels=labels)
     return line
 
 
@@ -836,7 +874,7 @@ class _JobsProgressColumn(_ProgressTextColumn):
         head = next((node for node in tracker.nodes if node["head"]), None) if len(tracker.nodes) > 1 else None
         running, allowed = (head["running"], head["cpus"]) if head else (tracker.running_jobs, tracker.max_jobs)
         usage = dict(system_usage(), cpu=cpu_usage())
-        return host_line(tracker, "head" if head else "Jobs", running, allowed, usage, width,
+        return host_line(tracker, "head" if head else None, running, allowed, usage, width,
                          activity=tracker.current_activity, detail=tracker.current_detail)
 
 
