@@ -1159,7 +1159,12 @@ class ATable(metaclass=MetaTable):
 
         if fill or overwrite:
             chunk_iterator = iter_chunks(target_indices, fixed_size, adaptive)
-            if not overwrite and self._nothing_to_compute(target_indices, target_columns):
+            nothing_to_compute = False
+            if not overwrite:
+                with _progress_activity(progress_tracker, enb.reporting.Status.LOADING,
+                                        f"{len(target_indices)} rows from persistence"):
+                    nothing_to_compute = self._nothing_to_compute(target_indices, target_columns)
+            if nothing_to_compute:
                 # Everything is stored and complete: no need to go through the chunks one by one
                 enb.logger.debug(f"[{self.__class__.__name__}:get_df] All {len(target_indices)} rows are stored.")
                 chunk_iterator = iter(())
@@ -1207,16 +1212,13 @@ class ATable(metaclass=MetaTable):
 
         # Get the target df again
         if chunk_count > 1 or df is None:
-            with self._slow_step_message(
-                    len(target_indices), f"{self.__class__.__name__}: loading the complete table "
-                                         f"({len(target_indices)} rows) from persistence"):
-                df = self.get_df_one_chunk(
-                    target_indices=target_indices,
-                    target_columns=target_columns,
-                    fill_needed=fill or overwrite,
-                    overwrite=False,
-                    run_sanity_checks=enb.config.options.force_sanity_checks,
-                    progress_tracker=False)
+            df = self.get_df_one_chunk(
+                target_indices=target_indices,
+                target_columns=target_columns,
+                fill_needed=fill or overwrite,
+                overwrite=False,
+                run_sanity_checks=enb.config.options.force_sanity_checks,
+                progress_tracker=False)
 
         if fill or overwrite:
             assert len(df) == len(target_indices), (
@@ -1429,23 +1431,19 @@ class ATable(metaclass=MetaTable):
         :param keep_nan_cells: if True, the columns declared with nan_is_valid have object dtype, with None for the
           empty cells and NaN for the stored NaN values (as needed to tell what is missing). If False, they are
           regular float columns."""
+        # Each load logs a single message (the progress box shows the "loading" status meanwhile)
+        started = time.monotonic()
         csv_support_path = csv_support_path if csv_support_path is not None else self.csv_support_path
         store = self._get_store(csv_support_path)
         raw_df = None
-        if store is None:
-            if not csv_support_path:
-                enb.logger.debug(f"[W]arning: csv_support_path {csv_support_path} not set for {self}")
-        else:
-            with enb.logger.debug_context(
-                    f"Loading dataframe from persistence at {store.folder}", sep="... "):
-                columns = self._persistent_columns()
-                nan_columns = self._nan_columns(columns)
-                raw_df = store.read_all(columns, nan_columns=nan_columns) if target_locs is None \
-                    else store.read_rows(target_locs, columns, nan_columns=nan_columns)
-                enb.logger.debug(f"Loaded df with {len(raw_df)} rows")
+        if store is not None:
+            columns = self._persistent_columns()
+            nan_columns = self._nan_columns(columns)
+            raw_df = store.read_all(columns, nan_columns=nan_columns) if target_locs is None \
+                else store.read_rows(target_locs, columns, nan_columns=nan_columns)
         if raw_df is None:
-            enb.logger.info(f"{self.__class__.__name__} could not find df at {csv_support_path!r}: "
-                            "creating empty.")
+            enb.logger.debug(f"{self.__class__.__name__} could not find df at {csv_support_path!r}: "
+                             "creating empty.")
             loaded_df = pd.DataFrame(columns=self.indices_and_columns + [self.private_index_column])
             for column in self.indices_and_columns:
                 loaded_df[column] = None
@@ -1455,6 +1453,8 @@ class ATable(metaclass=MetaTable):
                                                 persistence_path=store.folder,
                                                 run_sanity_checks=run_sanity_checks,
                                                 missing_column_list=missing_column_list)
+        enb.logger.debug(f"{self.__class__.__name__} loaded df with {len(loaded_df)} rows from {store.folder!r} "
+                         f"(took {time.monotonic() - started:.2f}s).")
         return loaded_df if keep_nan_cells else self._nan_columns_to_float(loaded_df)
 
     def _postprocess_loaded_df(self, loaded_df, stored_columns, persistence_path, run_sanity_checks,
@@ -1483,18 +1483,16 @@ class ATable(metaclass=MetaTable):
         # so that (a) no bogus data is passed to the user (b) the columns
         # whose definition is removed can be removed from persistence
         # when the df is written into persistence.
-        with enb.logger.debug_context("Loading serialized objects"):
-            loaded_df = loaded_df[self.indices_and_columns]
-            for column, properties in self.column_to_properties.items():
-                if column in self.ignored_columns or column in missing_columns \
-                        or enb.column_encoding.special_kind(properties) is None:
-                    continue
-                # Empty cells (NaN) are kept as they are, so that they are
-                # computed when needed (e.g., rows not in target_indices when the column was added)
-                loaded_df[column] = enb.column_encoding.decode_special_column(
-                    loaded_df[column], column, properties)
+        loaded_df = loaded_df[self.indices_and_columns]
+        for column, properties in self.column_to_properties.items():
+            if column in self.ignored_columns or column in missing_columns \
+                    or enb.column_encoding.special_kind(properties) is None:
+                continue
+            # Empty cells (NaN) are kept as they are, so that they are
+            # computed when needed (e.g., rows not in target_indices when the column was added)
+            loaded_df[column] = enb.column_encoding.decode_special_column(
+                loaded_df[column], column, properties)
 
-        enb.logger.info(f"{self.__class__.__name__} loaded df from {persistence_path!r}")
         loaded_df.index.name = self.private_index_column
 
         if run_sanity_checks:

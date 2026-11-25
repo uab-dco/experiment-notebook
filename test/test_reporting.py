@@ -126,6 +126,27 @@ class TestTableReporters(ReportingCase):
             self.assertEqual(sorted(counts[counts.index(6):]), counts[counts.index(6):])  # never back
             self.assertEqual(12, recorder.last.completed_rows)
 
+    def test_each_load_of_the_stored_table_logs_a_single_debug_message(self):
+        table, _ = self.compute()
+        recorder = Recorder(log_level="debug")
+        reporting.Reporters.log.append(recorder)
+
+        def loading_messages():
+            return [m for m in recorder.messages if "df" in m.text.split() or "persistence at" in m.text
+                    or "serialized objects" in m.text]
+
+        table.load_saved_df(run_sanity_checks=False)
+        messages = loading_messages()
+        self.assertEqual(1, len(messages), [m.text for m in messages])
+        self.assertEqual("debug", messages[0].level)
+        self.assertRegex(messages[0].text, r"^SquareTable loaded df with 6 rows from '.*' \(took \d+\.\d\ds\)\.$")
+        recorder.messages.clear()
+        missing = SquareTable(index="i", csv_support_path=os.path.join(self._tmp.name, "none.csv"))
+        recorder.messages.clear()
+        missing.load_saved_df()
+        messages = loading_messages()
+        self.assertEqual(["debug"], [m.level for m in messages], [m.text for m in messages])
+
     def test_without_reporters_nothing_is_reported(self):
         self.assertIsNone(reporting.create_progress(SquareTable(index="i"), 3, None))
         _, df = self.compute()
