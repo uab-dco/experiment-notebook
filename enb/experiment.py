@@ -151,12 +151,10 @@ class Experiment(enb.atable.ATable):
           instances. It is used to set the "family_label" column for each row.
           If the codec is not found within the families, a default label is set
           indicating so.
-        :param ram_fraction: fraction of the available RAM that the rows computed at the same time
-          may use (default 0.8; 0 disables the limit). A row weighs the size of its input file
-          times `min_ram_scale` or what is measured, if larger. See :meth:`enb.atable.ATable.__init__`.
-        :param min_ram_scale: lower bound of the linear factor applied to the input file size to estimate the RAM used
-          by a row (the larger of this and what the dispatcher measures is used): 1 (default) means one full copy of
-          the file in RAM, 2 two copies, 0.5 half of the file at most.
+        :param ram_fraction: fraction of the RAM that may be in use while rows are computed (default 0.9; 0 disables
+          the limit). See :meth:`enb.atable.ATable.__init__`.
+        :param min_ram_scale: lower bound of the RAM that a row is expected to need, as a factor of the size of its
+          input file (1 by default).
         :param input_ram_scale: deprecated name of `min_ram_scale`.
         """
         # pylint: disable=too-many-arguments
@@ -368,6 +366,14 @@ class Experiment(enb.atable.ATable):
         if self.dispatch_order == "random":
             return tuple(random.Random(0).sample(indices, len(indices)))
         raise ValueError(f"Invalid dispatch_order {self.dispatch_order!r}")
+
+    def row_ram_key(self, index):
+        """The kind of row for the estimation of the RAM: the class of its task (e.g., the codec) in this experiment."""
+        try:
+            task_class = self.tasks_by_name[index[1]].__class__.__name__
+        except (KeyError, IndexError, TypeError):
+            task_class = None
+        return f"{self.__class__.__name__}:{task_class}"
 
     def index_to_path_task(self, index):
         """Given an Experiment's row index, return `(path, task)`, where

@@ -5,8 +5,13 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/06"
 
 import os
+import subprocess
+import sys
+import time
 import unittest
 from unittest import mock
+
+import pandas as pd
 
 import enb
 import enb.atable as atable
@@ -14,22 +19,26 @@ from enb.config import options
 import enb.experiment
 import enb.ram_budget as ram_budget
 from enb import icompression
-from enb.config import options
 from test_reuse_row_context import OptionContext
 from codec_implementations import trivial_codecs
 
+GB = 2 ** 30
+MB = 2 ** 20
+
 
 class FakeFuture:
-    """Completes after a number of polls; records the peak weight of running futures."""
-    running = {}
-    peak = 0.0
+    """A row that uses `footprint` bytes of RAM while it runs, and completes after a number of polls."""
+    running = {}  # position -> footprint
+    concurrency = []  # rows running when each row started
     start_order = []
+    peak = 0
 
-    def __init__(self, position, weight, polls):
-        self.position, self.weight, self.polls = position, weight, polls
-        FakeFuture.running[position] = weight
-        FakeFuture.peak = max(FakeFuture.peak, sum(FakeFuture.running.values()))
+    def __init__(self, position, footprint, polls):
+        FakeFuture.concurrency.append(len(FakeFuture.running))
         FakeFuture.start_order.append(position)
+        self.position, self.footprint, self.polls = position, footprint, polls
+        FakeFuture.running[position] = footprint
+        FakeFuture.peak = max(FakeFuture.peak, sum(FakeFuture.running.values()))
 
     def poll(self):
         self.polls -= 1
@@ -46,91 +55,247 @@ def fake_get_completed_pending_ids(ids, timeout=0):
     return done, pending
 
 
+class FakeMeter:
+    """The memory in use is what was in use before plus what the running rows use (as soon as they start, or never if
+    `visible` is False, as when they have not allocated it yet)."""
 
-class ConcurrencyFuture(FakeFuture):
-    """FakeFuture that records how many rows were running when it started."""
-    concurrency = []
+    def __init__(self, before=0, visible=True, total=10 ** 15, available=None):
+        self.before, self.visible, self.host_total, self.available = before, visible, total, available
 
-    def __init__(self, position, weight, polls):
-        ConcurrencyFuture.concurrency.append(len(FakeFuture.running))
-        super().__init__(position, weight, polls)
+    def used(self):
+        return self.before + (sum(FakeFuture.running.values()) if self.visible else 0)
+
+    def host_available(self):
+        return self.host_total - self.used() if self.available is None else self.available
 
 
-class FakeProbe:
-    """Memory probe: the workers use `scale` times the weight of the running rows above an idle baseline."""
+class DispatcherCase(unittest.TestCase):
+    def setUp(self):
+        FakeFuture.running, FakeFuture.concurrency, FakeFuture.start_order, FakeFuture.peak = {}, [], [], 0
 
-    def __init__(self, scale, available=10 ** 15):
-        self.scale, self._available = scale, available
+    def dispatch(self, footprints, target, sizes=None, polls=4, meter=None, **kwargs):
+        starters = [(lambda i=i, f=f: FakeFuture(i, f, polls)) for i, f in enumerate(footprints)]
+        kwargs.setdefault("footprint_of", lambda future: future.footprint)
+        with mock.patch.object(enb.parallel, "get_completed_pending_ids", fake_get_completed_pending_ids):
+            return ram_budget.dispatch_within_budget(starters, sizes or [0] * len(footprints), target,
+                                                     meter=meter or FakeMeter(), **kwargs)
 
-    def children_rss(self):
-        return [100 * 2 ** 20] + [100 * 2 ** 20 + self.scale * w for w in FakeFuture.running.values()]
 
-    def available(self):
-        return self._available
+class TestDispatch(DispatcherCase):
+    def test_rows_are_packed_up_to_the_target_once_what_they_need_is_known(self):
+        completed = []
+        futures = self.dispatch([10 * GB] * 60, 100 * GB, on_completed=completed.append)
+        self.assertEqual(60, len(futures))
+        self.assertEqual(list(range(60)), FakeFuture.start_order)
+        self.assertEqual(60, completed[-1])
+        # 100 GiB hold 9 rows of 10 GiB (with the 10 % margin of the estimates)
+        self.assertEqual(8, max(FakeFuture.concurrency))
+        self.assertLessEqual(FakeFuture.peak, 100 * GB)
+        self.assertGreaterEqual(FakeFuture.peak, 90 * GB)
 
-    def total(self):
-        return 10 ** 15
+    def test_only_a_few_rows_run_before_any_of_their_kind_finished(self):
+        self.dispatch([GB] * 20, 100 * GB)
+        self.assertEqual([0, 1], FakeFuture.concurrency[:2])
+        self.assertLessEqual(FakeFuture.concurrency[2], 1)  # the third one waits for one to finish
+        self.assertGreater(max(FakeFuture.concurrency), 10)  # then many run
+
+    def test_the_number_of_unmeasured_rows_doubles_with_time(self):
+        clock = [1000.0]
+
+        def tick():
+            clock[0] += 1
+            return clock[0]
+
+        with mock.patch.object(ram_budget, "RAMP_SECONDS", 5), mock.patch.object(ram_budget.time, "time", tick):
+            self.dispatch([GB] * 30, 1000 * GB, polls=40)
+        self.assertGreater(max(FakeFuture.concurrency), 8)  # long rows do not keep the rest waiting
+
+    def test_the_ram_used_by_the_running_rows_limits_the_unmeasured_ones(self):
+        with mock.patch.object(ram_budget, "RAMP_SECONDS", 1e-9):  # no limit from the number of unmeasured rows
+            self.dispatch([40 * GB] * 8, 100 * GB, polls=5)
+        self.assertLessEqual(FakeFuture.peak, 80 * GB)
+
+    def test_ram_expected_but_not_used_yet_is_counted(self):
+        state = {"model": ram_budget.MemoryModel()}
+        state["model"].observe(None, 0, 30 * GB)
+        self.dispatch([30 * GB] * 9, 100 * GB, state=state, meter=FakeMeter(visible=False))
+        self.assertEqual(2, max(FakeFuture.concurrency))  # 3 rows of 33 GiB fit, although nothing is used yet
+
+    def test_ram_used_by_others_is_not_given_to_rows(self):
+        self.dispatch([10 * GB] * 40, 100 * GB, meter=FakeMeter(before=55 * GB))
+        self.assertLessEqual(FakeFuture.peak, 45 * GB)
+
+    def test_one_row_always_runs(self):
+        with mock.patch.object(enb.logger, "warn") as warn:
+            self.dispatch([50 * GB] * 4, 20 * GB, sizes=[20 * GB] * 4)
+        self.assertEqual({0}, set(FakeFuture.concurrency))
+        self.assertEqual(1, warn.call_count)
+
+    def test_rows_wait_while_the_machine_has_little_ram_available(self):
+        self.dispatch([GB] * 10, 100 * GB, meter=FakeMeter(total=100 * GB, available=GB))
+        self.assertEqual({0}, set(FakeFuture.concurrency))
+
+    def test_what_is_measured_is_kept_for_the_next_chunk(self):
+        state = {}
+        self.dispatch([10 * GB] * 20, 100 * GB, state=state)
+        FakeFuture.concurrency = []
+        self.dispatch([10 * GB] * 20, 100 * GB, state=state)
+        self.assertEqual(list(range(9)), FakeFuture.concurrency[:9])  # packed from the start
+        self.assertEqual(8, max(FakeFuture.concurrency))
+
+    def test_each_kind_of_row_has_its_own_estimate(self):
+        state = {}
+        self.dispatch([30 * GB] * 6 + [GB] * 40, 100 * GB, keys=["heavy"] * 6 + ["light"] * 40, state=state)
+        self.assertAlmostEqual(33 * GB, state["model"].estimate("heavy", 0), delta=1)
+        self.assertAlmostEqual(1.1 * GB, state["model"].estimate("light", 0), delta=1)
+        self.assertGreater(max(FakeFuture.concurrency), 20)
+
+    def test_rows_that_cannot_be_measured_do_not_teach_anything(self):
+        state = {}
+        self.dispatch([GB] * 4, 100 * GB, state=state, footprint_of=lambda future: None)
+        self.assertFalse(state["model"].is_measured(None, 0))
+
+    def test_the_report_is_made_a_few_times_not_per_row(self):
+        reports = []
+
+        class Quick:
+            def poll(self):
+                return True
+
+        with mock.patch.object(enb.parallel, "get_completed_pending_ids", lambda ids, timeout=0: (list(ids), [])):
+            ram_budget.dispatch_within_budget([Quick] * 20000, [3000] * 20000, 100 * GB, meter=FakeMeter(),
+                                              footprint_of=lambda future: 0, on_calibration=reports.append)
+        self.assertTrue(0 < len(reports) < 50)
+        for report in reports:
+            self.assertEqual({"scale", "row_bytes", "started", "held", "used", "target"}, set(report))
 
 
 class TestDispatchSpeed(unittest.TestCase):
     def test_many_tiny_rows_are_started_in_linear_time(self):
-        """Starting a row must not depend on how many rows are queued (it used to sum the cost of all of them)."""
-        import time as time_module
-        class QuickFuture:
-            """Completes at the first poll; constant time to create."""
-
-            def poll(self):
-                return True
-
-        rows = 40000
-        weights = [3000] * rows
-        starters = [QuickFuture for _ in range(rows)]
-        start = time_module.time()
-        with mock.patch.object(enb.parallel, "get_completed_pending_ids", fake_get_completed_pending_ids):
-            futures = ram_budget.dispatch_within_budget(starters, weights, budget=10 ** 12,
-                                                        probe=FakeProbe(scale=0))
-        elapsed = time_module.time() - start
-        self.assertEqual(rows, len(futures))
-        self.assertLess(elapsed, 5, f"{rows} tiny rows took {elapsed:.1f} s to dispatch")
-
-
-class TestMemoryProbe(unittest.TestCase):
-    def test_total_ram_is_read_once(self):
-        probe = ram_budget.MemoryProbe()
-        with mock.patch.object(probe._psutil, "virtual_memory", return_value=mock.Mock(total=123)) as virtual_memory:
-            self.assertEqual(123, probe.total())
-            self.assertEqual(123, probe.total())
-            self.assertEqual(1, virtual_memory.call_count)
-
-    def test_many_tiny_rows_with_the_real_probe(self):
-        import time as time_module
-
-        class QuickFuture:
+        """Starting a row must not depend on how many rows are queued."""
+        class Quick:
             def poll(self):
                 return True
 
         rows = 100000
-        start = time_module.time()
+        start = time.time()
         with mock.patch.object(enb.parallel, "get_completed_pending_ids", lambda ids, timeout=0: (list(ids), [])):
-            ram_budget.dispatch_within_budget([QuickFuture] * rows, [3000] * rows, budget=10 ** 12,
-                                              probe=ram_budget.MemoryProbe())
-        self.assertLess(time_module.time() - start, 3)
+            futures = ram_budget.dispatch_within_budget(
+                [Quick] * rows, [3000 + i % 7000 for i in range(rows)], 100 * GB,
+                meter=ram_budget.MemoryMeter(), footprint_of=lambda future: 0)
+        self.assertEqual(rows, len(futures))
+        self.assertLess(time.time() - start, 5)
 
 
-class OverheadProbe:
-    """Every running row makes its worker use `overhead` bytes, whatever the size of the input."""
+class TestMemoryModel(unittest.TestCase):
+    def test_a_fixed_cost_on_small_inputs_is_not_taken_as_a_ratio(self):
+        """A codec needs about the same 4 GiB for any small input: that must not be read as a huge expansion factor
+        and applied to larger inputs."""
+        model = ram_budget.MemoryModel()
+        for size in (MB, 2 * MB, 3 * MB):
+            model.observe("codec", size, 4 * GB)
+        self.assertAlmostEqual(4.4 * GB, model.estimate("codec", 2 * MB), delta=0.1 * GB)
+        self.assertLess(model.estimate("codec", GB), 8 * GB)
+        self.assertGreaterEqual(model.estimate("codec", GB), 4.4 * GB)
 
-    def __init__(self, overhead, available=10 ** 15):
-        self.overhead, self._available = overhead, available
+    def test_a_fixed_part_plus_a_proportional_part_is_learned(self):
+        model = ram_budget.MemoryModel()
+        for size in (10 * MB, 100 * MB, 400 * MB, GB):
+            model.observe("k", size, 4 * GB + 10 * size)
+        for size in (10 * MB, 200 * MB, GB, 2 * GB):
+            needed = 4 * GB + 10 * size
+            estimate = model.estimate("k", size)
+            self.assertGreaterEqual(estimate, needed)  # never below what the rows need
+            self.assertLessEqual(estimate, 1.4 * needed)
 
-    def children_rss(self):
-        return [100 * 2 ** 20] + [100 * 2 ** 20 + self.overhead for _ in FakeFuture.running]
+    def test_what_was_needed_for_smaller_inputs_is_expected_again(self):
+        model = ram_budget.MemoryModel()
+        model.observe("k", MB, 9 * GB)
+        model.observe("k", 100 * MB, 2 * GB)
+        self.assertGreaterEqual(model.estimate("k", 50 * MB), 9 * GB)
 
-    def available(self):
-        return self._available
+    def test_extrapolation_is_at_most_proportional(self):
+        model = ram_budget.MemoryModel()
+        model.observe("k", 100 * MB, GB)
+        model.observe("k", 200 * MB, 4 * GB)  # a steep line between close sizes
+        self.assertLessEqual(model.estimate("k", 2000 * MB), 1.1 * 40 * GB + 1)
 
-    def total(self):
-        return 10 ** 15
+    def test_sizes_not_measured_yet(self):
+        model = ram_budget.MemoryModel()
+        self.assertEqual(MB, model.estimate("k", MB))  # small inputs: their size
+        self.assertEqual(4 * 200 * MB, model.estimate("k", 200 * MB))  # big inputs are assumed to expand
+        model.observe("k", 10 * MB, GB)
+        self.assertTrue(model.is_measured("k", 20 * MB))
+        self.assertFalse(model.is_measured("k", 100 * MB))
+        self.assertFalse(model.is_measured("other", MB))
+
+    def test_min_ram_scale_is_a_lower_bound(self):
+        model = ram_budget.MemoryModel()
+        self.assertEqual(8 * GB, model.estimate("k", GB, min_scale=8))
+        model.observe("k", GB, 2 * GB)
+        self.assertEqual(8 * GB, model.estimate("k", GB, min_scale=8))
+
+
+class TestMeasuringRows(unittest.TestCase):
+    """What a worker measures for each row (in this process here)."""
+
+    def setUp(self):
+        patcher = mock.patch.object(ram_budget, "SAMPLE_PERIOD", 0.05)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        ram_budget._samplers.clear()
+        self.addCleanup(ram_budget._samplers.clear)
+
+    def footprint(self, compute):
+        def row():
+            compute()
+            return pd.Series({"a": 1})
+
+        return ram_budget.run_measured(row).attrs[ram_budget.FOOTPRINT_ATTRIBUTE]
+
+    def test_the_peak_of_the_row_is_measured(self):
+        def compute():
+            data = bytearray(b"x") * (300 * MB)
+            time.sleep(0.7)
+            del data
+
+        self.assertGreater(self.footprint(compute), 200 * MB)
+
+    def test_the_programs_run_by_the_row_are_included(self):
+        def compute():
+            subprocess.run([sys.executable, "-I", "-c",
+                            "import time; data = bytearray(b'x') * (300 * 2 ** 20); time.sleep(1.5)"], check=True)
+
+        self.assertGreater(self.footprint(compute), 200 * MB)
+
+    def test_short_rows_are_not_sampled(self):
+        self.assertEqual(0, self.footprint(lambda: None))
+
+    def test_results_without_attributes_are_returned_unchanged(self):
+        error = ValueError("x")
+        self.assertIs(error, ram_budget.run_measured(lambda: error))
+
+        class Failed:
+            def get(self):
+                raise error
+
+        self.assertIsNone(ram_budget.result_footprint(Failed()))
+
+
+class TestMemoryMeter(unittest.TestCase):
+    def test_readings(self):
+        meter = ram_budget.MemoryMeter()
+        self.assertGreater(meter.used(), 0)
+        self.assertGreater(meter.host_available(), 0)
+        self.assertLessEqual(meter.used(), meter.host_total)
+
+    def test_the_target_is_a_fraction_of_the_ram_within_the_cgroup_limit(self):
+        meter = ram_budget.MemoryMeter()
+        meter.host_total, meter.cgroup_limit = 100 * GB, None
+        self.assertEqual(90 * GB, meter.target(0.9))
+        meter.cgroup_limit = 95 * GB
+        self.assertAlmostEqual(90 * GB, meter.target(0.9), delta=1)
+        self.assertAlmostEqual(0.97 * 95 * GB, meter.target(0.99), delta=1)
 
 
 class TestMinRamScaleParameter(unittest.TestCase):
@@ -163,145 +328,9 @@ class TestMinRamScaleParameter(unittest.TestCase):
             self.assertEqual(5.0, atable.ATable(index="i", input_ram_scale=5).min_ram_scale)
 
 
-class TestMeasuredOverhead(unittest.TestCase):
-    TINY = 1024
-
-    def setUp(self):
-        FakeFuture.running, FakeFuture.peak, FakeFuture.start_order = {}, 0.0, []
-        ConcurrencyFuture.concurrency = []
-        patcher = mock.patch.object(ram_budget, "PROBE_PERIOD", 0)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def dispatch(self, probe, state, rows=30, budget=2 * 2 ** 30, polls=6):
-        weights = [self.TINY] * rows
-        starters = [(lambda i=i, w=w: ConcurrencyFuture(i, w, polls)) for i, w in enumerate(weights)]
-        with mock.patch.object(enb.parallel, "get_completed_pending_ids", fake_get_completed_pending_ids):
-            return ram_budget.dispatch_within_budget(starters, weights, budget, probe=probe, state=state)
-
-    def test_small_inputs_that_use_a_lot_of_ram_limit_the_next_rows_and_chunks(self):
-        state = {}
-        probe = OverheadProbe(overhead=500 * 2 ** 20)
-        self.dispatch(probe, state)  # the first rows are all started before anything can be measured
-        self.assertGreaterEqual(state["row_overhead"], 500 * 2 ** 20)
-        ConcurrencyFuture.concurrency = []
-        self.dispatch(probe, state)  # the next chunk knows: 2 GiB / 500 MiB = 4 rows at most
-        self.assertLessEqual(max(ConcurrencyFuture.concurrency), 3)
-        self.assertGreaterEqual(max(ConcurrencyFuture.concurrency), 1)
-
-    def test_a_small_overhead_is_ignored(self):
-        state = {}
-        self.dispatch(OverheadProbe(overhead=10 * 2 ** 20), state)
-        ConcurrencyFuture.concurrency = []
-        self.dispatch(OverheadProbe(overhead=10 * 2 ** 20), state)
-        self.assertGreater(max(ConcurrencyFuture.concurrency), 10)
-
-    def test_many_small_rows_do_not_teach_a_big_ratio_for_big_rows(self):
-        state = {}
-        weights = [2 * 2 ** 20] * 100  # their sum is over the big row size
-        starters = [(lambda i=i, w=w: FakeFuture(i, w, 5)) for i, w in enumerate(weights)]
-        with mock.patch.object(enb.parallel, "get_completed_pending_ids", fake_get_completed_pending_ids):
-            ram_budget.dispatch_within_budget(starters, weights, 10 ** 12, probe=OverheadProbe(300 * 2 ** 20),
-                                              state=state)
-        self.assertEqual(1.0, state["factor"])
-
-    def test_unreadable_memory_is_said_once_and_only_the_weights_are_used(self):
-        class BlindProbe(FakeProbe):
-            def children_rss(self):
-                return []
-
-        state = {}
-        with mock.patch.object(enb.logger, "verbose") as verbose:
-            self.dispatch(BlindProbe(scale=0), state, rows=12)
-            self.dispatch(BlindProbe(scale=0), state, rows=12)
-        messages = [c[0][0] for c in verbose.call_args_list if "cannot be read" in c[0][0]]
-        self.assertEqual(1, len(messages))
-        self.assertIn("min_ram_scale", messages[0])
-        self.assertEqual(1.0, state["factor"])
-
-
-class TestMeasuredScale(unittest.TestCase):
-    BIG = 300 * 2 ** 20
-
-    def setUp(self):
-        FakeFuture.running, FakeFuture.peak, FakeFuture.start_order = {}, 0.0, []
-        ConcurrencyFuture.concurrency = []
-        patcher = mock.patch.object(ram_budget, "PROBE_PERIOD", 0)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def dispatch(self, probe, rows=12, budget=5 * 2 ** 30):
-        weights = [self.BIG] * rows
-        starters = [(lambda i=i, w=w: ConcurrencyFuture(i, w, 5)) for i, w in enumerate(weights)]
-        with mock.patch.object(enb.parallel, "get_completed_pending_ids", fake_get_completed_pending_ids):
-            return ram_budget.dispatch_within_budget(starters, weights, budget, probe=probe)
-
-    def test_unmeasured_big_rows_count_several_times_their_input(self):
-        self.dispatch(FakeProbe(scale=0))
-        # 5 GiB budget, 300 MiB rows counted 4 times until one completes: the first wave has 4 rows, not 12
-        self.assertEqual([0, 1, 2, 3], ConcurrencyFuture.concurrency[:4])
-        self.assertLessEqual(ConcurrencyFuture.concurrency[4], 3)
-
-    def test_rows_between_64_and_256_mib_are_bounded_too(self):
-        weights = [150 * 2 ** 20] * 20
-        starters = [(lambda i=i, w=w: ConcurrencyFuture(i, w, 200)) for i, w in enumerate(weights)]
-        with mock.patch.object(enb.parallel, "get_completed_pending_ids", fake_get_completed_pending_ids):
-            ram_budget.dispatch_within_budget(starters, weights, 5 * 2 ** 30, probe=FakeProbe(scale=0))
-        # 150 MiB rows count 4 times (600 MiB) until one completes: 5 GiB holds 8 of them in the first wave, not 20
-        self.assertEqual(list(range(8)), ConcurrencyFuture.concurrency[:8])
-        self.assertLessEqual(ConcurrencyFuture.concurrency[8], 7)
-
-    def test_assumed_scale_is_dropped_when_a_big_row_completed(self):
-        self.dispatch(FakeProbe(scale=0))
-        # nothing measured above the input size: afterwards more rows than the assumed 4 run together
-        self.assertGreater(max(ConcurrencyFuture.concurrency), 3)
-
-    def test_measured_ratio_limits_the_rows_that_run_at_once(self):
-        self.dispatch(FakeProbe(scale=30))
-        # the workers use 30 times the input: 9 GB per row, over the budget: after the first measurement, rows run alone
-        self.assertEqual(0, ConcurrencyFuture.concurrency[-1])
-        self.assertLessEqual(ConcurrencyFuture.concurrency.count(0), 12)
-        self.assertTrue(all(c <= 3 for c in ConcurrencyFuture.concurrency))
-        self.assertGreaterEqual(sum(1 for c in ConcurrencyFuture.concurrency if c == 0), 6)
-
-    def test_rows_are_held_when_the_available_ram_is_low_but_one_always_runs(self):
-        futures = self.dispatch(FakeProbe(scale=0, available=1))
-        self.assertEqual(12, len(futures))
-        self.assertEqual({0}, set(ConcurrencyFuture.concurrency))
-
-class TestDispatchWithinBudget(unittest.TestCase):
-    def setUp(self):
-        FakeFuture.running, FakeFuture.peak, FakeFuture.start_order = {}, 0.0, []
-
-    def dispatch(self, weights, budget, polls=3):
-        starters = [(lambda i=i, w=w: FakeFuture(i, w, polls)) for i, w in enumerate(weights)]
-        completed = []
-        with mock.patch.object(enb.parallel, "get_completed_pending_ids", fake_get_completed_pending_ids):
-            futures = ram_budget.dispatch_within_budget(starters, weights, budget, on_completed=completed.append)
-        return futures, completed
-
-    def test_budget_is_respected_and_order_kept(self):
-        futures, completed = self.dispatch([10] * 12, budget=35)
-        self.assertEqual(FakeFuture.start_order, list(range(12)))
-        self.assertLessEqual(FakeFuture.peak, 35)
-        self.assertGreaterEqual(FakeFuture.peak, 30)
-        self.assertEqual(len(futures), 12)
-        self.assertEqual(completed[-1], 12)
-
-    def test_oversized_row_runs_alone(self):
-        futures, _ = self.dispatch([5, 100, 5, 5], budget=20)
-        self.assertEqual(len(futures), 4)
-        self.assertEqual(FakeFuture.start_order, [0, 1, 2, 3])
-        self.assertEqual(FakeFuture.peak, 100)
-
-    def test_zero_weights_all_run_together(self):
-        self.dispatch([0] * 6, budget=1)
-        self.assertEqual(len(FakeFuture.start_order), 6)
-
-
 class TestParameters(unittest.TestCase):
     def test_defaults_and_validation(self):
-        self.assertEqual(ram_budget.validate_parameters(None, None), (0.8, 1.0))
+        self.assertEqual(ram_budget.validate_parameters(None, None), (0.9, 1.0))
         self.assertEqual(ram_budget.validate_parameters(0.5, 2), (0.5, 2.0))
         with self.assertRaises(ValueError):
             ram_budget.validate_parameters(-0.1, 1)
@@ -328,14 +357,14 @@ class TestParameters(unittest.TestCase):
 
 
 class PlainExperiment(enb.experiment.Experiment):
-    fake_available = None
+    fake_target = None
 
     @atable.column_function("path_len")
     def set_path_len(self, index, row):
         row[_column_name] = len(index[0])
 
-    def available_ram_bytes(self):
-        return self.fake_available if self.fake_available is not None else super().available_ram_bytes()
+    def _ram_target_bytes(self):
+        return self.fake_target if self.fake_target is not None else super()._ram_target_bytes()
 
 
 class TestExperiments(OptionContext):
@@ -352,19 +381,23 @@ class TestExperiments(OptionContext):
     def test_tiny_budget_gives_same_results(self):
         free = self.make_experiment("free", ram_fraction=0).get_df()
         tight_experiment = self.make_experiment("tight", ram_fraction=0.5, input_ram_scale=2)
-        tight_experiment.fake_available = 100  # smaller than any row: rows run one at a time
+        tight_experiment.fake_target = 100  # smaller than what is in use: rows run one at a time
         tight = tight_experiment.get_df()
         self.assertEqual(list(free.index), list(tight.index))
         self.assertEqual(list(free["path_len"]), list(tight["path_len"]))
 
-    def test_budget_and_weights(self):
-        exp = self.make_experiment("budget", ram_fraction=0.8, input_ram_scale=0.5)
-        exp.fake_available = 1000
-        self.assertEqual(exp._ram_budget_bytes(), 800)
+    def test_target_and_kind_of_row(self):
+        exp = self.make_experiment("budget", ram_fraction=0.5, min_ram_scale=0.5)
+        meter = ram_budget.MemoryMeter()
+        self.assertAlmostEqual(meter.target(0.5), exp._ram_target_bytes(), delta=1)
         path = exp.target_file_paths[0]
         self.assertEqual(exp.row_input_bytes((path, "task")), os.path.getsize(os.path.join(options.project_root, path)))
+        keys = {exp.row_ram_key((path, task.name)) for task in exp.tasks}
+        self.assertEqual({"PlainExperiment:ExperimentTask"}, keys)  # the class of the task, whatever its parameters
+        self.assertEqual("PlainExperiment:None", exp.row_ram_key((path, "unknown")))
+        self.assertEqual("DispatcherCase", type("DispatcherCase", (atable.ATable,), {})(index="i").row_ram_key(3))
         exp.ram_fraction = 0
-        self.assertIsNone(exp._ram_budget_bytes())
+        self.assertIsNone(exp._ram_target_bytes())
 
     def test_default_row_input_bytes(self):
         exp = self.make_experiment("rib")
@@ -384,19 +417,20 @@ class TestExperiments(OptionContext):
         self.assertEqual(exp.row_input_bytes(7), 0)
         self.assertEqual(exp.row_input_bytes(("not a path", 1)), 0)
 
-    def test_table_with_path_index_gets_a_budget(self):
+    def test_rows_are_measured_and_learned_in_a_real_run(self):
         class PathTable(atable.ATable):
-            fake_available = 1000
+            def column_size(self, index, row):
+                return os.path.getsize(index)
 
-            def available_ram_bytes(self):
-                return self.fake_available
-
+        paths = []
+        for i in range(6):
+            paths.append(os.path.join(self.tmp, f"f{i}.bin"))
+            with open(paths[-1], "wb") as f:
+                f.write(b"y" * (10 + i))
         table = PathTable(index="path")
-        path = os.path.join(self.tmp, "f.bin")
-        with open(path, "wb") as f:
-            f.write(b"y" * 10)
-        self.assertEqual(table.row_input_bytes(path), 10)
-        self.assertEqual(table._ram_budget_bytes(), 800)
+        df = table.get_df(target_indices=paths)
+        self.assertEqual([10, 11, 12, 13, 14, 15], list(df["size"]))
+        self.assertTrue(table._ram_state["model"].is_measured("PathTable", 15))
 
     def test_parameters_reach_table(self):
         persistence = os.path.join(self.tmp, "params")

@@ -211,7 +211,8 @@ class ExecutionOptions:
         """Target number of seconds between two saves of the results to persistent storage (default 900, i.e.
         15 minutes).
         The tables' get_df() process the rows in chunks (the unit of task computation and checkpointing)
-        whose size is adapted to the observed speed so that each chunk takes about save_period seconds,
+        whose size is adapted to the observed speed so that each chunk takes about save_period seconds. Whatever the
+        chunks take, the rows that finished are also stored every save_period seconds while a chunk is computed,
         including its saving time. Shorter periods lose less work if a run is interrupted; longer periods
         spend less time saving. The (deprecated) chunk_size option overrides this one.
         """
@@ -245,11 +246,10 @@ class ExecutionOptions:
 
     @OptionsBase.property(type=float)
     def ram_fraction(self, value):
-        """Default of the `ram_fraction` parameter of the tables (default 0.8): fraction of the available RAM
-        that the rows being computed at the same time may use. The RAM of a row is estimated as the size of its
-        input (the dataset file, for experiments) times `min_ram_scale` (or what enb measures, if larger). Rows are dispatched in order, but a new
-        one only starts when it fits in the budget (a row always runs if it is the only one running).
-        0 disables the limit. The limit is not applied when ray is used.
+        """Default of the `ram_fraction` parameter of the tables (default 0.9): fraction of the RAM of the machine that
+        may be in use while rows are computed (never more than 97% of the memory limit of the container, if any). A row
+        starts while the memory in use plus what it is expected to need, learned from the rows that finish, fits (a row
+        always runs if it is the only one running). 0 disables the limit. The limit is not applied when ray is used.
         """
         value = float(value)
         if value < 0:
@@ -258,11 +258,10 @@ class ExecutionOptions:
 
     @OptionsBase.property(type=float)
     def min_ram_scale(self, value):
-        """Default of the `min_ram_scale` parameter of the tables (default 1): lower bound of the linear factor
-        applied to the size of the input of a row to estimate the RAM it needs. 1 means that one full copy of the
-        input is kept in RAM, 2 means two copies, 0.5 means at most half of it. enb measures the RAM used by the
-        workers and uses the larger of this value and what it measures (also for small inputs that expand a lot).
-        See `ram_fraction`.
+        """Default of the `min_ram_scale` parameter of the tables (default 1): lower bound of the RAM that a row is
+        expected to need, as a factor of the size of its input: 1 means at least one full copy of the input, 2 two copies.
+        What the rows need is measured while they run, so this only matters if it is larger than that. See
+        `ram_fraction`.
         """
         value = float(value)
         if value < 0:

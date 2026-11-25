@@ -161,16 +161,58 @@ class TestPanelColumns(unittest.TestCase):
         tracker = self.tracker(total=200, completed=50, speed=1.0)
         tracker.atable.min_ram_scale = 2
         self.assertEqual(2, progress.effective_scale(tracker))  # nothing measured
-        tracker.update_calibration(dict(factor=4.5, big_running=5, big_completed=True))
-        self.assertEqual(9, progress.effective_scale(tracker))  # the measured one, larger than the minimum
-        tracker.update_calibration(dict(factor=1.0, big_running=1, big_completed=False))
-        self.assertEqual(8, progress.effective_scale(tracker))  # assumed while no big row finished
+        tracker.update_calibration(dict(scale=9.0))
+        self.assertEqual(9, progress.effective_scale(tracker))  # expected RAM over input size, larger than the minimum
+        tracker.update_calibration(dict(scale=1.0))
+        self.assertEqual(2, progress.effective_scale(tracker))  # never below min_ram_scale
+        tracker.update_calibration(dict(scale=None))
+        self.assertEqual(2, progress.effective_scale(tracker))
+        tracker.update_calibration(dict(scale=8.0))
         self.assertEqual([0.0, 0.25, 0.5, 0.625, 1.0, 1.0],
                          [progress.scale_fraction(x) for x in (0, 0.25, 1, 2, 16, 100)])
         markup = progress.scale_bar(tracker, progress.FIRST_CELL_WIDTH)
         self.assertEqual(progress.FIRST_CELL_WIDTH, len(plain(markup)))
         self.assertIn(" MScale: 8x ", plain(markup))
         self.assertIn(progress.heat_style(progress.scale_fraction(8)), markup)
+
+    def test_the_ram_that_may_not_be_used_is_tinted_at_the_right_with_a_mark(self):
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        markup = progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", progress.heat_style(0.25), reserved=4)
+        text = plain(markup)
+        self.assertEqual(40, len(text))
+        self.assertEqual("|───", text[36:])  # the last 4 characters, marked where they begin
+        self.assertEqual(3, markup.count(f"[{tracker.style_bar_reserved}]─"))
+        self.assertIn(f"[{tracker.style_bar_reserved_mark}]|", markup)
+        self.assertNotIn("|", plain(progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=0)))
+        # no mark over the label or its padding (the label is at columns 15-24): the part is still tinted
+        for reserved in (16, 20, 25):
+            markup = progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=reserved)
+            self.assertNotIn("|", plain(markup))
+            self.assertIn(" RAM: 25% ", plain(markup))
+            self.assertIn(f"[{tracker.style_bar_reserved}]", markup)
+        # right after the label's padding there is room for the mark
+        self.assertEqual("|", plain(progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=15))[25])
+        # a use above the limit keeps the color of the fill
+        markup = progress.labeled_bar(tracker, 40, 39, " RAM: 97% ", progress.heat_style(0.97), reserved=4)
+        self.assertEqual(2, markup[markup.index("|"):].count(f"[{progress.heat_style(0.97)}]━"))
+
+    def test_only_the_ram_bar_of_this_machine_has_the_reserved_part(self):
+        from unittest import mock
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        usage = dict(ram_total=100, ram_used=20, swap_total=100, swap_used=1, disk_total=100, disk_used=10,
+                     disk_free=90, cpu=0.1, jobs=(1, 2))
+        line = progress.usage_bars(tracker, usage, 150, reserved={"ram": 0.1})
+        parts = plain(line)
+        self.assertEqual(1, parts.count("|"))
+        self.assertGreater(parts.index("|"), parts.index("RAM"))
+        self.assertLess(parts.index("|"), parts.index("Swap"))
+        meter = mock.Mock(host_total=100, cgroup_limit=None)
+        meter.target = lambda fraction: fraction * 100
+        with mock.patch.object(progress.enb.ram_budget, "MemoryMeter", return_value=meter):
+            self.assertAlmostEqual(0.1, progress.ram_reserved_fraction(mock.Mock(ram_fraction=0.9)))
+            self.assertIsNone(progress.ram_reserved_fraction(mock.Mock(ram_fraction=0)))  # no limit
+            meter.cgroup_limit = 95  # in a container with a limit, even if the rows have none
+            self.assertAlmostEqual(0.05, progress.ram_reserved_fraction(mock.Mock(ram_fraction=0)))
 
     def test_all_the_bars_of_a_host_are_on_its_line_with_the_heat_of_their_fills(self):
         from unittest import mock
@@ -322,33 +364,6 @@ class TestSystemReadings(unittest.TestCase):
             self.assertEqual(2, memory.call_count)
         progress._usage_cache.update(time=0.0, value=None)
 
-    def test_the_dispatcher_reports_its_calibration_a_few_times_not_per_row(self):
-        from unittest import mock
-        import enb.ram_budget as ram_budget
-
-        class Future:
-            def poll(self):
-                return True
-
-        class Probe:
-            def children_rss(self):
-                return [100 * 2 ** 20] * 4
-
-            def available(self):
-                return 10 ** 15
-
-            def total(self):
-                return 10 ** 15
-
-        reports = []
-        rows = 20000
-        with mock.patch.object(enb.parallel, "get_completed_pending_ids", lambda ids, timeout=0: (list(ids), [])):
-            ram_budget.dispatch_within_budget([Future] * rows, [3000] * rows, 10 ** 12, probe=Probe(),
-                                              on_calibration=reports.append)
-        self.assertLess(len(reports), 50)
-        for report in reports:
-            self.assertEqual({"factor", "row_overhead", "big_running", "big_completed", "started", "held"},
-                             set(report))
 
 class TestNodeBlocks(unittest.TestCase):
     """The rows of the remote nodes of a ray cluster."""

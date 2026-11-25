@@ -755,17 +755,16 @@ class ATable(metaclass=MetaTable):
           that defines the columns of the table and how to obtain the cell values
         :param progress_report_period: if not None, it must be a positive number of seconds
           that are waited between progress report messages (if applicable).
-        :param ram_fraction: fraction of the available RAM that the rows being computed at the same time
-          may use, estimated with :meth:`row_input_bytes` and `min_ram_scale` (and measured while the rows run). Rows are dispatched in order,
-          but a new one only starts when it fits in this budget (a row always runs if it is the only one). If None,
-          the `ram_fraction` option is used (0.8 by default); 0 disables the limit. Only applies to the rows that are computed, not to those loaded
-          from persistence, and it is not applied when ray is used.
-        :param min_ram_scale: lower bound of the linear factor applied to the size returned by
-          :meth:`row_input_bytes` to estimate the RAM a row needs: if None, the `min_ram_scale` option (1 by default).
-          1 means that one full copy of the input is kept in RAM, 2 means two copies, 0.5 means half of it at most.
-          The dispatcher measures the RAM that the workers use and applies the larger of this value and the measured
-          one, so it is only needed as a hint for the very first rows (set it to the expansion that you know, e.g. 8
-          for float64 copies of 16-bit data, if the first rows could use too much).
+        :param ram_fraction: fraction of the RAM of the machine that may be in use while rows are computed (and not more
+          than 97% of the memory limit of the container). A row starts while the memory in use plus what it is expected
+          to need fits; what rows need is measured and learned while they run (see
+          :func:`enb.ram_budget.dispatch_within_budget`, :meth:`row_input_bytes` and :meth:`row_ram_key`). A row always
+          runs if it is the only one. If None, the `ram_fraction` option is used (0.9 by default); 0 disables the
+          limit. Only applies to the rows that are computed, not to those loaded from persistence, and it is not
+          applied when ray is used.
+        :param min_ram_scale: lower bound of the RAM that a row is expected to need, as a factor of the size returned by
+          :meth:`row_input_bytes`: if None, the `min_ram_scale` option (1 by default). It only matters if it is larger
+          than what is measured.
         :param input_ram_scale: deprecated name of `min_ram_scale`.
         """
         # Set up the index, column properties and persistence CSV file for this table
@@ -1341,7 +1340,17 @@ class ATable(metaclass=MetaTable):
         fill_needed = fill_needed_now
 
         if fill_needed or overwrite:
+            stored_locs = set(target_df.index)  # rows that are in persistence: storing them again replaces them
+            saved_locs = set()  # rows already stored while the others were computed
+
+            def store_partial(partial_df):
+                self._checkpoint(computed_df=partial_df, stored_locs=stored_locs)
+                saved_locs.update(partial_df.index)
+                stored_locs.update(partial_df.index)
+
             # Process only row with columns that need an update, and rows that did not exist.
+            if self.csv_support_path:
+                self._store_partial = store_partial  # read by compute_target_rows
             computed_df = self.compute_target_rows(
                 # By passing target_df instead of loaded_table,
                 # there is less memory (and possibly network traffic) footprint.
@@ -1354,9 +1363,9 @@ class ATable(metaclass=MetaTable):
                 target_columns=target_columns,
                 overwrite=overwrite,
                 progress_tracker=progress_tracker)
+            self.__dict__.pop("_store_partial", None)  # for subclasses that compute the rows their own way
 
             # Insert or update rows
-            stored_locs = set(target_df.index)
             target_df = pd.concat([df for df in (target_df, computed_df) if not df.empty])
             target_df = target_df[~target_df.index.duplicated(keep="last")]
             assert len(target_df) == len(target_indices), (
@@ -1367,8 +1376,11 @@ class ATable(metaclass=MetaTable):
                 target_df = target_df[[c for c in loaded_table.columns
                                        if c not in self.ignored_columns]]
 
-            # The new df is available. Store the new and updated rows into persistence (one atomic checkpoint)
-            if self.csv_support_path:
+            # The new df is available. Store the new and updated rows (those not stored yet) into persistence (one
+            # atomic checkpoint)
+            if saved_locs:
+                computed_df = computed_df[~computed_df.index.isin(list(saved_locs))]
+            if self.csv_support_path and not (saved_locs and computed_df.empty):
                 if progress_tracker:
                     with progress_tracker.activity("saving", f"{len(computed_df)} rows to persistence"):
                         self._checkpoint(computed_df=computed_df, stored_locs=stored_locs)
@@ -1574,8 +1586,14 @@ class ATable(metaclass=MetaTable):
 
         :raises ColumnFailedError: if any of the column-setting functions crashes
           or fails to set a value to their assigned table cell.
+
+        If :meth:`get_df_one_chunk` set a function to store results (`_store_partial`), it is called every
+        `options.save_period` seconds while the rows are computed with a DataFrame (like the one returned) of the rows
+        that finished since the previous call.
         """
         # pylint: disable=too-many-arguments
+        # Taken now: it must not be part of the table that is serialized for the workers
+        store_partial = self.__dict__.pop("_store_partial", None)
         # Get a list of all (column, fun) tuples,
         # where fun is the function that sets column for a given row
         try:
@@ -1643,15 +1661,32 @@ class ATable(metaclass=MetaTable):
                 # The same objects for all the rows: put in the object store once, not once per row
                 _ray_shared=("atable_instance", "filtered_df", "column_fun_tuples"))) for index in target_indices]
 
-        # Rows are started right away, unless a RAM budget applies
-        budget = self._ram_budget_bytes()
-        weights = None
-        if budget is not None:
-            weights = [self.row_input_bytes(index) * self.min_ram_scale for index in target_indices]
+        def results_df(results):
+            """The DataFrame of the requested rows and columns, from the results of the rows."""
+            df = pd.DataFrame(results, columns=[self.private_index_column] + list(loaded_df.columns))
+            df.set_index(self.private_index_column, inplace=True)
+            return df
+
+        saver = None
+        if store_partial is not None:
+            def store_results(results):
+                if results:
+                    if progress_tracker:
+                        with progress_tracker.activity("saving", f"{len(results)} rows to persistence"):
+                            store_partial(results_df(results))
+                    else:
+                        store_partial(results_df(results))
+
+            saver = _FinishedRowSaver(options.save_period, store_results)
+
+        # Rows are started right away, unless the RAM they use limits how many run at once
+        ram_target = self._ram_target_bytes()
+        input_sizes, ram_keys = None, None
+        if ram_target is not None:
+            input_sizes = [self.row_input_bytes(index) for index in target_indices]
+            ram_keys = [self.row_ram_key(index) for index in target_indices]
             self.__dict__.pop("_input_size_cache", None)  # not part of the table that workers receive
-            if not any(weights):
-                budget = None  # no known input sizes: nothing to limit
-        if budget is None:
+        if ram_target is None:
             pending_ids = []
             for starter in starters:
                 pending_ids.append(starter())
@@ -1668,15 +1703,17 @@ class ATable(metaclass=MetaTable):
                     f"rows using {self.__class__.__name__} [CPU limit: {enb.config.options.cpu_limit}]",
                     sep="...\n"):
                 if pending_ids is None:
-                    enb.logger.debug(f"RAM budget: {budget / 2 ** 20:.0f} MiB "
+                    enb.logger.debug(f"RAM target: {ram_target / 2 ** 20:.0f} MiB "
                                      f"(ram_fraction={self.ram_fraction}, min_ram_scale={self.min_ram_scale}); "
-                                     f"largest row: {max(weights, default=0) / 2 ** 20:.0f} MiB")
+                                     f"largest input: {max(input_sizes, default=0) / 2 ** 20:.0f} MiB")
                     pending_ids = enb.ram_budget.dispatch_within_budget(
-                        starters, weights, budget, state=self.__dict__.setdefault("_ram_state", {}),
+                        starters, input_sizes, ram_target, keys=ram_keys, min_scale=self.min_ram_scale,
+                        state=self.__dict__.setdefault("_ram_state", {}),
                         on_completed=(lambda n: progress_tracker.update_chunk_completed_rows(n))
                         if progress_tracker else None,
                         on_running=progress_tracker.update_running_jobs if progress_tracker else None,
-                        on_calibration=progress_tracker.update_calibration if progress_tracker else None)
+                        on_calibration=getattr(progress_tracker, "update_calibration", None) if progress_tracker else None,
+                        on_finished=saver.add if saver else None)
                 progressive_getter = enb.parallel.ProgressiveGetter(
                     id_list=pending_ids,
                     iteration_period=self.progress_report_period,
@@ -1685,6 +1722,8 @@ class ATable(metaclass=MetaTable):
                     # Shown at once; the loop below only refreshes it once per progress_report_period
                     progress_tracker.update_running_jobs(len(progressive_getter.pending_ids))
                 for _ in progressive_getter:
+                    if saver:
+                        saver.add(progressive_getter.completed_ids)
                     if not progress_tracker:
                         enb.logger.debug(progressive_getter.report())
                     else:
@@ -1720,10 +1759,7 @@ class ATable(metaclass=MetaTable):
         # Return the dataframe with the requested rows and columns, without attempting to updated
         # the loaded dataframe (that is done by methods calling this one)
         with enb.logger.debug_context(msg="Merging requested rows"):
-            target_df = pd.DataFrame(
-                computed_series,
-                columns=[self.private_index_column] + list(loaded_df.columns))
-            target_df.set_index(self.private_index_column, inplace=True)
+            target_df = results_df(computed_series)
 
         return target_df
 
@@ -1731,9 +1767,15 @@ class ATable(metaclass=MetaTable):
         """Return the RAM in bytes that new rows can use right now (see :func:`enb.ram_budget.available_ram_bytes`)."""
         return enb.ram_budget.available_ram_bytes()
 
-    def _ram_budget_bytes(self):
-        """Return the RAM budget in bytes for the rows being computed at the same time, or None if
-        no limit applies (disabled or ray)."""
+    def row_ram_key(self, index):
+        """Return the kind of the row with the given index for the estimation of the RAM it needs: rows of the same kind
+        are expected to need a similar amount of RAM for inputs of a similar size (see :class:`enb.ram_budget.MemoryModel`).
+        By default, all the rows of a table are of the same kind."""
+        return self.__class__.__name__
+
+    def _ram_target_bytes(self):
+        """Return the bytes that may be in use while the rows are computed, or None if no limit applies
+        (`ram_fraction` is 0, or ray is used)."""
         if not self.ram_fraction:
             return None
         if enb.parallel_ray.is_ray_enabled():
@@ -1742,7 +1784,7 @@ class ATable(metaclass=MetaTable):
                 enb.logger.verbose("The RAM of the rows is not measured nor limited with ray: only the memory "
                                    "limits of the containers apply.")
             return None
-        return self.ram_fraction * self.available_ram_bytes()
+        return enb.ram_budget.MemoryMeter().target(self.ram_fraction)
 
     def compute_one_row(self, filtered_df, index, loc, column_fun_tuples,
                         overwrite):
@@ -2404,12 +2446,12 @@ def parallel_compute_one_row(atable_instance, filtered_df, index, loc,
     """
     # pylint: disable=too-many-arguments
     try:
-        return atable_instance.compute_one_row(
+        return enb.ram_budget.run_measured(lambda: atable_instance.compute_one_row(
             filtered_df=filtered_df,
             index=index,
             loc=loc,
             column_fun_tuples=column_fun_tuples,
-            overwrite=overwrite)
+            overwrite=overwrite))
     finally:
         enb.misc.release_free_memory()
 
@@ -2461,12 +2503,12 @@ def parallel_compute_one_row_serialized(serialized_context, row_df, index, loc, 
         import dill
         atable_instance, column_fun_tuples, empty_df = dill.loads(serialized_context)
     try:
-        return atable_instance.compute_one_row(
+        return enb.ram_budget.run_measured(lambda: atable_instance.compute_one_row(
             filtered_df=pickle.loads(row_df) if row_df is not None else empty_df,
             index=index,
             loc=loc,
             column_fun_tuples=column_fun_tuples,
-            overwrite=overwrite)
+            overwrite=overwrite))
     finally:
         enb.misc.release_free_memory()
 
@@ -2616,6 +2658,39 @@ def get_all_input_files(ext=None, base_dataset_dir=None):
 MAX_ADAPTIVE_CHUNK_SIZE = 2 ** 17
 
 _chunk_size_deprecation_warned = False
+
+
+class _FinishedRowSaver:
+    """While the rows of a chunk are computed, stores every `period` seconds the ones that finished, so that a run
+    that is stopped or killed loses at most the rows being computed and those that finished in the last period,
+    however long the chunk takes."""
+
+    def __init__(self, period, store_results, clock=time.monotonic):
+        """
+        :param period: seconds between two stores
+        :param store_results: function that stores a list of row results
+        :param clock: function returning the current time in seconds (monotonic)
+        """
+        self.period = period
+        self.store_results = store_results
+        self.clock = clock
+        self.last_store = clock()
+        self.waiting = []  # completed futures whose results are not stored yet
+        self._seen = set()
+
+    def add(self, completed):
+        """Take note of completed futures (those already given are ignored) and store the waiting results if `period`
+        seconds passed since the last time."""
+        for future in completed:
+            if id(future) not in self._seen:
+                self._seen.add(id(future))
+                self.waiting.append(future)
+        if self.waiting and self.clock() - self.last_store >= self.period:
+            results = enb.parallel.get(self.waiting)
+            self.waiting = []
+            # Failed rows are reported when all the rows of the chunk are done
+            self.store_results([r for r in results if not isinstance(r, Exception)])
+            self.last_store = self.clock()
 
 
 class AdaptiveChunker:

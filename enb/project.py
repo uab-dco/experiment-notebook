@@ -908,7 +908,7 @@ def default_shm_size_args(engine_opts=()):
 
 
 #: Fraction of the host RAM that a stage container may use (also as RAM+swap, so that it never swaps)
-CONTAINER_MEMORY_FRACTION = 0.85
+CONTAINER_MEMORY_FRACTION = 0.95
 #: oom_score_adj of the stage containers: higher than the services of the host, so the kernel kills the stage first
 CONTAINER_OOM_SCORE_ADJ = 1000
 MEMORY_LIMIT_UNAVAILABLE_MESSAGE = (

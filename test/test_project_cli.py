@@ -128,6 +128,7 @@ class TestFirstRun(unittest.TestCase):
                 mock.patch.object(project, "memory_limit_unavailable_reason", return_value=None):
             args, message = project.memory_args("podman")
             self.assertIsNone(message)
+            self.assertEqual(0.95, project.CONTAINER_MEMORY_FRACTION)
             limit = int(100 * 2 ** 30 * project.CONTAINER_MEMORY_FRACTION)
             self.assertEqual([f"--oom-score-adj={project.CONTAINER_OOM_SCORE_ADJ}", f"--memory={limit}",
                               f"--memory-swap={limit}"], args)

@@ -215,6 +215,66 @@ class SavePeriodCase(unittest.TestCase):
         return sizes[:-1] if len(sizes) > 1 and sizes[-1] == total else sizes
 
 
+class SlowLastRowTable(atable.ATable):
+    """The last row takes long, and records how many rows are stored by the time it ends."""
+    slow_index = 7
+
+    def column_stored_meanwhile(self, index, row):
+        if index != self.slow_index:
+            return -1
+        time.sleep(3.0)
+        return enb.persistence_store.ParquetStore(self.persistence_folder, self.private_index_column).row_count
+
+
+class TestFinishedRowsAreStoredWhileTheChunkRuns(SavePeriodCase):
+    """A chunk may take much longer than expected: the rows that finish must not wait for it to be stored."""
+
+    def run_table(self, ram_fraction, **kwargs):
+        table = SlowLastRowTable(index="i", ram_fraction=ram_fraction, progress_report_period=0.1,
+                                 csv_support_path=os.path.join(self.tmp, "slow.csv"))
+        df = table.get_df(target_indices=list(range(8)), chunk_size=-1, **kwargs)  # a single chunk
+        store = enb.persistence_store.ParquetStore(table.persistence_folder, table.private_index_column)
+        return table, df, store
+
+    def check(self, ram_fraction):
+        _, df, store = self.run_table(ram_fraction)
+        # while the slow row ran, the other seven were already stored
+        self.assertEqual(7, list(df["stored_meanwhile"])[-1])
+        self.assertEqual(8, len(df))
+        self.assertEqual(8, store.row_count)  # each row stored once
+        # computing them again replaces the stored rows (also those stored while the chunk ran)
+        _, df, store = self.run_table(ram_fraction, overwrite=True)
+        self.assertEqual(8, list(df["stored_meanwhile"])[-1])
+        self.assertEqual(8, store.row_count)
+
+    def test_with_the_ram_aware_dispatch(self):
+        self.check(ram_fraction=0.9)
+
+    def test_without_a_ram_limit(self):
+        self.check(ram_fraction=0)
+
+    def test_the_saver_stores_the_new_results_once_per_period(self):
+        from unittest import mock
+        clock = [0.0]
+        stored = []
+        saver = atable._FinishedRowSaver(10, stored.append, clock=lambda: clock[0])
+        first, second = object(), object()
+        with mock.patch.object(enb.parallel, "get", lambda futures: [f"result {id(f)}" for f in futures]):
+            saver.add([first])
+            self.assertEqual([], stored)  # not yet
+            clock[0] = 11
+            saver.add([first, second])  # the first one is not taken twice
+            self.assertEqual([[f"result {id(first)}", f"result {id(second)}"]], stored)
+            clock[0] = 30
+            saver.add([first, second])
+            self.assertEqual(1, len(stored))  # nothing new
+        error = ValueError("failed row")
+        with mock.patch.object(enb.parallel, "get", lambda futures: [error]):
+            clock[0] = 60
+            saver.add([object()])
+        self.assertEqual([], stored[-1])  # failed rows are not stored
+
+
 class TestAdaptiveTable(SavePeriodCase):
     N = 600
 

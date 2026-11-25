@@ -63,6 +63,9 @@ class ProgressTracker(rich.live.Live):
     # Style for the incomplete portion of the progress bar
     style_bar_incomplete = "#252525"
     # Style for the dim line of the CPU, RAM, swap and disk bars, over which their filled part is drawn
+    # Style of the part of a bar that may not be used (reserved), and of the mark where it begins
+    style_bar_reserved = "#b98a5e"
+    style_bar_reserved_mark = "#e0ab78 bold"
     style_bar_track = "#5a5a5a"
     # Style for the bar once the task is finished
     style_bar_finished = "#f3ac05"
@@ -131,6 +134,9 @@ class ProgressTracker(rich.live.Live):
         self.nodes = []
         #: What the RAM dispatcher knows (see :func:`enb.ram_budget.dispatch_within_budget`), shown at the info level
         self.calibration = {}
+        #: Fraction of the RAM of this machine that the rows may not use, shown in the RAM bar, or None
+        self.ram_reserved = ram_reserved_fraction(atable) \
+            if enb.logger.level_active(enb.logger.level_info.name) else None
 
         row_progress_column = _RowProgressColumn(self)
         chunk_progress_column = _JobsProgressColumn(self)
@@ -397,22 +403,29 @@ def heat_style(fraction):
     return "#{:02x}{:02x}{:02x} bold".format(*HEAT_STOPS[-1][1])
 
 
-def labeled_bar(tracker, width, filled, label, fill_style=None):
+def labeled_bar(tracker, width, filled, label, fill_style=None, reserved=0):
     """Return the markup of a bar `width` characters wide: a dim thin outline (the track) whose first `filled`
     characters are a thick line in the filled style (`fill_style`, by default that of the tracker), with `label`
     centered in it (e.g. ' 24/36 ' or ' 34% '). The letters of the label follow the bar: they have the color of the
-    fill where they are over the filled part and the color of the text labels where they are over the track."""
+    fill where they are over the filled part and the color of the text labels where they are over the track.
+    The last `reserved` characters are a part that may not be used (e.g., the RAM above the limit of the rows): where
+    not filled, it is pale orange, and a `|` marks where it begins unless that would cover the label or its padding."""
     fill_style = fill_style or tracker.style_bar_complete
     label = label[:width]
     label_start = (width - len(label)) // 2
+    limit = width - max(0, min(width, reserved))
     bar_str = ""
     for position in range(width):
         in_label = label_start <= position < label_start + len(label)
         if position < filled:
             style, char = fill_style, label[position - label_start] if in_label else "━"
+        elif position >= limit:
+            style, char = tracker.style_bar_reserved, label[position - label_start] if in_label else "─"
         else:
             style, char = (tracker.style_text_label, label[position - label_start]) if in_label \
                 else (tracker.style_bar_track, "─")
+        if position == limit and not in_label:
+            style, char = tracker.style_bar_reserved_mark, "|"
         bar_str += f"[{style}]{char}[/{style}]"
     return bar_str
 
@@ -633,14 +646,10 @@ SCALE_DOUBLINGS = 4
 
 
 def effective_scale(tracker):
-    """The RAM scale of the dispatcher: the larger of min_ram_scale, what is measured and what is assumed for a big row
-    while no big row has finished."""
-    calibration = tracker.calibration
+    """The RAM scale of the dispatcher: the RAM expected for the running rows over the size of their inputs, at least
+    min_ram_scale."""
     minimum = getattr(tracker.atable, "min_ram_scale", 1.0) or 0.0
-    measured = minimum * calibration.get("factor", 1.0)
-    assumed = enb.ram_budget.UNMEASURED_BIG_ROW_SCALE * minimum if calibration.get("big_running") \
-        and not calibration.get("big_completed") else 0.0
-    return max(minimum, measured, assumed)
+    return max(minimum, tracker.calibration.get("scale") or 0.0)
 
 
 def scale_fraction(scale):
@@ -661,12 +670,13 @@ def scale_bar(tracker, width):
     return labeled_bar(tracker, width, round(width * fraction), text, heat_style(fraction))
 
 
-def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None):
+def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None, reserved=None):
     """Return the markup of bars that share `width` characters with one space between them, for the jobs and the CPU,
     RAM, swap and disk used in `usage` (see `system_usage`, plus the keys `cpu`, a fraction, and `jobs`, a tuple
     (running, allowed); values may be None). The label (e.g. "RAM: 18%" or "Jobs: 7/24") is inside each bar, which is
     filled in proportion to the usage, with the color of its heat (blue, green, orange, red) except the jobs bar, which
-    has the color of the rows bar. `labels` maps keys to a preferred label, used if it fits."""
+    has the color of the rows bar. `labels` maps keys to a preferred label, used if it fits. `reserved` maps keys to
+    the fraction at the right end of that bar that may not be used (see `labeled_bar`), e.g. {"ram": 0.1}."""
     def fraction(used, total):
         return None if used is None or not total else min(1.0, max(0.0, used / total))
     usage = usage or {}
@@ -697,7 +707,9 @@ def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None):
             text = f" {figure} "
         filled = 0 if not value else max(1, round(bar_width * value))
         style = None if value is None or key == "jobs" else heat_style(value)
-        parts.append(labeled_bar(tracker, bar_width, filled, text, style))
+        share = (reserved or {}).get(key) or 0.0
+        parts.append(labeled_bar(tracker, bar_width, filled, text, style,
+                                 reserved=max(1, round(bar_width * share)) if share > 0 else 0))
     return " ".join(parts)
 
 
@@ -829,13 +841,32 @@ class _RowProgressColumn(_ProgressTextColumn):
         return render_str
 
 
-def host_line(tracker, name, running, allowed, usage, width, indent=0, activity=None, detail=None):
+def ram_reserved_fraction(atable):
+    """Return the fraction of the RAM of this machine that the rows of `atable` may not use: above `ram_fraction`, or
+    above the memory limit of the cgroup (e.g., the container) of this process; None if there is no limit."""
+    try:
+        meter = enb.ram_budget.MemoryMeter()
+        ram_fraction = getattr(atable, "ram_fraction", 0)
+        if ram_fraction and not enb.parallel_ray.is_ray_enabled():
+            limit = meter.target(ram_fraction)
+        else:
+            limit = meter.cgroup_limit
+    except Exception:  # pylint: disable=broad-except
+        return None
+    if limit is None or limit >= meter.host_total:
+        return None
+    return 1.0 - limit / meter.host_total
+
+
+def host_line(tracker, name, running, allowed, usage, width, indent=0, activity=None, detail=None,
+              ram_reserved=None):
     """The line of a host. Its first cell is the MScale bar (see `scale_bar`) or, with several hosts (`name` is not
     None), the name of the host; then, on the same line, the bars of its jobs (the CPUs in use over the CPUs it has),
     CPU, RAM, swap and disk (see `usage_bars`; the last ones are dropped if the line is narrow). With an `activity`
     (see :meth:`ProgressTracker.activity`) its short gerund is shown in the jobs bar instead of the running/allowed
     count, and its `detail` (e.g. "saving 1000 rows") in the CPU bar, so that a step with no running jobs (e.g.
-    writing a checkpoint) does not look idle."""
+    writing a checkpoint) does not look idle. `ram_reserved` is the fraction of the RAM that may not be used, tinted at
+    the right end of the RAM bar."""
     if name is None:
         first_cell = scale_bar(tracker, FIRST_CELL_WIDTH)
     else:
@@ -851,7 +882,8 @@ def host_line(tracker, name, running, allowed, usage, width, indent=0, activity=
             labels["jobs"] = f" {activity} "
             if detail:
                 labels["cpu"] = f" CPU: {'-' if cpu is None else f'{100 * cpu:.0f}%'} | {activity} {detail} "
-        line += usage_bars(tracker, dict(usage or {}, jobs=(running, allowed)), rest, labels=labels)
+        line += usage_bars(tracker, dict(usage or {}, jobs=(running, allowed)), rest, labels=labels,
+                           reserved={"ram": ram_reserved} if ram_reserved else None)
     return line
 
 
@@ -875,7 +907,8 @@ class _JobsProgressColumn(_ProgressTextColumn):
         running, allowed = (head["running"], head["cpus"]) if head else (tracker.running_jobs, tracker.max_jobs)
         usage = dict(system_usage(), cpu=cpu_usage())
         return host_line(tracker, "head" if head else None, running, allowed, usage, width,
-                         activity=tracker.current_activity, detail=tracker.current_detail)
+                         activity=tracker.current_activity, detail=tracker.current_detail,
+                         ram_reserved=tracker.ram_reserved)
 
 
 class _RowProgressBar(_ProgressTextColumn):

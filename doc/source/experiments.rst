@@ -266,21 +266,24 @@ columns that measure time or memory.
 Preventing out-of-memory events (`ram_fraction` and `min_ram_scale`)
 --------------------------------------------------------------------
 
-Rows are computed in parallel, so several input files may be in memory at the same time. To avoid
-out-of-memory events, |enb| dispatches the rows to compute with a RAM budget (rows loaded from
-persistence are not affected):
+Rows are computed in parallel, so many of them may be using memory at the same time. To use as much of the memory as
+possible without running out of it, |enb| measures what each row needs and starts the rows to compute as they fit
+(rows loaded from persistence are not affected):
 
-- The weight of a row is the size of its input file (for an |Experiment|, the dataset file; any table whose index
-  is an existing path is handled the same way) times
-  `min_ram_scale`, a lower bound (`input_ram_scale` is its deprecated name). With 1 (default) |enb| assumes that
-  one full copy of the file is kept in RAM by each running row, 2 means two copies (e.g., the original and a
-  reconstruction), and 0.5 means at most half of the file. |enb| also measures the RAM that the worker processes use
-  and uses the larger of `min_ram_scale` and what it measures.
+- Each row measures, in its worker, the peak of the memory of the worker and of the programs it runs (e.g. an external
+  codec), above what the worker used before its first row. Memory shared among processes is divided among them.
+- From the rows that finish, |enb| learns how much RAM each kind of row needs: a fixed part plus a part proportional
+  to the size of its input (for an |Experiment|, the dataset file). The kind of a row is `ATable.row_ram_key(index)`:
+  by default, all the rows of a table are of the same kind; in an |Experiment|, the rows of the tasks of each class.
 - Rows are started in order, so the rows of the same file (the order of dispatch is controlled by the
   `dispatch_order` attribute of |Experiment|, all the tasks of a file together by default) tend to run together
-  and read the same, cached, file. A new row only starts when the total weight of the running rows
-  plus its own fits in `ram_fraction` (0.8 by default) of the RAM available when the chunk starts, also limited
-  by the cgroup memory limit, if any. A row always runs if it is the only one running.
+  and read the same, cached, file. A new row only starts when the memory in use (or what is expected for the running
+  rows, if that is more) plus what the new row is expected to need is within `ram_fraction` (0.9 by default) of the
+  memory of the machine (and within 97% of the cgroup memory limit, if any). A row always runs if it is the only one.
+- While no row of a kind and input size finished, only 2 such rows run at once (the number doubles every 30 seconds),
+  and each is assumed to need at least what the running rows use on average.
+- `min_ram_scale` (1 by default) is a lower bound: a row counts for at least the size of its input times it
+  (`input_ram_scale` is its deprecated name).
 - A `ram_fraction` of 0 disables the limit. It is not applied when ray is used.
 
 Both can be passed to the initializer of the table or experiment (subclasses of |Experiment| should accept them
@@ -290,10 +293,10 @@ and pass them on)::
 
 When they are not given (or are ``None``), the `--ram_fraction` and `--min_ram_scale` command-line
 options (or the entries of `enb.ini`) are used. Custom tables with a different notion of input can override
-`ATable.row_input_bytes(index)`, which returns the weight of a row before scaling. By default, if the index
-(or the first element of a tuple or list index, as in an |Experiment|) is an existing path, the size of the file
-it finally points to is used (symbolic links are dereferenced); otherwise the weight is 0, and if no row has a
-known size no limit is applied.
+`ATable.row_input_bytes(index)`, the input size of a row in bytes, and `ATable.row_ram_key(index)`, its kind. By
+default, if the index (or the first element of a tuple or list index, as in an |Experiment|) is an existing path, the
+size is that of the file it finally points to (symbolic links are dereferenced); otherwise it is 0, and what the rows
+of that kind need is learned all the same.
 
 What's next?
 ------------
