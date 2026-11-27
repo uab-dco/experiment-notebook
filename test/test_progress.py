@@ -311,16 +311,16 @@ class TestPanelColumns(unittest.TestCase):
             with mock.patch.object(reporting, "cpu_usage", return_value=0.25):
                 _, line = self.lines(tracker, 80)
             self.assertNotIn("1000 rows", line)
-        # the reasons why the dispatcher holds rows back
-        for status in (reporting.Status.MEASURING, reporting.Status.RAM_LOW):
+        # while the first rows of a kind or size are measured, the count is not the final one
+        model.update_calibration(dict(scale=None, hold=reporting.Status.MEASURING))
+        _, line = self.lines(tracker, 130)
+        self.assertIn(f" {reporting.Status.MEASURING.value} ", self.jobs_bar(tracker, line))
+        # with no RAM for more rows, the number of running jobs is what is shown
+        for status in (reporting.Status.RAM_FULL, reporting.Status.RAM_LOW):
             model.update_calibration(dict(scale=None, hold=status))
             _, line = self.lines(tracker, 130)
-            self.assertIn(f" {status.value} ", self.jobs_bar(tracker, line))
-        # with the RAM full, the number of running jobs is what is shown
-        model.update_calibration(dict(scale=None, hold=reporting.Status.RAM_FULL))
-        _, line = self.lines(tracker, 130)
-        self.assertIn(" Jobs: 6/12 ", self.jobs_bar(tracker, line))
-        self.assertNotIn(reporting.Status.RAM_FULL.value, line)
+            self.assertIn(" Jobs: 6/12 ", self.jobs_bar(tracker, line))
+            self.assertNotIn(status.value, line)
         model.update_calibration(dict(scale=None, hold=None))
         _, line = self.lines(tracker, 130)
         self.assertIn(" Jobs: 6/12 ", line)

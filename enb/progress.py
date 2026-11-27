@@ -570,7 +570,7 @@ def host_line(tracker, name, running, allowed, usage, width, indent=0, status=No
     `usage_bars`; the last ones are dropped if the line is narrow). With several hosts (`name` is not None), the line
     starts with the name of the host. With a `status` (see :class:`enb.reporting.Status`) its text takes the place of the
     jobs count (the bar stays filled by the running jobs), and its `detail` (e.g. "1000 rows") is shown in the CPU bar.
-    RAM_FULL is not written: the count is kept, to show how many jobs the RAM allows.
+    RAM_FULL and RAM_LOW are not written: the count is kept, to show how many jobs the RAM allows.
     `ram_scale` is the RAM scale of the dispatcher, shown in the label of the RAM bar as `RAM (x4.4): 40%`.
     `ram_reserved` is the fraction of the RAM that may not be used, tinted at the right end of the RAM bar."""
     line = " " * indent
@@ -578,7 +578,7 @@ def host_line(tracker, name, running, allowed, usage, width, indent=0, status=No
     if rest >= 6:
         cpu = (usage or {}).get("cpu")
         labels = {}
-        if status and status != reporting.Status.RAM_FULL:
+        if status and status not in (reporting.Status.RAM_FULL, reporting.Status.RAM_LOW):
             labels["jobs"] = f" {status} "
             if detail:
                 labels["cpu"] = f" CPU: {'-' if cpu is None else f'{100 * cpu:.0f}%'} | {status} {detail} "
