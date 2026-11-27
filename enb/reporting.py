@@ -55,6 +55,7 @@ import enum
 import math
 import os
 import shutil
+import socket
 import threading
 import time
 import weakref
@@ -117,6 +118,8 @@ class ProgressSnapshot:
     usage: dict
     #: With a ray cluster with remote nodes (and if `watch_nodes` was called), one dict per node, the head first
     nodes: list
+    #: What each host did so far (if `watch_summary` was called), see :attr:`TableProgress.summary`
+    summary: list
 
 
 class Reporter:
@@ -224,6 +227,43 @@ def create_progress(table, row_count, chunk_size):
     return progress if progress.reporters else None
 
 
+class _HostUse:
+    """What a host did while a progress was reported: the jobs and CPU over time, and the peaks of RAM and swap."""
+
+    def __init__(self, name, head):
+        self.name, self.head = name, head
+        self.cpus = 0
+        self.job_seconds = self.jobs_time = 0.0
+        self.cpu_seconds = self.cpu_time = 0.0
+        self.totals = {"ram": None, "swap": None}
+        self.peaks = {"ram": None, "swap": None}
+
+    def add(self, seconds, job_seconds, cpus, cpu, usage):
+        """Add `seconds` during which `job_seconds` of jobs ran on a host with `cpus`, with the CPU fraction `cpu` and
+        the `usage` (see :func:`system_usage`) read at their end; `cpu`, `usage` and its values may be None."""
+        self.cpus = cpus or self.cpus
+        self.job_seconds += job_seconds
+        self.jobs_time += seconds
+        if cpu is not None:
+            self.cpu_seconds += cpu * seconds
+            self.cpu_time += seconds
+        for kind in self.peaks:
+            used = (usage or {}).get(f"{kind}_used")
+            if used is not None:
+                self.peaks[kind] = used if self.peaks[kind] is None else max(self.peaks[kind], used)
+                self.totals[kind] = usage.get(f"{kind}_total")
+
+    def forget_jobs(self):
+        self.job_seconds = self.jobs_time = 0.0
+
+    def as_dict(self):
+        return dict(name=self.name, head=self.head, cpus=self.cpus,
+                    jobs=self.job_seconds / self.jobs_time if self.jobs_time else 0.0,
+                    cpu=self.cpu_seconds / self.cpu_time if self.cpu_time else None,
+                    ram_peak=self.peaks["ram"], ram_total=self.totals["ram"],
+                    swap_peak=self.peaks["swap"], swap_total=self.totals["swap"])
+
+
 class TableProgress:
     """The model of the progress of the get_df call of a table: written by the table, read by the reporters."""
 
@@ -231,6 +271,8 @@ class TableProgress:
     MAX_JOBS_REFRESH_SECONDS = 2
     #: The speed is that of the rows completed during these last seconds
     SPEED_PERIOD = 30.0
+    #: Seconds between two readings for the summary of the use of the hosts (see `watch_summary`)
+    SUMMARY_PERIOD = 2.0
 
     def __init__(self, table, row_count: int, chunk_size: int, reporters=()):
         """
@@ -265,6 +307,9 @@ class TableProgress:
         self._ram_reserved = False  # not computed yet
         self._started_at = time.monotonic()
         self._stopped_at = None
+        self._job_seconds = 0.0  # integral of running_jobs over time, up to _jobs_changed_at
+        self._jobs_changed_at = self._started_at
+        self._host_use = None  # {None for this machine, or the name of a remote node: _HostUse}, if watched
         self._samples = collections.deque(maxlen=1000)  # (time, rows completed since the previous sample)
 
     def __enter__(self):
@@ -275,9 +320,12 @@ class TableProgress:
         self._stopped_at = time.monotonic()
         if self._nodes_thread is not None:
             self._nodes_thread.stopped.set()
+        self.sample_summary(last=True)
         self._notify("on_stop")
 
     def _notify(self, method_name):
+        if method_name == "on_change":
+            self.sample_summary()
         for reporter in list(self.reporters):
             if reporter not in self.reporters:
                 continue  # dropped meanwhile
@@ -314,10 +362,15 @@ class TableProgress:
         """Set the number of jobs (rows being computed) that are running at this moment. It is capped to the number of
         jobs that can run at the same time."""
         self._refresh_max_jobs()
+        now = time.monotonic()
+        self._job_seconds, self._jobs_changed_at = self._total_job_seconds(now), now
         self.running_jobs = max(0, min(self.max_jobs, running_jobs))
         if not self.running_jobs:
             self.calibration.pop("hold", None)  # nothing is held back if nothing runs
         self._notify("on_change")
+
+    def _total_job_seconds(self, now):
+        return self._job_seconds + self.running_jobs * (now - self._jobs_changed_at)
 
     def _refresh_max_jobs(self):
         """With ray, the number of jobs that can run at the same time is the number of CPUs of the whole cluster
@@ -448,6 +501,57 @@ class TableProgress:
             self._nodes_thread = _NodesThread(self)
             self._nodes_thread.start()
 
+    def watch_summary(self):
+        """Start keeping the summary of what each host does (see `summary`). Reporters that show it call this in
+        on_start. It is read when the table reports changes and whenever `sample_summary` is called."""
+        if self._host_use is None:
+            now = time.monotonic()
+            cpu_usage()  # the next reading measures from here
+            self._watched_at = self._sampled_at = now
+            self._sampled_job_seconds = self._total_job_seconds(now)
+            self._host_use = {}
+
+    def sample_summary(self, last=False):
+        """Add the current use of the hosts to the summary, at most once per SUMMARY_PERIOD (or now, if it is the `last`
+        reading, made when the computation stops). Reporters that show the summary call this when they refresh what they
+        show, as a table may report no change for a long time. It does nothing unless `watch_summary` was called."""
+        if self._host_use is None or (self._stopped_at is not None and not last):
+            return
+        now = time.monotonic()
+        seconds = now - self._sampled_at
+        if not last and seconds < self.SUMMARY_PERIOD:
+            return
+        self._sampled_at = now
+        job_seconds = self._total_job_seconds(now)
+        local_job_seconds, self._sampled_job_seconds = job_seconds - self._sampled_job_seconds, job_seconds
+        nodes = self.nodes
+        if len(nodes) > 1:
+            if not any(key is not None for key in self._host_use) and None in self._host_use:
+                self._host_use[None].forget_jobs()  # they were those of the whole cluster
+            for node in nodes:
+                key = None if node["head"] else node["name"]
+                use = self._host_use.setdefault(key, _HostUse(node["name"], node["head"]))
+                use.add(seconds, node["running"] * seconds, node["cpus"], node.get("cpu"), node.get("usage"))
+        else:
+            use = self._host_use.setdefault(None, _HostUse(socket.gethostname(), True))
+            # a reading of less than a second after the first one measures nothing
+            use.add(seconds, local_job_seconds, self.max_jobs,
+                    cpu_usage() if now - self._watched_at >= 1.0 else None, system_usage())
+
+    @property
+    def stopped(self):
+        """True once the computation ended."""
+        return self._stopped_at is not None
+
+    @property
+    def summary(self):
+        """What each host did since `watch_summary` was called (an empty list if it was not), this machine first: dicts
+        with `name`, `head` (True for this machine), `cpus`, `jobs` (average of the running ones), `cpu` (average
+        fraction, or None), `ram_peak`, `ram_total`, `swap_peak` and `swap_total` (bytes, or None). The averages are
+        over time, and the peaks those of the readings, one every SUMMARY_PERIOD seconds at most."""
+        uses = list((self._host_use or {}).values())
+        return [use.as_dict() for use in sorted(uses, key=lambda use: (not use.head, use.name))]
+
     def snapshot(self):
         """Return a :class:`ProgressSnapshot` of this moment."""
         status = self.status
@@ -457,7 +561,8 @@ class TableProgress:
             max_jobs=self.max_jobs, status=None if status is None else status.value,
             status_detail=self.status_detail, rows_per_second=self.speed, remaining_seconds=self.time_remaining,
             elapsed_seconds=self.elapsed, finished=self.finished, ram_scale=self.ram_scale,
-            ram_reserved=self.ram_reserved, usage=self.host_usage(), nodes=[dict(node) for node in self.nodes])
+            ram_reserved=self.ram_reserved, usage=self.host_usage(), nodes=[dict(node) for node in self.nodes],
+            summary=self.summary)
 
 
 # ---------------------------------------------------------------------------------------------------------------------

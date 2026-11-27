@@ -151,7 +151,8 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         self.lower_progress.add_task("Chunk", total=None)
 
         # Display the rows bar; with the info level, below it one line per host (this machine, and the remote nodes of a
-        # ray cluster) with all its bars: jobs, (with several hosts, the name of the host,) CPU, RAM, swap and disk
+        # ray cluster) with (with several hosts, its name and) all its bars: jobs, CPU, RAM, swap and disk. Once done,
+        # these lines have the average jobs and CPU and the peak RAM and swap of each host
         rows = [self.upper_progress]
         if enb.logger.level_active(enb.logger.level_info.name):
             rows.append(self.lower_progress)
@@ -193,9 +194,11 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         ConsoleReporter._current_instance_stack.append(self)
 
     def on_start(self, progress):
-        """Show the box. With the info level, also what the nodes of a ray cluster do."""
+        """Show the box. With the info level, also what the nodes of a ray cluster do, and once it is done, the summary
+        of what each host did."""
         if enb.logger.level_active(enb.logger.level_info.name):
             progress.watch_nodes()
+            progress.watch_summary()
         self.start()
 
     def on_change(self, progress):
@@ -369,12 +372,14 @@ class _FlexRenderable:
 
 #: Bars of a host: key, label
 HOST_BARS = (("jobs", "Jobs"), ("cpu", "CPU"), ("ram", "RAM"), ("swap", "Swap"), ("disk", "Disk"))
+#: Bars of the summary of a host, shown once the computation is done: key, label
+SUMMARY_BARS = (("jobs", "Avg jobs"), ("cpu", "Avg CPU"), ("ram", "Peak RAM"), ("swap", "Peak swap"))
 #: The bars whose width fits their label; the others share the rest of the line
 FITTED_BARS = ("jobs", "swap", "disk")
 #: Narrowest bar that shares the rest of the line; if the bars of a host do not fit, the last ones (disk, swap, RAM,
 #: CPU) are dropped
 MIN_BAR_WIDTH = 10
-#: Width of the name of the host, shown after its jobs bar with several hosts
+#: Width of the name of the host, shown before its bars with several hosts
 HOST_NAME_WIDTH = 16
 
 
@@ -383,16 +388,16 @@ def fitted_width(label):
     return len(label) + 2
 
 
-def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None, reserved=None, before_cpu=None):
+def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None, reserved=None, host=None):
     """Return the markup of bars that share `width` characters with one space between them, for the jobs and the CPU,
     RAM, swap and disk used in `usage` (see `enb.reporting.system_usage`, plus the keys `cpu`, a fraction, and `jobs`,
     a tuple (running, allowed); values may be None). The label (e.g. "RAM: 18%" or "Jobs: 7/24") is inside each bar,
     which is filled in proportion to the usage, with the color of its heat (blue, green, orange, red) except the jobs
-    bar, which has the color of the rows bar. The jobs, swap and disk bars fit their longest label (see `FITTED_BARS`);
-    the others share the rest. `labels` maps keys to a preferred label, or a list of them in order of preference: the
+    bar, which has the color of the rows bar. The jobs bar fits its longest label, and the swap and disk bars the one
+    they have now, so that both have the same padding around it (see `FITTED_BARS`); the others share the rest. `labels` maps keys to a preferred label, or a list of them in order of preference: the
     first one that fits is used. `reserved` maps keys to the fraction at the right end of that bar that may not be used
-    (see `labeled_bar`), e.g. {"ram": 0.1}. `before_cpu` is markup of HOST_NAME_WIDTH characters (the name of a host)
-    placed after the jobs bar."""
+    (see `labeled_bar`), e.g. {"ram": 0.1}. `host` is markup of HOST_NAME_WIDTH characters (the name of a host)
+    placed before the bars."""
     def fraction(used, total):
         return None if used is None or not total else min(1.0, max(0.0, used / total))
     usage = usage or {}
@@ -403,9 +408,21 @@ def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None, reserved=None
                      ram=fraction(usage.get("ram_used"), usage.get("ram_total")),
                      swap=fraction(usage.get("swap_used"), usage.get("swap_total")),
                      disk=fraction(usage.get("disk_used"), usage.get("disk_total")))
-    fitted = dict(jobs=tracker.jobs_bar_width(), swap=fitted_width(" Swap: 100% "),
-                  disk=fitted_width(" Disk: 100% "))
-    name_width = 0 if before_cpu is None else HOST_NAME_WIDTH + 1
+    def figure_of(key):
+        if key == "jobs":
+            return f"{running}/{allowed}"
+        return "-" if fractions[key] is None else f"{100 * fractions[key]:.0f}%"
+
+    def preferred_labels(key):
+        preferred = (labels or {}).get(key) or []
+        return [preferred] if isinstance(preferred, str) else list(preferred)
+
+    fitted = {key: fitted_width((preferred_labels(key) or [f" {label}: {figure_of(key)} "])[0])
+              for key, label in bars if key in FITTED_BARS}
+    if "jobs" in fitted:
+        # the same width whatever the count, with room for a longer name than "Jobs"
+        fitted["jobs"] = tracker.jobs_bar_width() + len(dict(bars)["jobs"]) - len("Jobs")
+    name_width = 0 if host is None else HOST_NAME_WIDTH + 1
 
     def needed(chosen):
         return sum(fitted.get(key, MIN_BAR_WIDTH) for key, _ in chosen) + len(chosen) - 1 + name_width
@@ -417,17 +434,13 @@ def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None, reserved=None
     left = width - (len(bars) - 1) - name_width - sum(fitted[key] for key, _ in bars if key in FITTED_BARS)
     base, extra = divmod(max(0, left), len(shared)) if shared else (0, 0)
     widths = {key: base + (1 if position < extra else 0) for position, key in enumerate(shared)}
-    parts = []
+    parts = [] if host is None else [host]
     for key, label in bars:
         bar_width = widths[key] if key in widths else min(fitted[key], max(1, width - name_width))
         value = fractions[key]
-        if key == "jobs":
-            figure = f"{running}/{allowed}"
-        else:
-            figure = "-" if value is None else f"{100 * value:.0f}%"
+        figure = figure_of(key)
         text = f" {label}: {figure} "
-        preferred = (labels or {}).get(key) or []
-        fitting = [t for t in ([preferred] if isinstance(preferred, str) else preferred) if len(t) <= bar_width]
+        fitting = [t for t in preferred_labels(key) if len(t) <= bar_width]
         if fitting:
             text = fitting[0]
         elif len(text) > bar_width:
@@ -437,8 +450,6 @@ def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None, reserved=None
         share = (reserved or {}).get(key) or 0.0
         parts.append(labeled_bar(tracker, bar_width, filled, text, style,
                                  reserved=max(1, round(bar_width * share)) if share > 0 else 0))
-        if key == "jobs" and before_cpu is not None:
-            parts.append(before_cpu)
     return " ".join(parts)
 
 
@@ -532,17 +543,36 @@ class _RowProgressColumn(_ProgressTextColumn):
         return rich.progress.Text.from_markup(self.get_render_str())
 
 
+def host_name_markup(tracker, name):
+    """The name of a host as shown before its bars, or None if `name` is None."""
+    if name is None:
+        return None
+    return f"[{tracker.style_text_label}]{name[:HOST_NAME_WIDTH]:<{HOST_NAME_WIDTH}}[/{tracker.style_text_label}]"
+
+
+def summary_line(tracker, name, entry, width, indent=0, ram_reserved=None):
+    """The line of a host once the computation is done: bars like those of `host_line` with the average jobs and CPU and
+    the peak RAM and swap of the `entry` of :attr:`enb.reporting.TableProgress.summary`. `name` as in `host_line`."""
+    line = " " * indent
+    rest = width - indent
+    if rest >= 6:
+        usage = dict(jobs=(int(round(entry["jobs"])), entry["cpus"]), cpu=entry["cpu"],
+                     ram_used=entry["ram_peak"], ram_total=entry["ram_total"],
+                     swap_used=entry["swap_peak"], swap_total=entry["swap_total"])
+        line += usage_bars(tracker, usage, rest, bars=SUMMARY_BARS, host=host_name_markup(tracker, name),
+                           reserved={"ram": ram_reserved} if ram_reserved else None)
+    return line
+
+
 def host_line(tracker, name, running, allowed, usage, width, indent=0, status=None, detail=None,
               ram_reserved=None, ram_scale=None):
     """The line of a host: the bars of its jobs (the CPUs in use over the CPUs it has), CPU, RAM, swap and disk (see
-    `usage_bars`; the last ones are dropped if the line is narrow). With several hosts (`name` is not None), the name of
-    the host follows the jobs bar. With a `status` (see :class:`enb.reporting.Status`) its text takes the place of the
+    `usage_bars`; the last ones are dropped if the line is narrow). With several hosts (`name` is not None), the line
+    starts with the name of the host. With a `status` (see :class:`enb.reporting.Status`) its text takes the place of the
     jobs count (the bar stays filled by the running jobs), and its `detail` (e.g. "1000 rows") is shown in the CPU bar.
     RAM_FULL is not written: the count is kept, to show how many jobs the RAM allows.
     `ram_scale` is the RAM scale of the dispatcher, shown in the label of the RAM bar as `RAM (x4.4): 40%`.
     `ram_reserved` is the fraction of the RAM that may not be used, tinted at the right end of the RAM bar."""
-    before_cpu = None if name is None else (f"[{tracker.style_text_label}]{name[:HOST_NAME_WIDTH]:<{HOST_NAME_WIDTH}}"
-                                            f"[/{tracker.style_text_label}]")
     line = " " * indent
     rest = width - indent
     if rest >= 6:
@@ -557,7 +587,8 @@ def host_line(tracker, name, running, allowed, usage, width, indent=0, status=No
             figure = "-" if used is None or not total else f"{100 * min(1.0, used / total):.0f}%"
             labels["ram"] = f" RAM (x{round(ram_scale, 1):g}): {figure} "
         line += usage_bars(tracker, dict(usage or {}, jobs=(running, allowed)), rest, labels=labels,
-                           reserved={"ram": ram_reserved} if ram_reserved else None, before_cpu=before_cpu)
+                           reserved={"ram": ram_reserved} if ram_reserved else None,
+                           host=host_name_markup(tracker, name))
     return line
 
 
@@ -577,10 +608,15 @@ class _JobsProgressColumn(_ProgressTextColumn):
         tracker = self.progress_tracker
         progress = tracker.progress
         width = width or self.DEFAULT_WIDTH
+        progress.sample_summary()  # this is called each time the box is refreshed
+        summary = progress.summary if progress.stopped else []
+        if summary:
+            return summary_line(tracker, summary[0]["name"] if len(summary) > 1 else None, summary[0], width,
+                                ram_reserved=progress.ram_reserved)
         # With remote nodes, this line is that of the head (the jobs and CPUs of the head), the others are below
         head = next((node for node in progress.nodes if node["head"]), None) if len(progress.nodes) > 1 else None
         running, allowed = (head["running"], head["cpus"]) if head else (progress.running_jobs, progress.max_jobs)
-        return host_line(tracker, "head" if head else None, running, allowed, progress.host_usage(), width,
+        return host_line(tracker, head["name"] if head else None, running, allowed, progress.host_usage(), width,
                          status=progress.status, detail=progress.status_detail,
                          ram_reserved=progress.ram_reserved, ram_scale=None if head else progress.ram_scale)
 
@@ -629,10 +665,13 @@ class _NodeBlocks:
     def lines(self, width):
         """The markup of the lines, for a panel `width` characters wide."""
         tracker = self.progress_tracker
+        indent = 2  # the leading separator column and the padding, as in the line of the head
+        summary = tracker.progress.summary if tracker.progress.stopped else []
+        if summary:
+            return [summary_line(tracker, entry["name"], entry, width, indent=indent) for entry in summary[1:]]
         nodes = tracker.progress.nodes
         if len(nodes) < 2:
             return []
-        indent = 2  # the leading separator column and the padding, as in the line of the head
         return [host_line(tracker, node["name"], node["running"], node["cpus"],
                           dict(node.get("usage") or {}, cpu=node.get("cpu")), width, indent=indent)
                 for node in nodes if not node["head"]]

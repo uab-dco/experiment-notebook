@@ -905,7 +905,7 @@ def cluster_cpu_count():
 
 def nodes_snapshot():
     """Return a list with a dict per alive node of the ray cluster, the head first (then by name): `ip`, `hostname`,
-    `name` (the address in the cluster CSV for the remote nodes, "head" for the head), `cpus`, `running` (CPUs in use
+    `name` (the address in the cluster CSV for the remote nodes, the host name for the head), `cpus`, `running` (CPUs in use
     now, i.e. the jobs) and `head`. Return None if ray is not in use, not started yet, or cannot be asked."""
     if not _ray_present or not is_ray_enabled() or not ray.is_initialized():
         return None
@@ -929,7 +929,7 @@ def nodes_snapshot():
             hostname = node.get("NodeManagerHostname", "") or ip
             snapshot.append(dict(ip=ip, hostname=hostname, head=ip == head_ip, cpus=int(cpus),
                                  running=max(0, int(round(cpus - free))),
-                                 name="head" if ip == head_ip else names.get(ip) or hostname))
+                                 name=hostname if ip == head_ip else names.get(ip) or hostname))
         snapshot.sort(key=lambda node: (not node["head"], node["name"]))
         return snapshot
     except Exception as ex:  # pylint: disable=broad-except
