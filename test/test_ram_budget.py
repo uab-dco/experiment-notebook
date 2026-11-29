@@ -193,6 +193,63 @@ class TestDispatch(DispatcherCase):
             self.assertEqual({"scale", "row_bytes", "started", "hold", "used", "target"}, set(report))
 
 
+class TestSharedPeaks(DispatcherCase):
+    """What is planned for rows that do not need their peaks at the same time."""
+
+    class SwapMeter(FakeMeter):
+        def __init__(self, free, **kwargs):
+            super().__init__(**kwargs)
+            self.free = free
+
+        def swap_free(self):
+            return self.free
+
+    def concurrency(self, typical, swap):
+        FakeFuture.running, FakeFuture.concurrency = {}, []  # several dispatches per test
+        model = ram_budget.MemoryModel()
+        for _ in range(200):
+            model.observe(None, 0, 8 * GB, typical)
+        self.dispatch([8 * GB] * 40, 80 * GB, state=dict(model=model), meter=self.SwapMeter(swap, visible=False),
+                      details_of=lambda future: (typical, 0, False))
+        return max(FakeFuture.concurrency) + 1
+
+    def test_more_rows_run_if_they_use_less_than_their_peak_and_there_is_swap(self):
+        sum_of_peaks = self.concurrency(typical=8 * GB, swap=100 * GB)  # rows that always need their peak
+        self.assertEqual(sum_of_peaks, self.concurrency(typical=4 * GB, swap=0))  # nothing to absorb the peaks
+        shared = self.concurrency(typical=4 * GB, swap=100 * GB)
+        self.assertGreaterEqual(shared, sum_of_peaks + 2)
+        self.assertLess(shared, 2 * sum_of_peaks)  # never planned below what they typically use
+        # little swap: little more than without it
+        self.assertEqual(sum_of_peaks + 1, self.concurrency(typical=4 * GB, swap=2 * 9 * GB))
+
+    def test_the_discount(self):
+        self.assertEqual(0, ram_budget._unshared_ram(4 * GB, 16 * GB ** 2, 100 * GB))  # one row: its peak
+        self.assertAlmostEqual(3 * 4 * GB, ram_budget._unshared_ram(9 * 4 * GB, 9 * (4 * GB) ** 2, 100 * GB), delta=1)
+        self.assertEqual(GB, ram_budget._unshared_ram(9 * 4 * GB, 9 * (4 * GB) ** 2, GB))
+
+    def test_what_the_workers_keep_adds_to_the_ram_in_use_with_no_rows(self):
+        # the workers keep 4 GB more after their first row, which the next ones do not need again
+        for retained, expected in ((0, 11), (4 * GB, 6)):
+            with self.subTest(retained=retained):
+                FakeFuture.running, FakeFuture.concurrency = {}, []
+                meter = FakeMeter(visible=False)
+                # (no rows running only before the first one, as rows of different lengths overlap)
+                meter.used = lambda: 90 * GB if FakeFuture.running else 0
+                finished = []
+
+                def details(future):
+                    finished.append(future)
+                    return None, retained if len(finished) <= 10 else 0, False
+
+                starters = [(lambda i=i: FakeFuture(i, 8 * GB, 2 + i % 7)) for i in range(80)]
+                with mock.patch.object(enb.parallel, "get_completed_pending_ids", fake_get_completed_pending_ids):
+                    ram_budget.dispatch_within_budget(
+                        starters, [0] * 80, 100 * GB, state=dict(model=measured_model(8 * GB)), meter=meter,
+                        footprint_of=lambda future: 8 * GB, details_of=details)
+                # 11 rows of 8.8 GB fit in 100 GB, and only 6 once the workers keep 40 GB
+                self.assertEqual(expected, max(FakeFuture.concurrency[30:70]) + 1)
+
+
 class TestWhyRowsAreHeld(DispatcherCase):
     def reasons(self, footprints, **kwargs):
         reports = []
@@ -281,6 +338,37 @@ class TestMemoryModel(unittest.TestCase):
         self.assertEqual(8 * GB, model.estimate("k", GB, min_scale=8))
 
 
+class TestFirstRows(unittest.TestCase):
+    def test_the_first_row_of_a_worker_only_counts_while_there_is_nothing_else(self):
+        model = ram_budget.MemoryModel()
+        model.observe("k", GB, 9 * GB, first=True)
+        self.assertTrue(model.is_measured("k", GB))
+        self.assertAlmostEqual(1.1 * 9 * GB, model.estimate("k", GB), delta=1)
+        model.observe("k", GB, 0)  # a row too short to be sampled does not tell what rows need
+        self.assertAlmostEqual(1.1 * 9 * GB, model.estimate("k", GB), delta=1)
+        self.assertTrue(model.observe("k", GB, 5 * GB))
+        self.assertAlmostEqual(1.1 * 5 * GB, model.estimate("k", GB), delta=1)
+        model.observe("k", GB, 12 * GB, first=True)  # and then first rows do not count
+        self.assertAlmostEqual(1.1 * 5 * GB, model.estimate("k", GB), delta=1)
+
+    def test_a_first_row_counts_if_the_others_needed_nothing(self):
+        model = ram_budget.MemoryModel()
+        model.observe("k", GB, 0)
+        self.assertTrue(model.observe("k", GB, 9 * GB, first=True))
+        self.assertAlmostEqual(1.1 * 9 * GB, model.estimate("k", GB), delta=1)
+
+    def test_typical_ratio(self):
+        model = ram_budget.MemoryModel()
+        self.assertEqual(1.0, model.typical_ratio("k", GB))
+        for _ in range(100):
+            model.observe("k", GB, 8 * GB, 4 * GB)
+        self.assertAlmostEqual(0.5, model.typical_ratio("k", GB), places=3)
+        for _ in range(100):  # rows that need their peak all the time
+            model.observe("k", GB, 8 * GB, 8 * GB)
+        self.assertAlmostEqual(1.0, model.typical_ratio("k", GB), places=3)
+        self.assertEqual(1.0, model.typical_ratio("k", 100 * GB))
+
+
 class TestMeasuringRows(unittest.TestCase):
     """What a worker measures for each row (in this process here)."""
 
@@ -288,8 +376,8 @@ class TestMeasuringRows(unittest.TestCase):
         patcher = mock.patch.object(ram_budget, "SAMPLE_PERIOD", 0.05)
         patcher.start()
         self.addCleanup(patcher.stop)
-        ram_budget._samplers.clear()
-        self.addCleanup(ram_budget._samplers.clear)
+        sys.__dict__.pop(ram_budget.SAMPLER_ATTRIBUTE, None)
+        self.addCleanup(sys.__dict__.pop, ram_budget.SAMPLER_ATTRIBUTE, None)
 
     def footprint(self, compute):
         def row():
@@ -313,6 +401,50 @@ class TestMeasuringRows(unittest.TestCase):
 
         self.assertGreater(self.footprint(compute), 200 * MB)
 
+    def attributes(self, compute):
+        def row():
+            compute()
+            return pd.Series({"a": 1})
+
+        return ram_budget.run_measured(row).attrs
+
+    def test_what_the_worker_already_held_is_not_part_of_the_next_rows(self):
+        kept = []
+
+        def keeps():
+            kept.append(bytearray(b"x") * (300 * MB))
+            time.sleep(0.7)
+
+        first = self.attributes(keeps)
+        self.assertTrue(first[ram_budget.FIRST_ROW_ATTRIBUTE])
+        self.assertGreater(first[ram_budget.RETAINED_ATTRIBUTE], 200 * MB)
+        second = self.attributes(lambda: time.sleep(0.7))
+        self.assertFalse(second[ram_budget.FIRST_ROW_ATTRIBUTE])
+        self.assertLess(second[ram_budget.FOOTPRINT_ATTRIBUTE], 100 * MB)
+        self.assertLess(abs(second[ram_budget.RETAINED_ATTRIBUTE]), 100 * MB)
+
+        def releases():
+            kept.clear()
+            time.sleep(0.7)
+
+        self.assertLess(self.attributes(releases)[ram_budget.RETAINED_ATTRIBUTE], -200 * MB)
+
+    def test_the_typical_ram_of_a_row_is_its_average(self):
+        def short_peak():
+            time.sleep(0.5)
+            data = bytearray(b"x") * (300 * MB)
+            time.sleep(0.2)
+            del data
+            time.sleep(1.5)
+
+        attributes = self.attributes(short_peak)
+        self.assertGreater(attributes[ram_budget.FOOTPRINT_ATTRIBUTE], 200 * MB)
+        self.assertLess(attributes[ram_budget.TYPICAL_ATTRIBUTE], 150 * MB)
+        # with too few samples, the peak
+        with mock.patch.object(ram_budget, "MIN_TYPICAL_SAMPLES", 10 ** 6):
+            attributes = self.attributes(short_peak)
+        self.assertEqual(attributes[ram_budget.FOOTPRINT_ATTRIBUTE], attributes[ram_budget.TYPICAL_ATTRIBUTE])
+
     def test_short_rows_are_not_sampled(self):
         self.assertEqual(0, self.footprint(lambda: None))
 
@@ -334,25 +466,26 @@ class TestMemoryMeter(unittest.TestCase):
         self.assertGreater(meter.host_available(), 0)
         self.assertLessEqual(meter.used(), meter.host_total)
 
-    def test_swapped_memory_counts_as_in_use(self):
+    def test_swapped_memory_does_not_count_as_in_use(self):
         import tempfile
         with tempfile.TemporaryDirectory() as directory:
             for name, text in (("memory.current", str(50 * GB)), ("memory.swap.current", str(7 * GB)),
+                               ("memory.swap.max", str(10 * GB)),
                                ("memory.stat", f"anon 1\ninactive_file {GB}\n")):
                 with open(os.path.join(directory, name), "w") as f:
                     f.write(text)
-            meter = ram_budget.MemoryMeter()
-            meter._cgroup_dir, meter._read_at = directory, 0
-            self.assertEqual(56 * GB, meter.used())
-        # without a cgroup limit, the swap of the machine added since the meter was created
-        swap = [mock.Mock(used=3 * GB)]
-        with mock.patch("psutil.swap_memory", lambda: swap[0]), \
+            with mock.patch("psutil.swap_memory", lambda: mock.Mock(used=7 * GB, free=100 * GB)):
+                meter = ram_budget.MemoryMeter()
+                meter._cgroup_dir, meter._read_at = directory, 0
+                self.assertEqual(49 * GB, meter.used())
+                self.assertEqual(3 * GB, meter.swap_free())  # what the cgroup may still use
+        # without a cgroup limit
+        with mock.patch("psutil.swap_memory", lambda: mock.Mock(used=11 * GB, free=5 * GB)), \
                 mock.patch("psutil.virtual_memory", lambda: mock.Mock(total=100 * GB, available=40 * GB)):
             meter = ram_budget.MemoryMeter()
             meter._cgroup_dir = None
             self.assertEqual(60 * GB, meter.used())
-            swap[0], meter._read_at = mock.Mock(used=11 * GB), 0
-            self.assertEqual(68 * GB, meter.used())
+            self.assertEqual(5 * GB, meter.swap_free())
 
     def test_the_memory_of_a_process_includes_what_is_swapped_out(self):
         rollup = "Rss: 300 kB\nPss: 200 kB\nSwap: 150 kB\nSwapPss: 100 kB\n"

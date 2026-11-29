@@ -2,11 +2,13 @@
 """RAM-aware dispatching of table rows, to run as many rows at once as the memory allows without running out of it.
 
 Every row that is computed in a worker measures the RAM it needed: the peak of the memory of the worker and of the
-programs it runs (e.g., a codec), above what the worker used before its first row. The main process learns from the
-rows that finish how much RAM a row needs (a fixed part plus a part proportional to the size of its input, for each
+programs it runs (e.g., a codec), above what the worker already held when it got the row. The main process learns from
+the rows that finish how much RAM a row needs (a fixed part plus a part proportional to the size of its input, for each
 kind of row, see :class:`MemoryModel` and :meth:`enb.atable.ATable.row_ram_key`), and starts rows, in the given order
 (which keeps rows that share input files together, so that the page cache stays fresh), only while the RAM in use plus
 what the new row is expected to need stays within `ram_fraction` of the RAM (see :func:`dispatch_within_budget`).
+Rows rarely need their peak all at the same time, so, if there is free swap to absorb the times they do, less than the
+sum of their peaks is planned for them (see :func:`_unshared_ram`).
 A row is always started if no other row is running, so the computation always progresses. Rows are weighed with at
 least their input size times `min_ram_scale`.
 """
@@ -16,6 +18,7 @@ __since__ = "2026/11/06"
 import bisect
 import math
 import os
+import sys
 import threading
 import time
 
@@ -117,8 +120,23 @@ METER_CACHE_SECONDS = 0.2
 #: Seconds between two samples of the memory of a row in its worker, and the age a row needs to be sampled
 SAMPLE_PERIOD = 0.5
 SAMPLE_AFTER_SECONDS = 0.2
-#: Attribute of the result of a row with the RAM it needed, in bytes above what its worker used before any row
+#: Attribute of the result of a row with the RAM it needed, in bytes above what its worker held when it got the row
 FOOTPRINT_ATTRIBUTE = "enb_ram_footprint"
+#: Attribute with the RAM that the row used on average while it ran, in the same terms (at most the footprint)
+TYPICAL_ATTRIBUTE = "enb_ram_typical"
+#: Attribute with how much more (or less, if negative) the worker holds after the row than when it got it
+RETAINED_ATTRIBUTE = "enb_ram_retained"
+#: Attribute that is True for the first row of a worker, whose footprint includes what the worker keeps from then on
+FIRST_ROW_ATTRIBUTE = "enb_ram_first_row"
+#: Samples of a row needed to know what it uses on average; with fewer, it is taken to need its peak all the time
+MIN_TYPICAL_SAMPLES = 6
+#: Weight of each new row in the average of the ratio of typical to peak RAM of its kind and size
+TYPICAL_RATIO_WEIGHT = 0.1
+#: Standard deviations kept above the typical RAM of the running rows, taking the part of each one above its typical
+#: use (up to its peak) as its deviation, and the rows as independent
+PEAKS_MARGIN = 2.0
+#: Fraction of the free swap that may be needed if all the running rows reach their peaks at once
+SWAP_HEADROOM_FRACTION = 0.5
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -179,9 +197,12 @@ class _RowMemorySampler:
 
     def __init__(self):
         self.pid = os.getpid()
-        self.idle = None  # memory of the worker and its descendants before its first row
+        self.idle = None  # memory of the worker and its descendants between rows, when last measured
+        self.first = True  # no row of this worker has been sampled yet
         self.started = None
         self.peak = None
+        self.total = 0  # sum and number of the samples taken while the current row runs
+        self.samples = 0
         self._lock = threading.Lock()
         threading.Thread(target=self._run, daemon=True, name="enb-row-memory").start()
 
@@ -190,49 +211,73 @@ class _RowMemorySampler:
             time.sleep(SAMPLE_PERIOD)
             started = self.started
             if started is not None and time.time() - started >= SAMPLE_AFTER_SECONDS:
-                self._sample(started)
+                self._sample(started, periodic=True)
 
-    def _sample(self, started):
+    def _sample(self, started, periodic=False):
         size = process_tree_memory(self.pid)
         with self._lock:
             if self.started == started:
                 self.peak = max(self.peak or 0, size)
+                if periodic:
+                    self.total += size
+                    self.samples += 1
+        return size
 
     def row_started(self):
         """Call right before computing a row."""
         if self.idle is None:
             self.idle = process_tree_memory(self.pid)
-        self.peak = None
-        self.started = time.time()
+        with self._lock:
+            self.peak, self.total, self.samples = None, 0, 0
+            self.started = time.time()
 
-    def row_finished(self):
-        """Call right after computing a row. Return the RAM it needed in bytes (the peak above what the worker used
-        before its first row), or 0 if the row was too short to be sampled."""
+    def row_finished(self, release=None):
+        """Call right after computing a row, when what it does not keep is already unused. `release` is a function
+        that returns free memory to the operating system, True if it did. Return a dict with the attributes of the
+        row: the RAM it needed in bytes (FOOTPRINT_ATTRIBUTE: the peak above what the worker held before it, or 0 if
+        the row was too short to be sampled) and, for sampled rows, TYPICAL_ATTRIBUTE, RETAINED_ATTRIBUTE and
+        FIRST_ROW_ATTRIBUTE."""
         started = self.started
+        end = None
         if started is not None and time.time() - started >= SAMPLE_AFTER_SECONDS:
-            self._sample(started)
+            end = self._sample(started)
         with self._lock:
             peak, self.started = self.peak, None
-        return 0 if peak is None else max(0, peak - self.idle)
+            total, samples = self.total, self.samples
+        released = release() if release is not None else False
+        if peak is None:
+            return {FOOTPRINT_ATTRIBUTE: 0}
+        if released or end is None:
+            end = process_tree_memory(self.pid)
+        before, self.idle = self.idle, end
+        first, self.first = self.first, False
+        footprint = max(0, peak - before)
+        typical = footprint if samples < MIN_TYPICAL_SAMPLES else min(footprint, max(0, total / samples - before))
+        return {FOOTPRINT_ATTRIBUTE: footprint, TYPICAL_ATTRIBUTE: typical, RETAINED_ATTRIBUTE: end - before,
+                FIRST_ROW_ATTRIBUTE: first}
 
 
-_samplers = []
+#: Attribute of the sys module with the sampler of this process. It is not kept in a global of this module: unpickling
+#: with dill (e.g., the table of a row) may replace those (see enb._row_context), and what the sampler knows is needed
+SAMPLER_ATTRIBUTE = "_enb_row_memory_sampler"
 
 
 def run_measured(compute):
-    """Return `compute()`, the result of a row, with the RAM that computing it needed in its attributes
-    (FOOTPRINT_ATTRIBUTE, see `_RowMemorySampler`), which is read by `dispatch_within_budget`."""
-    if not _samplers or _samplers[0].pid != os.getpid():
-        _samplers[:] = [_RowMemorySampler()]
-    sampler = _samplers[0]
+    """Return `compute()`, the result of a row, with the RAM that computing it needed in its attributes (see
+    `_RowMemorySampler.row_finished`), which are read by `dispatch_within_budget`. What the row needs and does not
+    keep, e.g., its own copy of the table, should be created within `compute`. After the row, the memory that the
+    worker freed is returned to the operating system (see :func:`enb.misc.release_free_memory`)."""
+    sampler = sys.__dict__.get(SAMPLER_ATTRIBUTE)
+    if sampler is None or sampler.pid != os.getpid():
+        sampler = sys.__dict__[SAMPLER_ATTRIBUTE] = _RowMemorySampler()
     sampler.row_started()
     try:
         result = compute()
     finally:
-        footprint = sampler.row_finished()
+        measured = sampler.row_finished(release=enb.misc.release_free_memory)
     attributes = getattr(result, "attrs", None)
     if isinstance(attributes, dict):
-        attributes[FOOTPRINT_ATTRIBUTE] = footprint
+        attributes.update(measured)
     return result
 
 
@@ -242,6 +287,17 @@ def result_footprint(future):
         return future.get().attrs.get(FOOTPRINT_ATTRIBUTE)
     except Exception:  # pylint: disable=broad-except
         return None  # e.g., the row failed: the error is raised when its result is collected
+
+
+def result_details(future):
+    """Return (typical, retained, first) of the row of a completed future (see `run_measured`): the RAM it used on
+    average (None if unknown), how much more its worker holds after it, and whether it was the first of its worker."""
+    try:
+        attributes = future.get().attrs
+        return (attributes.get(TYPICAL_ATTRIBUTE), attributes.get(RETAINED_ATTRIBUTE, 0),
+                attributes.get(FIRST_ROW_ATTRIBUTE, False))
+    except Exception:  # pylint: disable=broad-except
+        return None, 0, False
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -256,18 +312,48 @@ class MemoryModel:
         #: key -> {power-of-two size class: (largest input size, largest footprint)}
         self.keys = {}
         self._fits = {}  # key -> what `_fit` computes, until a new measurement of that key
+        self._first_rows = set()  # (key, size class) only measured by first rows of workers
+        self._typical_ratios = {}  # (key, size class) -> average ratio of typical to peak RAM of its rows
 
-    def observe(self, key, size, footprint):
-        """Record that a row of the given key and input size needed `footprint` bytes. Return True if that changed how
-        much RAM rows are known to need."""
-        size_class = int(math.log2(size)) if size >= 1 else -1
+    @staticmethod
+    def _size_class(size):
+        return int(math.log2(size)) if size >= 1 else -1
+
+    def observe(self, key, size, footprint, typical=None, first=False):
+        """Record that a row of the given key and input size needed `footprint` bytes, and `typical` on average while
+        it ran (None if unknown). `first` is True for the first row of a worker: its footprint includes what the
+        worker keeps from then on, so it only counts while no other row of its kind and size needed memory.
+        Return True if that changed how much RAM rows are known to need."""
+        size_class = self._size_class(size)
         classes = self.keys.setdefault(key, {})
         previous = classes.get(size_class)
+        if typical is not None and footprint > 0:
+            ratio = self._typical_ratios.get((key, size_class), 1.0)
+            self._typical_ratios[key, size_class] = \
+                ratio + TYPICAL_RATIO_WEIGHT * (min(1.0, typical / footprint) - ratio)
+        replaced = None
+        if previous is None or (first and previous[1] == 0):
+            if first:
+                self._first_rows.add((key, size_class))
+        elif (key, size_class) in self._first_rows:
+            if not first and footprint > 0:
+                self._first_rows.discard((key, size_class))
+                replaced, previous = previous, None
+        elif first:
+            footprint = 0
         new = (size, footprint) if previous is None else (max(previous[0], size), max(previous[1], footprint))
+        if replaced is not None:
+            new = (max(replaced[0], size), footprint)
         if new != previous:
             classes[size_class] = new
             self._fits.pop(key, None)
+        if replaced is not None:
+            return new[1] != replaced[1]
         return previous is None or new[1] != previous[1]
+
+    def typical_ratio(self, key, size):
+        """The RAM that rows of this kind and size use on average, as a fraction of their peak (1 if unknown)."""
+        return self._typical_ratios.get((key, self._size_class(size)), 1.0)
 
     def _fit(self, key):
         """Return (sizes, largest footprint up to each size, line), where sizes is the sorted list of the largest input of
@@ -341,11 +427,10 @@ class MemoryMeter:
                 self._cgroup_dir, self.cgroup_limit = directory, limit
         except (OSError, IndexError):
             pass
-        #: Swap in use in the machine when the meter was created: what others had swapped out does not count
-        self._initial_host_swap = psutil.swap_memory().used
         self._read_at = 0.0
         self._used = 0
         self._host_available = 0
+        self._swap_free = 0
 
     def _read(self):
         now = time.time()
@@ -354,9 +439,9 @@ class MemoryMeter:
         self._read_at = now
         memory = self._psutil.virtual_memory()
         self._host_available = memory.available
+        self._swap_free = self._psutil.swap_memory().free
         if self._cgroup_dir is None:
-            swapped = max(0, self._psutil.swap_memory().used - self._initial_host_swap)
-            self._used = memory.total - memory.available + swapped
+            self._used = memory.total - memory.available
             return
         current = _read_int(os.path.join(self._cgroup_dir, "memory.current"))
         if current is None:
@@ -371,15 +456,23 @@ class MemoryMeter:
                         break
         except (OSError, ValueError):
             pass
-        swapped = _read_int(os.path.join(self._cgroup_dir, "memory.swap.current")) or 0
-        self._used = max(0, current - reclaimable) + swapped
+        self._used = max(0, current - reclaimable)
+        swap_limit = _read_int(os.path.join(self._cgroup_dir, "memory.swap.max"))
+        if swap_limit is not None:
+            swapped = _read_int(os.path.join(self._cgroup_dir, "memory.swap.current")) or 0
+            self._swap_free = min(self._swap_free, max(0, swap_limit - swapped))
 
     def used(self):
-        """Bytes in use, in RAM or swapped out: by the cgroup if it has a limit, else by the whole machine (of the
-        swap, only what was added since the meter was created). It may exceed the RAM while rows are in swap, so that no
-        new rows start until they fit in RAM again."""
+        """Bytes of RAM in use: by the cgroup if it has a limit, else by the whole machine. What is swapped out does
+        not count: pages that are not used again stay there long after the RAM is free. While running rows do not fit
+        in RAM, it stays full (the system only swaps out what does not fit), so no new rows start."""
         self._read()
         return self._used
+
+    def swap_free(self):
+        """Bytes of swap that can still be used (within the limit of the cgroup, if any)."""
+        self._read()
+        return self._swap_free
 
     def host_available(self):
         """Bytes available in the machine."""
@@ -395,9 +488,18 @@ class MemoryMeter:
         return target
 
 
+def _unshared_ram(excess, excess_squares, headroom):
+    """How much less than the sum of their peaks is planned for some rows. `excess` and `excess_squares` are the sums
+    over the rows of how much their peak is above their typical use, and of its square. Taking the rows as independent,
+    all but PEAKS_MARGIN deviations of that excess is not needed at once; the discount is at most `headroom`, the free
+    swap that can absorb the times when more rows are at their peaks."""
+    return max(0.0, min(excess - PEAKS_MARGIN * math.sqrt(max(0.0, excess_squares)), headroom))
+
+
 def dispatch_within_budget(starters, sizes, target, keys=None, min_scale=1.0, on_completed=None, poll_period=0.05,
                            on_running=None, meter=None, state=None, on_calibration=None,
-                           footprint_of=result_footprint, on_finished=None, workers=None):
+                           footprint_of=result_footprint, on_finished=None, workers=None,
+                           details_of=result_details):
     """Start the rows `starters[i]()` (each returns a future usable with enb.parallel) in order, as many at once as
     fit in the memory, and wait until all are complete.
 
@@ -411,15 +513,17 @@ def dispatch_within_budget(starters, sizes, target, keys=None, min_scale=1.0, on
     :param on_completed: if not None, called with the number of rows completed so far
       each time that number changes.
     :param on_running: if not None, called with the number of rows running each time that number changes.
-    :param meter: object with used(), host_available() and the attribute host_total (by default a
-      :class:`MemoryMeter`).
+    :param meter: object with used(), host_available(), the attribute host_total and, optionally, swap_free() (by
+      default a :class:`MemoryMeter`).
     :param state: if not None, a dict where what is measured is kept and from where it is read at the start, so that
       the next calls (e.g., the next chunk of rows of the same table) start knowing the RAM that the rows need.
     :param on_calibration: if not None, called (at most once per REPORT_PERIOD, never per row) with a dict with
-      `scale` (the RAM expected for the running rows over the size of their inputs, or None), `row_bytes` (the RAM
+      `scale` (the RAM planned for the running rows over the size of their inputs, or None), `row_bytes` (the RAM
       expected for the last row started), `started`, `hold` (why the next row is being held back while a worker is free,
       an :class:`enb.reporting.Status`: MEASURING, RAM_FULL or RAM_LOW; else None), `used` and `target`.
     :param footprint_of: function that gives the RAM that the row of a completed future needed, or None.
+    :param details_of: function that gives (typical, retained, first) of the row of a completed future (see
+      `result_details`).
     :param on_finished: if not None, called after each wait with the list (maybe empty) of the futures that just
       completed (e.g., to store their results).
 
@@ -428,12 +532,15 @@ def dispatch_within_budget(starters, sizes, target, keys=None, min_scale=1.0, on
       are queued, unless most of the rows that just finished needed no measurable memory (e.g., they are too quick to
       be sampled: a long queue keeps the workers busy with them).
 
-    A new row is started only if the RAM in use (or what it was with no rows running plus what is expected for the
-    running ones, if that is more: they may not have allocated it yet) plus what is expected for the new row is within
-    `target`, and the machine keeps HOST_FLOOR_FRACTION of its RAM available. What a row is expected to need is learned
-    from the rows that finish (see :class:`MemoryModel`). While no row of its kind and size finished, it is assumed to
-    need at least what the running rows are using on average, and only PROBING_ROWS such rows run at once, a number
-    that doubles every RAMP_SECONDS (so that the memory of the first ones is seen before there are many).
+    A new row is started only if both the RAM in use plus what is expected for the new row, and the RAM in use with no
+    rows running plus what is planned for the running and new rows (they may not have allocated it yet), are within
+    `target`, and the machine keeps HOST_FLOOR_FRACTION of its RAM available. The RAM in use with no rows running is
+    updated with what the workers keep after their rows. What a row is expected to need is learned from the rows that
+    finish (see :class:`MemoryModel`). While no row of its kind and size finished, it is assumed to need at least what
+    the running rows are using on average, and only PROBING_ROWS such rows run at once, a number that doubles every
+    RAMP_SECONDS (so that the memory of the first ones is seen before there are many). What is planned for several rows
+    is the sum of what is expected for each, minus what they are not expected to need at the same time, as far as free
+    swap can absorb it (see `_unshared_ram`).
     :return: the list of futures, in the order of starters. All of them are complete.
     """
     count = len(starters)
@@ -443,9 +550,13 @@ def dispatch_within_budget(starters, sizes, target, keys=None, min_scale=1.0, on
     model = state.setdefault("model", MemoryModel())
     floor_available = HOST_FLOOR_FRACTION * meter.host_total
     futures = [None] * count
-    running = {}  # position -> (future, expected RAM, True if started before its kind and size was measured)
+    # position -> (future, expected peak RAM, True if started before its kind and size was measured, typical/peak)
+    running = {}
     running_ram = 0.0  # sums over the running rows, updated when a row starts or ends (O(1) per row)
+    running_excess = 0.0  # of their peaks above their typical use, and of its square
+    running_squares = 0.0
     running_size = 0.0
+    swap_free = getattr(meter, "swap_free", lambda: 0)
     unmeasured_running = 0
     ramp_start = None
     baseline = 0
@@ -459,8 +570,9 @@ def dispatch_within_budget(starters, sizes, target, keys=None, min_scale=1.0, on
     while completed < count:
         now = time.time()
         used = meter.used()
-        if not running:
-            baseline = used
+        # The RAM in use with no rows running (it cannot be more than what is in use now)
+        baseline = min(baseline, used) if running else used
+        headroom = SWAP_HEADROOM_FRACTION * swap_free()
         computing = len(running) if workers is None else min(len(running), workers)
         live_per_row = max(0.0, used - baseline) / computing if running else 0.0
         max_started = count if workers is None or not short_queue \
@@ -472,16 +584,20 @@ def dispatch_within_budget(starters, sizes, target, keys=None, min_scale=1.0, on
             estimate = model.estimate(key, size, min_scale)
             if not measured:
                 estimate = max(estimate, live_per_row)
+            ratio = model.typical_ratio(key, size) if measured else 1.0
+            excess = estimate * (1.0 - ratio)
             if running:
                 if not measured and ramp_start is not None \
                         and unmeasured_running >= PROBING_ROWS * 2 ** min(20, int((now - ramp_start) / RAMP_SECONDS)):
                     hold = Status.MEASURING
                     break
-                expected = max(used, baseline + running_ram)
-                if expected + estimate > target:
+                planned = running_ram + estimate - _unshared_ram(
+                    running_excess + excess, running_squares + excess * excess, headroom)
+                projected = max(used + estimate, baseline + planned)
+                if projected > target:
                     hold = Status.RAM_FULL
                     break
-                if meter.host_available() - (expected - used) - estimate < floor_available:
+                if meter.host_available() - (projected - used) < floor_available:
                     hold = Status.RAM_LOW
                     break
             elif estimate > target and not warned:
@@ -489,8 +605,10 @@ def dispatch_within_budget(starters, sizes, target, keys=None, min_scale=1.0, on
                 enb.logger.warn(f"A row is expected to need {estimate / 2 ** 30:.1f} GiB of RAM, more than the "
                                 f"{target / 2 ** 30:.1f} GiB the rows may use. It is run alone.")
             futures[next_position] = starters[next_position]()
-            running[next_position] = (futures[next_position], estimate, not measured)
+            running[next_position] = (futures[next_position], estimate, not measured, ratio)
             running_ram += estimate
+            running_excess += excess
+            running_squares += excess * excess
             running_size += size
             last_estimate = estimate
             if not measured:
@@ -501,7 +619,8 @@ def dispatch_within_budget(starters, sizes, target, keys=None, min_scale=1.0, on
             on_running(len(running))
         if on_calibration is not None and now - last_report >= REPORT_PERIOD:
             last_report = now
-            on_calibration(dict(scale=running_ram / running_size if running_size else None, row_bytes=last_estimate,
+            planned = running_ram - _unshared_ram(running_excess, running_squares, headroom)
+            on_calibration(dict(scale=planned / running_size if running_size else None, row_bytes=last_estimate,
                                 started=next_position, used=used, target=target,
                                 hold=None if workers is not None and len(running) >= workers else hold))
         if not running:
@@ -513,26 +632,35 @@ def dispatch_within_budget(starters, sizes, target, keys=None, min_scale=1.0, on
         learned = False
         footprints = []
         for position in finished:
-            future, estimate, was_unmeasured = running.pop(position)
+            future, estimate, was_unmeasured, ratio = running.pop(position)
             running_ram -= estimate
+            running_excess -= estimate * (1.0 - ratio)
+            running_squares -= (estimate * (1.0 - ratio)) ** 2
             running_size -= sizes[position]
             unmeasured_running -= was_unmeasured
             footprint = footprint_of(future)
             if footprint is not None:
                 footprints.append(footprint)
-                learned = model.observe(keys[position], sizes[position], footprint) or learned
+                typical, retained, first = details_of(future)
+                baseline = max(0, baseline + retained)
+                learned = model.observe(keys[position], sizes[position], footprint, typical, first) or learned
         if footprints:
             short_queue = 2 * sum(1 for footprint in footprints if footprint) >= len(footprints)
         if not unmeasured_running:
             ramp_start = None
-        if learned and running:
+        if not running:
+            running_ram = running_excess = running_squares = 0.0
+        elif learned:
             # What is now known applies to the rows that are running too
-            running_ram = 0.0
-            for position, (future, estimate, was_unmeasured) in running.items():
+            running_ram = running_excess = running_squares = 0.0
+            for position, (future, estimate, was_unmeasured, ratio) in running.items():
                 if model.is_measured(keys[position], sizes[position]):
                     estimate = model.estimate(keys[position], sizes[position], min_scale)
-                    running[position] = (future, estimate, was_unmeasured)
+                    ratio = model.typical_ratio(keys[position], sizes[position])
+                    running[position] = (future, estimate, was_unmeasured, ratio)
                 running_ram += estimate
+                running_excess += estimate * (1.0 - ratio)
+                running_squares += (estimate * (1.0 - ratio)) ** 2
         if on_finished is not None:
             on_finished([f for f in done])
         if finished:

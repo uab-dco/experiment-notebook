@@ -2478,15 +2478,12 @@ def parallel_compute_one_row(atable_instance, filtered_df, index, loc,
     """Ray wrapper for :meth:`ATable.process_row`
     """
     # pylint: disable=too-many-arguments
-    try:
-        return enb.ram_budget.run_measured(lambda: atable_instance.compute_one_row(
-            filtered_df=filtered_df,
-            index=index,
-            loc=loc,
-            column_fun_tuples=column_fun_tuples,
-            overwrite=overwrite))
-    finally:
-        enb.misc.release_free_memory()
+    return enb.ram_budget.run_measured(lambda: atable_instance.compute_one_row(
+        filtered_df=filtered_df,
+        index=index,
+        loc=loc,
+        column_fun_tuples=column_fun_tuples,
+        overwrite=overwrite))
 
 
 #: True if rows are computed with the local (fallback) engine, which serializes every
@@ -2528,22 +2525,23 @@ def parallel_compute_one_row_serialized(serialized_context, row_df, index, loc, 
     of the chunk's target df pickled with the standard pickler, or None if the row is not in it).
     """
     # pylint: disable=import-outside-toplevel,too-many-arguments
-    if serialized_context is None:
-        from enb import _row_context
-        atable_instance, column_fun_tuples, empty_df = _row_context.get_context(
-            context_path=context_path, context_token=context_token, reuse=reuse_context)
-    else:
-        import dill
-        atable_instance, column_fun_tuples, empty_df = dill.loads(serialized_context)
-    try:
-        return enb.ram_budget.run_measured(lambda: atable_instance.compute_one_row(
+    def compute():
+        # Loaded here so that the RAM of the copy of the table of this row counts as RAM that the row needs
+        if serialized_context is None:
+            from enb import _row_context
+            atable_instance, column_fun_tuples, empty_df = _row_context.get_context(
+                context_path=context_path, context_token=context_token, reuse=reuse_context)
+        else:
+            import dill
+            atable_instance, column_fun_tuples, empty_df = dill.loads(serialized_context)
+        return atable_instance.compute_one_row(
             filtered_df=pickle.loads(row_df) if row_df is not None else empty_df,
             index=index,
             loc=loc,
             column_fun_tuples=column_fun_tuples,
-            overwrite=overwrite))
-    finally:
-        enb.misc.release_free_memory()
+            overwrite=overwrite)
+
+    return enb.ram_budget.run_measured(compute)
 
 
 def column_function(*column_property_list, **kwargs):
