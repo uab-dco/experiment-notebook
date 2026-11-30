@@ -304,8 +304,7 @@ def render_all(analyzers, strict=False):
             # Requests reduced by workers: each distinct dataframe is shared once, with the union of the
             # columns that its requests need
             if to_workers:
-                # The directories must exist before workers set them as options (the validation of a missing
-                # directory creates and deletes it, which would race between workers)
+                # The directories are made before the workers set them as options and write in them
                 for directory in (options.plot_dir, options.analysis_dir):
                     if directory:
                         os.makedirs(directory, exist_ok=True)

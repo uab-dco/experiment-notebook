@@ -41,6 +41,7 @@ from .. import default_persistence_dir
 from .. import default_output_plots_dir
 from .. import default_analysis_dir
 from .. import calling_script_dir
+from .. import is_enb_cli
 from . import ini
 from . import singleton_cli as _singleton_cli
 
@@ -78,7 +79,11 @@ class OptionsBase(_singleton_cli.SingletonCLI):
         return non_default_properties
 
     def normalize_dir_value(self, value):
-        if value[0] == os.sep:
+        """Absolute paths are stored relative to the project root, which is the working dir of the scripts that
+        import enb. The enb command line tool has no project root (it would be the folder where it is installed)
+        and does not change its working dir, so it keeps them as they are.
+        """
+        if value[0] == os.sep and not is_enb_cli:
             value = os.path.relpath(value, self.project_root)
         return value
 

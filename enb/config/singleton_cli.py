@@ -18,7 +18,6 @@ import sys
 import argparse
 import itertools
 import inspect
-import shutil
 
 import enb
 from ..misc import split_camel_case, Singleton, get_defining_class_name, remove_argparse_action
@@ -101,6 +100,17 @@ class WritableDirAction(ExistingDirAction):
         assert os.access(target_dir, os.W_OK), f"Cannot write into directory {target_dir}"
 
 
+def _assert_creable_dir(target_dir):
+    """Raise ValueError if the missing directory target_dir cannot be created, without creating anything:
+    the closest of its parents that exists must be a directory where new entries can be made.
+    """
+    path = os.path.join(os.getcwd(), target_dir)
+    while not os.path.exists(path) and path != os.path.dirname(path):
+        path = os.path.dirname(path)
+    if not (os.path.isdir(path) and os.access(path, os.W_OK | os.X_OK)):
+        raise ValueError(f"{target_dir} is not a directory and cannot be created")
+
+
 class WritableOrCreableDirAction(ExistingDirAction):
     """ArgumentParser action that verifies that argument is either an existing writable dir
     or a writable parent exists.
@@ -118,14 +128,7 @@ class WritableOrCreableDirAction(ExistingDirAction):
                 if not os.path.isdir(target_dir):
                     raise ValueError(f"{target_dir} exists but is not a directory")
             else:
-                try:
-                    try:
-                        os.makedirs(target_dir)
-                    except FileExistsError:
-                        pass
-                    shutil.rmtree(target_dir, ignore_errors=True)
-                except PermissionError:
-                    raise ValueError(f"{target_dir} is not a directory and cannot be created")
+                _assert_creable_dir(target_dir)
 
 
 class ReadableOrCreableDirAction(ExistingDirAction):
@@ -141,14 +144,7 @@ class ReadableOrCreableDirAction(ExistingDirAction):
                 if not os.path.isdir(target_dir):
                     raise ValueError(f"{target_dir} exists but is not a directory")
             else:
-                try:
-                    try:
-                        os.makedirs(target_dir)
-                    except FileExistsError:
-                        pass
-                    shutil.rmtree(target_dir, ignore_errors=True)
-                except PermissionError:
-                    raise ValueError(f"{target_dir} is not a directory and cannot be created")
+                _assert_creable_dir(target_dir)
 
 
 class PositiveFloatAction(ValidationAction):
