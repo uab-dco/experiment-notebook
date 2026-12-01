@@ -301,6 +301,27 @@ default, if the index (or the first element of a tuple or list index, as in an |
 size is that of the file it finally points to (symbolic links are dereferenced); otherwise it is 0, and what the rows
 of that kind need is learned all the same.
 
+Freeing the disk space used by `enb run` (`enb clean`)
+------------------------------------------------------
+
+For each project, `enb run` keeps a container image (often several GB), a local build context and a container
+definition in your user configuration dir. To remove them for the project in the working dir, or for all the
+projects of the host, run respectively::
+
+    enb clean
+    enb clean --all
+
+Images share a layer only if it and all the layers below it come from the same build steps. Projects whose
+container dependencies differ typically share just the base Python image, and each one stores its own copy of
+every package it installs, so the disk fills up quickly.
+
+`enb clean --all` removes the `enb-run-*` images and the unnamed images left by their builds, with both podman
+and docker (and `$ENB_CONTAINER_ENGINE`), plus all build contexts and container definitions. Changes you made to
+those definitions are lost, whereas the `dependencies.txt` file of each project is not touched. The next `enb run`
+of a project creates everything again, with the package versions installed at that moment. Images used by a
+container are kept, and so are other images and the nodes of a ray cluster. Do not run it while `enb run` is
+building a container.
+
 What's next?
 ------------
 

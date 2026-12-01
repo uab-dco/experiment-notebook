@@ -135,6 +135,10 @@ def _get_cli_parser():
         "clean",
         help="Remove what `enb run` keeps for the project in the working dir: its container image, its local "
              "build context and its container definition (in the user configuration dir).")
+    cli_parser.clean_parser.add_argument(
+        "--all", action="store_true", dest="clean_all",
+        help="Remove it for all projects of this host, not only the one in the working dir. "
+             "Images used by a container are kept.")
 
     # Help command
     cli_parser.help_parser = cli_parser.subparsers.add_parser(
@@ -401,6 +405,15 @@ def main():
         except (ValueError, RuntimeError) as ex:
             print(f"Error: {ex}")
             sys.exit(1)
+    elif cli_options.command == "clean" and cli_options.clean_all:
+        result = enb.project.clean_all_projects()
+        print(f"Removed {len(result['images'])} images, {len(result['definitions'])} container definitions "
+              f"and {len(result['build_contexts'])} build contexts")
+        if result["kept_images"]:
+            print("Not removed (probably used by a container): " + ", ".join(result["kept_images"]))
+        for error in result["errors"]:
+            print(f"Error: {error}")
+        sys.exit(1 if result["errors"] else 0)
     elif cli_options.command == "clean":
         removed = enb.project.clean_project(".")
         print(f"Removed {removed}" if removed else "Nothing to remove")

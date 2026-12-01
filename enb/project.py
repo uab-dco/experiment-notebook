@@ -843,6 +843,93 @@ def clean_project(project_dir=".", engine=None):
     return None
 
 
+#: Only the history of the images built by `enb run`, including their unnamed intermediate ones, has these paths
+ENB_IMAGE_HISTORY_RE = re.compile(r"/tmp/dependencies\.txt\b|/opt/enb_src\b")
+
+
+def _engine_output(engine, *args):
+    """Return the standard output of the container engine. Raise RuntimeError if the command fails."""
+    result = subprocess.run([engine, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
+    if result.returncode != 0:
+        raise RuntimeError(f"'{engine} {args[0]}' failed: {result.stderr.strip()}")
+    return result.stdout
+
+
+def _list_images(engine):
+    """Return a list of (id, repository, tag) of all the images of the engine, including the intermediate ones."""
+    output = _engine_output(engine, "images", "-a", "--no-trunc", "--format", "{{.ID}} {{.Repository}} {{.Tag}}")
+    return [tuple(line.split()) for line in output.splitlines() if line.strip()]
+
+
+def remove_all_images(engine):
+    """Remove the images that `enb run` built with the engine for any project: those named enb-run-*, and the
+    unnamed ones left by their builds. Images used by a container are kept (`rmi` without force).
+    Return (removed, kept), two lists of image names or ids."""
+    named = [f"{repository}:{tag}" for _, repository, tag in _list_images(engine)
+             if re.match(r"(localhost/)?enb-run-[^/]+$", repository)]
+    removed, kept = [], []
+    for name in named:
+        status = subprocess.call([engine, "rmi", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        (removed if status == 0 else kept).append(name)
+
+    unnamed = []
+    for image, repository, _ in _list_images(engine):
+        if repository != "<none>":
+            continue
+        try:
+            history = _engine_output(engine, "image", "history", "--no-trunc", "--format", "{{.CreatedBy}}", image)
+        except RuntimeError:
+            continue  # removed in the meantime
+        if ENB_IMAGE_HISTORY_RE.search(history):
+            unnamed.append(image)
+    # An image cannot be removed before those built on top of it: retry while some can be removed
+    progress = True
+    while unnamed and progress:
+        progress = False
+        for image in list(unnamed):
+            # Removing an image may remove its unnamed parents too
+            if image not in {listed[0] for listed in _list_images(engine)}:
+                unnamed.remove(image)
+            elif subprocess.call([engine, "rmi", image], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+                unnamed.remove(image)
+                removed.append(image)
+                progress = True
+    return removed, kept + unnamed
+
+
+def _remove_subdirectories(root):
+    """Remove the directories inside root and return their paths."""
+    try:
+        paths = [os.path.join(root, name) for name in sorted(os.listdir(root))]
+    except FileNotFoundError:
+        return []
+    paths = [path for path in paths if os.path.isdir(path)]
+    for path in paths:
+        shutil.rmtree(path)
+    return paths
+
+
+def clean_all_projects(engines=None):
+    """Remove everything `enb run` keeps on this host for all projects: their images (in every engine given,
+    by default every one found), the local build contexts and the container definitions.
+    Return a dict with the lists "images", "kept_images", "definitions", "build_contexts" and "errors"."""
+    if engines is None:
+        candidates = (os.environ.get("ENB_CONTAINER_ENGINE"), "podman", "docker")
+        engines = list(dict.fromkeys(c for c in candidates if c and shutil.which(c)))
+    result = dict(images=[], kept_images=[], errors=[])
+    for engine in engines:
+        try:
+            removed, kept = remove_all_images(engine)
+        except (RuntimeError, OSError) as ex:
+            result["errors"].append(str(ex))
+            continue
+        result["images"].extend(removed)
+        result["kept_images"].extend(kept)
+    result["build_contexts"] = _remove_subdirectories(LOCAL_BUILD_CACHE_ROOT)
+    result["definitions"] = _remove_subdirectories(os.path.join(enb.user_config_dir, RUN_ROOT_NAME))
+    return result
+
+
 def local_build_context(project_dir):
     """Stage run/Containerfile, run/dependencies.txt and run/enb_src (if present) under a local, non-network
     directory, and return its path. `podman build`/`docker build` read every file of the build context to

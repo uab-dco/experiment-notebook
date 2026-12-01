@@ -1,18 +1,39 @@
 #!/usr/bin/env python3
 """Tests for `enb run` (enb/project.py). No container engine is needed: `run` is tested with --dry-run.
 """
+import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 import enb
 import enb.project as project
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _CONFIG_HOME = None
+
+#: Body of a container engine that only knows `images`, `image history` and `rmi`, over a JSON list of images
+FAKE_ENGINE = """
+images = json.load(open(state))
+args = sys.argv[1:]
+if args[0] == "images":
+    for image, repository, *_ in images:
+        print(image, repository, "<none>" if repository == "<none>" else "latest")
+elif args[:2] == ["image", "history"]:
+    print(next(i for i in images if i[0] == args[-1])[3])
+elif args[0] == "rmi":
+    found = [i for i in images if args[1] in (i[0], i[1] + ":latest")]
+    if not found or found[0][4] or any(i[2] == found[0][0] for i in images):
+        sys.exit(1)
+    images.remove(found[0])
+    json.dump(images, open(state, "w"))
+else:
+    sys.exit(2)
+"""
 
 
 def setUpModule():
@@ -757,6 +778,43 @@ class TestRun(unittest.TestCase):
             self.assertFalse(os.path.exists(project.local_build_dir(d)))
             self.assertTrue(os.path.isfile(os.path.join(d, "s0_a.py")))
             self.assertIn("Nothing to remove", plain(enb_cli("clean", cwd=d).stdout))
+
+    def test_clean_all_removes_what_enb_run_keeps_for_every_project(self):
+        enb_history = "pip install --no-cache-dir -r /tmp/dependencies.txt"
+        images = [
+            # id, repository, parent, history, used by a container
+            ["base", "docker.io/library/python", None, "CMD python3", False],
+            ["layer", "<none>", "base", enb_history, False],
+            ["one", "localhost/enb-run-one", "layer", enb_history, False],
+            ["busy", "enb-run-busy", "base", enb_history, True],
+            ["orphan", "<none>", "base", "COPY dir:0 in /opt/enb_src", False],
+            ["foreign", "<none>", "base", "pip install torch", False],
+            ["other", "localhost/music", "base", "pip install torch", False],
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            # A fake engine, the only one in the PATH, so that no real image can be removed
+            state = os.path.join(d, "images.json")
+            with open(state, "w") as f:
+                json.dump(images, f)
+            engine = os.path.join(d, "podman")
+            with open(engine, "w") as f:
+                f.write(f"#!{sys.executable}\nimport json, sys\nstate = {state!r}\n" + FAKE_ENGINE)
+            os.chmod(engine, 0o755)
+            definitions = [project.project_run_dir(os.path.join(d, name)) for name in ("a", "b")]
+            context = project.local_build_dir(os.path.join(d, "a"))
+            for path in definitions + [context]:
+                os.makedirs(path)
+
+            with unittest.mock.patch.dict(os.environ, PATH=d, ENB_CONTAINER_ENGINE=""):
+                result = enb_cli("clean", "--all", cwd=d)
+
+            self.assertEqual(result.returncode, 0, result.stdout)
+            with open(state) as f:
+                self.assertEqual({image[0] for image in json.load(f)}, {"base", "busy", "foreign", "other"})
+            for path in definitions + [context]:
+                self.assertFalse(os.path.exists(path), path)
+            self.assertIn("Removed 3 images", plain(result.stdout))
+            self.assertIn("enb-run-busy:latest", plain(result.stdout))
 
     def test_run_dry_run_creates_container_if_missing(self):
         with tempfile.TemporaryDirectory() as d:
