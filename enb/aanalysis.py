@@ -2970,6 +2970,9 @@ class DictNumericAnalyzer(Analyzer):
     show_y_std = True
     main_marker_size = None
     secondary_marker_size = None
+    # Marker of the main lines: any matplotlib marker, or "None" for lines without markers. When groups are combined
+    # in one subplot (combine_groups=True), the markers of the groups are replaced by a cycle of markers, except "None".
+    main_marker = "o"
     main_alpha = 0.5
     secondary_alpha = 0.5
     semilog_y_min_bound = 1e-5
@@ -3342,6 +3345,7 @@ class DictNumericSummary(AnalyzerSummary):
                 x_values=x_values, y_values=avg_values,
                 alpha=self.analyzer.main_alpha,
                 line_width=_self.analyzer.main_line_width,
+                marker=_self.analyzer.main_marker,
                 marker_size=_self.analyzer.main_marker_size, ))
             if _self.analyzer.show_y_std:
                 _, std_values = zip(*sorted(row[f"{column_name}_std"].items()))

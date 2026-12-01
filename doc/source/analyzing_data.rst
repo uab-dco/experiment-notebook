@@ -119,6 +119,13 @@ than calling `get_df` once per figure because the figures are drawn in parallel 
   what is analyzed (columns, grouping, reference group, render modes) stays in the arguments of `plan`.
   By default, a pdf and a 300 dpi png are written, and pdf files carry no creation date, so that they are identical
   across runs (`deterministic_output=False` restores the date).
+* Extra elements for engineering-style plots are also keywords of `plan`/`get_df`: `extra_plds=[...]` takes
+  :class:`enb.plotdata.VerticalLines` and :class:`enb.plotdata.HorizontalLines` (many lines of one style at the given
+  positions; give one instance per style) and :class:`enb.plotdata.AxisTicks` (short marks on a side of the plot, e.g., on
+  the bottom axis line). Fixed limits (`x_min`, `x_max`, `y_min`, `y_max`), tick positions and labels
+  (`x_tick_list`, `x_tick_label_list`, `y_tick_list`, `y_tick_label_list`), `legend_position`, `plot_title` (`""` for
+  none), `color_by_group_name` and `y_labels_by_group_name` are keywords too. In |DictNumericAnalyzer|, lines
+  without markers are selected with the attribute `main_marker = "None"` (`main_line_width` sets their width).
 * Analyzer attributes are read when the request is rendered, so set them before calling `render()`.
 * An analyzer destroyed with planned requests that were never rendered logs a warning.
 * If one figure fails, the others are still drawn and a `PlotBatchError` is raised at the end.

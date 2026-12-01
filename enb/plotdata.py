@@ -545,6 +545,125 @@ class VerticalLine(PlottableData2D):
                      lw=self.line_width, alpha=self.alpha)
 
 
+class VerticalLines(PlottableData):
+    """Draw several vertical lines, all with the same style, at the given x positions (data coordinates).
+    Each one spans the whole height of the subplot, or the part of it between `ymin` and `ymax`
+    (fractions of the height of the axes). Several instances with different styles can be given in `extra_plds`.
+    """
+
+    def __init__(self, x_positions, ymin=0, ymax=1, line_width=1, line_style="-", color="black", alpha=1,
+                 zorder=None, **kwargs):
+        """
+        :param x_positions: positions of the lines in the x axis, in data units
+        :param ymin: where the lines start, as a fraction of the height of the axes (0 is the bottom)
+        :param ymax: where the lines end, as a fraction of the height of the axes (1 is the top)
+        :param line_width: width of the lines, in points
+        :param line_style: any matplotlib line style, e.g., "-", "--", ":" or "-."
+        :param color: any matplotlib color
+        :param alpha: opacity of the lines, between 0 and 1
+        :param zorder: if not None, drawing order in the subplot (higher ones are drawn over lower ones)
+        """
+        # pylint: disable=too-many-arguments
+        super().__init__(color=color, alpha=alpha, **kwargs)
+        self.x_positions = list(x_positions)
+        self.ymin = ymin
+        self.ymax = ymax
+        self.line_width = line_width
+        self.line_style = line_style
+        self.zorder = zorder
+
+    def render(self, axes=None):
+        axes = plt.gca() if axes is None else axes
+        axes.vlines(self.x_positions, self.ymin, self.ymax, transform=axes.get_xaxis_transform(),
+                    colors=self.color, linestyles=self.line_style, linewidths=self.line_width,
+                    alpha=self.alpha, **({} if self.zorder is None else dict(zorder=self.zorder)))
+
+
+class HorizontalLines(PlottableData):
+    """Draw several horizontal lines, all with the same style, at the given y positions (data coordinates).
+    Each one spans the whole width of the subplot, or the part of it between `xmin` and `xmax`
+    (fractions of the width of the axes). See :class:`VerticalLines`.
+    """
+
+    def __init__(self, y_positions, xmin=0, xmax=1, line_width=1, line_style="-", color="black", alpha=1,
+                 zorder=None, **kwargs):
+        """
+        :param y_positions: positions of the lines in the y axis, in data units
+        :param xmin: where the lines start, as a fraction of the width of the axes (0 is the left)
+        :param xmax: where the lines end, as a fraction of the width of the axes (1 is the right)
+        :param line_width, line_style, color, alpha, zorder: see :class:`VerticalLines`
+        """
+        # pylint: disable=too-many-arguments
+        super().__init__(color=color, alpha=alpha, **kwargs)
+        self.y_positions = list(y_positions)
+        self.xmin = xmin
+        self.xmax = xmax
+        self.line_width = line_width
+        self.line_style = line_style
+        self.zorder = zorder
+
+    def render(self, axes=None):
+        axes = plt.gca() if axes is None else axes
+        axes.hlines(self.y_positions, self.xmin, self.xmax, transform=axes.get_yaxis_transform(),
+                    colors=self.color, linestyles=self.line_style, linewidths=self.line_width,
+                    alpha=self.alpha, **({} if self.zorder is None else dict(zorder=self.zorder)))
+
+
+class AxisTicks(PlottableData):
+    """Draw short marks that start on one of the four sides (the axis line) of the subplot and go into it, at the
+    given positions along that side, e.g., to mark special values (like the zero of a quantity) on the bottom axis.
+    """
+    edges = ("bottom", "top", "left", "right")
+    length_units_options = ("axes", "data")
+
+    def __init__(self, positions, length, edge="bottom", length_units="axes", start=None, line_width=1,
+                 line_style="-", color="black", alpha=1, zorder=None, **kwargs):
+        """
+        :param positions: where the marks are along the side, in data units (x values for the bottom and top
+          sides, y values for the left and right ones)
+        :param length: length of the marks
+        :param edge: side of the subplot where the marks start: "bottom", "top", "left" or "right"
+        :param length_units: "axes" if `length` is a fraction of the size of the axes across the marks (e.g.,
+          0.05 for a twentieth of the height with the bottom side), or "data" if it is in data units
+        :param start: with length_units="data", the value (in data units, along the axis across the marks) where
+          the side is, e.g., the lower y limit of the plot for the bottom side. Not used with "axes".
+        :param line_width, line_style, color, alpha, zorder: see :class:`VerticalLines`
+        """
+        # pylint: disable=too-many-arguments
+        if edge not in self.edges:
+            raise ValueError(f"Invalid edge {edge!r}: it must be one of {self.edges}")
+        if length_units not in self.length_units_options:
+            raise ValueError(f"Invalid length_units {length_units!r}: it must be one of {self.length_units_options}")
+        if length_units == "data" and start is None:
+            raise ValueError("The start value (data coordinates of the side) is needed with length_units='data'")
+        super().__init__(color=color, alpha=alpha, **kwargs)
+        self.positions = list(positions)
+        self.length = length
+        self.edge = edge
+        self.length_units = length_units
+        self.start = start
+        self.line_width = line_width
+        self.line_style = line_style
+        self.zorder = zorder
+
+    def render(self, axes=None):
+        axes = plt.gca() if axes is None else axes
+        inward = 1 if self.edge in ("bottom", "left") else -1
+        if self.length_units == "axes":
+            first = 0 if self.edge in ("bottom", "left") else 1
+            kwargs = dict(transform=axes.get_xaxis_transform() if self.edge in ("bottom", "top")
+                          else axes.get_yaxis_transform())
+        else:
+            first = self.start
+            kwargs = {}
+        last = first + inward * self.length
+        if self.zorder is not None:
+            kwargs["zorder"] = self.zorder
+        draw = axes.vlines if self.edge in ("bottom", "top") else axes.hlines
+        draw(self.positions, first, last, colors=self.color, linestyles=self.line_style,
+             linewidths=self.line_width, alpha=self.alpha, **kwargs)
+
+
 class Histogram2D(PlottableData2D):
     """Represent the result of a 2D histogram.
     See https://matplotlib.org/stable/gallery/color/colormap_reference.html

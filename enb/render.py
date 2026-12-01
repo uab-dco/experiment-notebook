@@ -24,6 +24,8 @@ marker_cycle = CircularList(
     ["o", "X", "s", "*", "p", "P", "d", "H", "d", "<", ">", "+"])
 color_cycle = CircularList([f"C{i}" for i in [0, 1, 2, 3, 6, 7, 9, 8, 5, 10]])
 pattern_cycle = CircularList(["//", "\\\\", "OO", "**"])
+#: Marker values that mean "no marker": the marker cycle of combined groups does not replace them
+NO_MARKER_NAMES = ("None", "", " ")
 
 
 def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
@@ -379,7 +381,8 @@ def _combine_groups(combine_groups, legend_position, pds_by_group_name,
                         # Ignore empty groups
                         continue
             for pld in pds_by_group_name[group_name]:
-                pld.marker = marker_cycle[i]
+                if pld.marker not in NO_MARKER_NAMES:
+                    pld.marker = marker_cycle[i]
 
 
 def _apply_styles(style_list):
