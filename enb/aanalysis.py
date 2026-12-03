@@ -49,6 +49,7 @@ class PlotRequest:
     column_to_properties: dict = None
     show_global: bool = None
     show_count: bool = None
+    output_analysis_dir: str = None
     render_kwargs: dict = dataclasses.field(default_factory=dict)
     # Per-request attributes that the analyzer sets on itself while analyzing this request (see subclasses)
     analyzer_state: dict = dataclasses.field(default_factory=dict)
@@ -103,7 +104,7 @@ def parallel_reduce_and_render(payload_bytes):
         if options.plot_dir != payload["plot_dir"]:
             options.plot_dir = payload["plot_dir"]
         private_analysis_dir = tempfile.mkdtemp(prefix="enb_analysis_")
-        options.analysis_dir = private_analysis_dir if payload["analysis_dir"] else payload["analysis_dir"]
+        options.analysis_dir = private_analysis_dir if payload["analysis_dir"] else ""
         analyzer = payload["analyzer"]
         started = time.perf_counter()
         full_df = payload["handle"].read(payload["columns"])
@@ -262,7 +263,15 @@ def render_all(analyzers, strict=False):
     def reduce_in_main(analyzer, request):
         started = time.perf_counter()
         try:
-            request.summary_df, request.jobs = analyzer._reduce_request(request)
+            # The tables of the request go to its own directory
+            global_analysis_dir = options.analysis_dir
+            if request.output_analysis_dir != global_analysis_dir:
+                options.analysis_dir = request.output_analysis_dir
+            try:
+                request.summary_df, request.jobs = analyzer._reduce_request(request)
+            finally:
+                if options.analysis_dir != global_analysis_dir:
+                    options.analysis_dir = global_analysis_dir
             main_jobs.extend(request.jobs)
         except Exception as ex:  # pylint: disable=broad-except
             if strict:
@@ -308,7 +317,6 @@ def render_all(analyzers, strict=False):
                 for directory in (options.plot_dir, options.analysis_dir):
                     if directory:
                         os.makedirs(directory, exist_ok=True)
-                analysis_dir = options.analysis_dir
                 started = time.perf_counter()
                 needed = {}
                 for analyzer, request in to_workers:
@@ -328,7 +336,7 @@ def render_all(analyzers, strict=False):
                     handle, columns = handles[id(request.full_df)]
                     payload = enb._plotjob.serialize(dict(
                         analyzer=analyzer, handle=handle, columns=columns,
-                        plot_dir=options.plot_dir, analysis_dir=options.analysis_dir,
+                        plot_dir=options.plot_dir, analysis_dir=request.output_analysis_dir,
                         request={f.name: getattr(request, f.name) for f in dataclasses.fields(request)
                                  if f.name in _REQUEST_ARGUMENTS}))
                     request.timings["share_write"] = write_seconds
@@ -355,7 +363,7 @@ def render_all(analyzers, strict=False):
         request.summary_df, request.results = outcome.summary_df, outcome.results
         all_results.extend(outcome.results)
         for relative_path, content in outcome.files.items():
-            table_path = os.path.join(analysis_dir, relative_path)
+            table_path = os.path.join(request.output_analysis_dir, relative_path)
             os.makedirs(os.path.dirname(table_path), exist_ok=True)
             with open(table_path, "wb") as table_file:
                 table_file.write(content)
@@ -378,7 +386,8 @@ def render_all(analyzers, strict=False):
 
 
 _REQUEST_ARGUMENTS = ("target_columns", "selected_render_modes", "output_plot_dir", "group_by", "reference_group",
-                      "column_to_properties", "show_global", "show_count", "render_kwargs", "analyzer_state")
+                      "column_to_properties", "show_global", "show_count", "output_analysis_dir", "render_kwargs",
+                      "analyzer_state")
 
 
 @enb.config.aini.managed_attributes
@@ -519,7 +528,7 @@ class Analyzer(enb.atable.ATable):
              selected_render_modes=None,
              output_plot_dir=None, group_by=None, reference_group=None,
              column_to_properties=None,
-             show_global=None, show_count=None, plot_config=None, **render_kwargs):
+             show_global=None, show_count=None, plot_config=None, output_analysis_dir=None, **render_kwargs):
         """Queue the analysis (and figures) of a dataframe, without computing anything yet.
         Call :meth:`render` (or :func:`enb.aanalysis.render_all`, to include other analyzers)
         to compute all queued requests and draw their figures in parallel. The parameters are those of
@@ -532,6 +541,9 @@ class Analyzer(enb.atable.ATable):
         :param plot_config: optional :class:`enb.aanalysis.PlotConfig` with the drawing and output options of the
           figures of this request. Only the fields that differ from the PlotConfig defaults are used, and
           keyword arguments in render_kwargs take precedence over them.
+        :param output_analysis_dir: path of the directory where the analysis tables (csv, tex) of this request are
+          saved, as `output_plot_dir` does for the figures. If None, `enb.config.options.analysis_dir` is used;
+          if it is an empty string, no tables are saved.
         :return: a :class:`enb.aanalysis.PlotRequest`. After the analysis, its `summary_df` attribute holds the
           returned dataframe, and `jobs` and `results` the figures drawn.
         """
@@ -547,7 +559,7 @@ class Analyzer(enb.atable.ATable):
             full_df=full_df, target_columns=target_columns, selected_render_modes=selected_render_modes,
             output_plot_dir=output_plot_dir, group_by=group_by, reference_group=reference_group,
             column_to_properties=column_to_properties, show_global=show_global, show_count=show_count,
-            render_kwargs=dict(render_kwargs))
+            output_analysis_dir=output_analysis_dir, render_kwargs=dict(render_kwargs))
         self._queue.append(request)
         return request
 
@@ -666,6 +678,8 @@ class Analyzer(enb.atable.ATable):
             request.target_columns = [request.target_columns]
         if request.output_plot_dir is None:
             request.output_plot_dir = options.plot_dir
+        if request.output_analysis_dir is None:
+            request.output_analysis_dir = options.analysis_dir
         if request.column_to_properties is None:
             request.column_to_properties = collections.OrderedDict()
         for column in full_df.columns:

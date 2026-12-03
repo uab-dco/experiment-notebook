@@ -83,7 +83,7 @@ class OptionsBase(_singleton_cli.SingletonCLI):
         import enb. The enb command line tool has no project root (it would be the folder where it is installed)
         and does not change its working dir, so it keeps them as they are.
         """
-        if value[0] == os.sep and not is_enb_cli:
+        if value and value[0] == os.sep and not is_enb_cli:
             value = os.path.relpath(value, self.project_root)
         return value
 

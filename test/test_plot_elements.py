@@ -213,5 +213,41 @@ class TestThroughTheAnalyzer(unittest.TestCase):
         self.assertTrue(lines and all(line.marker == "o" for line in lines))
 
 
+class TestAnalysisDirPerRequest(TestThroughTheAnalyzer):
+    """The tables of each request go to its output_analysis_dir, in the main process and in the workers."""
+
+    def _check(self, serial_summary):
+        analyzer = A.DictNumericAnalyzer()
+        analyzer.serial_summary = serial_summary
+        global_dir = options.analysis_dir
+        dirs = [os.path.join(self.tmp, f"tables_{i}") for i in range(2)]
+        keys = {i: float(v) for i, v in enumerate(self.x)}
+        for directory in dirs:
+            analyzer.plan(self.df, "redundancy", group_by="model", column_to_properties=self.properties,
+                          key_to_x=keys, output_analysis_dir=directory)
+        analyzer.plan(self.df, "redundancy", group_by="model", column_to_properties=self.properties,
+                      key_to_x=keys, output_analysis_dir="")
+        analyzer.render()
+        listings = [sorted(os.listdir(d)) for d in dirs]
+        self.assertTrue(listings[0], listings)
+        self.assertEqual(listings[0], listings[1])
+        # The request without directory writes nothing, and the global one is not used
+        self.assertFalse(os.path.exists(options.analysis_dir) and os.listdir(options.analysis_dir))
+        self.assertEqual(options.analysis_dir, global_dir)
+
+    def test_in_the_main_process(self):
+        self._check(True)
+
+    def test_in_the_workers(self):
+        self._check(False)
+
+    def test_default_is_the_global_option(self):
+        analyzer = A.DictNumericAnalyzer()
+        analyzer.plan(self.df, "redundancy", group_by="model", column_to_properties=self.properties,
+                      key_to_x={i: float(v) for i, v in enumerate(self.x)})
+        analyzer.render()
+        self.assertTrue(os.listdir(options.analysis_dir))
+
+
 if __name__ == "__main__":
     unittest.main()
