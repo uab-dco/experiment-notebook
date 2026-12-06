@@ -175,8 +175,10 @@ def _copy_enb_source(source_root, destination):
     for name in ("setup.py", "pyproject.toml", "README.md", "MANIFEST.in", "LICENSE.txt"):
         if os.path.isfile(os.path.join(source_root, name)):
             shutil.copy2(os.path.join(source_root, name), destination)
+    # A dangling symbolic link (e.g., a plugin binary linked to a path that no longer exists) is not copied: it would
+    # make the copy, and so `enb run`, fail for every project, and there is nothing to install from it
     shutil.copytree(os.path.join(source_root, "enb"), os.path.join(destination, "enb"),
-                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"), ignore_dangling_symlinks=True)
 
 
 PROJECT_DEPENDENCIES_HASH_NAME = ".project_dependencies.sha256"
