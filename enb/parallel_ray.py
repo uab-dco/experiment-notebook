@@ -58,6 +58,8 @@ CLUSTER_HEAD_IP_VARIABLE = "ENB_CLUSTER_HEAD_IP"
 #: Number of remote nodes that `enb run` starts, and the file where it writes the addresses of those that could not
 CLUSTER_NODES_VARIABLE = "ENB_CLUSTER_NODES"
 CLUSTER_FAILED_FILE_VARIABLE = "ENB_CLUSTER_FAILED_FILE"
+#: CPUs of the head, from the cpu_limit of its row in the cluster CSV (the option ray_head_cpus has priority)
+CLUSTER_HEAD_CPUS_VARIABLE = "ENB_CLUSTER_HEAD_CPUS"
 #: JSON list, one item per remote node in the order of the cluster CSV, with the "node_ip" of the node and the
 #: "pattern" (a regular expression, see :func:`path_matches`) of the dataset entries that the node may run; set by
 #: `enb run`
@@ -371,8 +373,9 @@ class HeadNode:
         managed = managed_head_ip()
         with logger.info_context(f"Starting ray on port {self.ray_port}"):
             filters = cluster_filters() if managed else []
+            row_cpus = int(os.environ.get(CLUSTER_HEAD_CPUS_VARIABLE) or 0) or None
             head_cpus = options.ray_head_cpus if managed and options.ray_head_cpus is not None \
-                else (options.cpu_limit or None)
+                else (row_cpus if managed and row_cpus else (options.cpu_limit or None))
             invocation = head_start_command(self.ray_port, self.ray_port_count, managed, head_cpus,
                                             group_resources(len(filters)) if filters else None,
                                             spread=bool(managed), temp_dir=options.ray_temp_dir,

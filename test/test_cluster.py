@@ -33,15 +33,28 @@ class TestClusterCsv(unittest.TestCase):
     def test_read(self):
         nodes = cluster.read_cluster_csv(write(self.tmp.name, "c.csv", CSV))
         self.assertEqual(2, len(nodes))
-        self.assertEqual(cluster.ClusterNode("ssd", "192.0.2.2", "eno1", "192.0.2.1", "enp7s0", "podman", None, 8),
+        self.assertEqual(cluster.ClusterNode("ssd", "192.0.2.2", "192.0.2.1", "podman", None, 8, detect_engine=True),
                          nodes[0])
         self.assertEqual("docker", nodes[1].engine)
+        self.assertFalse(nodes[1].detect_engine)
         self.assertEqual("registry/x:1", nodes[1].image)
         self.assertIsNone(nodes[1].cpu_limit)
 
     def test_missing_column(self):
-        with self.assertRaisesRegex(ValueError, "node_interface"):
-            cluster.read_cluster_csv(write(self.tmp.name, "c.csv", "address,node_ip,head_ip,head_interface\na,b,c,d\n"))
+        with self.assertRaisesRegex(ValueError, "node_ip"):
+            cluster.read_cluster_csv(write(self.tmp.name, "c.csv", "address,cpu_limit\na,3\n"))
+        with self.assertRaisesRegex(ValueError, "address"):
+            cluster.read_cluster_csv(write(self.tmp.name, "c.csv", "node_ip,head_ip\n10.0.0.1,10.0.0.2\n"))
+
+    def test_former_format_is_read_with_a_warning_and_has_no_head_row(self):
+        cluster._warned_legacy_format.clear()
+        with mock.patch.object(enb.logger, "warn") as warn:
+            definition = cluster.read_cluster(write(self.tmp.name, "c.csv", CSV))
+            cluster.read_cluster(write(self.tmp.name, "c.csv", CSV))  # only warned once per file
+        self.assertEqual(1, warn.call_count)
+        self.assertIn("deprecated", warn.call_args[0][0])
+        self.assertIsNone(definition.head)
+        self.assertEqual({"192.0.2.1"}, {n.head_ip for n in definition.nodes})
 
     def test_empty_value_and_bad_address(self):
         header = "address,node_ip,node_interface,head_ip,head_interface\n"
@@ -64,8 +77,126 @@ class TestClusterCsv(unittest.TestCase):
         self.assertEqual((12000, 100), cluster.ray_ports(["--ray_port", "12000", "--ray_port_count=100"]))
 
 
+ONE_CSV = """# the same file in every node
+address,node_ip,cpu_limit,datasets,image,engine
+dw,198.51.100.1,4,,,
+pe,198.51.100.2,3,mhdc,,
+hw,198.51.100.3,,,reg/x:1,docker
+"""
+
+
+class TestOneFileForEveryNode(unittest.TestCase):
+    """One row per node, the head included: the head is the row whose node_ip is an address of this computer."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = write(self.tmp.name, "c.csv", ONE_CSV)
+
+    def test_the_head_is_the_row_with_a_local_address(self):
+        definition = cluster.read_cluster(self.path, ["127.0.0.1", "198.51.100.1", "fe80::1%eth0"])
+        self.assertEqual("dw", definition.head.address)
+        self.assertEqual(4, definition.head.cpu_limit)
+        self.assertEqual(["pe", "hw"], [n.address for n in definition.nodes])
+        self.assertEqual({"198.51.100.1"}, {n.head_ip for n in definition.nodes})
+        self.assertEqual(3, definition.nodes[0].cpu_limit)
+        self.assertEqual("mhdc", definition.nodes[0].pattern)
+        self.assertEqual(["podman", "docker"], [n.engine for n in definition.nodes])
+        self.assertEqual([True, False], [n.detect_engine for n in definition.nodes])
+        self.assertEqual("reg/x:1", definition.nodes[1].image)
+
+    def test_the_same_file_from_another_node_has_another_head(self):
+        definition = cluster.read_cluster(self.path, ["198.51.100.2"])
+        self.assertEqual("pe", definition.head.address)
+        self.assertEqual(["dw", "hw"], [n.address for n in definition.nodes])
+        self.assertEqual({"198.51.100.2"}, {n.head_ip for n in definition.nodes})
+
+    def test_no_matching_row_is_refused_with_a_message(self):
+        with self.assertRaisesRegex(ValueError, r"not in the cluster file.*10\.46\.64\.1.*10\.9\.9\.9"):
+            cluster.read_cluster(self.path, ["10.9.9.9", "127.0.0.1"])
+
+    def test_several_matching_rows_are_refused_with_a_message(self):
+        with self.assertRaisesRegex(ValueError, r"More than one row.*dw.*pe"):
+            cluster.read_cluster(self.path, ["198.51.100.1", "198.51.100.2"])
+
+    def test_repeated_node_ip_and_bad_ip_are_refused(self):
+        path = write(self.tmp.name, "r.csv", "address,node_ip\na,10.0.0.1\nb,10.0.0.1\n")
+        with self.assertRaisesRegex(ValueError, "same node_ip"):
+            cluster.read_cluster(path, ["10.0.0.1"])
+        path = write(self.tmp.name, "b.csv", "address,node_ip\na,10.0.0.1\nb,not-an-ip\n")
+        with self.assertRaisesRegex(ValueError, "not an IP address"):
+            cluster.read_cluster(path, ["10.0.0.1"])
+
+    def test_a_file_with_only_this_computer_defines_no_remote_node(self):
+        path = write(self.tmp.name, "o.csv", "address,node_ip\na,10.0.0.1\n")
+        with self.assertRaisesRegex(ValueError, "no remote node"):
+            cluster.read_cluster(path, ["10.0.0.1"])
+
+    def test_the_dataset_filter_of_the_head_row_is_ignored(self):
+        path = write(self.tmp.name, "f.csv", "address,node_ip,datasets\na,10.0.0.1,mhdc\nb,10.0.0.2,\n")
+        definition = cluster.read_cluster(path, ["10.0.0.1"])
+        self.assertEqual(["b"], [n.address for n in definition.nodes])
+        self.assertIsNone(cluster.filters_json(definition.nodes))
+
+    def test_no_deprecation_warning_and_no_interface_columns(self):
+        with mock.patch.object(enb.logger, "warn") as warn:
+            cluster.read_cluster(self.path, ["198.51.100.1"])
+        warn.assert_not_called()
+
+    def test_local_addresses_come_from_the_network_interfaces(self):
+        import psutil
+        fake = {"lo": [mock.Mock(family=2, address="127.0.0.1")],
+                "mch-pe": [mock.Mock(family=2, address="198.51.100.1"), mock.Mock(family=17, address="aa:bb"),
+                           mock.Mock(family=10, address="fe80::1%mch-pe")]}
+        with mock.patch.object(psutil, "net_if_addrs", return_value=fake):
+            found = cluster.local_addresses()
+        self.assertEqual({"127.0.0.1", "198.51.100.1", "fe80::1"}, found)
+
+    def test_head_cpu_limit_reaches_the_stage_container(self):
+        import enb.parallel_ray as parallel_ray
+        with mock.patch.object(cluster, "local_addresses", return_value={"198.51.100.1"}):
+            _, extra = project._create_cluster(self.path, [], "podman", self.tmp.name, [], dry_run=True)
+        self.assertIn(f"{parallel_ray.CLUSTER_HEAD_CPUS_VARIABLE}=4", extra)
+        self.assertIn(f"{parallel_ray.CLUSTER_HEAD_IP_VARIABLE}=198.51.100.1", " ".join(extra))
+
+
+class TestEngineDetection(unittest.TestCase):
+    def setUp(self):
+        self.recorder = Recorder()
+        patcher = mock.patch.object(cluster, "run", self.recorder)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def check(self, node, failing):
+        original = self.recorder.__call__
+
+        def run(command, *args, **kwargs):
+            if any(f"{engine} --version" in " ".join(command) for engine in failing):
+                return 127, "not found"
+            return original(command, *args, **kwargs)
+        with mock.patch.object(cluster, "run", run):
+            return cluster.check_node(node)
+
+    def test_podman_is_the_default(self):
+        node = cluster.ClusterNode("ssd", "10.0.0.2", "10.0.0.1", detect_engine=True)
+        self.assertEqual("podman", self.check(node, failing=[]).engine)
+
+    def test_docker_when_there_is_no_podman(self):
+        node = cluster.ClusterNode("ssd", "10.0.0.2", "10.0.0.1", detect_engine=True)
+        checked = self.check(node, failing=["podman"])
+        self.assertEqual(("docker", False), (checked.engine, checked.detect_engine))
+
+    def test_neither_is_an_error_and_a_given_engine_is_not_replaced(self):
+        node = cluster.ClusterNode("ssd", "10.0.0.2", "10.0.0.1", detect_engine=True)
+        with self.assertRaisesRegex(RuntimeError, "Neither podman nor docker"):
+            self.check(node, failing=["podman", "docker"])
+        node = cluster.ClusterNode("ssd", "10.0.0.2", "10.0.0.1", engine="docker")
+        with self.assertRaisesRegex(RuntimeError, "docker cannot be run"):
+            self.check(node, failing=["docker"])
+
+
 class TestPortsAndFirewall(unittest.TestCase):
-    NODES = [cluster.ClusterNode("ssd", "192.0.2.2", "eno1", "192.0.2.1", "enp7s0")]
+    NODES = [cluster.ClusterNode("ssd", "192.0.2.2", "192.0.2.1")]
 
     def test_reserved_ports(self):
         cluster.check_ray_ports(11000, 1000)
@@ -73,13 +204,11 @@ class TestPortsAndFirewall(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cluster.check_ray_ports(port, count)
 
-    def test_ufw_rules_name_the_interface_and_the_peer(self):
+    def test_ufw_rules_name_the_peer(self):
         rules = cluster.ufw_rules(self.NODES, 11000, 1000)
         self.assertEqual([
-            ("head", "sudo ufw allow in on enp7s0 from 192.0.2.2 to any port 11000:11999 proto tcp "
-                     "comment 'enb-ray'"),
-            ("ssd", "sudo ufw allow in on eno1 from 192.0.2.1 to any port 11000:11999 proto tcp "
-                    "comment 'enb-ray'")], rules)
+            ("head", "sudo ufw allow from 192.0.2.2 to any port 11000:11999 proto tcp comment 'enb-ray'"),
+            ("ssd", "sudo ufw allow from 192.0.2.1 to any port 11000:11999 proto tcp comment 'enb-ray'")], rules)
         self.assertNotIn("michelle", " ".join(c for _, c in rules).lower())
 
 
@@ -116,7 +245,7 @@ class TestCluster(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.project = os.path.join(self.tmp.name, "my proj")
         os.makedirs(self.project)
-        self.node = cluster.ClusterNode("ssd", "192.0.2.2", "eno1", "192.0.2.1", "enp7s0", cpu_limit=4)
+        self.node = cluster.ClusterNode("ssd", "192.0.2.2", "192.0.2.1", cpu_limit=4)
         self.recorder = Recorder()
         patcher = mock.patch.object(cluster, "run", self.recorder)
         patcher.start()
@@ -156,7 +285,7 @@ class TestCluster(unittest.TestCase):
         self.assertFalse(any(c[-1] == "podman load" for c, _ in self.recorder.calls))
 
     def test_prepare_does_not_send_the_image_if_the_node_has_its_own(self):
-        node = cluster.ClusterNode("ssd", "192.0.2.2", "eno1", "192.0.2.1", "enp7s0", image="reg/x:1")
+        node = cluster.ClusterNode("ssd", "192.0.2.2", "192.0.2.1", image="reg/x:1")
         self.make(node).prepare()
         self.assertFalse(any(c[-1] == "podman load" for c, _ in self.recorder.calls))
 
@@ -506,7 +635,7 @@ class TestPersistenceOnNodes(unittest.TestCase):
 
     def test_mounted_read_only_in_the_nodes_even_if_the_path_exists_there(self):
         from unittest import mock
-        node = cluster.ClusterNode("ssd", "192.0.2.2", "eno1", "192.0.2.1", "enp7s0")
+        node = cluster.ClusterNode("ssd", "192.0.2.2", "192.0.2.1")
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, "persistence"))
             recorder = Recorder()
@@ -556,7 +685,7 @@ class TestRayDisk(unittest.TestCase):
         self.assertIn(f"--object-store-memory {2 * 2 ** 30}", command)
         for absent in ("--temp-dir", "--object-store-memory"):
             self.assertNotIn(absent, parallel_ray.head_start_command(11000, 1000))
-        node = cluster.ClusterNode("ssd", "192.0.2.2", "eno1", "192.0.2.1", "enp7s0")
+        node = cluster.ClusterNode("ssd", "192.0.2.2", "192.0.2.1")
         self.assertIn(f"--object-store-memory={4 * 2 ** 30}",
                       cluster.node_start_command(node, "img", "/p", 11000, 1000, object_store_gb=4))
         self.assertNotIn("--object-store-memory", cluster.node_start_command(node, "img", "/p", 11000, 1000))
@@ -686,8 +815,8 @@ class TestRunWithCluster(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout)
         output = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout).replace("\n", "").replace("'", "")
         for expected in ("--network=host", "ENB_CLUSTER_HEAD_IP=192.0.2.1", csv_path + ":ro", "ssd true",
-                         "rsync", "ray start --block", "sudo ufw allow in on eno1 from 192.0.2.1",
-                         "sudo ufw allow in on enp7s0 from 192.0.2.2"):
+                         "rsync", "ray start --block", "sudo ufw allow from 192.0.2.1",
+                         "sudo ufw allow from 192.0.2.2", "deprecated"):
             self.assertIn(re.sub(r"\s+", "", expected), re.sub(r"\s+", "", output))
 
 

@@ -1197,7 +1197,8 @@ def _create_cluster(cluster_csv, script_args, engine, project_dir, mounts, dry_r
     """Return (cluster, extra_args): the :class:`enb.cluster.Cluster` of the remote nodes defined in the CSV, and the
     options of `<engine> run` that the stages need to be its head (host networking, the address to advertise and the
     CSV itself, mounted read-only at the same path)."""
-    nodes = enb.cluster.read_cluster_csv(cluster_csv)
+    definition = enb.cluster.read_cluster(cluster_csv)
+    nodes = definition.nodes
     ray_port, ray_port_count = enb.cluster.ray_ports(script_args)
     object_store = enb.cluster.script_option_value(script_args, ("--ray_object_store_gb",)) \
         or enb.config.options.ray_object_store_gb
@@ -1213,6 +1214,8 @@ def _create_cluster(cluster_csv, script_args, engine, project_dir, mounts, dry_r
         remote_cluster.write_head_token()
     filters = enb.cluster.filters_json(nodes)
     extra_args = (["-e", f"{enb.parallel_ray.CLUSTER_FILTERS_VARIABLE}={filters}"] if filters else [])
+    if definition.head is not None and definition.head.cpu_limit:
+        extra_args += ["-e", f"{enb.parallel_ray.CLUSTER_HEAD_CPUS_VARIABLE}={definition.head.cpu_limit}"]
     extra_args += ["--network=host", "-e", f"{enb.parallel_ray.CLUSTER_HEAD_IP_VARIABLE}={remote_cluster.head_ip}",
                   "-e", f"{enb.parallel_ray.CLUSTER_NODES_VARIABLE}={len(nodes)}",
                   "-e", f"{enb.parallel_ray.CLUSTER_FAILED_FILE_VARIABLE}="

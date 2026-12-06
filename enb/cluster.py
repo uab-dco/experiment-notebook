@@ -17,24 +17,31 @@ of that node (podman, rootless, or docker). This module does the work of the hos
   to the host) and cached in the RAM of the node, and bind-mounted in the container at the same path as in the head,
 - it starts ``ray start --address <head ip>:<port>`` in a container of the node once the head is up, and removes
   that container when the stage ends,
-- it tells which firewall rules (ufw) the head and the nodes need, bound to the network interface and the peer
-  address of the link between them.
+- it tells which firewall rules (ufw) the head and the nodes need, bound to the address of the peer.
 
-The cluster CSV has one row per remote node and these columns (lines starting with ``#`` are comments):
+The cluster CSV is the same file in every node of the cluster. It has one row per node, the one that runs `enb run`
+(the head) included, with these columns (lines starting with ``#`` are comments):
 
-- ``address``: what is passed to ssh (typically a ``Host`` alias of ``~/.ssh/config``).
-- ``node_ip``, ``node_interface``: the address and the network interface of the node on the link to the head.
-- ``head_ip``, ``head_interface``: the address and the network interface of the head on that link. The head
-  advertises ``head_ip``, so it must be the same in all rows.
-- ``engine`` (optional, default ``podman``): the container engine of the node.
+- ``address``: what is passed to ssh (typically a ``Host`` alias of ``~/.ssh/config``). Not used for the head.
+- ``node_ip``: the address of the node, the one the other nodes reach it at (e.g., that of an ip tunnel). The head is
+  the row whose ``node_ip`` is an address of a network interface of the computer that runs `enb run`: if no row or
+  more than one match, `enb run` stops and says so. The head advertises its ``node_ip``.
+- ``cpu_limit`` (optional): the number of CPUs ray may use in the node (in the head: ``--ray_head_cpus`` has priority).
+- ``datasets`` (optional): which dataset entries the node may run (see enb.parallel_ray.path_matches). It is ignored in
+  the row of the head, which runs every entry (so that the file can be the same everywhere).
 - ``image`` (optional): an image of the node to use instead of the project image, which then is not sent.
-- ``cpu_limit`` (optional): the number of CPUs ray may use in the node.
+- ``engine`` (optional): the container engine of the node. By default, podman if the node has it and else docker.
+
+The former format, deprecated, has one row per remote node and the columns ``address``, ``node_ip``, ``node_interface``,
+``head_ip`` and ``head_interface`` (the interfaces are ignored now) and the optional ones: it is still read, with a
+warning.
 """
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/19"
 
 import concurrent.futures
 import dataclasses
+import ipaddress
 import json
 import os
 import re
@@ -49,11 +56,15 @@ import threading
 import time
 
 import pandas as pd
+import psutil
 
 import enb
 
-REQUIRED_COLUMNS = ("address", "node_ip", "node_interface", "head_ip", "head_interface")
+REQUIRED_COLUMNS = ("address", "node_ip")
+#: The columns of the former format with one row per remote node, which are required in it (the interfaces were too)
+LEGACY_REQUIRED_COLUMNS = ("address", "node_ip", "head_ip")
 OPTIONAL_COLUMNS = ("engine", "image", "cpu_limit", "datasets")
+LEGACY_COLUMNS = ("head_ip", "node_interface", "head_interface")
 DEFAULT_NODE_ENGINE = "podman"
 #: Ports that are used by other services of the owner's machines; the ray ports must not include them
 RESERVED_PORTS = (4664, 4665)
@@ -109,15 +120,16 @@ class ClusterNode:
     """A remote node of the cluster, a row of the cluster CSV."""
     address: str
     node_ip: str
-    node_interface: str
+    #: The address advertised by the head (the `node_ip` of the head's row)
     head_ip: str
-    head_interface: str
     engine: str = DEFAULT_NODE_ENGINE
     image: str = None
     cpu_limit: int = None
     #: Regular expression (alternatives joined with `|`) searched in the path of the dataset entries (relative to the
     #: base dataset dir) that the node may run; see enb.parallel_ray.path_matches. Empty or `*`: all of them.
     datasets: str = ".*"
+    #: If True, the engine is the one the node has (podman, else docker), looked for when the node is prepared
+    detect_engine: bool = False
 
     @property
     def pattern(self):
@@ -178,41 +190,118 @@ def check_ray_ports(port, count):
                              f"reserved. Select other ports with --ray_port and --ray_port_count.")
 
 
-def read_cluster_csv(path):
-    """Return the list of :class:`ClusterNode` defined in the cluster CSV (see the module docstring)."""
+@dataclasses.dataclass(frozen=True)
+class ClusterDefinition:
+    """The content of a cluster CSV, seen from the computer that runs `enb run`: its own row (None in the former
+    format, which has no row for the head) and the other nodes, with the address of the head."""
+    head: ClusterNode
+    nodes: list
+
+
+def local_addresses():
+    """Return the set of the IP addresses (as normalized text) of the network interfaces of this computer."""
+    found = set()
+    for addresses in psutil.net_if_addrs().values():
+        for address in addresses:
+            if address.family in (socket.AF_INET, socket.AF_INET6):
+                try:
+                    found.add(str(ipaddress.ip_address(address.address.split("%")[0])))
+                except ValueError:
+                    continue
+    return found
+
+
+_warned_legacy_format = set()
+
+
+def _node_from_row(path, row, columns, head_ip):
+    """Return the ClusterNode of a row of the table (all its values are text)."""
+    values = {c: row[c].strip() for c in columns if c in REQUIRED_COLUMNS + OPTIONAL_COLUMNS}
+    empty = [c for c in ("address", "node_ip") if not values.get(c)]
+    if empty:
+        raise ValueError(f"The cluster file {path} has a row ({values.get('address') or 'no address'}) "
+                         f"without a value for {', '.join(empty)}.")
+    if values["address"].startswith("-") or any(ch.isspace() for ch in values["address"]):
+        raise ValueError(f"Invalid address in the cluster file {path}: {values['address']!r}.")
+    values["detect_engine"] = not values.get("engine")
+    values["engine"] = values.get("engine") or DEFAULT_NODE_ENGINE
+    values["image"] = values.get("image") or None
+    cpu_limit = values.get("cpu_limit")
+    values["cpu_limit"] = int(cpu_limit) if cpu_limit else None
+    values["datasets"] = enb.parallel_ray.normalized_pattern(values.get("datasets"))
+    return ClusterNode(head_ip=head_ip, **values)
+
+
+def read_cluster(path, addresses=None):
+    """Return the :class:`ClusterDefinition` of the cluster CSV (see the module docstring). `addresses` are the
+    addresses of this computer, by default those of its network interfaces. Raise ValueError, saying what is wrong,
+    if the file cannot be used: in particular, if this computer is not in the file or is in more than one row."""
     try:
         table = pd.read_csv(path, comment="#", dtype=str, keep_default_na=False, skipinitialspace=True)
     except (OSError, pd.errors.ParserError, pd.errors.EmptyDataError) as ex:
         raise ValueError(f"Cannot read the cluster file {path}: {ex}") from ex
     table.columns = [c.strip() for c in table.columns]
-    missing = [c for c in REQUIRED_COLUMNS if c not in table.columns]
+    columns = list(table.columns)
+    legacy = "head_ip" in columns
+    required = LEGACY_REQUIRED_COLUMNS if legacy else REQUIRED_COLUMNS
+    missing = [c for c in required if c not in columns]
     if missing:
         raise ValueError(f"The cluster file {path} has no column(s) {', '.join(missing)}. It needs "
                          f"{', '.join(REQUIRED_COLUMNS)} (and optionally {', '.join(OPTIONAL_COLUMNS)}).")
-    nodes = []
-    for _, row in table.iterrows():
-        values = {c: row[c].strip() for c in table.columns if c in REQUIRED_COLUMNS + OPTIONAL_COLUMNS}
-        empty = [c for c in REQUIRED_COLUMNS if not values[c]]
-        if empty:
-            raise ValueError(f"The cluster file {path} has a row ({values['address'] or 'no address'}) "
-                             f"without a value for {', '.join(empty)}.")
-        for c in ("address", "node_interface", "head_interface"):
-            if values[c].startswith("-") or any(ch.isspace() for ch in values[c]):
-                raise ValueError(f"Invalid {c} in the cluster file {path}: {values[c]!r}.")
-        values["engine"] = values.get("engine") or DEFAULT_NODE_ENGINE
-        values["image"] = values.get("image") or None
-        cpu_limit = values.get("cpu_limit")
-        values["cpu_limit"] = int(cpu_limit) if cpu_limit else None
-        values["datasets"] = enb.parallel_ray.normalized_pattern(values.get("datasets"))
-        nodes.append(ClusterNode(**values))
+    if legacy:
+        if path not in _warned_legacy_format:
+            _warned_legacy_format.add(path)
+            enb.logger.warn(
+                f"The cluster file {path} uses the former format (one row per remote node, with the columns head_ip, "
+                "node_interface and head_interface), which is deprecated. Use one row per node, the head included "
+                f"and the same file in every node, with the columns {', '.join(REQUIRED_COLUMNS)}: the head is "
+                "the row whose node_ip is an address of this computer.")
+        head_ips = {row["head_ip"].strip() for _, row in table.iterrows()}
+        if "" in head_ips:
+            raise ValueError(f"The cluster file {path} has a row without a value for head_ip.")
+        if len(head_ips) > 1:
+            raise ValueError(f"The cluster file {path} has different head_ip values: the head advertises one "
+                             "address, so it has to be the same in all the rows.")
+        nodes = [_node_from_row(path, row, columns, head_ips.copy().pop()) for _, row in table.iterrows()]
+        head = None
+    else:
+        rows = []
+        for _, row in table.iterrows():
+            node = _node_from_row(path, row, columns, None)
+            try:
+                node = dataclasses.replace(node, node_ip=str(ipaddress.ip_address(node.node_ip)))
+            except ValueError as ex:
+                raise ValueError(f"Invalid node_ip in the cluster file {path} (row {node.address}): "
+                                 f"{node.node_ip!r} is not an IP address.") from ex
+            rows.append(node)
+        repeated = sorted({n.node_ip for n in rows if [m.node_ip for m in rows].count(n.node_ip) > 1})
+        if repeated:
+            raise ValueError(f"The cluster file {path} has the same node_ip in several rows: {', '.join(repeated)}.")
+        mine = set(local_addresses() if addresses is None else addresses)
+        mine = {str(ipaddress.ip_address(a)) for a in mine}
+        matching = [n for n in rows if n.node_ip in mine]
+        listing = ", ".join(f"{n.address} ({n.node_ip})" for n in rows)
+        if not matching:
+            raise ValueError(
+                f"This computer is not in the cluster file {path}: none of its node_ip values ({listing}) is an address "
+                f"of a network interface of this computer (which has {', '.join(sorted(mine)) or 'none'}). `enb run` "
+                "has to be started from one of the nodes of the file.")
+        if len(matching) > 1:
+            raise ValueError(f"More than one row of the cluster file {path} has an address of this computer: "
+                             f"{', '.join(f'{n.address} ({n.node_ip})' for n in matching)}. The head has to be one.")
+        head = matching[0]
+        nodes = [dataclasses.replace(n, head_ip=head.node_ip) for n in rows if n is not head]
     if not nodes:
-        raise ValueError(f"The cluster file {path} defines no node.")
+        raise ValueError(f"The cluster file {path} defines no remote node: besides this computer, it needs at "
+                         "least one more row.")
     if any(not enb.parallel_ray.default_pattern(n.pattern) for n in nodes):
         enb.parallel_ray.group_resources(len(nodes))  # raises ValueError if there are too many nodes
-    if len({n.head_ip for n in nodes}) > 1:
-        raise ValueError(f"The cluster file {path} has different head_ip values: the head advertises one address, "
-                         "so it has to be the same in all the rows.")
-    return nodes
+    return ClusterDefinition(head=head, nodes=nodes)
+
+
+def read_cluster_csv(path, addresses=None):
+    """Return the list of the remote :class:`ClusterNode` of the cluster CSV (see `read_cluster`)."""
+    return read_cluster(path, addresses).nodes
 
 
 def filters_json(nodes):
@@ -234,16 +323,14 @@ def filter_summary(nodes):
 
 def ufw_rules(nodes, ray_port, ray_port_count):
     """Return the list of (where, command) with the ufw rules that allow the traffic between the head and the
-    nodes, bound to the interface and the peer address of each link. `where` is "head" or the address of
-    the node. The commands are to be run (with sudo) by the user; they are not run by enb."""
+    nodes, bound to the address of the peer. `where` is "head" or the address of the node. The commands are to be
+    run (with sudo) by the user; they are not run by enb."""
     check_ray_ports(ray_port, ray_port_count)
     ports = f"{ray_port}:{ray_port + ray_port_count - 1}"
     rules = []
     for node in nodes:
-        for where, interface, peer in (("head", node.head_interface, node.node_ip),
-                                       (node.address, node.node_interface, node.head_ip)):
-            rule = (where, f"sudo ufw allow in on {interface} from {peer} to any port {ports} "
-                           f"proto tcp comment '{UFW_COMMENT}'")
+        for where, peer in (("head", node.node_ip), (node.address, node.head_ip)):
+            rule = (where, f"sudo ufw allow from {peer} to any port {ports} proto tcp comment '{UFW_COMMENT}'")
             if rule not in rules:
                 rules.append(rule)
     return rules
@@ -251,8 +338,8 @@ def ufw_rules(nodes, ray_port, ray_port_count):
 
 def ufw_message(nodes, ray_port, ray_port_count):
     """Return the text that tells the user which firewall rules are needed, and where to run them."""
-    lines = ["enb cluster: if the nodes cannot reach the head (or the head the nodes), allow the traffic on the link "
-             "between them, once, by running these commands (enb does not run them):"]
+    lines = ["enb cluster: if the nodes cannot reach the head (or the head the nodes), allow the traffic between "
+             "them, once, by running these commands (enb does not run them):"]
     lines += [f"  on {'the head' if where == 'head' else where}: {command}"
               for where, command in ufw_rules(nodes, ray_port, ray_port_count)]
     return "\n".join(lines)
@@ -347,15 +434,24 @@ def remote_project_dir(project_dir):
 
 
 def check_node(node):
-    """Raise RuntimeError, saying what to do, if ssh cannot get in the node or its container engine is missing."""
+    """Raise RuntimeError, saying what to do, if ssh cannot get in the node or its container engine is missing.
+    Return the node, with the engine that it has if it was to be detected (podman, else docker)."""
     status, output = run_ssh(node, "true")
     if status != 0:
         raise RuntimeError(f"Cannot connect to the cluster node {node.address} (ssh status {status}): "
                            f"{output.strip()}\n" + SSH_HELP.format(address=node.address))
+    if node.detect_engine:
+        for engine in (DEFAULT_NODE_ENGINE, "docker"):
+            status, output = run_ssh(node, remote_command([engine, "--version"]))
+            if status == 0:
+                return dataclasses.replace(node, engine=engine, detect_engine=False)
+        raise RuntimeError(f"Neither podman nor docker can be run in the cluster node {node.address}: "
+                           f"{output.strip()}\nInstall one there (rootless podman needs no root to run).")
     status, output = run_ssh(node, remote_command([node.engine, "--version"]))
     if status != 0:
         raise RuntimeError(f"The container engine {node.engine} cannot be run in the cluster node "
                            f"{node.address}: {output.strip()}\nInstall it there (rootless podman needs no root to run).")
+    return node
 
 
 def sync_project(node, project_dir):
@@ -629,12 +725,16 @@ class Cluster:
 
     def prepare(self):
         """Check the nodes, send the image and copy the code. Raise RuntimeError if any node fails."""
+        checked = {}
+
         def prepare_node(node):
-            check_node(node)
+            node = checked[node.node_ip] = check_node(node)
             ensure_image(node, self.local_engine, self.image)
             sync_project(node, self.project_dir)
 
         failures = [(n, ex) for n, ex in self._map(prepare_node) if ex is not None]
+        # The nodes whose engine was to be detected now have it
+        self.nodes = [checked.get(node.node_ip, node) for node in self.nodes]
         if failures:
             raise RuntimeError("\n".join(f"{node.address}: {ex}" for node, ex in failures))
 
