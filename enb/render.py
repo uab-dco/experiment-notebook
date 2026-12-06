@@ -131,8 +131,9 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
       expressed as a fraction of the horizontal dynamic range.
     :param y_min: if not None, force plots to have this value as bottom end.
     :param y_max: if not None, force plots to have this value as top end.
-    :param global_y_label_margin: if not None, the padding to be applied between
-      the global_y_label and the y axis (if such label is enabled).
+    :param global_y_label_margin: if not None, the padding (in points) to be applied between
+      the global_y_label and the y axis (if such label is enabled). If None, the label is placed
+      just left of the widest tick label, `axes.labelpad` points away from it.
 
     Optional axis labeling:
 
@@ -646,7 +647,7 @@ def _update_axes(column_properties, combine_groups, global_x_label,
         y_max=y_max,
         y_min=y_min)
 
-    _update_axis_labels(
+    label_axes = _update_axis_labels(
         global_x_label=global_x_label,
         global_y_label=global_y_label,
         groupname_axis_tuples=groupname_axis_tuples,
@@ -655,6 +656,9 @@ def _update_axes(column_properties, combine_groups, global_x_label,
     _adjust_subplot_position(
         group_row_margin=group_row_margin,
         pds_by_group_name=pds_by_group_name)
+
+    if label_axes is not None and global_y_label_margin is None:
+        _place_global_y_label(label_axes, groupname_axis_tuples)
 
 
 def _update_ticks_and_grid(column_properties, combine_groups, global_x_max,
@@ -808,8 +812,9 @@ def _update_axis_limits(global_x_max, global_x_min, global_y_max, global_y_min,
 
 def _update_axis_labels(global_x_label, global_y_label, groupname_axis_tuples, global_y_label_margin):
     """Private to render_plds_by_group.
-    Update the axes labels.
+    Update the axes labels. Return the axes holding the global y label, or None if there is none.
     """
+    label_axes = None
     if global_x_label or global_y_label:
         # The x axis needs to be placed on the last horizontal group
         # so that it can be correctly aligned
@@ -821,11 +826,34 @@ def _update_axis_labels(global_x_label, global_y_label, groupname_axis_tuples, g
 
         # Add an otherwise transparent subplot for global labels
         if global_y_label is not None:
-            plt.gcf().add_subplot(111, frame_on=False)
+            label_axes = plt.gcf().add_subplot(111, frame_on=False)
             plt.tick_params(labelcolor="none", bottom=False, left=False)
             plt.grid(False)
             plt.minorticks_off()
             plt.ylabel(global_y_label, labelpad=global_y_label_margin)
+    return label_axes
+
+
+def _place_global_y_label(label_axes, groupname_axis_tuples):
+    """Private to render_plds_by_group.
+    Place the global y label (held by the otherwise empty label_axes) just left of the widest tick label of the
+    groups, `axes.labelpad` points away from it. Otherwise, matplotlib measures the distance from the tick
+    labels of label_axes, which are hidden and unrelated to the real ones.
+    The position is an axes fraction, so it does not depend on the resolution used to save the figure.
+    """
+    figure = label_axes.figure
+    figure.draw_without_rendering()
+    renderer = figure.canvas.get_renderer()
+    left_edges = []
+    for _, group_axes in groupname_axis_tuples:
+        boxes = [text.get_window_extent(renderer) for text in group_axes.yaxis.get_ticklabels()
+                 if text.get_visible() and text.get_text()]
+        left_edges.append(min(box.x0 for box in boxes) if boxes else group_axes.get_window_extent(renderer).x0)
+    label_window = label_axes.get_window_extent(renderer)
+    if not left_edges or label_window.width <= 0:
+        return
+    pad = matplotlib.rcParams["axes.labelpad"] * figure.dpi / 72
+    label_axes.yaxis.set_label_coords((min(left_edges) - pad - label_window.x0) / label_window.width, 0.5)
 
 
 def _adjust_subplot_position(group_row_margin, pds_by_group_name):

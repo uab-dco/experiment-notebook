@@ -435,8 +435,8 @@ class Analyzer(enb.atable.ATable):
     vertical_margin = 0
     # Margin between group rows (None to use matplotlib's default)
     group_row_margin = None
-    # Padding between the global y label and the y axis (when present)
-    global_y_label_margin = 15
+    # Padding between the global y label and the y axis (when present). None: just left of the tick labels
+    global_y_label_margin = None
 
     # Show grid lines at the major ticks?
     show_grid = False

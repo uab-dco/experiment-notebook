@@ -249,5 +249,44 @@ class TestAnalysisDirPerRequest(TestThroughTheAnalyzer):
         self.assertTrue(os.listdir(options.analysis_dir))
 
 
+class TestGlobalYLabelPlacement(unittest.TestCase):
+    """The global y label sits `axes.labelpad` points left of the widest tick label, whatever its width,
+    unless global_y_label_margin is given."""
+
+    def gap_in_points(self, y_scale, margin, groups=1):
+        import enb.render
+        gaps = []
+        original_save = enb.render._save_figure
+
+        def measure(path, **kwargs):
+            figure = plt.gcf()
+            figure.canvas.draw()
+            renderer = figure.canvas.get_renderer()
+            label = figure.axes[-1].yaxis.label.get_window_extent(renderer)
+            tick_left = min(text.get_window_extent(renderer).x0 for axes in figure.axes[:-1]
+                            for text in axes.yaxis.get_ticklabels() if text.get_visible() and text.get_text())
+            gaps.append((tick_left - label.x1) * 72 / figure.dpi)
+
+        x = np.arange(10)
+        pds = {f"g{i}": [P.LineData(x_values=x, y_values=x * y_scale, label="a")] for i in range(groups)}
+        enb.render._save_figure = measure
+        try:
+            enb.render.render_plds_by_group(
+                pds, "unused.pdf", enb.atable.ColumnProperties(name="c"), "x", "Label",
+                global_y_label_margin=margin)
+        finally:
+            enb.render._save_figure = original_save
+        return gaps[0]
+
+    def test_automatic_distance_does_not_depend_on_the_tick_labels(self):
+        for y_scale in (1, 1e5, 1e-3):
+            for groups in (1, 2):
+                self.assertAlmostEqual(self.gap_in_points(y_scale, None, groups), plt.rcParams["axes.labelpad"],
+                                       delta=0.5, msg=f"{y_scale} {groups}")
+
+    def test_explicit_margin_overrides(self):
+        self.assertGreater(abs(self.gap_in_points(1, 15) - self.gap_in_points(1, None)), 5)
+
+
 if __name__ == "__main__":
     unittest.main()
