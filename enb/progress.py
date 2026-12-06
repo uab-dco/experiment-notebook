@@ -376,6 +376,8 @@ HOST_BARS = (("jobs", "Jobs"), ("cpu", "CPU"), ("ram", "RAM"), ("swap", "Swap"),
 SUMMARY_BARS = (("jobs", "Avg jobs"), ("cpu", "Avg CPU"), ("ram", "Peak RAM"), ("swap", "Peak swap"))
 #: The bars whose width fits their label; the others share the rest of the line
 FITTED_BARS = ("jobs", "swap", "disk")
+#: Figure that the fitted bars (swap, disk) are as wide as: 100% still fits, with less padding
+WIDEST_FIGURE = "99%"
 #: Narrowest bar that shares the rest of the line; if the bars of a host do not fit, the last ones (disk, swap, RAM,
 #: CPU) are dropped
 MIN_BAR_WIDTH = 10
@@ -393,8 +395,9 @@ def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None, reserved=None
     RAM, swap and disk used in `usage` (see `enb.reporting.system_usage`, plus the keys `cpu`, a fraction, and `jobs`,
     a tuple (running, allowed); values may be None). The label (e.g. "RAM: 18%" or "Jobs: 7/24") is inside each bar,
     which is filled in proportion to the usage, with the color of its heat (blue, green, orange, red) except the jobs
-    bar, which has the color of the rows bar. The jobs bar fits its longest label, and the swap and disk bars the one
-    they have now, so that both have the same padding around it (see `FITTED_BARS`); the others share the rest. `labels` maps keys to a preferred label, or a list of them in order of preference: the
+    bar, which has the color of the rows bar. The jobs bar fits its longest label, and the swap and disk bars a label
+    with a two-digit figure, the same whatever their value, so that the bars of every host line up (see `FITTED_BARS`);
+    the others share the rest. `labels` maps keys to a preferred label, or a list of them in order of preference: the
     first one that fits is used. `reserved` maps keys to the fraction at the right end of that bar that may not be used
     (see `labeled_bar`), e.g. {"ram": 0.1}. `host` is markup of HOST_NAME_WIDTH characters (the name of a host)
     placed before the bars."""
@@ -417,7 +420,9 @@ def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None, reserved=None
         preferred = (labels or {}).get(key) or []
         return [preferred] if isinstance(preferred, str) else list(preferred)
 
-    fitted = {key: fitted_width((preferred_labels(key) or [f" {label}: {figure_of(key)} "])[0])
+    # The width of swap and disk does not depend on their current value (neither over time nor between hosts): it fits
+    # a two-digit figure, so that the bars of all the hosts start at the same column
+    fitted = {key: fitted_width((preferred_labels(key) or [f" {label}: {WIDEST_FIGURE} "])[0])
               for key, label in bars if key in FITTED_BARS}
     if "jobs" in fitted:
         # the same width whatever the count, with room for a longer name than "Jobs"

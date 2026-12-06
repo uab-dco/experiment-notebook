@@ -168,7 +168,7 @@ class TestPanelColumns(unittest.TestCase):
         for width in (100, 180):
             line = plain(progress.usage_bars(tracker, usage, width))
             self.assertEqual(width, len(line))
-            fitted = [tracker.jobs_bar_width(), len(" Swap: 1% ") + 2, len(" Disk: 10% ") + 2]
+            fitted = [tracker.jobs_bar_width(), len(" Swap: 99% ") + 2, len(" Disk: 99% ") + 2]
             shared = width - 4 - sum(fitted)
             sizes = [fitted[0], shared - shared // 2, shared // 2, fitted[1], fitted[2]]
             position = 0
@@ -176,14 +176,25 @@ class TestPanelColumns(unittest.TestCase):
                 self.assertIn(label, line[position:position + size])
                 position += size + 1
 
-    def test_swap_and_disk_have_the_same_padding_whatever_their_figures(self):
+    def test_swap_and_disk_bars_have_the_same_width_and_columns_whatever_their_figures(self):
         tracker = self.tracker(total=200, completed=50, speed=1.0)
-        for swap, disk in ((1, 79), (0, 100), (45, 7)):
-            usage = dict(ram_total=100, ram_used=20, swap_total=100, swap_used=swap, disk_total=100, disk_used=disk,
-                         disk_free=100 - disk, cpu=0.1, jobs=(1, 2))
+        lines = []
+        for swap, disk, swap_total in ((1, 79, 100), (0, 100, 100), (45, 7, 100), (0, 5, 0)):
+            usage = dict(ram_total=100, ram_used=20, swap_total=swap_total, swap_used=swap, disk_total=100,
+                         disk_used=disk, disk_free=100 - disk, cpu=0.1, jobs=(1, 2))
             line = plain(progress.usage_bars(tracker, usage, 140))
-            for label in (f" Swap: {swap}% ", f" Disk: {disk}% "):
-                self.assertRegex(line, f"(^| )[━─]{label}[━─]( |$)")
+            self.assertEqual(140, len(line))
+            lines.append(line)
+            figure = "-" if not swap_total else f"{swap}%"
+            self.assertIn(f" Swap: {figure} ", line)
+            self.assertIn(f" Disk: {disk}% ", line)
+        # Every host has its bars in the same columns: the labels are centered in bars of the same width
+        for label in ("Jobs", "CPU", "RAM"):
+            self.assertEqual(1, len({line.index(label) for line in lines}), label)
+        # The label of swap and disk is centered in a bar of fixed width: it moves by one column at most
+        for label in ("Swap", "Disk"):
+            positions = [line.index(label) for line in lines]
+            self.assertLessEqual(max(positions) - min(positions), 1, label)
 
     def test_the_ram_bar_shows_the_ram_scale(self):
         from unittest import mock
