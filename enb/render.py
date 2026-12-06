@@ -28,6 +28,26 @@ pattern_cycle = CircularList(["//", "\\\\", "OO", "**"])
 NO_MARKER_NAMES = ("None", "", " ")
 
 
+#: Rendering options that no longer exist, with the reason. Old code that sets them keeps working: they are ignored.
+REMOVED_OPTIONS = {
+    "global_y_label_margin": "the global y label is always placed just left of the widest tick label"}
+_warned_removed_options = set()
+
+
+def ignore_removed_options(options_dict, owner="plot options"):
+    """Remove from options_dict (in place) the options listed in REMOVED_OPTIONS, warning once per option
+    that they are ignored. Any other unknown option raises the TypeError that Python would raise.
+    """
+    for name in [k for k in options_dict if k in REMOVED_OPTIONS]:
+        del options_dict[name]
+        if name not in _warned_removed_options:
+            _warned_removed_options.add(name)
+            enb.logger.warn(f"The {name} option no longer exists and is ignored ({REMOVED_OPTIONS[name]}). "
+                            f"You can remove it from your {owner}.")
+    if options_dict:
+        raise TypeError(f"Unknown rendering options: {sorted(options_dict)}")
+
+
 def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
                          global_x_label, global_y_label,
                          # General figure configuration
@@ -46,7 +66,6 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
                          x_min=None, x_max=None,
                          horizontal_margin=None, vertical_margin=None,
                          y_min=None, y_max=None,
-                         global_y_label_margin=None,
                          # Optional axis labeling
                          y_labels_by_group_name=None,
                          # Ticks
@@ -67,7 +86,7 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
                          # Output files. None keeps the historical behavior: the file at
                          # output_plot_path and, if it is a .pdf, a 300 dpi transparent PNG next to it.
                          output_formats=None, png_dpi=300, deterministic_output=False,
-                         ):
+                         **removed_options):
     """Render lists of plotdata.PlottableData instances indexed by group
     name. Each group is rendered in a row (subplot), with a shared X axis.
     Groups can also be combined into a single row (subplot), i.e., rending
@@ -131,9 +150,6 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
       expressed as a fraction of the horizontal dynamic range.
     :param y_min: if not None, force plots to have this value as bottom end.
     :param y_max: if not None, force plots to have this value as top end.
-    :param global_y_label_margin: if not None, the padding (in points) to be applied between
-      the global_y_label and the y axis (if such label is enabled). If None, the label is placed
-      just left of the widest tick label, `axes.labelpad` points away from it.
 
     Optional axis labeling:
 
@@ -187,6 +203,7 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
       equal input produces byte-identical files.
     """
     # pylint: disable=too-many-arguments,too-many-locals
+    ignore_removed_options(removed_options)
     with (enb.logger.debug_context(
             f"Rendering {len(pds_by_group_name)} plottable data groups "
             f"to {output_plot_path}",
@@ -239,7 +256,6 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
                 combine_groups=combine_groups,
                 global_x_label=global_x_label,
                 global_y_label=global_y_label,
-                global_y_label_margin=global_y_label_margin,
                 groupname_axis_tuples=groupname_axis_tuples,
                 horizontal_margin=horizontal_margin,
                 left_y_label=left_y_label, semilog_y=semilog_y,
@@ -578,7 +594,7 @@ def _render_plottable_data(color_by_group_name, combine_groups, extra_plds,
 
 
 def _update_axes(column_properties, combine_groups, global_x_label,
-                 global_y_label, global_y_label_margin, groupname_axis_tuples, horizontal_margin,
+                 global_y_label, groupname_axis_tuples, horizontal_margin,
                  left_y_label, semilog_y, semilog_y_base, show_grid,
                  show_subgrid, sorted_group_names, vertical_margin, x_max, x_min,
                  tick_direction, x_tick_label_angle, x_tick_label_list, x_tick_list,
@@ -650,14 +666,13 @@ def _update_axes(column_properties, combine_groups, global_x_label,
     label_axes = _update_axis_labels(
         global_x_label=global_x_label,
         global_y_label=global_y_label,
-        groupname_axis_tuples=groupname_axis_tuples,
-        global_y_label_margin=global_y_label_margin)
+        groupname_axis_tuples=groupname_axis_tuples)
 
     _adjust_subplot_position(
         group_row_margin=group_row_margin,
         pds_by_group_name=pds_by_group_name)
 
-    if label_axes is not None and global_y_label_margin is None:
+    if label_axes is not None:
         _place_global_y_label(label_axes, groupname_axis_tuples)
 
 
@@ -810,7 +825,7 @@ def _update_axis_limits(global_x_max, global_x_min, global_y_max, global_y_min,
         pass
 
 
-def _update_axis_labels(global_x_label, global_y_label, groupname_axis_tuples, global_y_label_margin):
+def _update_axis_labels(global_x_label, global_y_label, groupname_axis_tuples):
     """Private to render_plds_by_group.
     Update the axes labels. Return the axes holding the global y label, or None if there is none.
     """
@@ -830,7 +845,7 @@ def _update_axis_labels(global_x_label, global_y_label, groupname_axis_tuples, g
             plt.tick_params(labelcolor="none", bottom=False, left=False)
             plt.grid(False)
             plt.minorticks_off()
-            plt.ylabel(global_y_label, labelpad=global_y_label_margin)
+            plt.ylabel(global_y_label)
     return label_axes
 
 

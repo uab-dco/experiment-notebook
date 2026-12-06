@@ -435,8 +435,6 @@ class Analyzer(enb.atable.ATable):
     vertical_margin = 0
     # Margin between group rows (None to use matplotlib's default)
     group_row_margin = None
-    # Padding between the global y label and the y axis (when present). None: just left of the tick labels
-    global_y_label_margin = None
 
     # Show grid lines at the major ticks?
     show_grid = False
@@ -965,8 +963,11 @@ class Analyzer(enb.atable.ATable):
             column_kwargs["legend_position"] = self.legend_position
         if self.style_list is not None:
             column_kwargs["style_list"] = self.style_list
-        if "global_y_label_margin" not in column_kwargs:
-            column_kwargs["global_y_label_margin"] = self.global_y_label_margin
+        # Old code may still pass or define the removed global_y_label_margin: it is ignored
+        if "global_y_label_margin" in column_kwargs:
+            enb.render.ignore_removed_options({"global_y_label_margin": column_kwargs.pop("global_y_label_margin")})
+        if "global_y_label_margin" in dir(self):
+            enb.render.ignore_removed_options({"global_y_label_margin": None}, owner=f"{type(self).__name__} class")
 
         # Reference (baseline) group
         if "show_reference_group" in column_kwargs:

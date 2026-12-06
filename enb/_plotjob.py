@@ -85,7 +85,6 @@ class PlotConfig:
     subgrid_alpha: float = 0.4
     tick_direction: str = "in"
     x_tick_label_angle: float = 0
-    global_y_label_margin: float = None
     # -- legend and title
     show_legend: bool = True
     legend_position: str = None

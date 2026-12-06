@@ -505,7 +505,9 @@ class TestQueueApi(Env):
         self.assertEqual(plain.to_bytes()[:1], b"P")
 
     def test_config_covers_the_renderer_options(self):
-        renderer = set(inspect.signature(enb.render.render_plds_by_group).parameters)
+        # **removed_options only swallows the options that no longer exist: it is not an option
+        renderer = {name for name, parameter in inspect.signature(enb.render.render_plds_by_group).parameters.items()
+                    if parameter.kind != inspect.Parameter.VAR_KEYWORD}
         job_fields = {"pds_by_group_name", "output_plot_path", "column_properties", "global_x_label",
                       "global_y_label"}
         config = {f.name for f in dataclasses.fields(A.PlotConfig)}

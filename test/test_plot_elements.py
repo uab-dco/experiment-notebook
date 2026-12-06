@@ -202,6 +202,20 @@ class TestThroughTheAnalyzer(unittest.TestCase):
         self.assertTrue(all(result.ok for result in request.results), [r.error for r in request.results])
         self.assertTrue(os.path.getsize(job.output_path) > 0)
 
+    def test_old_code_with_global_y_label_margin_keeps_working(self):
+        class OldAnalyzer(A.DictNumericAnalyzer):
+            global_y_label_margin = 8
+
+        analyzer = OldAnalyzer()
+        for attribute in ("show_individual_samples", "show_y_std", "show_global"):
+            setattr(analyzer, attribute, False)
+        request = analyzer.plan(
+            self.df, "redundancy", group_by="model", column_to_properties=self.properties, show_count=False,
+            key_to_x={i: float(v) for i, v in enumerate(self.x)}, global_y_label_margin=15, output_formats=("pdf",))
+        analyzer.render()
+        self.assertTrue(all(result.ok for result in request.results), [r.error for r in request.results])
+        self.assertTrue(os.path.getsize(request.jobs[0].output_path) > 0)
+
     def test_default_markers_do_not_change(self):
         self.assertEqual(A.DictNumericAnalyzer.main_marker, "o")
         analyzer = A.DictNumericAnalyzer()
@@ -250,10 +264,10 @@ class TestAnalysisDirPerRequest(TestThroughTheAnalyzer):
 
 
 class TestGlobalYLabelPlacement(unittest.TestCase):
-    """The global y label sits `axes.labelpad` points left of the widest tick label, whatever its width,
-    unless global_y_label_margin is given."""
+    """The global y label sits `axes.labelpad` points left of the widest tick label, whatever its width.
+    The former global_y_label_margin option is ignored (with a warning), not an error."""
 
-    def gap_in_points(self, y_scale, margin, groups=1):
+    def gap_in_points(self, y_scale, groups=1, **render_options):
         import enb.render
         gaps = []
         original_save = enb.render._save_figure
@@ -272,20 +286,24 @@ class TestGlobalYLabelPlacement(unittest.TestCase):
         enb.render._save_figure = measure
         try:
             enb.render.render_plds_by_group(
-                pds, "unused.pdf", enb.atable.ColumnProperties(name="c"), "x", "Label",
-                global_y_label_margin=margin)
+                pds, "unused.pdf", enb.atable.ColumnProperties(name="c"), "x", "Label", **render_options)
         finally:
             enb.render._save_figure = original_save
         return gaps[0]
 
-    def test_automatic_distance_does_not_depend_on_the_tick_labels(self):
+    def test_distance_does_not_depend_on_the_tick_labels(self):
         for y_scale in (1, 1e5, 1e-3):
             for groups in (1, 2):
-                self.assertAlmostEqual(self.gap_in_points(y_scale, None, groups), plt.rcParams["axes.labelpad"],
+                self.assertAlmostEqual(self.gap_in_points(y_scale, groups), plt.rcParams["axes.labelpad"],
                                        delta=0.5, msg=f"{y_scale} {groups}")
 
-    def test_explicit_margin_overrides(self):
-        self.assertGreater(abs(self.gap_in_points(1, 15) - self.gap_in_points(1, None)), 5)
+    def test_removed_option_is_ignored(self):
+        self.assertAlmostEqual(self.gap_in_points(1, global_y_label_margin=15), plt.rcParams["axes.labelpad"],
+                               delta=0.5)
+
+    def test_other_unknown_options_still_fail(self):
+        with self.assertRaises(TypeError):
+            self.gap_in_points(1, not_an_option=1)
 
 
 if __name__ == "__main__":
