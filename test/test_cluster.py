@@ -88,10 +88,13 @@ class Recorder:
 
     def __init__(self, local_id="sha256:abc", remote_id="sha256:old"):
         self.calls = []
+        self.stdin_texts = []
         self.local_id, self.remote_id = local_id, remote_id
 
-    def __call__(self, command, input_pipe_from=None):
+    def __call__(self, command, input_pipe_from=None, input_text=None):
         self.calls.append((list(command), input_pipe_from))
+        if input_text is not None:
+            self.stdin_texts.append(input_text)
         text = " ".join(command)
         if command[0] == "ssh" and "image inspect" in text:
             return 0, self.remote_id + "\n"
@@ -180,6 +183,39 @@ class TestCluster(unittest.TestCase):
         with mock.patch.object(cluster.enb.config, "options", mock.Mock(disable_swap=True)):
             self.assertNotIn("RAY_memory_monitor",
                              cluster.node_start_command(self.node, "enb-run-p", self.project, 11000, 1000))
+
+    def test_ray_token_reaches_the_head_and_the_nodes_without_being_in_a_command_line(self):
+        remote_cluster = self.make()
+        self.assertRegex(remote_cluster.token, "^[0-9a-f]{64}$")
+        self.assertNotEqual(remote_cluster.token, self.make().token)
+        # The head reads it from a file of the status folder, readable by the user only
+        remote_cluster.status_dir = self.tmp.name
+        remote_cluster.write_head_token()
+        token_file = os.path.join(self.tmp.name, cluster.RAY_TOKEN_FILE_NAME)
+        with open(token_file) as token_text:
+            self.assertEqual(remote_cluster.token, token_text.read())
+        self.assertEqual(0o600, os.stat(token_file).st_mode & 0o777)
+        options = " ".join(remote_cluster.head_options())
+        for expected in ("RAY_AUTH_MODE=token", f"RAY_AUTH_TOKEN_PATH={cluster.STATUS_DIR_IN_CONTAINER}/"
+                         + cluster.RAY_TOKEN_FILE_NAME, "RAY_USAGE_STATS_ENABLED=0", "RAY_USAGE_STATS_PROMPT_ENABLED=0"):
+            self.assertIn(expected, options)
+        # The node gets it by standard input before its container starts, and the file is removed at the end
+        with mock.patch.object(cluster, "wait_for_head", return_value=True):
+            remote_cluster.start_when_head_is_up()
+            remote_cluster._thread.join()
+        self.assertEqual([remote_cluster.token], self.recorder.stdin_texts)
+        texts = self.recorder.texts()
+        install = [i for i, t in enumerate(texts) if "umask 077" in t and "cat >" in t]
+        started = [i for i, t in enumerate(texts) if "run -d" in t]
+        self.assertEqual(1, len(install))
+        self.assertLess(install[0], started[0])
+        self.assertIn(f":{cluster.RAY_TOKEN_IN_NODE_CONTAINER}:ro", texts[started[0]])
+        self.assertIn(f"RAY_AUTH_TOKEN_PATH={cluster.RAY_TOKEN_IN_NODE_CONTAINER}", texts[started[0]])
+        self.assertTrue(all(remote_cluster.token not in t for t in texts))
+        self.assertTrue(all(remote_cluster.token not in line for line in remote_cluster.dry_run_commands()))
+        remote_cluster.stop()
+        removal = [t for t in self.recorder.texts() if "rm -f" in t and cluster.RAY_TOKEN_NODE_DIR in t]
+        self.assertEqual(1, len(removal))
 
     def test_start_and_stop(self):
         remote_cluster = self.make(mounts=[("/data", "/data"), ("/gone", "/gone")])
@@ -488,6 +524,28 @@ class TestPersistenceOnNodes(unittest.TestCase):
                 self.assertIn(":/work/persistence", started)
                 remote_cluster.stop()
             self.assertTrue(any("always mounted read only" in line for line in remote_cluster.dry_run_commands()))
+
+
+class TestRunTokenOptions(unittest.TestCase):
+    def test_stage_container_gets_the_token_file_and_environment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = os.path.join(tmp, "cluster.csv")
+            with open(csv_path, "w") as csv_file:
+                csv_file.write("address,node_ip,node_interface,head_ip,head_interface\n"
+                               "ssd,192.0.2.2,eno1,192.0.2.1,enp7s0\n")
+            remote_cluster, extra_args = project._create_cluster(csv_path, [], "podman", tmp, [], dry_run=False)
+            try:
+                token_file = os.path.join(remote_cluster.status_dir, cluster.RAY_TOKEN_FILE_NAME)
+                with open(token_file) as token_text:
+                    self.assertEqual(remote_cluster.token, token_text.read())
+                text = " ".join(extra_args)
+                self.assertIn("RAY_AUTH_MODE=token", text)
+                self.assertIn(f"RAY_AUTH_TOKEN_PATH={cluster.STATUS_DIR_IN_CONTAINER}/{cluster.RAY_TOKEN_FILE_NAME}", text)
+                self.assertIn(f"{remote_cluster.status_dir}:{cluster.STATUS_DIR_IN_CONTAINER}", text)
+                self.assertNotIn(remote_cluster.token, text)
+            finally:
+                import shutil
+                shutil.rmtree(remote_cluster.status_dir, ignore_errors=True)
 
 
 class TestRayDisk(unittest.TestCase):

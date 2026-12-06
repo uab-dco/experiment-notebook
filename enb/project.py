@@ -1210,6 +1210,7 @@ def _create_cluster(cluster_csv, script_args, engine, project_dir, mounts, dry_r
     else:
         remote_cluster.status_dir = tempfile.mkdtemp(prefix="enb_cluster_")
         atexit.register(shutil.rmtree, remote_cluster.status_dir, ignore_errors=True)
+        remote_cluster.write_head_token()
     filters = enb.cluster.filters_json(nodes)
     extra_args = (["-e", f"{enb.parallel_ray.CLUSTER_FILTERS_VARIABLE}={filters}"] if filters else [])
     extra_args += ["--network=host", "-e", f"{enb.parallel_ray.CLUSTER_HEAD_IP_VARIABLE}={remote_cluster.head_ip}",
@@ -1217,6 +1218,7 @@ def _create_cluster(cluster_csv, script_args, engine, project_dir, mounts, dry_r
                   "-e", f"{enb.parallel_ray.CLUSTER_FAILED_FILE_VARIABLE}="
                         f"{enb.cluster.STATUS_DIR_IN_CONTAINER}/{enb.cluster.FAILED_FILE_NAME}",
                   "-v", f"{remote_cluster.status_dir}:{enb.cluster.STATUS_DIR_IN_CONTAINER}",
+                  *remote_cluster.head_options(),
                   "-v", f"{cluster_csv}:{cluster_csv}:ro"]
     return remote_cluster, extra_args
 

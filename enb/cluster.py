@@ -38,6 +38,7 @@ import dataclasses
 import json
 import os
 import re
+import secrets
 import shlex
 import shutil
 import signal
@@ -83,6 +84,13 @@ MOUNT_WAIT_SECONDS = 20
 NODE_OOM_SCORE_ADJ = 1000
 #: Name of the file (in the status dir of the cluster) with the addresses of the nodes that could not start
 FAILED_FILE_NAME = "failed"
+#: Ray authenticates the nodes of a cluster with a token (RAY_AUTH_MODE=token, which newer versions of ray require by
+#: default). enb makes a new random token for each `enb run`: the head reads it from a file of the status folder, which
+#: is private to the user and removed when the run ends, and each node from a file that enb writes through ssh (never
+#: in a command line, where other users could see it) and removes when the run ends.
+RAY_TOKEN_FILE_NAME = "ray_auth_token"
+RAY_TOKEN_IN_NODE_CONTAINER = "/enb_ray_auth_token"
+RAY_TOKEN_NODE_DIR = os.path.join(".config", "enb", "ray_token")
 #: Where the status dir of the cluster is mounted in the stage container
 STATUS_DIR_IN_CONTAINER = "/enb_cluster"
 #: A mount path of a node starting with this is relative to the home of the user of the node
@@ -255,17 +263,50 @@ def remote_command(parts):
     return " ".join(p if isinstance(p, Raw) else shlex.quote(str(p)) for p in parts)
 
 
+def ray_environment(token_path):
+    """Return the options of `<engine> run` (a list of strings) that make ray use the token file at token_path
+    (inside the container) and keep it from asking about, or sending, usage statistics."""
+    return ["-e", "RAY_AUTH_MODE=token", "-e", f"RAY_AUTH_TOKEN_PATH={token_path}",
+            "-e", "RAY_USAGE_STATS_ENABLED=0", "-e", "RAY_USAGE_STATS_PROMPT_ENABLED=0"]
+
+
+def new_ray_token():
+    """Return a new random authentication token for ray (as ray makes its own: 256 random bits in hex)."""
+    return secrets.token_hex(32)
+
+
+def node_token_path(project_dir):
+    """The path, relative to the home of the user of the node, of the file with the token of the project."""
+    return os.path.join(RAY_TOKEN_NODE_DIR, container_name(project_dir))
+
+
+def install_node_token(node, project_dir, token):
+    """Write the token in the node (readable only by its user) through ssh, sending it by standard input."""
+    path = shlex.quote(node_token_path(project_dir))
+    command = f'umask 077 && mkdir -p "$HOME"/{shlex.quote(RAY_TOKEN_NODE_DIR)} && cat > "$HOME"/{path}'
+    status, output = run(ssh_command(node, command), input_text=token)
+    if status != 0:
+        raise RuntimeError(f"Cannot write the ray token in {node.address} (status {status}): {output.strip()}")
+
+
+def remove_node_token(node, project_dir):
+    """Remove the file with the token of the project from the node, if it is there."""
+    run_ssh(node, f'rm -f "$HOME"/{shlex.quote(node_token_path(project_dir))}', retries=0)
+
+
 def ssh_command(node, command):
     """Return the local command that runs `command` (a string) in the node: ssh is called with the address of the
     node alone (host, port, user and keys come from the user's ssh configuration), never asking anything."""
     return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", node.address, command]
 
 
-def run(command, input_pipe_from=None):
+def run(command, input_pipe_from=None, input_text=None):
     """Run a local command, returning (status, output). If input_pipe_from is a command, its output is piped
-    into the standard input of command. This is the only place that runs processes."""
+    into the standard input of command; if input_text is given, it is sent to the standard input instead.
+    This is the only place that runs processes."""
     if input_pipe_from is None:
-        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False,
+                                input=input_text)
         return result.returncode, result.stdout
     producer = subprocess.Popen(input_pipe_from, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     result = subprocess.run(command, stdin=producer.stdout, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -469,6 +510,8 @@ def node_start_command(node, image, project_dir, head_port, port_count, mounts=(
         # No preemptive kills of rows by ray while there is swap to absorb them
         parts += ["-e", "RAY_memory_monitor_refresh_ms=0"]
     parts += ["-v", work]
+    parts += ["-v", Raw(f'"$HOME"/{shlex.quote(node_token_path(project_dir))}:{RAY_TOKEN_IN_NODE_CONTAINER}:ro'),
+              *ray_environment(RAY_TOKEN_IN_NODE_CONTAINER)]
     for path, container_path in mounts:
         if path.startswith(HOME_PREFIX):
             parts += ["-v", Raw(f'"$HOME"/{shlex.quote(path[len(HOME_PREFIX):])}:{shlex.quote(container_path)}')]
@@ -552,6 +595,19 @@ class Cluster:
         #: Folder shared with the head (the stage container), where the nodes that cannot start are written, one
         #: address per line, in FAILED_FILE_NAME, so that the head does not wait for them
         self.status_dir = None
+        #: Authentication token of ray for this run (see RAY_TOKEN_FILE_NAME)
+        self.token = new_ray_token()
+
+    def write_head_token(self):
+        """Write the token in the status folder (readable only by the user), where the stage container reads it."""
+        path = os.path.join(self.status_dir, RAY_TOKEN_FILE_NAME)
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w") as token_file:
+            token_file.write(self.token)
+
+    def head_options(self):
+        """The options of `<engine> run` for the stage container (the head) to authenticate with the token."""
+        return ray_environment(f"{STATUS_DIR_IN_CONTAINER}/{RAY_TOKEN_FILE_NAME}")
 
     @property
     def head_ip(self):
@@ -614,6 +670,10 @@ class Cluster:
             for path, container_path in self.forced_mounts:
                 lines.append(f"# {path} is always mounted read only in {node.address} (as {container_path} in its "
                              "container): " + shlex.join(mount_data_command(node, self.project_dir, path)))
+            lines.append(f"# the ray authentication token of this run (new, random, not shown) is sent to {node.address} "
+                         "through the standard input of: "
+                         + shlex.join(ssh_command(node, f'umask 077 && mkdir -p "$HOME"/{RAY_TOKEN_NODE_DIR} && '
+                                                        f'cat > "$HOME"/{node_token_path(self.project_dir)}')))
             lines.append(shlex.join(ssh_command(node, node_start_command(
                 node, self.image, self.project_dir, self.ray_port, self.ray_port_count,
                 resources=self.node_resources(node), object_store_gb=self.object_store_gb))))
@@ -652,6 +712,7 @@ class Cluster:
                         continue
                     self._data_mounts.append((node, path, process))
                     mounts.append((data_mount_dir(self.project_dir, path), container_path))
+                install_node_token(node, self.project_dir, self.token)
                 start_node(node, self.image, self.project_dir, self.ray_port, self.ray_port_count, mounts,
                            self.node_resources(node), self.object_store_gb)
                 enb.logger.verbose(f"enb cluster: node {node.address} joined the head {self.head_ip}")
@@ -673,7 +734,11 @@ class Cluster:
         if self._thread is not None:
             self._thread.join()
             self._thread = None
-        self._map(lambda node: stop_node(node, self.project_dir))
+        def stop_and_forget_token(node):
+            remove_node_token(node, self.project_dir)
+            stop_node(node, self.project_dir)
+
+        self._map(stop_and_forget_token)
         for node, path, process in self._data_mounts:
             stop_process(process)
             unmount_data(node, self.project_dir, path)
