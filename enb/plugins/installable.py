@@ -476,6 +476,7 @@ def get_installable_by_name(name):
 tag_to_description = collections.OrderedDict()
 tag_to_description["documentation"] = "Documentation examples referenced in the user manual"
 tag_to_description["compression"] = "Data and image compression: codecs and tools"
+tag_to_description["native"] = "C, C++ and Rust code (compiled libraries and their Python bindings) used by experiments"
 tag_to_description["template"] = "Templates and projects formatted into the installation dir, including configuration files"
 tag_to_description["test"] = "Plugins for testing purposes"
 tag_to_description["privative"] = "Plugins requiring additional privative software"

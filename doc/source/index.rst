@@ -72,6 +72,7 @@ Experiment Notebook (enb) user manual
 
    command_line_interface
    cluster_setup
+   native_code
    api
    whats_new
    authorship
