@@ -8,6 +8,7 @@ Experiment Notebook (enb) user manual
 .. raw:: html
 
    <div class="enb-front">
+   <div class="enb-left">
    <div class="enb-hero">
      <img class="enb-hero-logo" src="_static/frontpage/enb_logo.png" alt="enb logo">
      <h1>Experiment NoteBook<sup>*</sup></h1>
@@ -22,9 +23,15 @@ Experiment Notebook (enb) user manual
      <p class="enb-buttons">
        <a class="enb-button enb-button-main" href="installation.html">Installation</a>
        <a class="enb-button" href="walkthrough.html">User/agent manual</a>
-       <a class="enb-button" href="https://github.com/miguelinux314/experiment-notebook">GitHub</a>
+       <a class="enb-button" href="basic_workflow.html">Worked example</a>
      </p>
      <span class="enb-not-jupyter">*not a Jupyter notebook</span>
+   </div>
+   <div class="enb-developed-at">
+     <span>Developed at</span>
+     <a href="https://www.uab.cat" title="Universitat Autònoma de Barcelona"><img class="enb-logo-uab" src="_static/frontpage/logo_uab.png" alt="Universitat Autònoma de Barcelona"></a>
+     <a href="https://www.uab.cat/deic" title="Departament d'Enginyeria de la Informació i de les Comunicacions (DEIC)"><img class="enb-logo-deic" src="_static/frontpage/logo_deic_box.png" alt="DEIC"></a>
+   </div>
    </div>
    <div class="enb-main">
 

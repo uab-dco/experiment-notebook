@@ -64,40 +64,39 @@ enb.aanalysis.ScalarNumericAnalyzer().get_df(
     full_df=top5, target_columns=["size_kb"], group_by="artist",
     selected_render_modes="boxplot")
 '''),
-    ("ports", "A port scan of this computer, one row per port", "*scatter*", "df[df['open']].reset_index(drop=True)[['index']]", '''\
+    ("ports", "A port scan of this computer, one row per port", "*hbar*", "df[df['open']].reset_index(drop=True)[['index']].head(4)", '''\
 class PortScan(enb.atable.ATable):
     def column_open(self, index, row):
         with socket.socket() as connection:
             return connection.connect_ex(("127.0.0.1", index)) == 0
 
-    def column_port(self, index, row):
-        return index
+    def column_open_percent(self, index, row):
+        return 100.0 * row["open"]
 
-    def column_open_number(self, index, row):
-        return int(row["open"])
+    def column_block(self, index, row):
+        return f"{index // 1000 * 1000}-{index // 1000 * 1000 + 999}"
 
 df = PortScan().get_df(target_indices=range(40000, 60000))
 #--plot--
-enb.aanalysis.TwoNumericAnalyzer().get_df(
-    full_df=df, target_columns=[("port", "open_number")],
-    selected_render_modes="scatter")
+enb.aanalysis.ScalarNumericAnalyzer().get_df(
+    full_df=df, target_columns=["open_percent"], group_by="block",
+    selected_render_modes="hbar")
 '''),
-    ("collatz", "A mathematical experiment: the longest Collatz sequences", "*scatter*", "df.nlargest(3, 'steps').reset_index(drop=True)[['index', 'steps']]", '''\
-class Collatz(enb.atable.ATable):
-    def column_steps(self, index, row):
-        steps = 0
-        while index != 1:
-            index = index // 2 if index % 2 == 0 else 3 * index + 1
-            steps += 1
-        return steps
-
-    def column_n(self, index, row):
+    ("birthday", "A probability experiment: the birthday paradox", "*line*", "df[df.group_size.isin([10, 23, 40, 60])].reset_index(drop=True)[['group_size', 'shared_probability']]", '''\
+class Birthdays(enb.atable.ATable):
+    def column_group_size(self, index, row):
         return index
 
-df = Collatz().get_df(target_indices=range(1, 100000))
+    def column_shared_probability(self, index, row):
+        days = np.random.randint(365, size=(200000, index))
+        days.sort(axis=1)
+        return np.mean((np.diff(days, axis=1) == 0).any(axis=1))
+
+df = Birthdays().get_df(target_indices=range(2, 100))
 #--plot--
 enb.aanalysis.TwoNumericAnalyzer().get_df(
-    full_df=df, target_columns=[("n", "steps")], selected_render_modes="scatter")
+    full_df=df, target_columns=[("group_size", "shared_probability")],
+    selected_render_modes="line")
 '''),
     ("pi", "Not only files: an experiment can be anything computable", "*line*", "df.reset_index(drop=True)[['index', 'estimate']].tail(3)", '''\
 class MonteCarloPi(enb.atable.ATable):
@@ -113,7 +112,7 @@ df = MonteCarloPi().get_df(target_indices=range(10**4, 4 * 10**6, 10**4))
 enb.aanalysis.TwoNumericAnalyzer().get_df(
     full_df=df, target_columns=[("samples", "estimate")], selected_render_modes="line")
 '''),
-    ("texts", "A table whose rows are files and whose columns are Python methods", "*histogram*", "df.reset_index(drop=True)[['index', 'lines', 'words', 'unique_words']].head(4)", '''\
+    ("texts", "A table whose rows are files and whose columns are Python methods", "*scatter*", "df.reset_index(drop=True)[['index', 'lines', 'words', 'unique_words']].head(4)", '''\
 class TextStats(enb.atable.ATable):
     def column_lines(self, index, row):
         return len(open(index).read().splitlines())
@@ -126,8 +125,9 @@ class TextStats(enb.atable.ATable):
 
 df = TextStats().get_df(target_indices=glob.glob("texts/*.txt"))
 #--plot--
-enb.aanalysis.ScalarNumericAnalyzer().get_df(
-    full_df=df, target_columns=["unique_words"], selected_render_modes="histogram")
+enb.aanalysis.TwoNumericAnalyzer().get_df(
+    full_df=df, target_columns=[("words", "unique_words")],
+    selected_render_modes="scatter")
 '''),
     ("compression", "Compression experiment: codecs, a parameter sweep and a column of our own", "*hbar*", "df.groupby('task_label')[['bpppc', 'space_saving_percent']].mean()", '''\
 class MyExperiment(enb.icompression.LosslessCompressionExperiment):
@@ -175,9 +175,9 @@ analyzer.get_df(
     reference_group="LZMA level 5", selected_render_modes="line")
 '''),
     ("line", "Lines, one per group", "*line*", None, '''\
-small = df[(df.size_bytes == df.size_bytes.min()) & df.task_label.isin(["BZIP2 level 5", "LZMA level 1", "LZMA level 9"])]
+few = df[df.task_label.isin(["BZIP2 level 5", "LZMA level 9"])]
 enb.aanalysis.TwoNumericAnalyzer().get_df(
-    full_df=small, target_columns=[("entropy_1B_bps", "bpppc")],
+    full_df=few[few.size_bytes == few.size_bytes.min()], target_columns=[("entropy_1B_bps", "bpppc")],
     group_by="task_label", selected_render_modes="line")
 '''),
     ("colormap", "Colormaps of a value over two columns", "*colormap*", None, '''\
@@ -204,7 +204,7 @@ enb.aanalysis.ScalarNumericAnalyzer().get_df(
 GOALS = {
     "music": "Top 5 artists of a music folder, by number of tracks",
     "ports": "Which ports of this computer are open?",
-    "collatz": "Which numbers have the longest Collatz sequences?",
+    "birthday": "How many people until two share a birthday? (Monte Carlo)",
     "pi": "Estimate pi with more and more random points",
     "texts": "Describe a folder of text files",
     "compression": "Best codec and LZMA level? Plus a measure of our own",
@@ -224,7 +224,7 @@ GOALS = {
     "resume": "New datasets or new stages: only what is new is computed",
     "sessions": "Run, add data, run again: only what is new is computed",
     "parallel": "Same code: this computer with limits, or a cluster",
-    "dispatcher": "A dispatcher that learns its memory use",
+    "dispatcher": "A dispatcher that learns its memory use, within the limits you set",
     "interrupted": "Interrupted? Run it again: it continues from what was saved",
 }
 
@@ -268,25 +268,19 @@ $ enb clean      # when you are done: free the disk
 </ul>'''),
     "parallel": dict(
         title="The same code, on this computer or on a cluster",
-        lexer="bash", label="Commands",
-        code='''\
-$ enb run s1 --cpu_limit 8 --ram_fraction 0.5
-  # this computer: at most 8 CPUs and half of its RAM
-
-$ enb run s1 --ssh_csv cluster.csv
-  # the same code on the computers of a cluster
-''',
-        side='''<ul class="enb-points">
-  <li><strong>Parallel by default:</strong> the rows of your tables are computed by worker processes, and all the figures of an analysis are drawn in one parallel batch.</li>
-  <li><strong>Limits when you need them:</strong> CPUs and memory per computer; nothing to change in the code.</li>
-  <li><strong>Several computers:</strong> list them in a CSV and add <code>--ssh_csv</code>; the progress box shows each one.</li>
-</ul>'''),
+        lexer=None, code=None,
+        side='''<p class="enb-session-line">This computer, limited to 8 CPUs and half of its RAM: <code>enb run s1 --cpu_limit 8 --ram_fraction 0.5</code></p>
+<img class="enb-execution" src="_static/frontpage/parallel_local.gif" alt="enb run on one computer with 8 CPUs">
+<p class="enb-session-line">The same code on a cluster of three computers, 68 CPUs: <code>enb run s1 --ssh_csv cluster.csv</code></p>
+<img class="enb-execution" src="_static/frontpage/parallel_cluster.gif" alt="enb run on a cluster of three computers">'''),
     "dispatcher": dict(
         title="An automatic job dispatcher that calibrates itself",
         lexer=None, code=None,
         side='''<ul class="enb-points enb-points-wide">
   <li><strong>Cache-friendly order:</strong> the jobs that read the same file run together, so they share it in the cache of the operating system.</li>
   <li><strong>Memory self-calibration:</strong> every job measures the RAM it needs. From the finished ones, enb learns what each kind of job needs (a fixed part plus a part proportional to its input) and starts a new job only if the expected total fits in <code>ram_fraction</code> of the RAM (90% by default).</li>
+  <li><strong>Parallel by default:</strong> the rows of your tables are computed by worker processes, and all the figures of an analysis are drawn in one parallel batch.</li>
+  <li><strong>Configurable limits:</strong> the maximum number of CPUs (<code>--cpu_limit</code>) and, where the system reports it, the fraction of the memory that jobs may use (<code>--ram_fraction</code>), per computer.</li>
   <li><strong>Careful start:</strong> until it has measured a kind of job, only 2 run at once, a number that doubles every 30 s. No out-of-memory crashes, and no idle cores once it has learned.</li>
 </ul>'''),
     "interrupted": dict(
@@ -305,7 +299,7 @@ $ enb run s1 --ssh_csv cluster.csv
 
 # Panels: key, the slides each button of the banner shows (names of RUNS, OTHER_SLIDES, or the store slides)
 PANELS = [
-    ("flexible", ["music", "ports", "compression", "collatz", "texts", "pi"]),
+    ("flexible", ["music", "ports", "compression", "birthday", "texts", "pi"]),
     ("reproducible", ["layout", "store_blocks", "store_copy", "csv", "table"]),
     ("plotting", ["scatter", "boxplot", "table", "baseline", "hbar", "histogram", "line", "colormap", "ieee"]),
     ("fast", ["parallel", "dispatcher"]),
@@ -372,9 +366,10 @@ def make_data(folder):
             os.path.join(folder, "datasets", f"{kind}{i:02d}-{type_name}-1x{side}x{side}.raw"))
     os.makedirs(os.path.join(folder, "texts"))
     words = np.array("the of and to in is that for it as was with be by on not he this are or his from at which".split()
-                     + [f"word{k}" for k in range(2000)])
+                     + [f"word{k}" for k in range(6000)])
+    zipf = 1 / np.arange(1, len(words) + 1)
     for i in range(150):
-        rows = rng.choice(words, (int(rng.integers(20000, 50000)), 9), p=None)
+        rows = rng.choice(words, (int(rng.integers(300, 8000)), 9), p=zipf / zipf.sum())
         with open(os.path.join(folder, "texts", f"text_{i:03d}.txt"), "w") as file:
             file.write("\n".join(" ".join(row) for row in rows) + "\n")
     os.makedirs(os.path.join(folder, "music"))
@@ -395,7 +390,7 @@ def make_data(folder):
 
 ENB_GIF = os.environ.get("ENB_GIF", os.path.expanduser("~/tmp/enb/gif_tool/enb_gif.py"))
 #: Examples whose execution is captured as a terminal GIF: name -> size of the terminal (columns x rows)
-EXECUTIONS = {"music": "92x14", "ports": "92x14", "collatz": "92x14", "pi": "92x14", "texts": "92x18", "compression": "100x32"}
+EXECUTIONS = {"music": "92x14", "ports": "92x14", "birthday": "92x14", "pi": "92x14", "texts": "92x18", "compression": "100x32"}
 #: Code that the page does not show, before an example (the dummy servers that the port scan finds)
 #: Helper process that listens on a few ports, which the port scan example finds
 SERVERS = "import socket, time\nservers = []\nfor port in (40123, 45678, 52000, 58008):\n    server = socket.socket()\n    server.bind(('127.0.0.1', port))\n    server.listen()\n    servers.append(server)\ntime.sleep(36000)\n"
@@ -541,7 +536,7 @@ PANEL_TITLES = {
 
 
 #: Slides whose output reads better below the code than next to it
-STACKED = {"layout", "store_blocks", "store_copy", "table", "csv", "sessions", "interrupted", "parallel"}
+STACKED = {"line", "colormap", "layout", "store_blocks", "store_copy", "table", "csv", "sessions", "interrupted", "parallel"}
 
 
 def number_examples(slides):
