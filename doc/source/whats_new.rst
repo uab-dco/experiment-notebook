@@ -99,3 +99,10 @@ Changed behavior
 - **Containers:** ``enb run`` keeps its container definition outside the project (in your user configuration
   folder); ``enb clean`` and ``enb clean --all`` remove what it keeps.
 - ``ReindexedVersion`` writes in ``version_base_dir``, like the other file versions.
+
+New templates
+-------------
+
+- ``enb install native-c`` and ``enb install native-rust`` (tag ``native``): a C library or a Rust crate with ctypes
+  bindings for numpy arrays, called from an |Experiment| in the parallel workers, with a benchmark
+  (:doc:`native_code`).
