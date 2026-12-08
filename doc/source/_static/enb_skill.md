@@ -87,8 +87,8 @@ class DeflateExperiment(enb.experiment.Experiment):
 - `analysis.transform("name", fn)` registers a DataFrame -> DataFrame function; plots select it with
   `transform="name"` (or a list of names). `enb.Analysis(experiment, style="ieee")` sets the style of every plot;
   `enb.Analysis(df=...)` plots any DataFrame.
-- What was declared runs when the script ends normally. End every stage with `enb.run_stage()` anyway: a plot that
-  fails at exit is only printed and the script still exits with status 0; inside `run_stage()` it raises.
+- What was declared runs when the script ends normally (a plot that fails then makes the script exit with status 1);
+  `enb.run_stage()` runs it earlier, e.g. before other code that needs the figures.
 - `experiment.get_df()` returns the table at any point; the analysis then reuses it instead of computing it again.
 - Plain analyzers still work: `enb.aanalysis.ScalarNumericAnalyzer().get_df(full_df=df, target_columns=[...], ...)`.
 
@@ -151,7 +151,6 @@ hides the box.
 
 ## Not covered by the declarative interface yet
 
-- `enb.Table(...)` (summary tables) fails when drawn: use `enb.aanalysis.ScalarNumericJointAnalyzer` directly.
 - A plain ATable computed with `get_df(target_indices=...)` is computed again on every dataset file by an
   `enb.Analysis` of it: give the table `dataset=` instead.
 - Selecting cohorts per stage from the command line.
