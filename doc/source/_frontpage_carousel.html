@@ -21,23 +21,17 @@
   <div class="enb-slide-plot"><div class="enb-section">Plot</div><img src="_static/frontpage/gallery/music.png" alt="A music folder: the artist of every mp3, and the top 5"></div>
 </figure>
 <figure class="enb-slide">
-  <h3 class="enb-slide-title enb-slide-title-wide" title="A port scan of this computer, one row per port">Example 2: Which ports of this computer are open?</h3>
-  <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">PortScan</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">ATable</span><span class="p">):</span>
+  
+  <div class="enb-slide-code"><h3 class="enb-slide-title" title="A port scan of this computer, one row per port">Example 2: Which ports of this computer are open?</h3><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">PortScan</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">ATable</span><span class="p">):</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">column_open</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
         <span class="k">with</span> <span class="n">socket</span><span class="o">.</span><span class="n">socket</span><span class="p">()</span> <span class="k">as</span> <span class="n">connection</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">connection</span><span class="o">.</span><span class="n">connect_ex</span><span class="p">((</span><span class="s2">"127.0.0.1"</span><span class="p">,</span> <span class="n">index</span><span class="p">))</span> <span class="o">==</span> <span class="mi">0</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">column_open_percent</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
-        <span class="k">return</span> <span class="mf">100.0</span> <span class="o">*</span> <span class="n">row</span><span class="p">[</span><span class="s2">"open"</span><span class="p">]</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="nf">column_block</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
-        <span class="k">return</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">index</span><span class="w"> </span><span class="o">//</span><span class="w"> </span><span class="mi">1000</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">1000</span><span class="si">}</span><span class="s2">-</span><span class="si">{</span><span class="n">index</span><span class="w"> </span><span class="o">//</span><span class="w"> </span><span class="mi">1000</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">1000</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">999</span><span class="si">}</span><span class="s2">"</span>
-
 <span class="n">df</span> <span class="o">=</span> <span class="n">PortScan</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="nb">range</span><span class="p">(</span><span class="mi">40000</span><span class="p">,</span> <span class="mi">60000</span><span class="p">))</span>
-<span class="n">analysis</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Analysis</span><span class="p">(</span><span class="n">df</span><span class="o">=</span><span class="n">df</span><span class="p">)</span>
-<span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">Bars</span><span class="p">(</span><span class="s2">"open_percent"</span><span class="p">,</span> <span class="n">group_by</span><span class="o">=</span><span class="s2">"block"</span><span class="p">))</span>
+<span class="c1"># The result is a regular pandas DataFrame</span>
+<span class="n">open_ports</span> <span class="o">=</span> <span class="n">df</span><span class="p">[</span><span class="n">df</span><span class="o">.</span><span class="n">open</span><span class="p">]</span>
 </pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/ports.gif" alt="Terminal capture: enb run -v"></div>
-  <div class="enb-slide-plot"><div class="enb-section">Plot</div><img src="_static/frontpage/gallery/ports.png" alt="A port scan of this computer, one row per port"></div>
+  <div class="enb-slide-plot"></div>
 </figure>
 <figure class="enb-slide">
   <h3 class="enb-slide-title enb-slide-title-wide" title="Compression experiment: codecs, a parameter sweep and a column of our own">Example 3: Best codec and LZMA level? Plus a measure of our own</h3>
@@ -138,7 +132,7 @@ $ enb run                # in a container, the same everywhere
   <div class="enb-slide-code"><div class="enb-section">Files on disk</div><div class="highlight"><pre><span></span>persistence/
     MyExperiment.parquet/
         _manifest.json                        2.1 KB
-        block_ef22369760814854a359722adfff2977.parquet   35.7 KB
+        block_7cc46d86730a46c7883283f2491eadfd.parquet   35.9 KB
 </pre></div></div>
   <div class="enb-slide-plot"><div class="enb-section">How it is stored</div><svg viewBox="0 0 560 270" role="img" aria-label="A table is a folder with a manifest and immutable Parquet blocks" class="enb-diagram">
   <rect x="8" y="8" width="544" height="254" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>

@@ -389,7 +389,7 @@ class Analysis:
 def run_stage():
     """Run what the script declared and has not run yet: the analyses (computing their experiments if needed).
     Calling it is optional: it is called automatically when the script ends normally."""
-    for analysis in list(_registry["analyses"]):
+    for analysis in [a for a in _registry["analyses"] if isinstance(a, Analysis)]:
         analysis.run()
 
 
@@ -421,7 +421,7 @@ def _at_exit():
         if not ok:
             os._exit(1)
         return
-    if any(not a.done for a in _registry["analyses"]):
+    if any(not getattr(a, "done", True) for a in _registry["analyses"]):
         try:
             run_stage()
         except BaseException:  # pylint: disable=broad-except

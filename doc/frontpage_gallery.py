@@ -63,22 +63,15 @@ top5 = df[df.artist.isin(df.artist.value_counts().head(5).index)]
 analysis = enb.Analysis(df=top5)
 analysis.plot(enb.Boxplot("size_kb", group_by="artist"))
 '''),
-    ("ports", "A port scan of this computer, one row per port", "*hbar*", "df[df['open']].reset_index(drop=True)[['index']].head(4)", '''\
+    ("ports", "A port scan of this computer, one row per port", None, "open_ports[['index', 'open']].reset_index(drop=True)", '''\
 class PortScan(enb.atable.ATable):
     def column_open(self, index, row):
         with socket.socket() as connection:
             return connection.connect_ex(("127.0.0.1", index)) == 0
 
-    def column_open_percent(self, index, row):
-        return 100.0 * row["open"]
-
-    def column_block(self, index, row):
-        return f"{index // 1000 * 1000}-{index // 1000 * 1000 + 999}"
-
 df = PortScan().get_df(target_indices=range(40000, 60000))
-#--plot--
-analysis = enb.Analysis(df=df)
-analysis.plot(enb.Bars("open_percent", group_by="block"))
+# The result is a regular pandas DataFrame
+open_ports = df[df.open]
 '''),
     ("birthday", "A probability experiment: the birthday paradox", "*line*", "df[df.group_size.isin([10, 23, 40, 60])].reset_index(drop=True)[['group_size', 'shared_probability']]", '''\
 class Birthdays(enb.atable.ATable):
