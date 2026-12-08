@@ -13,6 +13,9 @@ The data are synthetic and generated here: 6 small raw images, 12 small text fil
 index.rst includes).
 """
 import glob
+import os
+import time
+import atexit
 import html
 import os
 import re
@@ -33,6 +36,8 @@ WIDTH = 1000
 # Not shown in the page: the imports and the codecs of the zip plugin (installed with `enb install zip plugins`).
 PRELUDE = '''\
 import glob
+import os
+import socket
 import numpy as np
 import enb
 from plugins import LZ77Huffman, LZMA, BZIP2
@@ -42,15 +47,73 @@ from plugins import LZ77Huffman, LZMA, BZIP2
 # name, caption, code (what the reader sees is exactly what runs, after the prelude), the pattern of the png it
 # produces (or None), and an expression whose value is shown as the output (or None).
 RUNS = [
-    ("pi", "Not only files: an experiment can be anything computable", None, "df.reset_index(drop=True)[['index', 'estimate']].tail(3)", '''\
+    ("music", "A music folder: the artist of every mp3, and the top 5", "*boxplot*", "df.artist.value_counts().head(5)", '''\
+class Music(enb.atable.ATable):
+    def column_artist(self, index, row):
+        with open(index, "rb") as file:
+            file.seek(-128, 2)  # the ID3v1 tag: the last 128 bytes
+            return file.read(128)[33:63].rstrip(b"\\0 ").decode("latin-1")
+
+    def column_size_kb(self, index, row):
+        return os.path.getsize(index) / 1024
+
+df = Music().get_df(target_indices=glob.glob("music/*.mp3"))
+#--plot--
+top5 = df[df.artist.isin(df.artist.value_counts().head(5).index)]
+enb.aanalysis.ScalarNumericAnalyzer().get_df(
+    full_df=top5, target_columns=["size_kb"], group_by="artist",
+    selected_render_modes="boxplot")
+'''),
+    ("ports", "A port scan of this computer, one row per port", "*scatter*", "df[df['open']].reset_index(drop=True)[['index']]", '''\
+class PortScan(enb.atable.ATable):
+    def column_open(self, index, row):
+        with socket.socket() as connection:
+            return connection.connect_ex(("127.0.0.1", index)) == 0
+
+    def column_port(self, index, row):
+        return index
+
+    def column_open_number(self, index, row):
+        return int(row["open"])
+
+df = PortScan().get_df(target_indices=range(40000, 60000))
+#--plot--
+enb.aanalysis.TwoNumericAnalyzer().get_df(
+    full_df=df, target_columns=[("port", "open_number")],
+    selected_render_modes="scatter")
+'''),
+    ("collatz", "A mathematical experiment: the longest Collatz sequences", "*scatter*", "df.nlargest(3, 'steps').reset_index(drop=True)[['index', 'steps']]", '''\
+class Collatz(enb.atable.ATable):
+    def column_steps(self, index, row):
+        steps = 0
+        while index != 1:
+            index = index // 2 if index % 2 == 0 else 3 * index + 1
+            steps += 1
+        return steps
+
+    def column_n(self, index, row):
+        return index
+
+df = Collatz().get_df(target_indices=range(1, 100000))
+#--plot--
+enb.aanalysis.TwoNumericAnalyzer().get_df(
+    full_df=df, target_columns=[("n", "steps")], selected_render_modes="scatter")
+'''),
+    ("pi", "Not only files: an experiment can be anything computable", "*line*", "df.reset_index(drop=True)[['index', 'estimate']].tail(3)", '''\
 class MonteCarloPi(enb.atable.ATable):
     def column_estimate(self, index, row):
         points = np.random.rand(index, 2)
         return 4 * np.mean(np.hypot(*points.T) < 1)
 
+    def column_samples(self, index, row):
+        return index
+
 df = MonteCarloPi().get_df(target_indices=range(10**4, 4 * 10**6, 10**4))
+#--plot--
+enb.aanalysis.TwoNumericAnalyzer().get_df(
+    full_df=df, target_columns=[("samples", "estimate")], selected_render_modes="line")
 '''),
-    ("texts", "A table whose rows are files and whose columns are Python methods", None, "df.reset_index(drop=True)[['index', 'lines', 'words', 'unique_words']].head(4)", '''\
+    ("texts", "A table whose rows are files and whose columns are Python methods", "*histogram*", "df.reset_index(drop=True)[['index', 'lines', 'words', 'unique_words']].head(4)", '''\
 class TextStats(enb.atable.ATable):
     def column_lines(self, index, row):
         return len(open(index).read().splitlines())
@@ -62,14 +125,21 @@ class TextStats(enb.atable.ATable):
         return len(set(open(index).read().split()))
 
 df = TextStats().get_df(target_indices=glob.glob("texts/*.txt"))
+#--plot--
+enb.aanalysis.ScalarNumericAnalyzer().get_df(
+    full_df=df, target_columns=["unique_words"], selected_render_modes="histogram")
 '''),
-    ("compression", "Compression experiment: codecs, a parameter sweep and a column of our own", None, "df.groupby('task_label')[['bpppc', 'space_saving_percent']].mean()", '''\
+    ("compression", "Compression experiment: codecs, a parameter sweep and a column of our own", "*hbar*", "df.groupby('task_label')[['bpppc', 'space_saving_percent']].mean()", '''\
 class MyExperiment(enb.icompression.LosslessCompressionExperiment):
     def column_space_saving_percent(self, index, row):
         return 100 * (1 - 1 / row["compression_ratio_dr"])
 
 codecs = [LZ77Huffman(), BZIP2()] + [LZMA(compression_level=l) for l in (1, 5, 9)]
 df = MyExperiment(codecs=codecs).get_df()
+#--plot--
+enb.aanalysis.ScalarNumericAnalyzer().get_df(
+    full_df=df, target_columns=["bpppc"], group_by="task_label",
+    selected_render_modes="hbar")
 '''),
     ("hbar", "Bars: the mean of a column for each group", "*hbar*", None, '''\
 enb.aanalysis.ScalarNumericAnalyzer().get_df(
@@ -105,8 +175,9 @@ analyzer.get_df(
     reference_group="LZMA level 5", selected_render_modes="line")
 '''),
     ("line", "Lines, one per group", "*line*", None, '''\
+small = df[(df.size_bytes == df.size_bytes.min()) & df.task_label.isin(["BZIP2 level 5", "LZMA level 1", "LZMA level 9"])]
 enb.aanalysis.TwoNumericAnalyzer().get_df(
-    full_df=df, target_columns=[("entropy_1B_bps", "bpppc")],
+    full_df=small, target_columns=[("entropy_1B_bps", "bpppc")],
     group_by="task_label", selected_render_modes="line")
 '''),
     ("colormap", "Colormaps of a value over two columns", "*colormap*", None, '''\
@@ -122,7 +193,7 @@ enb.aanalysis.ScalarNumericJointAnalyzer().get_df(
     target_columns=[("task_label", "type_name", "compression_ratio")])
 '''),
     ("ieee", "Styles: the same plot for an IEEE paper", "*boxplot*", None, '''\
-analyzer.get_df(
+enb.aanalysis.ScalarNumericAnalyzer().get_df(
     full_df=df, target_columns=["space_saving_percent"],
     group_by="task_label", style_list=["ieee"],
     fig_width=3.5, selected_render_modes="boxplot")
@@ -131,6 +202,9 @@ analyzer.get_df(
 
 # What we are trying to do in each example (shown above it, in plain words)
 GOALS = {
+    "music": "Top 5 artists of a music folder, by number of tracks",
+    "ports": "Which ports of this computer are open?",
+    "collatz": "Which numbers have the longest Collatz sequences?",
     "pi": "Estimate pi with more and more random points",
     "texts": "Describe a folder of text files",
     "compression": "Best codec and LZMA level? Plus a measure of our own",
@@ -149,6 +223,8 @@ GOALS = {
     "layout": "Anyone can run it again, in the same container",
     "resume": "New datasets or new stages: only what is new is computed",
     "sessions": "Run, add data, run again: only what is new is computed",
+    "parallel": "Same code: this computer with limits, or a cluster",
+    "dispatcher": "A dispatcher that learns its memory use",
     "interrupted": "Interrupted? Run it again: it continues from what was saved",
 }
 
@@ -190,6 +266,29 @@ $ enb clean      # when you are done: free the disk
   <li><strong>New datasets or new stages:</strong> only what is new is computed.</li>
   <li><strong>New column:</strong> only that column is computed.</li>
 </ul>'''),
+    "parallel": dict(
+        title="The same code, on this computer or on a cluster",
+        lexer="bash", label="Commands",
+        code='''\
+$ enb run s1 --cpu_limit 8 --ram_fraction 0.5
+  # this computer: at most 8 CPUs and half of its RAM
+
+$ enb run s1 --ssh_csv cluster.csv
+  # the same code on the computers of a cluster
+''',
+        side='''<ul class="enb-points">
+  <li><strong>Parallel by default:</strong> the rows of your tables are computed by worker processes, and all the figures of an analysis are drawn in one parallel batch.</li>
+  <li><strong>Limits when you need them:</strong> CPUs and memory per computer; nothing to change in the code.</li>
+  <li><strong>Several computers:</strong> list them in a CSV and add <code>--ssh_csv</code>; the progress box shows each one.</li>
+</ul>'''),
+    "dispatcher": dict(
+        title="An automatic job dispatcher that calibrates itself",
+        lexer=None, code=None,
+        side='''<ul class="enb-points enb-points-wide">
+  <li><strong>Cache-friendly order:</strong> the jobs that read the same file run together, so they share it in the cache of the operating system.</li>
+  <li><strong>Memory self-calibration:</strong> every job measures the RAM it needs. From the finished ones, enb learns what each kind of job needs (a fixed part plus a part proportional to its input) and starts a new job only if the expected total fits in <code>ram_fraction</code> of the RAM (90% by default).</li>
+  <li><strong>Careful start:</strong> until it has measured a kind of job, only 2 run at once, a number that doubles every 30 s. No out-of-memory crashes, and no idle cores once it has learned.</li>
+</ul>'''),
     "interrupted": dict(
         title="Interrupted? Run it again",
         lexer=None, code=None,
@@ -199,16 +298,17 @@ $ enb clean      # when you are done: free the disk
         title="Add data, run again",
         lexer=None, code=None,
         side='''<p class="enb-session-line">Session 1: 1200 images, all computed</p>
-<img class="enb-execution" src="_static/frontpage/session1.gif" alt="enb run s0 -v: 1200 rows computed">
+<img class="enb-execution" src="_static/frontpage/session1.png" alt="enb run s0 -v: 1200 rows computed (final state)">
 <p class="enb-session-line">Session 2: 100 new images, 1200 rows loaded, 100 computed</p>
 <img class="enb-execution" src="_static/frontpage/session2.gif" alt="enb run s0 -v: 1200 rows loaded, 100 computed">'''),
 }
 
 # Panels: key, the slides each button of the banner shows (names of RUNS, OTHER_SLIDES, or the store slides)
 PANELS = [
-    ("flexible", ["pi", "texts", "compression"]),
+    ("flexible", ["music", "ports", "compression", "collatz", "texts", "pi"]),
     ("reproducible", ["layout", "store_blocks", "store_copy", "csv", "table"]),
     ("plotting", ["scatter", "boxplot", "table", "baseline", "hbar", "histogram", "line", "colormap", "ieee"]),
+    ("fast", ["parallel", "dispatcher"]),
     ("multisession", ["sessions", "interrupted", "resume"]),
 ]
 
@@ -277,6 +377,17 @@ def make_data(folder):
         rows = rng.choice(words, (int(rng.integers(20000, 50000)), 9), p=None)
         with open(os.path.join(folder, "texts", f"text_{i:03d}.txt"), "w") as file:
             file.write("\n".join(" ".join(row) for row in rows) + "\n")
+    os.makedirs(os.path.join(folder, "music"))
+    artists = [f"{a} {b}" for a, b in zip(
+        ["The Quiet", "Velvet", "Paper", "Midnight", "Copper", "Glass", "Northern", "Slow", "Neon", "Little", "Old", "Wild"] * 5,
+        ["Lanterns", "Harbor", "Engines", "Orchard", "Signals", "Gardens", "Rivers", "Parade", "Echoes", "Windows"] * 6)][:60]
+    weights = 1 / np.arange(1, 61) ** 0.9
+    names = rng.choice(artists, 2500, p=weights / weights.sum())
+    for i, artist in enumerate(names):
+        tag = b"TAG" + f"Track {i:04d}".encode().ljust(30, b"\0") + artist.encode().ljust(30, b"\0") \
+              + b"Album".ljust(30, b"\0") + b"2024" + b"".ljust(30, b"\0") + b"\xff"
+        with open(os.path.join(folder, "music", f"track{i:04d}.mp3"), "wb") as file:
+            file.write(rng.bytes(int(rng.integers(2000, 6000))) + tag)
     subprocess.run([sys.executable, "-m", "enb", "install", "zip", "plugins"], cwd=folder, check=True,
                    env=dict(os.environ, PYTHONPATH=os.path.dirname(HERE)), stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL)
@@ -284,7 +395,11 @@ def make_data(folder):
 
 ENB_GIF = os.environ.get("ENB_GIF", os.path.expanduser("~/tmp/enb/gif_tool/enb_gif.py"))
 #: Examples whose execution is captured as a terminal GIF: name -> size of the terminal (columns x rows)
-EXECUTIONS = {"pi": "92x14", "texts": "92x18", "compression": "100x32"}
+EXECUTIONS = {"music": "92x14", "ports": "92x14", "collatz": "92x14", "pi": "92x14", "texts": "92x18", "compression": "100x32"}
+#: Code that the page does not show, before an example (the dummy servers that the port scan finds)
+#: Helper process that listens on a few ports, which the port scan example finds
+SERVERS = "import socket, time\nservers = []\nfor port in (40123, 45678, 52000, 58008):\n    server = socket.socket()\n    server.bind(('127.0.0.1', port))\n    server.listen()\n    servers.append(server)\ntime.sleep(36000)\n"
+HIDDEN = {}
 
 
 def record_gif(name, code, show, folder, hidden):
@@ -292,7 +407,7 @@ def record_gif(name, code, show, folder, hidden):
     real terminal, and render the recording as a GIF. Return the file name of the GIF."""
     script = f"s0_{name}.py"
     with open(os.path.join(folder, script), "w", encoding="utf-8") as file:
-        file.write(hidden + code + f"\nimport pandas as pd\n"
+        file.write(hidden + code.split("#--plot--\n")[0] + f"\nimport pandas as pd\n"
                    f"with pd.option_context('display.width', 78, 'display.max_columns', 8, 'display.precision', 3, "
                    f"'display.max_colwidth', 30):\n    print({show})\n")
     cast = os.path.join(folder, f"{name}.cast")
@@ -417,15 +532,16 @@ def slide_html(title, code_html, side_html, output=None, wide=False, goal=None, 
 
 
 PANEL_TITLES = {
-    "flexible": "Flexible: any computer-based experiment, parallelized",
+    "flexible": "Flexible: any computer-based experiment",
     "reproducible": "Reproducible: containers, multiplatform results, standard formats and libraries",
     "plotting": "Easy plotting: ready for publications",
+    "fast": "Fast & self-calibration: parallel by default, on one computer or a cluster",
     "multisession": "Multisession: live progress, compute only what is new",
 }
 
 
 #: Slides whose output reads better below the code than next to it
-STACKED = {"layout", "store_blocks", "store_copy", "table", "csv", "sessions", "interrupted"}
+STACKED = {"layout", "store_blocks", "store_copy", "table", "csv", "sessions", "interrupted", "parallel"}
 
 
 def number_examples(slides):
@@ -463,6 +579,9 @@ EXTRAS = {}  # name -> [(label, html)]: real outputs shown under the code of an 
 
 
 def main():
+    helper = subprocess.Popen([sys.executable, "-c", SERVERS])
+    atexit.register(helper.terminate)
+    time.sleep(1)
     os.makedirs(OUT_DIR, exist_ok=True)
     by_name = {}
     with tempfile.TemporaryDirectory(prefix="enb-gallery-") as workdir:
@@ -470,10 +589,10 @@ def main():
         os.chdir(workdir)  # the worker processes (created later) inherit it: the shown relative paths work
         namespace = {"__name__": "__main__"}
         for index, (name, title, code_unused, pattern, show, code) in enumerate(
-                [(r[0], r[1], None, r[2], r[3], r[4]) for r in RUNS]):
-            gif = record_gif(name, code, show, workdir, PRELUDE) if name in EXECUTIONS else None
+                [(r[0], r[1], None, r[2], r[3], r[4].replace("#--plot--\n", "")) for r in RUNS]):
+            gif = record_gif(name, RUNS[index][4], show, workdir, PRELUDE + HIDDEN.get(name, "")) if name in EXECUTIONS else None
             figure_path, output, progress = run_example(name, pattern, code, show, workdir, namespace,
-                                              PRELUDE if index == 0 else "")
+                                              (PRELUDE if index == 0 else "") + HIDDEN.get(name, ""))
             if figure_path:
                 figure = Image.open(figure_path).convert("RGBA")
                 background = Image.new("RGBA", figure.size, "white")
@@ -502,7 +621,7 @@ def main():
     for name, (title, code, output, side, gif) in by_name.items():
         if side:
             html_slides[name] = slide_html(title, highlight(code), side, goal="@EX@ " + GOALS.get(name, title), stack=name in STACKED,
-                                      sections=EXTRAS.get(name, ()))
+                                      sections=EXTRAS.get(name, ()), execution=gif, side_label="Plot" if gif else "Output")
         else:  # code with its real output, on the left; nothing at the side
             html_slides[name] = slide_html(title, highlight(code), "", output=None if gif else output, execution=gif, wide=False, goal="@EX@ " + GOALS.get(name, title))
     html_slides["store_blocks"] = slide_html(
