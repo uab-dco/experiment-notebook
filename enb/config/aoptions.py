@@ -96,18 +96,6 @@ class OptionsBase(_singleton_cli.SingletonCLI):
 
 
 @_singleton_cli.property_class(OptionsBase)
-def _str_to_bool(value):
-    """Parse a boolean from an .ini value or a CLI argument."""
-    if isinstance(value, str):
-        text = value.strip().lower()
-        if text in ("1", "true", "yes", "on"):
-            return True
-        if text in ("0", "false", "no", "off", "none", ""):
-            return False
-        raise ValueError(f"Invalid boolean value {value!r}")
-    return bool(value)
-
-
 class GeneralOptions:
     """Group of uncategorized options.
     """
@@ -252,7 +240,7 @@ class ExecutionOptions:
     @OptionsBase.property(type=float)
     def ram_fraction(self, value):
         """Default of the `ram_fraction` parameter of the tables (default 0.9): fraction of the RAM of the machine that
-        may be in use while rows are computed (never more than 97% of the memory limit of the container, if any). A row
+        may be in use while rows are computed (never more than 97%% of the memory limit of the container, if any). A row
         starts while the memory in use plus what it is expected to need, learned from the rows that finish, fits (a row
         always runs if it is the only one running). 0 disables the limit. The limit is not applied when ray is used.
         """

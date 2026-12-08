@@ -81,6 +81,7 @@ with open("README.md", "r") as readme_file:
             "astropy",
             "h5py",
             "imageio",
+            "jinja2",
             "matplotlib",
             "natsort",
             "numpngw",
