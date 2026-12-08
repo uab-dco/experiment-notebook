@@ -1568,6 +1568,22 @@ def _analysis_csv_path(analyzer, column_selection, group_by, reference_group, re
         output_plot_dir=options.analysis_dir, render_mode=render_mode)[:-4] + ".csv"
 
 
+def _set_group_row_axis(column_kwargs):
+    """Set the ticks, labels and limits of the y axis of the hbar and boxplot modes, which show one row per group."""
+    column_kwargs["y_tick_list"] = list(
+        range(len(column_kwargs["pds_by_group_name"])))
+    column_kwargs["y_tick_label_list"] = list(
+        column_kwargs["y_labels_by_group_name"][name]
+        if "y_labels_by_group_name" in column_kwargs and name in
+           column_kwargs["y_labels_by_group_name"]
+        else name for name in column_kwargs["pds_by_group_name"].keys())
+
+    column_kwargs["y_min"] = -0.5
+    column_kwargs["y_max"] = len(
+        column_kwargs["pds_by_group_name"]) - 1 + 0.5
+    column_kwargs["show_legend"] = False
+
+
 def _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_name, axis):
     """Unless they are already in column_kwargs, set its `<axis>_min` and `<axis>_max` entries to the plot_min and
     plot_max of the column in column_to_properties, or else to the minimum and maximum found in summary_df."""
@@ -1813,18 +1829,7 @@ class ScalarNumericAnalyzer(Analyzer):
                     plotdata.VerticalLine(x_position=0, alpha=0.3,
                                           color="black"))
 
-        column_kwargs["y_tick_list"] = list(
-            range(len(column_kwargs["pds_by_group_name"])))
-        column_kwargs["y_tick_label_list"] = list(
-            column_kwargs["y_labels_by_group_name"][name]
-            if "y_labels_by_group_name" in column_kwargs and name in
-               column_kwargs["y_labels_by_group_name"]
-            else name for name in column_kwargs["pds_by_group_name"].keys())
-
-        column_kwargs["y_min"] = -0.5
-        column_kwargs["y_max"] = len(
-            column_kwargs["pds_by_group_name"]) - 1 + 0.5
-        column_kwargs["show_legend"] = False
+        _set_group_row_axis(column_kwargs)
 
         column_kwargs["fig_height"] = 0.5 + 0.5 * len(
             column_kwargs["pds_by_group_name"])
@@ -1880,18 +1885,7 @@ class ScalarNumericAnalyzer(Analyzer):
                     plotdata.VerticalLine(
                         x_position=0, alpha=0.3, color="black"))
 
-        column_kwargs["y_tick_list"] = list(
-            range(len(column_kwargs["pds_by_group_name"])))
-        column_kwargs["y_tick_label_list"] = list(
-            column_kwargs["y_labels_by_group_name"][name]
-            if "y_labels_by_group_name" in column_kwargs and name in
-               column_kwargs["y_labels_by_group_name"]
-            else name for name in column_kwargs["pds_by_group_name"].keys())
-
-        column_kwargs["y_min"] = -0.5
-        column_kwargs["y_max"] = len(
-            column_kwargs["pds_by_group_name"]) - 1 + 0.5
-        column_kwargs["show_legend"] = False
+        _set_group_row_axis(column_kwargs)
 
         return column_kwargs
 
@@ -2059,6 +2053,14 @@ class ScalarNumericSummary(AnalyzerSummary):
 
         return stat_dict
 
+    def _warn_no_finite_data(self, render_mode, column_name, group_label):
+        """Warn that a group has no finite data in a column: no plottable data is produced for it."""
+        enb.logger.warn(
+            f"{self.__class__.__name__}, {render_mode}: "
+            f"No finite data found for column {repr(column_name)}"
+            f"{' for ' + repr(group_label) if group_label else ''}. "
+            f"No plottable data is produced for this case.")
+
     def compute_plottable_data_one_case(self, *args, **kwargs):
         """Column-setting function that computes a list of
         `enb.plotdata.PlottableData elements` for this case
@@ -2109,11 +2111,7 @@ class ScalarNumericSummary(AnalyzerSummary):
 
         finite_only_series = self.remove_nans_and_report(column_series, column_name, group_label)
         if len(finite_only_series) == 0:
-            enb.logger.warn(
-                f"{_self.__class__.__name__}, {render_mode}: "
-                f"No finite data found for column {repr(column_name)}"
-                f"{' for ' + repr(group_label) if group_label else ''}. "
-                f"No plottable data is produced for this case.")
+            _self._warn_no_finite_data(render_mode, column_name, group_label)
             row[_column_name] = []
 
         if math.isinf(analysis_range[0]):
@@ -2222,11 +2220,7 @@ class ScalarNumericSummary(AnalyzerSummary):
 
         finite_only_series = self.remove_nans_and_report(column_series, column_name, group_label)
         if len(finite_only_series) == 0:
-            enb.logger.warn(
-                f"{_self.__class__.__name__}, {render_mode}: "
-                f"No finite data found for column {repr(column_name)}"
-                f"{' for ' + repr(group_label) if group_label else ''}. "
-                f"No plottable data is produced for this case.")
+            _self._warn_no_finite_data(render_mode, column_name, group_label)
             row[_column_name] = []
             return
         row[_column_name] = [plotdata.BarData(
@@ -2250,11 +2244,7 @@ class ScalarNumericSummary(AnalyzerSummary):
 
         finite_only_series = self.remove_nans_and_report(column_series, column_name, group_label)
         if len(finite_only_series) == 0:
-            enb.logger.warn(
-                f"{_self.__class__.__name__}, {render_mode}: "
-                f"No finite data found for column {repr(column_name)}"
-                f"{' for ' + repr(group_label) if group_label else ''}. "
-                "No plottable data is produced for this case.")
+            _self._warn_no_finite_data(render_mode, column_name, group_label)
             row[_column_name] = []
             return
         with warnings.catch_warnings():
