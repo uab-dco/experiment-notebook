@@ -51,13 +51,14 @@ def _get_cli_parser():
                     "https://github.com/miguelinux314/experiment-notebook for the full documentation.")
     cli_parser.enb_is_main = True
     cli_parser.enb_category_order = ["Experiments", "Data and plugins", "Help"]
-    cli_parser.enb_command_order = ["run", "check", "touch", "clean"]
+    cli_parser.enb_command_order = ["run", "check", "report", "touch", "clean"]
     cli_parser.enb_tagline = "reproducible experiments"
     cli_parser.enb_examples = [
         ("enb run", "run every stage (s<x.y>_*.py or stage<x.y>_*.py) of the working dir in a container"),
         ("enb run 1 -v", "run the stages of group 1, passing -v to the scripts"),
         ("enb install --list", "list the available plugins and templates"),
         ("enb install hdf5 .", "install a plugin in the working dir"),
+        ("enb report", "build the default report and slides from the figures and tables of the experiments"),
         ("enb csv", "export the persisted tables as CSV files"),
         ("enb clean", "remove the container image kept for this project"),
     ]
@@ -172,6 +173,23 @@ def _get_cli_parser():
         "scripts", nargs="*", metavar="script",
         help="Scripts to check. If none is given, the stage scripts s<x.y>_*.py (or stage<x.y>_*.py) of the working dir.")
 
+    # report command
+    cli_parser.report_parser = cli_parser.subparsers.add_parser(
+        "report",
+        help="Build the report and the slides from the figures and tables of the experiments.",
+        description="Build the LaTeX report (report/default_report/report.tex) and slides "
+                    "(report/default_slides/slides.tex) from what the last run of the project produced: the figures "
+                    "of the plots folder and the tables of the analysis folder, by relative path, with the settings "
+                    "and the persisted tables. Both are compiled to PDF if LaTeX is installed. A folder "
+                    "report/<name>/ of your own is compiled too, after running its optional build.py.")
+    cli_parser.report_parser.add_argument(
+        "names", nargs="*", metavar="name",
+        help="Reports to build: the folders report/<name>/ of the project. If none is given, default_report and "
+             "default_slides. enb never rewrites a folder that is not one of those two.")
+    cli_parser.report_parser.add_argument(
+        "--no-pdf", action="store_true", dest="no_pdf",
+        help="Write the LaTeX files (and run the build.py files) without compiling them to PDF.")
+
     # run command
     cli_parser.run_parser = cli_parser.subparsers.add_parser(
         "run",
@@ -207,8 +225,8 @@ def _get_cli_parser():
         "help", help="Show this help.")
 
     # How the help screens group and describe the commands (see enb.cli_help)
-    for category, parsers in (("Experiments", (cli_parser.run_parser, cli_parser.check_parser, cli_parser.touch_parser,
-                                               cli_parser.clean_parser)),
+    for category, parsers in (("Experiments", (cli_parser.run_parser, cli_parser.check_parser, cli_parser.report_parser,
+                                               cli_parser.touch_parser, cli_parser.clean_parser)),
                               ("Data and plugins", (cli_parser.install_parser, cli_parser.csv_parser,
                                                     cli_parser.show_parser)),
                               ("Help", (cli_parser.help_parser,))):
@@ -228,6 +246,12 @@ def _get_cli_parser():
         ("enb install --list -vv jpeg", "those that match `jpeg`, with details"),
         ("enb install hdf5 .", "install the hdf5 plugin in the working dir"),
         ("enb install template_basic_workflow_example my_project", "start a project from a template")]
+    cli_parser.report_parser.enb_examples = [
+        ("enb report", "build default_report and default_slides"),
+        ("enb report default_slides", "only the slides"),
+        ("enb report --no-pdf", "write the .tex files without compiling them"),
+        ("enb report my_talk", "run report/my_talk/build.py (if any) and compile its .tex files"),
+        ("enb install default-report .", "copy the editable default report and slides into the project")]
     cli_parser.run_parser.enb_syntax = "[options] [stage] [script options]"
 
     return cli_parser
@@ -245,7 +269,7 @@ class PluginInstall(argparse.Action):
         assert " " not in plugin_name, \
             f"Plugin names cannot have spaces: {repr(plugin_name)}"
         try:
-            plugin = [p for p in enb.plugins.list_all_installables() if
+            plugin = [p for p in enb.plugin.list_all_installables() if
                       p.name == plugin_name][0]
         except IndexError:
             enb.logger.error(
@@ -260,7 +284,7 @@ class PluginInstall(argparse.Action):
             with open(os.path.join("plugins", "__init__.py"), "w"):
                 pass
         destination_dir = namespace.destination_dir or os.path.join("plugins", plugin_name)
-        if os.path.exists(destination_dir) and not issubclass(plugin, enb.plugins.Template):
+        if os.path.exists(destination_dir) and not issubclass(plugin, enb.plugin.Template):
             enb.logger.error(f"Error installing {repr(plugin.name)}.\n"
                              f"The destination dir {repr(destination_dir)} "
                              "already exists. Remove and try again.")
@@ -269,7 +293,7 @@ class PluginInstall(argparse.Action):
         # Install
         try:
             plugin.install(installation_dir=destination_dir)
-        except (SyntaxError, ValueError, enb.plugins.installable.PipInstallError) as ex:
+        except (SyntaxError, ValueError, enb.plugin.installable.PipInstallError) as ex:
             enb.logger.error(
                 f"Error installing plugin {repr(plugin_name)} into {repr(os.path.abspath(destination_dir))}. "
                 f"The following exception was raised:\n{ex}")
@@ -288,7 +312,7 @@ class PluginList(argparse.Action):
         provided queries.
         """
         # pylint: disable=no-self-use
-        query_list = [enb.plugins.installable.TAG_ALIASES.get(q.lower().strip(), q) for q in query_list]
+        query_list = [enb.plugin.installable.TAG_ALIASES.get(q.lower().strip(), q) for q in query_list]
         return any(query.lower() in installable.name.lower() or
                    (installable.label.lower()
                     and query in installable.label.lower()) or
@@ -305,7 +329,7 @@ class PluginList(argparse.Action):
             print("Note: `enb plugin list` is deprecated, use `enb install --list`.", file=sys.stderr)
         # Process input and obtain the list of installables (plugins)
         # that match the query (all if no query was presented)
-        all_installables = enb.plugins.list_all_installables()
+        all_installables = enb.plugin.list_all_installables()
         filtered_installables = [
             i for i in all_installables
             if self.installable_matches_querys(
@@ -341,8 +365,8 @@ class PluginList(argparse.Action):
         """Show the categories (tags) of the plugins, with how many there are in each one."""
         # pylint: disable=no-self-use
         print(f"There are {plugin_count} plugins and templates, in these categories (a plugin may be in several):\n")
-        tags = enb.plugins.installable.InstallableMeta.tag_to_installable
-        descriptions = enb.plugins.installable.tag_to_description
+        tags = enb.plugin.installable.InstallableMeta.tag_to_installable
+        descriptions = enb.plugin.installable.tag_to_description
         shown = [t for t in descriptions if t in tags] + sorted(t for t in tags if t not in descriptions)
         width = max(len(t) for t in shown)
         for tag in shown:
@@ -370,7 +394,7 @@ class PluginList(argparse.Action):
 
     def print_plugins_by_category(self, installables):
         """Print the `installables` in sections, one per category (tag), each one in alphabetical order."""
-        descriptions = enb.plugins.installable.tag_to_description
+        descriptions = enb.plugin.installable.tag_to_description
         tags = [t for t in descriptions if any(t in i.tags for i in installables)]
         for tag in tags:
             members = sorted((i for i in installables if tag in i.tags), key=lambda i: i.name.lower())
@@ -454,7 +478,8 @@ def check_command(scripts):
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
         lines = [line for line in result.stdout.splitlines() if line.strip()]
         for line in lines:
-            print(f"  {line}")
+            sys.stdout.write(f"  {line}\n")  # not print: the logger would wrap long lines and split the paths
+        sys.stdout.flush()
         if result.returncode != 0:
             failed.append(script)
     print(f"\n{len(scripts) - len(failed)} of {len(scripts)} scripts checked fine" +
@@ -494,6 +519,36 @@ def csv_command(paths):
         total_rows += rows
     print(f"enb csv: {built} CSV file(s) built ({total_rows} rows in total)")
     return status
+
+
+def report_command(names, compile_pdf=True):
+    """Run `enb report`: run the stage scripts in check mode to learn what they declared, build the reports `names`
+    (the default ones if empty) and say what was done. Return the exit status."""
+    import enb.reports  # pylint: disable=import-outside-toplevel
+    project_root = os.getcwd()
+    messages = []
+
+    def say(text):
+        sys.stdout.write(f"enb report: {text}\n")  # not print: the logger would wrap long lines and split the paths
+        sys.stdout.flush()
+
+    manifest = enb.reports.collect_manifest(project_root, messages=messages)
+    for message in messages:
+        say(message)
+    try:
+        results = enb.reports.build_report(*names, manifest=manifest, project_root=project_root,
+                                          compile_pdf=compile_pdf)
+    except ValueError as error:
+        say(str(error))
+        return 1
+    for result in results:
+        for message in result.messages:
+            say(f"{result.name}: {message}")
+        for pdf in result.pdfs:
+            say(f"{result.name}: PDF {os.path.relpath(pdf)}")
+        if not result.ok:
+            say(f"{result.name}: FAILED")
+    return 0 if all(result.ok for result in results) else 1
 
 
 def install_command(parser, options):
@@ -548,6 +603,8 @@ def main():
             print(name)
     elif cli_options.command == "csv":
         sys.exit(csv_command(cli_options.paths))
+    elif cli_options.command == "report":
+        sys.exit(report_command(cli_options.names, compile_pdf=not cli_options.no_pdf))
     elif cli_options.command == "check":
         sys.exit(check_command(cli_options.scripts))
     else:

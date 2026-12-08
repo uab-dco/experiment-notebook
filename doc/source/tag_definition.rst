@@ -18,6 +18,7 @@
 .. |TwoNumericAnalyzer| replace:: :class:`enb.aanalysis.TwoNumericAnalyzer`
 .. |DictNumericAnalyzer| replace:: :class:`enb.aanalysis.DictNumericAnalyzer`
 .. |ScalarNumeric2DAnalyzer| replace:: :class:`enb.aanalysis.ScalarNumeric2DAnalyzer`
+.. |ScalarNumeric3DAnalyzer| replace:: :class:`enb.aanalysis.ScalarNumeric3DAnalyzer`
 .. |ScalarNumericJointAnalyzer| replace:: :class:`enb.aanalysis.ScalarNumericJointAnalyzer`
 
 .. |experiment| replace:: :mod:`enb.experiment`

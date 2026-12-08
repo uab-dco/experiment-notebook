@@ -18,14 +18,14 @@ The new way of writing experiments
    * - 1.x
      - 2.0
    * - ``glob.glob("data/*.txt")`` passed as ``target_indices``
-     - ``enb.Dataset("data", cohorts={...})``, given to a table as ``Table(dataset=...)`` or to an experiment as
-       ``dataset_paths=`` (new)
+     - ``enb.Dataset("data", cohorts={...})``, given to a table as ``Table(dataset=...)`` or to an experiment (compression
+       experiments too) as ``dataset=`` (new; ``dataset_paths=`` keeps working)
    * - ``enb.aanalysis.ScalarNumericAnalyzer().get_df(full_df=df, target_columns=[...], ...)``
      - ``enb.Analysis(experiment).plot(enb.Boxplot("column", group_by=...))`` (new; the analyzers keep working)
    * - ``TwoNumericAnalyzer`` (``scatter``, ``line``), ``ScalarNumericAnalyzer`` (``histogram``, ``hbar``,
        ``boxplot``), ``DictNumericAnalyzer``, ``ScalarNumeric2DAnalyzer``, ``ScalarNumericJointAnalyzer``
      - ``enb.Scatter``, ``enb.Line``, ``enb.Histogram``, ``enb.Bars``, ``enb.Boxplot``, ``enb.DictLine``,
-       ``enb.Colormap``, ``enb.Table``
+       ``enb.Colormap``, ``enb.Table``, and, new, ``enb.CDF``, ``enb.Surface``, ``enb.Contour``
    * - ``analyzer.reference_group="..."``
      - ``baseline="..."``
    * - a modified dataframe computed by hand before plotting
@@ -41,6 +41,20 @@ The new way of writing experiments
 Every plot specification also accepts ``extra=`` (elements of :mod:`enb.plotdata` drawn in each subplot) and
 ``modify=`` (a function called with each matplotlib axes once the figure is drawn).
 
+Every plot specification also accepts ``facet_by="column"`` (a grid of panels, :ref:`sec_facets`), ``name="folder"``
+(where its files go) and, for several columns in ``group_by``, ``group_layout`` and ``group_label_separator``.
+``enb.CDF``, ``vary_line_styles=True``, ``enb.plotdata.ParetoFront``, ``enb.Surface`` (a numeric column over two
+continuous ones, in 3D) and ``enb.Contour`` (iso-lines or filled contours of it) are described in :ref:`sec_more_plots`.
+Misspelled options and columns are an error as soon as ``analysis.plot(...)`` is called.
+
+Reports and slides
+------------------
+
+``enb report`` builds a LaTeX report (``report/default_report``) and slides with one figure per slide
+(``report/default_slides``) from the figures and tables that the plots wrote, referenced by relative path, and compiles
+them if LaTeX is installed. Your own reports live next to them in ``report/<name>/`` (a ``.tex``, and optionally a
+``build.py``). See :doc:`reports`.
+
 Renamed
 -------
 
@@ -54,6 +68,8 @@ Renamed
      - ``min_ram_scale`` (the old name still works, with a warning)
    * - ``enb plugin install`` and ``enb plugin list``
      - ``enb install <name> [dir]`` and ``enb install --list`` (the old ones still work, hidden, with a note)
+   * - ``enb.plugins`` (the package)
+     - ``enb.plugin`` (the old name still works as an alias of the same modules)
    * - ``enb export-csv``
      - ``enb csv``
    * - tags ``codec`` and ``data compression``; ``project``
@@ -79,7 +95,9 @@ Changed behavior
 ----------------
 
 - **Persistence:** each table is a Parquet folder, ``persistence/<Table>.parquet/``, saved every ``save_period``
-  seconds (900 by default; it was 60); old ``persistence_<Table>.csv`` files are imported once.
+  seconds (900 by default; it was 60); old ``persistence_<Table>.csv`` files are imported once. Every table is now
+  stored automatically, also a plain |ATable| (before, it needed a ``csv_support_path``); ``persist=False`` disables
+  it, and the ``csv_support_path`` argument is no longer needed.
 - **Analyzers:** ``get_df`` is now ``plan`` + rendering; ``analyzer.plan(...)`` only queues a figure and
   ``analyzer.render()`` or ``enb.aanalysis.render_all([...])`` draws everything in one parallel batch. Figures are
   described by picklable ``PlotJob`` objects and one ``PlotConfig`` (the old keyword arguments are still accepted).
@@ -92,3 +110,10 @@ Changed behavior
 - **Containers:** ``enb run`` keeps its container definition outside the project (in your user configuration
   folder); ``enb clean`` and ``enb clean --all`` remove what it keeps.
 - ``ReindexedVersion`` writes in ``version_base_dir``, like the other file versions.
+
+New templates
+-------------
+
+- ``enb install native-c`` and ``enb install native-rust`` (tag ``native``): a C library or a Rust crate with ctypes
+  bindings for numpy arrays, called from an |Experiment| in the parallel workers, with a benchmark
+  (:doc:`native_code`).

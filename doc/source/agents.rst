@@ -37,6 +37,7 @@ Layout of an agent-friendly project
         persistence/         written by enb: one <Table>.parquet/ folder per table
         plots/<script>/      figures of each script
         analysis/<script>/   csv and tex tables of each script
+        report/<name>/       LaTeX reports; enb report builds default_report/ and default_slides/ (see Reports)
 
 - A stage is ``s<number>_<name>.py``; the number may have decimals (``s1.5_tune.py``) and sets the order.
 - Shared classes go in plain modules at the project root (``common.py``) and are imported with ``import common``.
@@ -84,7 +85,7 @@ The stage declares the experiment and its plots:
     from common import DATA, Deflate, DeflateExperiment
 
     experiment = DeflateExperiment(tasks=[Deflate(level) for level in range(1, 10)],
-                                   dataset_paths=DATA["scenes"])
+                                   dataset=DATA["scenes"])
     analysis = enb.Analysis(experiment)
     analysis.transform("big", lambda df: df[df["compressed_bytes"] > 1000])
     analysis.plot(enb.Boxplot("ratio", group_by="task_label"))
@@ -92,10 +93,12 @@ The stage declares the experiment and its plots:
     enb.run_stage()
 
 - ``enb.Dataset(root, cohorts={name: glob})`` names groups of files; without cohorts it is every file below the root.
-  Pass it, or a cohort such as ``DATA["scenes"]``, as ``dataset_paths=`` of an |Experiment| or as ``dataset=`` of a
+  Pass it, or a cohort such as ``DATA["scenes"]``, as ``dataset=`` of an |Experiment| (compression experiments included) or of a
   plain |ATable|. ``-q`` is applied there, and a missing folder or an empty cohort is a clear error.
 - Plot specifications: ``enb.Scatter(x, y)``, ``enb.Line(x, y)``, ``enb.Boxplot(column)``, ``enb.Histogram(column)``,
-  ``enb.Bars(column)`` and ``enb.Colormap(x, y, value)``. All take ``group_by=``, ``baseline=`` (the group the others
+  ``enb.Bars(column)``, ``enb.CDF(column)``, ``enb.Colormap(x, y, value)``, ``enb.Surface(x, y, z)`` (3D;
+  ``kind="surface"|"wireframe"|"scatter"``, ``elev=``, ``azim=``) and ``enb.Contour(x, y, z)`` (iso-lines;
+  ``levels=``, ``filled=True``). All take ``group_by=``, ``baseline=`` (the group the others
   are compared to), ``where=`` (a pandas query string or a function DataFrame → DataFrame) and any analyzer option,
   such as ``legend_column_count=3``.
 - ``analysis.transform("name", fn)`` registers a function DataFrame → DataFrame; a plot uses it with
@@ -119,6 +122,9 @@ Persistence and resuming
 - A row is keyed by the input file and the task name, which is built from ``param_dict``. If something changes the
   results but not the name, the stored rows are reused silently: put it in ``param_dict``, or recompute with ``-f``.
   Different tasks with the same name in one experiment raise ``ValueError``.
+- Every table is stored automatically in ``persistence/<ClassName>.parquet/``: do not pass a path (``csv_support_path``
+  is only for special cases). Tables of different content must have different class names. ``persist=False`` makes a
+  table that is never stored.
 - Only missing rows are computed. Rows are saved every ``--save_period`` seconds (900 by default). After an
   interruption (Ctrl-C once stops cleanly; a second Ctrl-C forces the exit), run the same command again to resume.
 - A column that returns NaN or None counts as missing and is recomputed on every run, unless it is declared with
@@ -137,7 +143,12 @@ Commands for the workflow
      - Use
    * - ``enb check``
      - Run every stage (or the scripts given) in check mode: each stops before computing a table, and the declared
-       datasets are verified. Computes nothing; run it first.
+       datasets are verified, unknown plot options and columns are reported, and each table tells how many of its rows are
+       already stored and which columns are still to compute. Computes nothing; run it first.
+   * - ``enb report``
+     - Build a LaTeX report and slides from the figures and tables of the plots (``report/default_report``,
+       ``report/default_slides``); your own ``report/<name>/`` is compiled (and its ``build.py`` run) by
+       ``enb report <name>``. See :doc:`reports`.
    * - ``python3 s1_compress.py -q -v``
      - Pilot on the first file (``-qq`` for two, and so on).
    * - ``enb run -v``
@@ -193,7 +204,7 @@ Not covered yet
 More
 ----
 
-- :doc:`showcase` and :doc:`walkthrough` for the complete tour.
+- :doc:`getting_started`, :doc:`showcase` and :doc:`walkthrough` for the complete tour.
 - :doc:`running_stages` for ``enb run``, ``enb touch`` and ``enb clean``.
 - :doc:`experiments` and :doc:`analyzing_data` for tasks, columns, memory and every analyzer.
 - :doc:`command_line_interface` for ``enb install`` and the options of scripts.

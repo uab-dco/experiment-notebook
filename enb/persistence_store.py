@@ -363,6 +363,20 @@ def forget_store(folder):
     _open_stores.pop(os.path.realpath(os.path.abspath(folder)), None)
 
 
+#: The stores that hold their writer lock. One exit hook (registered here, i.e., before the hooks of the rest of enb and
+#: of the script, so that it runs after them) releases the locks of all of them: a store that takes its lock while
+#: the process ends, e.g. when enb.Analysis computes its table at exit, would otherwise leave the lock file behind.
+_stores_holding_lock = set()
+
+
+def _release_all_writers():
+    for store in list(_stores_holding_lock):
+        store.release_writer()
+
+
+atexit.register(_release_all_writers)
+
+
 class ParquetStore:
     """A folder with Parquet block files and a manifest. See the module documentation."""
 
@@ -377,7 +391,6 @@ class ParquetStore:
         self._starts = None
         self._block_cache = collections.OrderedDict()   # file name -> Arrow table with all the columns
         self._lock_held = False
-        self._atexit_registered = False
         #: files written (block files, the manifest) that were not fsynced yet
         self._unsynced = set()
         #: Test hook: a callable invoked with the name of the commit stage ("blocks_written", "manifest_swapped")
@@ -501,9 +514,7 @@ class ParquetStore:
             with os.fdopen(file_descriptor, "w") as lock_file:
                 lock_file.write(info)
             self._lock_held = True
-            if not self._atexit_registered:
-                self._atexit_registered = True
-                atexit.register(self.release_writer)
+            _stores_holding_lock.add(self)
             self._remove_leftovers()
             return
         raise StoreLockedError(f"Could not take the lock {self.lock_path!r}")
@@ -522,6 +533,7 @@ class ParquetStore:
 
     def release_writer(self):
         """Remove the lock file if this process holds it."""
+        _stores_holding_lock.discard(self)
         if self._lock_held:
             self._lock_held = False
             if self._lock_is_mine():
@@ -617,13 +629,16 @@ class ParquetStore:
         self._ensure_index()
         return self._pos is not None and key in self._pos
 
-    def read_rows(self, keys, columns=None, nan_columns=None):
+    def read_rows(self, keys, columns=None, nan_columns=None, as_python=False):
         """Return a DataFrame with the stored rows whose key is in `keys`, in the order of `keys`
         (keys that are not stored are skipped), indexed by key. Only the blocks that contain
         those rows are read.
 
         :param columns: stored columns to return (the ones that are not stored are skipped), or None for all.
         :param nan_columns: see :func:`arrow_to_frame`.
+        :param as_python: if True, the values are returned exactly as stored (Python objects, None for the empty
+          cells) in columns of object dtype, instead of with the dtypes of the CSV-based persistence (where, e.g.,
+          integers with empty cells are floats).
         """
         manifest = self._refresh()
         if manifest is None:
@@ -635,7 +650,7 @@ class ParquetStore:
         order = np.nonzero(positions >= 0)[0]
         positions = positions[order]
         if len(order) == 0:
-            return self._empty_frame(columns)
+            return self._empty_frame(columns).astype(object) if as_python else self._empty_frame(columns)
         block_ids = np.searchsorted(np.asarray(self._starts), positions, side="right") - 1
         pieces = []
         piece_order = []
@@ -650,6 +665,10 @@ class ParquetStore:
         # Restore the order of the requested keys
         inverse = np.argsort(np.concatenate(piece_order), kind="stable")
         table = table.take(pa.array(inverse))
+        if as_python:
+            index = pd.Index(table[self.key_column].to_pylist(), dtype=object, name=self.key_column)
+            return pd.DataFrame({c: pd.Series(table[c].to_pylist(), index=index, dtype=object)
+                                 for c in table.column_names if c != self.key_column}, index=index)
         return arrow_to_frame(table, self.key_column, manifest["kinds"], manifest["nulls"], nan_columns)
 
     def read_all(self, columns=None, nan_columns=None):

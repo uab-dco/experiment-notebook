@@ -10,7 +10,7 @@ from unittest import mock
 import enb.compression.fits as enb_fits
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLUGINS = os.path.join(ENB_ROOT, "enb", "plugins")
+PLUGINS = os.path.join(ENB_ROOT, "enb", "plugin")
 
 
 class TestCoreDependencies(unittest.TestCase):

@@ -192,10 +192,10 @@ large, so cleaning projects you no longer run is worthwhile.
 Installing plugins and dependencies in their own stage
 ------------------------------------------------------
 
-``enb install <name> <dir>`` (and ``enb.plugins.install("<name>")`` from a script) copies a plugin, builds it if needed,
+``enb install <name> <dir>`` (and ``enb.plugin.install("<name>")`` from a script) copies a plugin, builds it if needed,
 and pip-installs *and upgrades* the Python packages the plugin declares, so they are up to date. They are also added to
 the project's ``dependencies.txt`` so that the container of ``enb run`` has them too. When a plugin is already present,
-``enb.plugins.install`` only installs what is missing or has a version that does not satisfy the requirement, and
+``enb.plugin.install`` only installs what is missing or has a version that does not satisfy the requirement, and
 downloads nothing otherwise (pass ``update_dependencies=False`` to skip even that check).
 
 Installing can fail (no network, a missing compiler, a version conflict). So that this does not break the stages that
@@ -208,10 +208,10 @@ use the plugin, put the installation in a stage of its own, run first::
 .. code-block:: python
 
     # s0_install.py
-    import enb.plugins
+    import enb.plugin
 
     for name in ("zip", "zstandard"):
-        enb.plugins.install(name, f"plugins/{name}")
+        enb.plugin.install(name, f"plugins/{name}")
 
 If it fails, the error is reported there, with its pip output, and you fix the problem and run only that stage
 again (``enb run s0``). The other stages are not loaded half-way, and once ``s0`` has succeeded they find everything in place.

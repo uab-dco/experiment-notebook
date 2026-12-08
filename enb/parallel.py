@@ -54,6 +54,11 @@ def shutdown_pool():
         _interrupt.shutdown_pool(pool)
 
 
+# Registered when enb is imported: it runs before the multiprocess hooks, which cannot stop a pool that is busy, and
+# after the hook of enb.declarative (which draws the plots of a script when it ends, and needs the pool).
+atexit.register(shutdown_pool)
+
+
 def parallel(*args, **kwargs):
     """Decorator for methods intended to run in parallel.
 
@@ -108,10 +113,6 @@ class FallbackFuture:
                 nodes=options.cpu_limit
                 if options.cpu_limit and options.cpu_limit > 0 else None,
                 initializer=_interrupt.worker_init)
-            if not FallbackFuture.atexit_registered:
-                # Runs before the multiprocess hooks, which cannot stop a pool that is busy
-                FallbackFuture.atexit_registered = True
-                atexit.register(shutdown_pool)
         self.fun = fun
         self.args = args
         self.kwargs = kwargs

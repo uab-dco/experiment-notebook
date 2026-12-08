@@ -1,10 +1,12 @@
 .. include:: ./tag_definition.rst
 
-Walkthrough
-===========
+Manual: concept by concept
+==========================
 
-This tour takes you from installing |enb| to running a multi-stage experiment and plotting its results. Each page builds
-on the previous one; the next page is always the one linked at the bottom.
+These pages explain |enb| one concept at a time, from installing it to running a multi-stage experiment and plotting its
+results. Each page builds on the previous one; the next page is always the one linked at the bottom. If you would rather
+start from a project, :doc:`getting_started` follows one compression project in five short sessions and links here
+for the details.
 
 |enb| is agent-friendly: experiments are plain, declarative Python scripts, stored results make every run
 deterministic and resumable, and ``enb check`` verifies a project without computing anything. If an AI agent writes or

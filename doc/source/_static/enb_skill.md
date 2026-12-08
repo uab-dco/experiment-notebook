@@ -19,7 +19,7 @@ missing rows on the next run. Plots are drawn from that table. Follow these rule
 
 ```
 my_experiment/
-    s0_install.py      stage 0: only installs plugins (enb.plugins.install)
+    s0_install.py      stage 0: only installs plugins (enb.plugin.install)
     s1_compress.py     stage 1: experiment and its plots
     s1.5_tune.py       stages are ordered by their number, read as a decimal
     common.py          shared code (tasks, codecs, datasets): any .py without the s<N>_ prefix
@@ -48,7 +48,7 @@ import enb
 from common import DATA, Deflate, DeflateExperiment
 
 experiment = DeflateExperiment(tasks=[Deflate(level) for level in range(1, 10)],
-                               dataset_paths=DATA["scenes"])
+                               dataset=DATA["scenes"])
 analysis = enb.Analysis(experiment)
 analysis.transform("big", lambda df: df[df["compressed_bytes"] > 1000])
 analysis.plot(enb.Boxplot("ratio", group_by="task_label"))
@@ -79,10 +79,12 @@ class DeflateExperiment(enb.experiment.Experiment):
 ```
 
 - `enb.Dataset(root, cohorts={name: glob or [globs]})`; no cohorts means every file below the root. Pass the dataset or
-  a cohort (`data["scenes"]`) as `dataset_paths=` of an Experiment, or as `dataset=` of a plain `enb.atable.ATable`.
-  `-q` is applied there.
+  a cohort (`data["scenes"]`) as `dataset=` of any table or experiment, including the compression experiments
+  (`dataset_paths=` is the older name of that argument for experiments; give only one of them). `-q` is applied there.
 - Plot specs: `enb.Scatter(x, y)`, `enb.Line(x, y)`, `enb.Boxplot(col)`, `enb.Histogram(col)`, `enb.Bars(col)`,
-  `enb.Colormap(x, y, value)`. Each takes `group_by=`, `baseline=` (a group to compare against), `where=` (a pandas
+  `enb.CDF(col)`, `enb.Colormap(x, y, value)`, `enb.Surface(x, y, z)` (3D axes; `kind="surface"|"wireframe"|"scatter"`,
+  `elev=`, `azim=`) and `enb.Contour(x, y, z)` (iso-lines with labelled levels; `levels=` a number or a list, `filled=True`);
+  z over scattered or gridded (x, y). Each takes `group_by=`, `baseline=` (a group to compare against), `where=` (a pandas
   query string or a function DataFrame -> DataFrame) and any analyzer option (e.g. `legend_column_count=3`).
 - `analysis.transform("name", fn)` registers a DataFrame -> DataFrame function; plots select it with
   `transform="name"` (or a list of names). `enb.Analysis(experiment, style="ieee")` sets the style of every plot;
@@ -99,6 +101,9 @@ class DeflateExperiment(enb.experiment.Experiment):
   later tasks depend on earlier results (searches).
 - The task name (built from `param_dict`) and the file path are the row key. If something changes results but not
   the name, old rows are reused silently: put it in `param_dict`, or recompute with `-f`.
+- Every table is stored automatically in `persistence/<ClassName>.parquet/`: do not pass a path (`csv_support_path`
+  is only for special cases). Tables with different content need different class names; `persist=False` makes a
+  table that is never stored.
 - Only missing rows are computed. After an interruption (Ctrl-C once: clean stop; twice: forced), run the same
   command again and it resumes. Rows are saved every `--save_period` seconds (default 900).
 - A column that returns NaN/None is treated as missing and recomputed on every run, unless declared with
@@ -109,7 +114,12 @@ class DeflateExperiment(enb.experiment.Experiment):
 ## Running
 
 - `enb check`: runs every stage in check mode (or only the scripts given): each stops before computing a table and
-  the declared datasets are verified (the folder exists, every cohort has files). Run it first; it computes nothing.
+  the declared datasets are verified (the folder exists, every cohort has files), every table reports how many of
+  its rows are already stored and which columns are still to compute, and unknown plot options or columns are errors
+  (also raised when `analysis.plot(...)` is called). Run it first; it computes nothing.
+- `enb report`: builds `report/default_report/report.tex` and `report/default_slides/slides.tex` (one figure per slide)
+  from the figures and tables of the plots, by relative path, and compiles them to PDF if LaTeX is installed. Own
+  documents go in `report/<name>/` (a `.tex` and/or a `build.py` with `build(context)`): `enb report <name>`.
 - `python3 s1_compress.py -q -v`: pilot on the first file(s); `-qq`... for more. Then the full run without `-q`.
 - `enb run -v`: every stage, in order, in a container (podman or docker). `enb run 1`, `enb run 1.5`,
   `enb run 0-2`, `enb run s1_compress.py` select stages. Options of `enb run` (`--dry-run`, `--engine`,
@@ -129,8 +139,11 @@ class DeflateExperiment(enb.experiment.Experiment):
 ## Plugins
 
 - `enb install --list` shows the categories; `enb install --list -v` every plugin; `enb install --list zstd` searches.
-- `enb install <name> plugins/<name>` (or `enb.plugins.install("<name>")` in `s0_install.py`) installs a codec
+- `enb install <name> plugins/<name>` (or `enb.plugin.install("<name>")` in `s0_install.py`) installs a codec
   wrapper and its pip dependencies, and adds them to `dependencies.txt`. Use them before writing your own wrapper.
+- Native code (C, Rust) for a slow column function: `enb install native-c <dir>` or `enb install native-rust <dir>` give a
+  library built with `make`, ctypes bindings for numpy arrays (no copies), an experiment and a benchmark. Load the library
+  inside the workers, never pickle ctypes objects, and keep the C ABI (return codes, caller allocates).
 
 ## Reading the progress box
 

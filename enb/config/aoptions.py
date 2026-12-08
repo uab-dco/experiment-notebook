@@ -178,6 +178,14 @@ class ExecutionOptions:
         """
         return bool(value)
 
+    @OptionsBase.property("keep_removed_columns", action="store_true")
+    def keep_removed_columns(self, value):
+        """By default, the stored columns that a table no longer defines are dropped from its persistence the next time
+        rows are stored (the columns you add are always computed). With this option they are kept: the rows that
+        are stored later leave them empty, and the rows that were already stored keep their values.
+        """
+        return _parse_bool(value)
+
     @OptionsBase.property(type=int)
     def chunk_size(self, value):
         """Deprecated: use save_period instead.

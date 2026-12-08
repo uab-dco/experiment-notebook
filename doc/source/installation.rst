@@ -3,6 +3,16 @@
 Installation
 ============
 
+.. rubric:: In one minute (works most of the time)
+
+.. code-block:: bash
+
+   python3 -m venv .venv && source .venv/bin/activate    # Windows: .venv\Scripts\activate
+   pip install enb
+   enb install --list                                      # the codecs and templates you can add
+
+Needs Python 3.10 or newer. If something goes wrong, or you need a container engine or a compiler, read on.
+
 This page provides help on how to install `enb` in a single computer.
 
 .. tip:: `enb` is agent-friendly (plain Python, declarative experiments, deterministic persistence, ``enb check``).

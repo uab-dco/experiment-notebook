@@ -453,7 +453,7 @@ class TestFirstRun(unittest.TestCase):
 class TestEnbSourceCopy(unittest.TestCase):
     def test_dangling_symlinks_are_skipped_and_valid_ones_are_copied(self):
         with tempfile.TemporaryDirectory() as root:
-            plugin = os.path.join(root, "enb", "plugins", "plugin_x")
+            plugin = os.path.join(root, "enb", "plugin", "plugin_x")
             os.makedirs(plugin)
             with open(os.path.join(plugin, "code.py"), "w") as code:
                 code.write("x = 1\n")
@@ -461,7 +461,7 @@ class TestEnbSourceCopy(unittest.TestCase):
             os.symlink(os.path.join(plugin, "code.py"), os.path.join(plugin, "valid"))
             destination = os.path.join(root, "copy")
             project._copy_enb_source(root, destination)
-            copied = os.path.join(destination, "enb", "plugins", "plugin_x")
+            copied = os.path.join(destination, "enb", "plugin", "plugin_x")
             self.assertEqual(["code.py", "valid"], sorted(os.listdir(copied)))
             self.assertTrue(os.path.isfile(os.path.join(copied, "valid")))
             self.assertEqual(project._enb_source_fingerprints(root), project._enb_source_fingerprints(root))

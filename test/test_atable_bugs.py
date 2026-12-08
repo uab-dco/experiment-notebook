@@ -102,7 +102,7 @@ class TestColumnFailedErrorMessage(unittest.TestCase):
 
         with QuietErrors():
             with self.assertRaises(atable.ColumnFailedError) as cm:
-                T(index="i").get_df(target_indices=["x"])
+                T(index="i", persist=False).get_df(target_indices=["x"])
         self.assertIn("Error setting 1/1 indices", cm.exception.msg)
         self.assertIsInstance(cm.exception.atable, T)
         self.assertEqual(len(cm.exception.exception_list), 1)

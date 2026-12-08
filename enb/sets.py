@@ -63,13 +63,13 @@ class FilePropertiesTable(atable.ATable):
         """Deprecated typo: will be removed in a future version."""
         self.dataset_file_extension = value
 
-    def __init__(self, csv_support_path=None, base_dir=None):
-        if csv_support_path is None and options.persistence_dir is not None:
-            csv_support_path = os.path.join(
-                options.persistence_dir,
-                f"persistence_{self.__class__.__name__}.csv")
+    def __init__(self, csv_support_path=None, base_dir=None, dataset=None):
+        """
+        :param dataset: if not None, an :class:`enb.Dataset` or one of its cohorts: `get_df()` then describes
+          its files (otherwise, the files with `dataset_file_extension` in `base_dir`).
+        """
         super().__init__(index=FilePropertiesTable.index_name,
-                         csv_support_path=csv_support_path)
+                         csv_support_path=csv_support_path, dataset=dataset)
 
         self.base_dir = base_dir if base_dir is not None \
             else options.base_dataset_dir
@@ -79,7 +79,9 @@ class FilePropertiesTable(atable.ATable):
         # pylint: disable=too-many-arguments
         if all:
             return super().get_df(target_indices=target_indices, fill=fill, all=True)
-        if target_indices is None:
+        if target_indices is None and self.dataset is not None:
+            target_indices = self.dataset.files()
+        elif target_indices is None:
             target_indices = enb.atable.get_all_input_files(
                 ext=self.dataset_files_extension,
                 base_dataset_dir=self.base_dir)

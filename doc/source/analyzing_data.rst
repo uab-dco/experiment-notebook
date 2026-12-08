@@ -415,6 +415,25 @@ data for joint analysis.
     snja.get_df(full_df=df_joint,
                 target_columns=[("Color", "Origin", "Price")])
 
+The same table is declared in one line with the declarative interface (:class:`enb.Table`; see
+:doc:`walkthrough`), which accepts the same options. Here only some categories are shown, in the order given,
+the "All" row is hidden, the "All" column is shown, and the lowest value of each column is highlighted:
+
+.. code-block:: python
+
+    import pandas as pd
+    import enb
+
+    analysis = enb.Analysis(df=pd.read_csv("input_csv/continent_data_example.csv"))
+    analysis.plot(enb.Table("Color", "Origin", "Price",
+                            x_header_list=["Green", "Blue"],
+                            y_header_list=["Europe", "America", "Africa"],
+                            show_global_row=False, show_global_column=True,
+                            highlight_best_row="low"))
+
+A combination of categories without any data (for instance, ``Africa`` in a table that only shows ``Green`` and
+``Blue``) is shown as an empty cell.
+
 Plots
 _____
 
@@ -446,7 +465,7 @@ An example of LaTeX output is shown below
     \begin{tabular}{lccc}
     \toprule
                      & \textbf{Blue} & \textbf{Green} & \textbf{Red} \\
-    \toprule
+    \midrule
     \textbf{Africa}  & 1081.500 & 569.000  & 966.750  \\
     \textbf{America} & 924.000  & 325.000  & 1014.000 \\
     \textbf{Asia}    & 675.333  & 738.000  & 1044.500 \\
@@ -532,7 +551,7 @@ and corresponding Latex code:
     \begin{tabular}{lcc}
     \toprule
                      & \textbf{Green}    & \textbf{Blue}     & \textbf{All}      \\
-    \toprule
+    \midrule
     \textbf{Europe}  & 767.500           & \textbf{498.000}  & \textbf{632.750}  \\
     \textbf{America} & \textbf{325.000}  & 924.000           & 724.333           \\
     \textbf{Africa}  & 569.000           & 1081.500          & 825.250           \\
@@ -757,6 +776,252 @@ For instance, if the x column contains values of a variable x, and the y column 
 then one can use f as the reference group, which results in plotting f(x)-f(x), g(x)-f(x) and h(x)-f(x).
 
 .. figure:: _static/analysis_gallery/TwoNumericAnalyzer-functions-line-withreference.png
+
+.. _sec_facets:
+
+Facets: a grid of panels
+------------------------
+
+`group_by` selects the series (one per group) and `facet_by` adds a second grouping that selects the *panel*: the
+figure is a grid with one subplot per value of that column, each showing the groups of `group_by`. This is the
+"small multiples" figure of many papers: the same group has the same color and marker in every panel, the axes are
+shared (tick labels only in the outer panels), there is a single legend above all the panels, and the panels are
+titled "(a) corpus = aerial", "(b) corpus = medical", and so on. In the declarative interface:
+
+.. code-block:: python
+
+    analysis = enb.Analysis(df=results, style="ieee")
+    analysis.plot(enb.Line(
+        "bpp", "psnr", group_by="codec", facet_by="corpus", fig_width=7.16, fig_height=2.5,
+        x_min=0, x_max=4.25, y_min=22, y_max=49,
+        global_x_label="Bits per pixel", global_y_label="PSNR (dB)"))
+
+.. figure:: _static/facets_example.png
+
+   Output of ``doc/facets_example.py`` (synthetic data, `ieee` style, 7.16 in wide, three panels in one row).
+
+`facet_by` is accepted by ``enb.Scatter``, ``enb.Line``, ``enb.Boxplot``, ``enb.Histogram``, ``enb.Bars`` and
+``enb.DictLine`` and, with the same name, by the `plan` and `get_df` methods of |ScalarNumericAnalyzer|,
+|TwoNumericAnalyzer| and |DictNumericAnalyzer| (``analyzer.get_df(..., group_by="codec", facet_by="corpus")``). It
+combines with `where`, `baseline`, `extra` and `style`; `modify` is called once with the axes of each panel. The
+other options are:
+
+- `facet_columns`: panels per row (default: the number of panels, at most 3; the rows are computed). Unused cells of
+  the last row stay empty. Without `fig_height`, the height grows with the number of rows.
+- `share_x`, `share_y` (default True): the panels share their limits (computed over all of them, so that the panels
+  can be compared); with False, each panel has its own.
+- `panel_labels`: True for "(a) corpus = value", a format string with the fields `letter`, `index`, `value` and
+  `column` (``"({letter}) {value}"``), a function ``value -> title``, or False for no titles.
+- `facet_order`: list with the order of the panels (default: the natural order of the values).
+- `facet_legend`: "shared" (default), one legend above the panels, with the series of the groups; "each", a legend
+  inside every panel; None, no legend.
+
+Groups appear in the same order in every panel (`group_name_order`, or else the natural order), and counts are not
+shown in their names, since they would differ from panel to panel. A column with more than 12 distinct values
+(`max_facet_count`) or that does not exist is an error that names it. The analysis tables of each panel are written to
+their own subfolder of the analysis folder, and the returned dataframe has all the panels, in the column `facet_value`.
+
+
+.. _sec_multi_group_by:
+
+Groups defined by several columns
+---------------------------------
+
+`group_by` can be a list of columns, e.g. ``group_by=["task_label", "type_name"]``: there is a group for each
+combination. Their names are written as "BZIP2 level 5, u16le" (never as the text of a tuple) in row labels, legends
+and titles; the separator is `group_label_separator` (default ``", "``). File names and analysis tables keep the names
+they always had. `baseline` and `group_name_order` accept a group as a tuple (``("LZMA level 1", "u8be")``), by its
+label (``"LZMA level 1, u8be"``) or as the text of the tuple.
+
+With ``group_layout="auto"`` (default) the groups are also distributed according to the kind of plot; the first column
+is the first level and the others, joined, the second level:
+
+- ``enb.Boxplot`` and ``enb.Bars``: the rows of a value of the first level form a cluster, with a gap between clusters
+  and its name written once, centered on its rows. Rows are colored by the second level, so that the color means
+  the same in all the clusters, and there is one legend for it.
+- ``enb.Scatter``, ``enb.Line`` and ``enb.DictLine``: all the groups are drawn in one subplot, colored by the first level and
+  with the marker of the second level; two legends above the plot show the levels separately.
+- ``enb.Histogram`` (when it is the only plot of the request and `group_by` has two columns): the values of the second
+  level are the panels (see :ref:`sec_facets`) and the first level the groups of each panel.
+
+With ``group_layout="flat"``, or one column, groups are laid out as before (one row, color or marker per group; only the
+labels are cleaned). The automatic layouts are not used with `facet_by` or with a histogram with more than two columns or
+with a baseline, which keep the flat layout.
+
+.. code-block:: python
+
+    analysis.plot(enb.Boxplot("bpppc", group_by=["task_label", "type_name"], fig_width=3.5))
+    analysis.plot(enb.Scatter("size_bytes", "bpppc", group_by=["task_label", "type_name"], fig_width=3.5))
+
+.. figure:: _static/multi_group_by_boxplot.png
+
+   Output of ``doc/multi_group_by_example.py`` (synthetic data, `ieee` style, 3.5 in wide).
+
+.. figure:: _static/multi_group_by_scatter.png
+
+
+.. _sec_more_plots:
+
+More kinds of plots
+-------------------
+
+Additions for the figures of papers. All of them are drawn by the analyzers, work in the declarative interface
+and in ``analyzer.get_df(...)``, and are produced by ``doc/plot_modes_example.py`` and ``doc/plot_3d_example.py``
+(synthetic data, `ieee` style).
+
+.. rubric:: Cumulative distribution: ``enb.CDF``
+
+*What fraction of the images reaches at least 32 dB?* A cumulative distribution compares the whole distribution of a
+column across groups without choosing histogram bins, and is read directly as percentiles. In an analyzer it is the
+render mode ``"cdf"`` of :class:`enb.aanalysis.ScalarNumericAnalyzer`:
+
+.. code-block:: python
+
+    analysis.plot(enb.CDF("PSNR (dB)", group_by="Codec", legend_position="title"))
+
+.. figure:: _static/plot_modes/cdf.png
+   :width: 70%
+
+   One curve per codec: the fraction of samples whose value is at most x (the number of samples is in the legend).
+
+.. rubric:: Curves that survive a grayscale print: ``vary_line_styles``
+
+Groups drawn in the same axes already get different markers; with ``vary_line_styles=True`` the lines also get
+different styles (solid, dashed, dotted, dash-dot, ...), so that the curves can be told apart when the paper is printed in
+grayscale or read with color-vision deficiency. It is an option of every plot of lines (``Line``, ``DictLine``,
+``CDF``), and, as any other option, it can be set for a whole project in an ``enb.ini`` file. It is off by default,
+so the existing figures do not change.
+
+.. code-block:: python
+
+    analysis.plot(enb.Line("Rate (bpp)", "PSNR (dB)", group_by="Codec", vary_line_styles=True))
+
+.. figure:: _static/plot_modes/rd_styles.png
+   :width: 70%
+
+.. rubric:: Pareto front: ``enb.plotdata.ParetoFront``
+
+When two things have to be small (or large) at the same time, such as rate and time, the interesting points are the
+non-dominated ones: no other point is at least as good in both coordinates. ``ParetoFront`` is an element
+of :mod:`enb.plotdata` that you add to any plot with ``extra=``: it finds the non-dominated points among the
+coordinates you give (``x_better`` and ``y_better`` are ``"low"`` or ``"high"``), circles them and draws the staircase
+that bounds the region they dominate. The points that are not on the front are not drawn by it: they are the
+lines or markers of the plot itself.
+
+.. code-block:: python
+
+    front = enb.plotdata.ParetoFront(averages["Rate (bpp)"], averages["Time (s)"],
+                                     x_better="low", y_better="low", line_style="--", label="Pareto front")
+    analysis.plot(enb.Line("Rate (bpp)", "Time (s)", group_by="Family", vary_line_styles=True,
+                           semilog_y=True, extra=front))
+
+.. figure:: _static/plot_modes/pareto.png
+   :width: 70%
+
+   Compression time against rate for several codec families and effort levels.
+
+.. rubric:: 3D surfaces: ``enb.Surface``
+
+*How does the throughput depend on the block size and on the quantization step?* ``enb.Surface(x, y, z)`` draws a numeric
+column ``z`` over two continuous numeric columns ``x`` and ``y`` in a 3D axes (it is the ``"surface"`` render mode
+of :class:`enb.aanalysis.ScalarNumeric3DAnalyzer`, which takes target columns ``("x", "y", "z")``). The samples can be
+on a grid, or scattered (a random search, an optimizer, measurements at arbitrary parameters): scattered samples
+are triangulated. The samples that share their ``(x, y)`` position (e.g., the same configuration measured on
+several images) are replaced by their mean ``z``; samples with a missing or infinite coordinate are ignored.
+
+.. code-block:: python
+
+    analysis.plot(enb.Surface("Log2 block size", "Quantization step", "Throughput (MB per s)",
+                              elev=28, azim=-125))
+
+.. figure:: _static/plot_modes/surface_grid.png
+   :width: 70%
+
+   Samples on a grid (four images per node): the color follows ``z`` and a color bar is drawn when only one group is
+   shown.
+
+The options (keywords of the spec, attributes of the analyzer, or entries of the
+``[enb.aanalysis.ScalarNumeric3DAnalyzer]`` section of an ``enb.ini``) are:
+
+- ``kind``: ``"surface"`` (default; a regular mesh for gridded samples and a triangulated one for scattered samples),
+  ``"wireframe"`` (only the mesh lines) or ``"scatter"`` (one 3D point per sample, none is averaged).
+- ``elev`` and ``azim``: the point of view, in degrees (matplotlib's default is ``30`` and ``-60``).
+- ``z_min`` and ``z_max``: the limits of the z axis and of the color scale. If they are not given, the ``plot_min`` and
+  ``plot_max`` of the z column (see :class:`enb.atable.ColumnProperties`) are used, and then the range of the data.
+  The label of the z axis is the ``label`` of the column; the limits of x and y come from ``x_min``, ``x_max``,
+  ``y_min`` and ``y_max`` or from their columns, as in the other plots.
+- ``alpha``: transparency of the surface (by default ``0.9``, and ``0.55`` when several groups share the axes).
+- ``color_map``: the matplotlib colormap that maps ``z`` to colors (``"viridis"``).
+
+With ``group_by``, the surfaces of the groups are drawn in the same axes, each with the color of its group, with
+transparency and one legend. Several semi-transparent surfaces that cross are hard to read from some angles: try other
+``elev`` and ``azim``, or ``combine_groups=False``, which draws each group in its own panel (a grid with at most three
+panels per row and, since they all show the same quantity, the same color scale and one color bar).
+
+.. code-block:: python
+
+    analysis.plot(enb.Surface("Log2 block size", "Quantization step", "Throughput (MB per s)",
+                              group_by="Codec", elev=24, azim=-130))
+    analysis.plot(enb.Surface("Log2 block size", "Quantization step", "Throughput (MB per s)",
+                              kind="wireframe", where="Codec == 'Codec A'"))
+
+.. figure:: _static/plot_modes/surface_groups.png
+   :width: 70%
+
+   Two codecs measured at 400 random configurations each: one surface per codec.
+
+.. figure:: _static/plot_modes/surface_wireframe.png
+   :width: 70%
+
+   ``kind="wireframe"`` shows the triangulation of the scattered samples.
+
+.. rubric:: Contour lines (efficiency profiles): ``enb.Contour``
+
+When the quantity of interest depends on two variables, the classic way of reading it in a paper is a set of
+iso-lines with their value written on them (an *efficiency profile*), which 2D axes show without hiding anything.
+``enb.Contour(x, y, z)`` (the ``"contour"`` mode of the same analyzer) accepts the same data as ``enb.Surface``, gridded or
+scattered, and the same ``z_min``, ``z_max`` and ``color_map``. Its own options are:
+
+- ``levels``: the number of levels (rounded to "nice" values, ``8`` by default) or the list of the ``z`` values of the
+  levels, e.g., ``levels=[10, 20, 40, 60]``.
+- ``filled``: ``True`` fills the regions between levels with the colors of the colormap and adds a color bar.
+- ``label_levels`` and ``label_format``: write the value of each level on its lines (``True`` by default), formatted as
+  ``"{:g}"``, ``"{:.2f}"`` or ``"%.2f"``.
+- ``show_points``: ``True`` marks the position of the samples with small dots.
+
+.. code-block:: python
+
+    analysis.plot(enb.Contour("Log2 block size", "Quantization step", "Throughput (MB per s)",
+                              group_by="Codec", levels=[10, 20, 40, 60]))
+
+.. figure:: _static/plot_modes/contour_groups.png
+   :width: 70%
+
+   With ``group_by``, the iso-lines of each group have the color of the group (legend above). The same levels are
+   used for all groups.
+
+Filled contours cannot be drawn over each other, so with ``group_by`` and ``filled=True`` each group has its own
+panel, with the same levels and colors in every panel and one color bar for all of them. ``combine_groups=False``
+does the same for iso-lines.
+
+.. code-block:: python
+
+    analysis.plot(enb.Contour("Log2 block size", "Quantization step", "Throughput (MB per s)",
+                              group_by="Codec", filled=True, levels=10, show_points=True))
+
+.. figure:: _static/plot_modes/contour_filled.png
+   :width: 90%
+
+   One panel per codec, with the position of the 400 samples of each.
+
+Both specs also work with ``extra=`` and ``modify=`` like any other plot, and in
+``analyzer.get_df(full_df=df, target_columns=[("x", "y", "z")], selected_render_modes=["surface"])``. ``facet_by`` is not
+available for these two plots, and ``baseline=`` works as in ``enb.Colormap``: the mean ``z`` of the baseline group is
+subtracted from the ``z`` of all the groups. The two plottable data classes, :class:`enb.plotdata.SurfaceData` and
+:class:`enb.plotdata.ContourData`, can also be used directly with :func:`enb.render.render_plds_by_group`.
+
+Other proposals that are not implemented yet (violin plots, clustered bars with error bars, mean and confidence
+intervals over a sweep, ...) are discussed in ``doc/plot_ideas.md``.
 
 
 Customizing plot appearance
@@ -1020,28 +1285,60 @@ For instance, to set Matlplotlib's dark style, the following code can be used:
         group_by="class",
         style_list=["dark_background"])
 
-Each element in `style_list` must be one of the following:
+The same plot in six very different styles (use the arrows; the code that makes them is ``doc/style_gallery_example.py``):
 
-* One of Matplotlib's style names (e.g., `"dark_background", "bmh", etc) configured in your machine.
-  You can check out the `gallery of matplotlib's default styles <https://matplotlib.org/stable/gallery/style_sheets/style_sheets_reference.html>`_.
+.. raw:: html
 
-* One of enb's predefined style names.
+   <div class="enb-gallery" tabindex="0">
+     <figure class="enb-gallery-item"><div class="enb-gallery-title">enb default</div><img src="_static/style_gallery/default.png" alt="The plot in enb's default style"></figure>
+     <figure class="enb-gallery-item"><div class="enb-gallery-title">ieee: for IEEE papers (Times-like text, thin lines)</div><img src="_static/style_gallery/ieee.png" alt="The plot in the ieee style"></figure>
+     <figure class="enb-gallery-item"><div class="enb-gallery-title">dark_background: for dark slides</div><img src="_static/style_gallery/dark_background.png" alt="The plot in the dark_background style"></figure>
+     <figure class="enb-gallery-item"><div class="enb-gallery-title">seaborn-v0_8-darkgrid</div><img src="_static/style_gallery/seaborn-v0_8-darkgrid.png" alt="The plot in the seaborn-v0_8-darkgrid style"></figure>
+     <figure class="enb-gallery-item"><div class="enb-gallery-title">ggplot</div><img src="_static/style_gallery/ggplot.png" alt="The plot in the ggplot style"></figure>
+     <figure class="enb-gallery-item"><div class="enb-gallery-title">grayscale: for black and white print</div><img src="_static/style_gallery/grayscale.png" alt="The plot in the grayscale style"></figure>
+   </div>
 
-  .. note:: You can get a list of all available style names from the CLI with
+Each element in `style_list` (in declarative scripts, ``style="ieee"`` or a list of them) must be one of the following:
 
-      .. code-block:: bash
+* The name of a style. The most useful ones (`enb show styles` or ``enb.plotdata.get_available_styles()`` lists all the
+  ones of your machine):
 
-            enb show styles
+  .. list-table::
+     :widths: 22 78
 
-      or within python with
+     * - enb
+       - ``ieee``, ``single_column``, ``two_columns``, ``slides``
+     * - matplotlib
+       - ``classic``, ``bmh``, ``ggplot``, ``fivethirtyeight``, ``grayscale``, ``dark_background``, ``Solarize_Light2``,
+         ``tableau-colorblind10``, ``petroff6``, ``petroff8``, ``petroff10``, ``fast``
+     * - seaborn
+       - ``seaborn-v0_8`` followed by nothing or by ``-bright``, ``-colorblind``, ``-dark``, ``-dark-palette``,
+         ``-darkgrid``, ``-deep``, ``-muted``, ``-notebook``, ``-paper``, ``-pastel``, ``-poster``, ``-talk``,
+         ``-ticks``, ``-white``, ``-whitegrid`` (e.g., ``seaborn-v0_8-whitegrid``)
 
-      .. code-block:: python
+  See also the `gallery of matplotlib's styles <https://matplotlib.org/stable/gallery/style_sheets/style_sheets_reference.html>`_.
 
-            enb.plotdata.get_available_styles()
+* A color scale (not a style). Where a plot maps a number to a color (``color_map=`` of ``enb.Colormap``,
+  ``enb.Surface``, ``enb.Contour``), any of matplotlib's colormaps works:
 
-      An example output is as follows:
+  .. list-table::
+     :widths: 22 78
 
-        .. program-output:: bash ../decolorize_style_list.sh
+     * - Sequential
+       - ``viridis``, ``plasma``, ``inferno``, ``magma``, ``cividis``, ``Blues``, ``Greens``, ``Oranges``, ``Purples``,
+         ``Greys``, ``YlOrRd``, ``GnBu``
+     * - Diverging
+       - ``coolwarm``, ``RdBu``, ``RdYlGn``, ``PiYG``, ``PRGn``, ``Spectral``, ``seismic``
+     * - Qualitative
+       - ``tab10``, ``tab20``, ``Set1``, ``Set2``, ``Set3``, ``Paired``, ``Dark2``, ``Accent``
+     * - Cyclic
+       - ``twilight``, ``twilight_shifted``, ``hsv``
+     * - seaborn
+       - ``rocket``, ``mako``, ``flare``, ``crest``, ``vlag``, ``icefire`` (after ``import seaborn``, which registers
+         them in matplotlib)
+
+  The `colormap reference <https://matplotlib.org/stable/gallery/color/colormap_reference.html>`_ shows all of them;
+  append ``_r`` to a name to reverse it (e.g., ``viridis_r``).
 
 * The path of a matplotlib rc style.
 

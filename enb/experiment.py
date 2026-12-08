@@ -8,6 +8,7 @@ import os
 import collections
 import contextlib
 import itertools
+import pandas as pd
 import random
 import inspect
 import time
@@ -16,6 +17,20 @@ import datetime
 import enb.atable
 import enb.sets
 from enb.config import options
+
+
+def _new_file_properties_table(table_class, csv_support_path, dataset=None):
+    """Instantiate a file properties table class with the given persistence path. The dataset (an enb.Dataset or
+    a cohort, or None) is passed on as `dataset=` only when there is one and the class accepts it, so that classes
+    written before `dataset=` existed keep working."""
+    if dataset is not None:
+        try:
+            accepts_dataset = "dataset" in inspect.signature(table_class).parameters
+        except (TypeError, ValueError):
+            accepts_dataset = False
+        if accepts_dataset:
+            return table_class(csv_support_path=csv_support_path, dataset=dataset)
+    return table_class(csv_support_path=csv_support_path)
 
 
 class ExperimentTask:
@@ -118,8 +133,10 @@ class Experiment(enb.atable.ATable):
                  dataset_info_table=None,
                  overwrite_file_properties=False,
                  task_families=None,
-                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None):
+                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None, dataset=None):
         """
+        :param dataset: the input files, as an :class:`enb.Dataset` or one of its cohorts (the same object that
+          `dataset=` takes in any other table). It is the preferred name of `dataset_paths`; give only one of them.
         :param tasks: an iterable of :py:class:`ExperimentTask` instances.
           Each test file is processed by all defined tasks. For each (file,
           task) combination, a row is included in the table returned by
@@ -191,6 +208,11 @@ class Experiment(enb.atable.ATable):
                     self.task_name_to_family_label[
                         task_name] = task_family.label
 
+        if dataset is not None:
+            if dataset_paths is not None:
+                raise ValueError("Give the input files as dataset or as dataset_paths, not both.")
+            dataset_paths = dataset
+        self._dataset_given = dataset_paths if hasattr(dataset_paths, "files") else None
         if dataset_paths is not None:
             if hasattr(dataset_paths, "files"):  # an enb.Dataset or one of its cohorts
                 dataset_paths = dataset_paths.files()
@@ -206,13 +228,14 @@ class Experiment(enb.atable.ATable):
                 f"{self.__class__.__name__}_dataset_persistence.csv")
         os.makedirs(os.path.dirname(csv_dataset_path), exist_ok=True)
 
+        # The file properties table also receives the dataset (if any), as it would with `FilePropertiesTable(dataset=)`
         if dataset_info_table is None:
-            dataset_info_table = self.default_file_properties_table_class(
-                csv_support_path=csv_dataset_path)
+            dataset_info_table = _new_file_properties_table(
+                self.default_file_properties_table_class, csv_dataset_path, self._dataset_given)
         else:
             if inspect.isclass(dataset_info_table):
-                dataset_info_table = dataset_info_table(
-                    csv_support_path=csv_dataset_path)
+                dataset_info_table = _new_file_properties_table(
+                    dataset_info_table, csv_dataset_path, self._dataset_given)
         self.dataset_info_table = dataset_info_table
 
         self.dataset_info_table.ignored_columns = sorted(
@@ -223,10 +246,14 @@ class Experiment(enb.atable.ATable):
 
         enb.logger.debug(f"[{self.__class__.__name__}] ", end="")
         enb.logger.info(f"Obtaining dataset properties table for {self.__class__.__name__}...")
-        self.dataset_table_df = self.dataset_info_table.get_df(
-            target_indices=dataset_paths,
-            overwrite=overwrite_file_properties,
-            fill=True)
+        if enb.declarative.is_check_mode():
+            # `enb check` computes nothing: the file properties are not needed to see what the script declares
+            self.dataset_table_df = pd.DataFrame(columns=list(self.dataset_info_table.column_to_properties))
+        else:
+            self.dataset_table_df = self.dataset_info_table.get_df(
+                target_indices=dataset_paths,
+                overwrite=overwrite_file_properties,
+                fill=True)
 
         self.target_file_paths = dataset_paths
 
@@ -241,7 +268,12 @@ class Experiment(enb.atable.ATable):
                          index=self.dataset_info_table.indices + [
                              self.task_name_column],
                          ram_fraction=ram_fraction, input_ram_scale=input_ram_scale,
-                         min_ram_scale=min_ram_scale)
+                         min_ram_scale=min_ram_scale, dataset=self._dataset_given)
+
+    def expected_indices(self):
+        """The (file, task name) pairs that `get_df()` computes by default."""
+        return list(itertools.product(sorted(set(self.target_file_paths)),
+                                      sorted(set(str(t.name) for t in self.tasks))))
 
     @enb.atable.with_persistence_scope
     def get_df(self, target_indices=None,

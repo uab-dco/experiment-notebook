@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""The settings of a run, as an object that reports itself.
+
+``enb.settings()`` returns a :class:`Settings`: what the run will use (paths, datasets and their cohorts, computing
+limits, run switches). ``print(enb.settings())`` shows a short summary, ``.as_dict()`` gives the same as data. With
+``-vv`` (extra verbose) enb prints it once, before the first table is computed.
+
+Paths are shown relative to the project root, and no host or user names are included, so the summary can be pasted
+in a report or a bug report as it is.
+"""
+
+import os
+import sys
+import threading
+
+import enb
+from enb.config import options
+
+_lock = threading.Lock()
+_shown = False
+
+
+def _relative(path):
+    """`path` relative to the project root if it is inside it, else as it is."""
+    if not path:
+        return str(path)
+    try:
+        root = os.path.abspath(options.project_root)
+        full = os.path.abspath(path if os.path.isabs(path) else os.path.join(root, path))
+        relative = os.path.relpath(full, root)
+        return full if relative.startswith("..") else relative
+    except (ValueError, TypeError):
+        return str(path)
+
+
+class Settings:
+    """A snapshot of the settings of the run (see the module documentation)."""
+
+    def __init__(self):
+        self.sections = self._collect()
+
+    @staticmethod
+    def _datasets():
+        """One `(root, {cohort: files})` item per dataset declared so far; unreadable ones are reported as such."""
+        found = []
+        for dataset in list(enb.declarative._registry["datasets"]):  # pylint: disable=protected-access
+            try:
+                counts = {cohort.name: len(cohort.abspaths()) for cohort in dataset.active_cohorts()}
+            except Exception as ex:  # pylint: disable=broad-except
+                counts = {f"(error: {ex})": 0}
+            found.append((_relative(dataset.root), counts))
+        return found
+
+    def _collect(self):
+        sections = {}
+        stage = os.path.basename(sys.argv[0]) if sys.argv and sys.argv[0] else ""
+        sections["stage"] = stage or "interactive"
+        sections["project"] = _relative(options.project_root) if _relative(options.project_root) != "." else "."
+        datasets = self._datasets()
+        if datasets:
+            sections["datasets"] = {root: counts for root, counts in datasets}
+        else:
+            sections["datasets"] = {_relative(options.base_dataset_dir): {"all files": None}}
+        sections["persistence"] = dict(
+            folder=_relative(options.persistence_dir), save_period_s=options.save_period)
+        sections["outputs"] = dict(plots=_relative(options.plot_dir) if hasattr(options, "plot_dir") else None,
+                                   analysis=_relative(options.analysis_dir))
+        sections["computing"] = dict(
+            cpu_limit=options.cpu_limit if options.cpu_limit else "all",
+            ram_fraction=options.ram_fraction,
+            cluster=_relative(options.ssh_cluster_csv_path) if options.ssh_cluster_csv_path else "none")
+        sections["run"] = dict(
+            quick=options.quick or "off",
+            force=bool(options.force),
+            render_only=bool(options.no_new_results),
+            cohort=",".join(options.cohort) if options.cohort else "all")
+        return sections
+
+    def as_dict(self):
+        """The settings as a dictionary of sections (a copy)."""
+        return {name: (dict(value) if isinstance(value, dict) else value) for name, value in self.sections.items()}
+
+    def lines(self):
+        """The summary, as a list of lines."""
+        s = self.sections
+        lines = ["enb settings"]
+
+        def row(label, text):
+            lines.append(f"  {label:<13}{text}")
+
+        row("stage", s["stage"])
+        row("project", s["project"])
+        for root, counts in s["datasets"].items():
+            if list(counts.values()) == [None]:
+                row("datasets", f"{root} (all files)")
+            else:
+                row("datasets", f"{root}: " + ", ".join(f"{name} {count}" for name, count in counts.items()))
+        row("persistence", f"{s['persistence']['folder']} (saved every {s['persistence']['save_period_s']:g} s)")
+        row("outputs", f"plots {s['outputs']['plots']}, analysis {s['outputs']['analysis']}")
+        c = s["computing"]
+        row("computing", f"CPUs {c['cpu_limit']}, RAM {100 * c['ram_fraction']:g}%, cluster {c['cluster']}")
+        r = s["run"]
+        row("run", f"quick {r['quick']}, force {'yes' if r['force'] else 'no'}, "
+                   f"render only {'yes' if r['render_only'] else 'no'}, cohort {r['cohort']}")
+        return lines
+
+    def __str__(self):
+        return "\n".join(self.lines())
+
+    def __repr__(self):
+        return f"Settings({self.as_dict()!r})"
+
+
+def settings():
+    """The :class:`Settings` of the run right now."""
+    return Settings()
+
+
+def show_once():
+    """With `-vv` or more, log the settings the first time that this is called in the process."""
+    global _shown  # pylint: disable=global-statement
+    with _lock:
+        if _shown:
+            return
+        _shown = True
+    if options.verbose >= 2:
+        enb.logger.info(str(settings()))

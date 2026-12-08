@@ -391,8 +391,12 @@ class CompressionExperiment(enb.experiment.Experiment):
                  compressed_copy_dir_path=None,
                  task_families=None,
                  ram_fraction=None, input_ram_scale=None, skip_decompression=False,
-                 min_ram_scale=None):
+                 min_ram_scale=None, dataset=None):
         """
+        :param dataset: the input files, as an :class:`enb.Dataset` or one of its cohorts. It is the preferred
+          name of `dataset_paths`; give only one of them (otherwise a ValueError is raised). Giving a dataset
+          behaves as passing its files as `dataset_paths`, and the experiment also reports the dataset
+          (e.g., in `enb check` and in `enb.Analysis`).
         :param codecs: list of :py:class:`AbstractCodec` instances. Note that
           codecs are compatible with the interface of :py:class:`ExperimentTask`.
         :param dataset_paths: list of paths to the files to be used as input
@@ -436,13 +440,15 @@ class CompressionExperiment(enb.experiment.Experiment):
           False: the experiment behaves exactly as before this option existed.
         """
         # pylint: disable=too-many-arguments
+        if dataset is not None and dataset_paths is not None:
+            raise ValueError("Give the input files as dataset or as dataset_paths, not both.")
         table_class = type(dataset_info_table) if dataset_info_table is not None \
             else self.default_file_properties_table_class
         csv_dataset_path = csv_dataset_path if csv_dataset_path is not None \
             else os.path.join(options.persistence_dir,
                               f"persistence_{table_class.__name__}.csv")
         imageinfo_table = dataset_info_table if dataset_info_table is not None \
-            else table_class(csv_support_path=csv_dataset_path)
+            else enb.experiment._new_file_properties_table(table_class, csv_dataset_path, dataset)
 
         csv_dataset_path = csv_dataset_path if csv_dataset_path is not None \
             else f"persistence_{dataset_info_table.__class__.__name__}.csv"
@@ -470,7 +476,7 @@ class CompressionExperiment(enb.experiment.Experiment):
                          overwrite_file_properties=overwrite_file_properties,
                          task_families=task_families,
                          ram_fraction=ram_fraction, input_ram_scale=input_ram_scale,
-                         min_ram_scale=min_ram_scale)
+                         min_ram_scale=min_ram_scale, dataset=dataset)
         self.reconstructed_dir_path = reconstructed_dir_path
         self.compressed_copy_dir_path = compressed_copy_dir_path
         # This attribute is automatically set before running the defined

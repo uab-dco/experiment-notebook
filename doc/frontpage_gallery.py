@@ -39,6 +39,7 @@ import glob
 import os
 import socket
 import numpy as np
+import pandas as pd
 import enb
 from plugins import LZ77Huffman, LZMA, BZIP2
 '''
@@ -102,7 +103,7 @@ df = MonteCarloPi().get_df(target_indices=range(10**4, 4 * 10**6, 10**4))
 analysis = enb.Analysis(df=df)
 analysis.plot(enb.Line("samples", "estimate"))
 '''),
-    ("texts", "A table whose rows are files and whose columns are Python methods", "*scatter*", "df.reset_index(drop=True)[['index', 'lines', 'words', 'unique_words']].head(4)", '''\
+    ("texts", "A table whose rows are files and whose columns are Python methods", "*scatter*", "table.get_df().reset_index(drop=True)[['index', 'lines', 'words', 'unique_words']].head(4)", '''\
 class TextStats(enb.atable.ATable):
     def column_lines(self, index, row):
         return len(open(index).read().splitlines())
@@ -113,19 +114,18 @@ class TextStats(enb.atable.ATable):
     def column_unique_words(self, index, row):
         return len(set(open(index).read().split()))
 
-df = TextStats(dataset=enb.Dataset("texts")).get_df()
+table = TextStats(dataset=enb.Dataset("texts"))
 #--plot--
-analysis = enb.Analysis(df=df)
+analysis = enb.Analysis(table)
 analysis.plot(enb.Scatter("words", "unique_words"))
 '''),
-    ("compression", "Compression experiment: codecs, a parameter sweep and a column of our own", "*hbar*", "df.groupby('task_label')[['bpppc', 'space_saving_percent']].mean()", '''\
+    ("compression", "Compression experiment: codecs, a parameter sweep and a column of our own", "*hbar*", "experiment.get_df().groupby('task_label')[['bpppc', 'space_saving_percent']].mean()", '''\
 class MyExperiment(enb.icompression.LosslessCompressionExperiment):
     def column_space_saving_percent(self, index, row):
         return 100 * (1 - 1 / row["compression_ratio_dr"])
 
 codecs = [LZ77Huffman(), BZIP2()] + [LZMA(compression_level=l) for l in (1, 5, 9)]
 experiment = MyExperiment(codecs=codecs)
-df = experiment.get_df()
 #--plot--
 analysis = enb.Analysis(experiment)
 analysis.plot(enb.Bars("bpppc", group_by="task_label"))
@@ -150,21 +150,41 @@ analysis.plot(enb.Histogram("space_saving_percent", group_by="type_name", combin
 '''),
     ("baseline", "Each codec against a baseline", "*line*", None, '''\
 analysis = enb.Analysis(experiment)
-analysis.transform("four", lambda df: df[df.task_label.isin(
-    ["BZIP2 level 5", "LZ77 Huffman level 5", "LZMA level 1", "LZMA level 5"])])
 analysis.plot(enb.Line("size_bytes", "bpppc", group_by="task_label", baseline="LZMA level 5",
                        average_identical_x=True, fig_width=6.5, legend_column_count=2),
-              transform="four")
+              transform=lambda df: df[df.task_label.isin(
+                  ["BZIP2 level 5", "LZ77 Huffman level 5", "LZMA level 1", "LZMA level 5"])])
 '''),
     ("line", "Lines, one per group", "*line*", None, '''\
 analysis = enb.Analysis(experiment)
-analysis.transform("small", lambda df: df[(df.size_bytes == df.size_bytes.min())
-                                          & df.task_label.isin(["BZIP2 level 5", "LZMA level 9"])])
-analysis.plot(enb.Line("entropy_1B_bps", "bpppc", group_by="task_label"), transform="small")
+analysis.plot(enb.Line("entropy_1B_bps", "bpppc", group_by="task_label"),
+              transform=lambda df: df[(df.size_bytes == df.size_bytes.min())
+                                      & df.task_label.isin(["BZIP2 level 5", "LZMA level 9"])])
 '''),
     ("colormap", "Colormaps of a value over two columns", "*colormap*", None, '''\
 analysis = enb.Analysis(experiment)
 analysis.plot(enb.Colormap("entropy_1B_bps", "size_bytes", "bpppc", bin_count=8))
+'''),
+    ("cdf", "Cumulative distributions: what fraction of the images reach a given rate", "*cdf*", None, '''\
+analysis = enb.Analysis(experiment)
+analysis.plot(enb.CDF("bpppc", group_by="task_label", legend_column_count=2))
+'''),
+    ("facets", "Facets: one panel per value of a column, with shared axes", "*scatter*", None, '''\
+analysis = enb.Analysis(experiment)
+analysis.plot(enb.Scatter("bpppc", "compression_time_seconds", group_by="task_label",
+                          facet_by="type_name", show_individual_samples=False,
+                          fig_width=7, legend_column_count=3))
+'''),
+    ("surface", "3D surface: an efficiency measured over two parameters", "*surface*", None, '''\
+grid_x, grid_y = np.meshgrid(np.linspace(0, 10, 21), np.linspace(0, 5, 11))
+profile = pd.DataFrame({"Parameter A": grid_x.ravel(), "Parameter B": grid_y.ravel(),
+                        "Efficiency": np.exp(-((grid_x - 4) ** 2 + (grid_y - 2) ** 2) / 8).ravel()})
+analysis = enb.Analysis(df=profile)
+analysis.plot(enb.Surface("Parameter A", "Parameter B", "Efficiency", elev=28, azim=-60))
+'''),
+    ("contour", "Contour lines: the same efficiency profile", "*contour*", None, '''\
+analysis = enb.Analysis(df=profile)
+analysis.plot(enb.Contour("Parameter A", "Parameter B", "Efficiency", filled=True, levels=8))
 '''),
     ("table", "Tables for your paper, as an image and as LaTeX", "*table*", None, '''\
 analysis = enb.Analysis(experiment)
@@ -209,6 +229,10 @@ GOALS = {
     "histogram": "Do 8-bit and 16-bit images behave differently?",
     "line": "Does the entropy predict what a codec reaches?",
     "colormap": "Bits per sample against two image properties; empty bins are transparent",
+    "cdf": "What fraction of the images are compressed to at most a given rate?",
+    "facets": "The same comparison, one panel per image type",
+    "surface": "How efficient is each pair of parameters? A 3D surface over two continuous columns",
+    "contour": "The same profile as filled contour lines, as in an efficiency map",
     "table": "LaTeX tables for the paper, and CSV",
     "dict": "Most frequent words of each text (cells holding dictionaries), with a reference line and a note",
     "ieee": "The same figure, IEEE journal style",
@@ -297,7 +321,7 @@ $ enb clean       # when you are done: free the disk
 PANELS = [
     ("flexible", ["music", "ports", "compression", "birthday", "texts", "pi"]),
     ("reproducible", ["layout", "store_blocks", "store_copy", "csv", "table"]),
-    ("plotting", ["scatter", "boxplot", "table", "baseline", "hbar", "histogram", "line", "colormap", "dict", "ieee"]),
+    ("plotting", ["scatter", "boxplot", "table", "baseline", "hbar", "histogram", "cdf", "facets", "line", "colormap", "surface", "contour", "dict", "ieee"]),
     ("fast", ["parallel", "dispatcher"]),
     ("multisession", ["sessions", "interrupted", "resume"]),
 ]
@@ -527,13 +551,13 @@ PANEL_TITLES = {
     "flexible": "Flexible: any computer-based experiment",
     "reproducible": "Reproducible: containers, multiplatform results, standard formats and libraries",
     "plotting": "Easy plotting: ready for publications",
-    "fast": "Fast & self-calibration: parallel by default, on one computer or a cluster",
+    "fast": "Fast & self-calibrating: parallel by default, on one computer or a cluster",
     "multisession": "Multisession: live progress, compute only what is new",
 }
 
 
 #: Slides whose output reads better below the code than next to it
-STACKED = {"line", "baseline", "dict", "colormap", "layout", "store_blocks", "store_copy", "table", "csv", "sessions", "interrupted", "parallel"}
+STACKED = {"cdf", "facets", "surface", "contour", "line", "baseline", "dict", "colormap", "layout", "store_blocks", "store_copy", "table", "csv", "sessions", "interrupted", "parallel"}
 
 
 def number_examples(slides):

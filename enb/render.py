@@ -12,7 +12,10 @@ import numpy as np
 import matplotlib
 import matplotlib.patheffects
 import matplotlib.patches
+import matplotlib.cm
+import matplotlib.lines
 import matplotlib.ticker
+import matplotlib.transforms
 from matplotlib import pyplot as plt
 import enb
 from enb.misc import CircularList
@@ -24,6 +27,9 @@ marker_cycle = CircularList(
     ["o", "X", "s", "*", "p", "P", "d", "H", "d", "<", ">", "+"])
 color_cycle = CircularList([f"C{i}" for i in [0, 1, 2, 3, 6, 7, 9, 8, 5, 10]])
 pattern_cycle = CircularList(["//", "\\\\", "OO", "**"])
+#: Line styles given to the groups, in order, when vary_line_styles is True (lines told apart in grayscale prints)
+line_style_cycle = CircularList(["-", "--", ":", "-.", (0, (5, 1, 1, 1, 1, 1)), (0, (8, 2)), (0, (1, 3)),
+                                 (0, (4, 1, 1, 1, 1, 1, 1, 1))])
 #: Marker values that mean "no marker": the marker cycle of combined groups does not replace them
 NO_MARKER_NAMES = ("None", "", " ")
 
@@ -56,6 +62,7 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
                          fig_width=None, fig_height=None,
                          legend_column_count=None,
                          force_monochrome_group=True,
+                         vary_line_styles=False,
                          # Axis configuration
                          show_grid=None, show_subgrid=None,
                          grid_alpha=0.6, subgrid_alpha=0.5,
@@ -78,6 +85,8 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
                          extra_plds=tuple(),
                          # A function called with each of the matplotlib axes (the subplots) once they are drawn
                          modify_axes=None,
+                         # Groups defined by several columns (see below)
+                         marker_by_group_name=None, grouped_legend=None, row_clusters=None,
                          # Plot title
                          plot_title=None, title_y=None,
                          # Legend
@@ -126,6 +135,10 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
     :param legend_column_count: when the legend is shown, use this many columns.
     :param force_monochrome_group: if True, all plottable data with non-None
       color in each group is set to the same color, defined by color_cycle.
+    :param vary_line_styles: if True and the groups are combined, the lines (LineData) and steps (StepData) of
+      each group get their own line style from line_style_cycle (solid, dashed, dotted...), in addition to their
+      color and marker, so that they can be told apart in grayscale prints. Styles given explicitly in the
+      extra_kwargs of a plottable data (`linestyle`, `ls`) are kept.
 
     Axis configuration:
 
@@ -179,6 +192,16 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
     :param extra_plds: an iterable of additional PlottableData instances to
       be rendered in all subplots.
 
+    Groups defined by several columns (set by the analyzers when `group_by` has several columns):
+
+    :param marker_by_group_name: if not None, a dictionary of markers for the groups of the combined subplot (instead
+      of one marker of the marker cycle per group).
+    :param grouped_legend: if not None, a dict that replaces the legend of the groups with one that shows two levels
+      separately: `colors` (label -> color), optionally `markers` (label -> marker) and the legend titles
+      `color_title` and `marker_title`; `color_style` "patch" draws the colors as patches (bars).
+    :param row_clusters: if not None, a list of (text, y position) pairs: each text is drawn, rotated, to the left
+      of the y tick labels and centered on the y position (the label of a cluster of rows).
+
     Global title:
 
     :param plot_title: title to be displayed.
@@ -225,6 +248,22 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
         with plt.style.context([]):
             _apply_styles(style_list=style_list)
 
+            if _has_xyz_data(pds_by_group_name):
+                # Surfaces and contours: z over (x, y), in a figure of their own
+                _render_xyz_figure(
+                    pds_by_group_name, output_plot_path, global_x_label, global_y_label,
+                    combine_groups=combine_groups, color_by_group_name=color_by_group_name,
+                    group_name_order=group_name_order, fig_width=fig_width, fig_height=fig_height,
+                    legend_column_count=legend_column_count, x_min=x_min, x_max=x_max, y_min=y_min, y_max=y_max,
+                    horizontal_margin=horizontal_margin, vertical_margin=vertical_margin, show_grid=show_grid,
+                    grid_alpha=grid_alpha, tick_direction=tick_direction, x_tick_list=x_tick_list,
+                    x_tick_label_list=x_tick_label_list, y_tick_list=y_tick_list,
+                    y_tick_label_list=y_tick_label_list, extra_plds=extra_plds, modify_axes=modify_axes,
+                    y_labels_by_group_name=y_labels_by_group_name, plot_title=plot_title, title_y=title_y,
+                    show_legend=show_legend, legend_position=legend_position, output_formats=output_formats,
+                    png_dpi=png_dpi, deterministic_output=deterministic_output)
+                return
+
             _update_legend_count(
                 legend_column_count=legend_column_count,
                 pds_by_group_name=pds_by_group_name)
@@ -241,11 +280,13 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
 
             _combine_groups(
                 combine_groups=combine_groups,
+                vary_line_styles=vary_line_styles,
                 legend_position=legend_position,
                 pds_by_group_name=pds_by_group_name,
-                show_legend=show_legend,
+                show_legend=show_legend and grouped_legend is None,
                 sorted_group_names=[t[0] for t in groupname_axis_tuples],
-                y_labels_by_group_name=y_labels_by_group_name)
+                y_labels_by_group_name=y_labels_by_group_name,
+                marker_by_group_name=marker_by_group_name)
 
             _render_plottable_data(
                 color_by_group_name=color_by_group_name,
@@ -277,6 +318,11 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
                 semilog_y_min_bound=semilog_y_min_bound,
                 grid_alpha=grid_alpha, subgrid_alpha=subgrid_alpha)
 
+            if grouped_legend is not None and show_legend:
+                _draw_grouped_legend(groupname_axis_tuples[0][1], grouped_legend)
+            if row_clusters:
+                _draw_row_clusters(groupname_axis_tuples[0][1], row_clusters)
+
             # Draw title at the right height of the first axis so that tight_layout works well
             # and the legend does not (typically) overlap.
             if title_y is None and show_legend and legend_position == "title" and any(
@@ -288,13 +334,454 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
                 title_y=title_y)
 
             if modify_axes is not None:
+                # Once per axes: when the groups are combined, they all share the same one
+                modified = []
                 for _, group_axes in groupname_axis_tuples:
-                    modify_axes(group_axes)
+                    if not any(group_axes is axes for axes in modified):
+                        modified.append(group_axes)
+                        modify_axes(group_axes)
 
             _save_figure(output_plot_path, output_formats=output_formats, png_dpi=png_dpi,
                          deterministic_output=deterministic_output)
 
             plt.close()
+
+
+def _has_xyz_data(pds_by_group_name):
+    """Private to render_plds_by_group. True if any group has plottable data that draws a z over (x, y) (surfaces and
+    contours), which the figure of :func:`_render_xyz_figure` is made for."""
+    return any(isinstance(pld, enb.plotdata.PlottableDataXYZ)
+               for plds in pds_by_group_name.values() for pld in plds)
+
+
+def _xyz_legend_handles(names, plds_by_name, colors, labels):
+    """Private to render_plds_by_group. One legend entry (a proxy artist, since surfaces cannot be in a legend) per
+    group of the combined axes."""
+    handles = []
+    for name in names:
+        pld = next(p for p in plds_by_name[name] if isinstance(p, enb.plotdata.PlottableDataXYZ))
+        color = colors[name]
+        label = labels.get(name, name) if labels else name
+        if isinstance(pld, enb.plotdata.SurfaceData) and pld.kind == "surface":
+            handles.append(matplotlib.patches.Patch(facecolor=color, alpha=pld.alpha, label=label))
+        elif isinstance(pld, enb.plotdata.SurfaceData) and pld.kind == "scatter":
+            handles.append(matplotlib.lines.Line2D([], [], color=color, marker="o", linestyle="none", label=label))
+        else:
+            handles.append(matplotlib.lines.Line2D([], [], color=color, linewidth=pld.line_width + 0.5, label=label))
+    return handles
+
+
+def _render_xyz_figure(pds_by_group_name, output_plot_path, global_x_label, global_y_label, combine_groups=True,
+                       color_by_group_name=None, group_name_order=None, fig_width=None, fig_height=None,
+                       legend_column_count=None, x_min=None, x_max=None, y_min=None, y_max=None,
+                       horizontal_margin=None, vertical_margin=None, show_grid=None, grid_alpha=0.6,
+                       tick_direction="in", x_tick_list=None, x_tick_label_list=None, y_tick_list=None,
+                       y_tick_label_list=None, extra_plds=tuple(), modify_axes=None, y_labels_by_group_name=None,
+                       plot_title=None, title_y=None, show_legend=True, legend_position=None,
+                       output_formats=None, png_dpi=300, deterministic_output=False):
+    """Private to render_plds_by_group.
+    Draw the figure of the groups whose plottable data are :class:`enb.plotdata.PlottableDataXYZ` (surfaces in 3D axes,
+    contours in 2D axes). The groups share one axes (a legend tells them apart) when `combine_groups` is True and the
+    data allow it, or else each group has its own panel, in a grid of at most 3 panels per row with shared limits and,
+    where z is mapped to colors, a shared color bar. Filled contours cannot be overlaid: they always take a panel
+    per group. The options of the usual figures that do not apply here (a logarithmic y axis, ticks of group rows...)
+    are ignored.
+    """
+    # pylint: disable=too-many-arguments,too-many-locals,too-many-branches,too-many-statements
+    names = [n for n in _get_sorted_group_names(group_name_order, pds_by_group_name)
+             if any(isinstance(p, enb.plotdata.PlottableDataXYZ) for p in pds_by_group_name[n])]
+    xyz = {n: [p for p in pds_by_group_name[n] if isinstance(p, enb.plotdata.PlottableDataXYZ)] for n in names}
+    all_xyz = [p for n in names for p in xyz[n]]
+    projection = "3d" if any(p.projection == "3d" for p in all_xyz) else None
+    combined = (combine_groups or len(names) == 1) and not (
+        len(names) > 1 and any(p.needs_own_panel for p in all_xyz))
+    colors = _get_color_by_group_name(color_by_group_name, names)
+    fig_width = enb.config.ini.get_key("enb.aanalysis.Analyzer", "fig_width") if fig_width is None else fig_width
+    fig_height = enb.config.ini.get_key("enb.aanalysis.Analyzer", "fig_height") if fig_height is None else fig_height
+
+    if combined:
+        panel_count, columns = 1, 1
+        fig = plt.figure(figsize=(fig_width, fig_height))
+    else:
+        panel_count = len(names)
+        columns = min(panel_count, 3)
+        rows = math.ceil(panel_count / columns)
+        fig = plt.figure(figsize=(fig_width * columns * 0.8, fig_height * rows * 0.8), layout="constrained")
+    panel_axes = [fig.add_subplot(math.ceil(panel_count / columns), columns, i + 1, projection=projection)
+                  for i in range(panel_count)]
+    axes_of = {name: panel_axes[0 if combined else i] for i, name in enumerate(names)}
+
+    # Colors: z is mapped to colors when a group has the axes (or the panel) alone, unless the element says otherwise
+    for pld in all_xyz:
+        if pld.color is None:
+            pld.color = colors[next(n for n in names if pld in xyz[n])]
+        if isinstance(pld, enb.plotdata.SurfaceData) and pld.color_by_z is None:
+            pld.color_by_z = len(names) == 1 or not combined
+
+    def maps_z_to_colors(pld):
+        if isinstance(pld, enb.plotdata.SurfaceData):
+            return bool(pld.color_by_z) and pld.kind != "wireframe"
+        return bool(pld.filled)
+
+    shared_colorbar = not combined and any(maps_z_to_colors(p) for p in all_xyz)
+    if shared_colorbar:
+        # The same color scale in every panel, and one color bar for all
+        low = min(p.z_range()[0] for p in all_xyz)
+        high = max(p.z_range()[1] for p in all_xyz)
+        for pld in all_xyz:
+            pld.vmin, pld.vmax = low, high
+            pld.show_colorbar = False
+
+    for name in names:
+        for pld in xyz[name]:
+            try:
+                pld.render(axes=axes_of[name])
+            except Exception as ex:
+                raise Exception(f"Error rendering {pld} -- {name} -- {output_plot_path}:\n{repr(ex)}") from ex
+        if not combined:
+            axes_of[name].set_title((y_labels_by_group_name or {}).get(name, name), fontsize="medium")
+    for axes in panel_axes:
+        for pld in extra_plds:
+            pld.render(axes=axes)
+
+    # Axis limits, labels and ticks, the same in every panel
+    def limits(values_by_pld, low, high, margin):
+        values = np.concatenate([v[np.isfinite(v)] for v in values_by_pld]) if values_by_pld else np.array([])
+        if len(values) == 0:
+            return None
+        low = float(values.min()) if low is None else low
+        high = float(values.max()) if high is None else high
+        margin = margin if margin is not None else enb.config.ini.get_key("enb.aanalysis.Analyzer", "horizontal_margin")
+        return low - float(margin or 0) * (high - low), high + float(margin or 0) * (high - low)
+
+    x_limits = limits([p.x_values for p in all_xyz], x_min, x_max, horizontal_margin)
+    y_limits = limits([p.y_values for p in all_xyz], y_min, y_max,
+                      vertical_margin if vertical_margin is not None else horizontal_margin)
+    show_grid = show_grid if show_grid is not None else enb.config.ini.get_key("enb.aanalysis.Analyzer", "show_grid")
+    for axes in panel_axes:
+        if x_limits is not None and x_limits[0] != x_limits[1]:
+            axes.set_xlim(*x_limits)
+        if y_limits is not None and y_limits[0] != y_limits[1]:
+            axes.set_ylim(*y_limits)
+        if x_tick_list is not None:
+            axes.set_xticks(x_tick_list, x_tick_label_list)
+        if y_tick_list is not None:
+            axes.set_yticks(y_tick_list, y_tick_label_list)
+        if global_x_label:
+            axes.set_xlabel(global_x_label)
+        if global_y_label:
+            axes.set_ylabel(global_y_label)
+        if projection is None:
+            axes.tick_params(which="both", direction=tick_direction)
+            axes.minorticks_on()
+            if show_grid:
+                axes.grid(which="major", axis="both", alpha=grid_alpha)
+
+    if shared_colorbar:
+        first = all_xyz[0]
+        fig.colorbar(matplotlib.cm.ScalarMappable(norm=first.norm(), cmap=first.colormap()), ax=panel_axes,
+                     label=first.z_label, shrink=0.8)
+
+    # One legend for the groups that share the axes
+    if show_legend and combined and len(names) > 1:
+        handles = _xyz_legend_handles(names, xyz, colors, y_labels_by_group_name)
+        columns_count = legend_column_count if legend_column_count else 1
+        if projection == "3d":
+            legend = panel_axes[0].legend(handles=handles, loc="upper left" if legend_position in (None, "title")
+                                          else legend_position, ncol=columns_count, edgecolor=(0, 0, 0, 0.2))
+        elif legend_position in (None, "title"):
+            legend = panel_axes[0].legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, 1),
+                                          ncol=columns_count, edgecolor=(0, 0, 0, 0.2))
+        else:
+            legend = panel_axes[0].legend(handles=handles, loc=legend_position, ncol=columns_count,
+                                          edgecolor=(0, 0, 0, 0.2))
+        legend.get_frame().set_alpha(1 if legend_position not in (None, "title") or projection == "3d" else None)
+
+    if combined:
+        _set_title(plot_title=plot_title, axis=panel_axes[0], title_y=title_y)
+    else:
+        plot_title = plot_title if plot_title is not None else enb.config.ini.get_key(
+            "enb.aanalysis.Analyzer", "plot_title")
+        if plot_title:
+            fig.suptitle(plot_title)
+    if modify_axes is not None:
+        for axes in panel_axes:
+            modify_axes(axes)
+    _save_figure(output_plot_path, output_formats=output_formats, png_dpi=png_dpi,
+                 deterministic_output=deterministic_output)
+    plt.close(fig)
+
+
+def panel_letter(index):
+    """Lowercase letter of the panel with that (zero-based) index: a, b, ..., z, aa, ab, ..."""
+    letters = ""
+    index += 1
+    while index > 0:
+        index, remainder = divmod(index - 1, 26)
+        letters = chr(ord("a") + remainder) + letters
+    return letters
+
+
+def panel_title(panel_labels, index, value, facet_column):
+    """The title of a panel, or None if panel_labels asks for none.
+
+    :param panel_labels: True for "(a) column = value", a format string with the fields `letter`, `index` (from 1),
+      `value` and `column` (e.g. "({letter}) {value}"), a function value -> title, or False/None for no title.
+    """
+    if panel_labels is None or panel_labels is False:
+        return None
+    if callable(panel_labels):
+        return str(panel_labels(value))
+    if panel_labels is True:
+        panel_labels = "({letter}) {column} = {value}" if facet_column else "({letter}) {value}"
+    return str(panel_labels).format(letter=panel_letter(index), index=index + 1, value=value, column=facet_column)
+
+
+def render_plds_by_panel(pds_by_panel, output_plot_path, column_properties, global_x_label, global_y_label,
+                         facet_column=None, panel_limits=None,
+                         facet_columns=None, share_x=True, share_y=True, panel_labels=True,
+                         facet_legend="shared", vary_line_styles=False,
+                         # General figure configuration
+                         color_by_group_name=None, group_name_order=None,
+                         fig_width=None, fig_height=None, legend_column_count=None,
+                         force_monochrome_group=True,
+                         # Axis configuration
+                         show_grid=None, show_subgrid=None, grid_alpha=0.6, subgrid_alpha=0.5,
+                         semilog_y=None, semilog_y_base=10, semilog_y_min_bound=1e-10,
+                         # Axis limits
+                         x_min=None, x_max=None, horizontal_margin=None, vertical_margin=None,
+                         y_min=None, y_max=None,
+                         # Labels and ticks
+                         y_labels_by_group_name=None, tick_direction="in",
+                         x_tick_list=None, x_tick_label_list=None, x_tick_label_angle=0,
+                         y_tick_list=None, y_tick_label_list=None,
+                         extra_plds=tuple(), modify_axes=None,
+                         plot_title=None, show_legend=True, legend_position=None,
+                         style_list=("default",),
+                         output_formats=None, png_dpi=300, deterministic_output=False,
+                         # Accepted so that the options of a PlotConfig can be passed as they are (see below)
+                         combine_groups=True, group_row_margin=None, left_y_label=False, title_y=None,
+                         marker_by_group_name=None, grouped_legend=None, row_clusters=None,
+                         **removed_options):
+    """Render a grid of panels ("facets", or small multiples): each panel is one subplot with the groups that
+    `pds_by_panel` holds for it, all drawn in the same axes (as `combine_groups=True` does in
+    :func:`render_plds_by_group`). The groups have the same color and marker in every panel, the panels share their
+    axes, and there is one legend above all of them.
+
+    The arguments not described here are those of :func:`render_plds_by_group`, with the same meaning in each
+    panel. `combine_groups`, `group_row_margin`, `left_y_label`, `title_y`, `marker_by_group_name`, `grouped_legend` and
+    `row_clusters` are accepted and ignored.
+
+    :param pds_by_panel: dict panel value -> dict group name -> list of PlottableData instances. The panels are
+      drawn in the order of the dictionary, row by row.
+    :param facet_column: name of the column that defines the panels (used in the panel titles).
+    :param panel_limits: optional dict panel value -> dict with some of the keys x_min, x_max, y_min and y_max,
+      that replace the arguments of those names for that panel (the analyzers use it to share limits).
+    :param facet_columns: number of panels per row. If None, the smaller of the number of panels and 3.
+    :param share_x: if True, all panels have the same x axis (limits, and tick labels only in the bottom panels).
+    :param share_y: if True, all panels have the same y axis (limits, and tick labels only in the first column).
+      The extrema are found over all the panels when the limits are not given.
+    :param panel_labels: panel titles: True for "(a) column = value", a format string with the fields `letter`,
+      `index` (from 1), `value` and `column` (e.g. "({letter}) {value}"), a function value -> title, or
+      False/None for none.
+    :param facet_legend: "shared" for a single legend above the panels (built from the unique series, and placed with
+      `legend_position` if that is not "title"), "each" for a legend in each panel (inside it, since the title is
+      above), or None for no legend. `show_legend=False` also hides it.
+    :param fig_width: figure width, in inches (default: the `fig_width` of the ini files).
+    :param fig_height: figure height. By default it grows with the number of rows.
+    :param modify_axes: called once with the axes of each panel.
+    """
+    # pylint: disable=too-many-arguments,too-many-locals,too-many-statements,too-many-branches,unused-argument
+    ignore_removed_options(removed_options)
+    panels = list(pds_by_panel.items())
+    panel_limits = panel_limits or {}
+    group_names = {}
+    for _, panel_pds in panels:
+        group_names.update({name: None for name in panel_pds})
+    if not panels or not group_names:
+        enb.logger.warn("Trying to render facets without any data. "
+                        f"output_plot_path={output_plot_path}. No plot is made.")
+        return
+    with enb.logger.debug_context(f"Rendering {len(panels)} panels to {output_plot_path}",
+                                  sep="...\n", msg_after=f"Done rendering into {output_plot_path}"):
+        with plt.style.context([]):
+            _apply_styles(style_list=style_list)
+            sorted_group_names = _get_sorted_group_names(group_name_order=group_name_order,
+                                                         pds_by_group_name=group_names)
+            ncols = min(facet_columns if facet_columns else 3, len(panels))
+            nrows = math.ceil(len(panels) / ncols)
+            fig_width = enb.config.ini.get_key(section="enb.aanalysis.Analyzer", name="fig_width") \
+                if fig_width is None else fig_width
+            if fig_height is None:
+                # Square-ish panels (3/4 as tall as wide), plus room for the legend and the labels
+                fig_height = nrows * 0.75 * fig_width / ncols + 0.6
+            fig, axes = plt.subplots(nrows, ncols, sharex=bool(share_x), sharey=bool(share_y), squeeze=False,
+                                     figsize=(fig_width, fig_height), layout="constrained")
+            show_legend = bool(show_legend) and facet_legend in ("shared", "each")
+            shared_legend = show_legend and facet_legend == "shared"
+            if show_legend and facet_legend == "each" and legend_position in (None, "title"):
+                legend_position = "best"
+            legend_labels = {}
+            panel_axes = []
+            show_grid = show_grid if show_grid is not None \
+                else enb.config.ini.get_key("enb.aanalysis.Analyzer", "show_grid")
+            show_subgrid = show_subgrid if show_subgrid is not None \
+                else enb.config.ini.get_key("enb.aanalysis.Analyzer", "show_subgrid")
+            y_labels_by_group_name = y_labels_by_group_name or {}
+            if share_x or share_y:
+                everything = {(index, name): plds for index, (_, panel_pds) in enumerate(panels)
+                              for name, plds in panel_pds.items()}
+            if show_legend and not shared_legend and legend_column_count is None:
+                legend_column_count = enb.config.ini.get_key("enb.aanalysis.Analyzer", "legend_column_count")
+            colors = _get_color_by_group_name(color_by_group_name, sorted_group_names)
+
+            for index, (value, panel_pds) in enumerate(panels):
+                axis = axes[index // ncols][index % ncols]
+                panel_axes.append(axis)
+                panel_pds = {name: panel_pds.get(name, []) for name in sorted_group_names}
+                _combine_groups(combine_groups=True, legend_position=legend_position, pds_by_group_name=panel_pds,
+                                show_legend=show_legend, sorted_group_names=sorted_group_names,
+                                y_labels_by_group_name=y_labels_by_group_name, vary_line_styles=vary_line_styles)
+                for name, plds in panel_pds.items():
+                    for pld in plds:
+                        if shared_legend:
+                            # The legend is made once for the figure (below)
+                            legend_labels.setdefault(name, pld.label)
+                            pld.legend_column_count = 0
+                        elif legend_column_count:
+                            pld.legend_column_count = legend_column_count
+                axis_tuples = [(name, axis) for name in sorted_group_names]
+                _render_plottable_data(
+                    color_by_group_name=colors, combine_groups=True, extra_plds=extra_plds,
+                    force_monochrome_group=force_monochrome_group, groupname_axis_tuples=axis_tuples,
+                    output_plot_path=output_plot_path, pds_by_group_name=panel_pds)
+                limits = dict(x_min=x_min, x_max=x_max, y_min=y_min, y_max=y_max)
+                limits.update(panel_limits.get(value, {}))
+                panel_y_min, panel_y_max = _get_y_lims(
+                    column_properties=column_properties, semilog_y=semilog_y,
+                    semilog_y_min_bound=semilog_y_min_bound, y_max=limits["y_max"], y_min=limits["y_min"])
+                global_x_max, global_x_min, global_y_max, global_y_min = _get_global_extrema(
+                    column_properties=column_properties,
+                    pds_by_group_name=everything if (share_x or share_y) else panel_pds)
+                panel_semilog_y = _update_ticks_and_grid(
+                    column_properties=column_properties, combine_groups=True, global_x_max=global_x_max,
+                    groupname_axis_tuples=axis_tuples, left_y_label=False, semilog_y=semilog_y,
+                    semilog_y_base=semilog_y_base, show_grid=show_grid, show_subgrid=show_subgrid,
+                    sorted_group_names=sorted_group_names, tick_direction=tick_direction,
+                    x_tick_label_angle=x_tick_label_angle, x_tick_label_list=x_tick_label_list,
+                    x_tick_list=x_tick_list, y_labels_by_group_name={}, y_max=panel_y_max, y_min=panel_y_min,
+                    y_tick_label_list=y_tick_label_list, y_tick_list=y_tick_list, grid_alpha=grid_alpha,
+                    subgrid_alpha=subgrid_alpha)
+                _update_axis_limits(
+                    global_x_max=global_x_max, global_x_min=global_x_min, global_y_max=global_y_max,
+                    global_y_min=global_y_min, groupname_axis_tuples=axis_tuples,
+                    horizontal_margin=horizontal_margin,
+                    semilog_y=panel_semilog_y,
+                    vertical_margin=vertical_margin, x_max=limits["x_max"], x_min=limits["x_min"],
+                    y_max=panel_y_max, y_min=panel_y_min)
+                title = panel_title(panel_labels, index, value, facet_column)
+                if title is not None:
+                    axis.set_title(title)
+
+            # Unused cells of the grid, and the tick labels that the shared axes show only on their outer panels
+            for index in range(len(panels), nrows * ncols):
+                axes[index // ncols][index % ncols].remove()
+            for index, axis in enumerate(panel_axes):
+                row, column = divmod(index, ncols)
+                if share_x:
+                    axis.tick_params(axis="x", labelbottom=index + ncols >= len(panels))
+                if share_y:
+                    axis.tick_params(axis="y", labelleft=column == 0)
+            if global_x_label:
+                fig.supxlabel(global_x_label, fontsize=matplotlib.rcParams["axes.labelsize"])
+            if global_y_label:
+                fig.supylabel(global_y_label, fontsize=matplotlib.rcParams["axes.labelsize"])
+            if plot_title:
+                fig.suptitle(plot_title)
+            if shared_legend:
+                _shared_legend(fig, panel_axes, sorted_group_names, legend_labels, legend_position,
+                               legend_column_count)
+            if modify_axes is not None:
+                for axis in panel_axes:
+                    modify_axes(axis)
+            _save_figure(output_plot_path, output_formats=output_formats, png_dpi=png_dpi,
+                         deterministic_output=deterministic_output)
+            plt.close(fig)
+
+
+def _shared_legend(fig, panel_axes, sorted_group_names, legend_labels, legend_position, legend_column_count):
+    """Private to render_plds_by_panel.
+    Add to the figure one legend with an entry for each labeled group (taken from the first panel that draws it),
+    in the order of the groups. It is placed above the panels unless legend_position is a matplotlib location.
+    """
+    handles_by_label = {}
+    for axis in panel_axes:
+        for handle, label in zip(*axis.get_legend_handles_labels()):
+            handles_by_label.setdefault(label, handle)
+    labels = [legend_labels[name] for name in sorted_group_names
+              if legend_labels.get(name) is not None and legend_labels[name] in handles_by_label]
+    labels = list(dict.fromkeys(labels))
+    if not labels:
+        return
+    if not legend_column_count:
+        # One row if it fits in up to 4 entries, else rows of the same length
+        legend_column_count = math.ceil(len(labels) / math.ceil(len(labels) / 4))
+    kwargs = dict(ncol=legend_column_count, edgecolor=(0, 0, 0, 0.2))
+    if legend_position in (None, "title"):
+        try:
+            legend = fig.legend([handles_by_label[label] for label in labels], labels,
+                                loc="outside upper center", **kwargs)
+        except ValueError:
+            legend = fig.legend([handles_by_label[label] for label in labels], labels,
+                                loc="lower center", bbox_to_anchor=(0.5, 1), **kwargs)
+    else:
+        legend = fig.legend([handles_by_label[label] for label in labels], labels, loc=legend_position, **kwargs)
+    legend.get_frame().set_alpha(None)
+    legend.get_frame().set_facecolor((1, 1, 1, 0))
+
+
+def _draw_grouped_legend(axes, grouped_legend):
+    """Private to render_plds_by_group.
+    Add above the axes up to two legends, side by side: the colors (left) and the markers (right) of the levels
+    of a group defined by several columns.
+    """
+    from matplotlib.lines import Line2D  # pylint: disable=import-outside-toplevel
+    colors = grouped_legend.get("colors") or {}
+    markers = grouped_legend.get("markers") or {}
+    if colors:
+        if grouped_legend.get("color_style") == "patch":
+            handles = [matplotlib.patches.Patch(facecolor=color, alpha=0.6, edgecolor=color) for color in colors.values()]
+        else:
+            handles = [Line2D([], [], color=color, marker="o", linestyle="-", alpha=0.8) for color in colors.values()]
+        # Alone, the legend is one row; next to that of the markers, one column
+        columns = 1 if markers else (len(colors) if len(colors) <= 4 else math.ceil(len(colors) / 2))
+        legend = axes.legend(handles, list(colors), title=grouped_legend.get("color_title"), loc="lower left",
+                             bbox_to_anchor=(0, 1), frameon=False, borderaxespad=0.3, alignment="left", ncol=columns)
+        if markers:
+            axes.add_artist(legend)
+    if markers:
+        handles = [Line2D([], [], color="0.35", marker=marker, linestyle="") for marker in markers.values()]
+        axes.legend(handles, list(markers), title=grouped_legend.get("marker_title"), loc="lower right",
+                    bbox_to_anchor=(1, 1), frameon=False, borderaxespad=0.3, alignment="right")
+
+
+def _draw_row_clusters(axes, row_clusters):
+    """Private to render_plds_by_group.
+    Write the label of each cluster of rows (text, y position) rotated, just left of the y tick labels.
+    """
+    figure = axes.figure
+    figure.draw_without_rendering()
+    renderer = figure.canvas.get_renderer()
+    boxes = [label.get_window_extent(renderer) for label in axes.yaxis.get_ticklabels()
+             if label.get_visible() and label.get_text()]
+    axes_box = axes.get_window_extent(renderer)
+    left = min(box.x0 for box in boxes) if boxes else axes_box.x0
+    pad = matplotlib.rcParams["axes.labelpad"] * figure.dpi / 72
+    x_position = (left - pad - axes_box.x0) / axes_box.width
+    transform = matplotlib.transforms.blended_transform_factory(axes.transAxes, axes.transData)
+    for text, y_position in row_clusters:
+        axes.text(x_position, y_position, text, transform=transform, rotation=90, ha="right", va="center",
+                  clip_on=False)
 
 
 def _get_color_by_group_name(color_by_group_name, sorted_group_names):
@@ -383,7 +870,8 @@ def _get_sorted_group_names(group_name_order, pds_by_group_name):
 
 
 def _combine_groups(combine_groups, legend_position, pds_by_group_name,
-                    show_legend, sorted_group_names, y_labels_by_group_name):
+                    show_legend, sorted_group_names, y_labels_by_group_name, marker_by_group_name=None,
+                    vary_line_styles=False):
     """Private to render_plds_by_group.
     If combine_groups is True, update the PlottableData instances
     so that they can be plotted in the same axes and the legend box
@@ -408,7 +896,13 @@ def _combine_groups(combine_groups, legend_position, pds_by_group_name,
                         continue
             for pld in pds_by_group_name[group_name]:
                 if pld.marker not in NO_MARKER_NAMES:
-                    pld.marker = marker_cycle[i]
+                    pld.marker = marker_cycle[i] if not marker_by_group_name or group_name not in marker_by_group_name \
+                        else marker_by_group_name[group_name]
+                if vary_line_styles and isinstance(pld, (enb.plotdata.LineData, enb.plotdata.StepData)):
+                    if pld.extra_kwargs is None:
+                        pld.extra_kwargs = {}
+                    if "linestyle" not in pld.extra_kwargs and "ls" not in pld.extra_kwargs:
+                        pld.extra_kwargs["linestyle"] = line_style_cycle[i]
 
 
 def _apply_styles(style_list):
@@ -529,15 +1023,15 @@ def _get_global_extrema(column_properties, pds_by_group_name):
                 x_values = x_values[~np.isnan(x_values)]
             global_x_min = min(global_x_min, x_values.min() if len(
                 x_values) > 0 else global_x_min)
-            global_x_max = max(global_x_min, x_values.max() if len(
-                x_values) > 0 else global_x_min)
+            global_x_max = max(global_x_max, x_values.max() if len(
+                x_values) > 0 else global_x_max)
             y_values = np.array(pld.y_values)
             if len(y_values) > 0:
                 y_values = y_values[~np.isnan(y_values)]
             global_y_min = min(global_y_min, y_values.min() if len(
                 y_values) > 0 else global_y_min)
-            global_y_max = max(global_y_min, y_values.max() if len(
-                y_values) > 0 else global_y_min)
+            global_y_max = max(global_y_max, y_values.max() if len(
+                y_values) > 0 else global_y_max)
 
         if global_x_max - global_x_min > 1:
             global_x_min = math.floor(global_x_min) if not math.isinf(

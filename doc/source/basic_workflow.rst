@@ -6,7 +6,7 @@ Basic workflow: |ATable|
 ========================
 
 This page explains the most basic workflow with ``enb`` with a
-`simple example <https://github.com/miguelinux314/experiment-notebook/tree/dev/enb/plugins/template_basic_workflow_example>`_.
+`simple example <https://github.com/miguelinux314/experiment-notebook/tree/dev/enb/plugin/template_basic_workflow_example>`_.
 In this example, |ATable| is subclassed to gather some statistics about a text corpus.
 You can look at the sources in that link, or install a self-contained version with::
 
@@ -72,6 +72,30 @@ With ``-q``, |enb| keeps only a few files of each cohort, and ``enb check`` veri
 To run a stage on some of the cohorts only, name them on the command line, e.g. ``enb run 1 --cohort people``
 (several, separated by commas; a dataset without that cohort is an error). A cohort chosen in the code,
 ``data["people"]``, is not affected.
+
+The settings of a run report themselves: ``print(enb.settings())`` shows the stage, the datasets with their cohorts and
+number of files, the persistence folder and save period, the output folders, the computing limits and the run switches
+(``--quick``, ``--force``, ``--render_only``, ``--cohort``); ``enb.settings().as_dict()`` gives the same as data. With the
+information level (``-vv``) the summary is printed once, before the first table is computed. It uses paths relative to
+the project, so it can be pasted into a report as it is::
+
+    enb settings
+      stage         s1_search.py
+      project       .
+      datasets      data: people 12, all_txt 40
+      persistence   persistence (saved every 900 s)
+      outputs       plots plots/s1_search, analysis analysis/s1_search
+      computing     CPUs all, RAM 90%, cluster none
+      run           quick off, force no, render only no, cohort all
+
+Every table, including a plain |ATable|, stores its rows automatically in ``persistence/<ClassName>.parquet``, so a
+rerun only computes what is missing. Pass ``persist=False`` to a table that must not be stored. Tables with the
+same class name share a folder: give different tables different class names.
+
+If you add a column to a table, it is computed for the stored rows the next time (nothing else is). If you remove
+a column from the definition, its stored values are dropped the next time rows are stored; run with
+``--keep_removed_columns`` (or ``keep_removed_columns = True`` in an ``enb.ini``) to keep them: the rows stored later
+leave them empty, and the rows that were already stored keep their values.
 
 For now our test dataset is all set!
 
@@ -184,7 +208,7 @@ plots are still declared with a single line each:
     analysis.transform("long_articles", lambda df: df[df.line_count > 400])
     analysis.plot(enb.Histogram("word_count"), transform="long_articles")
 
-A sample plot produced by this `full script <https://raw.githubusercontent.com/miguelinux314/experiment-notebook/master/enb/plugins/template_basic_workflow_example/basic_workflow.py>`_ is shown next.
+A sample plot produced by this `full script <https://raw.githubusercontent.com/miguelinux314/experiment-notebook/master/enb/plugin/template_basic_workflow_example/basic_workflow.py>`_ is shown next.
 
 .. figure:: _static/basic_workflow/ScalarNumericAnalyzer_word_count_groupby-status_histogram.png
     :width: 100%
@@ -277,7 +301,7 @@ columns. In general, to employ it:
 
 |
 
-Putting everything together, here's the `full source code <https://raw.githubusercontent.com/miguelinux314/experiment-notebook/master/enb/plugins/template_basic_workflow_example/basic_workflow.py>`_
+Putting everything together, here's the `full source code <https://raw.githubusercontent.com/miguelinux314/experiment-notebook/master/enb/plugin/template_basic_workflow_example/basic_workflow.py>`_
 of this basic workflow example:
 
 .. code-block:: python

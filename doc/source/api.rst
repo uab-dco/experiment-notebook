@@ -42,6 +42,8 @@ Quick API reference
             * |DictNumericAnalyzer| : for analyzing columns with cells containing dictionaries with numeric values
             * |ScalarNumeric2DAnalyzer| : for spatially analyzing numeric data whose x and y position is given in
               other columns
+            * |ScalarNumeric3DAnalyzer| : for a numeric column that depends on two continuous numeric columns
+              (3D surfaces and contour lines)
             * |ScalarNumericJointAnalyzer| : for splitting a data column into two categories, one giving multiple
               columns, the other givin multiple rows.
         * |TaskFamily|: class to group list of tasks under the same name.

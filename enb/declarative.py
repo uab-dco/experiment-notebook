@@ -5,20 +5,25 @@ of what a script declared.
 A script only declares what it needs; enb runs it, at the end of the script or when ``enb.run_stage()`` is called::
 
     data = enb.Dataset("datasets", cohorts={"scenes": "raw/**/*.raw", "masks": "mask*/**/*.raw"})
-    experiment = MyExperiment(codecs=codecs, dataset_paths=data["scenes"])
+    experiment = MyExperiment(codecs=codecs, dataset=data["scenes"])
     analysis = enb.Analysis(experiment, style="ieee")
     analysis.transform("only8bit", lambda df: df[df.type_name == "u8be"])
     analysis.plot(enb.Scatter("bpppc", "compression_time_seconds", group_by="task_label"), transform="only8bit")
+    # or, without naming it:
+    analysis.plot(enb.Scatter("bpppc", "compression_time_seconds"), transform=lambda df: df[df.type_name == "u8be"])
     analysis.plot(enb.Boxplot("bpppc", group_by="task_label", baseline="LZMA level 5"))
 
 The table of an experiment can also be obtained at any point with ``experiment.get_df()``, which computes it right
 there: what was computed that way is not computed again by the analyses or at exit.
 """
 __author__ = "Miguel Hernández-Cabronero"
-__since__ = "2026/12/09"
+__since__ = "2026/12/08"
 
+import dataclasses
+import difflib
 import functools
 import glob
+import inspect
 import os
 import sys
 import threading
@@ -28,6 +33,9 @@ from enb.config import options
 
 #: Environment variable that `enb check` sets in the scripts it runs: they stop at the first table computation
 CHECK_ENV = "ENB_CHECK"
+#: Environment variable that `enb report` sets (with CHECK_ENV) in the scripts it runs: the path of the JSON file where
+#: they write what they declared (see :func:`report_manifest`) when they end
+REPORT_MANIFEST_ENV = "ENB_REPORT_MANIFEST"
 
 
 class DatasetError(Exception):
@@ -52,11 +60,13 @@ def stop_if_checking(table=None):
     if is_check_mode():
         if table is not None:
             table._was_get_df_called = True  # pylint: disable=protected-access
+        _check_stopped[0] = True
         raise CheckStop()
 
 
 _registry = {"datasets": [], "analyses": []}
-_failed = [False]  # True once the script ended with an uncaught exception
+_failed = [False]  # True once the script ended with an uncaught exception or called sys.exit with an error code
+_check_stopped = [False]  # True if a script under `enb check` was stopped at the first computation of a table
 _lock = threading.Lock()
 
 
@@ -125,7 +135,7 @@ class Dataset:
     """The input files of an experiment: a root folder and, optionally, named cohorts (globs relative to the root).
     Without cohorts, all the files below the root are one cohort named `all`.
 
-    Pass it, or one of its cohorts (``data["scenes"]``), as `dataset_paths` of an experiment. `-q` (quick) is applied
+    Pass it, or one of its cohorts (``data["scenes"]``), as `dataset` of a table or an experiment (also the compression experiments). `-q` (quick) is applied
     here, and a missing root or an empty cohort is an error with a clear message (see :meth:`check`). The option
     `--cohort name[,name]` (e.g. `enb run 1 --cohort scenes`) restricts the dataset as a whole to those cohorts; a
     cohort chosen in the code, ``data["scenes"]``, is not affected by it.
@@ -224,10 +234,42 @@ class Dataset:
 # ---------------------------------------------------------------------------------------------------------------
 # Plot specifications
 
+def _did_you_mean(name, candidates):
+    """A phrase suggesting the candidate closest to `name`, or an empty string."""
+    close = difflib.get_close_matches(str(name), [str(c) for c in candidates], n=1, cutoff=0.6)
+    return f" Did you mean {close[0]!r}?" if close else ""
+
+
+@functools.lru_cache(maxsize=None)
+def known_plot_options(analyzer_name):
+    """The names of all the options that plots of an analyzer class accept (besides the columns, `group_by`,
+    `baseline` and `where`): those of the analyzer itself, of its `plan` method, of the figure and of the data it
+    draws."""
+    import enb._plotjob  # pylint: disable=import-outside-toplevel
+    analyzer = getattr(enb.aanalysis, analyzer_name)()
+    analyzer._was_get_df_called = True  # pylint: disable=protected-access  (it is only inspected)
+    names = set(inspect.signature(analyzer.plan).parameters)
+    names |= {f.name for f in dataclasses.fields(enb._plotjob.PlotConfig)}
+    names |= set(enb._plotjob.DATA_SIDE_OPTIONS)
+    names |= {f.name for f in dataclasses.fields(enb._plotjob.FacetConfig)}
+    names |= {"facet_by", "facet_order", "max_facet_count", "group_layout", "group_label_separator"}
+    names |= {n for n in dir(analyzer) if not n.startswith("_") and not callable(getattr(analyzer, n, None))}
+    names -= {"self", "full_df", "target_columns", "group_by", "reference_group", "kwargs", "render_kwargs"}
+    return frozenset(names)
+
+
+#: Options of the analyzers that a plot specification decides on its own: given by the user, they would have no effect
+_SET_BY_THE_PLOT = {
+    "selected_render_modes": "the kind of plot is the class that you use (e.g. enb.Boxplot, enb.Histogram, enb.CDF).",
+    "column_to_properties": "enb takes the properties of the columns from the table.",
+}
+
+
 class PlotSpec:
     """What to plot: the columns, how to group them and the options of the plot. Subclasses are the kinds of plot
-    (:class:`Scatter`, :class:`Line`, :class:`Boxplot`, :class:`Histogram`, :class:`Bars`, :class:`Colormap`,
-    :class:`Table`, :class:`DictLine`). Any other keyword is an option of the analyzer or of the figure (e.g.
+    (:class:`Scatter`, :class:`Line`, :class:`Boxplot`, :class:`Histogram`, :class:`CDF`, :class:`Bars`, :class:`Colormap`,
+    :class:`Surface`, :class:`Contour`, :class:`Table`, :class:`DictLine`). Any other keyword is an option of the
+    analyzer or of the figure (e.g.
     `legend_column_count=3`). Two keywords add things to the figure: `extra=` is one or a list of the elements of
     :mod:`enb.plotdata` (e.g. `enb.plotdata.HorizontalLine(1.0)`, `enb.plotdata.ScatterData(x_values=[1], y_values=[2])`)
     that are drawn in every subplot, and `modify=` is a function that is called with every matplotlib axes of the
@@ -239,12 +281,23 @@ class PlotSpec:
     #: Number of columns that the spec takes: 1 (each is plotted on its own), 2 (x, y) or 3 (x, y, color)
     column_count = 1
 
-    def __init__(self, *columns, group_by=None, baseline=None, where=None, **options):
+    def __init__(self, *columns, group_by=None, baseline=None, where=None, facet_by=None, name=None, **options):
         """
+        :param name: if not None, a name for this plot: its files go to a folder with that name inside the plots and
+          analysis folders of the script. Plots whose files would otherwise have the same name (e.g., that differ only
+          in `where` or in the transformation) get a folder automatically, so that none overwrites another.
         :param columns: names of the column(s) to plot.
         :param group_by: name of the column that defines the groups (e.g. "task_label").
         :param baseline: name of the group that the others are compared to.
         :param where: a pandas query string or a function DataFrame -> DataFrame that selects the rows of this plot.
+        :param facet_by: name of a column: the figure is then a grid of panels, one for each of its values, each
+          with the groups (series) of `group_by`, e.g. ``enb.Line("bpp", "psnr", group_by="codec", facet_by="corpus")``.
+          The groups have the same color and marker in all panels, the axes are shared and there is one legend
+          above the panels. Its options (keywords, with the other options): `facet_columns` (panels per row;
+          default, the smaller of the number of panels and 3), `share_x` and `share_y` (default True),
+          `panel_labels` (True for "(a) corpus = X", a format string with the fields `letter`, `index`, `value` and
+          `column`, a function value -> title, or False), `facet_order` (list with the order of the panel values;
+          default, natural order) and `facet_legend` ("shared", "each" or None). At most 12 panels.
         :param options: other options of the analyzer or of the figure.
         """
         if not columns:
@@ -259,6 +312,35 @@ class PlotSpec:
         if "modify" in options:
             options["modify_axes"] = options.pop("modify")
         self.group_by, self.baseline, self.where, self.options = group_by, baseline, where, options
+        self.facet_by = facet_by
+        if name is not None and not (isinstance(name, str) and name and os.sep not in name and name not in (".", "..")):
+            raise ValueError(f"The name of a plot must be a non-empty file name (no path separators), not {name!r}.")
+        self.name = name
+
+    def group_columns(self):
+        """The names of the columns that `group_by` refers to (none if it is a function or task families)."""
+        if isinstance(self.group_by, str):
+            return [self.group_by]
+        if isinstance(self.group_by, (list, tuple)) and all(isinstance(g, str) for g in self.group_by):
+            return list(self.group_by)
+        return []
+
+    def signature(self):
+        """What determines the default name of the files of the plot: two plots with the same signature would write
+        the same files."""
+        return (self.analyzer_name, self.render_mode, tuple(map(str, self.columns)), repr(self.group_by),
+                repr(self.baseline), repr(self.facet_by))
+
+    def unknown_options(self):
+        """The options of this plot that no analyzer or figure understands, as a list of error messages."""
+        known = known_plot_options(self.analyzer_name)
+        found = []
+        for name in self.options:
+            if name in _SET_BY_THE_PLOT:
+                found.append(f"{type(self).__name__}: the option {name!r} cannot be given, {_SET_BY_THE_PLOT[name]}")
+            elif name not in known:
+                found.append(f"{type(self).__name__}: unknown option {name!r}.{_did_you_mean(name, known)}")
+        return found
 
     @property
     def target_columns(self):
@@ -294,6 +376,12 @@ class Histogram(PlotSpec):
     analyzer_name, render_mode = "ScalarNumericAnalyzer", "histogram"
 
 
+class CDF(PlotSpec):
+    """The empirical cumulative distribution of a column (fraction of the samples that are at most each value),
+    one curve per group, all in the same subplot."""
+    analyzer_name, render_mode = "ScalarNumericAnalyzer", "cdf"
+
+
 class Bars(PlotSpec):
     """The mean of a column per group, as horizontal bars."""
     analyzer_name, render_mode = "ScalarNumericAnalyzer", "hbar"
@@ -302,6 +390,23 @@ class Bars(PlotSpec):
 class Colormap(PlotSpec):
     """A column (the third) as a function of two others (x, y), as a colormap."""
     analyzer_name, render_mode, column_count = "ScalarNumeric2DAnalyzer", "colormap", 3
+
+
+class Surface(PlotSpec):
+    """A numeric column (the third) over two continuous numeric columns (x, y), in a 3D axes. The samples can be
+    scattered (they are triangulated) or on a grid. Options: `kind` ("surface", "wireframe" or "scatter"), `elev` and
+    `azim` (point of view in degrees), `z_min` and `z_max`, `alpha`, `color_map`; with `group_by`, the surfaces of
+    the groups share the axes with transparency (`combine_groups=False` gives a panel per group)."""
+    analyzer_name, render_mode, column_count = "ScalarNumeric3DAnalyzer", "surface", 3
+
+
+class Contour(PlotSpec):
+    """Iso-lines of a numeric column (the third) over two continuous numeric columns (x, y), with the value written
+    on each line: e.g. an efficiency profile that depends on two variables. The samples can be scattered (they are
+    triangulated) or on a grid. Options: `levels` (a number, or the list of z values), `filled=True` (colored regions
+    and a color bar), `label_levels`, `label_format`, `show_points`, `z_min`, `z_max`, `color_map`; with `group_by`,
+    the lines of each group have a color (filled contours take a panel per group)."""
+    analyzer_name, render_mode, column_count = "ScalarNumeric3DAnalyzer", "contour", 3
 
 
 class Table(PlotSpec):
@@ -323,6 +428,13 @@ def _without_function(column):
 class _NotSent:
     """Stands for a declarative object that was found in the globals of a script when a worker process received a
     function of that script (workers only need the functions, never the analyses or datasets)."""
+
+    def __getattr__(self, name):
+        raise AttributeError(f"This is not the object that you declared: enb does not send analyses or datasets to the "
+                             f"worker processes, and there is no {name!r} here. Use them in the main process only.")
+
+    def __repr__(self):
+        return "<declarative object that was not sent to a worker process>"
 
 
 def _not_sent():
@@ -350,10 +462,17 @@ class Analysis:
         self.style = style
         self.transforms = {}
         self.plots = []
-        self.done = False
+        self._ran = 0  # how many of the plots have been drawn already
+        self._folders = []  # the output folder (None: the default one) of each plot drawn
         self.requests = []
         with _lock:
             _registry["analyses"].append(self)
+
+    def __copy__(self):
+        raise TypeError("An Analysis cannot be copied: declare another one with enb.Analysis(...) and add its plots.")
+
+    def __deepcopy__(self, memo):
+        return self.__copy__()
 
     def __reduce__(self):
         # The analysis refers to the experiment, whose columns are functions of the script: serializing the globals
@@ -365,7 +484,10 @@ class Analysis:
         """The table to plot, before any transformation."""
         if self._df is None:
             experiment = self.experiment
-            self._df = getattr(experiment, "_enb_last_df", None)
+            # The table remembered by a get_df() of the experiment is used unless its class defines its own get_df
+            # (which may return something else than the table that this one remembered)
+            wrapped = getattr(type(experiment).get_df, "_enb_declarative", False) if hasattr(experiment, "get_df") else False
+            self._df = getattr(experiment, "_enb_last_df", None) if wrapped else None
             if self._df is None:
                 self._df = experiment.get_df()
         return self._df
@@ -374,6 +496,41 @@ class Analysis:
     def df(self, value):
         self._df = value
 
+    @property
+    def done(self):
+        """True if every plot declared so far has been drawn (plots declared later are drawn by the next run)."""
+        return self._ran >= len(self.plots)
+
+    @done.setter
+    def done(self, value):
+        self._ran = len(self.plots) if value else 0
+
+    def available_columns(self):
+        """The names of the columns of the table to plot, or None if they cannot be known without computing it."""
+        if self._df is not None:
+            return list(self._df.columns)
+        experiment = self.experiment
+        joined = getattr(experiment, "joined_column_to_properties", None)
+        properties = joined if joined is not None else getattr(experiment, "column_to_properties", None)
+        if properties is None:
+            return None
+        names = list(properties)
+        names.extend(c for c in ("index", "row_created", "row_updated") if c not in names)
+        return names
+
+    def problems(self, spec, transform=None):
+        """The mistakes that can be found in a plot without computing anything: unknown options, and columns that the
+        table does not have (only when no transformation can have added them)."""
+        found = spec.unknown_options()
+        columns = self.available_columns()
+        if columns is not None and not transform:
+            wanted = [c for column in spec.columns for c in ([column] if isinstance(column, str) else column)]
+            wanted += spec.group_columns() + ([spec.facet_by] if isinstance(spec.facet_by, str) else [])
+            for column in dict.fromkeys(wanted):
+                if column not in columns:
+                    found.append(f"{type(spec).__name__}: {column!r} is not a column of the table.{_did_you_mean(column, columns)}")
+        return found
+
     def transform(self, name, function):
         """Register a function DataFrame -> DataFrame under a name, to be selected by plots with `transform=name`."""
         if not callable(function):
@@ -381,62 +538,178 @@ class Analysis:
         self.transforms[name] = function
         return self
 
+    @staticmethod
+    def _steps(transform):
+        """The steps of a `transform` argument as a list: a name, a function DataFrame -> DataFrame, or a list of them."""
+        if transform is None:
+            return []
+        return [transform] if isinstance(transform, str) or callable(transform) else list(transform)
+
+    def _function_of(self, step):
+        """The function of a transformation step: the step itself if it is a function, else the registered one."""
+        if callable(step):
+            return step
+        try:
+            return self.transforms[step]
+        except KeyError:
+            raise KeyError(f"No transform named {step!r}; the registered ones are "
+                           f"{', '.join(repr(t) for t in self.transforms) or 'none'}. "
+                           f"You can also pass a function: transform=lambda df: df[...]") from None
+
     def get_df(self, transform=None):
-        """The table after the named transformation(s), in order (`transform` a name or a list of names)."""
+        """The table after the transformation(s), in order (`transform`: a registered name, a function
+        DataFrame -> DataFrame, or a list of them)."""
         df = self.df
-        for name in ([transform] if isinstance(transform, str) else (transform or [])):
-            try:
-                function = self.transforms[name]
-            except KeyError:
-                raise KeyError(f"No transform named {name!r}; the registered ones are "
-                               f"{', '.join(repr(t) for t in self.transforms) or 'none'}.") from None
-            df = function(df)
+        for step in self._steps(transform):
+            df = self._function_of(step)(df)
         return df
 
     def plot(self, spec, transform=None):
-        """Add a plot (a :class:`PlotSpec`) to the analysis. `transform`: the name (or list of names) of the registered
-        transformations applied to the table before this plot."""
+        """Add a plot (a :class:`PlotSpec`) to the analysis. `transform`: what is applied to the table before this
+        plot: the name of a registered transformation, a function DataFrame -> DataFrame (e.g.
+        ``transform=lambda df: df[df.size > 100]``), or a list of them."""
         if not isinstance(spec, PlotSpec):
             raise TypeError(f"Expected a plot such as enb.Scatter(...), not {spec!r}.")
-        for name in ([transform] if isinstance(transform, str) else (transform or [])):
-            if name not in self.transforms:
-                raise KeyError(f"No transform named {name!r}; register it with analysis.transform({name!r}, function).")
+        for step in self._steps(transform):
+            if not callable(step) and step not in self.transforms:
+                raise KeyError(f"No transform named {step!r}; register it with analysis.transform({step!r}, function), "
+                               f"or pass a function.")
+        errors = self.problems(spec, transform)
+        if errors:
+            raise ValueError("\n".join(errors))
         self.plots.append((spec, transform))
         return self
 
     def run(self):
-        """Draw all the plots (once): compute the table if needed, plan the figures and render them in one batch."""
-        if self.done:
-            return self.requests
+        """Draw the plots that have not been drawn yet: compute the table if needed, plan the figures and render them
+        in one batch. Plots declared after a previous run are drawn by the next one."""
         stop_if_checking()
-        self.done = True
+        pending = self.plots[self._ran:]
+        if not pending:
+            return self.requests
         analyzers = []
         properties = getattr(self.experiment, "column_to_properties", None)
         if properties is not None:
             # Plots need labels and limits, not the functions that compute the columns (whose globals may be the
             # whole script, and would be sent to every worker with each figure)
             properties = {name: _without_function(column) for name, column in properties.items()}
-        for spec, transform in self.plots:
+        base_plot_dir, base_analysis_dir = options.plot_dir, options.analysis_dir
+        for spec, transform in pending:
             df = self.get_df(transform)
             if spec.where is not None:
                 df = spec.where(df) if callable(spec.where) else df.query(spec.where)
             analyzer = getattr(enb.aanalysis, spec.analyzer_name)()
             render_kwargs = {}
             for key, value in spec.options.items():
-                if hasattr(analyzer, key) and not callable(getattr(analyzer, key)):
+                # The figure size of a grid of panels is always an option of the figure (for the other plots, an
+                # existing `fig_width=` keeps being set as an attribute of the analyzer, as it always was)
+                if (hasattr(analyzer, key) and not callable(getattr(analyzer, key))
+                        and not (spec.facet_by is not None and key in ("fig_width", "fig_height"))):
                     setattr(analyzer, key, value)
                 else:
                     render_kwargs[key] = value
             if self.style:
-                render_kwargs.setdefault("style_list", [self.style])
+                render_kwargs.setdefault("style_list", list(self.style) if isinstance(self.style, (list, tuple))
+                                         else [self.style])
+            if spec.facet_by is not None:
+                render_kwargs["facet_by"] = spec.facet_by
+            folder = self._output_folder(spec, transform)
+            self._folders.append(folder)
+            if folder:
+                render_kwargs.setdefault("output_plot_dir", os.path.join(base_plot_dir, folder))
+                render_kwargs.setdefault("output_analysis_dir", os.path.join(base_analysis_dir, folder))
             self.requests.append(analyzer.plan(
                 full_df=df, target_columns=spec.target_columns, group_by=spec.group_by,
                 reference_group=spec.baseline, selected_render_modes=[spec.render_mode],
                 column_to_properties=properties, **render_kwargs))
             analyzers.append(analyzer)
+        self._ran = len(self.plots)
         if analyzers:
             enb.aanalysis.render_all(analyzers)
         return self.requests
+
+    @staticmethod
+    def _assign_folder(spec, transform, taken_by_signature):
+        """The subfolder of the plots and analysis folders for a plot, given the folders that earlier plots with the same
+        files took (`taken_by_signature`, updated): its `name`, None for the first plot with those files, else the name
+        of its transformation or a number."""
+        if spec.name:
+            return spec.name
+        label = "_".join(step if isinstance(step, str) else getattr(step, "__name__", "") for step in
+                         Analysis._steps(transform)).replace("<lambda>", "").strip("_") or None
+        taken = taken_by_signature.setdefault(spec.signature(), set())
+        if None not in taken:
+            taken.add(None)
+            return None
+        folder, number = label or "2", 2
+        while folder in taken:
+            number += 1
+            folder = f"{label or ''}_{number}" if label else str(number)
+        taken.add(folder)
+        return folder
+
+    def _output_folder(self, spec, transform):
+        """The folder that :meth:`_assign_folder` gives to a plot that is about to be drawn (it keeps what each plot of
+        the script took, so that none of them overwrites another)."""
+        with _lock:
+            folder = self._assign_folder(spec, transform, _registry.setdefault("output_folders", {}))
+        if folder and not spec.name:
+            enb.logger.info(f"{spec!r} has the same files as an earlier plot: its files go to the folder {folder!r}. "
+                            f"Give the plot a name= to choose it.")
+        return folder
+
+    def _planned_files(self):
+        """For each plot, in the order of `plots`: `(spec, folder, pdf paths)`, where `folder` is the subfolder of the
+        plots and analysis folders that the plot uses (None if it has none), without drawing anything."""
+        with _lock:
+            taken = {signature: set(folders) for signature, folders in _registry.get("output_folders", {}).items()}
+        found = []
+        for number, (spec, transform) in enumerate(self.plots):
+            if number < len(self._folders):
+                folder = self._folders[number]  # drawn already: the folder it got is known
+            else:
+                folder = self._assign_folder(spec, transform, taken)
+            analyzer = getattr(enb.aanalysis, spec.analyzer_name)()
+            analyzer._was_get_df_called = True  # pylint: disable=protected-access
+            plot_dir = os.path.join(options.plot_dir, folder) if folder else options.plot_dir
+            found.append((spec, folder, [analyzer.get_output_pdf_path(
+                column_selection=column, group_by=spec.group_by, reference_group=spec.baseline,
+                output_plot_dir=plot_dir, render_mode=spec.render_mode) for column in spec.target_columns]))
+        return found
+
+    def figure_paths(self):
+        """The PDF files that :meth:`run` writes for each plot (a list of lists, in the order of `plots`), without
+        drawing anything. The PNG of each figure is written next to it."""
+        return [paths for _, _, paths in self._planned_files()]
+
+    def report_plots(self):
+        """What each plot writes, as the data that `enb report` needs (absolute paths, whether they exist or not): a
+        list, in the order of `plots`, of dicts with the `title` of the plot (its name, or the plot itself), its
+        `analyzer`, `columns` (a text), `group_by`, `folder`, its `figures` (one dict per figure, with its `title` and
+        `pdf`) and its `tables` (one dict, with its `title` and the `tex` of its analysis table)."""
+
+        def column_text(column):
+            return " vs ".join(map(str, column)) if isinstance(column, (tuple, list)) else str(column)
+
+        plots = []
+        for spec, folder, paths in self._planned_files():
+            title = spec.name or repr(spec)
+            figures = [dict(title=title if len(paths) == 1 else f"{title}: {column_text(column)}", pdf=pdf)
+                       for column, pdf in zip(spec.target_columns, paths)]
+            tables = []
+            if options.analysis_dir:
+                analyzer = getattr(enb.aanalysis, spec.analyzer_name)()
+                analyzer._was_get_df_called = True  # pylint: disable=protected-access
+                analysis_dir = os.path.join(options.analysis_dir, folder) if folder else options.analysis_dir
+                tex = analyzer.get_output_pdf_path(
+                    column_selection=spec.target_columns, group_by=spec.group_by, reference_group=spec.baseline,
+                    output_plot_dir=analysis_dir, render_mode=spec.render_mode)[:-len(".pdf")] + ".tex"
+                tables.append(dict(title=f"{title} (table)", tex=tex))
+            group_by = spec.group_by if isinstance(spec.group_by, str) else ", ".join(spec.group_columns()) or None
+            plots.append(dict(title=title, analyzer=spec.analyzer_name, columns=", ".join(
+                column_text(c) for c in spec.target_columns), group_by=group_by, folder=folder, figures=figures,
+                              tables=tables))
+        return plots
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -449,33 +722,254 @@ def run_stage():
         analysis.run()
 
 
+def _short_path(path):
+    """`path` relative to the working folder if it is inside it, to keep reports short and free of user names."""
+    relative = os.path.relpath(path)
+    return path if relative.startswith("..") else relative
+
+
+def _format_bytes(count):
+    for unit in ("B", "kB", "MB", "GB"):
+        if count < 1000 or unit == "GB":
+            return f"{count:.0f} {unit}" if unit == "B" else f"{count:.1f} {unit}"
+        count /= 1000
+
+
+def table_report_lines(table):
+    """The lines that tell what a table has already stored (nothing is computed: only the manifest and the keys
+    of the stored rows are read), or an empty list if the table is not stored."""
+    status = table.persistence_status()
+    if not status["persistent"]:
+        return []
+    name = status["table"]
+    folder = os.path.relpath(status["folder"])
+    if not status["exists"]:
+        text = f"nothing stored yet in {folder}"
+        if status.get("expected_rows") is not None:
+            text += f"; {status['expected_rows']} rows to compute"
+        return [f"Table {name}: {text}."]
+    parts = [f"{status['stored_rows']} rows stored in {folder} ({_format_bytes(status['size_bytes'])})"]
+    if status.get("expected_rows") is not None:
+        done = status["expected_stored"]
+        parts.append(f"{done} of {status['expected_rows']} expected rows are stored"
+                     + (f", {status['expected_rows'] - done} to compute" if done < status["expected_rows"] else ""))
+    if status["new_columns"]:
+        parts.append(f"new columns to compute: {', '.join(status['new_columns'])}")
+    if status["removed_columns"]:
+        parts.append(f"stored columns that are no longer defined ("
+                     + ("kept: keep_removed_columns" if options.keep_removed_columns else "they will be removed")
+                     + f"): {', '.join(status['removed_columns'])}")
+    if status["empty_cells"]:
+        parts.append("columns with empty cells (computed again): " + ", ".join(
+            f"{c} ({n})" for c, n in status["empty_cells"].items()))
+    if len(parts) == 1:
+        parts.append("all the columns are stored")
+    return [f"Table {name}: " + "; ".join(parts) + "."]
+
+
+#: Names of the folders of a project where LaTeX documents (reports, slides) are looked for
+DOCUMENT_FOLDERS = ("report", "slides")
+
+
+def _project_folder():
+    return getattr(options, "project_root", None) or os.getcwd()
+
+
+def _documents():
+    """The main LaTeX files of the project (those with a \\documentclass) in its report and slides folders, as
+    (path of the .tex, path of its PDF or None): the files directly in those folders (`report/main.tex`) and those in
+    a folder of their own (`report/<name>/main.tex`, as `enb report` builds them). The PDF is looked for next to the
+    source and in its `build` folder."""
+    found = []
+    for name in DOCUMENT_FOLDERS:
+        base = os.path.join(_project_folder(), name)
+        if not os.path.isdir(base):
+            continue
+        folders = [base] + [os.path.join(base, entry) for entry in sorted(os.listdir(base))
+                            if entry != "build" and os.path.isdir(os.path.join(base, entry))]
+        for folder in folders:
+            for entry in sorted(os.listdir(folder)):
+                path = os.path.join(folder, entry)
+                if not entry.endswith(".tex") or not os.path.isfile(path):
+                    continue
+                try:
+                    with open(path, encoding="utf-8", errors="replace") as file:
+                        if "\\documentclass" not in file.read(20000):
+                            continue
+                except OSError:
+                    continue
+                stem = entry[:-len(".tex")]
+                pdfs = [p for p in (os.path.join(folder, stem + ".pdf"), os.path.join(folder, "build", stem + ".pdf"))
+                        if os.path.isfile(p)]
+                found.append((path, max(pdfs, key=os.path.getmtime) if pdfs else None))
+    return found
+
+
+#: The reports that `enb report` builds by default, each in `report/<name>/`: name and main file
+DEFAULT_DOCUMENTS = (("default_report", "report.tex"), ("default_slides", "slides.tex"))
+
+
+def checklist():
+    """What is done and what is left in the project, from what the script declared and what is on disk, without
+    computing anything: a list of `(mark, text)` where mark is "x" (done), " " (to do) or "?" (cannot be known)."""
+    items = []
+    for dataset in _registry["datasets"]:
+        try:
+            dataset.check()
+            items.append(("x", f"dataset {_short_path(dataset.root)} found, no empty cohort"))
+        except DatasetError as error:
+            items.append((" ", f"dataset {_short_path(dataset.root)}: {error}"))
+    if not _registry["datasets"]:
+        items.append((" ", "no dataset declared (enb.Dataset)"))
+    newest_data = 0.0
+    for table in enb.atable.declared_tables():
+        try:
+            status = table.persistence_status()
+        except Exception:  # pylint: disable=broad-except
+            continue
+        if not status["persistent"]:
+            continue
+        name = status["table"]
+        newest_data = max(newest_data, status.get("modified", 0.0))
+        pending = bool(status["new_columns"] or status["empty_cells"])
+        if not status["exists"]:
+            items.append((" ", f"table {name} computed (nothing stored yet)"))
+        elif status["expected_rows"] is not None:
+            left = status["expected_rows"] - status["expected_stored"]
+            items.append(("x" if not left and not pending else " ",
+                          f"table {name} computed ({status['expected_stored']} of {status['expected_rows']} rows"
+                          + ("; columns to compute" if pending else "") + ")"))
+        else:
+            items.append(("?" if not pending else " ", f"table {name} has {status['stored_rows']} rows stored"
+                          + ("; columns to compute" if pending else " (how many it needs is not known until it runs)")))
+    figures = []
+    for analysis in [a for a in _registry["analyses"] if isinstance(a, Analysis)]:
+        for (spec, _), paths in zip(analysis.plots, analysis.figure_paths()):
+            drawn = [p for p in paths if os.path.isfile(p)]
+            figures.extend(drawn)
+            if len(drawn) == len(paths):
+                stale = [p for p in drawn if os.path.getmtime(p) < newest_data]
+                items.append((" " if stale else "x", f"plot {spec!r} drawn" +
+                              (" (older than the stored data: draw it again)" if stale else "")))
+            else:
+                items.append((" ", f"plot {spec!r} drawn ({len(paths) - len(drawn)} of {len(paths)} figure files missing)"))
+    newest_figure = max((os.path.getmtime(p) for p in figures), default=0.0)
+    documents = _documents()
+    for path, pdf in documents:
+        label = os.path.relpath(path, _project_folder())
+        hint = "; run `enb report`" if os.path.basename(os.path.dirname(path)) in dict(DEFAULT_DOCUMENTS) else ""
+        if pdf is None:
+            items.append((" ", f"{label} built (no PDF yet{hint})"))
+        elif os.path.getmtime(pdf) < max(os.path.getmtime(path), newest_figure):
+            items.append((" ", f"{label} built (its PDF is older than the source or the figures{hint})"))
+        else:
+            items.append(("x", f"{label} built (up to date)"))
+    if not documents:
+        items.append(("?", "no report or slides (no LaTeX document in report/ or slides/): "
+                           "`enb report` builds report/default_report and report/default_slides"))
+    return items
+
+
 def check_report():
-    """Check every dataset declared so far. Return the lines of the report and whether all of them are fine."""
+    """Check what the script declared, without computing anything: the datasets, the plots (unknown options and
+    columns) and what the tables have already stored. Return the lines of the report and whether all of them are fine."""
     lines, ok = [], True
     for dataset in _registry["datasets"]:
         try:
             report = dataset.check()
-            lines.append(f"Dataset {report['root']}: " + ", ".join(
+            lines.append(f"Dataset {_short_path(report['root'])}: " + ", ".join(
                 f"{name}: {count} file{'s' if count != 1 else ''}" for name, count in report["counts"].items()))
         except DatasetError as error:
             ok = False
-            lines.append(f"Dataset {dataset.root}: ERROR {error}")
+            lines.append(f"Dataset {_short_path(dataset.root)}: ERROR {error}")
     if not _registry["datasets"]:
         lines.append("No dataset declared (enb.Dataset).")
+    for table in enb.atable.declared_tables():
+        try:
+            lines.extend(table_report_lines(table))
+        except Exception as error:  # pylint: disable=broad-except
+            lines.append(f"Table {type(table).__name__}: its persistence could not be read ({error}).")
+    for analysis in [a for a in _registry["analyses"] if isinstance(a, Analysis)]:
+        for spec, transform in analysis.plots:
+            lines.append(f"Plot {spec!r}" + (f" group_by={spec.group_by!r}" if spec.group_by else "") +
+                         (f" in the folder {spec.name!r}" if spec.name else ""))
+        for spec, transform in analysis.plots:
+            for problem in analysis.problems(spec, transform):
+                ok = False
+                lines.append(f"ERROR {problem}")
+    lines.append("Checklist:")
+    lines.extend(f"  [{mark}] {text}" for mark, text in checklist())
+    if _check_stopped[0]:
+        lines.append("The script stopped at the first computation of a table: what it declares after that point "
+                     "was not checked.")
     return lines, ok
 
 
+def report_manifest():
+    """What the script declared, as plain data (JSON-able) for the documents built by `enb report`: the project, its
+    settings, the persisted tables (name, rows, columns) and the plots with the figure and table files that they write
+    (absolute paths, whether they exist yet or not). Nothing is computed."""
+    import datetime  # pylint: disable=import-outside-toplevel
+    tables = []
+    for table in enb.atable.declared_tables():
+        try:
+            status = table.persistence_status()
+            if not status["persistent"]:
+                continue
+            columns = [c for c in table._persistent_columns()  # pylint: disable=protected-access
+                       if not c.startswith("__") and c not in ("row_created", "row_updated")]
+        except Exception:  # pylint: disable=broad-except
+            continue
+        tables.append(dict(name=status["table"], rows=status["stored_rows"], columns=columns))
+    plots = []
+    for analysis in [a for a in _registry["analyses"] if isinstance(a, Analysis)]:
+        plots.extend(analysis.report_plots())
+    root = os.path.abspath(_project_folder())
+    return dict(project=os.path.basename(root), project_root=root, date=datetime.date.today().isoformat(),
+                settings=enb.settings().as_dict(), tables=tables, plots=plots)
+
+
+def _write_report_manifest():
+    """If `enb report` asked for it (see REPORT_MANIFEST_ENV), write the manifest of what the script declared."""
+    path = os.environ.get(REPORT_MANIFEST_ENV)
+    if not path:
+        return
+    import json  # pylint: disable=import-outside-toplevel
+    try:
+        with open(path, "w", encoding="utf-8") as file:
+            json.dump(report_manifest(), file, indent=1, default=str)
+    except Exception as error:  # pylint: disable=broad-except
+        sys.stderr.write(f"Could not write the report manifest {path}: {error}\n")
+
+
+def _is_test_runner():
+    """True if this process is `python -m unittest` or `python -m pytest` (or the pytest executable): the analyses
+    declared by tests are fixtures, and are not drawn when the test runner ends."""
+    main = sys.modules.get("__main__")
+    name = getattr(getattr(main, "__spec__", None), "name", None) or ""
+    script = os.path.basename(sys.argv[0]) if sys.argv and sys.argv[0] else ""
+    return name in ("unittest.__main__", "pytest.__main__") or script in ("pytest", "py.test")
+
+
 def _at_exit():
-    """Called when the main process ends: report the check, or run what is pending, unless the script failed."""
+    """Called when the main process ends: report the check, or run what is pending, unless the script failed.
+
+    The order of the exit hooks matters (they run last registered first): this one is registered when enb is imported,
+    after the hooks of the pool of workers (enb.parallel) and of the stores of the persistence, which are registered
+    when enb is imported too, and of Ray, so that the plots (and the tables that they need) are computed with all of
+    them still working."""
     if _failed[0]:
         return
     if is_check_mode():
+        _write_report_manifest()
         lines, ok = check_report()
         for line in lines:
             sys.stdout.write(line + "\n")
         sys.stdout.flush()
         if not ok:
             os._exit(1)
+        return
+    if _is_test_runner():
         return
     if any(not getattr(a, "done", True) for a in _registry["analyses"]):
         try:
@@ -499,16 +993,26 @@ def install():
         if getattr(original, "_enb_declarative", False):
             return
 
+        signature = inspect.signature(original)
+
         @functools.wraps(original)
         def get_df(self, *args, **kwargs):
             stop_if_checking(self)
-            explicit = args[0] if args else kwargs.get("target_indices")
+            try:
+                # Positional and keyword arguments are treated alike (get_df(None, False), get_df(fill=False, all=True))
+                bound = signature.bind(self, *args, **kwargs)
+            except TypeError:
+                return original(self, *args, **kwargs)  # the original reports the mistake
+            arguments = bound.arguments
+            if arguments.get("all"):
+                return original(self, *args, **kwargs)  # the stored table as is: no dataset, nothing to remember
+            explicit = arguments.get("target_indices")
             dataset = getattr(self, "dataset", None)
             if explicit is None and dataset is not None and hasattr(dataset, "files"):
-                kwargs = dict(kwargs, target_indices=dataset.files())
-                args = args[1:]
-            df = original(self, *args, **kwargs)
-            if explicit is None and not kwargs.get("overwrite") and not kwargs.get("fill") is False:
+                arguments["target_indices"] = dataset.files()
+            df = original(*bound.args, **bound.kwargs)
+            if explicit is None and arguments.get("fill") is not False:
+                # What a later enb.Analysis(table) plots: the whole table, as the last (also overwriting) call left it
                 self._enb_last_df = df
             return df
 
@@ -517,6 +1021,16 @@ def install():
 
     wrap(enb.atable.ATable)
     wrap(enb.experiment.Experiment)
+
+    original_exit = sys.exit
+
+    def exit_recording_errors(status=None):
+        # A script that ends with an error code must not run what it declared when it exits
+        if status not in (None, 0):
+            _failed[0] = True
+        original_exit(status)
+
+    sys.exit = exit_recording_errors
 
     previous_excepthook = sys.excepthook
 

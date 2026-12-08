@@ -1,34 +1,42 @@
 .idea/
 __pycache__/
 # Ignore compiled binaries for the plugins
-enb/plugins/plugin_flif/flif
-enb/plugins/plugin_fpack/cfitsio-3.49/
-enb/plugins/plugin_fpack/fpack
-enb/plugins/plugin_fpack/funpack
-enb/plugins/plugin_fpc/fpc
-enb/plugins/plugin_fpzip/fpzip
-enb/plugins/plugin_fse_huffman/fse
-enb/plugins/plugin_fse_huffman/fse_git/
-enb/plugins/plugin_hevc/TAppDecoderStatic
-enb/plugins/plugin_hevc/TAppEncoderStatic
-enb/plugins/plugin_jpeg/jpeg
-enb/plugins/plugin_jpeg_xl/cjxl
-enb/plugins/plugin_jpeg_xl/djxl
-enb/plugins/plugin_lz4/lz4
-enb/plugins/plugin_marlin/.travis.yml
-enb/plugins/plugin_marlin/imageMarlin
-enb/plugins/plugin_mcalic/Mcalic_dec_nl
-enb/plugins/plugin_mcalic/Mcalic_enc_nl
-enb/plugins/plugin_spdp/spdp
-enb/plugins/plugin_vvc/DecoderAppStatic
-enb/plugins/plugin_vvc/EncoderAppStatic
-enb/plugins/plugin_zfp/zfp
-enb/plugins/plugin_zstandard/zstd
-enb/plugins/plugin_ndzip/compress
+enb/plugin/plugin_flif/flif
+enb/plugin/plugin_fpack/cfitsio-3.49/
+enb/plugin/plugin_fpack/fpack
+enb/plugin/plugin_fpack/funpack
+enb/plugin/plugin_fpc/fpc
+enb/plugin/plugin_fpzip/fpzip
+enb/plugin/plugin_fse_huffman/fse
+enb/plugin/plugin_fse_huffman/fse_git/
+enb/plugin/plugin_hevc/TAppDecoderStatic
+enb/plugin/plugin_hevc/TAppEncoderStatic
+enb/plugin/plugin_jpeg/jpeg
+enb/plugin/plugin_jpeg_xl/cjxl
+enb/plugin/plugin_jpeg_xl/djxl
+enb/plugin/plugin_lz4/lz4
+enb/plugin/plugin_marlin/.travis.yml
+enb/plugin/plugin_marlin/imageMarlin
+enb/plugin/plugin_mcalic/Mcalic_dec_nl
+enb/plugin/plugin_mcalic/Mcalic_enc_nl
+enb/plugin/plugin_spdp/spdp
+enb/plugin/plugin_vvc/DecoderAppStatic
+enb/plugin/plugin_vvc/EncoderAppStatic
+enb/plugin/plugin_zfp/zfp
+enb/plugin/plugin_zstandard/zstd
+enb/plugin/plugin_ndzip/compress
+# Libraries built by hand inside the native templates (the installed copies are built, not these)
+enb/plugin/template_native_*/build/
+enb/plugin/template_native_*/target/
+enb/plugin/template_native_*/Cargo.lock
+enb/plugin/template_native_*/data/
+enb/plugin/template_native_*/persistence/
+enb/plugin/template_native_*/plots/
+enb/plugin/template_native_*/analysis/
 
 
-enb/plugins/test_all_codecs/analysis/
-enb/plugins/test_all_codecs/data/
+enb/plugin/test_all_codecs/analysis/
+enb/plugin/test_all_codecs/data/
 
 doc/build/
 doc/source/file_version_table.txt
@@ -46,7 +54,7 @@ enb.egg-info/
 
 /dist/
 /test/persistence_*
-enb/plugins/plugin_*/build_errors.log
+enb/plugin/plugin_*/build_errors.log
 
 /TODO/
 

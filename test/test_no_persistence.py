@@ -34,10 +34,16 @@ class TestNoPersistence(unittest.TestCase):
             table._sync_persistence()
             table.remove_persistence() if path else None
 
-    def test_devnull_none_and_empty(self):
-        for path in (os.devnull, None, ""):
+    def test_devnull_empty_and_persist_false(self):
+        # A path of None means "the default path" (tables persist automatically): see test_declarative
+        for path in (os.devnull, ""):
             with self.subTest(path=path):
                 self.check_table(path)
+        with self.subTest(persist=False):
+            table = Squares(index="i", persist=False)
+            self.assertIsNone(table.persistence_folder)
+            self.assertEqual(list(table.get_df(target_indices=list(range(5)))["square"]), [i * i for i in range(5)])
+            self.assertFalse(table.export_csv())
         self.assertTrue(os.path.exists(os.devnull) and os.path.getsize(os.devnull) == 0)
 
     def test_existing_empty_file_and_new_directory(self):

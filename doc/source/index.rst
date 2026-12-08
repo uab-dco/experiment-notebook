@@ -17,13 +17,13 @@ Experiment Notebook (enb) user manual
        <button type="button" class="enb-feature enb-feature-active" data-panel="flexible"><strong>Flexible</strong><span>any computer-based experiment</span></button>
        <button type="button" class="enb-feature" data-panel="reproducible"><strong>Reproducible</strong><span>containers, any platform, standard formats</span></button>
        <button type="button" class="enb-feature" data-panel="plotting"><strong>Easy plotting</strong><span>ready for publications</span></button>
-       <button type="button" class="enb-feature" data-panel="fast"><strong>Fast &amp; self-calibration</strong><span>parallel by default, learns its memory use</span></button>
+       <button type="button" class="enb-feature" data-panel="fast"><strong>Fast &amp; self-calibrating</strong><span>parallel by default, learns its memory use</span></button>
        <button type="button" class="enb-feature" data-panel="multisession"><strong>Multisession</strong><span>live progress, compute only what is new</span></button>
      </div>
      <p class="enb-buttons">
        <a class="enb-button enb-button-main" href="installation.html">Install <span class="enb-os"><i class="fa fa-linux" title="Linux: supported, tested on every change"></i><i class="fa fa-apple" title="macOS: tested in CI"></i><i class="fa fa-windows" title="Windows: tested in CI"></i></span></a>
+       <a class="enb-button" href="getting_started.html">Get started</a>
        <a class="enb-button" href="walkthrough.html">User/agent manual</a>
-       <a class="enb-button" href="showcase.html">Worked example</a>
      </p>
      <span class="enb-not-jupyter">*not a Jupyter notebook</span>
    </div>
@@ -46,12 +46,19 @@ Experiment Notebook (enb) user manual
 .. toctree::
    :hidden:
    :maxdepth: 2
-   :caption: Walkthrough
+   :caption: Getting started
 
+   getting_started
    showcase
+
+.. toctree::
+   :hidden:
+   :maxdepth: 2
+   :caption: Manual
+
    walkthrough
    agents
-   whats_new
+   reports
 
 .. toctree::
    :hidden:
@@ -59,6 +66,12 @@ Experiment Notebook (enb) user manual
    :caption: Image processing and compression
 
    image_compression
+   lossless_compression_example
+   lossy_compression_example
+   image_compression_plugins
+   defining_new_compressors
+   image_manipulation
+   data_curation
 
 .. toctree::
    :hidden:
@@ -67,6 +80,8 @@ Experiment Notebook (enb) user manual
 
    command_line_interface
    cluster_setup
+   native_code
    api
+   whats_new
    authorship
    thanks

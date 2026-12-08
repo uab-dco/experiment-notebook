@@ -1,6 +1,6 @@
 # Experiment Notebook (`enb`)
 
-The `enb` Python (>= 3.7) library is a table-based framework designed to define, run and report computer-based
+The `enb` Python (>= 3.10) library is a table-based framework designed to define, run and report computer-based
 experiments.
 
 - Your can create and run any type of (computer-based) experiment. Quickly.
@@ -26,13 +26,13 @@ you can run:
     enb install --list documentation
 
 For example, you can try the distributed (although not really accurate)
-[pi approximation project](https://github.com/miguelinux314/experiment-notebook/blob/dev/enb/plugins/template_montecarlo_pi/montecarlo_pi_experiment.py):
+[pi approximation project](https://github.com/miguelinux314/experiment-notebook/blob/dev/enb/plugin/template_montecarlo_pi/montecarlo_pi_experiment.py):
 
     enb install montecarlo-pi ./mp
     ./mp/montecarlo_pi_experiment.py
 
 Or check out the most basic working examples with
-the [basic workflow example](https://github.com/miguelinux314/experiment-notebook/blob/dev/enb/plugins/template_basic_workflow_example/basic_workflow.py)
+the [basic workflow example](https://github.com/miguelinux314/experiment-notebook/blob/dev/enb/plugin/template_basic_workflow_example/basic_workflow.py)
 
     enb install basic-workflow ./bw
     ./bw/basic_workflow.py
