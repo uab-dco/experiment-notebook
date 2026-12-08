@@ -127,6 +127,8 @@ rst_prolog = """
 """
 
 html_logo = "img/enb_logo_small.png"
+html_show_sphinx = False
+html_show_copyright = False
 
 # pygments_style = "gruvbox-light"
 pygments_style = "zenburn"
