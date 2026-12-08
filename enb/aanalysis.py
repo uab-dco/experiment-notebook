@@ -1068,16 +1068,8 @@ class Analyzer(enb.atable.ATable):
         # pylint: disable=too-many-arguments
         if options.analysis_dir:
             # Generate full csv summary
-            try:
-                render_mode_str = "__".join(sorted(selected_render_modes))
-            except TypeError:
-                render_mode_str = str(render_mode_str).replace(os.sep, "__")
-            analysis_output_path = self.get_output_pdf_path(
-                column_selection=target_columns,
-                group_by=group_by,
-                reference_group=reference_group,
-                output_plot_dir=options.analysis_dir,
-                render_mode=render_mode_str)[:-4] + ".csv"
+            analysis_output_path = _analysis_csv_path(
+                self, target_columns, group_by, reference_group, _render_mode_str(selected_render_modes))
             enb.logger.debug(
                 f"Saving analysis results to {analysis_output_path}")
             os.makedirs(os.path.dirname(analysis_output_path), exist_ok=True)
@@ -1557,6 +1549,23 @@ def _group_avg_tuples(plds_by_group, first_value):
             # Empty group
             group_avg_tuples.append((group, 0))
     return group_avg_tuples
+
+
+def _render_mode_str(selected_render_modes):
+    """Name of a set of render modes, as used in the analysis table file names."""
+    try:
+        render_mode_str = "__".join(sorted(selected_render_modes))
+    except TypeError:
+        render_mode_str = str(render_mode_str).replace(os.sep, "__")
+    return render_mode_str
+
+
+def _analysis_csv_path(analyzer, column_selection, group_by, reference_group, render_mode):
+    """Path of the csv file with the analysis table of a column selection and render mode (the tex file of the
+    same table only differs in the extension), in options.analysis_dir."""
+    return analyzer.get_output_pdf_path(
+        column_selection=column_selection, group_by=group_by, reference_group=reference_group,
+        output_plot_dir=options.analysis_dir, render_mode=render_mode)[:-4] + ".csv"
 
 
 def _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_name, axis):
@@ -2459,12 +2468,8 @@ class TwoNumericAnalyzer(Analyzer):
                     **render_kwargs)
             elif options.analysis_dir:
                 for column_pair in target_columns:
-                    analysis_output_path = self.get_output_pdf_path(
-                        column_selection=[column_pair],
-                        group_by=group_by,
-                        reference_group=reference_group,
-                        output_plot_dir=options.analysis_dir,
-                        render_mode=render_mode)[:-4] + ".csv"
+                    analysis_output_path = _analysis_csv_path(
+                        self, [column_pair], group_by, reference_group, render_mode)
                     os.makedirs(os.path.dirname(analysis_output_path),
                                 exist_ok=True)
                     with open(analysis_output_path, "w", encoding="utf-8") \
@@ -3730,16 +3735,8 @@ class ScalarNumericJointAnalyzer(Analyzer):
         # pylint: disable=too-many-arguments
         if options.analysis_dir:
             # Generate the base output path
-            try:
-                render_mode_str = "__".join(sorted(selected_render_modes))
-            except TypeError:
-                render_mode_str = str(render_mode_str).replace(os.sep, "__")
-            analysis_output_path = self.get_output_pdf_path(
-                column_selection=target_columns,
-                group_by=group_by,
-                reference_group=reference_group,
-                output_plot_dir=options.analysis_dir,
-                render_mode=render_mode_str)[:-4] + ".csv"
+            analysis_output_path = _analysis_csv_path(
+                self, target_columns, group_by, reference_group, _render_mode_str(selected_render_modes))
             enb.logger.debug(
                 f"Saving analysis results to {analysis_output_path}")
             os.makedirs(os.path.dirname(analysis_output_path), exist_ok=True)
