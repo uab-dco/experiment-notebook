@@ -841,6 +841,69 @@ with a baseline, which keep the flat layout.
 .. figure:: _static/multi_group_by_scatter.png
 
 
+.. _sec_more_plots:
+
+More kinds of plots
+-------------------
+
+Three additions for the figures of papers. All of them are drawn by the analyzers, work in the declarative interface
+and in ``analyzer.get_df(...)``, and are produced by ``doc/plot_modes_example.py`` (synthetic data, `ieee` style).
+
+.. rubric:: Cumulative distribution: ``enb.CDF``
+
+*What fraction of the images reaches at least 32 dB?* A cumulative distribution compares the whole distribution of a
+column across groups without choosing histogram bins, and is read directly as percentiles. In an analyzer it is the
+render mode ``"cdf"`` of :class:`enb.aanalysis.ScalarNumericAnalyzer`:
+
+.. code-block:: python
+
+    analysis.plot(enb.CDF("PSNR (dB)", group_by="Codec", legend_position="title"))
+
+.. figure:: _static/plot_modes/cdf.png
+   :width: 70%
+
+   One curve per codec: the fraction of samples whose value is at most x (the number of samples is in the legend).
+
+.. rubric:: Curves that survive a grayscale print: ``vary_line_styles``
+
+Groups drawn in the same axes already get different markers; with ``vary_line_styles=True`` the lines also get
+different styles (solid, dashed, dotted, dash-dot, ...), so that the curves can be told apart when the paper is printed in
+grayscale or read with color-vision deficiency. It is an option of every plot of lines (``Line``, ``DictLine``,
+``CDF``), and, as any other option, it can be set for a whole project in an ``enb.ini`` file. It is off by default,
+so the existing figures do not change.
+
+.. code-block:: python
+
+    analysis.plot(enb.Line("Rate (bpp)", "PSNR (dB)", group_by="Codec", vary_line_styles=True))
+
+.. figure:: _static/plot_modes/rd_styles.png
+   :width: 70%
+
+.. rubric:: Pareto front: ``enb.plotdata.ParetoFront``
+
+When two things have to be small (or large) at the same time, such as rate and time, the interesting points are the
+non-dominated ones: no other point is at least as good in both coordinates. ``ParetoFront`` is an element
+of :mod:`enb.plotdata` that you add to any plot with ``extra=``: it finds the non-dominated points among the
+coordinates you give (``x_better`` and ``y_better`` are ``"low"`` or ``"high"``), circles them and draws the staircase
+that bounds the region they dominate. The points that are not on the front are not drawn by it: they are the
+lines or markers of the plot itself.
+
+.. code-block:: python
+
+    front = enb.plotdata.ParetoFront(averages["Rate (bpp)"], averages["Time (s)"],
+                                     x_better="low", y_better="low", line_style="--", label="Pareto front")
+    analysis.plot(enb.Line("Rate (bpp)", "Time (s)", group_by="Family", vary_line_styles=True,
+                           semilog_y=True, extra=front))
+
+.. figure:: _static/plot_modes/pareto.png
+   :width: 70%
+
+   Compression time against rate for several codec families and effort levels.
+
+Other proposals that are not implemented yet (violin plots, clustered bars with error bars, mean and confidence
+intervals over a sweep, ...) are discussed in ``doc/plot_ideas.md``.
+
+
 Customizing plot appearance
 ---------------------------
 

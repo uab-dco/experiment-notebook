@@ -41,6 +41,11 @@ The new way of writing experiments
 Every plot specification also accepts ``extra=`` (elements of :mod:`enb.plotdata` drawn in each subplot) and
 ``modify=`` (a function called with each matplotlib axes once the figure is drawn).
 
+Every plot specification also accepts ``facet_by="column"`` (a grid of panels, :ref:`sec_facets`), ``name="folder"``
+(where its files go) and, for several columns in ``group_by``, ``group_layout`` and ``group_label_separator``.
+``enb.CDF``, ``vary_line_styles=True`` and ``enb.plotdata.ParetoFront`` are described in :ref:`sec_more_plots`.
+Misspelled options and columns are an error as soon as ``analysis.plot(...)`` is called.
+
 Renamed
 -------
 
