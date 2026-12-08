@@ -1,3 +1,132 @@
+<div class="enb-panel" data-panel="flexible">
+<div class="enb-carousel">
+<div class="enb-slides">
+<figure class="enb-slide">
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">TextStats</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">ATable</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">column_lines</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+        <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="nb">open</span><span class="p">(</span><span class="n">index</span><span class="p">)</span><span class="o">.</span><span class="n">read</span><span class="p">()</span><span class="o">.</span><span class="n">splitlines</span><span class="p">())</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">column_words</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+        <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="nb">open</span><span class="p">(</span><span class="n">index</span><span class="p">)</span><span class="o">.</span><span class="n">read</span><span class="p">()</span><span class="o">.</span><span class="n">split</span><span class="p">())</span>
+
+<span class="n">df</span> <span class="o">=</span> <span class="n">TextStats</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="n">glob</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"texts/*.txt"</span><span class="p">))</span>
+
+<span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">TwoNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span> <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"lines"</span><span class="p">,</span> <span class="s2">"words"</span><span class="p">)],</span>
+    <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"scatter"</span><span class="p">)</span>
+</pre></div></div>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/texts.png" alt="Your own experiment: columns are methods"></div>
+  <figcaption>Your own experiment: columns are methods</figcaption>
+</figure>
+<figure class="enb-slide">
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">codecs</span> <span class="o">=</span> <span class="p">[</span><span class="n">LZ77Huffman</span><span class="p">(),</span> <span class="n">LZMA</span><span class="p">(),</span> <span class="n">BZIP2</span><span class="p">()]</span>
+<span class="n">df</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">icompression</span><span class="o">.</span><span class="n">LosslessCompressionExperiment</span><span class="p">(</span><span class="n">codecs</span><span class="o">=</span><span class="n">codecs</span><span class="p">)</span><span class="o">.</span><span class="n">get_df</span><span class="p">()</span>
+
+<span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span> <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"bpppc"</span><span class="p">],</span> <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span>
+    <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"hbar"</span><span class="p">)</span>
+</pre></div></div>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/hbar.png" alt="Provided experiments: lossless compression of your images"></div>
+  <figcaption>Provided experiments: lossless compression of your images</figcaption>
+</figure>
+<figure class="enb-slide">
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">MyExperiment</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">icompression</span><span class="o">.</span><span class="n">LosslessCompressionExperiment</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">column_space_saving_percent</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+        <span class="k">return</span> <span class="mi">100</span> <span class="o">*</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="mi">1</span> <span class="o">/</span> <span class="n">row</span><span class="p">[</span><span class="s2">"compression_ratio_dr"</span><span class="p">])</span>
+
+<span class="n">df</span> <span class="o">=</span> <span class="n">MyExperiment</span><span class="p">(</span><span class="n">codecs</span><span class="o">=</span><span class="n">codecs</span><span class="p">)</span><span class="o">.</span><span class="n">get_df</span><span class="p">()</span>  <span class="c1"># only the new column is computed</span>
+
+<span class="n">analyzer</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span>
+<span class="n">analyzer</span><span class="o">.</span><span class="n">show_individual_samples</span> <span class="o">=</span> <span class="kc">True</span>
+<span class="n">analyzer</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span> <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"space_saving_percent"</span><span class="p">],</span>
+    <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span> <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"boxplot"</span><span class="p">)</span>
+</pre></div></div>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/boxplot.png" alt="Extend them: subclass and add your own columns"></div>
+  <figcaption>Extend them: subclass and add your own columns</figcaption>
+</figure>
+</div>
+<div class="enb-controls">
+<button type="button" class="enb-prev" aria-label="Previous example">&#10094;</button>
+<div class="enb-dots"></div>
+<button type="button" class="enb-next" aria-label="Next example">&#10095;</button>
+</div>
+</div>
+</div>
+<div class="enb-panel" data-panel="reproducible">
+<div class="enb-carousel">
+<div class="enb-slides">
+<figure class="enb-slide">
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span>my_project/
+    s0_make_data.py
+    s1_experiment.py
+    s2_plots.py
+    datasets/
+    persistence/
+    plots/
+
+$ enb run          # every stage, in order, in a container
+$ enb run s1       # only one
+$ enb clean        # remove what enb run keeps
+</pre></div></div>
+  <div class="enb-slide-plot"><ul class="enb-points">
+  <li>Every stage runs in the same container image, with the pinned versions of its dependencies.</li>
+  <li>Inputs, results and plots live in the project folder.</li>
+  <li>The same project runs on one computer or on a cluster: <code>enb run --ssh_csv</code>.</li>
+</ul></div>
+  <figcaption>A project is a folder of stages</figcaption>
+</figure>
+<figure class="enb-slide enb-slide-wide">
+  
+  <div class="enb-slide-plot"><img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: two stages and one increment"></div>
+  <figcaption>A live box while it runs, on every computer</figcaption>
+</figure>
+</div>
+<div class="enb-controls">
+<button type="button" class="enb-prev" aria-label="Previous example">&#10094;</button>
+<div class="enb-dots"></div>
+<button type="button" class="enb-next" aria-label="Next example">&#10095;</button>
+</div>
+</div>
+</div>
+<div class="enb-panel" data-panel="disseminable">
+<div class="enb-carousel">
+<div class="enb-slides">
+<figure class="enb-slide">
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span>persistence/
+    CompressionExperiment.parquet/
+analysis/
+    ..._table.tex
+plots/
+    ..._hbar.pdf
+    ..._scatter.png
+
+$ enb csv          # tables to CSV
+</pre></div></div>
+  <div class="enb-slide-plot"><ul class="enb-points">
+  <li>Parquet: open it with pandas, R, Spark or any other Parquet reader.</li>
+  <li>CSV, LaTeX tables and PDF or PNG figures, ready to attach to a paper.</li>
+  <li>Share the project folder: whoever gets it can inspect the raw data.</li>
+</ul></div>
+  <figcaption>Results are stored as Parquet, and exported on demand</figcaption>
+</figure>
+<figure class="enb-slide">
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericJointAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
+    <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"task_label"</span><span class="p">,</span> <span class="s2">"type_name"</span><span class="p">,</span> <span class="s2">"compression_ratio"</span><span class="p">)])</span>
+</pre></div></div>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/table.png" alt="Tables for your paper, as an image and as LaTeX"></div>
+  <figcaption>Tables for your paper, as an image and as LaTeX</figcaption>
+</figure>
+</div>
+<div class="enb-controls">
+<button type="button" class="enb-prev" aria-label="Previous example">&#10094;</button>
+<div class="enb-dots"></div>
+<button type="button" class="enb-next" aria-label="Next example">&#10095;</button>
+</div>
+</div>
+</div>
+<div class="enb-panel" data-panel="plotting">
 <div class="enb-carousel">
 <div class="enb-slides">
 <figure class="enb-slide">
@@ -8,8 +137,8 @@
     <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span> <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"bpppc"</span><span class="p">],</span> <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span>
     <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"hbar"</span><span class="p">)</span>
 </pre></div></div>
-  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/hbar.png" alt="A provided experiment: lossless codecs on your images, with its columns"></div>
-  <figcaption>A provided experiment: lossless codecs on your images, with its columns</figcaption>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/hbar.png" alt="Provided experiments: lossless compression of your images"></div>
+  <figcaption>Provided experiments: lossless compression of your images</figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">TwoNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
@@ -33,8 +162,8 @@
     <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span> <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"space_saving_percent"</span><span class="p">],</span>
     <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span> <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"boxplot"</span><span class="p">)</span>
 </pre></div></div>
-  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/boxplot.png" alt="Your own columns: subclass the experiment and add methods"></div>
-  <figcaption>Your own columns: subclass the experiment and add methods</figcaption>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/boxplot.png" alt="Extend them: subclass and add your own columns"></div>
+  <figcaption>Extend them: subclass and add your own columns</figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
@@ -58,5 +187,57 @@
 <button type="button" class="enb-prev" aria-label="Previous example">&#10094;</button>
 <div class="enb-dots"></div>
 <button type="button" class="enb-next" aria-label="Next example">&#10095;</button>
+</div>
+</div>
+</div>
+<div class="enb-panel" data-panel="progress">
+<div class="enb-carousel">
+<div class="enb-slides">
+<figure class="enb-slide enb-slide-wide">
+  
+  <div class="enb-slide-plot"><img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: two stages and one increment"></div>
+  <figcaption>A live box while it runs, on every computer</figcaption>
+</figure>
+<figure class="enb-slide enb-slide-wide">
+  
+  <div class="enb-slide-plot"><img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: two stages and one increment"></div>
+  <figcaption>Two stages and one increment, as shown while running</figcaption>
+</figure>
+</div>
+<div class="enb-controls">
+<button type="button" class="enb-prev" aria-label="Previous example">&#10094;</button>
+<div class="enb-dots"></div>
+<button type="button" class="enb-next" aria-label="Next example">&#10095;</button>
+</div>
+</div>
+</div>
+<div class="enb-panel" data-panel="resumable">
+<div class="enb-carousel">
+<div class="enb-slides">
+<figure class="enb-slide">
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span>$<span class="w"> </span>enb<span class="w"> </span>run<span class="w"> </span>s0<span class="w">     </span><span class="c1"># the first 64 images</span>
+$<span class="w"> </span>cp<span class="w"> </span>more/*<span class="w"> </span>datasets/
+$<span class="w"> </span>enb<span class="w"> </span>run<span class="w"> </span>s0<span class="w">     </span><span class="c1"># only the 32 new ones</span>
+$<span class="w"> </span>enb<span class="w"> </span>run<span class="w"> </span>s1<span class="w">     </span><span class="c1"># analysis of all 96</span>
+</pre></div></div>
+  <div class="enb-slide-plot"><ul class="enb-points">
+  <li>Run only what you need: one stage, or a few datasets.</li>
+  <li>Add datasets later: only the new rows are computed.</li>
+  <li>Add a column to your table: only that column is computed.</li>
+  <li>Interrupted? Run it again: it continues from what was already saved.</li>
+</ul></div>
+  <figcaption>Run a part, add more, continue</figcaption>
+</figure>
+<figure class="enb-slide enb-slide-wide">
+  
+  <div class="enb-slide-plot"><img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: two stages and one increment"></div>
+  <figcaption>Two stages and one increment, as shown while running</figcaption>
+</figure>
+</div>
+<div class="enb-controls">
+<button type="button" class="enb-prev" aria-label="Previous example">&#10094;</button>
+<div class="enb-dots"></div>
+<button type="button" class="enb-next" aria-label="Next example">&#10095;</button>
+</div>
 </div>
 </div>

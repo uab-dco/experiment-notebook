@@ -10,29 +10,21 @@ Experiment Notebook (enb) user manual
    <div class="enb-front">
    <div class="enb-hero">
      <img class="enb-hero-logo" src="_static/frontpage/enb_logo.png" alt="enb logo">
-     <div class="enb-hero-text">
-       <h1>Experiment NoteBook<sup>*</sup></h1>
-       <p class="enb-tagline">Focus on what is new in your experiment.<br>
-          <code>enb</code> deals with the repetitive stuff:</p>
-       <ul class="enb-automates">
-         <li><strong>Reproducible:</strong> stages run in containers, from one project folder.</li>
-         <li><strong>Disseminable:</strong> results kept as Parquet, exportable to CSV and LaTeX, ready to share.</li>
-         <li><strong>Plotting:</strong> figures and tables ready for publications, straight from your columns.</li>
-         <li><strong>Progress monitoring:</strong> a live box with rows, speed, CPU, RAM and disk of every computer.</li>
-         <li><strong>Resumable across sessions:</strong> stop, add data, run again: only what is new is computed.</li>
-       </ul>
-       <p class="enb-buttons">
-         <a class="enb-button enb-button-main" href="installation.html">Install</a>
-         <a class="enb-button" href="walkthrough.html">Walkthrough</a>
-         <a class="enb-button" href="https://github.com/miguelinux314/experiment-notebook">GitHub</a>
-       </p>
-       <p class="enb-hero-nav">
-         <a href="image_compression.html">Image compression</a>
-         <a href="command_line_interface.html">Command line</a>
-         <a href="cluster_setup.html">Clusters</a>
-         <a href="api.html">API</a>
-       </p>
+     <h1>Experiment NoteBook<sup>*</sup></h1>
+     <p class="enb-tagline">Focus on what is new in your experiment.<br><code>enb</code> deals with the repetitive stuff.</p>
+     <div class="enb-features" role="tablist">
+       <button type="button" class="enb-feature enb-feature-active" data-panel="flexible"><strong>Flexible</strong><span>any computer-based experiment</span></button>
+       <button type="button" class="enb-feature" data-panel="reproducible"><strong>Reproducible</strong><span>stages in containers</span></button>
+       <button type="button" class="enb-feature" data-panel="disseminable"><strong>Disseminable</strong><span>Parquet, CSV and LaTeX</span></button>
+       <button type="button" class="enb-feature" data-panel="plotting"><strong>Plotting</strong><span>ready for publications</span></button>
+       <button type="button" class="enb-feature" data-panel="progress"><strong>Progress</strong><span>live, on every computer</span></button>
+       <button type="button" class="enb-feature" data-panel="resumable"><strong>Resumable</strong><span>stop, add data, continue</span></button>
      </div>
+     <p class="enb-buttons">
+       <a class="enb-button enb-button-main" href="installation.html">Install</a>
+       <a class="enb-button" href="walkthrough.html">Walkthrough</a>
+       <a class="enb-button" href="https://github.com/miguelinux314/experiment-notebook">GitHub</a>
+     </p>
      <span class="enb-not-jupyter">*not a Jupyter notebook</span>
    </div>
    <div class="enb-main">
@@ -42,25 +34,6 @@ Experiment Notebook (enb) user manual
 
 .. raw:: html
 
-   <div class="enb-glance">
-     <div class="enb-glance-incremental">
-       <h3>Run a part, add more, continue</h3>
-       <ul>
-         <li><strong>Run only what you need:</strong> one stage, or a few of your datasets.</li>
-         <li><strong>Add more datasets later</strong> and run again: what was already computed is read from the
-             persistence, and only the new rows are computed.</li>
-         <li><strong>Add a column</strong> to your table and only that column is computed.</li>
-         <li><strong>Interrupted?</strong> Run it again: it continues from what was already saved.</li>
-         <li>The same holds across stages, containers and computers: the results live in your project folder.</li>
-       </ul>
-     </div>
-     <div class="enb-glance-progress">
-       <h3>Progress while it runs</h3>
-       <div class="enb-scroll-x">
-         <img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: an experiment on 64 rows, 32 more rows added later and computed alone, then its analysis">
-       </div>
-     </div>
-   </div>
    </div>
    </div>
 
