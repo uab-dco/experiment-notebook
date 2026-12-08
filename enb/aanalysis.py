@@ -1546,14 +1546,9 @@ class ScalarNumericAnalyzer(Analyzer):
 
     def update_render_kwargs_one_case(
             self, column_selection, reference_group, render_mode,
-            # Dynamic arguments with every call
             summary_df, output_plot_dir,
             group_by, column_to_properties,
-            # Arguments normalized by the @enb.aanalysis.Analyzer.normalize_parameters,
-            # in turn manageable through .ini configuration files via the
-            # @enb.config.aini.managed_attributes decorator.
             show_global, show_count,
-            # Rendering options, directly passed to render_plds_by_group
             **column_kwargs):
         """Update column_kwargs with the desired rendering arguments for this column
         and render mode. Return the updated dict.
@@ -1624,10 +1619,8 @@ class ScalarNumericAnalyzer(Analyzer):
             fun = self.update_render_kwargs_one_case_histogram
         elif render_mode == "hbar":
             fun = self.update_render_kwargs_one_case_hbar
-        elif render_mode == "boxplot":
-            fun = self.update_render_kwargs_one_case_boxplot
         else:
-            raise ValueError(f"Invalid render mode {render_mode}")
+            fun = self.update_render_kwargs_one_case_boxplot
         return fun(
             column_selection=column_selection,
             reference_group=reference_group,
@@ -1640,16 +1633,9 @@ class ScalarNumericAnalyzer(Analyzer):
     def update_render_kwargs_one_case_histogram(
             self, column_selection,
             reference_group, render_mode,
-            # Dynamic arguments with every call
             summary_df, output_plot_dir,
             group_by, column_to_properties,
-            # Arguments normalized by the
-            # @enb.aanalysis.Analyzer.normalize_parameters, in turn
-            # manageable through .ini configuration files via the
-            # @enb.config.aini.managed_attributes decorator.
             show_global, show_count,
-            # Rendering options, directly passed to
-            # render_plds_by_group
             **column_kwargs):
         """Update rendering kwargs (e.g., labels) specifically for the
         histogram mode.
@@ -1748,16 +1734,9 @@ class ScalarNumericAnalyzer(Analyzer):
     def update_render_kwargs_one_case_hbar(
             self, column_selection,
             reference_group, render_mode,
-            # Dynamic arguments with every call
             summary_df, output_plot_dir,
             group_by, column_to_properties,
-            # Arguments normalized by the
-            # @enb.aanalysis.Analyzer.normalize_parameters, in turn
-            # manageable through .ini configuration files via the
-            # @enb.config.aini.managed_attributes decorator.
             show_global, show_count,
-            # Rendering options, directly passed to
-            # render_plds_by_group
             **column_kwargs):
         """Update rendering kwargs (e.g., labels) specifically for the hbarmode.
         """
@@ -1828,15 +1807,9 @@ class ScalarNumericAnalyzer(Analyzer):
     def update_render_kwargs_one_case_boxplot(
             self, column_selection,
             reference_group, render_mode,
-            # Dynamic arguments with every call
             summary_df, output_plot_dir,
             group_by, column_to_properties,
-            # Arguments normalized by the
-            # @enb.aanalysis.Analyzer.normalize_parameters, in turn
-            # manageable through .ini configuration files via the
-            # @enb.config.aini.managed_attributes decorator.
             show_global, show_count,
-            # Rendering options, directly passed to plotdata.render_plds_by_group
             **column_kwargs):
         """Update rendering kwargs (e.g., labels) specifically for the
         boxplot mode.
@@ -1879,11 +1852,6 @@ class ScalarNumericAnalyzer(Analyzer):
             group_names = column_kwargs["group_name_order"]
         except KeyError:
             group_names = sorted(column_kwargs["pds_by_group_name"].keys())
-            try:
-                if column_kwargs["group_name_order"]:
-                    group_names = column_kwargs["group_name_order"]
-            except KeyError:
-                pass
         group_names = [n for n in reversed(group_names)
                        if self.show_reference_group or n != reference_group]
 
@@ -1945,9 +1913,6 @@ class ScalarNumericSummary(AnalyzerSummary):
     def __init__(self, analyzer, full_df, target_columns, reference_group,
                  group_by, include_all_group):
         # pylint: disable=too-many-arguments
-        # Plot rendering columns are added automatically via this call, with
-        # associated function self.render_target with partialed parameters
-        # column_selection and render_mode.
         AnalyzerSummary.__init__(
             self=self,
             analyzer=analyzer, full_df=full_df, target_columns=target_columns,
@@ -2147,7 +2112,6 @@ class ScalarNumericSummary(AnalyzerSummary):
                 f"{' for ' + repr(group_label) if group_label else ''}. "
                 f"No plottable data is produced for this case.")
             row[_column_name] = []
-            # return
 
         if math.isinf(analysis_range[0]):
             analysis_range[0] = finite_only_series.min()
@@ -2203,7 +2167,6 @@ class ScalarNumericSummary(AnalyzerSummary):
             # (hence the warning(s) above)
             histogram_sum = hist_y_values.sum()
             hist_x_values = 0.5 * (bin_edges[:-1] + bin_edges[1:])
-            # hist_x_values = bin_edges[:-1]
             hist_y_values = hist_y_values / histogram_sum \
                 if histogram_sum != 0 else hist_y_values
 
@@ -2414,16 +2377,9 @@ class TwoNumericAnalyzer(Analyzer):
 
     def update_render_kwargs_one_case(
             self, column_selection, reference_group, render_mode,
-            # Dynamic arguments with every call
             summary_df, output_plot_dir,
             group_by, column_to_properties,
-            # Arguments normalized by the
-            # @enb.aanalysis.Analyzer.normalize_parameters, in turn
-            # manageable through .ini configuration files via the
-            # @enb.config.aini.managed_attributes decorator.
             show_global, show_count,
-            # Rendering options, directly passed to
-            # render_plds_by_group
             **column_kwargs):
         # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
         # Update common rendering kwargs, including the 'pds_by_group_name'
@@ -2500,31 +2456,6 @@ class TwoNumericAnalyzer(Analyzer):
                 summary_df[f"{y_column_name}_max"].max()) \
                 if column_to_properties[y_column_name].plot_max is None \
                 else column_to_properties[y_column_name].plot_max
-
-        # Adjust a common scale for all subplots
-        if self.common_group_scale and (
-                "y_min" not in column_kwargs or "y_max" not in column_kwargs):
-            global_x_min = float("inf")
-            global_x_max = float("-inf")
-            global_y_min = float("inf")
-            global_y_max = float("-inf")
-            for pld_list in summary_df[
-                f"{column_selection}_render-{render_mode}"]:
-                if render_mode == "scatter":
-                    candidate_plds = (pld for pld in pld_list if
-                                      isinstance(pld, plotdata.ScatterData))
-                elif render_mode == "line":
-                    candidate_plds = (pld for pld in pld_list if
-                                      isinstance(pld, plotdata.LineData))
-                for pld in candidate_plds:
-                    global_x_min = min(global_x_min, min(pld.x_values))
-                    global_x_max = max(global_x_max, max(pld.x_values))
-                    global_y_min = min(global_y_min, min(pld.y_values))
-                    global_y_max = max(global_y_max, max(pld.y_values))
-            if "y_min" not in column_kwargs:
-                column_kwargs["y_min"] = global_y_min
-            if "y_max" not in column_kwargs:
-                column_kwargs["y_max"] = global_y_max
 
         if len(summary_df) >= 5 and "group_row_margin" not in column_kwargs:
             column_kwargs["group_row_margin"] = 0.2 * len(summary_df)
@@ -2603,9 +2534,6 @@ class TwoNumericSummary(ScalarNumericSummary):
 
     def __init__(self, analyzer, full_df, target_columns, reference_group,
                  group_by, include_all_group):
-        # Plot rendering columns are added automatically via this call, with
-        # associated function self.render_target with partialed parameters
-        # column_name and render_mode.
         # pylint: disable=too-many-arguments,non-parent-init-called
         # pylint: disable=super-init-not-called
         AnalyzerSummary.__init__(
@@ -2909,7 +2837,7 @@ class TwoNumericSummary(ScalarNumericSummary):
                     line_width=_self.analyzer.secondary_line_width))
         elif render_mode == "line":
             if self.group_by == "family_label":
-                # If available,
+                # If available, the task families given in kwargs are used
                 try:
                     group_by = kwargs["task_families"]
                 except KeyError:
@@ -3022,7 +2950,7 @@ class DictNumericAnalyzer(Analyzer):
                          column_to_properties=column_to_properties,
                          progress_report_period=progress_report_period)
         self.combine_keys_callable = combine_keys_callable
-        # Overwritten with every call to self.get_df
+        # Overwritten with every analyzed request (see _prepare_request)
         self.column_name_to_keys = {}
 
     def plan(self, full_df, target_columns,
@@ -3117,16 +3045,9 @@ class DictNumericAnalyzer(Analyzer):
 
     def update_render_kwargs_one_case(
             self, column_selection, reference_group, render_mode,
-            # Dynamic arguments with every call
             summary_df, output_plot_dir,
             group_by, column_to_properties,
-            # Arguments normalized by the
-            # @enb.aanalysis.Analyzer.normalize_parameters, in turn
-            # manageable through .ini configuration files via the
-            # @enb.config.aini.managed_attributes decorator.
             show_global, show_count,
-            # Rendering options, directly passed to
-            # plotdata.render_plds_by_group
             **column_kwargs):
         # pylint: disable=too-many-arguments
         # Update common rendering kwargs
@@ -3189,9 +3110,6 @@ class DictNumericSummary(AnalyzerSummary):
     def __init__(self, analyzer, full_df, target_columns, reference_group,
                  group_by, include_all_group):
         # pylint: disable=too-many-arguments
-        # Plot rendering columns are added automatically via this call,
-        # with associated function self.render_target with partialed
-        # parameters column_name and render_mode.
         AnalyzerSummary.__init__(
             self=self, analyzer=analyzer, full_df=full_df,
             target_columns=target_columns, reference_group=reference_group,
@@ -3401,16 +3319,9 @@ class ScalarNumeric2DAnalyzer(ScalarNumericAnalyzer):
 
     def update_render_kwargs_one_case(
             self, column_selection, reference_group, render_mode,
-            # Dynamic arguments with every call
             summary_df, output_plot_dir,
             group_by, column_to_properties,
-            # Arguments normalized by the
-            # @enb.aanalysis.Analyzer.normalize_parameters, in turn
-            # manageable through .ini configuration files via the
-            # @enb.config.aini.managed_attributes decorator.
             show_global, show_count,
-            # Rendering options, directly passed to
-            # plotdata.render_plds_by_group
             **column_kwargs):
         # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
         # pylint: disable=too-many-statements
@@ -3548,9 +3459,6 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
 
     def __init__(self, analyzer, full_df, target_columns, reference_group,
                  group_by, include_all_group):
-        # Plot rendering columns are added automatically via this call,
-        # with associated function self.render_target with partialed
-        # parameters column_selection and render_mode.
         # pylint: disable=too-many-arguments,
         # pylint: disable=non-parent-init-called,super-init-not-called
         AnalyzerSummary.__init__(
@@ -3820,14 +3728,9 @@ class ScalarNumericJointAnalyzer(Analyzer):
 
     def update_render_kwargs_one_case(
             self, column_selection, reference_group, render_mode,
-            # Dynamic arguments with every call
             summary_df, output_plot_dir,
             group_by, column_to_properties,
-            # Arguments normalized by the @enb.aanalysis.Analyzer.normalize_parameters,
-            # in turn manageable through .ini configuration files via the
-            # @enb.config.aini.managed_attributes decorator.
             show_global, show_count,
-            # Rendering options, directly passed to render_plds_by_group
             **column_kwargs):
         # Update common rendering kwargs
         column_kwargs = super().update_render_kwargs_one_case(
