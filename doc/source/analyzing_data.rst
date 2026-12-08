@@ -415,6 +415,25 @@ data for joint analysis.
     snja.get_df(full_df=df_joint,
                 target_columns=[("Color", "Origin", "Price")])
 
+The same table is declared in one line with the declarative interface (:class:`enb.Table`; see
+:doc:`walkthrough`), which accepts the same options. Here only some categories are shown, in the order given,
+the "All" row is hidden, the "All" column is shown, and the lowest value of each column is highlighted:
+
+.. code-block:: python
+
+    import pandas as pd
+    import enb
+
+    analysis = enb.Analysis(df=pd.read_csv("input_csv/continent_data_example.csv"))
+    analysis.plot(enb.Table("Color", "Origin", "Price",
+                            x_header_list=["Green", "Blue"],
+                            y_header_list=["Europe", "America", "Africa"],
+                            show_global_row=False, show_global_column=True,
+                            highlight_best_row="low"))
+
+A combination of categories without any data (for instance, ``Africa`` in a table that only shows ``Green`` and
+``Blue``) is shown as an empty cell.
+
 Plots
 _____
 
