@@ -413,7 +413,7 @@ body:not(:has(.enb-front)) .wy-nav-content { margin-left: auto; margin-right: au
 .enb-gallery-head { display: flex; align-items: center; justify-content: center; gap: 1em; margin: 0.4em 0; }
 .enb-gallery-caption { flex: 0 1 auto; font-weight: 700; color: #835b96; text-align: center; min-width: 14em; }
 .enb-gallery-item { text-align: center; margin: 0.2em 0; }
-.enb-gallery-item img { max-width: 100%; height: auto; border: 1px solid #d0d0d0; }
+.enb-gallery-item img { max-width: 560px; width: 100%; height: auto; border: 1px solid #d0d0d0; }
 .enb-gallery-on .enb-gallery-title { display: none; }
 .enb-gallery:not(.enb-gallery-on) .enb-gallery-title { font-weight: 700; color: #835b96; margin-top: 1em; }
 .enb-gallery .enb-prev, .enb-gallery .enb-next { flex: 0 0 auto; }
