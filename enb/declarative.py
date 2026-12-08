@@ -226,7 +226,7 @@ class Dataset:
 
 class PlotSpec:
     """What to plot: the columns, how to group them and the options of the plot. Subclasses are the kinds of plot
-    (:class:`Scatter`, :class:`Line`, :class:`Boxplot`, :class:`Histogram`, :class:`Bars`, :class:`Colormap`,
+    (:class:`Scatter`, :class:`Line`, :class:`Boxplot`, :class:`Histogram`, :class:`CDF`, :class:`Bars`, :class:`Colormap`,
     :class:`Table`, :class:`DictLine`). Any other keyword is an option of the analyzer or of the figure (e.g.
     `legend_column_count=3`). Two keywords add things to the figure: `extra=` is one or a list of the elements of
     :mod:`enb.plotdata` (e.g. `enb.plotdata.HorizontalLine(1.0)`, `enb.plotdata.ScatterData(x_values=[1], y_values=[2])`)
@@ -301,6 +301,12 @@ class Boxplot(PlotSpec):
 class Histogram(PlotSpec):
     """The distribution of a column, per group."""
     analyzer_name, render_mode = "ScalarNumericAnalyzer", "histogram"
+
+
+class CDF(PlotSpec):
+    """The empirical cumulative distribution of a column (fraction of the samples that are at most each value),
+    one curve per group, all in the same subplot."""
+    analyzer_name, render_mode = "ScalarNumericAnalyzer", "cdf"
 
 
 class Bars(PlotSpec):

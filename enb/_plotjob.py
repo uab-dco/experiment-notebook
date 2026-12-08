@@ -66,6 +66,8 @@ class PlotConfig:
     # -- groups (rows of subplots)
     combine_groups: bool = False
     force_monochrome_group: bool = True
+    # Combined groups: one line style per group (in addition to color and marker), for grayscale prints
+    vary_line_styles: bool = False
     left_y_label: bool = False
     group_row_margin: float = None
     # -- axes: limits and scale

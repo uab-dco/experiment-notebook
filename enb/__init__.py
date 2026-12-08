@@ -133,8 +133,8 @@ from . import plugins
 from . import declarative
 from . import settings as _settings_module
 from .settings import Settings, settings
-from .declarative import (Dataset, Analysis, Scatter, Line, DictLine, Boxplot, Histogram, Bars, Colormap, Table,
-                          run_stage)
+from .declarative import (Dataset, Analysis, Scatter, Line, DictLine, Boxplot, Histogram, CDF, Bars, Colormap,
+                          Table, run_stage)
 
 # For backwards compatibility
 isets.FITSVersionTable = fits.FITSVersionTable

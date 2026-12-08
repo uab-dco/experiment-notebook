@@ -1953,8 +1953,9 @@ class ScalarNumericAnalyzer(Analyzer):
     # updated based on .ini files, see the documentation of the
     # enb.config.aini.managed_attributes decorator for more information.
     # Common analyzer attributes:
-    valid_render_modes = {"histogram", "hbar", "boxplot"}
-    selected_render_modes = set(valid_render_modes)
+    # "cdf" (empirical cumulative distribution, one curve per group) is only drawn when selected explicitly
+    valid_render_modes = {"histogram", "hbar", "boxplot", "cdf"}
+    selected_render_modes = {"histogram", "hbar", "boxplot"}
     plot_title = None
     title_y = None
     show_count = True
@@ -1993,6 +1994,7 @@ class ScalarNumericAnalyzer(Analyzer):
         and render mode. Return the updated dict.
         """
         # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
+        legend_given = "show_legend" in column_kwargs
         # Update common rendering kwargs
         column_kwargs = super().update_render_kwargs_one_case(
             column_selection=column_selection, reference_group=reference_group,
@@ -2021,6 +2023,12 @@ class ScalarNumericAnalyzer(Analyzer):
                 plds_by_group,
                 lambda plds: [p.x_values[0] for p in plds if isinstance(p, plotdata.ErrorLines)][0])
             fun = self.update_render_kwargs_one_case_boxplot
+        elif render_mode == "cdf":
+            group_avg_tuples = _group_avg_tuples(
+                plds_by_group, lambda plds: float(np.mean(plds[0].x_values[1:])) if plds else 0)
+            fun = self.update_render_kwargs_one_case_cdf
+            if not legend_given:
+                column_kwargs["show_legend"] = True
         else:
             raise ValueError(f"Unsupported render mode {render_mode}")
 
@@ -2274,6 +2282,32 @@ class ScalarNumericAnalyzer(Analyzer):
             limits.update(y_min=-0.5, y_max=len(names) - 0.5)
         return job
 
+    def update_render_kwargs_one_case_cdf(
+            self, column_selection,
+            reference_group, render_mode,
+            summary_df, output_plot_dir,
+            group_by, column_to_properties,
+            show_global, show_count,
+            **column_kwargs):
+        """Update rendering kwargs specifically for the cdf mode: all groups in one subplot, one empirical
+        cumulative distribution curve (fraction of samples <= x) per group, y between 0 and 1.
+        """
+        # pylint: disable=unused-argument,too-many-arguments
+        _set_default_bar_labels(column_kwargs, column_to_properties, column_selection, reference_group)
+        if not column_kwargs["global_y_label"]:
+            column_kwargs["global_y_label"] = "Fraction of samples"
+        _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_selection, "x")
+        # A small margin so that the curves are not hidden by the axes at 0 and 1
+        column_kwargs.setdefault("y_min", -0.02)
+        column_kwargs.setdefault("y_max", 1.02)
+        column_kwargs.setdefault("y_tick_list", [0, 0.25, 0.5, 0.75, 1])
+        column_kwargs["combine_groups"] = True
+        if reference_group:
+            for name, pds in column_kwargs["pds_by_group_name"].items():
+                if self.show_reference_group or name != reference_group:
+                    pds.append(plotdata.VerticalLine(x_position=0, alpha=0.3, color="black"))
+        return column_kwargs
+
     def build_summary_atable(self, full_df, target_columns, reference_group,
                              group_by, include_all_group, **render_kwargs):
         """Dynamically build a SummaryTable instance for scalar value analysis.
@@ -2460,6 +2494,8 @@ class ScalarNumericSummary(AnalyzerSummary):
             return self.compute_hbar_plottable_one_case(*args, **kwargs)
         if kwargs["render_mode"] == "boxplot":
             return self.compute_boxplot_plottable_one_case(*args, **kwargs)
+        if kwargs["render_mode"] == "cdf":
+            return self.compute_cdf_plottable_one_case(*args, **kwargs)
 
         raise ValueError(f"Invalid render mode {kwargs['render_mode']}")
 
@@ -2612,6 +2648,29 @@ class ScalarNumericSummary(AnalyzerSummary):
             y_values=(finite_only_series.mean(),),
             vertical=False,
             alpha=_self.analyzer.main_alpha), ]
+
+    def compute_cdf_plottable_one_case(self, *args, **kwargs):
+        """Compute the plottable data of the cdf mode for one group: a StepData with the empirical cumulative
+        distribution of the finite values, starting at 0 just at the smallest value and reaching 1 at the largest.
+        """
+        _self, group_label, row = args
+        column_name = kwargs["column_selection"]
+        render_mode = kwargs["render_mode"]
+        _check_render_mode(_self.analyzer, render_mode)
+        assert render_mode == "cdf"
+        finite_only_series = self.remove_nans_and_report(
+            _self.label_to_df[group_label][column_name], column_name, group_label)
+        if len(finite_only_series) == 0:
+            _self._warn_no_finite_data(render_mode, column_name, group_label)
+            row[_column_name] = []
+            return
+        values = np.sort(finite_only_series.values.astype(float))
+        fractions = np.arange(1, len(values) + 1) / len(values)
+        row[_column_name] = [plotdata.StepData(
+            x_values=[float(values[0])] + [float(v) for v in values],
+            y_values=[0.0] + [float(f) for f in fractions],
+            alpha=1 if _self.analyzer.main_alpha > 0 else 0,
+            extra_kwargs=dict(linewidth=_self.analyzer.main_line_width / 2))]
 
     def compute_boxplot_plottable_one_case(self, *args, **kwargs):
         """Compute the list of `enb.plotdata.PlottableData elements` for
