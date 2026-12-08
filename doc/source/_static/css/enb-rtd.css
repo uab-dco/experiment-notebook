@@ -347,3 +347,12 @@ body:has(.enb-hero) .wy-nav-content { max-width: none; }
 .enb-front .enb-button-main { background: #f3ac05; border-color: #f3ac05; }
 .enb-front .enb-button:hover { background: #f3ac05 !important; border-color: #f3ac05; }
 .enb-not-jupyter { color: #6b6b6b; }
+/* Carousel without a white card; left block centered vertically; darker border for the selected button; no "Next" */
+.enb-carousel, .enb-panel .enb-carousel { background: transparent; box-shadow: none; border: 0; }
+.enb-front { align-items: center; }
+.enb-front .enb-hero { position: relative; top: auto; align-self: center; }
+.enb-feature-active, .enb-feature-active:hover { border-color: #b86e00; }
+body:has(.enb-front) .rst-footer-buttons { display: none; }
+.enb-slide-code > * { justify-self: center; }
+.enb-slide-code > .enb-section { justify-self: start; }
+.enb-slide-code .enb-execution { margin-left: auto; margin-right: auto; }

@@ -331,6 +331,7 @@ While a table is computed, |enb| shows a live box in the terminal: the table and
 done with the speed and the time left, and the time elapsed in the top right corner.
 
 .. image:: _static/frontpage/session2.gif
+   :align: center
    :alt: The live progress box of enb with three computers: stored rows loaded, new rows computed
 
 With the information level (``-vv``, or ``-v`` if your ``enb.ini`` already has ``verbose = 1``) the box also has one

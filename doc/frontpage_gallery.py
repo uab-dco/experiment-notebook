@@ -77,7 +77,9 @@ enb.aanalysis.ScalarNumericAnalyzer().get_df(
     selected_render_modes="hbar")
 '''),
     ("scatter", "Any two columns: rate against time, one color per codec", "*scatter*", None, '''\
-enb.aanalysis.TwoNumericAnalyzer().get_df(
+analyzer = enb.aanalysis.TwoNumericAnalyzer()
+analyzer.show_individual_samples = False
+analyzer.get_df(
     full_df=df, target_columns=[("bpppc", "compression_time_seconds")],
     group_by="task_label", legend_column_count=3,
     selected_render_modes="scatter")
@@ -95,10 +97,12 @@ enb.aanalysis.ScalarNumericAnalyzer().get_df(
     group_by="type_name", combine_groups=True,
     selected_render_modes="histogram")
 '''),
-    ("baseline", "Each codec against a baseline", "*hbar*", None, '''\
-enb.aanalysis.ScalarNumericAnalyzer().get_df(
-    full_df=df, target_columns=["bpppc"], group_by="task_label",
-    reference_group="LZMA level 5", selected_render_modes="hbar")
+    ("baseline", "Each codec against a baseline", "*line*", None, '''\
+analyzer = enb.aanalysis.TwoNumericAnalyzer()
+analyzer.average_identical_x = True
+analyzer.get_df(
+    full_df=df, target_columns=[("size_bytes", "bpppc")], group_by="task_label",
+    reference_group="LZMA level 5", selected_render_modes="line")
 '''),
     ("line", "Lines, one per group", "*line*", None, '''\
 enb.aanalysis.TwoNumericAnalyzer().get_df(
@@ -106,9 +110,11 @@ enb.aanalysis.TwoNumericAnalyzer().get_df(
     group_by="task_label", selected_render_modes="line")
 '''),
     ("colormap", "Colormaps of a value over two columns", "*colormap*", None, '''\
-enb.aanalysis.ScalarNumeric2DAnalyzer().get_df(
+analyzer = enb.aanalysis.ScalarNumeric2DAnalyzer()
+analyzer.bin_count = 8
+analyzer.get_df(
     full_df=df,
-    target_columns=[("entropy_1B_bps", "compression_time_seconds", "bpppc")])
+    target_columns=[("entropy_1B_bps", "size_bytes", "bpppc")])
 '''),
     ("table", "Tables for your paper, as an image and as LaTeX", "*table*", None, '''\
 enb.aanalysis.ScalarNumericJointAnalyzer().get_df(
@@ -129,12 +135,12 @@ GOALS = {
     "texts": "Describe a folder of text files",
     "compression": "Best codec and LZMA level? Plus a measure of our own",
     "hbar": "Compare the codecs at a glance",
-    "baseline": "Each codec against a baseline: LZMA level 5",
+    "baseline": "Each codec against a baseline: the difference to LZMA level 5, by image size",
     "scatter": "Rate against time, one color per codec",
     "boxplot": "The spread over the images, not only the mean",
     "histogram": "Do 8-bit and 16-bit images behave differently?",
     "line": "Does the entropy predict what a codec reaches?",
-    "colormap": "Time as a function of two image properties",
+    "colormap": "Bits per sample against two image properties; empty bins are transparent",
     "table": "LaTeX tables for the paper, and CSV",
     "ieee": "The same figure, IEEE journal style",
     "store_blocks": "Standard Parquet, saved as you compute",
@@ -143,6 +149,7 @@ GOALS = {
     "layout": "Anyone can run it again, in the same container",
     "resume": "New datasets or new stages: only what is new is computed",
     "sessions": "Run, add data, run again: only what is new is computed",
+    "interrupted": "Interrupted? Run it again: it continues from what was saved",
 }
 
 GIF = '<img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: two stages and one increment">'
@@ -182,8 +189,12 @@ $ enb clean      # when you are done: free the disk
   <li>Work in sessions: run a part, look at it, add more.</li>
   <li><strong>New datasets or new stages:</strong> only what is new is computed.</li>
   <li><strong>New column:</strong> only that column is computed.</li>
-  <li>Interrupted? Run it again: it continues from what was saved.</li>
 </ul>'''),
+    "interrupted": dict(
+        title="Interrupted? Run it again",
+        lexer=None, code=None,
+        side='''<p class="enb-session-line">Stopped with Ctrl-C at 500 of 1200 rows: nothing is lost; run it again and it continues from what was saved</p>
+<img class="enb-execution" src="_static/frontpage/interrupted.gif" alt="enb run s0 -v interrupted at 500 rows, then run again: 500 rows loaded, the rest computed">'''),
     "sessions": dict(
         title="Add data, run again",
         lexer=None, code=None,
@@ -198,7 +209,7 @@ PANELS = [
     ("flexible", ["pi", "texts", "compression"]),
     ("reproducible", ["layout", "store_blocks", "store_copy", "csv", "table"]),
     ("plotting", ["scatter", "boxplot", "table", "baseline", "hbar", "histogram", "line", "colormap", "ieee"]),
-    ("multisession", ["sessions", "resume"]),
+    ("multisession", ["sessions", "interrupted", "resume"]),
 ]
 
 SVG_BLOCKS = '''<svg viewBox="0 0 560 270" role="img" aria-label="A table is a folder with a manifest and immutable Parquet blocks" class="enb-diagram">
@@ -233,7 +244,7 @@ SVG_COPY = '''<svg viewBox="0 0 560 270" role="img" aria-label="Copy the folder 
 
 def highlight(code, lexer="python"):
     lexer = {"python": pygments.lexers.PythonLexer(), "bash": pygments.lexers.BashLexer(),
-             "text": pygments.lexers.TextLexer()}[lexer]
+             "text": pygments.lexers.TextLexer(), "latex": pygments.lexers.TexLexer()}[lexer]
     return pygments.highlight(code, lexer, pygments.formatters.HtmlFormatter(cssclass="highlight")).rstrip("\n")
 
 
@@ -302,6 +313,10 @@ def spreadsheet_screenshot(folder, store):
                    env=dict(os.environ, PYTHONPATH=os.path.dirname(HERE)), stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL)
     csv_path = glob.glob(os.path.join(folder, "persistence", "*.csv"))[0]
+    with open(csv_path, encoding="utf-8") as file:
+        head = [line.rstrip("\n") for _, line in zip(range(5), file)]
+    EXTRAS["csv"] = [("CSV output (trimmed)", highlight("\n".join((line[:104] + " ...") if len(line) > 104 else line
+                                                                   for line in head), "text"))]
     raw = os.path.join(folder, "calc.png")
     script = os.path.join(folder, "calc.sh")
     with open(script, "w") as file:
@@ -373,13 +388,15 @@ def run_example(name, pattern, code, show, folder, namespace, hidden=""):
 
 
 def slide_html(title, code_html, side_html, output=None, wide=False, goal=None, execution=None,
-               label="Python code", side_label="Output", stack=False):
+               label="Python code", side_label="Output", stack=False, sections=()):
     """One slide. With code: the goal is the title, then the sections "Python code", "Progress" (the final state of the
     "Execution" (a capture of the run in a terminal) and "Output" (the printed result, or the figure at the side). Without code, the
     title goes above."""
     heading = f'<h3 class="enb-slide-title" title="{html.escape(title)}">{html.escape(goal or title)}</h3>'
     if code_html:
         parts = ([] if side_html else [heading]) + [f'<div class="enb-section">{label}</div>', code_html]
+        for section_label, section_html in sections:
+            parts += [f'<div class="enb-section">{section_label}</div>', section_html]
         if execution:
             parts += ['<div class="enb-section">Execution</div>',
                       f'<img class="enb-execution" src="_static/frontpage/gallery/{execution}" '
@@ -408,7 +425,7 @@ PANEL_TITLES = {
 
 
 #: Slides whose output reads better below the code than next to it
-STACKED = {"layout", "store_blocks", "store_copy", "table", "csv", "sessions"}
+STACKED = {"layout", "store_blocks", "store_copy", "table", "csv", "sessions", "interrupted"}
 
 
 def number_examples(slides):
@@ -442,6 +459,9 @@ def store_listing(folder, store):
     return "\n".join(lines) + "\n"
 
 
+EXTRAS = {}  # name -> [(label, html)]: real outputs shown under the code of an example
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     by_name = {}
@@ -465,6 +485,11 @@ def main():
                 side = f'<img src="_static/frontpage/gallery/{name}.png" alt="{html.escape(title)}">'
             else:
                 side = '<div class="enb-output-note">Result:</div>' if False else ""
+            if name == "table":
+                tex = glob.glob(os.path.join(workdir, "analysis", name, "**", "*.tex"), recursive=True)
+                if tex:
+                    lines = open(sorted(tex)[0], encoding="utf-8").read().splitlines()
+                    EXTRAS[name] = [("LaTeX output (trimmed)", highlight("\n".join(lines[:14] + (["..."] if len(lines) > 14 else [])), "latex"))]
             by_name[name] = (title, code, output, side, gif)
         # The persistence folder, as it was really written, and read back with plain pandas
         import pandas as pd
@@ -476,7 +501,8 @@ def main():
     html_slides = {}
     for name, (title, code, output, side, gif) in by_name.items():
         if side:
-            html_slides[name] = slide_html(title, highlight(code), side, goal="@EX@ " + GOALS.get(name, title), stack=name in STACKED)
+            html_slides[name] = slide_html(title, highlight(code), side, goal="@EX@ " + GOALS.get(name, title), stack=name in STACKED,
+                                      sections=EXTRAS.get(name, ()))
         else:  # code with its real output, on the left; nothing at the side
             html_slides[name] = slide_html(title, highlight(code), "", output=None if gif else output, execution=gif, wide=False, goal="@EX@ " + GOALS.get(name, title))
     html_slides["store_blocks"] = slide_html(
@@ -491,7 +517,8 @@ def main():
         "CSV on demand: the same table opens in any spreadsheet",
         highlight(f"$ enb csv persistence/{store}\n", "bash"),
         f'<img src="_static/frontpage/gallery/{csv_png}" alt="The CSV of the experiment opened in LibreOffice Calc">',
-        goal=GOALS["csv"], label="Command", side_label="Opened in a spreadsheet", stack=True)
+        goal=GOALS["csv"], label="Command", side_label="Opened in a spreadsheet", stack=True,
+        sections=EXTRAS.get("csv", ()))
     for name, slide in OTHER_SLIDES.items():
         html_slides[name] = slide_html(slide["title"], highlight(slide["code"], slide["lexer"]) if slide["code"] else "",
                                        slide["side"], wide=not slide["code"], goal=GOALS.get(name),
