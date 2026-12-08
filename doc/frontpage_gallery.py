@@ -42,21 +42,24 @@ from plugins import LZ77Huffman, LZMA, BZIP2
 # name, caption, code (what the reader sees is exactly what runs, after the prelude), the pattern of the png it
 # produces (or None), and an expression whose value is shown as the output (or None).
 RUNS = [
-    ("pi", "Not only files: an experiment can be anything computable", None, "df.reset_index(drop=True)[['index', 'estimate']]", '''\
+    ("pi", "Not only files: an experiment can be anything computable", None, "df.reset_index(drop=True)[['index', 'estimate']].tail(3)", '''\
 class MonteCarloPi(enb.atable.ATable):
     def column_estimate(self, index, row):
         points = np.random.rand(index, 2)
         return 4 * np.mean(np.hypot(*points.T) < 1)
 
-df = MonteCarloPi().get_df(target_indices=[10, 1000, 100000])
+df = MonteCarloPi().get_df(target_indices=range(10**4, 4 * 10**6, 10**4))
 '''),
-    ("texts", "A table whose rows are files and whose columns are Python methods", None, "df.reset_index(drop=True)[['index', 'lines', 'words']].head(5)", '''\
+    ("texts", "A table whose rows are files and whose columns are Python methods", None, "df.reset_index(drop=True)[['index', 'lines', 'words', 'unique_words']].head(4)", '''\
 class TextStats(enb.atable.ATable):
     def column_lines(self, index, row):
         return len(open(index).read().splitlines())
 
     def column_words(self, index, row):
         return len(open(index).read().split())
+
+    def column_unique_words(self, index, row):
+        return len(set(open(index).read().split()))
 
 df = TextStats().get_df(target_indices=glob.glob("texts/*.txt"))
 '''),
@@ -92,6 +95,11 @@ enb.aanalysis.ScalarNumericAnalyzer().get_df(
     group_by="type_name", combine_groups=True,
     selected_render_modes="histogram")
 '''),
+    ("baseline", "Each codec against a baseline", "*hbar*", None, '''\
+enb.aanalysis.ScalarNumericAnalyzer().get_df(
+    full_df=df, target_columns=["bpppc"], group_by="task_label",
+    reference_group="LZMA level 5", selected_render_modes="hbar")
+'''),
     ("line", "Lines, one per group", "*line*", None, '''\
 enb.aanalysis.TwoNumericAnalyzer().get_df(
     full_df=df, target_columns=[("entropy_1B_bps", "bpppc")],
@@ -121,6 +129,7 @@ GOALS = {
     "texts": "Describe a folder of text files",
     "compression": "Best codec and LZMA level? Plus a measure of our own",
     "hbar": "Compare the codecs at a glance",
+    "baseline": "Each codec against a baseline: LZMA level 5",
     "scatter": "Rate against time, one color per codec",
     "boxplot": "The spread over the images, not only the mean",
     "histogram": "Do 8-bit and 16-bit images behave differently?",
@@ -129,11 +138,11 @@ GOALS = {
     "table": "LaTeX tables for the paper, and CSV",
     "ieee": "The same figure, IEEE journal style",
     "store_blocks": "Standard Parquet, saved as you compute",
+    "csv": "CSV for any spreadsheet",
     "store_copy": "Copy the folder; read it on any platform",
     "layout": "Anyone can run it again, in the same container",
-    "resume": "New datasets: only their rows are computed",
-    "session1": "Session 1: the first 1200 images are computed",
-    "session2": "Session 2, later: 100 new images are added; the 1200 stored rows load at once, only the new ones are computed",
+    "resume": "New datasets or new stages: only what is new is computed",
+    "sessions": "Run, add data, run again: only what is new is computed",
 }
 
 GIF = '<img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: two stages and one increment">'
@@ -159,7 +168,7 @@ $ enb run                # in a container, the same everywhere
   <li><strong>Standard formats and libraries:</strong> Parquet, CSV and LaTeX; pandas, numpy and matplotlib.</li>
 </ul>'''),
     "resume": dict(
-        title="New datasets: reuse everything already computed",
+        title="New datasets or new stages: reuse everything already computed",
         lexer="bash", label="Commands",
         code='''\
 $ enb run s0     # the first 1200 images
@@ -171,26 +180,25 @@ $ enb clean      # when you are done: free the disk
 ''',
         side='''<ul class="enb-points">
   <li>Work in sessions: run a part, look at it, add more.</li>
-  <li><strong>New datasets:</strong> only their rows are computed.</li>
+  <li><strong>New datasets or new stages:</strong> only what is new is computed.</li>
   <li><strong>New column:</strong> only that column is computed.</li>
   <li>Interrupted? Run it again: it continues from what was saved.</li>
 </ul>'''),
-    "session1": dict(
-        title="Session 1: the first 1200 images are computed",
+    "sessions": dict(
+        title="Add data, run again",
         lexer=None, code=None,
-        side='<img class="enb-execution" src="_static/frontpage/session1.gif" alt="enb run s0 -v: 1200 rows computed">'),
-    "session2": dict(
-        title="Session 2, later: 100 new images are added",
-        lexer=None, code=None,
-        side='<img class="enb-execution" src="_static/frontpage/session2.gif" alt="enb run s0 -v: 1200 rows loaded, 100 computed">'),
+        side='''<p class="enb-session-line">Session 1: 1200 images, all computed</p>
+<img class="enb-execution" src="_static/frontpage/session1.gif" alt="enb run s0 -v: 1200 rows computed">
+<p class="enb-session-line">Session 2: 100 new images, 1200 rows loaded, 100 computed</p>
+<img class="enb-execution" src="_static/frontpage/session2.gif" alt="enb run s0 -v: 1200 rows loaded, 100 computed">'''),
 }
 
 # Panels: key, the slides each button of the banner shows (names of RUNS, OTHER_SLIDES, or the store slides)
 PANELS = [
     ("flexible", ["pi", "texts", "compression"]),
-    ("reproducible", ["layout", "store_blocks", "store_copy", "table"]),
-    ("plotting", ["hbar", "scatter", "boxplot", "histogram", "line", "colormap", "table", "ieee"]),
-    ("multisession", ["session1", "session2", "resume"]),
+    ("reproducible", ["layout", "store_blocks", "store_copy", "csv", "table"]),
+    ("plotting", ["scatter", "boxplot", "table", "baseline", "hbar", "histogram", "line", "colormap", "ieee"]),
+    ("multisession", ["sessions", "resume"]),
 ]
 
 SVG_BLOCKS = '''<svg viewBox="0 0 560 270" role="img" aria-label="A table is a folder with a manifest and immutable Parquet blocks" class="enb-diagram">
@@ -230,33 +238,34 @@ def highlight(code, lexer="python"):
 
 
 def make_data(folder):
-    """24 synthetic raw images (8 and 16 bits, named with their geometry as enb expects), twelve text files, and the
-    zip plugin."""
+    """60 synthetic raw images (8 and 16 bits, three sizes, named with their geometry as enb expects), 150 text files,
+    and the zip plugin."""
     import numpy as np
     rng = np.random.default_rng(3)
-    y, x = np.mgrid[0:192, 0:192]
-    makers = dict(
-        gradient=lambda r: x * r.uniform(0.3, 0.9) + y * r.uniform(0.1, 0.6) + r.normal(0, r.uniform(1, 8), x.shape),
-        noisy=lambda r: 128 + r.normal(0, r.uniform(8, 60), x.shape),
-        rings=lambda r: 128 + 90 * np.sin(np.hypot(x - 96, y - 96) / r.uniform(4, 14)) + r.normal(0, r.uniform(2, 14), x.shape),
-        stripes=lambda r: 128 + 100 * np.sign(np.sin(x / r.uniform(5, 20))) + r.normal(0, r.uniform(1, 10), x.shape))
     os.makedirs(os.path.join(folder, "datasets"))
-    for i in range(24):
+    for i in range(60):
+        side = (160, 224, 288)[i % 3]
+        y, x = np.mgrid[0:side, 0:side]
+        makers = dict(
+            gradient=lambda r: x * r.uniform(0.3, 0.9) + y * r.uniform(0.1, 0.6) + r.normal(0, r.uniform(1, 8), x.shape),
+            noisy=lambda r: 128 + r.normal(0, r.uniform(8, 60), x.shape),
+            rings=lambda r: 128 + 90 * np.sin(np.hypot(x - side / 2, y - side / 2) / r.uniform(4, 14)) + r.normal(0, r.uniform(2, 14), x.shape),
+            stripes=lambda r: 128 + 100 * np.sign(np.sin(x / r.uniform(5, 20))) + r.normal(0, r.uniform(1, 10), x.shape))
         kind = list(makers)[i % 4]
         data = makers[kind](rng)
-        sixteen = i % 3 == 2
+        sixteen = i % 5 == 4
         if sixteen:
             data = data * 250 + rng.normal(0, 40, x.shape)
         dtype, type_name = ("<u2", "u16le") if sixteen else ("u1", "u8be")
         data.clip(0, 2 ** (16 if sixteen else 8) - 1).astype(dtype).tofile(
-            os.path.join(folder, "datasets", f"{kind}{i:02d}-{type_name}-1x192x192.raw"))
+            os.path.join(folder, "datasets", f"{kind}{i:02d}-{type_name}-1x{side}x{side}.raw"))
     os.makedirs(os.path.join(folder, "texts"))
-    words = "the of and to in is that for it as was with be by on not he this are or his from at which".split()
-    for i in range(12):
-        lines = int(rng.integers(5, 60))
-        with open(os.path.join(folder, "texts", f"text_{i:02d}.txt"), "w") as file:
-            for _ in range(lines):
-                file.write(" ".join(rng.choice(words, int(rng.integers(3, 14)))) + "\n")
+    words = np.array("the of and to in is that for it as was with be by on not he this are or his from at which".split()
+                     + [f"word{k}" for k in range(2000)])
+    for i in range(150):
+        rows = rng.choice(words, (int(rng.integers(20000, 50000)), 9), p=None)
+        with open(os.path.join(folder, "texts", f"text_{i:03d}.txt"), "w") as file:
+            file.write("\n".join(" ".join(row) for row in rows) + "\n")
     subprocess.run([sys.executable, "-m", "enb", "install", "zip", "plugins"], cwd=folder, check=True,
                    env=dict(os.environ, PYTHONPATH=os.path.dirname(HERE)), stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL)
@@ -282,8 +291,35 @@ def record_gif(name, code, show, folder, hidden):
     subprocess.run([sys.executable, ENB_GIF, "record", "--size", EXECUTIONS[name], "--out", cast, "--cwd", folder,
                     "--", "bash", "-c", command], check=True, env=environment, stdout=subprocess.DEVNULL)
     subprocess.run([sys.executable, ENB_GIF, "render", cast, "--out", gif, "--title", "enb run", "--speed", "1",
-                    "--fps", "6", "--font-size", "15", "--max-kb", "700", "--hold", "3.5"], check=True, stdout=subprocess.DEVNULL)
+                    "--fps", "6", "--font-size", "16", "--max-kb", "2000", "--hold", "3.5"], check=True, stdout=subprocess.DEVNULL)
     return f"{name}.gif"
+
+
+def spreadsheet_screenshot(folder, store):
+    """Export the table with ``enb csv`` and open the CSV in LibreOffice Calc (under a virtual display): a real screenshot.
+    Return the file name of the png."""
+    subprocess.run([sys.executable, "-m", "enb", "csv", f"persistence/{store}"], cwd=folder, check=True,
+                   env=dict(os.environ, PYTHONPATH=os.path.dirname(HERE)), stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)
+    csv_path = glob.glob(os.path.join(folder, "persistence", "*.csv"))[0]
+    raw = os.path.join(folder, "calc.png")
+    script = os.path.join(folder, "calc.sh")
+    with open(script, "w") as file:
+        file.write(f'''#!/bin/bash
+export HOME=$(mktemp -d)
+soffice --calc --norestore --nologo --nolockcheck --infilter="CSV:44,34,76,1,1/9/3/9/4/9" "{csv_path}" >/dev/null 2>&1 &
+sleep 14
+xdotool mousemove 1335 126 click 1   # closes the notice about the interface plugins
+sleep 2
+import -window root "{raw}"
+kill %1 2>/dev/null
+''')
+    subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1400x520x24", "bash", script], check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    image = Image.open(raw).convert("RGB")
+    image.quantize(colors=128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(
+        os.path.join(OUT_DIR, "csv.png"), optimize=True)
+    return "csv.png"
 
 
 def last_box(text):
@@ -364,15 +400,15 @@ def slide_html(title, code_html, side_html, output=None, wide=False, goal=None, 
 
 
 PANEL_TITLES = {
-    "flexible": "Flexible: any computer-based experiment",
+    "flexible": "Flexible: any computer-based experiment, parallelized",
     "reproducible": "Reproducible: containers, multiplatform results, standard formats and libraries",
-    "plotting": "Plotting: ready for publications",
+    "plotting": "Easy plotting: ready for publications",
     "multisession": "Multisession: live progress, compute only what is new",
 }
 
 
 #: Slides whose output reads better below the code than next to it
-STACKED = {"layout", "store_blocks", "store_copy", "table"}
+STACKED = {"layout", "store_blocks", "store_copy", "table", "csv", "sessions"}
 
 
 def number_examples(slides):
@@ -436,6 +472,7 @@ def main():
         read_code = f'import pandas as pd\n\ndf = pd.read_parquet("persistence/{store}")\nprint(df.shape)\n'
         shape = pd.read_parquet(os.path.join(workdir, "persistence", store)).shape
         listing = store_listing(workdir, store)
+        csv_png = spreadsheet_screenshot(workdir, store)
     html_slides = {}
     for name, (title, code, output, side, gif) in by_name.items():
         if side:
@@ -450,6 +487,11 @@ def main():
         "Copy the folder, and anything that reads Parquet can use it",
         highlight(read_code), SVG_COPY, output=f"{shape}", goal=GOALS["store_copy"],
         side_label="In short", stack=True)
+    html_slides["csv"] = slide_html(
+        "CSV on demand: the same table opens in any spreadsheet",
+        highlight(f"$ enb csv persistence/{store}\n", "bash"),
+        f'<img src="_static/frontpage/gallery/{csv_png}" alt="The CSV of the experiment opened in LibreOffice Calc">',
+        goal=GOALS["csv"], label="Command", side_label="Opened in a spreadsheet", stack=True)
     for name, slide in OTHER_SLIDES.items():
         html_slides[name] = slide_html(slide["title"], highlight(slide["code"], slide["lexer"]) if slide["code"] else "",
                                        slide["side"], wide=not slide["code"], goal=GOALS.get(name),

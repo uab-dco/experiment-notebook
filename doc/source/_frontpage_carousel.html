@@ -1,5 +1,5 @@
 <div class="enb-panel" data-panel="flexible">
-<h2 class="enb-panel-title">Flexible: any computer-based experiment</h2>
+<h2 class="enb-panel-title">Flexible: any computer-based experiment, parallelized</h2>
 <div class="enb-carousel">
 <div class="enb-slides">
 <figure class="enb-slide">
@@ -9,7 +9,7 @@
         <span class="n">points</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">rand</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
         <span class="k">return</span> <span class="mi">4</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">hypot</span><span class="p">(</span><span class="o">*</span><span class="n">points</span><span class="o">.</span><span class="n">T</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">)</span>
 
-<span class="n">df</span> <span class="o">=</span> <span class="n">MonteCarloPi</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="p">[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">1000</span><span class="p">,</span> <span class="mi">100000</span><span class="p">])</span>
+<span class="n">df</span> <span class="o">=</span> <span class="n">MonteCarloPi</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="nb">range</span><span class="p">(</span><span class="mi">10</span><span class="o">**</span><span class="mi">4</span><span class="p">,</span> <span class="mi">4</span> <span class="o">*</span> <span class="mi">10</span><span class="o">**</span><span class="mi">6</span><span class="p">,</span> <span class="mi">10</span><span class="o">**</span><span class="mi">4</span><span class="p">))</span>
 </pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/pi.gif" alt="Terminal capture: enb run s0 -v"></div>
   <div class="enb-slide-plot"></div>
 </figure>
@@ -21,6 +21,9 @@
 
     <span class="k">def</span><span class="w"> </span><span class="nf">column_words</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
         <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="nb">open</span><span class="p">(</span><span class="n">index</span><span class="p">)</span><span class="o">.</span><span class="n">read</span><span class="p">()</span><span class="o">.</span><span class="n">split</span><span class="p">())</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">column_unique_words</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+        <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="nb">set</span><span class="p">(</span><span class="nb">open</span><span class="p">(</span><span class="n">index</span><span class="p">)</span><span class="o">.</span><span class="n">read</span><span class="p">()</span><span class="o">.</span><span class="n">split</span><span class="p">()))</span>
 
 <span class="n">df</span> <span class="o">=</span> <span class="n">TextStats</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="n">glob</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"texts/*.txt"</span><span class="p">))</span>
 </pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/texts.gif" alt="Terminal capture: enb run s0 -v"></div>
@@ -71,7 +74,7 @@ $ enb run                # in a container, the same everywhere
   <div class="enb-slide-code"><div class="enb-section">Files on disk</div><div class="highlight"><pre><span></span>persistence/
     MyExperiment.parquet/
         _manifest.json                        2.1 KB
-        block_9444bf7c30fa4f2c839d6483c03a915b.parquet   18.0 KB
+        block_24d4f857da794be59b51c91bc888e765.parquet   35.6 KB
 </pre></div></div>
   <div class="enb-slide-plot"><div class="enb-section">How it is stored</div><svg viewBox="0 0 560 270" role="img" aria-label="A table is a folder with a manifest and immutable Parquet blocks" class="enb-diagram">
   <rect x="8" y="8" width="544" height="254" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
@@ -92,7 +95,7 @@ $ enb run                # in a container, the same everywhere
 
 <span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_parquet</span><span class="p">(</span><span class="s2">"persistence/MyExperiment.parquet"</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">df</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
-</pre></div><div class="enb-section">Output</div><pre class="enb-output">(120, 24)</pre></div>
+</pre></div><div class="enb-section">Output</div><pre class="enb-output">(300, 24)</pre></div>
   <div class="enb-slide-plot"><div class="enb-section">In short</div><svg viewBox="0 0 560 270" role="img" aria-label="Copy the folder to another computer and read it with any Parquet tool" class="enb-diagram">
   <rect x="8" y="40" width="190" height="190" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
   <text x="24" y="70" class="d-title">your computer</text>
@@ -111,6 +114,12 @@ $ enb run                # in a container, the same everywhere
 </svg></div>
 </figure>
 <figure class="enb-slide enb-slide-stack">
+  <h3 class="enb-slide-title enb-slide-title-wide" title="CSV on demand: the same table opens in any spreadsheet">CSV for any spreadsheet</h3>
+  <div class="enb-slide-code"><div class="enb-section">Command</div><div class="highlight"><pre><span></span>$<span class="w"> </span>enb<span class="w"> </span>csv<span class="w"> </span>persistence/MyExperiment.parquet
+</pre></div></div>
+  <div class="enb-slide-plot"><div class="enb-section">Opened in a spreadsheet</div><img src="_static/frontpage/gallery/csv.png" alt="The CSV of the experiment opened in LibreOffice Calc"></div>
+</figure>
+<figure class="enb-slide enb-slide-stack">
   <h3 class="enb-slide-title enb-slide-title-wide" title="Tables for your paper, as an image and as LaTeX">Example 1: LaTeX tables for the paper, and CSV</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericJointAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
     <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
@@ -127,19 +136,11 @@ $ enb run                # in a container, the same everywhere
 </div>
 </div>
 <div class="enb-panel" data-panel="plotting">
-<h2 class="enb-panel-title">Plotting: ready for publications</h2>
+<h2 class="enb-panel-title">Easy plotting: ready for publications</h2>
 <div class="enb-carousel">
 <div class="enb-slides">
 <figure class="enb-slide">
-  <h3 class="enb-slide-title enb-slide-title-wide" title="Bars: the mean of a column for each group">Example 1: Compare the codecs at a glance</h3>
-  <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
-    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span> <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"bpppc"</span><span class="p">],</span> <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span>
-    <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"hbar"</span><span class="p">)</span>
-</pre></div></div>
-  <div class="enb-slide-plot"><div class="enb-section">Output</div><img src="_static/frontpage/gallery/hbar.png" alt="Bars: the mean of a column for each group"></div>
-</figure>
-<figure class="enb-slide">
-  <h3 class="enb-slide-title enb-slide-title-wide" title="Any two columns: rate against time, one color per codec">Example 2: Rate against time, one color per codec</h3>
+  <h3 class="enb-slide-title enb-slide-title-wide" title="Any two columns: rate against time, one color per codec">Example 1: Rate against time, one color per codec</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">TwoNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
     <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span> <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"bpppc"</span><span class="p">,</span> <span class="s2">"compression_time_seconds"</span><span class="p">)],</span>
     <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span> <span class="n">legend_column_count</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
@@ -148,7 +149,7 @@ $ enb run                # in a container, the same everywhere
   <div class="enb-slide-plot"><div class="enb-section">Output</div><img src="_static/frontpage/gallery/scatter.png" alt="Any two columns: rate against time, one color per codec"></div>
 </figure>
 <figure class="enb-slide">
-  <h3 class="enb-slide-title enb-slide-title-wide" title="Boxplots, with the individual samples">Example 3: The spread over the images, not only the mean</h3>
+  <h3 class="enb-slide-title enb-slide-title-wide" title="Boxplots, with the individual samples">Example 2: The spread over the images, not only the mean</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">analyzer</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span>
 <span class="n">analyzer</span><span class="o">.</span><span class="n">show_individual_samples</span> <span class="o">=</span> <span class="kc">True</span>
 <span class="n">analyzer</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
@@ -157,8 +158,32 @@ $ enb run                # in a container, the same everywhere
 </pre></div></div>
   <div class="enb-slide-plot"><div class="enb-section">Output</div><img src="_static/frontpage/gallery/boxplot.png" alt="Boxplots, with the individual samples"></div>
 </figure>
+<figure class="enb-slide enb-slide-stack">
+  <h3 class="enb-slide-title enb-slide-title-wide" title="Tables for your paper, as an image and as LaTeX">Example 3: LaTeX tables for the paper, and CSV</h3>
+  <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericJointAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
+    <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"task_label"</span><span class="p">,</span> <span class="s2">"type_name"</span><span class="p">,</span> <span class="s2">"compression_ratio"</span><span class="p">)])</span>
+</pre></div></div>
+  <div class="enb-slide-plot"><div class="enb-section">Output</div><img src="_static/frontpage/gallery/table.png" alt="Tables for your paper, as an image and as LaTeX"></div>
+</figure>
 <figure class="enb-slide">
-  <h3 class="enb-slide-title enb-slide-title-wide" title="Distributions, grouped by any column">Example 4: Do 8-bit and 16-bit images behave differently?</h3>
+  <h3 class="enb-slide-title enb-slide-title-wide" title="Each codec against a baseline">Example 4: Each codec against a baseline: LZMA level 5</h3>
+  <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span> <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"bpppc"</span><span class="p">],</span> <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span>
+    <span class="n">reference_group</span><span class="o">=</span><span class="s2">"LZMA level 5"</span><span class="p">,</span> <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"hbar"</span><span class="p">)</span>
+</pre></div></div>
+  <div class="enb-slide-plot"><div class="enb-section">Output</div><img src="_static/frontpage/gallery/baseline.png" alt="Each codec against a baseline"></div>
+</figure>
+<figure class="enb-slide">
+  <h3 class="enb-slide-title enb-slide-title-wide" title="Bars: the mean of a column for each group">Example 5: Compare the codecs at a glance</h3>
+  <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span> <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"bpppc"</span><span class="p">],</span> <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span>
+    <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"hbar"</span><span class="p">)</span>
+</pre></div></div>
+  <div class="enb-slide-plot"><div class="enb-section">Output</div><img src="_static/frontpage/gallery/hbar.png" alt="Bars: the mean of a column for each group"></div>
+</figure>
+<figure class="enb-slide">
+  <h3 class="enb-slide-title enb-slide-title-wide" title="Distributions, grouped by any column">Example 6: Do 8-bit and 16-bit images behave differently?</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
     <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span> <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"space_saving_percent"</span><span class="p">],</span>
     <span class="n">group_by</span><span class="o">=</span><span class="s2">"type_name"</span><span class="p">,</span> <span class="n">combine_groups</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
@@ -167,7 +192,7 @@ $ enb run                # in a container, the same everywhere
   <div class="enb-slide-plot"><div class="enb-section">Output</div><img src="_static/frontpage/gallery/histogram.png" alt="Distributions, grouped by any column"></div>
 </figure>
 <figure class="enb-slide">
-  <h3 class="enb-slide-title enb-slide-title-wide" title="Lines, one per group">Example 5: Does the entropy predict what a codec reaches?</h3>
+  <h3 class="enb-slide-title enb-slide-title-wide" title="Lines, one per group">Example 7: Does the entropy predict what a codec reaches?</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">TwoNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
     <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span> <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"entropy_1B_bps"</span><span class="p">,</span> <span class="s2">"bpppc"</span><span class="p">)],</span>
     <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span> <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"line"</span><span class="p">)</span>
@@ -175,23 +200,15 @@ $ enb run                # in a container, the same everywhere
   <div class="enb-slide-plot"><div class="enb-section">Output</div><img src="_static/frontpage/gallery/line.png" alt="Lines, one per group"></div>
 </figure>
 <figure class="enb-slide">
-  <h3 class="enb-slide-title enb-slide-title-wide" title="Colormaps of a value over two columns">Example 6: Time as a function of two image properties</h3>
+  <h3 class="enb-slide-title enb-slide-title-wide" title="Colormaps of a value over two columns">Example 8: Time as a function of two image properties</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumeric2DAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
     <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
     <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"entropy_1B_bps"</span><span class="p">,</span> <span class="s2">"compression_time_seconds"</span><span class="p">,</span> <span class="s2">"bpppc"</span><span class="p">)])</span>
 </pre></div></div>
   <div class="enb-slide-plot"><div class="enb-section">Output</div><img src="_static/frontpage/gallery/colormap.png" alt="Colormaps of a value over two columns"></div>
 </figure>
-<figure class="enb-slide enb-slide-stack">
-  <h3 class="enb-slide-title enb-slide-title-wide" title="Tables for your paper, as an image and as LaTeX">Example 7: LaTeX tables for the paper, and CSV</h3>
-  <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericJointAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
-    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
-    <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"task_label"</span><span class="p">,</span> <span class="s2">"type_name"</span><span class="p">,</span> <span class="s2">"compression_ratio"</span><span class="p">)])</span>
-</pre></div></div>
-  <div class="enb-slide-plot"><div class="enb-section">Output</div><img src="_static/frontpage/gallery/table.png" alt="Tables for your paper, as an image and as LaTeX"></div>
-</figure>
 <figure class="enb-slide">
-  <h3 class="enb-slide-title enb-slide-title-wide" title="Styles: the same plot for an IEEE paper">Example 8: The same figure, IEEE journal style</h3>
+  <h3 class="enb-slide-title enb-slide-title-wide" title="Styles: the same plot for an IEEE paper">Example 9: The same figure, IEEE journal style</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">analyzer</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
     <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span> <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"space_saving_percent"</span><span class="p">],</span>
     <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span> <span class="n">style_list</span><span class="o">=</span><span class="p">[</span><span class="s2">"ieee"</span><span class="p">],</span>
@@ -211,18 +228,16 @@ $ enb run                # in a container, the same everywhere
 <h2 class="enb-panel-title">Multisession: live progress, compute only what is new</h2>
 <div class="enb-carousel">
 <div class="enb-slides">
-<figure class="enb-slide enb-slide-wide">
-  <h3 class="enb-slide-title enb-slide-title-free" title="Session 1: the first 1200 images are computed">Session 1: the first 1200 images are computed</h3>
+<figure class="enb-slide enb-slide-wide enb-slide-stack">
+  <h3 class="enb-slide-title enb-slide-title-free" title="Add data, run again">Run, add data, run again: only what is new is computed</h3>
   
-  <div class="enb-slide-plot"><img class="enb-execution" src="_static/frontpage/session1.gif" alt="enb run s0 -v: 1200 rows computed"></div>
-</figure>
-<figure class="enb-slide enb-slide-wide">
-  <h3 class="enb-slide-title enb-slide-title-free" title="Session 2, later: 100 new images are added">Session 2, later: 100 new images are added; the 1200 stored rows load at once, only the new ones are computed</h3>
-  
-  <div class="enb-slide-plot"><img class="enb-execution" src="_static/frontpage/session2.gif" alt="enb run s0 -v: 1200 rows loaded, 100 computed"></div>
+  <div class="enb-slide-plot"><p class="enb-session-line">Session 1: 1200 images, all computed</p>
+<img class="enb-execution" src="_static/frontpage/session1.gif" alt="enb run s0 -v: 1200 rows computed">
+<p class="enb-session-line">Session 2: 100 new images, 1200 rows loaded, 100 computed</p>
+<img class="enb-execution" src="_static/frontpage/session2.gif" alt="enb run s0 -v: 1200 rows loaded, 100 computed"></div>
 </figure>
 <figure class="enb-slide">
-  <h3 class="enb-slide-title enb-slide-title-wide" title="New datasets: reuse everything already computed">New datasets: only their rows are computed</h3>
+  <h3 class="enb-slide-title enb-slide-title-wide" title="New datasets or new stages: reuse everything already computed">New datasets or new stages: only what is new is computed</h3>
   <div class="enb-slide-code"><div class="enb-section">Commands</div><div class="highlight"><pre><span></span>$<span class="w"> </span>enb<span class="w"> </span>run<span class="w"> </span>s0<span class="w">     </span><span class="c1"># the first 1200 images</span>
 $<span class="w"> </span>cp<span class="w"> </span>more/*<span class="w"> </span>datasets/
 $<span class="w"> </span>enb<span class="w"> </span>run<span class="w"> </span>s0<span class="w">     </span><span class="c1"># 1200 rows loaded at once,</span>
@@ -232,7 +247,7 @@ $<span class="w"> </span>enb<span class="w"> </span>clean<span class="w">      <
 </pre></div></div>
   <div class="enb-slide-plot"><ul class="enb-points">
   <li>Work in sessions: run a part, look at it, add more.</li>
-  <li><strong>New datasets:</strong> only their rows are computed.</li>
+  <li><strong>New datasets or new stages:</strong> only what is new is computed.</li>
   <li><strong>New column:</strong> only that column is computed.</li>
   <li>Interrupted? Run it again: it continues from what was saved.</li>
 </ul></div>
