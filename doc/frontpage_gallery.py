@@ -319,12 +319,13 @@ def slide_html(title, code_html, side_html, output=None, wide=False, goal=None, 
     title goes above."""
     heading = f'<h3 class="enb-slide-title" title="{html.escape(title)}">{html.escape(goal or title)}</h3>'
     if code_html:
-        parts = [heading, '<div class="enb-section">Python code</div>', code_html]
+        parts = ([] if side_html else [heading]) + ['<div class="enb-section">Python code</div>', code_html]
         if progress:
             parts += ['<div class="enb-section">Progress</div>', f'<pre class="enb-progress">{html.escape(progress)}</pre>']
         if output:
             parts += ['<div class="enb-section">Output</div>', f'<pre class="enb-output">{html.escape(output)}</pre>']
-        code_block, outside = '<div class="enb-slide-code">' + "".join(parts) + "</div>", ""
+        code_block = '<div class="enb-slide-code">' + "".join(parts) + "</div>"
+        outside = heading.replace("enb-slide-title", "enb-slide-title enb-slide-title-wide") if side_html else ""
         if side_html:
             side_html = '<div class="enb-section">Output</div>' + side_html
     else:

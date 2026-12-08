@@ -303,3 +303,6 @@ body:has(.enb-hero) .wy-nav-content { max-width: none; }
 .enb-slide-code .enb-progress { margin: 0; padding: 0.4em 0.7em; background: #2f2f2f; color: #e8e8e8; border-radius: 6px; font-size: 0.62em;
     line-height: 1.25; overflow-x: auto; white-space: pre; width: fit-content; max-width: 100%; box-sizing: border-box; }
 .enb-slide-code .enb-output { margin-top: 0; }
+.enb-slide { align-items: start; }
+.enb-slide-title-wide { width: auto; min-width: 0; grid-column: 1 / -1; text-align: left; }
+.enb-slide-plot img { margin-top: 0; }
