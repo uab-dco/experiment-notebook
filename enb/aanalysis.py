@@ -3493,6 +3493,7 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
             range=common_range,
             bins=self.analyzer.bin_count)
         histogram /= np.clip(counts, 1, None)
+        histogram[counts == 0] = np.nan  # bins without data are not shown (they are not a value of zero)
 
         try:
             vmin = kwargs["column_to_properties"][data_column_name].plot_min

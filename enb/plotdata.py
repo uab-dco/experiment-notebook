@@ -690,8 +690,8 @@ class Histogram2D(PlottableData2D):
         :param y_edges: the edges of the histogram along the y axis.
         :param matrix_values: values of the histogram (2d array of dimensions
           given by the length of x_edges and y_edges).
-        :param no_data_color: color shown when no counts are found in a bin
-        :param bad_data_color: color shown when nan is found in a bin
+        :param no_data_color: color shown in the bins without data (nan values); with the default, they are transparent
+        :param bad_data_color: color shown for the values above vmax
         :param vmin: minimum value considered in the histogram
         :param vmax: minimum value considered in the histogram
         :param kwargs: additional parameters passed to the parent class
@@ -718,7 +718,7 @@ class Histogram2D(PlottableData2D):
                 else self.color_map).copy()
         cmap.set_under(color=self.no_data_color)
         cmap.set_over(color=self.bad_data_color)
-        cmap.set_bad(color=self.bad_data_color)
+        cmap.set_bad(color=self.no_data_color)
 
         axes_image = axes.imshow(self.matrix_values.swapaxes(0,1), cmap=cmap,
                                  origin=self.origin,

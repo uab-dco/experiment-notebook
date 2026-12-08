@@ -2,6 +2,7 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Fix (colormaps):** the bins of `ScalarNumeric2DAnalyzer` colormaps without data were drawn as a value of zero (the lowest color); they are now empty (transparent, `no_data_color`). `bad_data_color` applies only to the values above the maximum.
 - **Change (`enb install` updates the dependencies):** the pip dependencies of a plugin or template are installed with `pip install --upgrade`, so they are up to date. A pip failure now stops with `enb.plugins.PipInstallError` (a clean message in the CLI) that suggests doing the installation in a stage of its own.
 - **Change (`enb.plugins.install` from scripts):** when the plugin is already present, the dependencies that are missing, or whose version does not satisfy the requirement, are installed (nothing is downloaded if they are fine); new parameter `update_dependencies` (default True). The page about stages documents installing in a separate `s0_install.py` stage.
 - **Documentation:** the cluster page (`cluster_setup`) is rewritten for `enb run --ssh_csv`: requirements, the cluster CSV, running, data outside the project, firewall, troubleshooting and how to move from the former mechanism.
