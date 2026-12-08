@@ -239,12 +239,20 @@ class PlotSpec:
     #: Number of columns that the spec takes: 1 (each is plotted on its own), 2 (x, y) or 3 (x, y, color)
     column_count = 1
 
-    def __init__(self, *columns, group_by=None, baseline=None, where=None, **options):
+    def __init__(self, *columns, group_by=None, baseline=None, where=None, facet_by=None, **options):
         """
         :param columns: names of the column(s) to plot.
         :param group_by: name of the column that defines the groups (e.g. "task_label").
         :param baseline: name of the group that the others are compared to.
         :param where: a pandas query string or a function DataFrame -> DataFrame that selects the rows of this plot.
+        :param facet_by: name of a column: the figure is then a grid of panels, one for each of its values, each
+          with the groups (series) of `group_by`, e.g. ``enb.Line("bpp", "psnr", group_by="codec", facet_by="corpus")``.
+          The groups have the same color and marker in all panels, the axes are shared and there is one legend
+          above the panels. Its options (keywords, with the other options): `facet_columns` (panels per row;
+          default, the smaller of the number of panels and 3), `share_x` and `share_y` (default True),
+          `panel_labels` (True for "(a) corpus = X", a format string with the fields `letter`, `index`, `value` and
+          `column`, a function value -> title, or False), `facet_order` (list with the order of the panel values;
+          default, natural order) and `facet_legend` ("shared", "each" or None). At most 12 panels.
         :param options: other options of the analyzer or of the figure.
         """
         if not columns:
@@ -259,6 +267,7 @@ class PlotSpec:
         if "modify" in options:
             options["modify_axes"] = options.pop("modify")
         self.group_by, self.baseline, self.where, self.options = group_by, baseline, where, options
+        self.facet_by = facet_by
 
     @property
     def target_columns(self):
@@ -423,12 +432,17 @@ class Analysis:
             analyzer = getattr(enb.aanalysis, spec.analyzer_name)()
             render_kwargs = {}
             for key, value in spec.options.items():
-                if hasattr(analyzer, key) and not callable(getattr(analyzer, key)):
+                # The figure size of a grid of panels is always an option of the figure (for the other plots, an
+                # existing `fig_width=` keeps being set as an attribute of the analyzer, as it always was)
+                if (hasattr(analyzer, key) and not callable(getattr(analyzer, key))
+                        and not (spec.facet_by is not None and key in ("fig_width", "fig_height"))):
                     setattr(analyzer, key, value)
                 else:
                     render_kwargs[key] = value
             if self.style:
                 render_kwargs.setdefault("style_list", [self.style])
+            if spec.facet_by is not None:
+                render_kwargs["facet_by"] = spec.facet_by
             self.requests.append(analyzer.plan(
                 full_df=df, target_columns=spec.target_columns, group_by=spec.group_by,
                 reference_group=spec.baseline, selected_render_modes=[spec.render_mode],

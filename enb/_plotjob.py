@@ -103,6 +103,21 @@ class PlotConfig:
 
 
 @dataclasses.dataclass
+class FacetConfig:
+    """Options of the figures that are a grid of panels (`facet_by`), see :func:`enb.render.render_plds_by_panel`.
+    They are not part of :class:`PlotConfig`, whose options all belong to the one-column figures as well."""
+    # Panels per row (None: min(number of panels, 3))
+    facet_columns: int = None
+    # Share the x and y axes (limits and tick labels) of all panels
+    share_x: bool = True
+    share_y: bool = True
+    # Panel titles: True ("(a) column = value"), False/None (none), a format string or a function value -> title
+    panel_labels: typing.Any = True
+    # "shared": one legend above all panels; "each": one legend in each panel; None: no legend
+    facet_legend: str = "shared"
+
+
+@dataclasses.dataclass
 class PlotResult:
     """Outcome of drawing one job (returned by the worker, which never raises)."""
     label: str
@@ -127,6 +142,9 @@ class PlotBatchError(Exception):
         super().__init__(f"{len(self.failures)} plot(s) failed:\n" + "\n".join(
             f"  {label}: {message}" for label, message in self.failures))
 
+
+#: Options that only the figures with panels (`facet_by`) have, and that live in FacetConfig
+FACET_OPTIONS = tuple(f.name for f in dataclasses.fields(FacetConfig))
 
 #: Options of the renderer that are bound to the data and live in PlotJob, not in PlotConfig
 DATA_SIDE_OPTIONS = ("group_name_order", "color_by_group_name", "y_labels_by_group_name", "x_tick_list",
@@ -159,6 +177,16 @@ class PlotJob:
     y_tick_label_list: list = None
     # Additional plottable data drawn in every subplot
     extra_plds: typing.Sequence = ()
+    # -- facets: if pds_by_panel is not None, the job draws a grid of panels (see enb.render.render_plds_by_panel)
+    # and pds_by_group_name is empty. Panel value -> {group name -> list of PlottableData}, in display order
+    pds_by_panel: dict = None
+    # Name of the column that defines the panels, and the options of the grid
+    facet_column: str = None
+    facet: FacetConfig = None
+    # Panel value -> dict with some of x_min, x_max, y_min, y_max (axis limits of that panel)
+    panel_limits: dict = None
+    # Render mode that produced the data (informative; e.g. "boxplot")
+    render_mode: str = None
 
     @classmethod
     def from_render_kwargs(cls, render_kwargs, label=""):
@@ -181,24 +209,34 @@ class PlotJob:
                    label=label or os.path.basename(job_kwargs["output_path"]), **job_kwargs)
 
     def render_kwargs(self):
-        """The keyword arguments of :func:`enb.render.render_plds_by_group` that draw this job."""
+        """The keyword arguments of :func:`enb.render.render_plds_by_group` that draw this job (those of
+        :func:`enb.render.render_plds_by_panel` if the job has panels)."""
         kwargs = {f.name: getattr(self.config, f.name) for f in dataclasses.fields(self.config)}
         kwargs.update({name: getattr(self, name) for name in DATA_SIDE_OPTIONS})
         kwargs.update(
-            output_plot_path=self.output_path, pds_by_group_name=self.pds_by_group_name,
+            output_plot_path=self.output_path,
             column_properties=self.column_properties,
             global_x_label=self.global_x_label, global_y_label=self.global_y_label)
+        if self.pds_by_panel is None:
+            kwargs["pds_by_group_name"] = self.pds_by_group_name
+        else:
+            kwargs.update({f.name: getattr(self.facet or FacetConfig(), f.name)
+                           for f in dataclasses.fields(FacetConfig)})
+            kwargs.update(pds_by_panel=self.pds_by_panel, facet_column=self.facet_column,
+                          panel_limits=self.panel_limits)
         return kwargs
 
     def weight(self):
         """Rough relative cost, used to start the most expensive figures first."""
         total = 1
-        for plds in self.pds_by_group_name.values():
-            for pld in plds:
-                try:
-                    total += len(pld.x_values)
-                except (AttributeError, TypeError):
-                    total += 1
+        groups = [self.pds_by_group_name] if self.pds_by_panel is None else list(self.pds_by_panel.values())
+        for pds_by_group_name in groups:
+            for plds in pds_by_group_name.values():
+                for pld in plds:
+                    try:
+                        total += len(pld.x_values)
+                    except (AttributeError, TypeError):
+                        total += 1
         return total
 
     def to_bytes(self):
@@ -221,7 +259,10 @@ class PlotJob:
                 os.chdir(os.path.expanduser(enb.parallel_ray.remote_project_path()))
             else:
                 os.chdir(options.project_root)
-            enb.render.render_plds_by_group(**self.render_kwargs())
+            if self.pds_by_panel is None:
+                enb.render.render_plds_by_group(**self.render_kwargs())
+            else:
+                enb.render.render_plds_by_panel(**self.render_kwargs())
             return PlotResult(self.label, self.output_path, True, time.perf_counter() - started, os.getpid(),
                               started=started_epoch, finished=time.time())
         except Exception as ex:

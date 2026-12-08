@@ -2,6 +2,7 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **New (plots, facets):** `facet_by="column"` (in `enb.Line`, `Scatter`, `Boxplot`, `Histogram`, `Bars`, `DictLine` and in `plan`/`get_df` of the analyzers) draws a grid of panels, one per value of the column, each with the series of `group_by`: same color and marker per group in every panel, shared axes, one legend above the grid and panel titles such as "(a) corpus = X". Options `facet_columns`, `share_x`, `share_y`, `panel_labels`, `facet_order` and `facet_legend` (see the Facets section of the analysis page). Without `facet_by` nothing changes.
 - Documentation: the multisession panel of the front page explains `save_period` (results saved every 15 minutes by default, `--save_period` in seconds).
 - **New (cohorts from iterables):** the cohorts of an `enb.Dataset` can be defined by an iterable of globs or paths (list, set, generator, pandas Series; relative to the root or absolute; a path named explicitly is included even if it is hidden) or by a function without arguments that returns one and is called every time the files are needed; an iterator or generator is read once.
 - **New (option `--cohort`):** `enb run 1 --cohort scenes,masks` (or `cohort` in an `enb.ini`) restricts every `enb.Dataset` of the stage to those cohorts; a dataset that has none of the names is an error that lists its cohorts. A cohort chosen in the code (`data["scenes"]`) is not affected.

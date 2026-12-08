@@ -758,6 +758,50 @@ then one can use f as the reference group, which results in plotting f(x)-f(x), 
 
 .. figure:: _static/analysis_gallery/TwoNumericAnalyzer-functions-line-withreference.png
 
+.. _sec_facets:
+
+Facets: a grid of panels
+------------------------
+
+`group_by` selects the series (one per group) and `facet_by` adds a second grouping that selects the *panel*: the
+figure is a grid with one subplot per value of that column, each showing the groups of `group_by`. This is the
+"small multiples" figure of many papers: the same group has the same color and marker in every panel, the axes are
+shared (tick labels only in the outer panels), there is a single legend above all the panels, and the panels are
+titled "(a) corpus = aerial", "(b) corpus = medical", and so on. In the declarative interface:
+
+.. code-block:: python
+
+    analysis = enb.Analysis(df=results, style="ieee")
+    analysis.plot(enb.Line(
+        "bpp", "psnr", group_by="codec", facet_by="corpus", fig_width=7.16, fig_height=2.5,
+        x_min=0, x_max=4.25, y_min=22, y_max=49,
+        global_x_label="Bits per pixel", global_y_label="PSNR (dB)"))
+
+.. figure:: _static/facets_example.png
+
+   Output of ``doc/facets_example.py`` (synthetic data, `ieee` style, 7.16 in wide, three panels in one row).
+
+`facet_by` is accepted by ``enb.Scatter``, ``enb.Line``, ``enb.Boxplot``, ``enb.Histogram``, ``enb.Bars`` and
+``enb.DictLine`` and, with the same name, by the `plan` and `get_df` methods of |ScalarNumericAnalyzer|,
+|TwoNumericAnalyzer| and |DictNumericAnalyzer| (``analyzer.get_df(..., group_by="codec", facet_by="corpus")``). It
+combines with `where`, `baseline`, `extra` and `style`; `modify` is called once with the axes of each panel. The
+other options are:
+
+- `facet_columns`: panels per row (default: the number of panels, at most 3; the rows are computed). Unused cells of
+  the last row stay empty. Without `fig_height`, the height grows with the number of rows.
+- `share_x`, `share_y` (default True): the panels share their limits (computed over all of them, so that the panels
+  can be compared); with False, each panel has its own.
+- `panel_labels`: True for "(a) corpus = value", a format string with the fields `letter`, `index`, `value` and
+  `column` (``"({letter}) {value}"``), a function ``value -> title``, or False for no titles.
+- `facet_order`: list with the order of the panels (default: the natural order of the values).
+- `facet_legend`: "shared" (default), one legend above the panels, with the series of the groups; "each", a legend
+  inside every panel; None, no legend.
+
+Groups appear in the same order in every panel (`group_name_order`, or else the natural order), and counts are not
+shown in their names, since they would differ from panel to panel. A column with more than 12 distinct values
+(`max_facet_count`) or that does not exist is an error that names it. The analysis tables of each panel are written to
+their own subfolder of the analysis folder, and the returned dataframe has all the panels, in the column `facet_value`.
+
 
 Customizing plot appearance
 ---------------------------
