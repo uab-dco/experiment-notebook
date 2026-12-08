@@ -38,9 +38,13 @@ document.addEventListener("DOMContentLoaded", function () {
             timer = setInterval(function () { if (!interacted) { show(current + 1); } }, 4500);
         }
         function pause() { clearInterval(timer); timer = null; }
+        /* Any click, touch, key or swipe on the carousel stops the autoplay for good. */
+        function stop() { interacted = true; pause(); }
+        ["pointerdown", "touchstart", "keydown", "wheel"].forEach(function (name) {
+            carousel.addEventListener(name, stop, {passive: true});
+        });
         carousel.addEventListener("mouseenter", pause);
-        carousel.addEventListener("mouseleave", play);
-        carousel.addEventListener("touchstart", function () { interacted = true; pause(); }, {passive: true});
+        carousel.addEventListener("mouseleave", function () { if (!interacted) { play(); } });
         mark();
         play();
     });

@@ -1,0 +1,105 @@
+<h3 class="enb-figs-title">Figures out: a minimal, runnable example per kind of plot</h3>
+<div class="enb-carousel">
+<div class="enb-slides">
+<figure class="enb-slide">
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">enb</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+
+<span class="n">iris</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="s2">"input_csv/iris_dataset.csv"</span><span class="p">)</span>
+
+<span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">iris</span><span class="p">,</span>
+    <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"petal_length"</span><span class="p">],</span>
+    <span class="n">group_by</span><span class="o">=</span><span class="s2">"class"</span><span class="p">,</span>
+    <span class="n">combine_groups</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"histogram"</span><span class="p">)</span>
+</pre></div></div>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/histogram.png" alt="Histograms of a column, by group" loading="lazy"></div>
+  <figcaption>Histograms of a column, by group <span>(ScalarNumericAnalyzer)</span></figcaption>
+</figure>
+<figure class="enb-slide">
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">enb</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+
+<span class="n">iris</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="s2">"input_csv/iris_dataset.csv"</span><span class="p">)</span>
+
+<span class="n">analyzer</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">TwoNumericAnalyzer</span><span class="p">()</span>
+<span class="n">analyzer</span><span class="o">.</span><span class="n">show_linear_regression</span> <span class="o">=</span> <span class="kc">True</span>
+<span class="n">analyzer</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">iris</span><span class="p">,</span>
+    <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"sepal_width"</span><span class="p">,</span> <span class="s2">"petal_length"</span><span class="p">)],</span>
+    <span class="n">group_by</span><span class="o">=</span><span class="s2">"class"</span><span class="p">,</span>
+    <span class="n">legend_column_count</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
+    <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"scatter"</span><span class="p">)</span>
+</pre></div></div>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/scatter.png" alt="Scatter plot with a regression line per group" loading="lazy"></div>
+  <figcaption>Scatter plot with a regression line per group <span>(TwoNumericAnalyzer)</span></figcaption>
+</figure>
+<figure class="enb-slide">
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">enb</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+
+<span class="n">iris</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="s2">"input_csv/iris_dataset.csv"</span><span class="p">)</span>
+
+<span class="n">analyzer</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span>
+<span class="n">analyzer</span><span class="o">.</span><span class="n">show_individual_samples</span> <span class="o">=</span> <span class="kc">True</span>
+<span class="n">analyzer</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">iris</span><span class="p">,</span>
+    <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"petal_length"</span><span class="p">],</span>
+    <span class="n">group_by</span><span class="o">=</span><span class="s2">"class"</span><span class="p">,</span>
+    <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"boxplot"</span><span class="p">)</span>
+</pre></div></div>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/boxplot.png" alt="Boxplots with the individual samples" loading="lazy"></div>
+  <figcaption>Boxplots with the individual samples <span>(ScalarNumericAnalyzer)</span></figcaption>
+</figure>
+<figure class="enb-slide">
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">enb</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+
+<span class="n">functions</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="s2">"input_csv/function.csv"</span><span class="p">)</span>
+
+<span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">TwoNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">functions</span><span class="p">,</span>
+    <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"x"</span><span class="p">,</span> <span class="s2">"f(x)"</span><span class="p">)],</span>
+    <span class="n">group_by</span><span class="o">=</span><span class="s2">"f"</span><span class="p">,</span>
+    <span class="n">reference_group</span><span class="o">=</span><span class="s2">"2·x"</span><span class="p">,</span>
+    <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"line"</span><span class="p">)</span>
+</pre></div></div>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/line.png" alt="Lines compared to a reference group" loading="lazy"></div>
+  <figcaption>Lines compared to a reference group <span>(TwoNumericAnalyzer)</span></figcaption>
+</figure>
+<figure class="enb-slide">
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">enb</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+
+<span class="n">data</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="s2">"input_csv/2d_data_example.csv"</span><span class="p">)</span>
+
+<span class="n">analyzer</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumeric2DAnalyzer</span><span class="p">()</span>
+<span class="n">analyzer</span><span class="o">.</span><span class="n">bin_count</span> <span class="o">=</span> <span class="mi">10</span>
+<span class="n">analyzer</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">data</span><span class="p">,</span>
+    <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"x"</span><span class="p">,</span> <span class="s2">"y"</span><span class="p">,</span> <span class="s2">"value"</span><span class="p">)])</span>
+</pre></div></div>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/colormap.png" alt="Colormap of a value over two columns" loading="lazy"></div>
+  <figcaption>Colormap of a value over two columns <span>(ScalarNumeric2DAnalyzer)</span></figcaption>
+</figure>
+<figure class="enb-slide">
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">enb</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+
+<span class="n">sales</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="s2">"input_csv/continent_data_example.csv"</span><span class="p">)</span>
+
+<span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericJointAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">sales</span><span class="p">,</span>
+    <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"Color"</span><span class="p">,</span> <span class="s2">"Origin"</span><span class="p">,</span> <span class="s2">"Price"</span><span class="p">)])</span>
+</pre></div></div>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/table.png" alt="A table of average values, as an image and as LaTeX" loading="lazy"></div>
+  <figcaption>A table of average values, as an image and as LaTeX <span>(ScalarNumericJointAnalyzer)</span></figcaption>
+</figure>
+</div>
+<div class="enb-controls">
+<button type="button" class="enb-prev" aria-label="Previous example">&#10094;</button>
+<div class="enb-dots"></div>
+<button type="button" class="enb-next" aria-label="Next example">&#10095;</button>
+</div>
+</div>
