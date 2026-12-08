@@ -12,9 +12,20 @@ import enb.cluster as cluster
 import enb.project as project
 
 CSV = """# comment
-address,node_ip,node_interface,head_ip,head_interface,engine,image,cpu_limit
-node4,192.0.2.2,eno1,192.0.2.1,enp7s0,,,8
-other,192.0.2.3,eth3,192.0.2.1,enp8s0,docker,registry/x:1,
+address,node_ip,engine,image,cpu_limit
+head,192.0.2.1,,,
+node4,192.0.2.2,,,8
+other,192.0.2.3,docker,registry/x:1,
+"""
+#: The addresses of the computer that runs `enb run` in the tests: the row of the head of CSV
+HEAD = ["192.0.2.1"]
+#: Like CSV, but the head is the loopback address, which every computer has (for tests that run `enb run`)
+LOOPBACK_CSV = CSV.replace("192.0.2.1", "127.0.0.1")
+
+#: A cluster file in the former format (one row per remote node, the head not included)
+FORMER_CSV = """address,node_ip,node_interface,head_ip,head_interface
+node4,192.0.2.2,eno1,192.0.2.1,enp7s0
+other,192.0.2.3,eth3,192.0.2.1,enp8s0
 """
 
 
@@ -31,7 +42,7 @@ class TestClusterCsv(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
     def test_read(self):
-        nodes = cluster.read_cluster_csv(write(self.tmp.name, "c.csv", CSV))
+        nodes = cluster.read_cluster_csv(write(self.tmp.name, "c.csv", CSV), HEAD)
         self.assertEqual(2, len(nodes))
         self.assertEqual(cluster.ClusterNode("node4", "192.0.2.2", "192.0.2.1", "podman", None, 8, detect_engine=True),
                          nodes[0])
@@ -42,31 +53,29 @@ class TestClusterCsv(unittest.TestCase):
 
     def test_missing_column(self):
         with self.assertRaisesRegex(ValueError, "node_ip"):
-            cluster.read_cluster_csv(write(self.tmp.name, "c.csv", "address,cpu_limit\na,3\n"))
+            cluster.read_cluster_csv(write(self.tmp.name, "c.csv", "address,cpu_limit\na,3\n"), HEAD)
         with self.assertRaisesRegex(ValueError, "address"):
-            cluster.read_cluster_csv(write(self.tmp.name, "c.csv", "node_ip,head_ip\n10.0.0.1,10.0.0.2\n"))
+            cluster.read_cluster_csv(write(self.tmp.name, "c.csv", "node_ip,cpu_limit\n10.0.0.1,3\n"), HEAD)
 
-    def test_former_format_is_read_with_a_warning_and_has_no_head_row(self):
-        cluster._warned_legacy_format.clear()
-        with mock.patch.object(enb.logger, "warn") as warn:
-            definition = cluster.read_cluster(write(self.tmp.name, "c.csv", CSV))
-            cluster.read_cluster(write(self.tmp.name, "c.csv", CSV))  # only warned once per file
-        self.assertEqual(1, warn.call_count)
-        self.assertIn("deprecated", warn.call_args[0][0])
-        self.assertIsNone(definition.head)
-        self.assertEqual({"192.0.2.1"}, {n.head_ip for n in definition.nodes})
+    def test_former_format_is_refused_with_the_new_format_explained(self):
+        for text in (FORMER_CSV, "address,node_ip,head_ip\nnode4,192.0.2.2,192.0.2.1\n",
+                     "address,node_ip,node_interface\nnode4,192.0.2.2,eno1\n"):
+            path = write(self.tmp.name, "c.csv", text)
+            for function in (cluster.read_cluster, cluster.read_cluster_csv):
+                with self.assertRaises(ValueError) as context:
+                    function(path, HEAD)
+                message = str(context.exception)
+                self.assertIn("former format", message)
+                self.assertIn("one row per node", message)
+                self.assertIn("head", message)
+                self.assertIn("address, node_ip", message)
 
     def test_empty_value_and_bad_address(self):
-        header = "address,node_ip,node_interface,head_ip,head_interface\n"
+        header = "address,node_ip\nhead,192.0.2.1\n"
         with self.assertRaisesRegex(ValueError, "node_ip"):
-            cluster.read_cluster_csv(write(self.tmp.name, "c.csv", header + "a,,i,h,j\n"))
+            cluster.read_cluster_csv(write(self.tmp.name, "c.csv", header + "a,\n"), HEAD)
         with self.assertRaisesRegex(ValueError, "address"):
-            cluster.read_cluster_csv(write(self.tmp.name, "c.csv", header + "-oProxyCommand=x,n,i,h,j\n"))
-
-    def test_different_head_ips(self):
-        header = "address,node_ip,node_interface,head_ip,head_interface\n"
-        with self.assertRaisesRegex(ValueError, "head_ip"):
-            cluster.read_cluster_csv(write(self.tmp.name, "c.csv", header + "a,n1,i,h1,j\nb,n2,i,h2,j\n"))
+            cluster.read_cluster_csv(write(self.tmp.name, "c.csv", header + "-oProxyCommand=x,192.0.2.2\n"), HEAD)
 
     def test_script_options(self):
         self.assertIsNone(cluster.cluster_csv_path(["--x", "1"]))
@@ -138,7 +147,7 @@ class TestOneFileForEveryNode(unittest.TestCase):
         self.assertEqual(["b"], [n.address for n in definition.nodes])
         self.assertIsNone(cluster.filters_json(definition.nodes))
 
-    def test_no_deprecation_warning_and_no_interface_columns(self):
+    def test_no_warning_is_issued(self):
         with mock.patch.object(enb.logger, "warn") as warn:
             cluster.read_cluster(self.path, ["10.0.0.1"])
         warn.assert_not_called()
@@ -401,7 +410,7 @@ class TestClusterFromIni(unittest.TestCase):
         enb_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         with tempfile.TemporaryDirectory() as tmp:
             write(tmp, "s0_a.py", "")
-            write(tmp, "cluster.csv", CSV)
+            write(tmp, "cluster.csv", LOOPBACK_CSV)
             write(tmp, "enb.ini", "[enb.config.options]\nssh_cluster_csv_path = cluster.csv\n")
             env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(tmp, "config"), XDG_CACHE_HOME=os.path.join(tmp, "cache"),
                        PYTHONPATH=enb_root + os.pathsep + os.environ.get("PYTHONPATH", ""))
@@ -409,7 +418,7 @@ class TestClusterFromIni(unittest.TestCase):
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
         self.assertEqual(0, result.returncode, result.stdout)
         output = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout).replace("\n", "").replace("'", "")
-        for expected in ("--network=host", "ENB_CLUSTER_HEAD_IP=192.0.2.1", "node4 true", "ray start --block",
+        for expected in ("--network=host", "ENB_CLUSTER_HEAD_IP=127.0.0.1", "node4 true", "ray start --block",
                          "port 11000:11999 proto tcp"):
             self.assertIn(re.sub(r"\s+", "", expected), re.sub(r"\s+", "", output))
 
@@ -431,7 +440,7 @@ class TestRealEntryPoint(unittest.TestCase):
                                            "if __name__ == '__main__':\n    main()\n")
             os.chmod(script, 0o755)
             write(project_dir, "s0_a.py", "")
-            write(project_dir, "cluster.csv", CSV)
+            write(project_dir, "cluster.csv", LOOPBACK_CSV)
             write(project_dir, "enb.ini", "[enb.config.options]\nssh_cluster_csv_path = cluster.csv\n")
             env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(tmp, "config"), XDG_CACHE_HOME=os.path.join(tmp, "cache"),
                        PYTHONPATH=enb_root + os.pathsep + os.environ.get("PYTHONPATH", ""))
@@ -440,7 +449,7 @@ class TestRealEntryPoint(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout)
         output = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout).replace("\n", "").replace("'", "")
         self.assertIn("node4true", re.sub(r"\s+", "", output))
-        self.assertIn("ENB_CLUSTER_HEAD_IP=192.0.2.1", re.sub(r"\s+", "", output))
+        self.assertIn("ENB_CLUSTER_HEAD_IP=127.0.0.1", re.sub(r"\s+", "", output))
 
 
 class TestNodeFilter(unittest.TestCase):
@@ -449,23 +458,23 @@ class TestNodeFilter(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
     def read(self, text):
-        header = "address,node_ip,node_interface,head_ip,head_interface,datasets\n"
-        return cluster.read_cluster_csv(write(self.tmp.name, "c.csv", header + text))
+        header = "address,node_ip,datasets\nhead,10.0.0.1,\n"
+        return cluster.read_cluster_csv(write(self.tmp.name, "c.csv", header + text), ["10.0.0.1"])
 
     def test_default_and_star_match_everything(self):
         import enb.parallel_ray as parallel_ray
-        nodes = self.read("a,10.0.0.2,i,10.0.0.1,j,\nb,10.0.0.3,i,10.0.0.1,j,*\n")
+        nodes = self.read("a,10.0.0.2,\nb,10.0.0.3,*\n")
         self.assertEqual([".*", ".*"], [n.pattern for n in nodes])
         self.assertIsNone(cluster.filters_json(nodes))
         self.assertEqual([], cluster.filter_summary(nodes))
         self.assertTrue(parallel_ray.path_matches("raw/c1/x/a.raw", ".*"))
         # without the datasets column at all
-        nodes = cluster.read_cluster_csv(write(self.tmp.name, "d.csv", CSV))
+        nodes = cluster.read_cluster_csv(write(self.tmp.name, "d.csv", CSV), HEAD)
         self.assertEqual(".*", nodes[0].pattern)
 
     def test_regular_expression_with_alternatives_and_commas(self):
         import enb.parallel_ray as parallel_ray
-        nodes = self.read('a,10.0.0.2,i,10.0.0.1,j,"mhdc|aviris_moffett|x{1,3}y"\n')
+        nodes = self.read('a,10.0.0.2,"mhdc|aviris_moffett|x{1,3}y"\n')
         self.assertEqual("mhdc|aviris_moffett|x{1,3}y", nodes[0].pattern)
         for path, expected in (("raw/cohort3/mhdc/s.raw", True), ("mask-fire/cohort3/mhdc/s.raw", True),
                                ("raw/cohort1/aviris_moffett/z.raw", True), ("raw/cohort2/landsat8/z.raw", False),
@@ -474,11 +483,11 @@ class TestNodeFilter(unittest.TestCase):
 
     def test_invalid_regular_expression_is_an_error_at_startup(self):
         with self.assertRaisesRegex(ValueError, "Invalid regular expression"):
-            self.read("a,10.0.0.2,i,10.0.0.1,j,(unclosed\n")
+            self.read("a,10.0.0.2,(unclosed\n")
 
     def test_summary_json_and_resources(self):
         import enb.parallel_ray as parallel_ray
-        nodes = self.read("a,10.0.0.2,i,10.0.0.1,j,mhdc\nb,10.0.0.3,i,10.0.0.1,j,\n")
+        nodes = self.read("a,10.0.0.2,mhdc\nb,10.0.0.3,\n")
         self.assertEqual([dict(node_ip="10.0.0.2", pattern="mhdc"), dict(node_ip="10.0.0.3", pattern=".*")],
                          __import__("json").loads(cluster.filters_json(nodes)))
         summary = " ".join(cluster.filter_summary(nodes))
@@ -510,14 +519,14 @@ class TestNodeFilter(unittest.TestCase):
 
     def test_nodes_get_their_resources_in_the_start_command(self):
         import json
-        nodes = self.read("a,10.0.0.2,i,10.0.0.1,j,mhdc\nb,10.0.0.3,i,10.0.0.1,j,\n")
+        nodes = self.read("a,10.0.0.2,mhdc\nb,10.0.0.3,\n")
         remote_cluster = cluster.Cluster(nodes, "podman", "img", self.tmp.name, 11000, 1000)
         resources = remote_cluster.node_resources(nodes[0])
         self.assertEqual({"enb_grp_1", "enb_grp_3"}, set(resources))
         command = cluster.node_start_command(nodes[0], "img", self.tmp.name, 11000, 1000, resources=resources)
         self.assertIn("--resources=", command)
         self.assertIn("enb_grp_1", command)
-        unfiltered = self.read("a,10.0.0.2,i,10.0.0.1,j,\n")
+        unfiltered = self.read("a,10.0.0.2,\n")
         self.assertIsNone(cluster.Cluster(unfiltered, "podman", "img", self.tmp.name, 11000, 1000)
                           .node_resources(unfiltered[0]))
         import enb.parallel_ray as parallel_ray
@@ -660,9 +669,9 @@ class TestRunTokenOptions(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             csv_path = os.path.join(tmp, "cluster.csv")
             with open(csv_path, "w") as csv_file:
-                csv_file.write("address,node_ip,node_interface,head_ip,head_interface\n"
-                               "node4,192.0.2.2,eno1,192.0.2.1,enp7s0\n")
-            remote_cluster, extra_args = project._create_cluster(csv_path, [], "podman", tmp, [], dry_run=False)
+                csv_file.write("address,node_ip\nhead,192.0.2.1\nnode4,192.0.2.2\n")
+            with mock.patch.object(cluster, "local_addresses", return_value=set(HEAD)):
+                remote_cluster, extra_args = project._create_cluster(csv_path, [], "podman", tmp, [], dry_run=False)
             try:
                 token_file = os.path.join(remote_cluster.status_dir, cluster.RAY_TOKEN_FILE_NAME)
                 with open(token_file) as token_text:
@@ -793,7 +802,63 @@ class TestManagedHead(unittest.TestCase):
         with mock.patch.dict(os.environ):
             os.environ.pop(parallel_ray.CLUSTER_HEAD_IP_VARIABLE, None)
             self.assertIsNone(parallel_ray.managed_head_ip())
-            self.assertNotEqual("/work", parallel_ray.remote_project_path())
+
+
+class TestNotStartedByEnbRun(unittest.TestCase):
+    """A script that selects a cluster CSV but was not started by `enb run` fails with instructions."""
+
+    def run_script(self, args, ini=None, managed=False):
+        import subprocess
+        import sys
+        enb_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with tempfile.TemporaryDirectory() as tmp:
+            write(tmp, "cluster.csv", LOOPBACK_CSV)
+            script = write(tmp, "script.py", "import enb\nprint('SCRIPT-RAN')\n")
+            if ini:
+                write(tmp, "enb.ini", ini)
+            env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(tmp, "config"),
+                       XDG_CACHE_HOME=os.path.join(tmp, "cache"),
+                       PYTHONPATH=enb_root + os.pathsep + os.environ.get("PYTHONPATH", ""))
+            env.pop("ENB_CLUSTER_HEAD_IP", None)
+            result = subprocess.run([sys.executable, script, *args], cwd=tmp, env=env, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True, check=False)
+        return result
+
+    def test_option_in_the_command_line_fails_at_startup(self):
+        result = self.run_script(["--ssh_csv", "cluster.csv"])
+        self.assertNotEqual(0, result.returncode)
+        self.assertNotIn("SCRIPT-RAN", result.stdout)
+        self.assertIn("enb run", " ".join(result.stdout.split()))
+        self.assertIn("--ssh_csv", result.stdout)
+
+    def test_option_in_an_ini_file_fails_at_startup(self):
+        result = self.run_script([], ini="[enb.config.options]\nssh_cluster_csv_path = cluster.csv\n")
+        self.assertNotEqual(0, result.returncode)
+        self.assertNotIn("SCRIPT-RAN", result.stdout)
+        self.assertIn("enb run", " ".join(result.stdout.split()))
+
+    def test_no_cluster_selected_runs_normally(self):
+        result = self.run_script([])
+        self.assertEqual(0, result.returncode, result.stdout)
+        self.assertIn("SCRIPT-RAN", result.stdout)
+
+    def test_ray_is_enabled_only_in_a_script_started_by_enb_run(self):
+        import enb.parallel_ray as parallel_ray
+        options = enb.config.options
+        previous = options.ssh_cluster_csv_path
+        self.addCleanup(setattr, options, "ssh_cluster_csv_path", previous)
+        with tempfile.TemporaryDirectory() as tmp:
+            options.ssh_cluster_csv_path = write(tmp, "c.csv", CSV)
+            with mock.patch.dict(os.environ):
+                os.environ.pop(parallel_ray.CLUSTER_HEAD_IP_VARIABLE, None)
+                with mock.patch.object(enb, "is_enb_cli", False):
+                    with self.assertRaisesRegex(RuntimeError, "enb run"):
+                        parallel_ray.is_ray_enabled()
+                # the enb command itself (`enb run` on the host) never runs ray
+                with mock.patch.object(enb, "is_enb_cli", True):
+                    self.assertFalse(parallel_ray.is_ray_enabled())
+                options.ssh_cluster_csv_path = None
+                self.assertFalse(parallel_ray.is_ray_enabled())
 
 
 class TestRunWithCluster(unittest.TestCase):
@@ -806,7 +871,7 @@ class TestRunWithCluster(unittest.TestCase):
             project_dir = os.path.join(tmp, "proj")
             os.makedirs(project_dir)
             write(project_dir, "s0_a.py", "")
-            csv_path = write(tmp, "c.csv", CSV)
+            csv_path = write(tmp, "c.csv", LOOPBACK_CSV)
             env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(tmp, "config"), XDG_CACHE_HOME=os.path.join(tmp, "cache"),
                        PYTHONPATH=enb_root + os.pathsep + os.environ.get("PYTHONPATH", ""))
             result = subprocess.run([sys.executable, "-m", "enb", "run", "--dry-run", "0", "--ssh_csv", csv_path],
@@ -814,9 +879,9 @@ class TestRunWithCluster(unittest.TestCase):
                                     text=True, check=False)
         self.assertEqual(0, result.returncode, result.stdout)
         output = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout).replace("\n", "").replace("'", "")
-        for expected in ("--network=host", "ENB_CLUSTER_HEAD_IP=192.0.2.1", csv_path + ":ro", "node4 true",
-                         "rsync", "ray start --block", "sudo ufw allow from 192.0.2.1",
-                         "sudo ufw allow from 192.0.2.2", "deprecated"):
+        for expected in ("--network=host", "ENB_CLUSTER_HEAD_IP=127.0.0.1", csv_path + ":ro", "node4 true",
+                         "rsync", "ray start --block", "sudo ufw allow from 127.0.0.1",
+                         "sudo ufw allow from 192.0.2.2"):
             self.assertIn(re.sub(r"\s+", "", expected), re.sub(r"\s+", "", output))
 
 

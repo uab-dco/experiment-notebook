@@ -1214,7 +1214,7 @@ def _create_cluster(cluster_csv, script_args, engine, project_dir, mounts, dry_r
         remote_cluster.write_head_token()
     filters = enb.cluster.filters_json(nodes)
     extra_args = (["-e", f"{enb.parallel_ray.CLUSTER_FILTERS_VARIABLE}={filters}"] if filters else [])
-    if definition.head is not None and definition.head.cpu_limit:
+    if definition.head.cpu_limit:
         extra_args += ["-e", f"{enb.parallel_ray.CLUSTER_HEAD_CPUS_VARIABLE}={definition.head.cpu_limit}"]
     extra_args += ["--network=host", "-e", f"{enb.parallel_ray.CLUSTER_HEAD_IP_VARIABLE}={remote_cluster.head_ip}",
                   "-e", f"{enb.parallel_ray.CLUSTER_NODES_VARIABLE}={len(nodes)}",

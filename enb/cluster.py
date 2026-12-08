@@ -32,9 +32,8 @@ The cluster CSV is the same file in every node of the cluster. It has one row pe
 - ``image`` (optional): an image of the node to use instead of the project image, which then is not sent.
 - ``engine`` (optional): the container engine of the node. By default, podman if the node has it and else docker.
 
-The former format, deprecated, has one row per remote node and the columns ``address``, ``node_ip``, ``node_interface``,
-``head_ip`` and ``head_interface`` (the interfaces are ignored now) and the optional ones: it is still read, with a
-warning.
+A file in the former format (one row per remote node, with the columns ``head_ip``, ``node_interface`` and
+``head_interface``) is not read anymore: it raises a ValueError that explains the format above.
 """
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/19"
@@ -61,10 +60,9 @@ import psutil
 import enb
 
 REQUIRED_COLUMNS = ("address", "node_ip")
-#: The columns of the former format with one row per remote node, which are required in it (the interfaces were too)
-LEGACY_REQUIRED_COLUMNS = ("address", "node_ip", "head_ip")
 OPTIONAL_COLUMNS = ("engine", "image", "cpu_limit", "datasets")
-LEGACY_COLUMNS = ("head_ip", "node_interface", "head_interface")
+#: The columns that only the former format (one row per remote node, the head not included) had
+FORMER_FORMAT_COLUMNS = ("head_ip", "node_interface", "head_interface")
 DEFAULT_NODE_ENGINE = "podman"
 #: Ports that are used by other services of the owner's machines; the ray ports must not include them
 RESERVED_PORTS = (4664, 4665)
@@ -192,8 +190,8 @@ def check_ray_ports(port, count):
 
 @dataclasses.dataclass(frozen=True)
 class ClusterDefinition:
-    """The content of a cluster CSV, seen from the computer that runs `enb run`: its own row (None in the former
-    format, which has no row for the head) and the other nodes, with the address of the head."""
+    """The content of a cluster CSV, seen from the computer that runs `enb run`: its own row (the head) and the
+    other nodes, with the address of the head."""
     head: ClusterNode
     nodes: list
 
@@ -209,9 +207,6 @@ def local_addresses():
                 except ValueError:
                     continue
     return found
-
-
-_warned_legacy_format = set()
 
 
 def _node_from_row(path, row, columns, head_ip):
@@ -242,55 +237,44 @@ def read_cluster(path, addresses=None):
         raise ValueError(f"Cannot read the cluster file {path}: {ex}") from ex
     table.columns = [c.strip() for c in table.columns]
     columns = list(table.columns)
-    legacy = "head_ip" in columns
-    required = LEGACY_REQUIRED_COLUMNS if legacy else REQUIRED_COLUMNS
-    missing = [c for c in required if c not in columns]
+    former = [c for c in FORMER_FORMAT_COLUMNS if c in columns]
+    if former:
+        raise ValueError(
+            f"The cluster file {path} is in the former format (it has the column(s) {', '.join(former)}), which "
+            "is not supported anymore. The file has one row per node, the head (the computer that runs `enb run`) "
+            f"included, with the columns {', '.join(REQUIRED_COLUMNS)} (and optionally {', '.join(OPTIONAL_COLUMNS)}); "
+            "the head is the row whose node_ip is an address of this computer, and the same file is used in every "
+            "node. Remove the columns head_ip, node_interface and head_interface, and add a row for the head.")
+    missing = [c for c in REQUIRED_COLUMNS if c not in columns]
     if missing:
         raise ValueError(f"The cluster file {path} has no column(s) {', '.join(missing)}. It needs "
                          f"{', '.join(REQUIRED_COLUMNS)} (and optionally {', '.join(OPTIONAL_COLUMNS)}).")
-    if legacy:
-        if path not in _warned_legacy_format:
-            _warned_legacy_format.add(path)
-            enb.logger.warn(
-                f"The cluster file {path} uses the former format (one row per remote node, with the columns head_ip, "
-                "node_interface and head_interface), which is deprecated. Use one row per node, the head included "
-                f"and the same file in every node, with the columns {', '.join(REQUIRED_COLUMNS)}: the head is "
-                "the row whose node_ip is an address of this computer.")
-        head_ips = {row["head_ip"].strip() for _, row in table.iterrows()}
-        if "" in head_ips:
-            raise ValueError(f"The cluster file {path} has a row without a value for head_ip.")
-        if len(head_ips) > 1:
-            raise ValueError(f"The cluster file {path} has different head_ip values: the head advertises one "
-                             "address, so it has to be the same in all the rows.")
-        nodes = [_node_from_row(path, row, columns, head_ips.copy().pop()) for _, row in table.iterrows()]
-        head = None
-    else:
-        rows = []
-        for _, row in table.iterrows():
-            node = _node_from_row(path, row, columns, None)
-            try:
-                node = dataclasses.replace(node, node_ip=str(ipaddress.ip_address(node.node_ip)))
-            except ValueError as ex:
-                raise ValueError(f"Invalid node_ip in the cluster file {path} (row {node.address}): "
-                                 f"{node.node_ip!r} is not an IP address.") from ex
-            rows.append(node)
-        repeated = sorted({n.node_ip for n in rows if [m.node_ip for m in rows].count(n.node_ip) > 1})
-        if repeated:
-            raise ValueError(f"The cluster file {path} has the same node_ip in several rows: {', '.join(repeated)}.")
-        mine = set(local_addresses() if addresses is None else addresses)
-        mine = {str(ipaddress.ip_address(a)) for a in mine}
-        matching = [n for n in rows if n.node_ip in mine]
-        listing = ", ".join(f"{n.address} ({n.node_ip})" for n in rows)
-        if not matching:
-            raise ValueError(
-                f"This computer is not in the cluster file {path}: none of its node_ip values ({listing}) is an address "
-                f"of a network interface of this computer (which has {', '.join(sorted(mine)) or 'none'}). `enb run` "
-                "has to be started from one of the nodes of the file.")
-        if len(matching) > 1:
-            raise ValueError(f"More than one row of the cluster file {path} has an address of this computer: "
-                             f"{', '.join(f'{n.address} ({n.node_ip})' for n in matching)}. The head has to be one.")
-        head = matching[0]
-        nodes = [dataclasses.replace(n, head_ip=head.node_ip) for n in rows if n is not head]
+    rows = []
+    for _, row in table.iterrows():
+        node = _node_from_row(path, row, columns, None)
+        try:
+            node = dataclasses.replace(node, node_ip=str(ipaddress.ip_address(node.node_ip)))
+        except ValueError as ex:
+            raise ValueError(f"Invalid node_ip in the cluster file {path} (row {node.address}): "
+                             f"{node.node_ip!r} is not an IP address.") from ex
+        rows.append(node)
+    repeated = sorted({n.node_ip for n in rows if [m.node_ip for m in rows].count(n.node_ip) > 1})
+    if repeated:
+        raise ValueError(f"The cluster file {path} has the same node_ip in several rows: {', '.join(repeated)}.")
+    mine = set(local_addresses() if addresses is None else addresses)
+    mine = {str(ipaddress.ip_address(a)) for a in mine}
+    matching = [n for n in rows if n.node_ip in mine]
+    listing = ", ".join(f"{n.address} ({n.node_ip})" for n in rows)
+    if not matching:
+        raise ValueError(
+            f"This computer is not in the cluster file {path}: none of its node_ip values ({listing}) is an address "
+            f"of a network interface of this computer (which has {', '.join(sorted(mine)) or 'none'}). `enb run` "
+            "has to be started from one of the nodes of the file.")
+    if len(matching) > 1:
+        raise ValueError(f"More than one row of the cluster file {path} has an address of this computer: "
+                         f"{', '.join(f'{n.address} ({n.node_ip})' for n in matching)}. The head has to be one.")
+    head = matching[0]
+    nodes = [dataclasses.replace(n, head_ip=head.node_ip) for n in rows if n is not head]
     if not nodes:
         raise ValueError(f"The cluster file {path} defines no remote node: besides this computer, it needs at "
                          "least one more row.")

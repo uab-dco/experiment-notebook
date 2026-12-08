@@ -517,13 +517,6 @@ class RayOptions:
         _singleton_cli.PositiveIntegerAction.assert_valid_value(value)
         return int(value)
 
-    @OptionsBase.property(action="store_true")
-    def no_remote_mount_needed(self, value):
-        """If this flag is used, the calling script's project root path is assumed to
-        be valid AND synchronized (e.g., via NFS). By default, remote mounting via sshfs and vde2 is employed.
-        """
-        return bool(value)
-
 
 @_singleton_cli.property_class(OptionsBase)
 class LoggingOptions(OptionsBase):
