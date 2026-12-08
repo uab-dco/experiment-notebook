@@ -12,6 +12,7 @@ import importlib
 import inspect
 import shutil
 import requests
+import shlex
 import subprocess
 import textwrap
 import collections
@@ -121,7 +122,9 @@ class Installable(metaclass=InstallableMeta):
         themselves if they declare `required_pip_modules`. Does nothing if the list is empty."""
         if not cls.required_pip_modules:
             return
-        invocation = f"{sys.executable} -m pip install {' '.join(cls.required_pip_modules)}"
+        # Quoted: the command goes through a shell, where `jinja2>=3.1.2` would be a redirection to a file named `=3.1.2`
+        invocation = f"{shlex.quote(sys.executable)} -m pip install " \
+                     f"{' '.join(shlex.quote(m) for m in cls.required_pip_modules)}"
         print(f"Installing pip dependencies of {cls.name} with {repr(invocation)}...")
         status, output = subprocess.getstatusoutput(invocation)
         if status != 0:
