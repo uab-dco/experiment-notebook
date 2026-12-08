@@ -26,20 +26,25 @@ HTML_PATH = os.path.join(HERE, "source", "_frontpage_carousel.html")
 
 # name, title, analyzer, output file pattern, code (what the reader sees is exactly what runs). The slides run in order
 # in one folder, sharing the persistence and the variables: the first one runs the experiment, the others analyze `df`.
-EXPERIMENT = '''\
+# Not shown in the page (see the note under the carousel): the data files, and the table class whose columns are
+# methods, with the compressors as tasks. What the reader sees of the first example is what is written with them.
+PRELUDE = '''\
 import glob
 import time
 import bz2, lzma, zlib
 
 import enb
 
+COMPRESSORS = {"zlib": zlib.compress, "bz2": bz2.compress, "lzma": lambda data, level: lzma.compress(data, preset=level)}
+paths = glob.glob("data/*/*.bin")
+
 
 class Codec(enb.experiment.ExperimentTask):
     """A compressor and its level: one task of the experiment."""
 
-    def __init__(self, name, compress, level):
+    def __init__(self, name, level):
         super().__init__(param_dict=dict(codec=name, level=level))
-        self.compress = lambda data: compress(data, level)
+        self.compress = lambda data: COMPRESSORS[name](data, level)
 
     @property
     def label(self):
@@ -61,16 +66,12 @@ class CompressionExperiment(enb.experiment.Experiment):
         path, _ = self.index_to_path_task(index)
         size = self.get_dataset_info_row(path)["size_bytes"]
         return size / row["compressed_size"]
+'''
 
-
-lzma_compress = lambda data, level: lzma.compress(data, preset=level)
-codecs = [Codec("zlib", zlib.compress, 1), Codec("zlib", zlib.compress, 9),
-          Codec("bz2", bz2.compress, 1), Codec("bz2", bz2.compress, 9),
-          Codec("lzma", lzma_compress, 1), Codec("lzma", lzma_compress, 6)]
-
-experiment = CompressionExperiment(
-    tasks=codecs, dataset_paths=glob.glob("data/*/*.bin"))
-df = experiment.get_df()  # parallel, stored, never recomputed
+EXPERIMENT = '''\
+codecs = [Codec("zlib", 1), Codec("zlib", 9), Codec("bz2", 1),
+          Codec("bz2", 9), Codec("lzma", 1), Codec("lzma", 6)]
+df = CompressionExperiment(tasks=codecs, dataset_paths=paths).get_df()
 
 enb.aanalysis.ScalarNumericAnalyzer().get_df(
     full_df=df,
@@ -80,7 +81,7 @@ enb.aanalysis.ScalarNumericAnalyzer().get_df(
 '''
 
 EXAMPLES = [
-    ("hbar", "An experiment: data files x compressors, columns as methods", "ScalarNumericAnalyzer", "*hbar*", EXPERIMENT),
+    ("hbar", "An experiment: data files x compressors, then its analysis", "ScalarNumericAnalyzer", "*hbar*", EXPERIMENT),
     ("scatter", "Compression ratio against time, one color per compressor", "TwoNumericAnalyzer", "*scatter*", '''\
 enb.aanalysis.TwoNumericAnalyzer().get_df(
     full_df=df,
@@ -141,7 +142,7 @@ def make_data(folder):
             file.write(data)
 
 
-def run_example(name, pattern, code, folder, namespace):
+def run_example(name, pattern, code, folder, namespace, hidden=""):
     """Execute the code in the shared folder and return the path of the (png) figure it wrote."""
     import enb
     cwd = os.getcwd()
@@ -150,7 +151,7 @@ def run_example(name, pattern, code, folder, namespace):
         enb.config.options.plot_dir = os.path.join(folder, "plots", name)
         enb.config.options.analysis_dir = os.path.join(folder, "analysis", name)
         enb.config.options.persistence_dir = os.path.join(folder, "persistence")
-        exec(compile(code, f"<{name}>", "exec"), namespace)
+        exec(compile(hidden + code, f"<{name}>", "exec"), namespace)
     finally:
         os.chdir(cwd)
     found = sorted(glob.glob(os.path.join(folder, "plots", name, "**", pattern + ".png"), recursive=True))
@@ -166,7 +167,7 @@ def main():
         make_data(workdir)
         namespace = {"__name__": "__main__"}
         for name, title, analyzer, pattern, code in EXAMPLES:
-            figure = Image.open(run_example(name, pattern, code, workdir, namespace)).convert("RGBA")
+            figure = Image.open(run_example(name, pattern, code, workdir, namespace, PRELUDE if name == "hbar" else "")).convert("RGBA")
             background = Image.new("RGBA", figure.size, "white")
             background.alpha_composite(figure)
             figure = background.convert("RGB")
@@ -179,8 +180,11 @@ def main():
   <figcaption>{html.escape(title)} <span>({analyzer})</span></figcaption>
 </figure>''')
     with open(HTML_PATH, "w", encoding="utf-8") as file:
-        file.write('<h3 class="enb-figs-title">A real experiment, then its plots: the code and what it produces (each example continues the previous one)</h3>\n'
+        file.write('<h3 class="enb-figs-title">A real experiment, then its plots: the code and what it produces</h3>\n'
                    '<div class="enb-carousel">\n<div class="enb-slides">\n' + "\n".join(slides) + '\n</div>\n'
+                   '<p class="enb-carousel-note">Omitted here: the data files, and the <code>Codec</code> and '
+                   '<code>CompressionExperiment</code> classes (a table whose columns are methods, see the walkthrough). '
+                   'Each example continues the previous one.</p>\n'
                    '<div class="enb-controls">\n'
                    '<button type="button" class="enb-prev" aria-label="Previous example">&#10094;</button>\n'
                    '<div class="enb-dots"></div>\n'

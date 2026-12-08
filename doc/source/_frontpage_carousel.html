@@ -1,51 +1,10 @@
-<h3 class="enb-figs-title">A real experiment, then its plots: the code and what it produces (each example continues the previous one)</h3>
+<h3 class="enb-figs-title">A real experiment, then its plots: the code and what it produces</h3>
 <div class="enb-carousel">
 <div class="enb-slides">
 <figure class="enb-slide">
-  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">glob</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">bz2</span><span class="o">,</span><span class="w"> </span><span class="nn">lzma</span><span class="o">,</span><span class="w"> </span><span class="nn">zlib</span>
-
-<span class="kn">import</span><span class="w"> </span><span class="nn">enb</span>
-
-
-<span class="k">class</span><span class="w"> </span><span class="nc">Codec</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">experiment</span><span class="o">.</span><span class="n">ExperimentTask</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">"""A compressor and its level: one task of the experiment."""</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="n">compress</span><span class="p">,</span> <span class="n">level</span><span class="p">):</span>
-        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">param_dict</span><span class="o">=</span><span class="nb">dict</span><span class="p">(</span><span class="n">codec</span><span class="o">=</span><span class="n">name</span><span class="p">,</span> <span class="n">level</span><span class="o">=</span><span class="n">level</span><span class="p">))</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">compress</span> <span class="o">=</span> <span class="k">lambda</span> <span class="n">data</span><span class="p">:</span> <span class="n">compress</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">level</span><span class="p">)</span>
-
-    <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">label</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-        <span class="k">return</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">param_dict</span><span class="p">[</span><span class="s1">'codec'</span><span class="p">]</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">param_dict</span><span class="p">[</span><span class="s1">'level'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
-
-
-<span class="k">class</span><span class="w"> </span><span class="nc">CompressionExperiment</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">experiment</span><span class="o">.</span><span class="n">Experiment</span><span class="p">):</span>
-    <span class="nd">@enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">column_function</span><span class="p">(</span>
-        <span class="s2">"compressed_size"</span><span class="p">,</span> <span class="s2">"compression_seconds"</span><span class="p">)</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">set_compression</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
-        <span class="n">path</span><span class="p">,</span> <span class="n">codec</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">index_to_path_task</span><span class="p">(</span><span class="n">index</span><span class="p">)</span>
-        <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="s2">"rb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">file</span><span class="p">:</span>
-            <span class="n">data</span> <span class="o">=</span> <span class="n">file</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
-        <span class="n">start</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">process_time</span><span class="p">()</span>
-        <span class="n">row</span><span class="p">[</span><span class="s2">"compressed_size"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">codec</span><span class="o">.</span><span class="n">compress</span><span class="p">(</span><span class="n">data</span><span class="p">))</span>
-        <span class="n">row</span><span class="p">[</span><span class="s2">"compression_seconds"</span><span class="p">]</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">process_time</span><span class="p">()</span> <span class="o">-</span> <span class="n">start</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="nf">column_compression_ratio</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
-        <span class="n">path</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">index_to_path_task</span><span class="p">(</span><span class="n">index</span><span class="p">)</span>
-        <span class="n">size</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_dataset_info_row</span><span class="p">(</span><span class="n">path</span><span class="p">)[</span><span class="s2">"size_bytes"</span><span class="p">]</span>
-        <span class="k">return</span> <span class="n">size</span> <span class="o">/</span> <span class="n">row</span><span class="p">[</span><span class="s2">"compressed_size"</span><span class="p">]</span>
-
-
-<span class="n">lzma_compress</span> <span class="o">=</span> <span class="k">lambda</span> <span class="n">data</span><span class="p">,</span> <span class="n">level</span><span class="p">:</span> <span class="n">lzma</span><span class="o">.</span><span class="n">compress</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">preset</span><span class="o">=</span><span class="n">level</span><span class="p">)</span>
-<span class="n">codecs</span> <span class="o">=</span> <span class="p">[</span><span class="n">Codec</span><span class="p">(</span><span class="s2">"zlib"</span><span class="p">,</span> <span class="n">zlib</span><span class="o">.</span><span class="n">compress</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="n">Codec</span><span class="p">(</span><span class="s2">"zlib"</span><span class="p">,</span> <span class="n">zlib</span><span class="o">.</span><span class="n">compress</span><span class="p">,</span> <span class="mi">9</span><span class="p">),</span>
-          <span class="n">Codec</span><span class="p">(</span><span class="s2">"bz2"</span><span class="p">,</span> <span class="n">bz2</span><span class="o">.</span><span class="n">compress</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="n">Codec</span><span class="p">(</span><span class="s2">"bz2"</span><span class="p">,</span> <span class="n">bz2</span><span class="o">.</span><span class="n">compress</span><span class="p">,</span> <span class="mi">9</span><span class="p">),</span>
-          <span class="n">Codec</span><span class="p">(</span><span class="s2">"lzma"</span><span class="p">,</span> <span class="n">lzma_compress</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="n">Codec</span><span class="p">(</span><span class="s2">"lzma"</span><span class="p">,</span> <span class="n">lzma_compress</span><span class="p">,</span> <span class="mi">6</span><span class="p">)]</span>
-
-<span class="n">experiment</span> <span class="o">=</span> <span class="n">CompressionExperiment</span><span class="p">(</span>
-    <span class="n">tasks</span><span class="o">=</span><span class="n">codecs</span><span class="p">,</span> <span class="n">dataset_paths</span><span class="o">=</span><span class="n">glob</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"data/*/*.bin"</span><span class="p">))</span>
-<span class="n">df</span> <span class="o">=</span> <span class="n">experiment</span><span class="o">.</span><span class="n">get_df</span><span class="p">()</span>  <span class="c1"># parallel, stored, never recomputed</span>
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">codecs</span> <span class="o">=</span> <span class="p">[</span><span class="n">Codec</span><span class="p">(</span><span class="s2">"zlib"</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="n">Codec</span><span class="p">(</span><span class="s2">"zlib"</span><span class="p">,</span> <span class="mi">9</span><span class="p">),</span> <span class="n">Codec</span><span class="p">(</span><span class="s2">"bz2"</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span>
+          <span class="n">Codec</span><span class="p">(</span><span class="s2">"bz2"</span><span class="p">,</span> <span class="mi">9</span><span class="p">),</span> <span class="n">Codec</span><span class="p">(</span><span class="s2">"lzma"</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="n">Codec</span><span class="p">(</span><span class="s2">"lzma"</span><span class="p">,</span> <span class="mi">6</span><span class="p">)]</span>
+<span class="n">df</span> <span class="o">=</span> <span class="n">CompressionExperiment</span><span class="p">(</span><span class="n">tasks</span><span class="o">=</span><span class="n">codecs</span><span class="p">,</span> <span class="n">dataset_paths</span><span class="o">=</span><span class="n">paths</span><span class="p">)</span><span class="o">.</span><span class="n">get_df</span><span class="p">()</span>
 
 <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
     <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
@@ -53,8 +12,8 @@
     <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span>
     <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"hbar"</span><span class="p">)</span>
 </pre></div></div>
-  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/hbar.png" alt="An experiment: data files x compressors, columns as methods"></div>
-  <figcaption>An experiment: data files x compressors, columns as methods <span>(ScalarNumericAnalyzer)</span></figcaption>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/hbar.png" alt="An experiment: data files x compressors, then its analysis"></div>
+  <figcaption>An experiment: data files x compressors, then its analysis <span>(ScalarNumericAnalyzer)</span></figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">TwoNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
@@ -99,6 +58,7 @@
   <figcaption>Average ratio per kind of data and compressor, as an image and as LaTeX <span>(ScalarNumericJointAnalyzer)</span></figcaption>
 </figure>
 </div>
+<p class="enb-carousel-note">Omitted here: the data files, and the <code>Codec</code> and <code>CompressionExperiment</code> classes (a table whose columns are methods, see the walkthrough). Each example continues the previous one.</p>
 <div class="enb-controls">
 <button type="button" class="enb-prev" aria-label="Previous example">&#10094;</button>
 <div class="enb-dots"></div>
