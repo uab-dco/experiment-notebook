@@ -291,3 +291,4 @@ body:has(.enb-hero) .wy-nav-content { max-width: none; }
 .enb-box-head span { display: block; margin-top: 0.15em; color: #4e4a4a; }
 .enb-box-head-free { width: auto; min-width: 0; grid-column: 1 / -1; text-align: center; border-left: 0; border-radius: 6px; }
 .enb-slide figcaption, .enb-goal { display: none; }
+.enb-box-head { padding: 0.3em 0.8em; font-size: 0.8em; margin-bottom: 0.3em; }

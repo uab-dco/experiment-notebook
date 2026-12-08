@@ -123,25 +123,25 @@ analyzer.get_df(
 
 # What we are trying to do in each example (shown above it, in plain words)
 GOALS = {
-    "pi": "Goal: estimate pi with random points, using more points each time. The row index is the number of points; each column is something computed from it.",
-    "texts": "Goal: describe a folder of text files. Each file is a row, each method that starts with column_ is a measurement.",
-    "provided": "Goal: which of three lossless codecs compresses our images best? enb runs every codec on every image, checks that the image is recovered exactly, and times it.",
-    "sweep": "Goal: does a higher LZMA level pay off? One task per level, the same images, the same measurements.",
-    "subclass": "Goal: add a measure of our own, the space saved, to that experiment. Only the new column is computed.",
-    "hbar": "Goal: compare the codecs at a glance: the mean bits per sample of each.",
-    "scatter": "Goal: look at the trade-off: bits per sample against compression time, one color per codec.",
-    "boxplot": "Goal: see the spread over the images, not only the mean, and every individual image.",
-    "histogram": "Goal: do 8-bit and 16-bit images behave differently? Distribution of the space saved, per image type.",
-    "line": "Goal: does the entropy of an image predict what a codec reaches? One line per codec.",
-    "colormap": "Goal: see how the compression time depends on two properties of the images at once.",
-    "table": "Goal: the numbers for the paper: compression ratio of each codec on each image type.",
-    "ieee": "Goal: the same figure with the style of an IEEE journal, one column wide.",
-    "store_blocks": "Goal: results you can keep and share. Every table is saved as a folder of Parquet files while it is computed.",
-    "store_copy": "Goal: use the results elsewhere. Copy the folder; pandas, R, Spark or DuckDB read it, and enb continues from it.",
-    "layout": "Goal: a project that anyone can run again: the same stages, in the same container, in the same order.",
-    "progress": "Goal: know what is happening while it runs, on every computer of a cluster.",
-    "resume": "Goal: do not recompute. Run a part first, add data later, and only the new work is done.",
-    "resume_gif": "Goal: see the same thing as it runs: two stages, then more images and a third.",
+    "pi": "Estimate pi with more and more random points",
+    "texts": "Describe a folder of text files",
+    "provided": "Which lossless codec is best on our images?",
+    "sweep": "Does a higher LZMA level pay off?",
+    "subclass": "Add our own measure: the space saved",
+    "hbar": "Compare the codecs at a glance",
+    "scatter": "Rate against time, one color per codec",
+    "boxplot": "The spread over the images, not only the mean",
+    "histogram": "Do 8-bit and 16-bit images behave differently?",
+    "line": "Does the entropy predict what a codec reaches?",
+    "colormap": "Time as a function of two image properties",
+    "table": "The numbers for the paper",
+    "ieee": "The same figure, IEEE journal style",
+    "store_blocks": "Results saved as you compute them",
+    "store_copy": "Copy the folder; read it anywhere",
+    "layout": "A project anyone can run again",
+    "progress": "Live progress, on every computer",
+    "resume": "Never recompute: run a part, add data, continue",
+    "resume_gif": "Two stages, then more images",
 }
 
 GIF = '<img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: two stages and one increment">'
@@ -299,8 +299,7 @@ def run_example(name, pattern, code, show, folder, namespace, hidden=""):
 
 def slide_html(title, code_html, side_html, output=None, wide=False, goal=None):
     """One slide. With code, the title and the goal are the head of the code's own box; without it they go above."""
-    head = f'<div class="enb-box-head"><strong>{html.escape(title)}</strong>' \
-           + (f'<span>{html.escape(goal)}</span>' if goal else "") + "</div>"
+    head = f'<div class="enb-box-head" title="{html.escape(title)}"><strong>{html.escape(goal or title)}</strong></div>'
     if code_html:
         code_block = f'<div class="enb-slide-code">{head}{code_html}' \
                      + (f'<pre class="enb-output">{html.escape(output)}</pre>' if output else "") + "</div>"
