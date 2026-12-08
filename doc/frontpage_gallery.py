@@ -142,7 +142,7 @@ GIF = '<img src="_static/frontpage/live_report.gif" alt="The live progress box o
 OTHER_SLIDES = {
     "layout": dict(
         title="A project is a folder of stages, run in a container",
-        lexer="text",
+        lexer="text", label="Project and commands",
         code='''\
 my_project/
     dependencies.txt     # pinned once
@@ -167,7 +167,7 @@ $ enb clean        # remove what enb run keeps
         lexer=None, code=None, side=GIF),
     "resume": dict(
         title="New datasets: reuse everything already computed",
-        lexer="bash",
+        lexer="bash", label="Commands",
         code='''\
 $ enb run s0     # the first 1200 images
 $ cp more/* datasets/
@@ -264,6 +264,30 @@ def make_data(folder):
                    stderr=subprocess.DEVNULL)
 
 
+ENB_GIF = os.environ.get("ENB_GIF", os.path.expanduser("~/tmp/enb/gif_tool/enb_gif.py"))
+#: Examples whose execution is captured as a terminal GIF: name -> size of the terminal (columns x rows)
+EXECUTIONS = {"pi": "92x14", "texts": "92x18", "compression": "100x32"}
+
+
+def record_gif(name, code, show, folder, hidden):
+    """Run the example as a stage script (``s0_<name>.py``, with -v, as ``enb run s0 -v`` does inside its container) in a
+    real terminal, and render the recording as a GIF. Return the file name of the GIF."""
+    script = f"s0_{name}.py"
+    with open(os.path.join(folder, script), "w", encoding="utf-8") as file:
+        file.write(hidden + code + f"\nimport pandas as pd\n"
+                   f"with pd.option_context('display.width', 78, 'display.max_columns', 8, 'display.precision', 3, "
+                   f"'display.max_colwidth', 30):\n    print({show})\n")
+    cast = os.path.join(folder, f"{name}.cast")
+    gif = os.path.join(OUT_DIR, f"{name}.gif")
+    environment = dict(os.environ, PYTHONPATH=os.path.dirname(HERE))
+    command = f"printf '\\033[1m$ enb run s0 -v\\033[0m\\n'; {sys.executable} {script} -v 2>/dev/null"
+    subprocess.run([sys.executable, ENB_GIF, "record", "--size", EXECUTIONS[name], "--out", cast, "--cwd", folder,
+                    "--", "bash", "-c", command], check=True, env=environment, stdout=subprocess.DEVNULL)
+    subprocess.run([sys.executable, ENB_GIF, "render", cast, "--out", gif, "--title", "enb run", "--speed", "1",
+                    "--fps", "6", "--font-size", "15", "--max-kb", "700"], check=True, stdout=subprocess.DEVNULL)
+    return f"{name}.gif"
+
+
 def last_box(text):
     """The last progress box (from its top border to its bottom border) of the captured output, without ANSI codes."""
     text = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", text)
@@ -314,21 +338,24 @@ def run_example(name, pattern, code, show, folder, namespace, hidden=""):
     return figure, output, progress
 
 
-def slide_html(title, code_html, side_html, output=None, wide=False, goal=None, progress=None):
+def slide_html(title, code_html, side_html, output=None, wide=False, goal=None, execution=None,
+               label="Python code", side_label="Output"):
     """One slide. With code: the goal is the title, then the sections "Python code", "Progress" (the final state of the
-    live box, when there is one) and "Output" (the printed result, or the figure at the side). Without code, the
+    "Execution" (a capture of the run in a terminal) and "Output" (the printed result, or the figure at the side). Without code, the
     title goes above."""
     heading = f'<h3 class="enb-slide-title" title="{html.escape(title)}">{html.escape(goal or title)}</h3>'
     if code_html:
-        parts = ([] if side_html else [heading]) + ['<div class="enb-section">Python code</div>', code_html]
-        if progress:
-            parts += ['<div class="enb-section">Progress</div>', f'<pre class="enb-progress">{html.escape(progress)}</pre>']
+        parts = ([] if side_html else [heading]) + [f'<div class="enb-section">{label}</div>', code_html]
+        if execution:
+            parts += ['<div class="enb-section">Execution</div>',
+                      f'<img class="enb-execution" src="_static/frontpage/gallery/{execution}" '
+                      f'alt="Terminal capture: enb run s0 -v">']
         if output:
             parts += ['<div class="enb-section">Output</div>', f'<pre class="enb-output">{html.escape(output)}</pre>']
         code_block = '<div class="enb-slide-code">' + "".join(parts) + "</div>"
         outside = heading.replace("enb-slide-title", "enb-slide-title enb-slide-title-wide") if side_html else ""
-        if side_html:
-            side_html = '<div class="enb-section">Output</div>' + side_html
+        if side_html and side_label:
+            side_html = f'<div class="enb-section">{side_label}</div>' + side_html
     else:
         code_block, outside = "", heading.replace("enb-slide-title", "enb-slide-title enb-slide-title-free")
     return f'''<figure class="enb-slide{" enb-slide-wide" if wide else ""}">
@@ -345,6 +372,17 @@ PANEL_TITLES = {
     "progress": "Progress: live, on every computer",
     "multisession": "Multisession: new datasets, compute only what is new",
 }
+
+
+def number_examples(slides):
+    """Prefix the examples of a panel with "Example 1:", "Example 2:"..."""
+    out, count = [], 0
+    for slide in slides:
+        if "@EX@" in slide:
+            count += 1
+            slide = slide.replace("@EX@", f"Example {count}:")
+        out.append(slide)
+    return out
 
 
 def carousel_html(key, slides):
@@ -376,6 +414,7 @@ def main():
         namespace = {"__name__": "__main__"}
         for index, (name, title, code_unused, pattern, show, code) in enumerate(
                 [(r[0], r[1], None, r[2], r[3], r[4]) for r in RUNS]):
+            gif = record_gif(name, code, show, workdir, PRELUDE) if name in EXECUTIONS else None
             figure_path, output, progress = run_example(name, pattern, code, show, workdir, namespace,
                                               PRELUDE if index == 0 else "")
             if figure_path:
@@ -389,7 +428,7 @@ def main():
                 side = f'<img src="_static/frontpage/gallery/{name}.png" alt="{html.escape(title)}">'
             else:
                 side = '<div class="enb-output-note">Result:</div>' if False else ""
-            by_name[name] = (title, code, output, side, None if figure_path else progress)  # figures: no box
+            by_name[name] = (title, code, output, side, gif)
         # The persistence folder, as it was really written, and read back with plain pandas
         import pandas as pd
         store = "MyExperiment.parquet"
@@ -397,22 +436,25 @@ def main():
         shape = pd.read_parquet(os.path.join(workdir, "persistence", store)).shape
         listing = store_listing(workdir, store)
     html_slides = {}
-    for name, (title, code, output, side, progress) in by_name.items():
+    for name, (title, code, output, side, gif) in by_name.items():
         if side:
-            html_slides[name] = slide_html(title, highlight(code), side, progress=progress, goal=GOALS.get(name))
+            html_slides[name] = slide_html(title, highlight(code), side, goal="@EX@ " + GOALS.get(name, title))
         else:  # code with its real output, on the left; nothing at the side
-            html_slides[name] = slide_html(title, highlight(code), "", output=output, progress=progress, wide=False, goal=GOALS.get(name))
+            html_slides[name] = slide_html(title, highlight(code), "", output=None if gif else output, execution=gif, wide=False, goal="@EX@ " + GOALS.get(name, title))
     html_slides["store_blocks"] = slide_html(
         "A table is a folder: a manifest and immutable Parquet blocks (the listing is the real one)",
-        highlight(listing, "text"), SVG_BLOCKS.replace("@STORE@", store), goal=GOALS["store_blocks"])
+        highlight(listing, "text"), SVG_BLOCKS.replace("@STORE@", store), goal=GOALS["store_blocks"],
+        label="Files on disk", side_label="How it is stored")
     html_slides["store_copy"] = slide_html(
         "Copy the folder, and anything that reads Parquet can use it",
-        highlight(read_code), SVG_COPY, output=f"{shape}", goal=GOALS["store_copy"])
+        highlight(read_code), SVG_COPY, output=f"{shape}", goal=GOALS["store_copy"],
+        side_label="In short")
     for name, slide in OTHER_SLIDES.items():
         html_slides[name] = slide_html(slide["title"], highlight(slide["code"], slide["lexer"]) if slide["code"] else "",
-                                       slide["side"], wide=not slide["code"], goal=GOALS.get(name))
+                                       slide["side"], wide=not slide["code"], goal=GOALS.get(name),
+                                       label=slide.get("label", "Python code"), side_label=slide.get("side_label", None))
     with open(HTML_PATH, "w", encoding="utf-8") as file:
-        file.write("".join(carousel_html(key, [html_slides[n] for n in names]) for key, names in PANELS))
+        file.write("".join(carousel_html(key, number_examples([html_slides[n] for n in names])) for key, names in PANELS))
     print(f"Wrote {len(PANELS)} panels to {HTML_PATH}")
 
 
