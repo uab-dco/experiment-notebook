@@ -934,13 +934,7 @@ class Analyzer(enb.atable.ATable):
 
         # General column properties
         if "column_properties" not in column_kwargs:
-            try:
-                column_kwargs["column_properties"] = column_to_properties[
-                    column_selection]
-            except (KeyError, TypeError):
-                column_kwargs[
-                    "column_properties"] = enb.atable.ColumnProperties(
-                    name=column_selection)
+            column_kwargs["column_properties"] = _column_properties(column_to_properties, column_selection)
 
         # Generate some labels
         if "y_labels_by_group_name" not in column_kwargs or column_kwargs[
@@ -1505,6 +1499,35 @@ def get_groupby_str(group_by):
     raise ValueError(group_by)
 
 
+def _column_properties(column_to_properties, column_name):
+    """The ColumnProperties of column_name in column_to_properties, or default ones if there are none."""
+    try:
+        return column_to_properties[column_name]
+    except (KeyError, TypeError):
+        return enb.atable.ColumnProperties(name=column_name)
+
+
+def _column_label(column_to_properties, column_name, fallback=clean_column_name, errors=(TypeError, KeyError)):
+    """The label of column_name in column_to_properties, or fallback(column_name) if looking it up raises one of
+    `errors`. By default, the missing label is the cleaned column name."""
+    try:
+        return column_to_properties[column_name].label
+    except errors:
+        return fallback(column_name)
+
+
+def _set_default_bar_labels(column_kwargs, column_to_properties, column_selection, reference_group):
+    """Unless already in column_kwargs, set the global x label (that of the column, plus the reference group if any)
+    and the empty global y label used by the hbar and boxplot modes."""
+    if "global_x_label" not in column_kwargs:
+        column_kwargs["global_x_label"] = column_to_properties[column_selection].label
+        if reference_group is not None:
+            column_kwargs["global_x_label"] += f" difference vs. {reference_group}"
+
+    if "global_y_label" not in column_kwargs:
+        column_kwargs["global_y_label"] = ""
+
+
 def _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_name, axis):
     """Unless they are already in column_kwargs, set its `<axis>_min` and `<axis>_max` entries to the plot_min and
     plot_max of the column in column_to_properties, or else to the minimum and maximum found in summary_df."""
@@ -1743,15 +1766,7 @@ class ScalarNumericAnalyzer(Analyzer):
         """Update rendering kwargs (e.g., labels) specifically for the hbarmode.
         """
         # pylint: disable=too-many-arguments,unused-argument,too-many-locals
-        if "global_x_label" not in column_kwargs:
-
-            column_kwargs["global_x_label"] = column_to_properties[
-                column_selection].label
-            if reference_group is not None:
-                column_kwargs["global_x_label"] += f" difference vs. {reference_group}"
-
-        if "global_y_label" not in column_kwargs:
-            column_kwargs["global_y_label"] = ""
+        _set_default_bar_labels(column_kwargs, column_to_properties, column_selection, reference_group)
 
         # Calculate axis limits
         _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_selection, "x")
@@ -1809,14 +1824,7 @@ class ScalarNumericAnalyzer(Analyzer):
         """
         # pylint: disable=unused-argument
         # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
-        if "global_x_label" not in column_kwargs:
-            column_kwargs["global_x_label"] = column_to_properties[
-                column_selection].label
-            if reference_group is not None:
-                column_kwargs["global_x_label"] += f" difference vs. {reference_group}"
-
-        if "global_y_label" not in column_kwargs:
-            column_kwargs["global_y_label"] = ""
+        _set_default_bar_labels(column_kwargs, column_to_properties, column_selection, reference_group)
 
         # Calculate axis limits
         forced_xmin = "x_min" in column_kwargs \
@@ -2399,14 +2407,8 @@ class TwoNumericAnalyzer(Analyzer):
             raise SyntaxError(
                 f"Passed invalid column selection to {self.__class__.__name__}: "
                 f"{repr(column_selection)}") from ex
-        try:
-            x_column_properties = column_to_properties[x_column_name]
-        except (KeyError, TypeError):
-            x_column_properties = enb.atable.ColumnProperties(x_column_name)
-        try:
-            y_column_properties = column_to_properties[y_column_name]
-        except (KeyError, TypeError):
-            y_column_properties = enb.atable.ColumnProperties(y_column_name)
+        x_column_properties = _column_properties(column_to_properties, x_column_name)
+        y_column_properties = _column_properties(column_to_properties, y_column_name)
 
         if "global_x_label" not in column_kwargs:
             column_kwargs["global_x_label"] = \
@@ -3304,12 +3306,7 @@ class ScalarNumeric2DAnalyzer(ScalarNumericAnalyzer):
             **column_kwargs)
 
         if "global_x_label" not in column_kwargs:
-            x_column_name = column_selection[0]
-            try:
-                x_column_label = column_to_properties[x_column_name].label
-            except (TypeError, KeyError):
-                x_column_label = enb.atable.clean_column_name(x_column_name)
-            column_kwargs["global_x_label"] = x_column_label
+            column_kwargs["global_x_label"] = _column_label(column_to_properties, column_selection[0])
 
         if "global_y_label" not in column_kwargs:
             column_kwargs["global_y_label"] = None
@@ -3319,12 +3316,7 @@ class ScalarNumeric2DAnalyzer(ScalarNumericAnalyzer):
                 # p and pd are PlottableData instances
                 for plottable_data in (pld for pld in plds if
                                        isinstance(pld, plotdata.Histogram2D)):
-                    data_column_name = column_selection[2]
-                    try:
-                        data_column_label = column_to_properties[data_column_name].label
-                    except (TypeError, KeyError):
-                        data_column_label = enb.atable.clean_column_name(data_column_name)
-                    plottable_data.colormap_label = data_column_label
+                    plottable_data.colormap_label = _column_label(column_to_properties, column_selection[2])
 
             histogram_pds = list(
                 p for group_name, plds in
@@ -3378,11 +3370,7 @@ class ScalarNumeric2DAnalyzer(ScalarNumericAnalyzer):
 
             column_kwargs["left_y_label"] = True
 
-            y_column_name = column_selection[1]
-            try:
-                y_column_label = column_to_properties[y_column_name].label
-            except (TypeError, KeyError):
-                y_column_label = enb.atable.clean_column_name(y_column_name)
+            y_column_label = _column_label(column_to_properties, column_selection[1])
 
             if not column_kwargs["combine_groups"] and len(
                     column_kwargs["pds_by_group_name"]) > 1:
@@ -3515,11 +3503,7 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
         group_df = _self.label_to_df[group_label]
         x_column_name, y_column_name, data_column_name = \
             kwargs["column_selection"]
-        try:
-            data_column_label = \
-                kwargs["column_to_properties"][data_column_name].label
-        except (TypeError, KeyError):
-            data_column_label = enb.atable.clean_column_name(data_column_name)
+        data_column_label = _column_label(kwargs.get("column_to_properties"), data_column_name)
 
         render_mode = kwargs["render_mode"]
         x_column_series = group_df[x_column_name].apply(float)
@@ -3789,18 +3773,9 @@ class ScalarNumericJointAnalyzer(Analyzer):
             with open(analysis_output_path, "w") as csv_file:
                 for x_column, y_column, data_column in target_columns:
 
-                    try:
-                        x_column_name = column_to_properties[x_column].label
-                    except KeyError:
-                        x_column_name = str(x_column)
-                    try:
-                        y_column_name = column_to_properties[y_column].label
-                    except KeyError:
-                        y_column_name = str(y_column)
-                    try:
-                        data_column_name = column_to_properties[data_column].label
-                    except KeyError:
-                        data_column_name = str(data_column)
+                    x_column_name = _column_label(column_to_properties, x_column, str, KeyError)
+                    y_column_name = _column_label(column_to_properties, y_column, str, KeyError)
+                    data_column_name = _column_label(column_to_properties, data_column, str, KeyError)
 
                     csv_file.write(
                         f"\n\n# Column selection: "
@@ -3850,14 +3825,8 @@ class ScalarNumericJointAnalyzer(Analyzer):
             # Generate latex tables
             with (open(analysis_output_path[:-4] + ".tex", "w") as latex_file):
                 for x_column, y_column, data_column in target_columns:
-                    try:
-                        x_column_name = column_to_properties[x_column].label
-                    except KeyError:
-                        x_column_name = str(x_column)
-                    try:
-                        y_column_name = column_to_properties[y_column].label
-                    except KeyError:
-                        y_column_name = str(y_column)
+                    x_column_name = _column_label(column_to_properties, x_column, str, KeyError)
+                    y_column_name = _column_label(column_to_properties, y_column, str, KeyError)
 
                     column_header_count = len(summary_table.category_to_values[x_column])
                     if summary_table.show_global_column and len(x_categories) > 1:
