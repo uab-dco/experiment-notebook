@@ -413,6 +413,12 @@ open("count.txt", "w").write(str(len(data)))
         result = run_script(self.folder, script, env=env)
         self.assertIn("[x] slides/talk.tex built (up to date)", result.stdout)
 
+    def test_facet_and_layout_options_are_known(self):
+        known = enb.declarative.known_plot_options("TwoNumericAnalyzer")
+        for name in ("facet_by", "facet_columns", "share_x", "panel_labels", "facet_order", "facet_legend",
+                     "group_layout", "group_label_separator", "vary_line_styles", "fig_width", "legend_column_count"):
+            self.assertIn(name, known)
+
     def test_unknown_options_and_columns_fail_when_the_plot_is_declared(self):
         for plot, expected in (('enb.Scatter("size", "half", legend_colum_count=2)', "Did you mean 'legend_column_count'"),
                                ('enb.Boxplot("size", group_by="kidn")', "Did you mean 'kind'"),

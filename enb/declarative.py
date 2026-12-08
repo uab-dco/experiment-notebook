@@ -246,6 +246,8 @@ def known_plot_options(analyzer_name):
     names = set(inspect.signature(analyzer.plan).parameters)
     names |= {f.name for f in dataclasses.fields(enb._plotjob.PlotConfig)}
     names |= set(enb._plotjob.DATA_SIDE_OPTIONS)
+    names |= {f.name for f in dataclasses.fields(enb._plotjob.FacetConfig)}
+    names |= {"facet_by", "facet_order", "max_facet_count", "group_layout", "group_label_separator"}
     names |= {n for n in dir(analyzer) if not n.startswith("_") and not callable(getattr(analyzer, n, None))}
     names -= {"self", "full_df", "target_columns", "group_by", "reference_group", "kwargs", "render_kwargs"}
     return frozenset(names)
