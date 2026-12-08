@@ -50,11 +50,25 @@ Experiment Notebook (enb) user manual
        <p>Columns are plain methods; <code>enb</code> computes them in parallel, stores them, and plots them.
           Run the stages of a project with <code>enb run</code>.</p>
      </div>
-     <div class="enb-glance-progress">
-       <h3>Progress while it runs</h3>
-       <div class="enb-scroll-x">
-         <img src="_static/frontpage/live_report.gif" alt="The live progress box of enb with two computers, animated">
-       </div>
+     <div class="enb-glance-incremental">
+       <h3>Run a part, add more, continue</h3>
+       <ul>
+         <li><strong>Run only what you need:</strong> one stage, or a few of your datasets.</li>
+         <li><strong>Add more datasets later</strong> and run again: what was already computed is read from the
+             persistence, and only the new rows are computed.</li>
+         <li><strong>Add a column</strong> to your table and only that column is computed.</li>
+         <li><strong>Interrupted?</strong> Run it again: it continues from what was already saved.</li>
+         <li>The same holds across stages, containers and computers: the results live in your project folder.</li>
+       </ul>
+     </div>
+   </div>
+
+.. raw:: html
+
+   <div class="enb-glance-progress">
+     <h3>Progress while it runs, two stages and one increment</h3>
+     <div class="enb-scroll-x">
+       <img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: an experiment on 64 rows, 32 more rows added later and computed alone, then its analysis">
      </div>
    </div>
 
