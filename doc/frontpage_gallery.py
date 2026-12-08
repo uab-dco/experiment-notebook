@@ -126,14 +126,14 @@ GOALS = {
     "histogram": "Do 8-bit and 16-bit images behave differently?",
     "line": "Does the entropy predict what a codec reaches?",
     "colormap": "Time as a function of two image properties",
-    "table": "The numbers for the paper",
+    "table": "LaTeX tables for the paper, and CSV",
     "ieee": "The same figure, IEEE journal style",
-    "store_blocks": "Results saved as you compute them",
+    "store_blocks": "Standard Parquet, saved as you compute",
     "store_copy": "Copy the folder; read it anywhere",
-    "layout": "A project anyone can run again",
+    "layout": "Containerized stages, anyone can run them again",
     "progress": "Live progress, on every computer",
-    "resume": "Never recompute: run a part, add data, continue",
-    "resume_gif": "Two stages, then more images",
+    "resume": "New datasets: only their rows are computed",
+    "resume_gif": "1200 rows loaded at once, 100 computed",
 }
 
 GIF = '<img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: two stages and one increment">'
@@ -141,15 +141,16 @@ GIF = '<img src="_static/frontpage/live_report.gif" alt="The live progress box o
 # Slides that do not run code: their own code-like text (lexer: text, or bash) and html at the side.
 OTHER_SLIDES = {
     "layout": dict(
-        title="A project is a folder of stages",
+        title="A project is a folder of stages, run in a container",
         lexer="text",
         code='''\
 my_project/
+    dependencies.txt     # pinned once
     s0_make_data.py
     s1_experiment.py
     s2_plots.py
     datasets/
-    persistence/
+    persistence/         # Parquet
     plots/
 
 $ enb run          # every stage, in order, in a container
@@ -157,41 +158,41 @@ $ enb run s1       # only one
 $ enb clean        # remove what enb run keeps
 ''',
         side='''<ul class="enb-points">
-  <li>Every stage runs in the same container image, with the pinned versions of its dependencies.</li>
-  <li>Inputs, results and plots live in the project folder.</li>
+  <li><strong>Containerized runs:</strong> every stage runs in the same podman or docker image, built from <code>dependencies.txt</code>.</li>
+  <li><strong>Standard formats:</strong> results are Parquet, CSV and LaTeX; plots are PDF and PNG.</li>
   <li>The same project runs on one computer or on a cluster: <code>enb run --ssh_csv</code>.</li>
 </ul>'''),
     "progress": dict(
         title="A live box while it runs, on every computer",
         lexer=None, code=None, side=GIF),
     "resume": dict(
-        title="Run a part, add more, continue",
+        title="New datasets: reuse everything already computed",
         lexer="bash",
         code='''\
-$ enb run s0     # the first 64 images
+$ enb run s0     # the first 1200 images
 $ cp more/* datasets/
-$ enb run s0     # only the 32 new ones
-$ enb run s1     # analysis of all 96
+$ enb run s0     # 1200 rows loaded at once,
+                 # only the 100 new ones computed
+$ enb run s1     # analysis of all 1300
 ''',
         side='''<ul class="enb-points">
-  <li>Run only what you need: one stage, or a few datasets.</li>
-  <li>Add datasets later: only the new rows are computed.</li>
-  <li>Add a column to your table: only that column is computed.</li>
-  <li>Interrupted? Run it again: it continues from what was already saved.</li>
+  <li>Work in sessions: run a part, look at it, add more.</li>
+  <li><strong>New datasets:</strong> only their rows are computed.</li>
+  <li><strong>New column:</strong> only that column is computed.</li>
+  <li>Interrupted? Run it again: it continues from what was saved.</li>
 </ul>'''),
     "resume_gif": dict(
-        title="Two stages and one increment, as shown while running",
+        title="The second run loads 1200 rows at once and computes only 100",
         lexer=None, code=None, side=GIF),
 }
 
 # Panels: key, the slides each button of the banner shows (names of RUNS, OTHER_SLIDES, or the store slides)
 PANELS = [
     ("flexible", ["pi", "texts", "compression"]),
-    ("reproducible", ["layout", "progress"]),
-    ("disseminable", ["store_blocks", "store_copy", "table"]),
+    ("reproducible", ["layout", "store_blocks", "store_copy", "table"]),
     ("plotting", ["hbar", "scatter", "boxplot", "histogram", "line", "colormap", "table", "ieee"]),
-    ("progress", ["progress", "resume_gif"]),
-    ("resumable", ["resume", "resume_gif"]),
+    ("progress", ["progress"]),
+    ("multisession", ["resume_gif", "resume"]),
 ]
 
 SVG_BLOCKS = '''<svg viewBox="0 0 560 270" role="img" aria-label="A table is a folder with a manifest and immutable Parquet blocks" class="enb-diagram">
@@ -339,11 +340,10 @@ def slide_html(title, code_html, side_html, output=None, wide=False, goal=None, 
 
 PANEL_TITLES = {
     "flexible": "Flexible: any computer-based experiment",
-    "reproducible": "Reproducible: stages in containers",
-    "disseminable": "Disseminable: Parquet, CSV and LaTeX",
+    "reproducible": "Reproducible: containerized runs, standard formats",
     "plotting": "Plotting: ready for publications",
     "progress": "Progress: live, on every computer",
-    "resumable": "Resumable: stop, add data, continue",
+    "multisession": "Multisession: new datasets, compute only what is new",
 }
 
 

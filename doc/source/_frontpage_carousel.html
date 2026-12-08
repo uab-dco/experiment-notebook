@@ -11,11 +11,11 @@
 
 <span class="n">df</span> <span class="o">=</span> <span class="n">MonteCarloPi</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="p">[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">1000</span><span class="p">,</span> <span class="mi">100000</span><span class="p">])</span>
 </pre></div><div class="enb-section">Progress</div><pre class="enb-progress">╭─ MonteCarloPi ────────────────────────────────────────────────────── ⏱ 0.2s ─╮
-│   Rows: 3/3         ━━━━━━━━━━━━━━━━━ 100.0%  47.74 rows/s ━━━━━━━━━━━━━━━━━ │
+│   Rows: 3/3         ━━━━━━━━━━━━━━━━━ 100.0%  39.00 rows/s ━━━━━━━━━━━━━━━━━ │
 ╰──────────────────────────────────────────────────────────────────────────────╯</pre><div class="enb-section">Output</div><pre class="enb-output">    index  estimate
-0      10     3.600
-1    1000     3.056
-2  100000     3.139</pre></div>
+0      10     2.800
+1    1000     3.068
+2  100000     3.141</pre></div>
   <div class="enb-slide-plot"></div>
 </figure>
 <figure class="enb-slide">
@@ -29,7 +29,7 @@
 
 <span class="n">df</span> <span class="o">=</span> <span class="n">TextStats</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="n">glob</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"texts/*.txt"</span><span class="p">))</span>
 </pre></div><div class="enb-section">Progress</div><pre class="enb-progress">╭─ TextStats ───────────────────────────────────────────────────────── ⏱ 0.2s ─╮
-│   Rows: 12/12       ━━━━━━━━━━━━━━━━ 100.0%  207.26 rows/s ━━━━━━━━━━━━━━━━━ │
+│   Rows: 12/12       ━━━━━━━━━━━━━━━━ 100.0%  260.71 rows/s ━━━━━━━━━━━━━━━━━ │
 ╰──────────────────────────────────────────────────────────────────────────────╯</pre><div class="enb-section">Output</div><pre class="enb-output">               index  lines  words
 0  texts/text_11.txt     52    467
 1  texts/text_10.txt     24    227
@@ -46,10 +46,10 @@
 
 <span class="n">codecs</span> <span class="o">=</span> <span class="p">[</span><span class="n">LZ77Huffman</span><span class="p">(),</span> <span class="n">BZIP2</span><span class="p">()]</span> <span class="o">+</span> <span class="p">[</span><span class="n">LZMA</span><span class="p">(</span><span class="n">compression_level</span><span class="o">=</span><span class="n">l</span><span class="p">)</span> <span class="k">for</span> <span class="n">l</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">9</span><span class="p">)]</span>
 <span class="n">df</span> <span class="o">=</span> <span class="n">MyExperiment</span><span class="p">(</span><span class="n">codecs</span><span class="o">=</span><span class="n">codecs</span><span class="p">)</span><span class="o">.</span><span class="n">get_df</span><span class="p">()</span>
-</pre></div><div class="enb-section">Progress</div><pre class="enb-progress">╭─ ImagePropertiesTable ────────────────────────────────────────────── ⏱ 0.2s ─╮
-│   Rows: 24/24       ━━━━━━━━━━━━━━━━ 100.0%  272.69 rows/s ━━━━━━━━━━━━━━━━━ │
-╰──────────────────────────────────────────────────────────────────────────────╯╭─ MyExperiment ────────────────────────────────────────────────────── ⏱ 0.8s ─╮
-│   Rows: 120/120     ━━━━━━━━━━━━━━━━ 100.0%  197.70 rows/s ━━━━━━━━━━━━━━━━━ │
+</pre></div><div class="enb-section">Progress</div><pre class="enb-progress">╭─ ImagePropertiesTable ────────────────────────────────────────────── ⏱ 0.3s ─╮
+│   Rows: 24/24       ━━━━━━━━━━━━━━━━ 100.0%  237.11 rows/s ━━━━━━━━━━━━━━━━━ │
+╰──────────────────────────────────────────────────────────────────────────────╯╭─ MyExperiment ────────────────────────────────────────────────────── ⏱ 0.9s ─╮
+│   Rows: 120/120     ━━━━━━━━━━━━━━━━ 100.0%  188.00 rows/s ━━━━━━━━━━━━━━━━━ │
 ╰──────────────────────────────────────────────────────────────────────────────╯</pre><div class="enb-section">Output</div><pre class="enb-output">                      bpppc  space_saving_percent
 task_label                                       
 BZIP2 level 5         8.791                21.478
@@ -68,17 +68,18 @@ LZMA level 9          8.845                21.166</pre></div>
 </div>
 </div>
 <div class="enb-panel" data-panel="reproducible">
-<h2 class="enb-panel-title">Reproducible: stages in containers</h2>
+<h2 class="enb-panel-title">Reproducible: containerized runs, standard formats</h2>
 <div class="enb-carousel">
 <div class="enb-slides">
 <figure class="enb-slide">
-  <h3 class="enb-slide-title enb-slide-title-wide" title="A project is a folder of stages">A project anyone can run again</h3>
+  <h3 class="enb-slide-title enb-slide-title-wide" title="A project is a folder of stages, run in a container">Containerized stages, anyone can run them again</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span>my_project/
+    dependencies.txt     # pinned once
     s0_make_data.py
     s1_experiment.py
     s2_plots.py
     datasets/
-    persistence/
+    persistence/         # Parquet
     plots/
 
 $ enb run          # every stage, in order, in a container
@@ -86,34 +87,17 @@ $ enb run s1       # only one
 $ enb clean        # remove what enb run keeps
 </pre></div></div>
   <div class="enb-slide-plot"><div class="enb-section">Output</div><ul class="enb-points">
-  <li>Every stage runs in the same container image, with the pinned versions of its dependencies.</li>
-  <li>Inputs, results and plots live in the project folder.</li>
+  <li><strong>Containerized runs:</strong> every stage runs in the same podman or docker image, built from <code>dependencies.txt</code>.</li>
+  <li><strong>Standard formats:</strong> results are Parquet, CSV and LaTeX; plots are PDF and PNG.</li>
   <li>The same project runs on one computer or on a cluster: <code>enb run --ssh_csv</code>.</li>
 </ul></div>
 </figure>
-<figure class="enb-slide enb-slide-wide">
-  <h3 class="enb-slide-title enb-slide-title-free" title="A live box while it runs, on every computer">Live progress, on every computer</h3>
-  
-  <div class="enb-slide-plot"><img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: two stages and one increment"></div>
-</figure>
-</div>
-<div class="enb-controls">
-<button type="button" class="enb-prev" aria-label="Previous example">&#10094;</button>
-<div class="enb-dots"></div>
-<button type="button" class="enb-next" aria-label="Next example">&#10095;</button>
-</div>
-</div>
-</div>
-<div class="enb-panel" data-panel="disseminable">
-<h2 class="enb-panel-title">Disseminable: Parquet, CSV and LaTeX</h2>
-<div class="enb-carousel">
-<div class="enb-slides">
 <figure class="enb-slide">
-  <h3 class="enb-slide-title enb-slide-title-wide" title="A table is a folder: a manifest and immutable Parquet blocks (the listing is the real one)">Results saved as you compute them</h3>
+  <h3 class="enb-slide-title enb-slide-title-wide" title="A table is a folder: a manifest and immutable Parquet blocks (the listing is the real one)">Standard Parquet, saved as you compute</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span>persistence/
     MyExperiment.parquet/
         _manifest.json                        2.1 KB
-        block_f7d9b56ef8c74ce790f0ac09ccba6d15.parquet   18.0 KB
+        block_d8770320f55a4062804b5607d3193072.parquet   18.0 KB
 </pre></div></div>
   <div class="enb-slide-plot"><div class="enb-section">Output</div><svg viewBox="0 0 560 270" role="img" aria-label="A table is a folder with a manifest and immutable Parquet blocks" class="enb-diagram">
   <rect x="8" y="8" width="544" height="254" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
@@ -153,7 +137,7 @@ $ enb clean        # remove what enb run keeps
 </svg></div>
 </figure>
 <figure class="enb-slide">
-  <h3 class="enb-slide-title enb-slide-title-wide" title="Tables for your paper, as an image and as LaTeX">The numbers for the paper</h3>
+  <h3 class="enb-slide-title enb-slide-title-wide" title="Tables for your paper, as an image and as LaTeX">LaTeX tables for the paper, and CSV</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericJointAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
     <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
     <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"task_label"</span><span class="p">,</span> <span class="s2">"type_name"</span><span class="p">,</span> <span class="s2">"compression_ratio"</span><span class="p">)])</span>
@@ -225,7 +209,7 @@ $ enb clean        # remove what enb run keeps
   <div class="enb-slide-plot"><div class="enb-section">Output</div><img src="_static/frontpage/gallery/colormap.png" alt="Colormaps of a value over two columns"></div>
 </figure>
 <figure class="enb-slide">
-  <h3 class="enb-slide-title enb-slide-title-wide" title="Tables for your paper, as an image and as LaTeX">The numbers for the paper</h3>
+  <h3 class="enb-slide-title enb-slide-title-wide" title="Tables for your paper, as an image and as LaTeX">LaTeX tables for the paper, and CSV</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericJointAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
     <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
     <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"task_label"</span><span class="p">,</span> <span class="s2">"type_name"</span><span class="p">,</span> <span class="s2">"compression_ratio"</span><span class="p">)])</span>
@@ -258,11 +242,6 @@ $ enb clean        # remove what enb run keeps
   
   <div class="enb-slide-plot"><img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: two stages and one increment"></div>
 </figure>
-<figure class="enb-slide enb-slide-wide">
-  <h3 class="enb-slide-title enb-slide-title-free" title="Two stages and one increment, as shown while running">Two stages, then more images</h3>
-  
-  <div class="enb-slide-plot"><img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: two stages and one increment"></div>
-</figure>
 </div>
 <div class="enb-controls">
 <button type="button" class="enb-prev" aria-label="Previous example">&#10094;</button>
@@ -271,28 +250,29 @@ $ enb clean        # remove what enb run keeps
 </div>
 </div>
 </div>
-<div class="enb-panel" data-panel="resumable">
-<h2 class="enb-panel-title">Resumable: stop, add data, continue</h2>
+<div class="enb-panel" data-panel="multisession">
+<h2 class="enb-panel-title">Multisession: new datasets, compute only what is new</h2>
 <div class="enb-carousel">
 <div class="enb-slides">
-<figure class="enb-slide">
-  <h3 class="enb-slide-title enb-slide-title-wide" title="Run a part, add more, continue">Never recompute: run a part, add data, continue</h3>
-  <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span>$<span class="w"> </span>enb<span class="w"> </span>run<span class="w"> </span>s0<span class="w">     </span><span class="c1"># the first 64 images</span>
-$<span class="w"> </span>cp<span class="w"> </span>more/*<span class="w"> </span>datasets/
-$<span class="w"> </span>enb<span class="w"> </span>run<span class="w"> </span>s0<span class="w">     </span><span class="c1"># only the 32 new ones</span>
-$<span class="w"> </span>enb<span class="w"> </span>run<span class="w"> </span>s1<span class="w">     </span><span class="c1"># analysis of all 96</span>
-</pre></div></div>
-  <div class="enb-slide-plot"><div class="enb-section">Output</div><ul class="enb-points">
-  <li>Run only what you need: one stage, or a few datasets.</li>
-  <li>Add datasets later: only the new rows are computed.</li>
-  <li>Add a column to your table: only that column is computed.</li>
-  <li>Interrupted? Run it again: it continues from what was already saved.</li>
-</ul></div>
-</figure>
 <figure class="enb-slide enb-slide-wide">
-  <h3 class="enb-slide-title enb-slide-title-free" title="Two stages and one increment, as shown while running">Two stages, then more images</h3>
+  <h3 class="enb-slide-title enb-slide-title-free" title="The second run loads 1200 rows at once and computes only 100">1200 rows loaded at once, 100 computed</h3>
   
   <div class="enb-slide-plot"><img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: two stages and one increment"></div>
+</figure>
+<figure class="enb-slide">
+  <h3 class="enb-slide-title enb-slide-title-wide" title="New datasets: reuse everything already computed">New datasets: only their rows are computed</h3>
+  <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span>$<span class="w"> </span>enb<span class="w"> </span>run<span class="w"> </span>s0<span class="w">     </span><span class="c1"># the first 1200 images</span>
+$<span class="w"> </span>cp<span class="w"> </span>more/*<span class="w"> </span>datasets/
+$<span class="w"> </span>enb<span class="w"> </span>run<span class="w"> </span>s0<span class="w">     </span><span class="c1"># 1200 rows loaded at once,</span>
+<span class="w">                 </span><span class="c1"># only the 100 new ones computed</span>
+$<span class="w"> </span>enb<span class="w"> </span>run<span class="w"> </span>s1<span class="w">     </span><span class="c1"># analysis of all 1300</span>
+</pre></div></div>
+  <div class="enb-slide-plot"><div class="enb-section">Output</div><ul class="enb-points">
+  <li>Work in sessions: run a part, look at it, add more.</li>
+  <li><strong>New datasets:</strong> only their rows are computed.</li>
+  <li><strong>New column:</strong> only that column is computed.</li>
+  <li>Interrupted? Run it again: it continues from what was saved.</li>
+</ul></div>
 </figure>
 </div>
 <div class="enb-controls">

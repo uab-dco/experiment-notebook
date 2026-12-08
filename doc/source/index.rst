@@ -14,11 +14,10 @@ Experiment Notebook (enb) user manual
      <p class="enb-tagline">Reproducible computer experiments</p>
      <div class="enb-features" role="tablist">
        <button type="button" class="enb-feature enb-feature-active" data-panel="flexible"><strong>Flexible</strong><span>any computer-based experiment</span></button>
-       <button type="button" class="enb-feature" data-panel="reproducible"><strong>Reproducible</strong><span>stages in containers</span></button>
-       <button type="button" class="enb-feature" data-panel="disseminable"><strong>Disseminable</strong><span>Parquet, CSV and LaTeX</span></button>
+       <button type="button" class="enb-feature" data-panel="reproducible"><strong>Reproducible</strong><span>containerized runs, standard formats</span></button>
        <button type="button" class="enb-feature" data-panel="plotting"><strong>Plotting</strong><span>ready for publications</span></button>
        <button type="button" class="enb-feature" data-panel="progress"><strong>Progress</strong><span>live, on every computer</span></button>
-       <button type="button" class="enb-feature" data-panel="resumable"><strong>Resumable</strong><span>stop, add data, continue</span></button>
+       <button type="button" class="enb-feature" data-panel="multisession"><strong>Multisession</strong><span>new datasets: compute only what is new</span></button>
      </div>
      <p class="enb-buttons">
        <a class="enb-button enb-button-main" href="installation.html">Install</a>
