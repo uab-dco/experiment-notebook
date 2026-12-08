@@ -1,337 +1,295 @@
-.. cluster_setup
-
 .. include:: ./tag_definition.rst
 
-Configuring `enb` in a cluster of computers
-===========================================
+.. _cluster_setup:
 
-.. note::
+Running on several computers: ``enb run --ssh_csv``
+===================================================
 
-   This page describes the former mechanism, which was removed. It is being rewritten for ``enb run --ssh_csv``.
+The stages of a project (see :doc:`running_stages`) can run on a group of computers instead of one. You list the
+computers in a small CSV file and add ``--ssh_csv`` to ``enb run``; |enb| does the rest through ``ssh``, with ``ray``
+inside the same container image on every computer. A cluster works **only** through ``enb run``.
 
-Thanks to the `ray` library, your code using `enb` can easily scale from one to multiple computers.
+What it gives you
+-----------------
 
-This cluster employs `ray`, `ssh` and `sshfs`, and does not require docker, k8s, AWS or anything similar.
-You will most easily set up all these tools on linux.
+- **The same stages, on more computers.** The computer where you type ``enb run`` is the *head*: it runs the stage
+  and decides what is computed where. The other computers (the *nodes*) join the head while the stage runs, and
+  are removed when it ends.
+- **No manual setup of the nodes** besides ``ssh`` and a container engine: |enb| sends the container image, copies the
+  code of the project and starts everything. The Python and the libraries of the nodes do not matter.
+- **Results stay in the project folder of the head.** Only the head writes ``persistence/``, ``plots/`` and
+  ``analysis/``, so the project is as it would be after a run on one computer, and running again resumes it.
+- **You see every computer.** With the information level (``-vv``) the progress box has one line per computer, the
+  head and each node, with its jobs, CPU, RAM, swap and disk (see :doc:`experiments`).
 
-Multi-computer processing is only supported in `enb` in platforms where `ray` is available and working,
-to the best of our knowledge only Linux and MacOS. This feature is known not to work on Windows and
-disabled by default on that platform.
+Requirements
+------------
 
-.. note:: Using parallelization with `ray` with a one-computer cluster (the computer invoking your experiment script)
-  is recommended when you have many dataset elements and/or tasks, which involve little processing per row.
+In the head (the computer where you run ``enb run``):
 
-First installation
-------------------
+- Linux or MacOS (``ray`` is not supported on Windows), and what ``enb run`` needs anyway: podman (rootless is enough)
+  or docker.
+- ``ssh`` and ``rsync``.
+- ``ray`` listed in the ``dependencies.txt`` of the project, so that it is in the container image (|enb| warns that
+  ``ray`` cannot be found otherwise).
+- Only if some data has to be mounted in the nodes (see `Data in the nodes`_): ``dpipe`` (package ``vde2``) and
+  the sftp server of openssh.
 
-In each computer of the cluster, you will need to do the following (once).
+In each node:
 
-    1. **Python version**
+- A Linux computer you can reach with ``ssh <address>`` **without any interaction**, from the head. |enb| calls
+  ssh with ``BatchMode=yes`` and passes only the address: the host name, port, user and key are what your
+  ``~/.ssh/config`` says for that address (use a ``Host`` alias). If your key has a passphrase, unlock it (or your ssh
+  agent) before running; |enb| never unlocks anything.
+- ``rsync`` (to receive the code of the project).
+- podman (rootless is enough) or docker. By default |enb| uses the podman of the node and, if it has none, its docker;
+  the ``engine`` column selects another.
+- ``sshfs`` (package ``sshfs``), only for the read-only mounts of `Data in the nodes`_.
+- The ray ports open between the head and the node, in both directions (see `Firewall`_).
 
-       Install the same version of Python, 3.6 or newer. The revision number after 3.x is not important,
-       e.g., 3.9.8 should be compatible with 3.9.9.
+The nodes do **not** need |enb|, Python, the datasets (see below) or the project in any particular place: they run the
+same image as the head, and |enb| copies the code of the project, without ``.git``, ``run/``, ``persistence/``,
+``plots/`` and ``analysis/``, into ``~/.config/enb/remote/<project path>/`` of the node, which the container sees as
+``/work``, as in the head. If the node does not have the image (or has another version of it), |enb| sends it with
+``<engine> save | ssh <address> <engine> load``; the image it replaces is removed. If the ``image`` column names an
+image, that image of the node is used instead and nothing is sent.
 
-    2. **Install enb**
-       See :doc:`installation` for instructions on how to install `enb` in a single computer.
-       In a nutshell:
+The cluster CSV
+---------------
 
-            .. code-block:: bash
+The file has **one row per computer, the head included**, and the **same file can be used in every computer**, so
+that you can start the run from any of them. Lines starting with ``#`` are comments. The columns are:
 
-                pip install enb
+.. list-table::
+   :header-rows: 1
+   :widths: 18 82
 
-       Instructions for installing cluster-specific packages is shown below.
+   * - Column
+     - Meaning
+   * - ``address``
+     - Required. What |enb| passes to ``ssh`` to reach the node (typically a ``Host`` alias of ``~/.ssh/config``). It
+       may not start with ``-`` nor contain spaces. It is not used for the head, but every row needs a value: use
+       any name that helps you, as it also labels the node in the progress box.
+   * - ``node_ip``
+     - Required. The IP address at which the other computers reach this one (for instance, that of an IP tunnel).
+       It has to be an IP address, not a host name, and it cannot repeat. |enb| does not look at network interfaces
+       or routes: use the address that works.
+   * - ``cpu_limit``
+     - Optional. How many CPUs ray may use in the node. Empty: all of them. For the head it is used unless the option
+       ``--ray_head_cpus`` is given (which also allows ``0``: the head only coordinates and the nodes compute).
+   * - ``datasets``
+     - Optional. Which dataset entries the node may run: a regular expression searched (not anchored) in the path of
+       each entry relative to the base dataset folder, with alternatives joined with ``|``
+       (e.g. ``mhdc|aviris_moffett``). Empty or ``*``: every entry. Put the cell between double quotes if the
+       expression has commas. The head always runs every entry, so its ``datasets`` is ignored (and the file can be
+       the same everywhere). With filters, at most 8 remote nodes are supported. An invalid expression stops
+       ``enb run`` at startup.
+   * - ``image``
+     - Optional. The name of an image that already exists in the node, to be used there instead of the project image
+       (which then is not sent).
+   * - ``engine``
+     - Optional. ``podman`` or ``docker``, the container engine of the node. Empty: the podman of the node, or its
+       docker if it has no podman.
 
-       .. note::
+**Which row is the head?** The one whose ``node_ip`` is an address of one of the network interfaces of the computer that
+runs ``enb run``. If no row matches, or more than one, ``enb run`` stops and says so. The head advertises its
+``node_ip`` to the nodes. The file needs at least one more row than the head.
 
-            If your code or the plugins you install require additional runtime dependencies,
-            these will need to be installed manually in all nodes in the cluster.
+A complete example, for three computers (replace the names and addresses by yours):
 
-    3. **Install and configure ray**
+.. code-block:: text
 
-        * **Install or check ray version**
-            The `ray` library is needed in all nodes participating in a cluster.
-            This library is not installed by default from version 0.4.5 onwards.
-            You can install it with:
+    # One row per computer, the head included. The same file in every computer.
+    address,node_ip,cpu_limit,datasets,image,engine
+    node1,10.0.0.1,8,,,
+    node2,10.0.0.2,16,"mhdc|aviris",,podman
+    node3,10.0.0.3,,,,docker
 
-            .. code:: bash
+Run from ``node1`` (whose address is ``10.0.0.1``), the head runs every entry with at most 8 CPUs, ``node2`` runs only
+the entries whose path matches ``mhdc`` or ``aviris`` with 16 CPUs, and ``node3`` runs everything with all its CPUs and
+docker. Run from ``node2``, the same file makes ``node2`` the head.
 
-                pip install ray[default]
+You can get a template with:
 
-
-            You may need to verify that the `ray` command is present in your PATH after installing ray.
-
-        * **Open ray ports**
-
-           Several ports need to be open in every node involved in the computation, including
-           the head and the remote nodes. These are used by ray for communication between the nodes.
-
-           .. note::
-                **It is critical to open** ports on all machines for `enb` clusters to work.
-
-           The exact ports needed on each cluster is given by the `enb.config.options.ray_port`
-           and `enb.config.options.ray_port_count` variables when the first call to `get_df` is made.
-           More specifically, ports from `enb.config.options.ray_port` to
-           `enb.config.options.ray_port + enb.config.options.ray_port_count - 1` (both included)
-           are required.
-
-           The default values for `ray_port` and `ray_port_count` are 11000 and 1000, respectively.
-           For these, ports 11000 to 11999 should be open.
-           If you use `ufw` for firewalling, you can use or adapt the following command:
-
-           .. code:: bash
-
-                sudo ufw allow proto tcp from any to any port 11000:11999 comment 'enb-ray'
-
-           Please refer to your firewall documentation should you need a more restrictive rule configuration.
-
-            .. warning::
-                You are encouraged to read the `ray configuration manual <https://docs.ray.io/en/latest/configure.html>`_
-                for all information on what a ray cluster entails.
-
-                **DON'T OPEN CLUSTER PORTS TO AN UNPROTECTED NETWORK**.
-
-    5. **Install and setup ssh**
-
-       In the *head* node starting the execution (the one that runs all non-parallel_decorator tasks), you need to set up
-       an `ssh` client.
-
-       You can install them on debian/ubuntu derivates with:
-
-        .. code:: bash
-
-           sudo apt install openssh-client openssh-server
-
-        .. note:: You may want to create a specific ssh key for this purpose, e.g., with `ssh-keygen`.
-
-       In all nodes, a `ssh` server need to be set up, and its port (22 by default) needs to be
-       accessible from the *head* node. This port should not overlap with the ray ports open in the previous point.
-
-       .. note:: You can add the head node's public key to the list of authorized, e.g.,
-          copying the contents of `~/.ssh/id_rsa.pub` into `~/.ssh/authorized_keys`.
-
-    6. **Install sshfs**
-
-      The `sshfs` tool is used to mount the project folder from the head node into all remote nodes.
-      You can install it on debian/ubuntu derivates with:
-
-        .. code:: bash
-
-           sudo apt install sshfs
-
-    7. **Install vde2**
-
-      The `vde2` package provides the `dpipe` tool, which is also employed for remotely mounting the
-      project folder on each remote node.
-      You can install it on debian/ubuntu derivates with:
-
-        .. code:: bash
-
-           sudo apt install vde2
-
-Running distributed experiments
--------------------------------
-
-Cluster configuration file
-..........................
-
-Once everything is set up in every node you want to use, you need an enb ssh cluster
-configuration file, e.g., `enb_cluster.csv`. You can install a template for this with
-
-.. code:: bash
+.. code-block:: bash
 
     enb install cluster-config .
 
-The configuration file is simply a CSV with one row per remote node to be connected, with
-the following columns:
+which writes ``enb_cluster.csv`` in the current folder. You can edit the file with a spreadsheet, as long as you keep
+it as CSV.
 
-- `address`: the address of the remote node.
-- `ssh_user`: the ssh login user on the remote node. If left blank, the current user is employed.
-- `ssh_port`: the remote node's port where ssh is listening. If left blank, the default port (22) is used.
-- `local_ssh_file`: path to the ssh identity file for connecting to the remote node. If left blank,
-  ssh's default key is employed.
-- `cpu_limit`: maximum number of CPUs to be used on the remote node machine.
-  If <= 0, then no limit is set for the node.
-  Note that the number of CPUs to be used on the head node is given by `enb.config.options.cpu_limit`.
+Running
+-------
 
-For instance, we you have a single remote node on 192.168.1.3 with ssh listening on port 22,
-and for which the key is on `~/.ssh/id_rsa`, the cluster configuration file would look like:
-
-
-.. code:: text
-
-    address,ssh_user,ssh_port,local_ssh_file
-    192.168.1.3,,22,~/.ssh/id_rsa
-
-.. note::
-
-    You can edit this file with most spreadsheet software, as long as you keep it in CSV format.
-
-.. note::
-
-    You can comment-out lines adding a `#` character at the beginning
-
-Distributed script execution
-............................
-
-Once the cluster configuration file is created, you simply need to run your script
-with `--ssh_cluster_csv_path enb_cluster.csv`, or set
-`enb.config.options.ssh_cluster_csv_path` in your code.
-
-
-.. note::
-    Parallelism is provided for the computation of |ATable|'s subclasses,
-    i.e., when invoking their `get_df()` method. No other part of the code
-    will be optimized in any special way via this mechanism.
-    This comment also applies when scripts are run in a single computer.
-
-Example project: Montecarlo pi
-..............................
-
-An installable template is provided for you to test local and distributed experiment execution.
-You can install it with:
+Pass the file to ``enb run``, **after the stage selector** (everything after it goes to the scripts of the stages, as
+explained in :doc:`running_stages`):
 
 .. code-block:: bash
 
-    enb install montecarlo-pi mp
+    enb run 1 --ssh_csv cluster.csv          # stage group 1 on the cluster
+    enb run --dry-run 1 --ssh_csv cluster.csv  # only show what would be run
 
-This will create an example experiment `montecarlo_pi_experiment.py` which approximates the value
-of pi by pseudorandom simulation.
+Instead of the option you can set ``ssh_cluster_csv_path = cluster.csv`` in the ``enb.ini`` of the project (the path is
+relative to the project folder), which ``enb run`` also reads; ``ssh_cluster_csv_path = None`` (or removing the option)
+runs on one computer again. Beware that an ``enb.ini`` that names a file that does not exist only prints
+``... is not a valid file. Setting to None instead.`` and runs on the head alone. A path given with ``--ssh_csv`` that
+cannot be read is an error. Other options of |enb| are given after the stage as usual (``-vv`` for the information
+level, see :doc:`command_line_interface`).
 
-To run it locally, simply execute
+What happens
+++++++++++++
 
-.. code-block:: bash
+1. Before the first stage, |enb| checks every node (``ssh <address> true`` and the container engine), sends the image if
+   needed and copies the code of the project, with at most 10 ssh connections at a time. If an ``ssh`` connection
+   cannot be established it is tried again a few times, as the link may be down for a while. If any node fails
+   here, ``enb run`` stops before running the stage, with one message per failed node.
+2. The stage starts in a container of the head, with host networking, which is the ray head.
+3. When the head accepts connections, |enb| starts the same image, with host networking, in a container of every node
+   (``ray start --address <head ip>:<ray port>``). The head waits for the nodes to join (up to 5 minutes), shows
+   the nodes and CPUs of the cluster with ``-v``, and starts computing rows.
+4. When the stage ends, the containers of the nodes are removed. The next stage starts them again.
 
-    python mp/montecarlo_pi_experiment.py
+The rows are sent to the least used computer, so every node works from the start. Parallelism applies to the rows
+computed by |ATable| subclasses (``get_df``), as on one computer. With ``-vv`` the progress box shows one line per
+computer, labeled with the hostname of the head and the ``address`` of each node.
 
-which should provide something similar to the following:
+With ``--dry-run`` nothing is run: |enb| prints the ssh, rsync and container commands it would run, the dataset filter of
+each node (if there are filters) and the firewall commands described below.
+
+Failures and stopping
++++++++++++++++++++++
+
+- A node that cannot start its ray container (for instance, because it cannot reach the head) is reported with
+  ``enb cluster: continuing without <address>: ...`` and the stage goes on without it. If a node does not join in
+  5 minutes, the head says ``enb cluster: x of y remote node(s) joined ... Going on without the rest.`` and goes on.
+- If a data folder cannot be mounted in a node (see below), |enb| warns that the rows that read it will fail on that
+  node.
+- If the stage fails, ``enb run`` reports the status and stops, and the containers of the nodes are removed.
+- To stop, press Ctrl-C once, as with one computer: the stage ends, what was already saved is kept, and the
+  containers of the nodes are removed. A second Ctrl-C forces the exit. Running again resumes the work.
+- Do not start two ``enb run`` of the same project at once. If a run was killed and left a container in a node
+  (named ``enb-ray`` followed by the project path), the next run replaces it.
+
+Data in the nodes
+-----------------
+
+Stages usually read the data from a folder outside the project, which the project has as a symbolic link
+(for instance ``datasets/corpus1`` pointing to ``/data/corpus1``). |enb| mounts the targets of those links in the
+containers at the same path (see :doc:`running_stages`). In a node, for each of them:
+
+- If the path **exists in the node** (e.g. a copy of the data at ``/data/corpus1``), it is used as it is. This is
+  the best choice for big datasets: nothing travels over the network, and a node can hold only a part of the data if its
+  ``datasets`` filter says so.
+- If it does **not exist**, the head makes it available there read only, with ``sshfs``, started from the head through
+  ``dpipe`` (so the node does not need to be able to ssh to the head), and cached in the RAM of the node. Every
+  file is then read through the network.
+
+The ``persistence/`` folder of the project is always mounted that way in the nodes, read only, as ``/work/persistence``,
+so rows can read the tables written by earlier stages; the head is the only writer. The nodes see the tables as they
+are when they read them, so do not change a table that the rows read while a stage runs. ``analysis/`` and
+``plots/`` are neither copied nor mounted: if the rows read them, put those files in a place that every node has.
+
+Beware of writing big files from the rows: what a node writes inside the project folder is not sent to the head.
+Rows should return their results, and the head stores them.
+
+Firewall
+--------
+
+The ray ports must be reachable between the head and each node. They are ``--ray_port`` (``ray_port`` in an ``enb.ini``,
+default 11000) and the ``--ray_port_count`` ports from it (default 1000, so 11000 to 11999): at least 6, all of them
+between 1025 and 65535 and not including 4664 or 4665. ``enb run`` writes the exact commands for a ``ufw``
+firewall, bound to the address of the other computer, so the ports are not open to anybody else:
 
 .. code-block:: text
 
+    on the head: sudo ufw allow from 10.0.0.2 to any port 11000:11999 proto tcp comment 'enb-ray'
+    on node2: sudo ufw allow from 10.0.0.1 to any port 11000:11999 proto tcp comment 'enb-ray'
 
-    ............ [ Powered by enb (Experiment NoteBook) v0.3.3 ] ............
+|enb| only prints them (at the information level, and with ``--dry-run``): you run them, once, with ``sudo``, in each
+computer. With another firewall, allow the same traffic.
 
-    enb.config.options.ssh_cluster_csv_path is not set. You can do so with
-    --ssh_cluster_csv_path=enb_cluster.csv.
-    Computed pi ~ 3.141595796875 using 1280000000 total samples on 1 nodes.
+.. warning::
 
-Once you have edited `enb_cluster.csv` with your cluster's configuration,
-you can run it with
+    **Do not open the ray ports to an unprotected network.** Ray authenticates the computers of the cluster with a token,
+    which |enb| makes new and random for every run: the head reads it from a private file, each node receives it through ssh
+    (standard input, never a command line) in a file that only its user can read, and all of them are removed when the run
+    ends. Nothing is to be configured, but the token does not make the ports safe to expose. Ray's usage statistics are
+    turned off in the containers.
 
-.. code-block:: bash
-
-    python mp/montecarlo_pi_experiment.py --ssh_cluster_csv_path=enb_cluster.csv
-
-An output similar to the following is expected:
-
-.. code-block:: text
-
-    ............ [ Powered by enb (Experiment NoteBook) v0.3.3 ] ............
-
-    Using cluster configuration file at enb_cluster.csv
-    Computed pi ~ 3.141578978125 using 1280000000 total samples on 2 nodes.
-
-
-.. note:: The interested reader can re-run the experiment with `-v` to get information
-   about the remote node connection process. The *very* interested reader may
-   run it with `-vv` for full details.
-
-Accessing files
+Troubleshooting
 ---------------
 
-When a remote node is connected, the project node of the head node is automatically mounted
-on `~/.enb-remote` in that remote node.
+These are the messages of |enb|, and what to do.
 
-When a column function is executed remotely, the current working dir is set to either the
-project root (in the head node) or to the remote mount of that folder in `~/.enb-remote`
-for remote nodes.
+``Cannot connect to the cluster node <address> (ssh status ...)``
+    ``ssh <address> true`` does not work without interaction. Try it by hand from the head, fix the ``~/.ssh/config``
+    entry or the key, unlock your key or agent first, and run again.
 
-.. note:: Recall that *column functions* are those defined for |ATable| subclasses, and run
-  for each row of the table.
+``Neither podman nor docker can be run in the cluster node <address>`` / ``The container engine <engine> cannot be run ...``
+    Install one in the node (rootless podman needs no root to run), or fix the ``engine`` column.
 
-Thanks to this, **relative paths should work in both the head and the remote nodes** (unless you fiddle
-with `os.chdir`). It should be noted that:
+``Cannot copy the project to <address> with rsync``
+    Check that ``rsync`` is installed in the node and that the user can write in its home folder.
 
-- You can write to the file within project directory from your |ATable| column functions.
-  Beware that all data will potentially be transmitted from a remote node to the head node.
+``Cannot send the image to <address>`` or ``The image ... does not exist locally``
+    The image is sent from the head; run ``enb run`` once on the head to build it, or check the disk space of the node.
 
-- You can also read from files inside your project folder. Again, beware that all read data
-  may need to be transmitted from the head node to the remote node.
+``The cluster file ... has no column(s) ...``, ``... has a row (...) without a value for ...``, ``Invalid node_ip ...``, ``... has the same node_ip in several rows``
+    The file does not follow `The cluster CSV`_.
 
-As a result, unless bandwidth is unlimited, it is **preferable not to store big files inside the project root**
-if they need to be read or written from column functions.
+``This computer is not in the cluster file ...``
+    No ``node_ip`` of the file is an address of this computer; the message lists the addresses of the file and those of the
+    computer. Run ``enb run`` from one of the nodes, or fix the addresses (for instance, if the nodes talk through a VPN,
+    use the address of the VPN interface).
 
-For read-only access to big files, using symbolic links is recommended. To do so,
+``More than one row of the cluster file ... has an address of this computer``
+    Two rows have addresses of this computer: leave only one.
 
-1. Copy your datasets to the head node and each remote node somewhere outside your project folder,
-   e.g., `/data/corpus1`.
+``The cluster file ... defines no remote node``
+    Besides the head, the file needs at least one more row.
 
-2. In your project root (in the head node), make a symbolic link to the external dataset,
-   e.g.,
+``The cluster file ... is in the former format``
+    The file has one of the columns ``head_ip``, ``node_interface`` or ``head_interface``. See `Moving from the former mechanism`_.
 
-        .. code-block:: bash
+``Invalid ray ports ...`` / ``The ray ports ... include the port 4664 (or 4665), which is reserved``
+    Select other ports with ``--ray_port`` and ``--ray_port_count``.
 
-            ln -s /data/corpus1 datasets/corpus1
+``A cluster CSV is selected ... but this script was not started by `enb run```
+    You ran a stage script with ``python`` and a cluster selected (from the command line or an ``enb.ini``). Use
+    ``enb run <stage> --ssh_csv <file>``, or deselect the cluster (``ssh_cluster_csv_path = None``) to use one computer.
 
+``The ray node of <address> stopped right after starting``
+    The message shows the last output of the container. Most often the node cannot reach the head (see `Firewall`_ and
+    check that ``node_ip`` is reachable from the node) or has little memory.
 
-3. When your code accesses `dataset/corpus1`, the following things happen:
+``Invalid regular expression ... in the datasets filter of a cluster node``, ``At most 8 remote nodes are supported ...``
+    Fix the ``datasets`` column.
 
-    1. The `dataset/corpus1` path is retrieved from the project root, or its mounted counterpart on remote nodes.
-    2. Python translates this path into `/data/corpus1`.
-    3. Data are read from or written to `/data/corpus1`, which is a regular (not remotely mounted) folder.
-       The head and remote nodes do not need to communicate to obtain these data.
+``No node of the cluster can run the dataset entry ...``
+    With ``--ray_head_cpus 0``, some dataset entry matches the ``datasets`` filter of no node, and would wait forever.
 
+``dpipe (package vde2) and the sftp server of openssh are needed in this host`` / ``Cannot mount ... with sshfs``
+    Install those in the head, and ``sshfs`` in the node (or put the data in the node, at the same path).
 
+``'ray' could not be found in the path``
+    Add ``ray`` to the ``dependencies.txt`` of the project and run again.
 
-Ray port testing
-----------------
+To see exactly what |enb| runs, use ``--dry-run``, and ``-v`` or ``-vv`` for more detail while it runs.
 
-If the previous example worked fine for you, you can safely skip this part.
-If you encountered any problems, you may want to test ray in an isolated
-way.
+Moving from the former mechanism
+--------------------------------
 
-The following aspects are assumed:
+Earlier versions started the ray head from the script itself and mounted the project in the nodes with ``sshfs``, using
+a CSV with one row per remote node and the columns ``ssh_user``, ``ssh_port``, ``local_ssh_file``, ``head_ip``,
+``node_interface`` and ``head_interface``. That mechanism (including ``enb.parallel_ray.RemoteNode`` and the
+option ``no_remote_mount_needed``) is gone. To move your cluster:
 
-- The default port configuration (`ray_port=11000`, `ray_port_count=1000`) is employed.
-- The head node where the script is initially run is on 192.168.1.2.
-- There is one remote node in 192.168.1.3.
-- The steps described above for the first installation are followed for both the head and the remote node.
-  In particular, ports 11000 to 11999 (both included) are open on both nodes.
-
-First, on 192.168.1.3, start ray ::
-
-    ray start --head --port=11000 \
-        --node-manager-port=11002 --object-manager-port=11003 \
-        --min-worker-port=11005 --max-worker-port=11999
-
-Second, on 192.168.1.2, start ray ::
-
-    ray start --address=192.168.1.3:11000 \
-        --node-manager-port=11002 --object-manager-port=11003 \
-        --min-worker-port=11005 --max-worker-port=11999
-
-Finally, on either node, run `ray status` and verify that two nodes are available.
-You probably want to run `ray stop` on all nodes after this test.
-
-.. code-block:: text
-
-    ======== Autoscaler status: 2021-12-27 14:06:40.064813 ========
-    Node status
-    ---------------------------------------------------------------
-    Healthy:
-     1 node_4d5e84c3a751e96c939cf08d4e51365ea4fec8c0ab07612e69133a51
-     1 node_2006b6b12eca9f744688952c097379053ef8bd59a8dacc2bcd7b4599
-    Pending:
-     (no pending nodes)
-    Recent failures:
-     (no failures)
-
-    Resources
-    ---------------------------------------------------------------
-    Usage:
-     0.0/16.0 CPU
-     0.0/1.0 GPU
-     0.00/24.661 GiB memory
-     0.00/11.109 GiB object_store_memory
-
-    Demands:
-     (no resource demands)
+1. Put your stages in a project and run them with ``enb run``; add ``ray`` to ``dependencies.txt``. Scripts that are
+   not started by ``enb run`` can no longer use a cluster: they stop at startup if one is selected.
+2. Move the ssh user, port and key of each node to ``~/.ssh/config`` under a ``Host`` alias, and use it as ``address``.
+3. Remove ``ssh_user``, ``ssh_port``, ``local_ssh_file``, ``head_ip``, ``node_interface`` and ``head_interface`` from
+   the CSV, and add a row for the head with its ``node_ip``. The same file now works in every computer.
+4. Nodes no longer need |enb|, Python or ``ray`` installed: only ssh, rsync and podman or docker. The ray ports no longer
+   need to be open to everybody: allow the head and the nodes to reach each other with the commands that ``enb run``
+   prints.
+5. Run ``enb run <stage> --ssh_csv cluster.csv`` (or set ``ssh_cluster_csv_path`` in the ``enb.ini``).
