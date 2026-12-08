@@ -433,6 +433,10 @@ class Analysis:
         """True if every plot declared so far has been drawn (plots declared later are drawn by the next run)."""
         return self._ran >= len(self.plots)
 
+    @done.setter
+    def done(self, value):
+        self._ran = len(self.plots) if value else 0
+
     def available_columns(self):
         """The names of the columns of the table to plot, or None if they cannot be known without computing it."""
         if self._df is not None:

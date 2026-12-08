@@ -4,6 +4,7 @@ tables that were computed by hand are not computed again, and `enb check`."""
 __author__ = "Miguel Hernández-Cabronero"
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,11 @@ import enb
 import enb.declarative
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+class Sizes(enb.atable.ATable):
+    def column_size(self, index, row):
+        return os.path.getsize(os.path.join(enb.config.options.project_root, index))
 
 
 class TestDataset(unittest.TestCase):
@@ -118,13 +124,9 @@ class TestDataset(unittest.TestCase):
         self.assertEqual(2, len(experiment.target_file_paths))
 
     def test_a_table_with_a_dataset_computes_its_files_by_default(self):
-        class Sizes(enb.atable.ATable):
-            def column_size(self, index, row):
-                return os.path.getsize(os.path.join(enb.config.options.project_root, index))
-
         data = enb.Dataset(self.root, cohorts={"scenes": "raw/*.raw", "masks": "mask*/*.raw"})
-        self.assertEqual(2, len(Sizes(dataset=data["scenes"]).get_df()))
-        self.assertEqual(4, len(Sizes(dataset=data).get_df()))
+        self.assertEqual(2, len(Sizes(dataset=data["scenes"], persist=False).get_df()))
+        self.assertEqual(4, len(Sizes(dataset=data, persist=False).get_df()))
 
 
 class TestPlotSpecs(unittest.TestCase):
@@ -391,7 +393,7 @@ open("count.txt", "w").write(str(len(data)))
 
     def test_the_checklist_follows_the_work_done(self):
         env = {enb.declarative.CHECK_ENV: "1"}
-        script = SCRIPT % ("df = table.get_df(target_indices=data.files())", "")
+        script = SCRIPT % ("", "")
         result = run_script(self.folder, script, env=env)
         self.assertIn("[ ] table T computed (nothing stored yet)", result.stdout)
         self.assertIn("[ ] plot Boxplot('size') drawn (1 of 1 figure files missing)", result.stdout)
@@ -418,7 +420,7 @@ open("count.txt", "w").write(str(len(data)))
             with self.subTest(plot=plot):
                 result = run_script(self.folder, SCRIPT % ("", f"analysis.plot({plot})"))
                 self.assertNotEqual(0, result.returncode)
-                self.assertIn(expected, result.stderr)
+                self.assertIn(expected, " ".join(re.sub(r"\x1b\[[0-9;]*m", "", result.stderr).split()))
                 self.assertEqual([], self.figures())
         # `enb check` reports them as well, without stopping the script
         text = SCRIPT % ("", "") + "\nanalysis.plots.append((enb.Boxplot('sise'), None))\n"
@@ -427,16 +429,17 @@ open("count.txt", "w").write(str(len(data)))
         self.assertIn("ERROR Boxplot: 'sise' is not a column", result.stdout)
 
     def test_plots_that_would_overwrite_each_other_get_their_own_folders(self):
-        extra = ('analysis.plot(enb.Boxplot("size", group_by="kind", baseline="scene", where="size < 5000"))\n'
-                 'analysis.plot(enb.Boxplot("size", group_by="kind", baseline="scene", where="size < 2000"), name="small")')
+        extra = ('analysis.plot(enb.Boxplot("size", group_by="kind", where="size < 5000"))\n'
+                 'analysis.plot(enb.Boxplot("size", group_by="kind", where="size < 3500"))\n'
+                 'analysis.plot(enb.Boxplot("size", group_by="kind", where="size < 3500", name="small"))')
         result = run_script(self.folder, SCRIPT % ("", extra))
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
-        folders = sorted({os.path.relpath(base, os.path.join(self.folder, "plots"))
+        folders = sorted({os.path.relpath(base, os.path.join(self.folder, "plots", "script"))
                           for base, _, names in os.walk(os.path.join(self.folder, "plots"))
                           for name in names if name.endswith(".png") and "Scalar" in name and "boxplot" in name})
         self.assertEqual([".", "2", "small"], folders)
-        analysis_folders = sorted(d for d in os.listdir(os.path.join(self.folder, "analysis"))
-                                  if os.path.isdir(os.path.join(self.folder, "analysis", d)))
+        analysis_folders = sorted(d for d in os.listdir(os.path.join(self.folder, "analysis", "script"))
+                                  if os.path.isdir(os.path.join(self.folder, "analysis", "script", d)))
         self.assertEqual(["2", "small"], analysis_folders)
 
     def test_plots_declared_after_run_stage_are_drawn_at_exit(self):
