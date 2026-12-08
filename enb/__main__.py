@@ -209,7 +209,8 @@ def _get_cli_parser():
     ]
     cli_parser.install_parser.enb_examples = [
         ("enb install --list", "all the plugins and templates"),
-        ("enb install --list -v jpeg", "those that match `jpeg`, with details"),
+        ("enb install --list -v", "the plugins of each category"),
+        ("enb install --list -vv jpeg", "those that match `jpeg`, with details"),
         ("enb install hdf5 .", "install the hdf5 plugin in the working dir"),
         ("enb install template_basic_workflow_example my_project", "start a project from a template")]
     cli_parser.run_parser.enb_syntax = "[options] [stage] [script options]"
@@ -272,6 +273,7 @@ class PluginList(argparse.Action):
         provided queries.
         """
         # pylint: disable=no-self-use
+        query_list = [enb.plugins.installable.TAG_ALIASES.get(q.lower().strip(), q) for q in query_list]
         return any(query.lower() in installable.name.lower() or
                    (installable.label.lower()
                     and query in installable.label.lower()) or
@@ -300,92 +302,87 @@ class PluginList(argparse.Action):
                 if not self.installable_matches_querys(
                     installable=i, query_list=namespace.exclude)]
 
-        # Print mathing plugins
-        self.print_matching_plugins(all_installables=all_installables,
-                                    filtered_installables=filtered_installables,
-                                    namespace=namespace)
-        print()
-
-        # Print available tags
-        self.print_available_tags()
+        if namespace.filter or namespace.exclude:
+            # A query: the plugins that match it (and their details with -vv)
+            self.print_matching_plugins(all_installables=all_installables,
+                                        filtered_installables=filtered_installables,
+                                        namespace=namespace)
+        elif options.verbose:
+            # -v: the plugins of each category, alphabetically
+            self.print_plugins_by_category(filtered_installables)
+        else:
+            # Without -v: only the categories
+            self.print_available_tags(len(all_installables))
 
         # Print extra info
-        if not options.verbose and "-h" not in sys.argv:
+        if "-h" not in sys.argv:
             print()
-            print("Run" + \
-                  (' with -v for authorship and additional information,'
-                   if not enb.config.options.verbose else '') + \
-                  " with -h for full help.")
+            if not (namespace.filter or namespace.exclude) and not options.verbose:
+                print("Add -v to list the plugins of each category, `enb install --list <category>` to list "
+                      "only those of one,", end=" ")
+            print("-vv for authorship and additional information, -h for full help.")
 
-    def print_available_tags(self):
-        """Show information about what tags that have been defined and
-        # can be used for filtering.
-        """
+    def print_available_tags(self, plugin_count):
+        """Show the categories (tags) of the plugins, with how many there are in each one."""
         # pylint: disable=no-self-use
-        print("The following plugin tags have been defined and can be "
-              "used for filtering:\n")
-        max_tag_length = max(
-            len(t) for t in
-            enb.plugins.installable.InstallableMeta.tag_to_installable.keys())
-        tag_fmt_str = f"{{tag:{max_tag_length}s}}"
-        for tag, installable_list in sorted(
-                enb.plugins.installable.InstallableMeta.tag_to_installable.items(),
-                key=lambda t: list(
-                    enb.plugins.installable.tag_to_description.keys()).index(
-                    t[0])):
-            print(
-                f"  - {tag_fmt_str.format(tag=tag)} ({len(installable_list):3d} "
-                f"{'' if len(installable_list) != 1 else ' '}"
-                f"plugin{'s' if len(installable_list) != 1 else ''})",
-                end="")
-            try:
-                print(f" {enb.plugins.installable.tag_to_description[tag]}",
-                      end="")
-                print("" if enb.plugins.installable.tag_to_description[
-                    tag].endswith(".") else ".")
-            except KeyError:
-                print()
+        print(f"There are {plugin_count} plugins and templates, in these categories (a plugin may be in several):\n")
+        tags = enb.plugins.installable.InstallableMeta.tag_to_installable
+        descriptions = enb.plugins.installable.tag_to_description
+        shown = [t for t in descriptions if t in tags] + sorted(t for t in tags if t not in descriptions)
+        width = max(len(t) for t in shown)
+        for tag in shown:
+            count = len(tags[tag])
+            print(f"  - {tag:{width}s} ({count:3d} plugin{'s' if count != 1 else ' '}) "
+                  f"{descriptions.get(tag, '')}".rstrip())
+
+    @staticmethod
+    def installable_label(installable):
+        """The label of an installable, as shown in the lists."""
+        label = installable.label if installable.label else ''
+        label = f"{label} (privative)" if "privative" in installable.tags else label
+        label = label.strip()
+        while label.endswith("."):
+            label = label[:-1]
+        while "  " in label:
+            label = label.replace("  ", " ")
+        return label[0].upper() + label[1:] if label else label
+
+    def print_plugin_line(self, installable):
+        """One line (or more, if the label is long) with the name and the label of an installable."""
+        label = "\n".join(textwrap.wrap(self.installable_label(installable), 100,
+                                        subsequent_indent=" " * 31))
+        print(f"{installable.name:>25s} :: {label}.")
+
+    def print_plugins_by_category(self, installables):
+        """Print the `installables` in sections, one per category (tag), each one in alphabetical order."""
+        descriptions = enb.plugins.installable.tag_to_description
+        tags = [t for t in descriptions if any(t in i.tags for i in installables)]
+        for tag in tags:
+            members = sorted((i for i in installables if tag in i.tags), key=lambda i: i.name.lower())
+            print(f"{tag} ({len(members)}): {descriptions[tag]}\n")
+            for installable in members:
+                self.print_plugin_line(installable)
+            print()
 
     def print_matching_plugins(
             self, all_installables, filtered_installables, namespace):
-        """Print the list of matching plugins.
+        """Print the list of matching plugins, alphabetically.
         """
         # pylint: disable=no-self-use
         if namespace.filter and not filtered_installables:
             print(f"No plugin matched the filter criteria "
                   f"({', '.join(repr(f) for f in namespace.filter)}).")
-        else:
-            print(f"Showing {len(filtered_installables)} plugins", end="")
-            if namespace.filter:
-                print(
-                    f" matching {'any of ' if len(namespace.filter) > 1 else ''}"
-                    f"{', '.join(repr(f) for f in namespace.filter)}, "
-                    f"out of {len(all_installables)} available)", end="")
-            else:
-                print(".\nYou can add arguments to filter this list, "
-                      "and/or use the --exclude argument.\n"
-                      "Add -v for extra information on the listed plugins",
-                      end="")
-            print(".\n")
-
-            for installable in filtered_installables:
-                label = installable.label if installable.label else ''
-                label = f"{label} (privative)" if "privative" in installable.tags else label
-                while label[-1] == ".":
-                    label = label[:-1]
-                while "  " in label:
-                    label = label.replace("  ", "")
-                label = label.strip()
-                if label:
-                    label = label[0].upper() + label[1:]
-                if options.verbose:
-                    print("-" * 20 + f"  {installable.name} :: ", end="")
-                else:
-                    print(f"{installable.name:>25s} :: ", end="")
-                print("\n".join(textwrap.wrap(label, 100)), end="")
-                print(".")
-                if enb.config.options.verbose:
-                    installable.print_info()
+            return
+        print(f"Showing {len(filtered_installables)} plugins", end="")
+        if namespace.filter:
+            print(f" matching {'any of ' if len(namespace.filter) > 1 else ''}"
+                  f"{', '.join(repr(f) for f in namespace.filter)}, "
+                  f"out of {len(all_installables)} available", end="")
+        print(".\n")
+        for installable in sorted(filtered_installables, key=lambda i: i.name.lower()):
+            self.print_plugin_line(installable)
+            if enb.config.options.verbose and enb.config.options.verbose >= 2:
+                installable.print_info()
 
 
 class ShowStyles(argparse.Action):

@@ -2,6 +2,7 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Change (`enb install --list`):** without arguments it shows only the categories (tags) of the plugins and how many each has; `-v` lists the plugins of each category alphabetically; a query (e.g. `enb install --list zip`) lists the matching plugins, with their details (authors, URLs, ...) with `-vv`. The tags `codec` and `data compression` are now `compression`, and `project` is `template` (the old names still work in queries). The `Ignoring import error in plugin_...` messages are not shown any more.
 - **Change (progress panel, done):** the line of each host once the computation is done shows only `Avg. Jobs`, `Avg. CPU` and `Peak RAM` (no swap). `TableProgress.summary` still has the peak swap.
 - **Fix (colormaps):** the bins of `ScalarNumeric2DAnalyzer` colormaps without data were drawn as a value of zero (the lowest color); they are now empty (transparent, `no_data_color`). `bad_data_color` applies only to the values above the maximum.
 - **Change (`enb install` updates the dependencies):** the pip dependencies of a plugin or template are installed with `pip install --upgrade`, so they are up to date. A pip failure now stops with `enb.plugins.PipInstallError` (a clean message in the CLI) that suggests doing the installation in a stage of its own.

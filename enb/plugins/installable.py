@@ -31,6 +31,10 @@ class PipInstallError(Exception):
             "are not affected, and you can fix the problem and run just that stage again (`enb run s0`).")
 
 
+#: Old names of the tags, and the tag that now replaces them
+TAG_ALIASES = {"codec": "compression", "data compression": "compression", "project": "template"}
+
+
 class InstallableMeta(type):
     """Installable classes are not meant to be instantiated, just to be defined to declare
     the presence of Installables. This metaclass is used to perform basic checks on the
@@ -56,7 +60,7 @@ class InstallableMeta(type):
         cls.label = None if not cls.label else cls.label
         cls.authors = [a.strip() for a in cls.authors] if cls.authors else cls.authors
         cls.authors = [] if cls.authors is None else cls.authors
-        cls.tags = {t.lower().strip() for t in cls.tags}
+        cls.tags = {TAG_ALIASES.get(t.lower().strip(), t.lower().strip()) for t in cls.tags}
         for t in cls.tags:
             InstallableMeta.tag_to_installable[t].append(cls)
 
@@ -399,8 +403,8 @@ def import_all_installables():
             try:
                 return original_import(*args, **kwargs)
             except ImportError:
-                print(f"Ignoring import error in {os.path.basename(os.path.dirname(plugin_path))} "
-                      f"for module {args[0]}. ")
+                # A plugin whose dependencies are missing is still listed: this is not worth a message
+                return None
 
         try:
             builtins.__import__ = tolerant_import
@@ -437,10 +441,8 @@ def get_installable_by_name(name):
 # Lean description of the intention of each tag.
 tag_to_description = collections.OrderedDict()
 tag_to_description["documentation"] = "Documentation examples referenced in the user manual"
-tag_to_description["codec"] = "Data compression/decompression class definitions"
-tag_to_description["data compression"] = "Data compression tools"
-tag_to_description["template"] = "Templates formatteable into the installation dir"
-tag_to_description["project"] = "Project templates, including configuration files"
+tag_to_description["compression"] = "Data compression: codecs and tools"
+tag_to_description["template"] = "Templates and projects formatted into the installation dir, including configuration files"
 tag_to_description["test"] = "Plugins for testing purposes"
 tag_to_description["image"] = "Tools for image processing (including compression and analysis)"
 tag_to_description["privative"] = "Plugins requiring additional privative software"
