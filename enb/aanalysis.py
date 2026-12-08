@@ -934,13 +934,7 @@ class Analyzer(enb.atable.ATable):
 
         # General column properties
         if "column_properties" not in column_kwargs:
-            try:
-                column_kwargs["column_properties"] = column_to_properties[
-                    column_selection]
-            except (KeyError, TypeError):
-                column_kwargs[
-                    "column_properties"] = enb.atable.ColumnProperties(
-                    name=column_selection)
+            column_kwargs["column_properties"] = _column_properties(column_to_properties, column_selection)
 
         # Generate some labels
         if "y_labels_by_group_name" not in column_kwargs or column_kwargs[
@@ -1074,16 +1068,8 @@ class Analyzer(enb.atable.ATable):
         # pylint: disable=too-many-arguments
         if options.analysis_dir:
             # Generate full csv summary
-            try:
-                render_mode_str = "__".join(sorted(selected_render_modes))
-            except TypeError:
-                render_mode_str = str(render_mode_str).replace(os.sep, "__")
-            analysis_output_path = self.get_output_pdf_path(
-                column_selection=target_columns,
-                group_by=group_by,
-                reference_group=reference_group,
-                output_plot_dir=options.analysis_dir,
-                render_mode=render_mode_str)[:-4] + ".csv"
+            analysis_output_path = _analysis_csv_path(
+                self, target_columns, group_by, reference_group, _render_mode_str(selected_render_modes))
             enb.logger.debug(
                 f"Saving analysis results to {analysis_output_path}")
             os.makedirs(os.path.dirname(analysis_output_path), exist_ok=True)
@@ -1392,9 +1378,7 @@ class AnalyzerSummary(enb.atable.SummaryTable):
         _self, group_label, row = args  # pylint: disable=unused-variable
         column_selection = kwargs["column_selection"]
         render_mode = kwargs["render_mode"]
-        if render_mode not in self.analyzer.valid_render_modes:
-            raise ValueError(
-                f"Invalid requested render mode {repr(render_mode)}")
+        _check_render_mode(self.analyzer, render_mode)
 
         raise SyntaxError(
             f"Subclasses must implement this method, "
@@ -1505,6 +1489,112 @@ def get_groupby_str(group_by):
     raise ValueError(group_by)
 
 
+def _column_properties(column_to_properties, column_name):
+    """The ColumnProperties of column_name in column_to_properties, or default ones if there are none."""
+    try:
+        return column_to_properties[column_name]
+    except (KeyError, TypeError):
+        return enb.atable.ColumnProperties(name=column_name)
+
+
+def _column_label(column_to_properties, column_name, fallback=clean_column_name, errors=(TypeError, KeyError)):
+    """The label of column_name in column_to_properties, or fallback(column_name) if looking it up raises one of
+    `errors`. By default, the missing label is the cleaned column name."""
+    try:
+        return column_to_properties[column_name].label
+    except errors:
+        return fallback(column_name)
+
+
+def _set_default_bar_labels(column_kwargs, column_to_properties, column_selection, reference_group):
+    """Unless already in column_kwargs, set the global x label (that of the column, plus the reference group if any)
+    and the empty global y label used by the hbar and boxplot modes."""
+    if "global_x_label" not in column_kwargs:
+        column_kwargs["global_x_label"] = column_to_properties[column_selection].label
+        if reference_group is not None:
+            column_kwargs["global_x_label"] += f" difference vs. {reference_group}"
+
+    if "global_y_label" not in column_kwargs:
+        column_kwargs["global_y_label"] = ""
+
+
+def _new_summary(summary_class, analyzer, full_df, target_columns, reference_group, group_by, include_all_group):
+    """Instantiate the summary table of an analyzer, as done by the build_summary_atable of most analyzers."""
+    return summary_class(analyzer=analyzer, full_df=full_df, target_columns=target_columns,
+                         reference_group=reference_group, group_by=group_by, include_all_group=include_all_group)
+
+
+def _check_target_column(column_name, full_df, target_columns):
+    """Raise a ValueError if column_name, one of target_columns, is not a column of full_df."""
+    if column_name not in full_df.columns:
+        raise ValueError(
+            f"Invalid column name selection {repr(column_name)}. "
+            f"Full selection: {repr(target_columns)}")
+
+
+def _check_render_mode(analyzer, render_mode):
+    """Raise a ValueError if render_mode is not one of the valid render modes of the analyzer."""
+    if render_mode not in analyzer.valid_render_modes:
+        raise ValueError(f"Invalid requested render mode {repr(render_mode)}")
+
+
+def _group_avg_tuples(plds_by_group, first_value):
+    """List of (group, first_value(plottable data of the group)), with 0 for the empty groups, where first_value
+    raises an IndexError."""
+    group_avg_tuples = []
+    for group, plds in plds_by_group.items():
+        try:
+            group_avg_tuples.append((group, first_value(plds)))
+        except IndexError:
+            # Empty group
+            group_avg_tuples.append((group, 0))
+    return group_avg_tuples
+
+
+def _render_mode_str(selected_render_modes):
+    """Name of a set of render modes, as used in the analysis table file names."""
+    try:
+        render_mode_str = "__".join(sorted(selected_render_modes))
+    except TypeError:
+        render_mode_str = str(render_mode_str).replace(os.sep, "__")
+    return render_mode_str
+
+
+def _analysis_csv_path(analyzer, column_selection, group_by, reference_group, render_mode):
+    """Path of the csv file with the analysis table of a column selection and render mode (the tex file of the
+    same table only differs in the extension), in options.analysis_dir."""
+    return analyzer.get_output_pdf_path(
+        column_selection=column_selection, group_by=group_by, reference_group=reference_group,
+        output_plot_dir=options.analysis_dir, render_mode=render_mode)[:-4] + ".csv"
+
+
+def _set_group_row_axis(column_kwargs):
+    """Set the ticks, labels and limits of the y axis of the hbar and boxplot modes, which show one row per group."""
+    column_kwargs["y_tick_list"] = list(
+        range(len(column_kwargs["pds_by_group_name"])))
+    column_kwargs["y_tick_label_list"] = list(
+        column_kwargs["y_labels_by_group_name"][name]
+        if "y_labels_by_group_name" in column_kwargs and name in
+           column_kwargs["y_labels_by_group_name"]
+        else name for name in column_kwargs["pds_by_group_name"].keys())
+
+    column_kwargs["y_min"] = -0.5
+    column_kwargs["y_max"] = len(
+        column_kwargs["pds_by_group_name"]) - 1 + 0.5
+    column_kwargs["show_legend"] = False
+
+
+def _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_name, axis):
+    """Unless they are already in column_kwargs, set its `<axis>_min` and `<axis>_max` entries to the plot_min and
+    plot_max of the column in column_to_properties, or else to the minimum and maximum found in summary_df."""
+    if f"{axis}_min" not in column_kwargs:
+        plot_min = column_to_properties[column_name].plot_min
+        column_kwargs[f"{axis}_min"] = float(summary_df[f"{column_name}_min"].min()) if plot_min is None else plot_min
+    if f"{axis}_max" not in column_kwargs:
+        plot_max = column_to_properties[column_name].plot_max
+        column_kwargs[f"{axis}_max"] = float(summary_df[f"{column_name}_max"].max()) if plot_max is None else plot_max
+
+
 @enb.config.aini.managed_attributes
 class ScalarNumericAnalyzer(Analyzer):
     """Analyzer subclass for scalar columns with numeric values.
@@ -1546,14 +1636,9 @@ class ScalarNumericAnalyzer(Analyzer):
 
     def update_render_kwargs_one_case(
             self, column_selection, reference_group, render_mode,
-            # Dynamic arguments with every call
             summary_df, output_plot_dir,
             group_by, column_to_properties,
-            # Arguments normalized by the @enb.aanalysis.Analyzer.normalize_parameters,
-            # in turn manageable through .ini configuration files via the
-            # @enb.config.aini.managed_attributes decorator.
             show_global, show_count,
-            # Rendering options, directly passed to render_plds_by_group
             **column_kwargs):
         """Update column_kwargs with the desired rendering arguments for this column
         and render mode. Return the updated dict.
@@ -1573,35 +1658,20 @@ class ScalarNumericAnalyzer(Analyzer):
             self.get_render_column_name(column_selection=column_selection,
                                         selected_render_mode=render_mode)]
 
+        # The average of each group is found differently in each mode, and each mode has its own method
         if render_mode == "histogram":
-            group_avg_tuples = []
-            for group, plds in plds_by_group.items():
-                try:
-                    group_avg_tuples.append(
-                        (group, [p.x_values[0] for p in plds if
-                                 isinstance(p, plotdata.ScatterData)][0]))
-                except IndexError:
-                    # Empty group
-                    group_avg_tuples.append((group, 0))
-
+            group_avg_tuples = _group_avg_tuples(
+                plds_by_group,
+                lambda plds: [p.x_values[0] for p in plds if isinstance(p, plotdata.ScatterData)][0])
+            fun = self.update_render_kwargs_one_case_histogram
         elif render_mode == "hbar":
-            group_avg_tuples = []
-            for group, plds in plds_by_group.items():
-                try:
-                    group_avg_tuples.append((group, plds[0].y_values[0]))
-                except IndexError:
-                    # Empty group
-                    group_avg_tuples.append((group, 0))
+            group_avg_tuples = _group_avg_tuples(plds_by_group, lambda plds: plds[0].y_values[0])
+            fun = self.update_render_kwargs_one_case_hbar
         elif render_mode == "boxplot":
-            group_avg_tuples = []
-            for group, plds in plds_by_group.items():
-                try:
-                    group_avg_tuples.append(
-                        (group, [p.x_values[0] for p in plds
-                                 if isinstance(p, plotdata.ErrorLines)][0]))
-                except IndexError:
-                    # Empty group
-                    group_avg_tuples.append((group, 0))
+            group_avg_tuples = _group_avg_tuples(
+                plds_by_group,
+                lambda plds: [p.x_values[0] for p in plds if isinstance(p, plotdata.ErrorLines)][0])
+            fun = self.update_render_kwargs_one_case_boxplot
         else:
             raise ValueError(f"Unsupported render mode {render_mode}")
 
@@ -1620,14 +1690,6 @@ class ScalarNumericAnalyzer(Analyzer):
                     pass
                 column_kwargs["group_name_order"].append(group_name)
 
-        if render_mode == "histogram":
-            fun = self.update_render_kwargs_one_case_histogram
-        elif render_mode == "hbar":
-            fun = self.update_render_kwargs_one_case_hbar
-        elif render_mode == "boxplot":
-            fun = self.update_render_kwargs_one_case_boxplot
-        else:
-            raise ValueError(f"Invalid render mode {render_mode}")
         return fun(
             column_selection=column_selection,
             reference_group=reference_group,
@@ -1640,16 +1702,9 @@ class ScalarNumericAnalyzer(Analyzer):
     def update_render_kwargs_one_case_histogram(
             self, column_selection,
             reference_group, render_mode,
-            # Dynamic arguments with every call
             summary_df, output_plot_dir,
             group_by, column_to_properties,
-            # Arguments normalized by the
-            # @enb.aanalysis.Analyzer.normalize_parameters, in turn
-            # manageable through .ini configuration files via the
-            # @enb.config.aini.managed_attributes decorator.
             show_global, show_count,
-            # Rendering options, directly passed to
-            # render_plds_by_group
             **column_kwargs):
         """Update rendering kwargs (e.g., labels) specifically for the
         histogram mode.
@@ -1692,16 +1747,7 @@ class ScalarNumericAnalyzer(Analyzer):
             column_kwargs["y_tick_label_list"] = []
 
         # Calculate axis limits
-        if "x_min" not in column_kwargs:
-            column_kwargs["x_min"] = float(
-                summary_df[f"{column_selection}_min"].min()) \
-                if column_to_properties[column_selection].plot_min is None else \
-                column_to_properties[column_selection].plot_min
-        if "x_max" not in column_kwargs:
-            column_kwargs["x_max"] = float(
-                summary_df[f"{column_selection}_max"].max()) \
-                if column_to_properties[column_selection].plot_max is None else \
-                column_to_properties[column_selection].plot_max
+        _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_selection, "x")
 
         # Adjust a common scale for all subplots
         if self.common_group_scale and (
@@ -1748,41 +1794,17 @@ class ScalarNumericAnalyzer(Analyzer):
     def update_render_kwargs_one_case_hbar(
             self, column_selection,
             reference_group, render_mode,
-            # Dynamic arguments with every call
             summary_df, output_plot_dir,
             group_by, column_to_properties,
-            # Arguments normalized by the
-            # @enb.aanalysis.Analyzer.normalize_parameters, in turn
-            # manageable through .ini configuration files via the
-            # @enb.config.aini.managed_attributes decorator.
             show_global, show_count,
-            # Rendering options, directly passed to
-            # render_plds_by_group
             **column_kwargs):
         """Update rendering kwargs (e.g., labels) specifically for the hbarmode.
         """
         # pylint: disable=too-many-arguments,unused-argument,too-many-locals
-        if "global_x_label" not in column_kwargs:
-
-            column_kwargs["global_x_label"] = column_to_properties[
-                column_selection].label
-            if reference_group is not None:
-                column_kwargs["global_x_label"] += f" difference vs. {reference_group}"
-
-        if "global_y_label" not in column_kwargs:
-            column_kwargs["global_y_label"] = ""
+        _set_default_bar_labels(column_kwargs, column_to_properties, column_selection, reference_group)
 
         # Calculate axis limits
-        if "x_min" not in column_kwargs:
-            column_kwargs["x_min"] = float(
-                summary_df[f"{column_selection}_min"].min()) \
-                if column_to_properties[column_selection].plot_min is None else \
-                column_to_properties[column_selection].plot_min
-        if "x_max" not in column_kwargs:
-            column_kwargs["x_max"] = float(
-                summary_df[f"{column_selection}_max"].max()) \
-                if column_to_properties[column_selection].plot_max is None else \
-                column_to_properties[column_selection].plot_max
+        _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_selection, "x")
 
         column_kwargs["combine_groups"] = True
 
@@ -1807,18 +1829,7 @@ class ScalarNumericAnalyzer(Analyzer):
                     plotdata.VerticalLine(x_position=0, alpha=0.3,
                                           color="black"))
 
-        column_kwargs["y_tick_list"] = list(
-            range(len(column_kwargs["pds_by_group_name"])))
-        column_kwargs["y_tick_label_list"] = list(
-            column_kwargs["y_labels_by_group_name"][name]
-            if "y_labels_by_group_name" in column_kwargs and name in
-               column_kwargs["y_labels_by_group_name"]
-            else name for name in column_kwargs["pds_by_group_name"].keys())
-
-        column_kwargs["y_min"] = -0.5
-        column_kwargs["y_max"] = len(
-            column_kwargs["pds_by_group_name"]) - 1 + 0.5
-        column_kwargs["show_legend"] = False
+        _set_group_row_axis(column_kwargs)
 
         column_kwargs["fig_height"] = 0.5 + 0.5 * len(
             column_kwargs["pds_by_group_name"])
@@ -1828,45 +1839,23 @@ class ScalarNumericAnalyzer(Analyzer):
     def update_render_kwargs_one_case_boxplot(
             self, column_selection,
             reference_group, render_mode,
-            # Dynamic arguments with every call
             summary_df, output_plot_dir,
             group_by, column_to_properties,
-            # Arguments normalized by the
-            # @enb.aanalysis.Analyzer.normalize_parameters, in turn
-            # manageable through .ini configuration files via the
-            # @enb.config.aini.managed_attributes decorator.
             show_global, show_count,
-            # Rendering options, directly passed to plotdata.render_plds_by_group
             **column_kwargs):
         """Update rendering kwargs (e.g., labels) specifically for the
         boxplot mode.
         """
         # pylint: disable=unused-argument
         # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
-        if "global_x_label" not in column_kwargs:
-            column_kwargs["global_x_label"] = column_to_properties[
-                column_selection].label
-            if reference_group is not None:
-                column_kwargs["global_x_label"] += f" difference vs. {reference_group}"
-
-        if "global_y_label" not in column_kwargs:
-            column_kwargs["global_y_label"] = ""
+        _set_default_bar_labels(column_kwargs, column_to_properties, column_selection, reference_group)
 
         # Calculate axis limits
         forced_xmin = "x_min" in column_kwargs \
                       and column_kwargs["x_min"] is not None
         forced_xmax = "x_max" in column_kwargs \
                       and column_kwargs["x_max"] is not None
-        if "x_min" not in column_kwargs:
-            column_kwargs["x_min"] = float(
-                summary_df[f"{column_selection}_min"].min()) \
-                if column_to_properties[column_selection].plot_min is None else \
-                column_to_properties[column_selection].plot_min
-        if "x_max" not in column_kwargs:
-            column_kwargs["x_max"] = float(
-                summary_df[f"{column_selection}_max"].max()) \
-                if column_to_properties[column_selection].plot_max is None else \
-                column_to_properties[column_selection].plot_max
+        _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_selection, "x")
 
         margin = 0.05 * (column_kwargs["x_max"] - column_kwargs["x_min"])
         if not forced_xmin:
@@ -1879,11 +1868,6 @@ class ScalarNumericAnalyzer(Analyzer):
             group_names = column_kwargs["group_name_order"]
         except KeyError:
             group_names = sorted(column_kwargs["pds_by_group_name"].keys())
-            try:
-                if column_kwargs["group_name_order"]:
-                    group_names = column_kwargs["group_name_order"]
-            except KeyError:
-                pass
         group_names = [n for n in reversed(group_names)
                        if self.show_reference_group or n != reference_group]
 
@@ -1901,18 +1885,7 @@ class ScalarNumericAnalyzer(Analyzer):
                     plotdata.VerticalLine(
                         x_position=0, alpha=0.3, color="black"))
 
-        column_kwargs["y_tick_list"] = list(
-            range(len(column_kwargs["pds_by_group_name"])))
-        column_kwargs["y_tick_label_list"] = list(
-            column_kwargs["y_labels_by_group_name"][name]
-            if "y_labels_by_group_name" in column_kwargs and name in
-               column_kwargs["y_labels_by_group_name"]
-            else name for name in column_kwargs["pds_by_group_name"].keys())
-
-        column_kwargs["y_min"] = -0.5
-        column_kwargs["y_max"] = len(
-            column_kwargs["pds_by_group_name"]) - 1 + 0.5
-        column_kwargs["show_legend"] = False
+        _set_group_row_axis(column_kwargs)
 
         return column_kwargs
 
@@ -1921,11 +1894,8 @@ class ScalarNumericAnalyzer(Analyzer):
         """Dynamically build a SummaryTable instance for scalar value analysis.
         """
         # pylint: disable=too-many-arguments
-        return ScalarNumericSummary(analyzer=self, full_df=full_df,
-                                    target_columns=target_columns,
-                                    reference_group=reference_group,
-                                    group_by=group_by,
-                                    include_all_group=include_all_group)
+        return _new_summary(ScalarNumericSummary, self, full_df, target_columns, reference_group, group_by,
+                            include_all_group)
 
 
 class ScalarNumericSummary(AnalyzerSummary):
@@ -1945,9 +1915,6 @@ class ScalarNumericSummary(AnalyzerSummary):
     def __init__(self, analyzer, full_df, target_columns, reference_group,
                  group_by, include_all_group):
         # pylint: disable=too-many-arguments
-        # Plot rendering columns are added automatically via this call, with
-        # associated function self.render_target with partialed parameters
-        # column_selection and render_mode.
         AnalyzerSummary.__init__(
             self=self,
             analyzer=analyzer, full_df=full_df, target_columns=target_columns,
@@ -1956,10 +1923,7 @@ class ScalarNumericSummary(AnalyzerSummary):
         self.column_to_xmin_xmax = {}
 
         for column_name in target_columns:
-            if column_name not in full_df.columns:
-                raise ValueError(
-                    f"Invalid column name selection {repr(column_name)}. "
-                    f"Full selection: {repr(target_columns)}")
+            _check_target_column(column_name, full_df, target_columns)
 
             # Get the finite-only data from each column
             finite_series = full_df[column_name].replace([np.inf, -np.inf],
@@ -2089,6 +2053,14 @@ class ScalarNumericSummary(AnalyzerSummary):
 
         return stat_dict
 
+    def _warn_no_finite_data(self, render_mode, column_name, group_label):
+        """Warn that a group has no finite data in a column: no plottable data is produced for it."""
+        enb.logger.warn(
+            f"{self.__class__.__name__}, {render_mode}: "
+            f"No finite data found for column {repr(column_name)}"
+            f"{' for ' + repr(group_label) if group_label else ''}. "
+            f"No plottable data is produced for this case.")
+
     def compute_plottable_data_one_case(self, *args, **kwargs):
         """Column-setting function that computes a list of
         `enb.plotdata.PlottableData elements` for this case
@@ -2118,9 +2090,7 @@ class ScalarNumericSummary(AnalyzerSummary):
         render_mode = kwargs["render_mode"]
         column_series = group_df[column_name].copy()
 
-        if render_mode not in _self.analyzer.valid_render_modes:
-            raise ValueError(
-                f"Invalid requested render mode {repr(render_mode)}")
+        _check_render_mode(_self.analyzer, render_mode)
         assert render_mode == "histogram"
 
         # Set the analysis range based on column properties if provided,
@@ -2141,13 +2111,8 @@ class ScalarNumericSummary(AnalyzerSummary):
 
         finite_only_series = self.remove_nans_and_report(column_series, column_name, group_label)
         if len(finite_only_series) == 0:
-            enb.logger.warn(
-                f"{_self.__class__.__name__}, {render_mode}: "
-                f"No finite data found for column {repr(column_name)}"
-                f"{' for ' + repr(group_label) if group_label else ''}. "
-                f"No plottable data is produced for this case.")
+            _self._warn_no_finite_data(render_mode, column_name, group_label)
             row[_column_name] = []
-            # return
 
         if math.isinf(analysis_range[0]):
             analysis_range[0] = finite_only_series.min()
@@ -2203,7 +2168,6 @@ class ScalarNumericSummary(AnalyzerSummary):
             # (hence the warning(s) above)
             histogram_sum = hist_y_values.sum()
             hist_x_values = 0.5 * (bin_edges[:-1] + bin_edges[1:])
-            # hist_x_values = bin_edges[:-1]
             hist_y_values = hist_y_values / histogram_sum \
                 if histogram_sum != 0 else hist_y_values
 
@@ -2251,18 +2215,12 @@ class ScalarNumericSummary(AnalyzerSummary):
         render_mode = kwargs["render_mode"]
         column_series = group_df[column_name]
 
-        if render_mode not in _self.analyzer.valid_render_modes:
-            raise ValueError(
-                f"Invalid requested render mode {repr(render_mode)}")
+        _check_render_mode(_self.analyzer, render_mode)
         assert render_mode == "hbar"
 
         finite_only_series = self.remove_nans_and_report(column_series, column_name, group_label)
         if len(finite_only_series) == 0:
-            enb.logger.warn(
-                f"{_self.__class__.__name__}, {render_mode}: "
-                f"No finite data found for column {repr(column_name)}"
-                f"{' for ' + repr(group_label) if group_label else ''}. "
-                f"No plottable data is produced for this case.")
+            _self._warn_no_finite_data(render_mode, column_name, group_label)
             row[_column_name] = []
             return
         row[_column_name] = [plotdata.BarData(
@@ -2281,18 +2239,12 @@ class ScalarNumericSummary(AnalyzerSummary):
         render_mode = kwargs["render_mode"]
         column_series = group_df[column_name]
 
-        if render_mode not in _self.analyzer.valid_render_modes:
-            raise ValueError(
-                f"Invalid requested render mode {repr(render_mode)}")
+        _check_render_mode(_self.analyzer, render_mode)
         assert render_mode == "boxplot"
 
         finite_only_series = self.remove_nans_and_report(column_series, column_name, group_label)
         if len(finite_only_series) == 0:
-            enb.logger.warn(
-                f"{_self.__class__.__name__}, {render_mode}: "
-                f"No finite data found for column {repr(column_name)}"
-                f"{' for ' + repr(group_label) if group_label else ''}. "
-                "No plottable data is produced for this case.")
+            _self._warn_no_finite_data(render_mode, column_name, group_label)
             row[_column_name] = []
             return
         with warnings.catch_warnings():
@@ -2378,10 +2330,6 @@ class TwoNumericAnalyzer(Analyzer):
     applicable, the first column in each tuple is considered the x column,
     and the second the y column.
     """
-    # The following attributes are directly used for analysis/plotting,
-    # and can be modified before any call to get_df. These values may be
-    # updated based on .ini files, see the documentation of the
-    # enb.config.aini.managed_attributes decorator for more information.
     # Common analyzer attributes:
     valid_render_modes = {"scatter", "line"}
     selected_render_modes = set(valid_render_modes)
@@ -2414,16 +2362,9 @@ class TwoNumericAnalyzer(Analyzer):
 
     def update_render_kwargs_one_case(
             self, column_selection, reference_group, render_mode,
-            # Dynamic arguments with every call
             summary_df, output_plot_dir,
             group_by, column_to_properties,
-            # Arguments normalized by the
-            # @enb.aanalysis.Analyzer.normalize_parameters, in turn
-            # manageable through .ini configuration files via the
-            # @enb.config.aini.managed_attributes decorator.
             show_global, show_count,
-            # Rendering options, directly passed to
-            # render_plds_by_group
             **column_kwargs):
         # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
         # Update common rendering kwargs, including the 'pds_by_group_name'
@@ -2459,14 +2400,8 @@ class TwoNumericAnalyzer(Analyzer):
             raise SyntaxError(
                 f"Passed invalid column selection to {self.__class__.__name__}: "
                 f"{repr(column_selection)}") from ex
-        try:
-            x_column_properties = column_to_properties[x_column_name]
-        except (KeyError, TypeError):
-            x_column_properties = enb.atable.ColumnProperties(x_column_name)
-        try:
-            y_column_properties = column_to_properties[y_column_name]
-        except (KeyError, TypeError):
-            y_column_properties = enb.atable.ColumnProperties(y_column_name)
+        x_column_properties = _column_properties(column_to_properties, x_column_name)
+        y_column_properties = _column_properties(column_to_properties, y_column_name)
 
         if "global_x_label" not in column_kwargs:
             column_kwargs["global_x_label"] = \
@@ -2480,51 +2415,8 @@ class TwoNumericAnalyzer(Analyzer):
                  if reference_group else "")
 
         # Calculate axis limits
-        if "x_min" not in column_kwargs:
-            column_kwargs["x_min"] = float(
-                summary_df[f"{x_column_name}_min"].min()) \
-                if column_to_properties[x_column_name].plot_min is None \
-                else column_to_properties[x_column_name].plot_min
-        if "x_max" not in column_kwargs:
-            column_kwargs["x_max"] = float(
-                summary_df[f"{x_column_name}_max"].max()) \
-                if column_to_properties[x_column_name].plot_max is None \
-                else column_to_properties[x_column_name].plot_max
-        if "y_min" not in column_kwargs:
-            column_kwargs["y_min"] = float(
-                summary_df[f"{y_column_name}_min"].min()) \
-                if column_to_properties[y_column_name].plot_min is None \
-                else column_to_properties[y_column_name].plot_min
-        if "y_max" not in column_kwargs:
-            column_kwargs["y_max"] = float(
-                summary_df[f"{y_column_name}_max"].max()) \
-                if column_to_properties[y_column_name].plot_max is None \
-                else column_to_properties[y_column_name].plot_max
-
-        # Adjust a common scale for all subplots
-        if self.common_group_scale and (
-                "y_min" not in column_kwargs or "y_max" not in column_kwargs):
-            global_x_min = float("inf")
-            global_x_max = float("-inf")
-            global_y_min = float("inf")
-            global_y_max = float("-inf")
-            for pld_list in summary_df[
-                f"{column_selection}_render-{render_mode}"]:
-                if render_mode == "scatter":
-                    candidate_plds = (pld for pld in pld_list if
-                                      isinstance(pld, plotdata.ScatterData))
-                elif render_mode == "line":
-                    candidate_plds = (pld for pld in pld_list if
-                                      isinstance(pld, plotdata.LineData))
-                for pld in candidate_plds:
-                    global_x_min = min(global_x_min, min(pld.x_values))
-                    global_x_max = max(global_x_max, max(pld.x_values))
-                    global_y_min = min(global_y_min, min(pld.y_values))
-                    global_y_max = max(global_y_max, max(pld.y_values))
-            if "y_min" not in column_kwargs:
-                column_kwargs["y_min"] = global_y_min
-            if "y_max" not in column_kwargs:
-                column_kwargs["y_max"] = global_y_max
+        _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, x_column_name, "x")
+        _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, y_column_name, "y")
 
         if len(summary_df) >= 5 and "group_row_margin" not in column_kwargs:
             column_kwargs["group_row_margin"] = 0.2 * len(summary_df)
@@ -2534,11 +2426,8 @@ class TwoNumericAnalyzer(Analyzer):
     def build_summary_atable(self, full_df, target_columns, reference_group,
                              group_by, include_all_group, **render_kwargs):
         # pylint: disable=too-many-arguments
-        return TwoNumericSummary(analyzer=self, full_df=full_df,
-                                 reference_group=reference_group,
-                                 target_columns=target_columns,
-                                 group_by=group_by,
-                                 include_all_group=include_all_group)
+        return _new_summary(TwoNumericSummary, self, full_df, target_columns, reference_group, group_by,
+                            include_all_group)
 
     def save_analysis_tables(
             self, group_by, reference_group, selected_render_modes, summary_df,
@@ -2565,12 +2454,8 @@ class TwoNumericAnalyzer(Analyzer):
                     **render_kwargs)
             elif options.analysis_dir:
                 for column_pair in target_columns:
-                    analysis_output_path = self.get_output_pdf_path(
-                        column_selection=[column_pair],
-                        group_by=group_by,
-                        reference_group=reference_group,
-                        output_plot_dir=options.analysis_dir,
-                        render_mode=render_mode)[:-4] + ".csv"
+                    analysis_output_path = _analysis_csv_path(
+                        self, [column_pair], group_by, reference_group, render_mode)
                     os.makedirs(os.path.dirname(analysis_output_path),
                                 exist_ok=True)
                     with open(analysis_output_path, "w", encoding="utf-8") \
@@ -2603,9 +2488,6 @@ class TwoNumericSummary(ScalarNumericSummary):
 
     def __init__(self, analyzer, full_df, target_columns, reference_group,
                  group_by, include_all_group):
-        # Plot rendering columns are added automatically via this call, with
-        # associated function self.render_target with partialed parameters
-        # column_name and render_mode.
         # pylint: disable=too-many-arguments,non-parent-init-called
         # pylint: disable=super-init-not-called
         AnalyzerSummary.__init__(
@@ -2619,10 +2501,7 @@ class TwoNumericSummary(ScalarNumericSummary):
         self.column_to_xmin_xmax = {}
         for x_y_names in target_columns:
             for column_name in x_y_names:
-                if column_name not in full_df.columns:
-                    raise ValueError(
-                        f"Invalid column name selection {repr(column_name)}. "
-                        f"Full selection: {repr(target_columns)}")
+                _check_target_column(column_name, full_df, target_columns)
                 if column_name in self.column_to_xmin_xmax:
                     continue
                 self.add_scalar_description_columns(column_name=column_name)
@@ -2851,9 +2730,7 @@ class TwoNumericSummary(ScalarNumericSummary):
         reference_group = kwargs["reference_group"]
         x_column_series = group_df[x_column_name]
         y_column_series = group_df[y_column_name]
-        if render_mode not in _self.analyzer.valid_render_modes:
-            raise ValueError(
-                f"Invalid requested render mode {repr(render_mode)}")
+        _check_render_mode(_self.analyzer, render_mode)
 
         plds_this_case = []
         if render_mode == "scatter":
@@ -2909,7 +2786,7 @@ class TwoNumericSummary(ScalarNumericSummary):
                     line_width=_self.analyzer.secondary_line_width))
         elif render_mode == "line":
             if self.group_by == "family_label":
-                # If available,
+                # If available, the task families given in kwargs are used
                 try:
                     group_by = kwargs["task_families"]
                 except KeyError:
@@ -2970,10 +2847,6 @@ class DictNumericAnalyzer(Analyzer):
     """Analyzer for columns with associated ColumnProperties having
     has_dict=True. Dictionaries are expected to have numeric entries.
     """
-    # The following attributes are directly used for analysis/plotting,
-    # and can be modified before any call to get_df. These values may be
-    # updated based on .ini files, see the documentation of the
-    # enb.config.aini.managed_attributes decorator for more information.
     # Common analyzer attributes:
     valid_render_modes = {"line"}
     selected_render_modes = set(valid_render_modes)
@@ -3022,7 +2895,7 @@ class DictNumericAnalyzer(Analyzer):
                          column_to_properties=column_to_properties,
                          progress_report_period=progress_report_period)
         self.combine_keys_callable = combine_keys_callable
-        # Overwritten with every call to self.get_df
+        # Overwritten with every analyzed request (see _prepare_request)
         self.column_name_to_keys = {}
 
     def plan(self, full_df, target_columns,
@@ -3117,16 +2990,9 @@ class DictNumericAnalyzer(Analyzer):
 
     def update_render_kwargs_one_case(
             self, column_selection, reference_group, render_mode,
-            # Dynamic arguments with every call
             summary_df, output_plot_dir,
             group_by, column_to_properties,
-            # Arguments normalized by the
-            # @enb.aanalysis.Analyzer.normalize_parameters, in turn
-            # manageable through .ini configuration files via the
-            # @enb.config.aini.managed_attributes decorator.
             show_global, show_count,
-            # Rendering options, directly passed to
-            # plotdata.render_plds_by_group
             **column_kwargs):
         # pylint: disable=too-many-arguments
         # Update common rendering kwargs
@@ -3176,10 +3042,8 @@ class DictNumericAnalyzer(Analyzer):
     def build_summary_atable(self, full_df, target_columns, reference_group,
                              group_by, include_all_group, **render_kwargs):
         # pylint: disable=too-many-arguments
-        return DictNumericSummary(
-            analyzer=self, full_df=full_df, target_columns=target_columns,
-            reference_group=reference_group,
-            group_by=group_by, include_all_group=include_all_group)
+        return _new_summary(DictNumericSummary, self, full_df, target_columns, reference_group, group_by,
+                            include_all_group)
 
 
 class DictNumericSummary(AnalyzerSummary):
@@ -3189,9 +3053,6 @@ class DictNumericSummary(AnalyzerSummary):
     def __init__(self, analyzer, full_df, target_columns, reference_group,
                  group_by, include_all_group):
         # pylint: disable=too-many-arguments
-        # Plot rendering columns are added automatically via this call,
-        # with associated function self.render_target with partialed
-        # parameters column_name and render_mode.
         AnalyzerSummary.__init__(
             self=self, analyzer=analyzer, full_df=full_df,
             target_columns=target_columns, reference_group=reference_group,
@@ -3328,9 +3189,7 @@ class DictNumericSummary(AnalyzerSummary):
         _self, group_label, row = args  # pylint: disable=unused-variable
         column_name = kwargs["column_selection"]
         render_mode = kwargs["render_mode"]
-        if render_mode not in _self.analyzer.valid_render_modes:
-            raise ValueError(
-                f"Invalid requested render mode {repr(render_mode)}")
+        _check_render_mode(_self.analyzer, render_mode)
 
         # Only one mode is supported in this version of enb
         assert render_mode == "line"
@@ -3401,16 +3260,9 @@ class ScalarNumeric2DAnalyzer(ScalarNumericAnalyzer):
 
     def update_render_kwargs_one_case(
             self, column_selection, reference_group, render_mode,
-            # Dynamic arguments with every call
             summary_df, output_plot_dir,
             group_by, column_to_properties,
-            # Arguments normalized by the
-            # @enb.aanalysis.Analyzer.normalize_parameters, in turn
-            # manageable through .ini configuration files via the
-            # @enb.config.aini.managed_attributes decorator.
             show_global, show_count,
-            # Rendering options, directly passed to
-            # plotdata.render_plds_by_group
             **column_kwargs):
         # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
         # pylint: disable=too-many-statements
@@ -3427,12 +3279,7 @@ class ScalarNumeric2DAnalyzer(ScalarNumericAnalyzer):
             **column_kwargs)
 
         if "global_x_label" not in column_kwargs:
-            x_column_name = column_selection[0]
-            try:
-                x_column_label = column_to_properties[x_column_name].label
-            except (TypeError, KeyError):
-                x_column_label = enb.atable.clean_column_name(x_column_name)
-            column_kwargs["global_x_label"] = x_column_label
+            column_kwargs["global_x_label"] = _column_label(column_to_properties, column_selection[0])
 
         if "global_y_label" not in column_kwargs:
             column_kwargs["global_y_label"] = None
@@ -3442,12 +3289,7 @@ class ScalarNumeric2DAnalyzer(ScalarNumericAnalyzer):
                 # p and pd are PlottableData instances
                 for plottable_data in (pld for pld in plds if
                                        isinstance(pld, plotdata.Histogram2D)):
-                    data_column_name = column_selection[2]
-                    try:
-                        data_column_label = column_to_properties[data_column_name].label
-                    except (TypeError, KeyError):
-                        data_column_label = enb.atable.clean_column_name(data_column_name)
-                    plottable_data.colormap_label = data_column_label
+                    plottable_data.colormap_label = _column_label(column_to_properties, column_selection[2])
 
             histogram_pds = list(
                 p for group_name, plds in
@@ -3501,11 +3343,7 @@ class ScalarNumeric2DAnalyzer(ScalarNumericAnalyzer):
 
             column_kwargs["left_y_label"] = True
 
-            y_column_name = column_selection[1]
-            try:
-                y_column_label = column_to_properties[y_column_name].label
-            except (TypeError, KeyError):
-                y_column_label = enb.atable.clean_column_name(y_column_name)
+            y_column_label = _column_label(column_to_properties, column_selection[1])
 
             if not column_kwargs["combine_groups"] and len(
                     column_kwargs["pds_by_group_name"]) > 1:
@@ -3535,11 +3373,8 @@ class ScalarNumeric2DAnalyzer(ScalarNumericAnalyzer):
         """Dynamically build a SummaryTable instance for scalar value analysis.
         """
         # pylint: disable=too-many-arguments
-        return ScalarNumeric2DSummary(analyzer=self, full_df=full_df,
-                                      target_columns=target_columns,
-                                      reference_group=reference_group,
-                                      group_by=group_by,
-                                      include_all_group=include_all_group)
+        return _new_summary(ScalarNumeric2DSummary, self, full_df, target_columns, reference_group, group_by,
+                            include_all_group)
 
 
 class ScalarNumeric2DSummary(ScalarNumericSummary):
@@ -3548,9 +3383,6 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
 
     def __init__(self, analyzer, full_df, target_columns, reference_group,
                  group_by, include_all_group):
-        # Plot rendering columns are added automatically via this call,
-        # with associated function self.render_target with partialed
-        # parameters column_selection and render_mode.
         # pylint: disable=too-many-arguments,
         # pylint: disable=non-parent-init-called,super-init-not-called
         AnalyzerSummary.__init__(
@@ -3562,10 +3394,7 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
 
         for column_tuple in target_columns:
             for column_name in column_tuple:
-                if column_name not in full_df.columns:
-                    raise ValueError(
-                        f"Invalid column name selection {repr(column_name)}. "
-                        f"Full selection: {repr(target_columns)}")
+                _check_target_column(column_name, full_df, target_columns)
 
                 if column_name in self.column_to_min_max:
                     continue
@@ -3641,20 +3470,14 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
         group_df = _self.label_to_df[group_label]
         x_column_name, y_column_name, data_column_name = \
             kwargs["column_selection"]
-        try:
-            data_column_label = \
-                kwargs["column_to_properties"][data_column_name].label
-        except (TypeError, KeyError):
-            data_column_label = enb.atable.clean_column_name(data_column_name)
+        data_column_label = _column_label(kwargs.get("column_to_properties"), data_column_name)
 
         render_mode = kwargs["render_mode"]
         x_column_series = group_df[x_column_name].apply(float)
         y_column_series = group_df[y_column_name].apply(float)
         data_column_series = group_df[data_column_name].apply(float)
 
-        if render_mode not in _self.analyzer.valid_render_modes:
-            raise ValueError(
-                f"Invalid requested render mode {repr(render_mode)}")
+        _check_render_mode(_self.analyzer, render_mode)
 
         common_range = np.array(
             [list(self.column_to_min_max[x_column_name]),
@@ -3820,14 +3643,9 @@ class ScalarNumericJointAnalyzer(Analyzer):
 
     def update_render_kwargs_one_case(
             self, column_selection, reference_group, render_mode,
-            # Dynamic arguments with every call
             summary_df, output_plot_dir,
             group_by, column_to_properties,
-            # Arguments normalized by the @enb.aanalysis.Analyzer.normalize_parameters,
-            # in turn manageable through .ini configuration files via the
-            # @enb.config.aini.managed_attributes decorator.
             show_global, show_count,
-            # Rendering options, directly passed to render_plds_by_group
             **column_kwargs):
         # Update common rendering kwargs
         column_kwargs = super().update_render_kwargs_one_case(
@@ -3899,16 +3717,8 @@ class ScalarNumericJointAnalyzer(Analyzer):
         # pylint: disable=too-many-arguments
         if options.analysis_dir:
             # Generate the base output path
-            try:
-                render_mode_str = "__".join(sorted(selected_render_modes))
-            except TypeError:
-                render_mode_str = str(render_mode_str).replace(os.sep, "__")
-            analysis_output_path = self.get_output_pdf_path(
-                column_selection=target_columns,
-                group_by=group_by,
-                reference_group=reference_group,
-                output_plot_dir=options.analysis_dir,
-                render_mode=render_mode_str)[:-4] + ".csv"
+            analysis_output_path = _analysis_csv_path(
+                self, target_columns, group_by, reference_group, _render_mode_str(selected_render_modes))
             enb.logger.debug(
                 f"Saving analysis results to {analysis_output_path}")
             os.makedirs(os.path.dirname(analysis_output_path), exist_ok=True)
@@ -3920,18 +3730,9 @@ class ScalarNumericJointAnalyzer(Analyzer):
             with open(analysis_output_path, "w") as csv_file:
                 for x_column, y_column, data_column in target_columns:
 
-                    try:
-                        x_column_name = column_to_properties[x_column].label
-                    except KeyError:
-                        x_column_name = str(x_column)
-                    try:
-                        y_column_name = column_to_properties[y_column].label
-                    except KeyError:
-                        y_column_name = str(y_column)
-                    try:
-                        data_column_name = column_to_properties[data_column].label
-                    except KeyError:
-                        data_column_name = str(data_column)
+                    x_column_name = _column_label(column_to_properties, x_column, str, KeyError)
+                    y_column_name = _column_label(column_to_properties, y_column, str, KeyError)
+                    data_column_name = _column_label(column_to_properties, data_column, str, KeyError)
 
                     csv_file.write(
                         f"\n\n# Column selection: "
@@ -3981,14 +3782,8 @@ class ScalarNumericJointAnalyzer(Analyzer):
             # Generate latex tables
             with (open(analysis_output_path[:-4] + ".tex", "w") as latex_file):
                 for x_column, y_column, data_column in target_columns:
-                    try:
-                        x_column_name = column_to_properties[x_column].label
-                    except KeyError:
-                        x_column_name = str(x_column)
-                    try:
-                        y_column_name = column_to_properties[y_column].label
-                    except KeyError:
-                        y_column_name = str(y_column)
+                    x_column_name = _column_label(column_to_properties, x_column, str, KeyError)
+                    y_column_name = _column_label(column_to_properties, y_column, str, KeyError)
 
                     column_header_count = len(summary_table.category_to_values[x_column])
                     if summary_table.show_global_column and len(x_categories) > 1:
