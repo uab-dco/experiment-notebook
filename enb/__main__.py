@@ -159,6 +159,17 @@ def _get_cli_parser():
         help="A persistence folder (<Table>.parquet), the path of its CSV file, or a directory that contains "
              "persistence folders (searched recursively). If none is given, the persistence dir is used.")
 
+    # check command
+    cli_parser.check_parser = cli_parser.subparsers.add_parser(
+        "check",
+        help="Check the datasets of the stage scripts without computing anything.",
+        description="Run the stage scripts (or the given scripts) in check mode: they stop where the first table would "
+                    "be computed, and the datasets they declared (enb.Dataset) are verified: the folder exists and "
+                    "every cohort has files.")
+    cli_parser.check_parser.add_argument(
+        "scripts", nargs="*", metavar="script",
+        help="Scripts to check. If none is given, the stage scripts s<x.y>_*.py of the working dir.")
+
     # run command
     cli_parser.run_parser = cli_parser.subparsers.add_parser(
         "run",
@@ -194,7 +205,7 @@ def _get_cli_parser():
         "help", help="Show this help.")
 
     # How the help screens group and describe the commands (see enb.cli_help)
-    for category, parsers in (("Experiments", (cli_parser.run_parser, cli_parser.touch_parser,
+    for category, parsers in (("Experiments", (cli_parser.run_parser, cli_parser.check_parser, cli_parser.touch_parser,
                                                cli_parser.clean_parser)),
                               ("Data and plugins", (cli_parser.install_parser, cli_parser.csv_parser,
                                                     cli_parser.show_parser)),
@@ -422,6 +433,29 @@ def _find_persistence_folders(path):
     return [(folder, path)] if folder is not None and os.path.isdir(folder) else None
 
 
+def check_command(scripts):
+    """Run each script with `ENB_CHECK=1` (see :mod:`enb.declarative`) and show what they declared. Return the exit code."""
+    import subprocess
+    if not scripts:
+        scripts = [name for _, name in enb.project.list_stages(".")]
+    if not scripts:
+        print("No stage scripts (s<x.y>_*.py) found in the working dir.")
+        return 1
+    failed = []
+    for script in scripts:
+        print(f"{script}:")
+        result = subprocess.run([sys.executable, script], env=dict(os.environ, **{enb.declarative.CHECK_ENV: "1"}),
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+        lines = [line for line in result.stdout.splitlines() if line.strip()]
+        for line in lines:
+            print(f"  {line}")
+        if result.returncode != 0:
+            failed.append(script)
+    print(f"\n{len(scripts) - len(failed)} of {len(scripts)} scripts checked fine" +
+          (f"; problems in {', '.join(failed)}." if failed else "."))
+    return 1 if failed else 0
+
+
 def csv_command(paths):
     """Build the CSV files of the persisted tables selected by paths (the persistence dir if empty),
     reporting the parquet blocks, the CSV and the row count of each table. Each CSV is always created again.
@@ -508,6 +542,8 @@ def main():
             print(name)
     elif cli_options.command == "csv":
         sys.exit(csv_command(cli_options.paths))
+    elif cli_options.command == "check":
+        sys.exit(check_command(cli_options.scripts))
     else:
         # Successful command run
         enb.logger.verbose("")

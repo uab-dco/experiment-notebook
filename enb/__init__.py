@@ -130,6 +130,9 @@ from .compression import tarlite
 
 # Plugin and template support
 from . import plugins
+from . import declarative
+from .declarative import (Dataset, Analysis, Scatter, Line, Boxplot, Histogram, Bars, Colormap, Table,
+                          run_stage)
 
 # For backwards compatibility
 isets.FITSVersionTable = fits.FITSVersionTable
@@ -166,6 +169,7 @@ if not parallel_ray.is_parallel_process():
 
     misc.capture_usr1()
     _interrupt.install_excepthook()
+    declarative.install()
 
 # Run the setter functions on the default values too, allowing validation and normalization
 config.options.update(config.options, trigger_events=True)

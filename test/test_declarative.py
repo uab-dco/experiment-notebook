@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""Tests for enb.declarative: Dataset and cohorts, plot specs, Analysis with transforms, the automatic run at exit, the
+tables that were computed by hand are not computed again, and `enb check`."""
+__author__ = "Miguel Hernández-Cabronero"
+
+import os
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+
+import enb
+import enb.declarative
+
+ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+class TestDataset(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = os.path.join(self.tmp.name, "datasets")
+        for name in ("raw/a.raw", "raw/b.raw", "raw/sub/c.raw", "mask1/m.raw", "mask2/n.raw", "raw/.hidden.raw"):
+            path = os.path.join(self.root, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as file:
+                file.write(b"12345")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def names(self, paths):
+        return [os.path.relpath(p, self.root) for p in paths]
+
+    def test_no_cohorts_is_everything_but_hidden_files(self):
+        data = enb.Dataset(self.root)
+        self.assertEqual(["mask1/m.raw", "mask2/n.raw", "raw/a.raw", "raw/b.raw", "raw/sub/c.raw"],
+                         self.names(data.abspaths()))
+        self.assertEqual(5, len(data))
+
+    def test_cohorts_and_select(self):
+        data = enb.Dataset(self.root, cohorts={"scenes": "raw/**/*.raw", "masks": "mask*/**/*.raw"})
+        self.assertEqual(["raw/a.raw", "raw/b.raw", "raw/sub/c.raw"], self.names(data["scenes"].abspaths()))
+        self.assertEqual(["mask1/m.raw", "mask2/n.raw"], self.names(data.cohort("masks").abspaths()))
+        self.assertEqual(["mask2/n.raw"], self.names(data.select("mask2/*").abspaths()))
+        self.assertEqual("masks", data.cohort_of(os.path.join(self.root, "mask1", "m.raw")))
+        with self.assertRaises(enb.declarative.DatasetError):
+            data.cohort("missing")
+
+    def test_check_reports_counts_and_empty_cohorts(self):
+        data = enb.Dataset(self.root, cohorts={"scenes": "raw/*.raw"})
+        self.assertEqual({"scenes": 2}, data.check()["counts"])
+        bad = enb.Dataset(self.root, cohorts={"ok": "raw/*.raw", "none": "nothing/*"})
+        with self.assertRaisesRegex(enb.declarative.DatasetError, "none"):
+            bad.check()
+        with self.assertRaises(enb.declarative.DatasetError):
+            enb.Dataset(os.path.join(self.root, "absent")).check()
+
+    def test_quick_limits_the_files(self):
+        data = enb.Dataset(self.root)
+        saved = enb.config.options.quick
+        try:
+            enb.config.options.quick = 2
+            self.assertEqual(2, len(data.files()))
+        finally:
+            enb.config.options.quick = saved
+
+    def test_experiments_accept_a_dataset_or_a_cohort(self):
+        data = enb.Dataset(self.root, cohorts={"scenes": "raw/*.raw"})
+
+        class Task(enb.experiment.ExperimentTask):
+            pass
+
+        experiment = enb.experiment.Experiment(tasks=[Task()], dataset_paths=data["scenes"])
+        self.assertEqual(2, len(experiment.target_file_paths))
+
+    def test_a_table_with_a_dataset_computes_its_files_by_default(self):
+        class Sizes(enb.atable.ATable):
+            def column_size(self, index, row):
+                return os.path.getsize(os.path.join(enb.config.options.project_root, index))
+
+        data = enb.Dataset(self.root, cohorts={"scenes": "raw/*.raw", "masks": "mask*/*.raw"})
+        self.assertEqual(2, len(Sizes(dataset=data["scenes"]).get_df()))
+        self.assertEqual(4, len(Sizes(dataset=data).get_df()))
+
+
+class TestPlotSpecs(unittest.TestCase):
+    def test_columns_are_validated(self):
+        with self.assertRaises(ValueError):
+            enb.Scatter("x")
+        with self.assertRaises(ValueError):
+            enb.Colormap("x", "y")
+        with self.assertRaises(ValueError):
+            enb.Boxplot()
+        self.assertEqual([("x", "y")], enb.Scatter("x", "y").target_columns)
+        self.assertEqual(["a", "b"], enb.Boxplot("a", "b").target_columns)
+
+    def test_analysis_needs_data_and_known_transforms(self):
+        with self.assertRaises(ValueError):
+            enb.Analysis()
+        import pandas as pd
+        analysis = enb.Analysis(df=pd.DataFrame({"a": [1, 2, 3]}))
+        analysis.done = True  # not to be run at exit
+        analysis.transform("big", lambda df: df[df.a > 1])
+        self.assertEqual([2, 3], list(analysis.get_df("big").a))
+        self.assertEqual([3], list(analysis.transform("bigger", lambda df: df[df.a > 2]).get_df(["big", "bigger"]).a))
+        with self.assertRaises(KeyError):
+            analysis.plot(enb.Histogram("a"), transform="unknown")
+        with self.assertRaises(TypeError):
+            analysis.plot("not a spec")
+
+
+def run_script(folder, text, *args, env=None):
+    path = os.path.join(folder, "script.py")
+    with open(path, "w", encoding="utf-8") as file:
+        file.write(textwrap.dedent(text))
+    return subprocess.run([sys.executable, path, *args], cwd=folder, capture_output=True, text=True, timeout=600,
+                          env=dict(os.environ, PYTHONPATH=ENB_ROOT, **(env or {})), check=False)
+
+
+SCRIPT = """
+import enb
+
+class T(enb.atable.ATable):
+    def column_size(self, index, row):
+        with open("counter.txt", "a") as file:
+            file.write("x")
+        return len(open(index, "rb").read())
+
+    def column_half(self, index, row):
+        return row["size"] / 2
+
+    def column_kind(self, index, row):
+        return "mask" if "mask" in index else "scene"
+
+data = enb.Dataset("datasets", cohorts={"scenes": "raw/*.raw", "masks": "mask*/*.raw"})
+table = T()
+%s
+analysis = enb.Analysis(table)
+analysis.transform("big", lambda df: df[df["size"] > 2000])
+analysis.plot(enb.Scatter("size", "half", group_by="kind"), transform="big")
+analysis.plot(enb.Boxplot("size", group_by="kind", baseline="scene"))
+analysis.plot(enb.Histogram("half", where="size < 5000"))
+%s
+"""
+
+
+class TestRunningScripts(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.folder = self.tmp.name
+        for name, size in (("raw/a.raw", 3000), ("raw/b.raw", 4000), ("mask1/m.raw", 1000), ("mask1/n.raw", 6000)):
+            path = os.path.join(self.folder, "datasets", name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as file:
+                file.write(os.urandom(size))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def counter(self):
+        with open(os.path.join(self.folder, "counter.txt")) as file:
+            return len(file.read())
+
+    def figures(self):
+        found = []
+        for base, _, names in os.walk(os.path.join(self.folder, "plots")):
+            found += [n for n in names if n.endswith(".png")]
+        return sorted(found)
+
+    def test_the_analysis_runs_at_exit_and_the_table_is_computed_once(self):
+        result = run_script(self.folder, SCRIPT % ("", ""))
+        self.assertEqual(0, result.returncode, result.stderr[-2000:])
+        self.assertEqual(4, self.counter())
+        self.assertEqual(3, len(self.figures()), self.figures())
+
+    def test_a_table_computed_by_hand_is_not_computed_again(self):
+        result = run_script(self.folder, SCRIPT % ("df = table.get_df()\nprint('rows', len(df))", ""))
+        self.assertEqual(0, result.returncode, result.stderr[-2000:])
+        self.assertIn("rows 4", result.stdout)
+        # the analysis uses the table computed by hand: nothing is computed twice
+        self.assertEqual(4, self.counter())
+        self.assertEqual(3, len(self.figures()))
+
+    def test_a_script_that_fails_does_not_run_the_analysis(self):
+        result = run_script(self.folder, SCRIPT % ("", "raise RuntimeError('boom')"))
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual([], self.figures())
+
+    def test_run_stage_can_be_called_and_runs_once(self):
+        result = run_script(self.folder, SCRIPT % ("", "enb.run_stage()\nprint('after run_stage')"))
+        self.assertEqual(0, result.returncode, result.stderr[-2000:])
+        self.assertEqual(3, len(self.figures()))
+
+    def test_check_mode_stops_before_computing_and_reports_the_datasets(self):
+        result = run_script(self.folder, SCRIPT % ("df = table.get_df(target_indices=data.files())", ""),
+                            env={enb.declarative.CHECK_ENV: "1"})
+        self.assertEqual(0, result.returncode, result.stderr[-2000:])
+        self.assertIn("scenes: 2 files", result.stdout)
+        self.assertIn("masks: 2 files", result.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "counter.txt")))
+        self.assertEqual([], self.figures())
+
+    def test_check_mode_fails_on_an_empty_cohort(self):
+        text = SCRIPT.replace('"raw/*.raw"', '"nothing/*.raw"') % ("df = table.get_df()", "")
+        result = run_script(self.folder, text, env={enb.declarative.CHECK_ENV: "1"})
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("ERROR", result.stdout)
+
+    def test_enb_check_command(self):
+        with open(os.path.join(self.folder, "s0_stage.py"), "w", encoding="utf-8") as file:
+            file.write(textwrap.dedent(SCRIPT % ("df = table.get_df()", "")))
+        result = subprocess.run([sys.executable, "-m", "enb", "check"], cwd=self.folder, capture_output=True,
+                                text=True, env=dict(os.environ, PYTHONPATH=ENB_ROOT), timeout=600, check=False)
+        output = result.stdout
+        self.assertEqual(0, result.returncode, output + result.stderr)
+        self.assertIn("scenes: 2 files", output)
+        self.assertIn("1 of 1 scripts checked fine", output)
+
+
+if __name__ == '__main__':
+    unittest.main()

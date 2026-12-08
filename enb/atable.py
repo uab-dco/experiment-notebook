@@ -742,8 +742,10 @@ class ATable(metaclass=MetaTable):
     def __init__(self, index="index", csv_support_path=None,
                  column_to_properties=None,
                  progress_report_period=None,
-                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None):
+                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None, dataset=None):
         """
+        :param dataset: if not None, an :class:`enb.Dataset` (or one of its cohorts): `get_df()` without
+          `target_indices` computes the table for its files, instead of all the files in the dataset dir.
         :param index: string with column name or list of column names that will be
           used for indexing. Indices provided to self.get_df must be
           either one instance (when a single column name is given)
@@ -768,6 +770,7 @@ class ATable(metaclass=MetaTable):
         :param input_ram_scale: deprecated name of `min_ram_scale`.
         """
         # Set up the index, column properties and persistence CSV file for this table
+        self.dataset = dataset
         self.index = index
         self.csv_support_path = csv_support_path
         if column_to_properties is not None:

@@ -192,6 +192,8 @@ class Experiment(enb.atable.ATable):
                         task_name] = task_family.label
 
         if dataset_paths is not None:
+            if hasattr(dataset_paths, "files"):  # an enb.Dataset or one of its cohorts
+                dataset_paths = dataset_paths.files()
             dataset_paths = [enb.atable.get_canonical_path(p) for p in
                              dataset_paths]
         else:
