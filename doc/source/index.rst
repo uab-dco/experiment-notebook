@@ -11,7 +11,7 @@ Experiment Notebook (enb) user manual
    <div class="enb-hero">
      <img class="enb-hero-logo" src="_static/frontpage/enb_logo.png" alt="enb logo">
      <div class="enb-hero-text">
-       <h1>Experiment Notebook<sup>*</sup></h1>
+       <h1>Experiment NoteBook<sup>*</sup></h1>
        <p class="enb-tagline">Focus on what is new in your experiment.<br>
           <code>enb</code> deals with the repetitive stuff:</p>
        <ul class="enb-automates">
