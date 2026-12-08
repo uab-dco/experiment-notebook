@@ -74,6 +74,7 @@ include enb/plugins/plugin_fapec/fapec_codec.py
 include enb/plugins/plugin_fapec/.gitignore
 include enb/plugins/plugin_fapec/__plugin__.py
 include enb/plugins/plugin_fapec/README.md
+include enb/plugins/plugin_fits/__plugin__.py
 include enb/plugins/plugin_flif/flif_codec.py
 include enb/plugins/plugin_flif/.gitignore
 include enb/plugins/plugin_flif/Makefile.darwin

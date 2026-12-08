@@ -20,4 +20,5 @@ class FPackPlugin(enb.plugins.PluginMake):
             1. Install homebrew from http://brew.sh
             2. `brew install gcc@9`
         """)
+    required_pip_modules = ["astropy"]
     tested_on = {"linux"}
