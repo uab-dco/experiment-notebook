@@ -125,14 +125,17 @@ Built on well-known tools
 
 No prior knowledge of them is required, but you will meet them:
 
-* ``pandas`` and ``numpy``: tables and arrays. Your experiment is a table whose columns are Python methods.
+* ``pandas``: the tables. Your experiment is a table whose columns are Python methods.
+* ``numpy``: the arrays, e.g. the images and signals your columns read.
 * **Apache Parquet** (through ``pyarrow``): the persistence format. Each table is stored as blocks in a ``.parquet``
   folder inside your project, readable by any tool that reads Parquet, and exportable to CSV with ``enb csv``.
 * ``matplotlib``: all figures, with ready-made style files for papers, columns and slides.
 * ``rich``: the live progress box and the styled command-line help.
-* ``pathos``: parallel computation in several processes. ``ray`` (optional): parallel computation across computers.
+* ``pathos``: parallel computation in several processes of one computer.
+* ``ray`` (optional): parallel computation across computers.
 * ``podman`` or ``docker`` (optional): the containers in which ``enb run`` runs your stages.
-* ``scipy`` and ``psutil``: statistics, and the monitoring of CPU, RAM, swap and disk shown in the progress box.
+* ``scipy``: the statistics shown in the analyses.
+* ``psutil``: the monitoring of CPU, RAM, swap and disk shown in the progress box.
 
 Multi-computer parallelization needs Linux or MacOS, see :doc:`cluster_setup`.
 The code is on `the enb github page <https://github.com/miguelinux314/experiment-notebook>`_.
