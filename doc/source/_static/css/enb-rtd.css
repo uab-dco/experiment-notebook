@@ -194,3 +194,33 @@ body:has(.enb-hero) .wy-nav-content { max-width: none; }
 .enb-automates li::before { content: "\2192"; color: #f3ac05; font-weight: bold; margin-right: 0.6em; }
 .enb-automates strong { color: #ffffff; }
 .enb-carousel-note { margin: 0; padding: 0 1em 0.6em 1em; text-align: center; color: #6a6666; font-size: 0.82em; }
+
+/* Front page, compact layout: banner as a left column, the glance on the right, no side navigation on wide screens */
+.enb-front { display: grid; grid-template-columns: minmax(250px, 27%) minmax(0, 1fr); gap: 1.2em; align-items: start; margin-bottom: 1.5em; }
+.enb-front .enb-hero { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; justify-content: flex-start; gap: 0.6em; padding: 1.2em 1.2em; margin-bottom: 0; position: sticky; top: 0.8em; }
+.enb-front .enb-hero-logo { width: 96px; height: 96px; }
+.enb-front .enb-hero h1 { font-size: 1.7em; margin: 0 0 0.2em 0; }
+.enb-front .enb-tagline { font-size: 0.95em; margin: 0 0 0.6em 0; }
+.enb-front .enb-automates { margin-bottom: 0.8em; }
+.enb-front .enb-automates li { font-size: 0.85em; margin: 0.3em 0; }
+.enb-front .enb-button { padding: 0.35em 1em; margin: 0 0.3em 0.4em 0; }
+.enb-hero-nav { margin: 0.4em 0 0 0; font-size: 0.85em; }
+.enb-hero-nav a { display: inline-block; margin-right: 0.8em; color: #f3ac05; }
+.enb-main { min-width: 0; }
+.enb-main .enb-figs-title { margin-top: 0; }
+.enb-main .enb-carousel { margin-bottom: 1em; }
+.enb-slide { padding: 0.6em; gap: 0.8em; grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); }
+.enb-slide-code .highlight pre { font-size: 0.74em; line-height: 1.35; padding: 0.5em 0.7em; }
+.enb-slide-plot img { max-height: 17em; }
+.enb-slide figcaption { font-size: 0.85em; }
+.enb-main .enb-glance { margin-bottom: 0; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); }
+.enb-main .enb-glance-incremental ul { font-size: 0.85em; }
+.enb-main .enb-glance-incremental li { margin-bottom: 0.3em; }
+@media (min-width: 769px) {
+    body:has(.enb-front) .wy-nav-side { display: none; }
+    body:has(.enb-front) .wy-nav-content-wrap { margin-left: 0; }
+}
+@media (max-width: 1000px) {
+    .enb-front { grid-template-columns: minmax(0, 1fr); }
+    .enb-front .enb-hero { position: static; }
+}

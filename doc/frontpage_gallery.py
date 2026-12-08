@@ -2,8 +2,8 @@
 """Generate the carousel of the front page of the documentation: for each kind of plot, a minimal example whose
 code is executed here to produce the figure shown next to it (so code and figure always match).
 
-Usage (from this folder, with enb importable). The data are generated here (18 small files of text, a smooth signal and
-a noisy image); the first example runs a compression experiment on them and the others analyze its table:
+Usage (from this folder, with enb importable). The data are generated here (6 small raw images); the first example runs
+a lossless compression experiment (provided by enb, with the `zip` plugin codecs) and the others analyze its table:
     python3 frontpage_gallery.py
 
 Writes source/_static/frontpage/gallery/<name>.png and source/_frontpage_carousel.html (included by index.rst).
@@ -12,6 +12,7 @@ import glob
 import html
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -26,91 +27,53 @@ HTML_PATH = os.path.join(HERE, "source", "_frontpage_carousel.html")
 
 # name, title, analyzer, output file pattern, code (what the reader sees is exactly what runs). The slides run in order
 # in one folder, sharing the persistence and the variables: the first one runs the experiment, the others analyze `df`.
-# Not shown in the page (see the note under the carousel): the data files, and the table class whose columns are
-# methods, with the compressors as tasks. What the reader sees of the first example is what is written with them.
+# Not shown in the page (see the note under the carousel): the imports. The examples are synthetic: 6 small raw images
+# (8 and 16 bits) and the lossless codecs of the `zip` plugin, installed with `enb install zip plugins`.
 PRELUDE = '''\
-import glob
-import time
-import bz2, lzma, zlib
-
 import enb
-
-COMPRESSORS = {"zlib": zlib.compress, "bz2": bz2.compress, "lzma": lambda data, level: lzma.compress(data, preset=level)}
-paths = glob.glob("data/*/*.bin")
-
-
-class Codec(enb.experiment.ExperimentTask):
-    """A compressor and its level: one task of the experiment."""
-
-    def __init__(self, name, level):
-        super().__init__(param_dict=dict(codec=name, level=level))
-        self.compress = lambda data: COMPRESSORS[name](data, level)
-
-    @property
-    def label(self):
-        return f"{self.param_dict['codec']} {self.param_dict['level']}"
-
-
-class CompressionExperiment(enb.experiment.Experiment):
-    @enb.atable.column_function(
-        "compressed_size", "compression_seconds")
-    def set_compression(self, index, row):
-        path, codec = self.index_to_path_task(index)
-        with open(path, "rb") as file:
-            data = file.read()
-        start = time.process_time()
-        row["compressed_size"] = len(codec.compress(data))
-        row["compression_seconds"] = time.process_time() - start
-
-    def column_compression_ratio(self, index, row):
-        path, _ = self.index_to_path_task(index)
-        size = self.get_dataset_info_row(path)["size_bytes"]
-        return size / row["compressed_size"]
+from plugins import LZ77Huffman, LZMA, BZIP2
 '''
 
-EXPERIMENT = '''\
-codecs = [Codec("zlib", 1), Codec("zlib", 9), Codec("bz2", 1),
-          Codec("bz2", 9), Codec("lzma", 1), Codec("lzma", 6)]
-df = CompressionExperiment(tasks=codecs, dataset_paths=paths).get_df()
+# name, title, analyzer, output file pattern, code. The slides run in order in one folder, sharing the persistence and
+# the variables: what the reader sees is exactly what runs (after the prelude).
+EXAMPLES = [
+    ("hbar", "A provided experiment: lossless codecs on your images, with its columns", "ScalarNumericAnalyzer", "*hbar*", '''\
+codecs = [LZ77Huffman(), LZMA(), BZIP2()]
+df = enb.icompression.LosslessCompressionExperiment(codecs=codecs).get_df()
 
 enb.aanalysis.ScalarNumericAnalyzer().get_df(
-    full_df=df,
-    target_columns=["compression_ratio"],
-    group_by="task_label",
+    full_df=df, target_columns=["bpppc"], group_by="task_label",
     selected_render_modes="hbar")
-'''
-
-EXAMPLES = [
-    ("hbar", "An experiment: data files x compressors, then its analysis", "ScalarNumericAnalyzer", "*hbar*", EXPERIMENT),
-    ("scatter", "Compression ratio against time, one color per compressor", "TwoNumericAnalyzer", "*scatter*", '''\
+'''),
+    ("scatter", "Any two columns: rate against time, one color per codec", "TwoNumericAnalyzer", "*scatter*", '''\
 enb.aanalysis.TwoNumericAnalyzer().get_df(
-    full_df=df,
-    target_columns=[("compression_seconds", "compression_ratio")],
-    group_by="task_label",
-    legend_column_count=3,
+    full_df=df, target_columns=[("bpppc", "compression_time_seconds")],
+    group_by="task_label", legend_column_count=3,
     selected_render_modes="scatter")
 '''),
-    ("histogram", "Distribution of the ratio for each kind of data", "ScalarNumericAnalyzer", "*histogram*", '''\
-enb.aanalysis.ScalarNumericAnalyzer().get_df(
-    full_df=df,
-    target_columns=["compression_ratio"],
-    group_by="corpus",
-    combine_groups=True,
-    selected_render_modes="histogram")
-'''),
-    ("boxplot", "Boxplots with the individual samples", "ScalarNumericAnalyzer", "*boxplot*", '''\
+    ("boxplot", "Your own columns: subclass the experiment and add methods", "ScalarNumericAnalyzer", "*boxplot*", '''\
+class MyExperiment(enb.icompression.LosslessCompressionExperiment):
+    def column_space_saving_percent(self, index, row):
+        return 100 * (1 - 1 / row["compression_ratio_dr"])
+
+df = MyExperiment(codecs=codecs).get_df()  # only the new column is computed
+
 analyzer = enb.aanalysis.ScalarNumericAnalyzer()
 analyzer.show_individual_samples = True
 analyzer.get_df(
-    full_df=df,
-    target_columns=["compression_ratio"],
-    group_by="task_label",
-    selected_render_modes="boxplot")
+    full_df=df, target_columns=["space_saving_percent"],
+    group_by="task_label", selected_render_modes="boxplot")
 '''),
-    ("table", "Average ratio per kind of data and compressor, as an image and as LaTeX", "ScalarNumericJointAnalyzer", "*table*", '''\
+    ("histogram", "Distributions, grouped by any column", "ScalarNumericAnalyzer", "*histogram*", '''\
+enb.aanalysis.ScalarNumericAnalyzer().get_df(
+    full_df=df, target_columns=["space_saving_percent"],
+    group_by="type_name", combine_groups=True,
+    selected_render_modes="histogram")
+'''),
+    ("table", "Tables for your paper, as an image and as LaTeX", "ScalarNumericJointAnalyzer", "*table*", '''\
 enb.aanalysis.ScalarNumericJointAnalyzer().get_df(
     full_df=df,
-    target_columns=[("corpus", "task_label", "compression_ratio")])
+    target_columns=[("task_label", "type_name", "compression_ratio")])
 '''),
 ]
 
@@ -123,23 +86,25 @@ def highlight(code):
 
 
 def make_data(folder):
-    """The 18 data files of the examples (text, a smooth signal and a noisy gradient image), deterministic."""
+    """Six synthetic raw images (8 and 16 bits, named with their geometry as enb expects) and the zip plugin."""
     import numpy as np
-    rng = np.random.default_rng(1)
-    words = "the of and to in is that for it as was with be by on not he this are or his from at which but have an".split()
-    for i in range(18):
-        kind = ("text", "signal", "image")[i % 3]
-        os.makedirs(os.path.join(folder, "data", kind), exist_ok=True)
-        if kind == "text":
-            data = " ".join(rng.choice(words, int(rng.integers(10_000, 40_000)))).encode()
-        elif kind == "signal":
-            data = np.round(np.cumsum(rng.normal(size=int(rng.integers(30_000, 90_000)))) * 4).astype("<i2").tobytes()
-        else:
-            h, w = 200, int(rng.integers(150, 400))
-            data = np.clip(np.add.outer(np.arange(h), np.arange(w)) % 256 + rng.normal(0, 18, (h, w)), 0, 255) \
-                .astype("u1").tobytes()
-        with open(os.path.join(folder, "data", kind, f"{kind}_{i:02d}.bin"), "wb") as file:
-            file.write(data)
+    rng = np.random.default_rng(3)
+    y, x = np.mgrid[0:256, 0:256]
+    images = dict(
+        gradient=(x * 0.6 + y * 0.4 + rng.normal(0, 3, x.shape), "u1", "u8be"),
+        noisy=(128 + rng.normal(0, 40, x.shape), "u1", "u8be"),
+        rings=(128 + 90 * np.sin(np.hypot(x - 128, y - 128) / 9) + rng.normal(0, 6, x.shape), "u1", "u8be"),
+        stripes=(128 + 100 * np.sign(np.sin(x / 11)) + rng.normal(0, 2, x.shape), "u1", "u8be"),
+        smooth16=(20000 + 15000 * np.sin(x / 40) * np.cos(y / 55) + rng.normal(0, 30, x.shape), "<u2", "u16le"),
+        sensor16=(9000 + rng.gamma(2, 500, x.shape), "<u2", "u16le"))
+    os.makedirs(os.path.join(folder, "datasets"))
+    for name, (data, dtype, type_name) in images.items():
+        bits = 8 if dtype == "u1" else 16
+        data.clip(0, 2 ** bits - 1).astype(dtype).tofile(
+            os.path.join(folder, "datasets", f"{name}-{type_name}-1x256x256.raw"))
+    subprocess.run([sys.executable, "-m", "enb", "install", "zip", "plugins"], cwd=folder, check=True,
+                   env=dict(os.environ, PYTHONPATH=os.path.dirname(HERE)), stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)
 
 
 def run_example(name, pattern, code, folder, namespace, hidden=""):
@@ -151,6 +116,8 @@ def run_example(name, pattern, code, folder, namespace, hidden=""):
         enb.config.options.plot_dir = os.path.join(folder, "plots", name)
         enb.config.options.analysis_dir = os.path.join(folder, "analysis", name)
         enb.config.options.persistence_dir = os.path.join(folder, "persistence")
+        enb.config.options.base_dataset_dir = os.path.join(folder, "datasets")
+        sys.path.insert(0, folder)
         exec(compile(hidden + code, f"<{name}>", "exec"), namespace)
     finally:
         os.chdir(cwd)
@@ -180,11 +147,10 @@ def main():
   <figcaption>{html.escape(title)} <span>({analyzer})</span></figcaption>
 </figure>''')
     with open(HTML_PATH, "w", encoding="utf-8") as file:
-        file.write('<h3 class="enb-figs-title">A real experiment, then its plots: the code and what it produces</h3>\n'
+        file.write('<h3 class="enb-figs-title">Clean code, and the plots it produces</h3>\n'
                    '<div class="enb-carousel">\n<div class="enb-slides">\n' + "\n".join(slides) + '\n</div>\n'
-                   '<p class="enb-carousel-note">Omitted here: the data files, and the <code>Codec</code> and '
-                   '<code>CompressionExperiment</code> classes (a table whose columns are methods, see the walkthrough). '
-                   'Each example continues the previous one.</p>\n'
+                   '<p class="enb-carousel-note">Synthetic data: 6 small images and the <code>zip</code> codecs (<code>enb install zip</code>). '
+                   'Imports omitted. Each example continues the previous one.</p>\n'
                    '<div class="enb-controls">\n'
                    '<button type="button" class="enb-prev" aria-label="Previous example">&#10094;</button>\n'
                    '<div class="enb-dots"></div>\n'

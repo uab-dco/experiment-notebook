@@ -7,6 +7,7 @@ Experiment Notebook (enb) user manual
 
 .. raw:: html
 
+   <div class="enb-front">
    <div class="enb-hero">
      <img class="enb-hero-logo" src="_static/frontpage/enb_logo.png" alt="enb logo">
      <div class="enb-hero-text">
@@ -25,10 +26,16 @@ Experiment Notebook (enb) user manual
          <a class="enb-button" href="walkthrough.html">Walkthrough</a>
          <a class="enb-button" href="https://github.com/miguelinux314/experiment-notebook">GitHub</a>
        </p>
+       <p class="enb-hero-nav">
+         <a href="walkthrough.html">Walkthrough</a>
+         <a href="image_compression.html">Image compression</a>
+         <a href="command_line_interface.html">Command line</a>
+         <a href="cluster_setup.html">Clusters</a>
+         <a href="api.html">API</a>
+       </p>
      </div>
    </div>
-
-   <h2 class="enb-section">At a glance</h2>
+   <div class="enb-main">
 
 .. raw:: html
    :file: _frontpage_carousel.html
@@ -53,6 +60,8 @@ Experiment Notebook (enb) user manual
          <img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: an experiment on 64 rows, 32 more rows added later and computed alone, then its analysis">
        </div>
      </div>
+   </div>
+   </div>
    </div>
 
 .. raw:: html

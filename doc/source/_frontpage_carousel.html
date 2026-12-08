@@ -1,64 +1,61 @@
-<h3 class="enb-figs-title">A real experiment, then its plots: the code and what it produces</h3>
+<h3 class="enb-figs-title">Clean code, and the plots it produces</h3>
 <div class="enb-carousel">
 <div class="enb-slides">
 <figure class="enb-slide">
-  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">codecs</span> <span class="o">=</span> <span class="p">[</span><span class="n">Codec</span><span class="p">(</span><span class="s2">"zlib"</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="n">Codec</span><span class="p">(</span><span class="s2">"zlib"</span><span class="p">,</span> <span class="mi">9</span><span class="p">),</span> <span class="n">Codec</span><span class="p">(</span><span class="s2">"bz2"</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span>
-          <span class="n">Codec</span><span class="p">(</span><span class="s2">"bz2"</span><span class="p">,</span> <span class="mi">9</span><span class="p">),</span> <span class="n">Codec</span><span class="p">(</span><span class="s2">"lzma"</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="n">Codec</span><span class="p">(</span><span class="s2">"lzma"</span><span class="p">,</span> <span class="mi">6</span><span class="p">)]</span>
-<span class="n">df</span> <span class="o">=</span> <span class="n">CompressionExperiment</span><span class="p">(</span><span class="n">tasks</span><span class="o">=</span><span class="n">codecs</span><span class="p">,</span> <span class="n">dataset_paths</span><span class="o">=</span><span class="n">paths</span><span class="p">)</span><span class="o">.</span><span class="n">get_df</span><span class="p">()</span>
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">codecs</span> <span class="o">=</span> <span class="p">[</span><span class="n">LZ77Huffman</span><span class="p">(),</span> <span class="n">LZMA</span><span class="p">(),</span> <span class="n">BZIP2</span><span class="p">()]</span>
+<span class="n">df</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">icompression</span><span class="o">.</span><span class="n">LosslessCompressionExperiment</span><span class="p">(</span><span class="n">codecs</span><span class="o">=</span><span class="n">codecs</span><span class="p">)</span><span class="o">.</span><span class="n">get_df</span><span class="p">()</span>
 
 <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
-    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
-    <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"compression_ratio"</span><span class="p">],</span>
-    <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span> <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"bpppc"</span><span class="p">],</span> <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span>
     <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"hbar"</span><span class="p">)</span>
 </pre></div></div>
-  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/hbar.png" alt="An experiment: data files x compressors, then its analysis"></div>
-  <figcaption>An experiment: data files x compressors, then its analysis <span>(ScalarNumericAnalyzer)</span></figcaption>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/hbar.png" alt="A provided experiment: lossless codecs on your images, with its columns"></div>
+  <figcaption>A provided experiment: lossless codecs on your images, with its columns <span>(ScalarNumericAnalyzer)</span></figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">TwoNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
-    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
-    <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"compression_seconds"</span><span class="p">,</span> <span class="s2">"compression_ratio"</span><span class="p">)],</span>
-    <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span>
-    <span class="n">legend_column_count</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span> <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"bpppc"</span><span class="p">,</span> <span class="s2">"compression_time_seconds"</span><span class="p">)],</span>
+    <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span> <span class="n">legend_column_count</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
     <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"scatter"</span><span class="p">)</span>
 </pre></div></div>
-  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/scatter.png" alt="Compression ratio against time, one color per compressor"></div>
-  <figcaption>Compression ratio against time, one color per compressor <span>(TwoNumericAnalyzer)</span></figcaption>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/scatter.png" alt="Any two columns: rate against time, one color per codec"></div>
+  <figcaption>Any two columns: rate against time, one color per codec <span>(TwoNumericAnalyzer)</span></figcaption>
+</figure>
+<figure class="enb-slide">
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">MyExperiment</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">icompression</span><span class="o">.</span><span class="n">LosslessCompressionExperiment</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">column_space_saving_percent</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+        <span class="k">return</span> <span class="mi">100</span> <span class="o">*</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="mi">1</span> <span class="o">/</span> <span class="n">row</span><span class="p">[</span><span class="s2">"compression_ratio_dr"</span><span class="p">])</span>
+
+<span class="n">df</span> <span class="o">=</span> <span class="n">MyExperiment</span><span class="p">(</span><span class="n">codecs</span><span class="o">=</span><span class="n">codecs</span><span class="p">)</span><span class="o">.</span><span class="n">get_df</span><span class="p">()</span>  <span class="c1"># only the new column is computed</span>
+
+<span class="n">analyzer</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span>
+<span class="n">analyzer</span><span class="o">.</span><span class="n">show_individual_samples</span> <span class="o">=</span> <span class="kc">True</span>
+<span class="n">analyzer</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span> <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"space_saving_percent"</span><span class="p">],</span>
+    <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span> <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"boxplot"</span><span class="p">)</span>
+</pre></div></div>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/boxplot.png" alt="Your own columns: subclass the experiment and add methods"></div>
+  <figcaption>Your own columns: subclass the experiment and add methods <span>(ScalarNumericAnalyzer)</span></figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
-    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
-    <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"compression_ratio"</span><span class="p">],</span>
-    <span class="n">group_by</span><span class="o">=</span><span class="s2">"corpus"</span><span class="p">,</span>
-    <span class="n">combine_groups</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span> <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"space_saving_percent"</span><span class="p">],</span>
+    <span class="n">group_by</span><span class="o">=</span><span class="s2">"type_name"</span><span class="p">,</span> <span class="n">combine_groups</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
     <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"histogram"</span><span class="p">)</span>
 </pre></div></div>
-  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/histogram.png" alt="Distribution of the ratio for each kind of data"></div>
-  <figcaption>Distribution of the ratio for each kind of data <span>(ScalarNumericAnalyzer)</span></figcaption>
-</figure>
-<figure class="enb-slide">
-  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">analyzer</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span>
-<span class="n">analyzer</span><span class="o">.</span><span class="n">show_individual_samples</span> <span class="o">=</span> <span class="kc">True</span>
-<span class="n">analyzer</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
-    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
-    <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"compression_ratio"</span><span class="p">],</span>
-    <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span>
-    <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"boxplot"</span><span class="p">)</span>
-</pre></div></div>
-  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/boxplot.png" alt="Boxplots with the individual samples"></div>
-  <figcaption>Boxplots with the individual samples <span>(ScalarNumericAnalyzer)</span></figcaption>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/histogram.png" alt="Distributions, grouped by any column"></div>
+  <figcaption>Distributions, grouped by any column <span>(ScalarNumericAnalyzer)</span></figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericJointAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
     <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
-    <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"corpus"</span><span class="p">,</span> <span class="s2">"task_label"</span><span class="p">,</span> <span class="s2">"compression_ratio"</span><span class="p">)])</span>
+    <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"task_label"</span><span class="p">,</span> <span class="s2">"type_name"</span><span class="p">,</span> <span class="s2">"compression_ratio"</span><span class="p">)])</span>
 </pre></div></div>
-  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/table.png" alt="Average ratio per kind of data and compressor, as an image and as LaTeX"></div>
-  <figcaption>Average ratio per kind of data and compressor, as an image and as LaTeX <span>(ScalarNumericJointAnalyzer)</span></figcaption>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/table.png" alt="Tables for your paper, as an image and as LaTeX"></div>
+  <figcaption>Tables for your paper, as an image and as LaTeX <span>(ScalarNumericJointAnalyzer)</span></figcaption>
 </figure>
 </div>
-<p class="enb-carousel-note">Omitted here: the data files, and the <code>Codec</code> and <code>CompressionExperiment</code> classes (a table whose columns are methods, see the walkthrough). Each example continues the previous one.</p>
+<p class="enb-carousel-note">Synthetic data: 6 small images and the <code>zip</code> codecs (<code>enb install zip</code>). Imports omitted. Each example continues the previous one.</p>
 <div class="enb-controls">
 <button type="button" class="enb-prev" aria-label="Previous example">&#10094;</button>
 <div class="enb-dots"></div>
