@@ -270,3 +270,12 @@ body:has(.enb-hero) .wy-nav-content { max-width: none; }
 .enb-diagram .d-small { font: 12px "Lato", sans-serif; fill: #4e4a4a; }
 .enb-diagram .d-block rect { fill: #ffffff; stroke: #835b96; stroke-width: 2; }
 .enb-diagram .d-block.d-new rect { fill: #fff2d1; stroke: #f3ac05; stroke-dasharray: 6 4; }
+/* Code boxes are as wide as their code (not the whole column) */
+.enb-slide { grid-template-columns: fit-content(58%) minmax(0, 1fr); justify-content: center; }
+.enb-slide:has(.enb-slide-plot:empty) { grid-template-columns: fit-content(100%); }
+.enb-slide-code { min-width: 0; max-width: 100%; }
+.enb-slide-code .highlight { width: fit-content; max-width: 100%; }
+.enb-slide-code .enb-output { width: fit-content; max-width: 100%; box-sizing: border-box; }
+@media (max-width: 1250px) {
+    .enb-slide, .enb-slide:has(.enb-slide-plot:empty) { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+}
