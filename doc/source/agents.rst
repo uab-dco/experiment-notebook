@@ -85,7 +85,7 @@ The stage declares the experiment and its plots:
     from common import DATA, Deflate, DeflateExperiment
 
     experiment = DeflateExperiment(tasks=[Deflate(level) for level in range(1, 10)],
-                                   dataset_paths=DATA["scenes"])
+                                   dataset=DATA["scenes"])
     analysis = enb.Analysis(experiment)
     analysis.transform("big", lambda df: df[df["compressed_bytes"] > 1000])
     analysis.plot(enb.Boxplot("ratio", group_by="task_label"))
@@ -93,7 +93,7 @@ The stage declares the experiment and its plots:
     enb.run_stage()
 
 - ``enb.Dataset(root, cohorts={name: glob})`` names groups of files; without cohorts it is every file below the root.
-  Pass it, or a cohort such as ``DATA["scenes"]``, as ``dataset_paths=`` of an |Experiment| or as ``dataset=`` of a
+  Pass it, or a cohort such as ``DATA["scenes"]``, as ``dataset=`` of an |Experiment| (compression experiments included) or of a
   plain |ATable|. ``-q`` is applied there, and a missing folder or an empty cohort is a clear error.
 - Plot specifications: ``enb.Scatter(x, y)``, ``enb.Line(x, y)``, ``enb.Boxplot(column)``, ``enb.Histogram(column)``,
   ``enb.Bars(column)``, ``enb.CDF(column)``, ``enb.Colormap(x, y, value)``, ``enb.Surface(x, y, z)`` (3D;

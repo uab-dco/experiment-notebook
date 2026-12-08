@@ -5,7 +5,7 @@ of what a script declared.
 A script only declares what it needs; enb runs it, at the end of the script or when ``enb.run_stage()`` is called::
 
     data = enb.Dataset("datasets", cohorts={"scenes": "raw/**/*.raw", "masks": "mask*/**/*.raw"})
-    experiment = MyExperiment(codecs=codecs, dataset_paths=data["scenes"])
+    experiment = MyExperiment(codecs=codecs, dataset=data["scenes"])
     analysis = enb.Analysis(experiment, style="ieee")
     analysis.transform("only8bit", lambda df: df[df.type_name == "u8be"])
     analysis.plot(enb.Scatter("bpppc", "compression_time_seconds", group_by="task_label"), transform="only8bit")
@@ -135,7 +135,7 @@ class Dataset:
     """The input files of an experiment: a root folder and, optionally, named cohorts (globs relative to the root).
     Without cohorts, all the files below the root are one cohort named `all`.
 
-    Pass it, or one of its cohorts (``data["scenes"]``), as `dataset_paths` of an experiment. `-q` (quick) is applied
+    Pass it, or one of its cohorts (``data["scenes"]``), as `dataset` of a table or an experiment (also the compression experiments). `-q` (quick) is applied
     here, and a missing root or an empty cohort is an error with a clear message (see :meth:`check`). The option
     `--cohort name[,name]` (e.g. `enb run 1 --cohort scenes`) restricts the dataset as a whole to those cohorts; a
     cohort chosen in the code, ``data["scenes"]``, is not affected by it.

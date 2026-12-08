@@ -48,7 +48,7 @@ import enb
 from common import DATA, Deflate, DeflateExperiment
 
 experiment = DeflateExperiment(tasks=[Deflate(level) for level in range(1, 10)],
-                               dataset_paths=DATA["scenes"])
+                               dataset=DATA["scenes"])
 analysis = enb.Analysis(experiment)
 analysis.transform("big", lambda df: df[df["compressed_bytes"] > 1000])
 analysis.plot(enb.Boxplot("ratio", group_by="task_label"))
@@ -79,8 +79,8 @@ class DeflateExperiment(enb.experiment.Experiment):
 ```
 
 - `enb.Dataset(root, cohorts={name: glob or [globs]})`; no cohorts means every file below the root. Pass the dataset or
-  a cohort (`data["scenes"]`) as `dataset_paths=` of an Experiment, or as `dataset=` of a plain `enb.atable.ATable`.
-  `-q` is applied there.
+  a cohort (`data["scenes"]`) as `dataset=` of any table or experiment, including the compression experiments
+  (`dataset_paths=` is the older name of that argument for experiments; give only one of them). `-q` is applied there.
 - Plot specs: `enb.Scatter(x, y)`, `enb.Line(x, y)`, `enb.Boxplot(col)`, `enb.Histogram(col)`, `enb.Bars(col)`,
   `enb.CDF(col)`, `enb.Colormap(x, y, value)`, `enb.Surface(x, y, z)` (3D axes; `kind="surface"|"wireframe"|"scatter"`,
   `elev=`, `azim=`) and `enb.Contour(x, y, z)` (iso-lines with labelled levels; `levels=` a number or a list, `filled=True`);

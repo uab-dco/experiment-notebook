@@ -19,6 +19,20 @@ import enb.sets
 from enb.config import options
 
 
+def _new_file_properties_table(table_class, csv_support_path, dataset=None):
+    """Instantiate a file properties table class with the given persistence path. The dataset (an enb.Dataset or
+    a cohort, or None) is passed on as `dataset=` only when there is one and the class accepts it, so that classes
+    written before `dataset=` existed keep working."""
+    if dataset is not None:
+        try:
+            accepts_dataset = "dataset" in inspect.signature(table_class).parameters
+        except (TypeError, ValueError):
+            accepts_dataset = False
+        if accepts_dataset:
+            return table_class(csv_support_path=csv_support_path, dataset=dataset)
+    return table_class(csv_support_path=csv_support_path)
+
+
 class ExperimentTask:
     """Identify an :py:class:`Experiment`'s task and its configuration.
     """
@@ -214,13 +228,14 @@ class Experiment(enb.atable.ATable):
                 f"{self.__class__.__name__}_dataset_persistence.csv")
         os.makedirs(os.path.dirname(csv_dataset_path), exist_ok=True)
 
+        # The file properties table also receives the dataset (if any), as it would with `FilePropertiesTable(dataset=)`
         if dataset_info_table is None:
-            dataset_info_table = self.default_file_properties_table_class(
-                csv_support_path=csv_dataset_path)
+            dataset_info_table = _new_file_properties_table(
+                self.default_file_properties_table_class, csv_dataset_path, self._dataset_given)
         else:
             if inspect.isclass(dataset_info_table):
-                dataset_info_table = dataset_info_table(
-                    csv_support_path=csv_dataset_path)
+                dataset_info_table = _new_file_properties_table(
+                    dataset_info_table, csv_dataset_path, self._dataset_given)
         self.dataset_info_table = dataset_info_table
 
         self.dataset_info_table.ignored_columns = sorted(

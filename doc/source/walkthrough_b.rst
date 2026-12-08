@@ -45,7 +45,7 @@ Write ``tour1.py``:
 
     data = enb.Dataset("datasets")
     experiment = enb.icompression.LosslessCompressionExperiment(
-        codecs=[LZMA(), BZIP2()], dataset_paths=data)
+        codecs=[LZMA(), BZIP2()], dataset=data)
 
     analysis = enb.Analysis(experiment)
     analysis.plot(enb.Bars("bpppc", group_by="task_label"))
@@ -87,14 +87,23 @@ instance). Before computing anything, ask |enb| whether the project makes sense:
     $ enb check tour2.py
     tour2.py:
       Dataset datasets: 8bit: 48 files, 16bit: 12 files
-      Table MyExperiment: 52 rows stored in persistence/MyExperiment.parquet (11.7 kB); 52 of 240 expected rows are stored, 188 to compute.
+      Table ImagePropertiesTable: 60 rows stored in persistence/ImagePropertiesTable.parquet (9.6 kB); 60 of 60 expected rows are stored.
+      Table MyExperiment: nothing stored yet in persistence/MyExperiment.parquet; 240 rows to compute.
       Plot Boxplot('space_saving_percent') group_by='task_label'
       Plot Scatter('bpppc', 'compression_time_seconds') group_by='task_label'
+      Checklist:
+        [x] dataset datasets found, no empty cohort
+        [x] table ImagePropertiesTable computed (60 of 60 rows)
+        [ ] table MyExperiment computed (nothing stored yet)
+        [ ] plot Boxplot('space_saving_percent') drawn (1 of 1 figure files missing)
+        [ ] plot Scatter('bpppc', 'compression_time_seconds') drawn (1 of 1 figure files missing)
+        [?] no report or slides (no LaTeX document in report/ or slides/): `enb report` builds report/default_report and report/default_slides
+
     1 of 1 scripts checked fine.
 
 ``enb check`` runs your scripts up to the point where a table would be computed and stops there: it finds missing
 dataset folders and empty cohorts, tells you which datasets each script uses, how much of each table is already
-stored (so you know how long the real run will take) and which plots are declared. A misspelled plot option or
+stored (so you know how long the real run will take), which plots are declared and a checklist of what is still to do. A misspelled plot option or
 column (``legend_colum_count``, ``group_by="task_lable"``) is an error, with a suggestion, as soon as the plot is declared. Two options turn the same script into a pilot run or a partial run:
 
 .. code-block:: bash
@@ -126,7 +135,7 @@ A column is a method. Subclass the experiment, add one, and compare several leve
 
 
     codecs = [BZIP2()] + [LZMA(compression_level=level) for level in (1, 5, 9)]
-    experiment = MyExperiment(codecs=codecs, dataset_paths=data)
+    experiment = MyExperiment(codecs=codecs, dataset=data)
 
     analysis = enb.Analysis(experiment)
     analysis.plot(enb.Boxplot("space_saving_percent", group_by="task_label"))

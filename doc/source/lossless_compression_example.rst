@@ -44,8 +44,8 @@ as the input dataset. Images can be organized in subfolders as needed. Note that
     * The `dataset_files_extension` can be changed from `'raw'` to any other extension, or an empty string
       to recursively search for all files under the `enb.config.options.base_dataset_dir` folder.
 
-    * The `dataset_paths` can be passed to the initializer of
-      |LosslessCompressionExperiment| and other subclasses of |CompressionExperiment|.
+    * The `dataset_paths` (a list of paths) or `dataset` (an :class:`enb.Dataset` or one of its cohorts) can be
+      passed to the initializer of |LosslessCompressionExperiment| and other subclasses of |CompressionExperiment|.
       This overwrites the search under `enb.config.options.base_dataset_dir`.
 
 
