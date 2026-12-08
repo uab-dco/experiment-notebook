@@ -39,6 +39,7 @@ import glob
 import os
 import socket
 import numpy as np
+import pandas as pd
 import enb
 from plugins import LZ77Huffman, LZMA, BZIP2
 '''
@@ -164,6 +165,27 @@ analysis.plot(enb.Line("entropy_1B_bps", "bpppc", group_by="task_label"),
 analysis = enb.Analysis(experiment)
 analysis.plot(enb.Colormap("entropy_1B_bps", "size_bytes", "bpppc", bin_count=8))
 '''),
+    ("cdf", "Cumulative distributions: what fraction of the images reach a given rate", "*cdf*", None, '''\
+analysis = enb.Analysis(experiment)
+analysis.plot(enb.CDF("bpppc", group_by="task_label", legend_column_count=2))
+'''),
+    ("facets", "Facets: one panel per value of a column, with shared axes", "*scatter*", None, '''\
+analysis = enb.Analysis(experiment)
+analysis.plot(enb.Scatter("bpppc", "compression_time_seconds", group_by="task_label",
+                          facet_by="type_name", show_individual_samples=False,
+                          fig_width=7, legend_column_count=3))
+'''),
+    ("surface", "3D surface: an efficiency measured over two parameters", "*surface*", None, '''\
+grid_x, grid_y = np.meshgrid(np.linspace(0, 10, 21), np.linspace(0, 5, 11))
+profile = pd.DataFrame({"Parameter A": grid_x.ravel(), "Parameter B": grid_y.ravel(),
+                        "Efficiency": np.exp(-((grid_x - 4) ** 2 + (grid_y - 2) ** 2) / 8).ravel()})
+analysis = enb.Analysis(df=profile)
+analysis.plot(enb.Surface("Parameter A", "Parameter B", "Efficiency", elev=28, azim=-60))
+'''),
+    ("contour", "Contour lines: the same efficiency profile", "*contour*", None, '''\
+analysis = enb.Analysis(df=profile)
+analysis.plot(enb.Contour("Parameter A", "Parameter B", "Efficiency", filled=True, levels=8))
+'''),
     ("table", "Tables for your paper, as an image and as LaTeX", "*table*", None, '''\
 analysis = enb.Analysis(experiment)
 analysis.plot(enb.Table("task_label", "type_name", "compression_ratio"))
@@ -207,6 +229,10 @@ GOALS = {
     "histogram": "Do 8-bit and 16-bit images behave differently?",
     "line": "Does the entropy predict what a codec reaches?",
     "colormap": "Bits per sample against two image properties; empty bins are transparent",
+    "cdf": "What fraction of the images are compressed to at most a given rate?",
+    "facets": "The same comparison, one panel per image type",
+    "surface": "How efficient is each pair of parameters? A 3D surface over two continuous columns",
+    "contour": "The same profile as filled contour lines, as in an efficiency map",
     "table": "LaTeX tables for the paper, and CSV",
     "dict": "Most frequent words of each text (cells holding dictionaries), with a reference line and a note",
     "ieee": "The same figure, IEEE journal style",
@@ -295,7 +321,7 @@ $ enb clean       # when you are done: free the disk
 PANELS = [
     ("flexible", ["music", "ports", "compression", "birthday", "texts", "pi"]),
     ("reproducible", ["layout", "store_blocks", "store_copy", "csv", "table"]),
-    ("plotting", ["scatter", "boxplot", "table", "baseline", "hbar", "histogram", "line", "colormap", "dict", "ieee"]),
+    ("plotting", ["scatter", "boxplot", "table", "baseline", "hbar", "histogram", "cdf", "facets", "line", "colormap", "surface", "contour", "dict", "ieee"]),
     ("fast", ["parallel", "dispatcher"]),
     ("multisession", ["sessions", "interrupted", "resume"]),
 ]
@@ -531,7 +557,7 @@ PANEL_TITLES = {
 
 
 #: Slides whose output reads better below the code than next to it
-STACKED = {"line", "baseline", "dict", "colormap", "layout", "store_blocks", "store_copy", "table", "csv", "sessions", "interrupted", "parallel"}
+STACKED = {"cdf", "facets", "surface", "contour", "line", "baseline", "dict", "colormap", "layout", "store_blocks", "store_copy", "table", "csv", "sessions", "interrupted", "parallel"}
 
 
 def number_examples(slides):
