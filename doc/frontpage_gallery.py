@@ -388,7 +388,7 @@ def main():
                 side = f'<img src="_static/frontpage/gallery/{name}.png" alt="{html.escape(title)}">'
             else:
                 side = '<div class="enb-output-note">Result:</div>' if False else ""
-            by_name[name] = (title, code, output, side, progress)
+            by_name[name] = (title, code, output, side, None if figure_path else progress)  # figures: no box
         # The persistence folder, as it was really written, and read back with plain pandas
         import pandas as pd
         store = "MyExperiment.parquet"
