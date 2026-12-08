@@ -73,6 +73,31 @@ To run a stage on some of the cohorts only, name them on the command line, e.g. 
 (several, separated by commas; a dataset without that cohort is an error). A cohort chosen in the code,
 ``data["people"]``, is not affected.
 
+The cohort column
+_________________
+
+A table built from a dataset with named cohorts (``Table(dataset=data)``, an experiment, a compression experiment) has an
+extra column, ``cohort``, with the name of the cohort of each row's file. It is stored like any other column, so it can
+be used right away to group, facet or filter the plots, without writing any code:
+
+.. code-block:: python
+
+    analysis = enb.Analysis(table)
+    analysis.plot(enb.Boxplot("size_kb", group_by="cohort"))
+
+Three rules are worth knowing:
+
+- A table has **one row per file**. A file that belongs to several cohorts is not repeated: its ``cohort`` is the first
+  cohort, in the order in which they were declared, that contains it (among those selected with ``--cohort``, if given).
+  If you need the others, define your own column from ``data.cohort_of`` or the cohorts' ``files()``.
+- The column is only added when the dataset was created with ``cohorts=``. A dataset without cohorts (a single
+  implicit cohort) adds no column, and a column named ``cohort`` that your own table defines is kept as yours. If you
+  pass one cohort (``dataset=data["people"]``), all the rows get its name. An experiment gets the column from the table
+  of file properties (one value per file, not per task).
+- The cohorts may be redefined later (another glob, a new or renamed cohort, a different order). The stored
+  ``cohort`` values are checked against the current definition in every run: the cells that differ are computed again
+  (and stored), and no other column is recomputed. A table stored before the dataset had cohorts gets the column the same way.
+
 The settings of a run report themselves: ``print(enb.settings())`` shows the stage, the datasets with their cohorts and
 number of files, the persistence folder and save period, the output folders, the computing limits and the run switches
 (``--quick``, ``--force``, ``--render_only``, ``--cohort``); ``enb.settings().as_dict()`` gives the same as data. With the

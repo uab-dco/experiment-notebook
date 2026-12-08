@@ -94,7 +94,9 @@ The stage declares the experiment and its plots:
 
 - ``enb.Dataset(root, cohorts={name: glob})`` names groups of files; without cohorts it is every file below the root.
   Pass it, or a cohort such as ``DATA["scenes"]``, as ``dataset=`` of an |Experiment| (compression experiments included) or of a
-  plain |ATable|. ``-q`` is applied there, and a missing folder or an empty cohort is a clear error.
+  plain |ATable|. ``-q`` is applied there, and a missing folder or an empty cohort is a clear error. With cohorts, the table
+  has an automatic ``cohort`` column (``group_by="cohort"``): one row per file, so a file in several cohorts gets the first
+  one declared; it follows later redefinitions of the cohorts (only that column is recomputed).
 - Plot specifications: ``enb.Scatter(x, y)``, ``enb.Line(x, y)``, ``enb.Boxplot(column)``, ``enb.Histogram(column)``,
   ``enb.Bars(column)``, ``enb.CDF(column)``, ``enb.Colormap(x, y, value)``, ``enb.Surface(x, y, z)`` (3D;
   ``kind="surface"|"wireframe"|"scatter"``, ``elev=``, ``azim=``) and ``enb.Contour(x, y, z)`` (iso-lines;

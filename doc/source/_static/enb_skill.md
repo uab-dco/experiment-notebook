@@ -81,6 +81,8 @@ class DeflateExperiment(enb.experiment.Experiment):
 - `enb.Dataset(root, cohorts={name: glob or [globs]})`; no cohorts means every file below the root. Pass the dataset or
   a cohort (`data["scenes"]`) as `dataset=` of any table or experiment, including the compression experiments
   (`dataset_paths=` is the older name of that argument for experiments; give only one of them). `-q` is applied there.
+  With cohorts, tables get a `cohort` column (`group_by="cohort"`): one row per file (a file in several cohorts gets the
+  first declared), refreshed if the cohorts change.
 - Plot specs: `enb.Scatter(x, y)`, `enb.Line(x, y)`, `enb.Boxplot(col)`, `enb.Histogram(col)`, `enb.Bars(col)`,
   `enb.CDF(col)`, `enb.Colormap(x, y, value)`, `enb.Surface(x, y, z)` (3D axes; `kind="surface"|"wireframe"|"scatter"`,
   `elev=`, `azim=`) and `enb.Contour(x, y, z)` (iso-lines with labelled levels; `levels=` a number or a list, `filled=True`);

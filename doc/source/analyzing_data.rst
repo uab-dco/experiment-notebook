@@ -584,6 +584,9 @@ as follows:
                          "petal_length", "petal_width"],
         group_by="class")
 
+.. note:: If the table was built from an :class:`enb.Dataset` with named cohorts (see :doc:`basic_workflow`), it already
+   has a ``cohort`` column to group by: ``analysis.plot(enb.Boxplot("size_kb", group_by="cohort"))``.
+
 By default, all of the following render modes are used with |ScalarNumericAnalyzer|:
 
 .. program-output:: python -c 'import enb; print("- " + "\n- ".join(enb.aanalysis.ScalarNumericAnalyzer.valid_render_modes))' | sed 's/\x1b\[[0-9;]*m//g'
