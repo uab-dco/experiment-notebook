@@ -78,8 +78,6 @@ with open("README.md", "r") as readme_file:
 
         install_requires=[
             "appdirs",
-            "astropy",
-            "h5py",
             "imageio",
             "matplotlib",
             "natsort",
@@ -93,7 +91,6 @@ with open("README.md", "r") as readme_file:
             "requests",
             "rich",
             "scipy",
-            "sortedcontainers",
         ],
 
         # This part determines the contents of the installed folder in your python's

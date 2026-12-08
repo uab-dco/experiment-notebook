@@ -11,12 +11,23 @@ import os
 import tempfile
 
 import numpy as np
-from astropy.io import fits
 
 from enb.atable import get_all_input_files, redefines_column
 from enb.sets import FileVersionTable, FilePropertiesTable
 from enb.isets import load_array_bsq, dump_array_bsq
 from enb.compression.wrapper import WrapperCodec
+
+
+def astropy_fits():
+    """Return the `astropy.io.fits` module, imported when first needed so that enb does not depend on astropy.
+    Raise ImportError with the instructions to install it if it is not available."""
+    try:
+        from astropy.io import fits  # pylint: disable=import-outside-toplevel
+    except ImportError as ex:
+        raise ImportError("Reading and writing FITS files needs the astropy library, which is not a core dependency "
+                          "of enb. Install it with `enb install fits` (it also adds it to the dependencies.txt of "
+                          "your project, for `enb run`), or with `pip install astropy`.") from ex
+    return fits
 
 
 class FITSVersionTable(FileVersionTable, FilePropertiesTable):
@@ -81,7 +92,7 @@ class FITSVersionTable(FileVersionTable, FilePropertiesTable):
                 and not input_path.lower().endswith(".fits"):
             raise ValueError(f"Invalid extension found in {input_path}")
 
-        hdul = fits.open(input_path, ignore_missing_simple=True)
+        hdul = astropy_fits().open(input_path, ignore_missing_simple=True)
         saved_images = 0
         for hdu_index, hdu in enumerate(hdul):
             if hdu.header["NAXIS"] == 0:
@@ -209,7 +220,7 @@ class FITSWrapperCodec(WrapperCodec):
         with tempfile.NamedTemporaryFile(suffix=".fits") as tmp_file:
             os.remove(tmp_file.name)
             array = img.swapaxes(0, 2)
-            hdu = fits.PrimaryHDU(array)
+            hdu = astropy_fits().PrimaryHDU(array)
             hdu.writeto(tmp_file.name)
 
             if os.path.exists(compressed_path):
@@ -233,7 +244,7 @@ class FITSWrapperCodec(WrapperCodec):
                 compressed_path=compressed_path,
                 reconstructed_path=tmp_file.name)
 
-            hdul = fits.open(tmp_file.name)
+            hdul = astropy_fits().open(tmp_file.name)
             assert len(hdul) == 1
             data = hdul[0].data.transpose()
             header = hdul[0].header
