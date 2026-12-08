@@ -131,7 +131,6 @@ GOALS = {
     "store_blocks": "Standard Parquet, saved as you compute",
     "store_copy": "Copy the folder; read it anywhere",
     "layout": "Containerized stages, anyone can run them again",
-    "progress": "Live progress, on every computer",
     "resume": "New datasets: only their rows are computed",
     "resume_gif": "1200 rows loaded at once, 100 computed",
 }
@@ -162,9 +161,6 @@ $ enb clean        # remove what enb run keeps
   <li><strong>Standard formats:</strong> results are Parquet, CSV and LaTeX; plots are PDF and PNG.</li>
   <li>The same project runs on one computer or on a cluster: <code>enb run --ssh_csv</code>.</li>
 </ul>'''),
-    "progress": dict(
-        title="A live box while it runs, on every computer",
-        lexer=None, code=None, side=GIF),
     "resume": dict(
         title="New datasets: reuse everything already computed",
         lexer="bash", label="Commands",
@@ -191,7 +187,6 @@ PANELS = [
     ("flexible", ["pi", "texts", "compression"]),
     ("reproducible", ["layout", "store_blocks", "store_copy", "table"]),
     ("plotting", ["hbar", "scatter", "boxplot", "histogram", "line", "colormap", "table", "ieee"]),
-    ("progress", ["progress"]),
     ("multisession", ["resume_gif", "resume"]),
 ]
 
@@ -369,8 +364,7 @@ PANEL_TITLES = {
     "flexible": "Flexible: any computer-based experiment",
     "reproducible": "Reproducible: containerized runs, standard formats",
     "plotting": "Plotting: ready for publications",
-    "progress": "Progress: live, on every computer",
-    "multisession": "Multisession: new datasets, compute only what is new",
+    "multisession": "Multisession: live progress, compute only what is new",
 }
 
 
