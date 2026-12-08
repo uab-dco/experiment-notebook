@@ -6,6 +6,8 @@ __since__ = "2021/08/01"
 
 import os
 import sys
+
+import rich
 import argparse
 import textwrap
 import enb
@@ -332,8 +334,8 @@ class PluginList(argparse.Action):
         width = max(len(t) for t in shown)
         for tag in shown:
             count = len(tags[tag])
-            print(f"  - {tag:{width}s} ({count:3d} plugin{'s' if count != 1 else ' '}) "
-                  f"{descriptions.get(tag, '')}".rstrip())
+            rich.print(f"  - [bold #f3ac05]{tag:{width}s}[/] ({count:3d} plugin{'s' if count != 1 else ' '}) "
+                       f"{descriptions.get(tag, '')}".rstrip())
 
     @staticmethod
     def installable_label(installable):
@@ -359,7 +361,7 @@ class PluginList(argparse.Action):
         tags = [t for t in descriptions if any(t in i.tags for i in installables)]
         for tag in tags:
             members = sorted((i for i in installables if tag in i.tags), key=lambda i: i.name.lower())
-            print(f"{tag} ({len(members)}): {descriptions[tag]}\n")
+            rich.print(f"[bold #f3ac05]{tag}[/] ({len(members)}): {descriptions[tag]}\n")
             for installable in members:
                 self.print_plugin_line(installable)
             print()
