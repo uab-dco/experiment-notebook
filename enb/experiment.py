@@ -222,9 +222,6 @@ class Experiment(enb.atable.ATable):
             dataset_paths = enb.atable.get_all_input_files(
                 ext=self.dataset_files_extension)
 
-        if dataset_info_table is not None and csv_dataset_path is not None:
-            raise ValueError("csv_dataset_path is ignored when dataset_info_table is given (that table has its own "
-                             "persistence): give only one of them.")
         if csv_dataset_path is None:
             csv_dataset_path = os.path.join(
                 options.persistence_dir,

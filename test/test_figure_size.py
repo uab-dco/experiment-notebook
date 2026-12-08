@@ -4,7 +4,7 @@ kind of plot (before, they were silently ignored by most of them).
 Run with `cd test && python -m unittest test_figure_size`.
 """
 __author__ = "Miguel Hernández-Cabronero"
-__since__ = "2026/12/09"
+__since__ = "2026/12/08"
 
 import glob
 import os

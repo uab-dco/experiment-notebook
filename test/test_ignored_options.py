@@ -4,7 +4,7 @@ is declared (before, many were accepted and silently ignored).
 Run with `cd test && python -m unittest test_ignored_options`.
 """
 __author__ = "Miguel Hernández-Cabronero"
-__since__ = "2026/12/09"
+__since__ = "2026/12/08"
 
 import glob
 import os
