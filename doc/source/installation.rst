@@ -5,6 +5,19 @@ Installation
 
 This page provides help on how to install `enb` in a single computer.
 
+Before you install: your working environment
+--------------------------------------------
+
+* **Python 3.10 or newer**, with ``pip``. Check it with ``python3 --version``.
+* **A virtual environment per project** keeps `enb` and its dependencies apart from the system's Python:
+  ``python3 -m venv .venv`` and then ``source .venv/bin/activate`` (Windows: ``.venv\\Scripts\\activate``).
+* **A container engine** (podman or docker), only to run stages with ``enb run``: it builds the container that
+  runs your project in a reproducible environment. Plain ``python my_script.py`` does not need it.
+* **A compiler** (``make``, ``cmake``, ``gcc``), only for the plugins that build third-party codecs.
+* **Platforms.** Linux is the supported platform and the one the test battery runs on for every change. macOS and
+  Windows are checked by the same battery on GitHub Actions (see ``.github/workflows/tests.yml``) and work with
+  Python and, for ``enb run``, podman or docker; not everything is guaranteed there yet.
+
 Instructions are provided for:
 
 * Linux

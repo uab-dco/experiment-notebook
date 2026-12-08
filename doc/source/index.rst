@@ -21,7 +21,7 @@ Experiment Notebook (enb) user manual
        <button type="button" class="enb-feature" data-panel="multisession"><strong>Multisession</strong><span>live progress, compute only what is new</span></button>
      </div>
      <p class="enb-buttons">
-       <a class="enb-button enb-button-main" href="installation.html">Installation</a>
+       <a class="enb-button enb-button-main" href="installation.html">Installation <span class="enb-os"><i class="fa fa-linux" title="Linux: supported, tested on every change"></i><i class="fa fa-apple enb-os-dim" title="macOS: tested in CI, not guaranteed yet"></i><i class="fa fa-windows enb-os-dim" title="Windows: tested in CI, not guaranteed yet"></i></span></a>
        <a class="enb-button" href="walkthrough.html">User/agent manual</a>
        <a class="enb-button" href="basic_workflow.html">Worked example</a>
      </p>

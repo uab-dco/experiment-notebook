@@ -371,3 +371,7 @@ body:has(.enb-front) .rst-footer-buttons { display: none; }
 body:has(.enb-front) footer { display: none; }
 body:has(.enb-front) .rst-content, body:has(.enb-front) .wy-nav-content { padding-bottom: 0; margin-bottom: 0; }
 body:has(.enb-front) .enb-front { margin-bottom: 0; }
+/* Operating systems next to the Installation button: Linux supported, macOS and Windows dimmed until they are */
+.enb-os { margin-left: 0.5em; font-size: 0.95em; white-space: nowrap; }
+.enb-os i { margin: 0 0.12em; }
+.enb-os .enb-os-dim { opacity: 0.35; }

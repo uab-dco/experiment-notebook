@@ -1,0 +1,39 @@
+# Runs the test battery of enb (test/test_all.py) on Linux, macOS and Windows. GitHub Actions is free for public
+# repositories. Linux is the supported platform; the macOS and Windows jobs are `experimental`: they report their result
+# (see the badges and the Actions tab) without making the workflow fail while they are being brought up to par.
+name: tests
+
+on:
+  push:
+    branches: [dev, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: ${{ matrix.os }}, python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.experimental }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.10", "3.13"]
+        experimental: [false]
+        include:
+          - {os: macos-latest, python: "3.12", experimental: true}
+          - {os: windows-latest, python: "3.12", experimental: true}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Install enb
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+      - name: Run the test battery
+        working-directory: test
+        run: python test_all.py -v
