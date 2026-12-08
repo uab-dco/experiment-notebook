@@ -2330,10 +2330,6 @@ class TwoNumericAnalyzer(Analyzer):
     applicable, the first column in each tuple is considered the x column,
     and the second the y column.
     """
-    # The following attributes are directly used for analysis/plotting,
-    # and can be modified before any call to get_df. These values may be
-    # updated based on .ini files, see the documentation of the
-    # enb.config.aini.managed_attributes decorator for more information.
     # Common analyzer attributes:
     valid_render_modes = {"scatter", "line"}
     selected_render_modes = set(valid_render_modes)
@@ -2851,10 +2847,6 @@ class DictNumericAnalyzer(Analyzer):
     """Analyzer for columns with associated ColumnProperties having
     has_dict=True. Dictionaries are expected to have numeric entries.
     """
-    # The following attributes are directly used for analysis/plotting,
-    # and can be modified before any call to get_df. These values may be
-    # updated based on .ini files, see the documentation of the
-    # enb.config.aini.managed_attributes decorator for more information.
     # Common analyzer attributes:
     valid_render_modes = {"line"}
     selected_render_modes = set(valid_render_modes)
