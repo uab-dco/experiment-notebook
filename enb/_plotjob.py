@@ -91,6 +91,8 @@ class PlotConfig:
     legend_column_count: int = None
     plot_title: str = None
     title_y: float = None
+    # -- a function called with every matplotlib axes of the figure, once drawn (see render_plds_by_group)
+    modify_axes: typing.Any = None
     # -- output files (the same configuration object carries them: there is no separate output class).
     # Extensions written next to each other with the stem of the job's output path; the default is today's PDF + PNG.
     output_formats: typing.Sequence = ("pdf", "png")

@@ -131,7 +131,7 @@ from .compression import tarlite
 # Plugin and template support
 from . import plugins
 from . import declarative
-from .declarative import (Dataset, Analysis, Scatter, Line, Boxplot, Histogram, Bars, Colormap, Table,
+from .declarative import (Dataset, Analysis, Scatter, Line, DictLine, Boxplot, Histogram, Bars, Colormap, Table,
                           run_stage)
 
 # For backwards compatibility

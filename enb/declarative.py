@@ -187,7 +187,11 @@ class Dataset:
 class PlotSpec:
     """What to plot: the columns, how to group them and the options of the plot. Subclasses are the kinds of plot
     (:class:`Scatter`, :class:`Line`, :class:`Boxplot`, :class:`Histogram`, :class:`Bars`, :class:`Colormap`,
-    :class:`Table`). Any other keyword is an option of the analyzer or of the figure (e.g. `legend_column_count=3`)."""
+    :class:`Table`, :class:`DictLine`). Any other keyword is an option of the analyzer or of the figure (e.g.
+    `legend_column_count=3`). Two keywords add things to the figure: `extra=` is one or a list of the elements of
+    :mod:`enb.plotdata` (e.g. `enb.plotdata.HorizontalLine(1.0)`, `enb.plotdata.ScatterData(x_values=[1], y_values=[2])`)
+    that are drawn in every subplot, and `modify=` is a function that is called with every matplotlib axes of the
+    figure when it is done, to do anything else (`lambda ax: ax.annotate(...)`)."""
 
     #: Name of the analyzer class (in enb.aanalysis) and render mode that draw this kind of plot
     analyzer_name = "ScalarNumericAnalyzer"
@@ -208,6 +212,12 @@ class PlotSpec:
         if self.column_count > 1 and len(columns) != self.column_count:
             raise ValueError(f"{type(self).__name__} takes exactly {self.column_count} columns, got {len(columns)}.")
         self.columns = list(columns)
+        # Plain names for the two ways of adding things to a plot (see the class docstring)
+        if "extra" in options:
+            extra = options.pop("extra")
+            options["extra_plds"] = [extra] if hasattr(extra, "render") else list(extra)
+        if "modify" in options:
+            options["modify_axes"] = options.pop("modify")
         self.group_by, self.baseline, self.where, self.options = group_by, baseline, where, options
 
     @property
@@ -226,6 +236,12 @@ class Scatter(PlotSpec):
 class Line(PlotSpec):
     """Two columns, joined by lines, one line per group."""
     analyzer_name, render_mode, column_count = "TwoNumericAnalyzer", "line", 2
+
+
+class DictLine(PlotSpec):
+    """A column whose cells are dictionaries (declare it with `enb.atable.ColumnProperties(name, has_dict_values=True)`)
+    of numbers: the value of each key, one line per group (the average of the dictionaries of the group)."""
+    analyzer_name, render_mode = "DictNumericAnalyzer", "line"
 
 
 class Boxplot(PlotSpec):

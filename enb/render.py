@@ -76,6 +76,8 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
                          left_y_label=False,
                          # Additional plottable data
                          extra_plds=tuple(),
+                         # A function called with each of the matplotlib axes (the subplots) once they are drawn
+                         modify_axes=None,
                          # Plot title
                          plot_title=None, title_y=None,
                          # Legend
@@ -171,6 +173,9 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
 
     Additional plottable data:
 
+    :param modify_axes: if not None, a callable that is called with every matplotlib axes of the figure (one per
+      group, or the only one if the groups are combined) after everything was drawn and just before saving it, so
+      that it can add whatever matplotlib allows (annotations, lines, text). Its figure is `axes.figure`.
     :param extra_plds: an iterable of additional PlottableData instances to
       be rendered in all subplots.
 
@@ -281,6 +286,10 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
                 plot_title=plot_title,
                 axis=groupname_axis_tuples[0][1],
                 title_y=title_y)
+
+            if modify_axes is not None:
+                for _, group_axes in groupname_axis_tuples:
+                    modify_axes(group_axes)
 
             _save_figure(output_plot_path, output_formats=output_formats, png_dpi=png_dpi,
                          deterministic_output=deterministic_output)

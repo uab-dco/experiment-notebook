@@ -187,6 +187,37 @@ class TestRunningScripts(unittest.TestCase):
         self.assertNotEqual(0, result.returncode)
         self.assertEqual([], self.figures())
 
+    def test_dict_lines_with_extra_elements_and_a_modify_function(self):
+        text = """
+import enb
+
+class T(enb.atable.ATable):
+    @enb.atable.column_function(enb.atable.ColumnProperties("profile", has_dict_values=True), "kind")
+    def set_profile(self, index, row):
+        data = open(index, "rb").read()
+        row["profile"] = {1: len(data) / 1000, 2: len(data) / 2000, 3: len(data) / 4000}
+        row["kind"] = "mask" if "mask" in index else "scene"
+
+table = T(dataset=enb.Dataset("datasets"))
+analysis = enb.Analysis(table)
+def modify(ax):  # runs in a worker process, one call per subplot
+    with open("calls.txt", "a") as file:
+        file.write("x")
+    ax.annotate("note", xy=(1, 3), xytext=(2, 4), arrowprops=dict(arrowstyle="->"))
+    ax.figure.savefig("modified.png")
+analysis.plot(enb.DictLine("profile", group_by="kind",
+                           extra=[enb.plotdata.HorizontalLine(2.0),
+                                  enb.plotdata.ScatterData(x_values=[1, 2], y_values=[3, 1], label="marks")],
+                           modify=modify))
+enb.run_stage()
+"""
+        result = run_script(self.folder, text)
+        self.assertEqual(0, result.returncode, result.stdout[-1500:] + result.stderr[-1500:])
+        self.assertTrue(os.path.isfile(os.path.join(self.folder, "modified.png")))
+        with open(os.path.join(self.folder, "calls.txt"), encoding="utf-8") as file:
+            self.assertEqual("xx", file.read())  # one call per group (subplot)
+        self.assertEqual(1, len(self.figures()))
+
     def test_a_failing_analysis_at_exit_makes_the_script_fail(self):
         text = (SCRIPT % ("", "")).replace('enb.Histogram("half", where="size < 5000")', 'enb.Histogram("missing")')
         result = run_script(self.folder, text)
