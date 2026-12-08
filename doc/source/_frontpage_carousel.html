@@ -9,9 +9,9 @@
 
 <span class="n">df</span> <span class="o">=</span> <span class="n">MonteCarloPi</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="p">[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">1000</span><span class="p">,</span> <span class="mi">100000</span><span class="p">])</span>
 </pre></div><pre class="enb-output">    index  estimate
-0      10      2.80
-1    1000      3.16
-2  100000      3.15</pre></div>
+0      10     2.800
+1    1000     3.036
+2  100000     3.135</pre></div>
   <div class="enb-slide-plot"></div>
   <figcaption>Not only files: an experiment can be anything computable</figcaption>
 </figure>
@@ -39,9 +39,9 @@
 </pre></div><pre class="enb-output">             task_label  bpppc  compression_ratio  compression_time_seconds
 0         BZIP2 level 5  5.572              1.436                     0.003
 1  LZ77 Huffman level 5  6.399              1.250                     0.001
-2          LZMA level 5  5.694              1.405                     0.013
+2          LZMA level 5  5.694              1.405                     0.015
 3         BZIP2 level 5  5.449              1.468                     0.004
-4  LZ77 Huffman level 5  7.278              1.099                     0.002
+4  LZ77 Huffman level 5  7.278              1.099                     0.001
 5          LZMA level 5  5.748              1.392                     0.014</pre></div>
   <div class="enb-slide-plot"></div>
   <figcaption>Provided experiments: codecs on your images, measured for you</figcaption>
@@ -122,38 +122,30 @@ $ enb clean        # remove what enb run keeps
 <div class="enb-slides">
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span>persistence/
-    ImagePropertiesTable.parquet/
-        _manifest.json                        1.5 KB
-        _writer.lock                          0.1 KB
-        block_22283b21c4144baa978a6b04d9a865a5.parquet    6.8 KB
-    LosslessCompressionExperiment.parquet/
-        _manifest.json                        2.0 KB
-        _writer.lock                          0.1 KB
-        block_d56cc9355259469685c5e272808c8711.parquet   17.7 KB
     MyExperiment.parquet/
         _manifest.json                        2.1 KB
-        _writer.lock                          0.1 KB
-        block_a6cb346f9fbf49b29e72505af48fbbc3.parquet   13.7 KB
+        block_3fdd613e065548aeb6a3d5745d7fcaab.parquet   13.7 KB
 </pre></div></div>
   <div class="enb-slide-plot"><svg viewBox="0 0 560 270" role="img" aria-label="A table is a folder with a manifest and immutable Parquet blocks" class="enb-diagram">
   <rect x="8" y="8" width="544" height="254" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
-  <text x="24" y="36" class="d-title">persistence/MyTable.parquet/</text>
+  <text x="24" y="36" class="d-title">persistence/MyExperiment.parquet/</text>
   <rect x="24" y="52" width="512" height="52" rx="8" fill="#f3ac05"/>
   <text x="40" y="74" class="d-strong">_manifest.json</text>
   <text x="40" y="94" class="d-small">the live blocks, the columns and their kinds; replaced atomically</text>
   <g class="d-block"><rect x="24" y="124" width="160" height="92" rx="8"/><text x="40" y="152" class="d-strong">block 1</text><text x="40" y="174" class="d-small">rows 1 to 32 768</text><text x="40" y="194" class="d-small">immutable</text></g>
   <g class="d-block"><rect x="200" y="124" width="160" height="92" rx="8"/><text x="216" y="152" class="d-strong">block 2</text><text x="216" y="174" class="d-small">rows 32 769 to 65 536</text><text x="216" y="194" class="d-small">immutable</text></g>
   <g class="d-block d-new"><rect x="376" y="124" width="160" height="92" rx="8"/><text x="392" y="152" class="d-strong">block 3</text><text x="392" y="174" class="d-small">new rows are appended</text><text x="392" y="194" class="d-small">in a new block</text></g>
-  <text x="24" y="244" class="d-small">Parquet, zstd-compressed. 32 768 rows per block by default; a killed run never leaves a half-written table.</text>
+  <text x="24" y="240" class="d-small">Parquet, zstd-compressed, 32 768 rows per block by default.</text>
+  <text x="24" y="256" class="d-small">A run that is killed never leaves a half-written table.</text>
 </svg></div>
-  <figcaption>A table is a folder: a manifest and immutable Parquet blocks (this is the real folder of the experiment)</figcaption>
+  <figcaption>A table is a folder: a manifest and immutable Parquet blocks (the listing is the real one)</figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
 
-<span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_parquet</span><span class="p">(</span><span class="s2">"persistence/LosslessCompressionExperiment.parquet"</span><span class="p">)</span>
+<span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_parquet</span><span class="p">(</span><span class="s2">"persistence/MyExperiment.parquet"</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">df</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
-</pre></div><pre class="enb-output">(120, 23)</pre></div>
+</pre></div><pre class="enb-output">(72, 24)</pre></div>
   <div class="enb-slide-plot"><svg viewBox="0 0 560 270" role="img" aria-label="Copy the folder to another computer and read it with any Parquet tool" class="enb-diagram">
   <rect x="8" y="40" width="190" height="190" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
   <text x="24" y="70" class="d-title">your computer</text>

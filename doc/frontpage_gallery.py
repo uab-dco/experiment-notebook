@@ -181,14 +181,15 @@ PANELS = [
 
 SVG_BLOCKS = '''<svg viewBox="0 0 560 270" role="img" aria-label="A table is a folder with a manifest and immutable Parquet blocks" class="enb-diagram">
   <rect x="8" y="8" width="544" height="254" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
-  <text x="24" y="36" class="d-title">persistence/MyTable.parquet/</text>
+  <text x="24" y="36" class="d-title">persistence/@STORE@/</text>
   <rect x="24" y="52" width="512" height="52" rx="8" fill="#f3ac05"/>
   <text x="40" y="74" class="d-strong">_manifest.json</text>
   <text x="40" y="94" class="d-small">the live blocks, the columns and their kinds; replaced atomically</text>
   <g class="d-block"><rect x="24" y="124" width="160" height="92" rx="8"/><text x="40" y="152" class="d-strong">block 1</text><text x="40" y="174" class="d-small">rows 1 to 32 768</text><text x="40" y="194" class="d-small">immutable</text></g>
   <g class="d-block"><rect x="200" y="124" width="160" height="92" rx="8"/><text x="216" y="152" class="d-strong">block 2</text><text x="216" y="174" class="d-small">rows 32 769 to 65 536</text><text x="216" y="194" class="d-small">immutable</text></g>
   <g class="d-block d-new"><rect x="376" y="124" width="160" height="92" rx="8"/><text x="392" y="152" class="d-strong">block 3</text><text x="392" y="174" class="d-small">new rows are appended</text><text x="392" y="194" class="d-small">in a new block</text></g>
-  <text x="24" y="244" class="d-small">Parquet, zstd-compressed. 32 768 rows per block by default; a killed run never leaves a half-written table.</text>
+  <text x="24" y="240" class="d-small">Parquet, zstd-compressed, 32 768 rows per block by default.</text>
+  <text x="24" y="256" class="d-small">A run that is killed never leaves a half-written table.</text>
 </svg>'''
 
 SVG_COPY = '''<svg viewBox="0 0 560 270" role="img" aria-label="Copy the folder to another computer and read it with any Parquet tool" class="enb-diagram">
@@ -294,17 +295,14 @@ def carousel_html(key, slides):
             '</div>\n</div>\n</div>\n')
 
 
-def store_listing(folder):
-    """The real content of the persistence folder of the compression experiment, as a tree with file sizes."""
-    lines = ["persistence/"]
-    for table in sorted(os.listdir(os.path.join(folder, "persistence"))):
-        path = os.path.join(folder, "persistence", table)
-        if not os.path.isdir(path):
+def store_listing(folder, store):
+    """The real content of the persistence folder of a table, as a tree with file sizes."""
+    lines = ["persistence/", f"    {store}/"]
+    for name in sorted(os.listdir(os.path.join(folder, "persistence", store))):
+        if name.endswith(".lock"):
             continue
-        lines.append(f"    {table}/")
-        for name in sorted(os.listdir(path)):
-            size = os.path.getsize(os.path.join(path, name))
-            lines.append(f"        {name:<34} {size / 1024:6.1f} KB")
+        size = os.path.getsize(os.path.join(folder, "persistence", store, name))
+        lines.append(f"        {name:<34} {size / 1024:6.1f} KB")
     return "\n".join(lines) + "\n"
 
 
@@ -333,10 +331,10 @@ def main():
             by_name[name] = (title, code, output, side)
         # The persistence folder, as it was really written, and read back with plain pandas
         import pandas as pd
-        store = next(d for d in os.listdir(os.path.join(workdir, "persistence")) if "Compression" in d)
+        store = "MyExperiment.parquet"
         read_code = f'import pandas as pd\n\ndf = pd.read_parquet("persistence/{store}")\nprint(df.shape)\n'
         shape = pd.read_parquet(os.path.join(workdir, "persistence", store)).shape
-        listing = store_listing(workdir)
+        listing = store_listing(workdir, store)
     html_slides = {}
     for name, (title, code, output, side) in by_name.items():
         if side:
@@ -344,8 +342,8 @@ def main():
         else:  # code with its real output, on the left; nothing at the side
             html_slides[name] = slide_html(title, highlight(code), "", output=output, wide=False)
     html_slides["store_blocks"] = slide_html(
-        "A table is a folder: a manifest and immutable Parquet blocks (this is the real folder of the experiment)",
-        highlight(listing, "text"), SVG_BLOCKS)
+        "A table is a folder: a manifest and immutable Parquet blocks (the listing is the real one)",
+        highlight(listing, "text"), SVG_BLOCKS.replace("@STORE@", store))
     html_slides["store_copy"] = slide_html(
         "Copy the folder, and anything that reads Parquet can use it",
         highlight(read_code), SVG_COPY, output=f"{shape}")
