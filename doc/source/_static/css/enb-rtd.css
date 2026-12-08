@@ -236,3 +236,20 @@ body:has(.enb-hero) .wy-nav-content { max-width: none; }
 /* Side navigation: the pages of a section (second level) are always shown */
 .wy-menu-vertical li.toctree-l1 > ul { display: block; }
 .wy-menu-vertical li.toctree-l1 > a button.toctree-expand { display: none; }
+
+/* Narrow windows: stack instead of putting things side by side, so that nothing is shown too small */
+@media (max-width: 1250px) {
+    .enb-front { grid-template-columns: minmax(0, 1fr); }
+    .enb-front .enb-hero { position: static; }
+    .enb-front .enb-hero-text { width: 100%; }
+    .enb-slide { grid-template-columns: minmax(0, 1fr); }
+    .enb-slide figcaption { grid-column: auto; }
+    .enb-slide-plot img { max-height: 22em; }
+    .enb-main .enb-glance { grid-template-columns: minmax(0, 1fr); }
+    .enb-scroll-x img { max-width: none; width: 760px; }
+    .enb-cards-4 { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 700px) {
+    .enb-cards-4 { grid-template-columns: minmax(0, 1fr); }
+    .enb-slide-plot img { max-height: none; }
+}
