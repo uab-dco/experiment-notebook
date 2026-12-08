@@ -357,7 +357,7 @@ def panel_title(panel_labels, index, value, facet_column):
 def render_plds_by_panel(pds_by_panel, output_plot_path, column_properties, global_x_label, global_y_label,
                          facet_column=None, panel_limits=None,
                          facet_columns=None, share_x=True, share_y=True, panel_labels=True,
-                         facet_legend="shared",
+                         facet_legend="shared", vary_line_styles=False,
                          # General figure configuration
                          color_by_group_name=None, group_name_order=None,
                          fig_width=None, fig_height=None, legend_column_count=None,
@@ -458,7 +458,7 @@ def render_plds_by_panel(pds_by_panel, output_plot_path, column_properties, glob
                 panel_pds = {name: panel_pds.get(name, []) for name in sorted_group_names}
                 _combine_groups(combine_groups=True, legend_position=legend_position, pds_by_group_name=panel_pds,
                                 show_legend=show_legend, sorted_group_names=sorted_group_names,
-                                y_labels_by_group_name=y_labels_by_group_name)
+                                y_labels_by_group_name=y_labels_by_group_name, vary_line_styles=vary_line_styles)
                 for name, plds in panel_pds.items():
                     for pld in plds:
                         if shared_legend:

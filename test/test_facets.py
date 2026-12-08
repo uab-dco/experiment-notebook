@@ -428,9 +428,14 @@ class TestDeclarativeFacets(unittest.TestCase):
 
     def test_a_missing_facet_column_fails_the_analysis_with_the_columns(self):
         analysis = enb.Analysis(df=self.df)
-        analysis.plot(enb.Line("rate", "psnr", group_by="codec", facet_by="corpusx"))
+        # The mistake is found when the plot is declared, before anything is computed
+        with self.assertRaisesRegex(ValueError, "'corpusx' is not a column.*Did you mean 'corpus'"):
+            analysis.plot(enb.Line("rate", "psnr", group_by="codec", facet_by="corpusx"))
+        # Through the analyzer (no declarative check), the renderer names the columns
+        analyzer = A.TwoNumericAnalyzer()
         with self.assertRaisesRegex((ValueError, A.PlotBatchError), "corpus"):
-            analysis.run()
+            analyzer.get_df(full_df=self.df, target_columns=[("rate", "psnr")], group_by="codec",
+                            facet_by="corpusx", selected_render_modes=["line"], output_plot_dir=self.tmp)
 
 
 if __name__ == '__main__':
