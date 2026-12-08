@@ -363,6 +363,20 @@ def forget_store(folder):
     _open_stores.pop(os.path.realpath(os.path.abspath(folder)), None)
 
 
+#: The stores that hold their writer lock. One exit hook (registered here, i.e., before the hooks of the rest of enb and
+#: of the script, so that it runs after them) releases the locks of all of them: a store that takes its lock while
+#: the process ends, e.g. when enb.Analysis computes its table at exit, would otherwise leave the lock file behind.
+_stores_holding_lock = set()
+
+
+def _release_all_writers():
+    for store in list(_stores_holding_lock):
+        store.release_writer()
+
+
+atexit.register(_release_all_writers)
+
+
 class ParquetStore:
     """A folder with Parquet block files and a manifest. See the module documentation."""
 
@@ -377,7 +391,6 @@ class ParquetStore:
         self._starts = None
         self._block_cache = collections.OrderedDict()   # file name -> Arrow table with all the columns
         self._lock_held = False
-        self._atexit_registered = False
         #: files written (block files, the manifest) that were not fsynced yet
         self._unsynced = set()
         #: Test hook: a callable invoked with the name of the commit stage ("blocks_written", "manifest_swapped")
@@ -501,9 +514,7 @@ class ParquetStore:
             with os.fdopen(file_descriptor, "w") as lock_file:
                 lock_file.write(info)
             self._lock_held = True
-            if not self._atexit_registered:
-                self._atexit_registered = True
-                atexit.register(self.release_writer)
+            _stores_holding_lock.add(self)
             self._remove_leftovers()
             return
         raise StoreLockedError(f"Could not take the lock {self.lock_path!r}")
@@ -522,6 +533,7 @@ class ParquetStore:
 
     def release_writer(self):
         """Remove the lock file if this process holds it."""
+        _stores_holding_lock.discard(self)
         if self._lock_held:
             self._lock_held = False
             if self._lock_is_mine():

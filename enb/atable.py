@@ -829,6 +829,13 @@ class ATable(metaclass=MetaTable):
         # True while fill() runs get_df: the rows are computed and stored, but the table is not loaded or returned
         self._fill_only = False
 
+    def __getstate__(self):
+        # The table that get_df() last returned is remembered (see enb.declarative) so that enb.Analysis(table) can
+        # use it, but it must not travel with the table to the worker processes, nor be copied.
+        state = self.__dict__.copy()
+        state.pop("_enb_last_df", None)
+        return state
+
     # Methods related to defining columns and retrieving them afterwards
 
     @classmethod
@@ -1930,8 +1937,10 @@ class ATable(metaclass=MetaTable):
                             f"when setting column {repr(column)}. "
                             f"This value is ignored, and row['{column}'] is used instead.")
 
+                # SystemExit is not an Exception: left uncaught (e.g., a `sys.exit(1)` in a column function), it would
+                # kill the worker of the pool, and the table would wait for its result forever
                 # pylint: disable=broad-except
-                except Exception as ex:
+                except (Exception, SystemExit) as ex:
                     stack_start_message = \
                         "-" * (shutil.get_terminal_size()[0] // 5) + \
                         f" [START stack trace @ {enb.misc.get_node_name()}" \

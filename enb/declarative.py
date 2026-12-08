@@ -17,7 +17,7 @@ The table of an experiment can also be obtained at any point with ``experiment.g
 there: what was computed that way is not computed again by the analyses or at exit.
 """
 __author__ = "Miguel Hernández-Cabronero"
-__since__ = "2026/12/09"
+__since__ = "2026/12/08"
 
 import dataclasses
 import difflib
@@ -258,6 +258,13 @@ def known_plot_options(analyzer_name):
     return frozenset(names)
 
 
+#: Options of the analyzers that a plot specification decides on its own: given by the user, they would have no effect
+_SET_BY_THE_PLOT = {
+    "selected_render_modes": "the kind of plot is the class that you use (e.g. enb.Boxplot, enb.Histogram, enb.CDF).",
+    "column_to_properties": "enb takes the properties of the columns from the table.",
+}
+
+
 class PlotSpec:
     """What to plot: the columns, how to group them and the options of the plot. Subclasses are the kinds of plot
     (:class:`Scatter`, :class:`Line`, :class:`Boxplot`, :class:`Histogram`, :class:`CDF`, :class:`Bars`, :class:`Colormap`,
@@ -327,8 +334,13 @@ class PlotSpec:
     def unknown_options(self):
         """The options of this plot that no analyzer or figure understands, as a list of error messages."""
         known = known_plot_options(self.analyzer_name)
-        return [f"{type(self).__name__}: unknown option {name!r}.{_did_you_mean(name, known)}"
-                for name in self.options if name not in known]
+        found = []
+        for name in self.options:
+            if name in _SET_BY_THE_PLOT:
+                found.append(f"{type(self).__name__}: the option {name!r} cannot be given, {_SET_BY_THE_PLOT[name]}")
+            elif name not in known:
+                found.append(f"{type(self).__name__}: unknown option {name!r}.{_did_you_mean(name, known)}")
+        return found
 
     @property
     def target_columns(self):
@@ -417,6 +429,13 @@ class _NotSent:
     """Stands for a declarative object that was found in the globals of a script when a worker process received a
     function of that script (workers only need the functions, never the analyses or datasets)."""
 
+    def __getattr__(self, name):
+        raise AttributeError(f"This is not the object that you declared: enb does not send analyses or datasets to the "
+                             f"worker processes, and there is no {name!r} here. Use them in the main process only.")
+
+    def __repr__(self):
+        return "<declarative object that was not sent to a worker process>"
+
 
 def _not_sent():
     return _NotSent()
@@ -449,6 +468,12 @@ class Analysis:
         with _lock:
             _registry["analyses"].append(self)
 
+    def __copy__(self):
+        raise TypeError("An Analysis cannot be copied: declare another one with enb.Analysis(...) and add its plots.")
+
+    def __deepcopy__(self, memo):
+        return self.__copy__()
+
     def __reduce__(self):
         # The analysis refers to the experiment, whose columns are functions of the script: serializing the globals
         # of the script (which workers do for those functions) would otherwise recurse through it.
@@ -459,7 +484,10 @@ class Analysis:
         """The table to plot, before any transformation."""
         if self._df is None:
             experiment = self.experiment
-            self._df = getattr(experiment, "_enb_last_df", None)
+            # The table remembered by a get_df() of the experiment is used unless its class defines its own get_df
+            # (which may return something else than the table that this one remembered)
+            wrapped = getattr(type(experiment).get_df, "_enb_declarative", False) if hasattr(experiment, "get_df") else False
+            self._df = getattr(experiment, "_enb_last_df", None) if wrapped else None
             if self._df is None:
                 self._df = experiment.get_df()
         return self._df
@@ -581,7 +609,8 @@ class Analysis:
                 else:
                     render_kwargs[key] = value
             if self.style:
-                render_kwargs.setdefault("style_list", [self.style])
+                render_kwargs.setdefault("style_list", list(self.style) if isinstance(self.style, (list, tuple))
+                                         else [self.style])
             if spec.facet_by is not None:
                 render_kwargs["facet_by"] = spec.facet_by
             folder = self._output_folder(spec, transform)
@@ -913,8 +942,22 @@ def _write_report_manifest():
         sys.stderr.write(f"Could not write the report manifest {path}: {error}\n")
 
 
+def _is_test_runner():
+    """True if this process is `python -m unittest` or `python -m pytest` (or the pytest executable): the analyses
+    declared by tests are fixtures, and are not drawn when the test runner ends."""
+    main = sys.modules.get("__main__")
+    name = getattr(getattr(main, "__spec__", None), "name", None) or ""
+    script = os.path.basename(sys.argv[0]) if sys.argv and sys.argv[0] else ""
+    return name in ("unittest.__main__", "pytest.__main__") or script in ("pytest", "py.test")
+
+
 def _at_exit():
-    """Called when the main process ends: report the check, or run what is pending, unless the script failed."""
+    """Called when the main process ends: report the check, or run what is pending, unless the script failed.
+
+    The order of the exit hooks matters (they run last registered first): this one is registered when enb is imported,
+    after the hooks of the pool of workers (enb.parallel) and of the stores of the persistence, which are registered
+    when enb is imported too, and of Ray, so that the plots (and the tables that they need) are computed with all of
+    them still working."""
     if _failed[0]:
         return
     if is_check_mode():
@@ -925,6 +968,8 @@ def _at_exit():
         sys.stdout.flush()
         if not ok:
             os._exit(1)
+        return
+    if _is_test_runner():
         return
     if any(not getattr(a, "done", True) for a in _registry["analyses"]):
         try:
@@ -948,16 +993,26 @@ def install():
         if getattr(original, "_enb_declarative", False):
             return
 
+        signature = inspect.signature(original)
+
         @functools.wraps(original)
         def get_df(self, *args, **kwargs):
             stop_if_checking(self)
-            explicit = args[0] if args else kwargs.get("target_indices")
+            try:
+                # Positional and keyword arguments are treated alike (get_df(None, False), get_df(fill=False, all=True))
+                bound = signature.bind(self, *args, **kwargs)
+            except TypeError:
+                return original(self, *args, **kwargs)  # the original reports the mistake
+            arguments = bound.arguments
+            if arguments.get("all"):
+                return original(self, *args, **kwargs)  # the stored table as is: no dataset, nothing to remember
+            explicit = arguments.get("target_indices")
             dataset = getattr(self, "dataset", None)
             if explicit is None and dataset is not None and hasattr(dataset, "files"):
-                kwargs = dict(kwargs, target_indices=dataset.files())
-                args = args[1:]
-            df = original(self, *args, **kwargs)
-            if explicit is None and not kwargs.get("overwrite") and not kwargs.get("fill") is False:
+                arguments["target_indices"] = dataset.files()
+            df = original(*bound.args, **bound.kwargs)
+            if explicit is None and arguments.get("fill") is not False:
+                # What a later enb.Analysis(table) plots: the whole table, as the last (also overwriting) call left it
                 self._enb_last_df = df
             return df
 

@@ -5,7 +5,7 @@ matplotlib axes (no image is opened), by drawing the jobs in the test process wi
 Run with `cd test && python -m unittest test_plot_3d`.
 """
 __author__ = "Miguel Hernández-Cabronero"
-__since__ = "2026/12/11"
+__since__ = "2026/12/08"
 
 import os
 import shutil

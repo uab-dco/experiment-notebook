@@ -415,6 +415,25 @@ data for joint analysis.
     snja.get_df(full_df=df_joint,
                 target_columns=[("Color", "Origin", "Price")])
 
+The same table is declared in one line with the declarative interface (:class:`enb.Table`; see
+:doc:`walkthrough`), which accepts the same options. Here only some categories are shown, in the order given,
+the "All" row is hidden, the "All" column is shown, and the lowest value of each column is highlighted:
+
+.. code-block:: python
+
+    import pandas as pd
+    import enb
+
+    analysis = enb.Analysis(df=pd.read_csv("input_csv/continent_data_example.csv"))
+    analysis.plot(enb.Table("Color", "Origin", "Price",
+                            x_header_list=["Green", "Blue"],
+                            y_header_list=["Europe", "America", "Africa"],
+                            show_global_row=False, show_global_column=True,
+                            highlight_best_row="low"))
+
+A combination of categories without any data (for instance, ``Africa`` in a table that only shows ``Green`` and
+``Blue``) is shown as an empty cell.
+
 Plots
 _____
 
@@ -446,7 +465,7 @@ An example of LaTeX output is shown below
     \begin{tabular}{lccc}
     \toprule
                      & \textbf{Blue} & \textbf{Green} & \textbf{Red} \\
-    \toprule
+    \midrule
     \textbf{Africa}  & 1081.500 & 569.000  & 966.750  \\
     \textbf{America} & 924.000  & 325.000  & 1014.000 \\
     \textbf{Asia}    & 675.333  & 738.000  & 1044.500 \\
@@ -532,7 +551,7 @@ and corresponding Latex code:
     \begin{tabular}{lcc}
     \toprule
                      & \textbf{Green}    & \textbf{Blue}     & \textbf{All}      \\
-    \toprule
+    \midrule
     \textbf{Europe}  & 767.500           & \textbf{498.000}  & \textbf{632.750}  \\
     \textbf{America} & \textbf{325.000}  & 924.000           & 724.333           \\
     \textbf{Africa}  & 569.000           & 1081.500          & 825.250           \\
@@ -1266,28 +1285,60 @@ For instance, to set Matlplotlib's dark style, the following code can be used:
         group_by="class",
         style_list=["dark_background"])
 
-Each element in `style_list` must be one of the following:
+The same plot in six very different styles (use the arrows; the code that makes them is ``doc/style_gallery_example.py``):
 
-* One of Matplotlib's style names (e.g., `"dark_background", "bmh", etc) configured in your machine.
-  You can check out the `gallery of matplotlib's default styles <https://matplotlib.org/stable/gallery/style_sheets/style_sheets_reference.html>`_.
+.. raw:: html
 
-* One of enb's predefined style names.
+   <div class="enb-gallery" tabindex="0">
+     <figure class="enb-gallery-item"><div class="enb-gallery-title">enb default</div><img src="_static/style_gallery/default.png" alt="The plot in enb's default style"></figure>
+     <figure class="enb-gallery-item"><div class="enb-gallery-title">ieee: for IEEE papers (Times-like text, thin lines)</div><img src="_static/style_gallery/ieee.png" alt="The plot in the ieee style"></figure>
+     <figure class="enb-gallery-item"><div class="enb-gallery-title">dark_background: for dark slides</div><img src="_static/style_gallery/dark_background.png" alt="The plot in the dark_background style"></figure>
+     <figure class="enb-gallery-item"><div class="enb-gallery-title">seaborn-v0_8-darkgrid</div><img src="_static/style_gallery/seaborn-v0_8-darkgrid.png" alt="The plot in the seaborn-v0_8-darkgrid style"></figure>
+     <figure class="enb-gallery-item"><div class="enb-gallery-title">ggplot</div><img src="_static/style_gallery/ggplot.png" alt="The plot in the ggplot style"></figure>
+     <figure class="enb-gallery-item"><div class="enb-gallery-title">grayscale: for black and white print</div><img src="_static/style_gallery/grayscale.png" alt="The plot in the grayscale style"></figure>
+   </div>
 
-  .. note:: You can get a list of all available style names from the CLI with
+Each element in `style_list` (in declarative scripts, ``style="ieee"`` or a list of them) must be one of the following:
 
-      .. code-block:: bash
+* The name of a style. The most useful ones (`enb show styles` or ``enb.plotdata.get_available_styles()`` lists all the
+  ones of your machine):
 
-            enb show styles
+  .. list-table::
+     :widths: 22 78
 
-      or within python with
+     * - enb
+       - ``ieee``, ``single_column``, ``two_columns``, ``slides``
+     * - matplotlib
+       - ``classic``, ``bmh``, ``ggplot``, ``fivethirtyeight``, ``grayscale``, ``dark_background``, ``Solarize_Light2``,
+         ``tableau-colorblind10``, ``petroff6``, ``petroff8``, ``petroff10``, ``fast``
+     * - seaborn
+       - ``seaborn-v0_8`` followed by nothing or by ``-bright``, ``-colorblind``, ``-dark``, ``-dark-palette``,
+         ``-darkgrid``, ``-deep``, ``-muted``, ``-notebook``, ``-paper``, ``-pastel``, ``-poster``, ``-talk``,
+         ``-ticks``, ``-white``, ``-whitegrid`` (e.g., ``seaborn-v0_8-whitegrid``)
 
-      .. code-block:: python
+  See also the `gallery of matplotlib's styles <https://matplotlib.org/stable/gallery/style_sheets/style_sheets_reference.html>`_.
 
-            enb.plotdata.get_available_styles()
+* A color scale (not a style). Where a plot maps a number to a color (``color_map=`` of ``enb.Colormap``,
+  ``enb.Surface``, ``enb.Contour``), any of matplotlib's colormaps works:
 
-      An example output is as follows:
+  .. list-table::
+     :widths: 22 78
 
-        .. program-output:: bash ../decolorize_style_list.sh
+     * - Sequential
+       - ``viridis``, ``plasma``, ``inferno``, ``magma``, ``cividis``, ``Blues``, ``Greens``, ``Oranges``, ``Purples``,
+         ``Greys``, ``YlOrRd``, ``GnBu``
+     * - Diverging
+       - ``coolwarm``, ``RdBu``, ``RdYlGn``, ``PiYG``, ``PRGn``, ``Spectral``, ``seismic``
+     * - Qualitative
+       - ``tab10``, ``tab20``, ``Set1``, ``Set2``, ``Set3``, ``Paired``, ``Dark2``, ``Accent``
+     * - Cyclic
+       - ``twilight``, ``twilight_shifted``, ``hsv``
+     * - seaborn
+       - ``rocket``, ``mako``, ``flare``, ``crest``, ``vlag``, ``icefire`` (after ``import seaborn``, which registers
+         them in matplotlib)
+
+  The `colormap reference <https://matplotlib.org/stable/gallery/color/colormap_reference.html>`_ shows all of them;
+  append ``_r`` to a name to reverse it (e.g., ``viridis_r``).
 
 * The path of a matplotlib rc style.
 

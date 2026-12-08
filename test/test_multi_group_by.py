@@ -5,7 +5,7 @@ this process and inspected through the matplotlib axes.
 Run with `cd test && python -m unittest test_multi_group_by`.
 """
 __author__ = "Miguel Hernández-Cabronero"
-__since__ = "2026/12/10"
+__since__ = "2026/12/08"
 
 import glob
 import os

@@ -860,17 +860,27 @@ class Table(PlottableData2D):
                     fontproperties=matplotlib.font_manager.FontProperties(weight='bold'))
             cell.set_facecolor((1,1,0,0))
 
-        # Highlight the best column in each row
+        def to_float(cell):
+            """The number of a cell, or None if the cell is empty (no data for that combination)."""
+            try:
+                return float(cell)
+            except ValueError:
+                return None
+
+        # Highlight the best column in each row (empty cells are ignored)
         if self.highlight_best_column is not None:
             for row_index, row in enumerate(self.cell_text):
-                row_values = [float(c) for c in row]
+                row_values = [to_float(c) for c in row]
+                present = [v for v in row_values if v is not None]
+                if not present:
+                    continue
                 if self.highlight_best_column.lower() == "low":
-                    best_value = min(row_values)
+                    best_value = min(present)
                 else:
                     assert self.highlight_best_column.lower() == "high", f"Invalid {self.highlight_best_column=}"
-                    best_value = max(row_values)
+                    best_value = max(present)
                 for col_index, col_value in enumerate(row_values):
-                    if col_value == best_value:
+                    if col_value is not None and col_value == best_value:
                         table.get_celld()[(row_index+1, col_index)].set_text_props(
                             fontproperties=matplotlib.font_manager.FontProperties(weight='bold'))
 
@@ -878,14 +888,17 @@ class Table(PlottableData2D):
         if self.highlight_best_row is not None:
             column_count = len(self.cell_text[0])
             for col_index in range(column_count):
-                col_values = [float(r[col_index]) for r in self.cell_text]
-                if self.highlight_best_row == "low":
-                    best_value = min(col_values)
+                col_values = [to_float(r[col_index]) for r in self.cell_text]
+                present = [v for v in col_values if v is not None]
+                if not present:
+                    continue
+                if self.highlight_best_row.lower() == "low":
+                    best_value = min(present)
                 else:
-                    assert self.highlight_best_row == "high", f"Invalid {self.highlight_best_row=}"
-                    best_value = max(col_values)
+                    assert self.highlight_best_row.lower() == "high", f"Invalid {self.highlight_best_row=}"
+                    best_value = max(present)
                 for row_index, row in enumerate(self.cell_text):
-                    if float(row[col_index]) == best_value:
+                    if to_float(row[col_index]) == best_value:
                         table.get_celld()[(row_index+1, col_index)].set_text_props(
                             fontproperties=matplotlib.font_manager.FontProperties(weight='bold'))
 

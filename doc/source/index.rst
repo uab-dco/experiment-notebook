@@ -17,7 +17,7 @@ Experiment Notebook (enb) user manual
        <button type="button" class="enb-feature enb-feature-active" data-panel="flexible"><strong>Flexible</strong><span>any computer-based experiment</span></button>
        <button type="button" class="enb-feature" data-panel="reproducible"><strong>Reproducible</strong><span>containers, any platform, standard formats</span></button>
        <button type="button" class="enb-feature" data-panel="plotting"><strong>Easy plotting</strong><span>ready for publications</span></button>
-       <button type="button" class="enb-feature" data-panel="fast"><strong>Fast &amp; self-calibration</strong><span>parallel by default, learns its memory use</span></button>
+       <button type="button" class="enb-feature" data-panel="fast"><strong>Fast &amp; self-calibrating</strong><span>parallel by default, learns its memory use</span></button>
        <button type="button" class="enb-feature" data-panel="multisession"><strong>Multisession</strong><span>live progress, compute only what is new</span></button>
      </div>
      <p class="enb-buttons">
