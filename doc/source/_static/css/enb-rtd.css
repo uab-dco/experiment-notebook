@@ -375,3 +375,8 @@ body:has(.enb-front) .enb-front { margin-bottom: 0; }
 .enb-os { margin-left: 0.5em; font-size: 0.95em; white-space: nowrap; }
 .enb-os i { margin: 0 0.12em; }
 .enb-os .enb-os-dim { opacity: 0.35; }
+/* Narrow screens: the description wraps under the name instead of overflowing, the buttons share the line */
+.enb-feature { flex-wrap: wrap; row-gap: 0; }
+.enb-feature span { margin-left: auto; text-align: right; white-space: normal; }
+.enb-front .enb-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4em; }
+.enb-front .enb-button { margin: 0; padding: 0.4em 0.9em; white-space: nowrap; }
