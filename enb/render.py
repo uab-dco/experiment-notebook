@@ -24,6 +24,9 @@ marker_cycle = CircularList(
     ["o", "X", "s", "*", "p", "P", "d", "H", "d", "<", ">", "+"])
 color_cycle = CircularList([f"C{i}" for i in [0, 1, 2, 3, 6, 7, 9, 8, 5, 10]])
 pattern_cycle = CircularList(["//", "\\\\", "OO", "**"])
+#: Line styles given to the groups, in order, when vary_line_styles is True (lines told apart in grayscale prints)
+line_style_cycle = CircularList(["-", "--", ":", "-.", (0, (5, 1, 1, 1, 1, 1)), (0, (8, 2)), (0, (1, 3)),
+                                 (0, (4, 1, 1, 1, 1, 1, 1, 1))])
 #: Marker values that mean "no marker": the marker cycle of combined groups does not replace them
 NO_MARKER_NAMES = ("None", "", " ")
 
@@ -56,6 +59,7 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
                          fig_width=None, fig_height=None,
                          legend_column_count=None,
                          force_monochrome_group=True,
+                         vary_line_styles=False,
                          # Axis configuration
                          show_grid=None, show_subgrid=None,
                          grid_alpha=0.6, subgrid_alpha=0.5,
@@ -126,6 +130,10 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
     :param legend_column_count: when the legend is shown, use this many columns.
     :param force_monochrome_group: if True, all plottable data with non-None
       color in each group is set to the same color, defined by color_cycle.
+    :param vary_line_styles: if True and the groups are combined, the lines (LineData) and steps (StepData) of
+      each group get their own line style from line_style_cycle (solid, dashed, dotted...), in addition to their
+      color and marker, so that they can be told apart in grayscale prints. Styles given explicitly in the
+      extra_kwargs of a plottable data (`linestyle`, `ls`) are kept.
 
     Axis configuration:
 
@@ -241,6 +249,7 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
 
             _combine_groups(
                 combine_groups=combine_groups,
+                vary_line_styles=vary_line_styles,
                 legend_position=legend_position,
                 pds_by_group_name=pds_by_group_name,
                 show_legend=show_legend,
@@ -288,8 +297,12 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
                 title_y=title_y)
 
             if modify_axes is not None:
+                # Once per axes: when the groups are combined, they all share the same one
+                modified = []
                 for _, group_axes in groupname_axis_tuples:
-                    modify_axes(group_axes)
+                    if not any(group_axes is axes for axes in modified):
+                        modified.append(group_axes)
+                        modify_axes(group_axes)
 
             _save_figure(output_plot_path, output_formats=output_formats, png_dpi=png_dpi,
                          deterministic_output=deterministic_output)
@@ -383,7 +396,7 @@ def _get_sorted_group_names(group_name_order, pds_by_group_name):
 
 
 def _combine_groups(combine_groups, legend_position, pds_by_group_name,
-                    show_legend, sorted_group_names, y_labels_by_group_name):
+                    show_legend, sorted_group_names, y_labels_by_group_name, vary_line_styles=False):
     """Private to render_plds_by_group.
     If combine_groups is True, update the PlottableData instances
     so that they can be plotted in the same axes and the legend box
@@ -409,6 +422,11 @@ def _combine_groups(combine_groups, legend_position, pds_by_group_name,
             for pld in pds_by_group_name[group_name]:
                 if pld.marker not in NO_MARKER_NAMES:
                     pld.marker = marker_cycle[i]
+                if vary_line_styles and isinstance(pld, (enb.plotdata.LineData, enb.plotdata.StepData)):
+                    if pld.extra_kwargs is None:
+                        pld.extra_kwargs = {}
+                    if "linestyle" not in pld.extra_kwargs and "ls" not in pld.extra_kwargs:
+                        pld.extra_kwargs["linestyle"] = line_style_cycle[i]
 
 
 def _apply_styles(style_list):
@@ -529,15 +547,15 @@ def _get_global_extrema(column_properties, pds_by_group_name):
                 x_values = x_values[~np.isnan(x_values)]
             global_x_min = min(global_x_min, x_values.min() if len(
                 x_values) > 0 else global_x_min)
-            global_x_max = max(global_x_min, x_values.max() if len(
-                x_values) > 0 else global_x_min)
+            global_x_max = max(global_x_max, x_values.max() if len(
+                x_values) > 0 else global_x_max)
             y_values = np.array(pld.y_values)
             if len(y_values) > 0:
                 y_values = y_values[~np.isnan(y_values)]
             global_y_min = min(global_y_min, y_values.min() if len(
                 y_values) > 0 else global_y_min)
-            global_y_max = max(global_y_min, y_values.max() if len(
-                y_values) > 0 else global_y_min)
+            global_y_max = max(global_y_max, y_values.max() if len(
+                y_values) > 0 else global_y_max)
 
         if global_x_max - global_x_min > 1:
             global_x_min = math.floor(global_x_min) if not math.isinf(

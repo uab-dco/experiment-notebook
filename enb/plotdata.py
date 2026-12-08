@@ -664,6 +664,79 @@ class AxisTicks(PlottableData):
              linewidths=self.line_width, alpha=self.alpha, **kwargs)
 
 
+class ParetoFront(PlottableData2D):
+    """The Pareto front (the non-dominated points) of a set of (x, y) points, e.g., rate vs. distortion or time vs.
+    size: a point is dominated when another one is at least as good in both coordinates and better in one. The
+    front is drawn as a staircase that bounds the region dominated by the points, with the front points marked.
+    Points that are not on the front are not drawn (draw them with the analyzer, or with ScatterData).
+    """
+    alpha = 1
+
+    def __init__(self, x_values, y_values, x_better="low", y_better="high", show_markers=True,
+                 line_width=1, line_style="-", color="black", **kwargs):
+        """
+        :param x_values, y_values: coordinates of all the points (dominated or not)
+        :param x_better, y_better: "low" if smaller values are better in that coordinate (e.g., rate, time,
+          error), "high" if larger ones are (e.g., PSNR, accuracy)
+        :param show_markers: if True, the points of the front are marked with open circles
+        :param line_width, line_style, color: style of the staircase and of the marks
+        """
+        # pylint: disable=too-many-arguments
+        for name, value in (("x_better", x_better), ("y_better", y_better)):
+            if value not in ("low", "high"):
+                raise ValueError(f"Invalid {name} {value!r}: it must be 'low' or 'high'")
+        indices = self.non_dominated(x_values, y_values, x_better, y_better)
+        x_values, y_values = list(x_values), list(y_values)
+        super().__init__(x_values=[x_values[i] for i in indices], y_values=[y_values[i] for i in indices],
+                         color=color, **kwargs)
+        self.x_better = x_better
+        self.y_better = y_better
+        self.show_markers = show_markers
+        self.line_width = line_width
+        self.line_style = line_style
+
+    @staticmethod
+    def non_dominated(x_values, y_values, x_better="low", y_better="high"):
+        """Indices of the non-dominated points, sorted from the best x to the worst x. Points with nan coordinates
+        are ignored; of several identical points, only the first one is kept."""
+        x_sign = 1 if x_better == "low" else -1
+        y_sign = 1 if y_better == "low" else -1
+        points = sorted((x_sign * float(x), y_sign * float(y), i)
+                        for i, (x, y) in enumerate(zip(x_values, y_values))
+                        if not (np.isnan(float(x)) or np.isnan(float(y))))
+        front = []
+        best_y = float("inf")
+        for x_value, y_value, index in points:
+            # Sorted by (better x first, better y first): a point is on the front iff its y beats all previous ones
+            if y_value < best_y:
+                front.append(index)
+                best_y = y_value
+        return front
+
+    def staircase(self):
+        """Coordinates of the staircase line through the front points (sorted from the best x to the worst)."""
+        x_stairs, y_stairs = [], []
+        for i, (x_value, y_value) in enumerate(zip(self.x_values, self.y_values)):
+            if i > 0:
+                x_stairs.append(x_value)
+                y_stairs.append(self.y_values[i - 1])
+            x_stairs.append(x_value)
+            y_stairs.append(y_value)
+        return x_stairs, y_stairs
+
+    def render(self, axes=None):
+        axes = plt.gca() if axes is None else axes
+        x_stairs, y_stairs = self.staircase()
+        axes.plot(x_stairs, y_stairs, color=self.color, linestyle=self.line_style, linewidth=self.line_width,
+                  alpha=self.alpha, label=self.label, zorder=3)
+        if self.show_markers:
+            axes.plot(self.x_values, self.y_values, linestyle="none", marker="o", markerfacecolor="none",
+                      markeredgecolor=self.color, markersize=2 * (self.marker_size or 4),
+                      markeredgewidth=self.line_width, alpha=self.alpha, zorder=3)
+        if self.label is not None and self.legend_column_count != 0:
+            self.render_legend(axes=axes)
+
+
 class Histogram2D(PlottableData2D):
     """Represent the result of a 2D histogram.
     See https://matplotlib.org/stable/gallery/color/colormap_reference.html
