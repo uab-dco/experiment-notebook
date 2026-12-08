@@ -132,7 +132,8 @@ GOALS = {
     "store_copy": "Copy the folder; read it anywhere",
     "layout": "Containerized stages, anyone can run them again",
     "resume": "New datasets: only their rows are computed",
-    "resume_gif": "1200 rows loaded at once, 100 computed",
+    "session1": "Session 1: the first 1200 images are computed",
+    "session2": "Session 2, later: 100 new images are added; the 1200 stored rows load at once, only the new ones are computed",
 }
 
 GIF = '<img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: two stages and one increment">'
@@ -177,9 +178,14 @@ $ enb run s1     # analysis of all 1300
   <li><strong>New column:</strong> only that column is computed.</li>
   <li>Interrupted? Run it again: it continues from what was saved.</li>
 </ul>'''),
-    "resume_gif": dict(
-        title="The second run loads 1200 rows at once and computes only 100",
-        lexer=None, code=None, side=GIF),
+    "session1": dict(
+        title="Session 1: the first 1200 images are computed",
+        lexer=None, code=None,
+        side='<img class="enb-execution" src="_static/frontpage/session1.gif" alt="enb run s0 -v: 1200 rows computed">'),
+    "session2": dict(
+        title="Session 2, later: 100 new images are added",
+        lexer=None, code=None,
+        side='<img class="enb-execution" src="_static/frontpage/session2.gif" alt="enb run s0 -v: 1200 rows loaded, 100 computed">'),
 }
 
 # Panels: key, the slides each button of the banner shows (names of RUNS, OTHER_SLIDES, or the store slides)
@@ -187,7 +193,7 @@ PANELS = [
     ("flexible", ["pi", "texts", "compression"]),
     ("reproducible", ["layout", "store_blocks", "store_copy", "table"]),
     ("plotting", ["hbar", "scatter", "boxplot", "histogram", "line", "colormap", "table", "ieee"]),
-    ("multisession", ["resume_gif", "resume"]),
+    ("multisession", ["session1", "session2", "resume"]),
 ]
 
 SVG_BLOCKS = '''<svg viewBox="0 0 560 270" role="img" aria-label="A table is a folder with a manifest and immutable Parquet blocks" class="enb-diagram">
