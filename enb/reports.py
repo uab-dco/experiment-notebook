@@ -17,7 +17,7 @@ After that, the `.tex` files of the folder that have a `\\documentclass` are com
 if LaTeX is installed.
 """
 __author__ = "Miguel Hernández-Cabronero"
-__since__ = "2026/12/09"
+__since__ = "2026/12/08"
 
 import dataclasses
 import datetime
