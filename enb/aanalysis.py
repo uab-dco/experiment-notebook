@@ -1528,6 +1528,20 @@ def _set_default_bar_labels(column_kwargs, column_to_properties, column_selectio
         column_kwargs["global_y_label"] = ""
 
 
+def _new_summary(summary_class, analyzer, full_df, target_columns, reference_group, group_by, include_all_group):
+    """Instantiate the summary table of an analyzer, as done by the build_summary_atable of most analyzers."""
+    return summary_class(analyzer=analyzer, full_df=full_df, target_columns=target_columns,
+                         reference_group=reference_group, group_by=group_by, include_all_group=include_all_group)
+
+
+def _check_target_column(column_name, full_df, target_columns):
+    """Raise a ValueError if column_name, one of target_columns, is not a column of full_df."""
+    if column_name not in full_df.columns:
+        raise ValueError(
+            f"Invalid column name selection {repr(column_name)}. "
+            f"Full selection: {repr(target_columns)}")
+
+
 def _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_name, axis):
     """Unless they are already in column_kwargs, set its `<axis>_min` and `<axis>_max` entries to the plot_min and
     plot_max of the column in column_to_properties, or else to the minimum and maximum found in summary_df."""
@@ -1881,11 +1895,8 @@ class ScalarNumericAnalyzer(Analyzer):
         """Dynamically build a SummaryTable instance for scalar value analysis.
         """
         # pylint: disable=too-many-arguments
-        return ScalarNumericSummary(analyzer=self, full_df=full_df,
-                                    target_columns=target_columns,
-                                    reference_group=reference_group,
-                                    group_by=group_by,
-                                    include_all_group=include_all_group)
+        return _new_summary(ScalarNumericSummary, self, full_df, target_columns, reference_group, group_by,
+                            include_all_group)
 
 
 class ScalarNumericSummary(AnalyzerSummary):
@@ -1913,10 +1924,7 @@ class ScalarNumericSummary(AnalyzerSummary):
         self.column_to_xmin_xmax = {}
 
         for column_name in target_columns:
-            if column_name not in full_df.columns:
-                raise ValueError(
-                    f"Invalid column name selection {repr(column_name)}. "
-                    f"Full selection: {repr(target_columns)}")
+            _check_target_column(column_name, full_df, target_columns)
 
             # Get the finite-only data from each column
             finite_series = full_df[column_name].replace([np.inf, -np.inf],
@@ -2433,11 +2441,8 @@ class TwoNumericAnalyzer(Analyzer):
     def build_summary_atable(self, full_df, target_columns, reference_group,
                              group_by, include_all_group, **render_kwargs):
         # pylint: disable=too-many-arguments
-        return TwoNumericSummary(analyzer=self, full_df=full_df,
-                                 reference_group=reference_group,
-                                 target_columns=target_columns,
-                                 group_by=group_by,
-                                 include_all_group=include_all_group)
+        return _new_summary(TwoNumericSummary, self, full_df, target_columns, reference_group, group_by,
+                            include_all_group)
 
     def save_analysis_tables(
             self, group_by, reference_group, selected_render_modes, summary_df,
@@ -2515,10 +2520,7 @@ class TwoNumericSummary(ScalarNumericSummary):
         self.column_to_xmin_xmax = {}
         for x_y_names in target_columns:
             for column_name in x_y_names:
-                if column_name not in full_df.columns:
-                    raise ValueError(
-                        f"Invalid column name selection {repr(column_name)}. "
-                        f"Full selection: {repr(target_columns)}")
+                _check_target_column(column_name, full_df, target_columns)
                 if column_name in self.column_to_xmin_xmax:
                     continue
                 self.add_scalar_description_columns(column_name=column_name)
@@ -3065,10 +3067,8 @@ class DictNumericAnalyzer(Analyzer):
     def build_summary_atable(self, full_df, target_columns, reference_group,
                              group_by, include_all_group, **render_kwargs):
         # pylint: disable=too-many-arguments
-        return DictNumericSummary(
-            analyzer=self, full_df=full_df, target_columns=target_columns,
-            reference_group=reference_group,
-            group_by=group_by, include_all_group=include_all_group)
+        return _new_summary(DictNumericSummary, self, full_df, target_columns, reference_group, group_by,
+                            include_all_group)
 
 
 class DictNumericSummary(AnalyzerSummary):
@@ -3400,11 +3400,8 @@ class ScalarNumeric2DAnalyzer(ScalarNumericAnalyzer):
         """Dynamically build a SummaryTable instance for scalar value analysis.
         """
         # pylint: disable=too-many-arguments
-        return ScalarNumeric2DSummary(analyzer=self, full_df=full_df,
-                                      target_columns=target_columns,
-                                      reference_group=reference_group,
-                                      group_by=group_by,
-                                      include_all_group=include_all_group)
+        return _new_summary(ScalarNumeric2DSummary, self, full_df, target_columns, reference_group, group_by,
+                            include_all_group)
 
 
 class ScalarNumeric2DSummary(ScalarNumericSummary):
@@ -3424,10 +3421,7 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
 
         for column_tuple in target_columns:
             for column_name in column_tuple:
-                if column_name not in full_df.columns:
-                    raise ValueError(
-                        f"Invalid column name selection {repr(column_name)}. "
-                        f"Full selection: {repr(target_columns)}")
+                _check_target_column(column_name, full_df, target_columns)
 
                 if column_name in self.column_to_min_max:
                     continue
