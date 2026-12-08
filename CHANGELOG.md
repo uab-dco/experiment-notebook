@@ -2,6 +2,7 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Documentation:** new navigation: front page with an at-a-glance section (code, figures, progress), a Walkthrough section (installation, first experiment, stages, experiments, analysis) and an Image processing and compression section; new "Live progress and reports" section.
 - **Progress box:** with several hosts, the rows bar starts at the same column as the first bar of the host lines.
 - **Documentation:** the built pages no longer contain the paths of the machine that built them; examples and tests use generic host names.
 - **Documentation:** the front page shows an animated GIF of the live progress box (recorded from the real panel).
