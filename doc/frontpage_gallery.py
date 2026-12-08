@@ -340,7 +340,7 @@ def run_example(name, pattern, code, show, folder, namespace, hidden=""):
 
 
 def slide_html(title, code_html, side_html, output=None, wide=False, goal=None, execution=None,
-               label="Python code", side_label="Output"):
+               label="Python code", side_label="Output", stack=False):
     """One slide. With code: the goal is the title, then the sections "Python code", "Progress" (the final state of the
     "Execution" (a capture of the run in a terminal) and "Output" (the printed result, or the figure at the side). Without code, the
     title goes above."""
@@ -359,7 +359,7 @@ def slide_html(title, code_html, side_html, output=None, wide=False, goal=None, 
             side_html = f'<div class="enb-section">{side_label}</div>' + side_html
     else:
         code_block, outside = "", heading.replace("enb-slide-title", "enb-slide-title enb-slide-title-free")
-    return f'''<figure class="enb-slide{" enb-slide-wide" if wide else ""}">
+    return f'''<figure class="enb-slide{" enb-slide-wide" if wide else ""}{" enb-slide-stack" if stack else ""}">
   {outside}
   {code_block}
   <div class="enb-slide-plot">{side_html}</div>
@@ -372,6 +372,10 @@ PANEL_TITLES = {
     "plotting": "Plotting: ready for publications",
     "multisession": "Multisession: live progress, compute only what is new",
 }
+
+
+#: Slides whose output reads better below the code than next to it
+STACKED = {"layout", "store_blocks", "store_copy", "table"}
 
 
 def number_examples(slides):
@@ -438,21 +442,22 @@ def main():
     html_slides = {}
     for name, (title, code, output, side, gif) in by_name.items():
         if side:
-            html_slides[name] = slide_html(title, highlight(code), side, goal="@EX@ " + GOALS.get(name, title))
+            html_slides[name] = slide_html(title, highlight(code), side, goal="@EX@ " + GOALS.get(name, title), stack=name in STACKED)
         else:  # code with its real output, on the left; nothing at the side
             html_slides[name] = slide_html(title, highlight(code), "", output=None if gif else output, execution=gif, wide=False, goal="@EX@ " + GOALS.get(name, title))
     html_slides["store_blocks"] = slide_html(
         "A table is a folder: a manifest and immutable Parquet blocks (the listing is the real one)",
         highlight(listing, "text"), SVG_BLOCKS.replace("@STORE@", store), goal=GOALS["store_blocks"],
-        label="Files on disk", side_label="How it is stored")
+        label="Files on disk", side_label="How it is stored", stack=True)
     html_slides["store_copy"] = slide_html(
         "Copy the folder, and anything that reads Parquet can use it",
         highlight(read_code), SVG_COPY, output=f"{shape}", goal=GOALS["store_copy"],
-        side_label="In short")
+        side_label="In short", stack=True)
     for name, slide in OTHER_SLIDES.items():
         html_slides[name] = slide_html(slide["title"], highlight(slide["code"], slide["lexer"]) if slide["code"] else "",
                                        slide["side"], wide=not slide["code"], goal=GOALS.get(name),
-                                       label=slide.get("label", "Python code"), side_label=slide.get("side_label", None))
+                                       label=slide.get("label", "Python code"), side_label=slide.get("side_label", None),
+                                       stack=name in STACKED)
     with open(HTML_PATH, "w", encoding="utf-8") as file:
         file.write("".join(carousel_html(key, number_examples([html_slides[n] for n in names])) for key, names in PANELS))
     print(f"Wrote {len(PANELS)} panels to {HTML_PATH}")

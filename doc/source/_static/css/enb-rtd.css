@@ -319,3 +319,8 @@ body:has(.enb-hero) .wy-nav-content { max-width: none; }
 .enb-slide-plot .enb-section, .enb-slide-code .enb-section { text-align: left; }
 .enb-slide-plot img, .enb-execution { margin-left: auto; margin-right: auto; }
 .enb-points { display: inline-block; text-align: left; }
+/* Stacked slides: the code above, its output below */
+.enb-slide.enb-slide-stack { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+.enb-slide-stack .enb-slide-plot img { max-height: 22em; width: auto; max-width: 100%; }
+.enb-slide-stack .enb-diagram { max-height: 16em; }
+.enb-slide-stack .enb-slide-code { max-width: 100%; }

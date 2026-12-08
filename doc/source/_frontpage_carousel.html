@@ -49,7 +49,7 @@
 <h2 class="enb-panel-title">Reproducible: containerized runs, standard formats</h2>
 <div class="enb-carousel">
 <div class="enb-slides">
-<figure class="enb-slide">
+<figure class="enb-slide enb-slide-stack">
   <h3 class="enb-slide-title enb-slide-title-wide" title="A project is a folder of stages, run in a container">Containerized stages, anyone can run them again</h3>
   <div class="enb-slide-code"><div class="enb-section">Project and commands</div><div class="highlight"><pre><span></span>my_project/
     dependencies.txt     # pinned once
@@ -70,12 +70,12 @@ $ enb clean        # remove what enb run keeps
   <li>The same project runs on one computer or on a cluster: <code>enb run --ssh_csv</code>.</li>
 </ul></div>
 </figure>
-<figure class="enb-slide">
+<figure class="enb-slide enb-slide-stack">
   <h3 class="enb-slide-title enb-slide-title-wide" title="A table is a folder: a manifest and immutable Parquet blocks (the listing is the real one)">Standard Parquet, saved as you compute</h3>
   <div class="enb-slide-code"><div class="enb-section">Files on disk</div><div class="highlight"><pre><span></span>persistence/
     MyExperiment.parquet/
         _manifest.json                        2.1 KB
-        block_8f621665ca8545c0b7fcdd969fa7fb7e.parquet   18.0 KB
+        block_1fa074009de24e03b9783bb07fbde692.parquet   18.0 KB
 </pre></div></div>
   <div class="enb-slide-plot"><div class="enb-section">How it is stored</div><svg viewBox="0 0 560 270" role="img" aria-label="A table is a folder with a manifest and immutable Parquet blocks" class="enb-diagram">
   <rect x="8" y="8" width="544" height="254" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
@@ -90,7 +90,7 @@ $ enb clean        # remove what enb run keeps
   <text x="24" y="256" class="d-small">A run that is killed never leaves a half-written table.</text>
 </svg></div>
 </figure>
-<figure class="enb-slide">
+<figure class="enb-slide enb-slide-stack">
   <h3 class="enb-slide-title enb-slide-title-wide" title="Copy the folder, and anything that reads Parquet can use it">Copy the folder; read it anywhere</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
 
@@ -114,7 +114,7 @@ $ enb clean        # remove what enb run keeps
   <text x="378" y="216" class="d-small">no database, no export step</text>
 </svg></div>
 </figure>
-<figure class="enb-slide">
+<figure class="enb-slide enb-slide-stack">
   <h3 class="enb-slide-title enb-slide-title-wide" title="Tables for your paper, as an image and as LaTeX">Example 1: LaTeX tables for the paper, and CSV</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericJointAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
     <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
@@ -186,7 +186,7 @@ $ enb clean        # remove what enb run keeps
 </pre></div></div>
   <div class="enb-slide-plot"><div class="enb-section">Output</div><img src="_static/frontpage/gallery/colormap.png" alt="Colormaps of a value over two columns"></div>
 </figure>
-<figure class="enb-slide">
+<figure class="enb-slide enb-slide-stack">
   <h3 class="enb-slide-title enb-slide-title-wide" title="Tables for your paper, as an image and as LaTeX">Example 7: LaTeX tables for the paper, and CSV</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericJointAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
     <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
