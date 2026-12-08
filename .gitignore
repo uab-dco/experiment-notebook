@@ -54,3 +54,8 @@ enb/plugins/plugin_*/build_errors.log
 /work/
 /test/persistence/
 test/persistence*
+
+# Release artifacts (binaries never enter git)
+/releases/
+/dist/
+/build/
