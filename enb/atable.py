@@ -2666,11 +2666,10 @@ def get_all_input_files(ext=None, base_dataset_dir=None):
     # Set the input dataset dir
     base_dataset_dir = base_dataset_dir or options.base_dataset_dir
     if base_dataset_dir is None or not os.path.isdir(base_dataset_dir):
-        enb.logger.warn(
-            f"Cannot get input samples from {base_dataset_dir} "
-            f"(path not found or not a dir). "
-            f"Using [sys.argv[0]] = [{os.path.basename(sys.argv[0])}] instead.")
-        return [os.path.basename(sys.argv[0])]
+        raise enb.declarative.DatasetError(
+            f"Cannot get the input files: the dataset folder {base_dataset_dir!r} does not exist (or is not a "
+            f"folder). Create it with the input files, or choose another one with --base_dataset_dir, with an "
+            f"enb.ini file or with enb.Dataset(root).")
 
     # Recursively get all files, filtering only those that match the extension, if provided.
     sorted_path_list = sorted(
