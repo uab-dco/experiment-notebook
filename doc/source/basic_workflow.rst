@@ -92,6 +92,11 @@ Every table, including a plain |ATable|, stores its rows automatically in ``pers
 rerun only computes what is missing. Pass ``persist=False`` to a table that must not be stored. Tables with the
 same class name share a folder: give different tables different class names.
 
+If you add a column to a table, it is computed for the stored rows the next time (nothing else is). If you remove
+a column from the definition, its stored values are dropped the next time rows are stored; run with
+``--keep_removed_columns`` (or ``keep_removed_columns = True`` in an ``enb.ini``) to keep them: the rows stored later
+leave them empty, and the rows that were already stored keep their values.
+
 For now our test dataset is all set!
 
 **2 - Simple column definition**

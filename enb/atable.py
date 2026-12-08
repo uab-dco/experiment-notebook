@@ -2116,13 +2116,29 @@ class ATable(metaclass=MetaTable):
         columns = self._persistent_columns()
         computed_df = computed_df[columns]
         is_update = computed_df.index.isin(list(stored_locs))
+        kept_columns = []
+        if options.keep_removed_columns and store.exists():
+            kept_columns = [c for c in store.columns if c not in columns]
+        if kept_columns:
+            # Columns that the table no longer defines stay in the store: the rows that are replaced keep the values
+            # they had, and the new rows leave them empty
+            # As stored (objects), so that large integers are not turned into floats by the empty cells
+            old_values = store.read_rows(list(computed_df.index[is_update]), columns=kept_columns, as_python=True)
+            old_values = old_values[kept_columns].reindex(computed_df.index).astype(object)
+            computed_df = computed_df.join(old_values.where(old_values.notna(), None), how="left")
+            columns = columns + kept_columns
         forced_kinds = {c: enb.persistence_store.KIND_BINARY for c in self._special_columns()}
+        nan_columns = self._nan_columns(columns[:len(columns) - len(kept_columns)])
+        if kept_columns:
+            old_kinds = store.kinds
+            forced_kinds.update({c: enb.persistence_store.KIND_BINARY for c in kept_columns
+                                 if old_kinds.get(c) == enb.persistence_store.KIND_BINARY})
         with enb.logger.debug_context(
                 msg=f"Storing {len(computed_df)} entries into {store.folder}", msg_after=" stored"):
             store.commit(columns=columns,
                          updates=self._persistence_df_to_store_ready(computed_df[is_update]),
                          appends=self._persistence_df_to_store_ready(computed_df[~is_update]),
-                         forced_kinds=forced_kinds, nan_columns=self._nan_columns(columns))
+                         forced_kinds=forced_kinds, nan_columns=nan_columns)
 
     def export_csv(self, force=False):
         """Export the table to its CSV file (`csv_support_path`) in the format of previous enb versions,

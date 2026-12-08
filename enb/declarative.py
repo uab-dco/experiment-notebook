@@ -653,8 +653,9 @@ def table_report_lines(table):
     if status["new_columns"]:
         parts.append(f"new columns to compute: {', '.join(status['new_columns'])}")
     if status["removed_columns"]:
-        parts.append(f"stored columns that are no longer defined (they will be removed): "
-                     f"{', '.join(status['removed_columns'])}")
+        parts.append(f"stored columns that are no longer defined ("
+                     + ("kept: keep_removed_columns" if options.keep_removed_columns else "they will be removed")
+                     + f"): {', '.join(status['removed_columns'])}")
     if status["empty_cells"]:
         parts.append("columns with empty cells (computed again): " + ", ".join(
             f"{c} ({n})" for c, n in status["empty_cells"].items()))

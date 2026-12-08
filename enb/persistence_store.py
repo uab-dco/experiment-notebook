@@ -617,13 +617,16 @@ class ParquetStore:
         self._ensure_index()
         return self._pos is not None and key in self._pos
 
-    def read_rows(self, keys, columns=None, nan_columns=None):
+    def read_rows(self, keys, columns=None, nan_columns=None, as_python=False):
         """Return a DataFrame with the stored rows whose key is in `keys`, in the order of `keys`
         (keys that are not stored are skipped), indexed by key. Only the blocks that contain
         those rows are read.
 
         :param columns: stored columns to return (the ones that are not stored are skipped), or None for all.
         :param nan_columns: see :func:`arrow_to_frame`.
+        :param as_python: if True, the values are returned exactly as stored (Python objects, None for the empty
+          cells) in columns of object dtype, instead of with the dtypes of the CSV-based persistence (where, e.g.,
+          integers with empty cells are floats).
         """
         manifest = self._refresh()
         if manifest is None:
@@ -635,7 +638,7 @@ class ParquetStore:
         order = np.nonzero(positions >= 0)[0]
         positions = positions[order]
         if len(order) == 0:
-            return self._empty_frame(columns)
+            return self._empty_frame(columns).astype(object) if as_python else self._empty_frame(columns)
         block_ids = np.searchsorted(np.asarray(self._starts), positions, side="right") - 1
         pieces = []
         piece_order = []
@@ -650,6 +653,10 @@ class ParquetStore:
         # Restore the order of the requested keys
         inverse = np.argsort(np.concatenate(piece_order), kind="stable")
         table = table.take(pa.array(inverse))
+        if as_python:
+            index = pd.Index(table[self.key_column].to_pylist(), dtype=object, name=self.key_column)
+            return pd.DataFrame({c: pd.Series(table[c].to_pylist(), index=index, dtype=object)
+                                 for c in table.column_names if c != self.key_column}, index=index)
         return arrow_to_frame(table, self.key_column, manifest["kinds"], manifest["nulls"], nan_columns)
 
     def read_all(self, columns=None, nan_columns=None):

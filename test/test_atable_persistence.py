@@ -437,6 +437,36 @@ class TestPersistenceStore(unittest.TestCase):
         assert table.counts["checkpoint"] == 3, table.counts
         assert sorted(read_persistence(self.csv_path)["i"]) == list(range(18))
 
+    def test_removed_columns_are_kept_with_the_option(self):
+        table = self.new_table()
+        table.get_df(target_indices=list(range(6)), chunk_size=2)
+
+        class Fewer(atable.ATable, CountingMixin):
+            def column_square(self, index, row):
+                return index * index
+
+        old = enb.config.options.keep_removed_columns
+        enb.config.options.keep_removed_columns = True
+        try:
+            table = self.new_table(Fewer)
+            # Rows 0-5 are stored and complete, rows 6-11 are new
+            table.get_df(target_indices=list(range(6, 12)), chunk_size=2)
+            table = self.new_table(Fewer)
+            table.get_df(target_indices=[0, 1], overwrite=True)
+        finally:
+            enb.config.options.keep_removed_columns = old
+        persisted = read_persistence(self.csv_path).set_index("i")
+        assert "name" in persisted.columns and "ratio" in persisted.columns, list(persisted.columns)
+        assert sorted(persisted.index) == list(range(12))
+        # the rows that were computed again keep the old values of the removed columns, the new rows leave them empty
+
+        assert persisted.loc[[0, 1, 2, 3, 4, 5], "name"].notna().all()
+        assert persisted.loc[list(range(6, 12)), "name"].isna().all()
+        # Without the option, they are dropped at the next write
+        table = self.new_table(Fewer)
+        table.get_df(target_indices=[12, 13])
+        assert "name" not in read_persistence(self.csv_path).columns
+
     def test_ast_and_object_columns(self):
         indices = list("abcdefghij")
         table = TypesTable(csv_support_path=self.csv_path)
