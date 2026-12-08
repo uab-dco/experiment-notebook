@@ -18,6 +18,7 @@ import textwrap
 import collections
 import pandas as pd
 import hashlib
+import urllib.parse
 import importlib.metadata
 import enb.misc
 
@@ -183,6 +184,31 @@ class Installable(metaclass=InstallableMeta):
             print(f"Added to dependencies.txt (so a containerized `enb run` installs "
                   f"them too): {', '.join(added)}")
 
+    @staticmethod
+    def _file_sha256(path):
+        """SHA-256 hex digest of a file."""
+        hasher = hashlib.sha256()
+        with open(path, "rb") as file:
+            for block in iter(lambda: file.read(1 << 20), b""):
+                hasher.update(block)
+        return hasher.hexdigest()
+
+    @staticmethod
+    def _expected_contrib_sha256(url, name):
+        """The SHA-256 that `enb/config/contrib_sha256.csv` lists for the file of a download URL (looked up by the
+        name in the URL, then by the cache name), or None if it is not listed."""
+        csv_path = os.path.join(enb.enb_installation_dir, "config", "contrib_sha256.csv")
+        try:
+            table = pd.read_csv(csv_path)
+        except OSError:
+            return None
+        url_name = os.path.basename(urllib.parse.urlparse(url).path)
+        for candidate in (url_name, name):
+            matches = table[table["file"] == candidate]["sha256"].values
+            if len(matches):
+                return str(matches[0])
+        return None
+
     @classmethod
     def install(cls, installation_dir, overwrite_destination=False):
         """Install this Installable into `installation_dir`. By default, copy all contents
@@ -220,22 +246,25 @@ class Installable(metaclass=InstallableMeta):
             for url, name in cls.contrib_download_url_name:
                 output_path = os.path.join(installation_dir, name)
                 cached_path = os.path.join(cache_dir, name)
-                try:
-                    if os.path.isfile(cached_path):
-                        contrib_sha256_df = pd.read_csv(
-                            os.path.join(enb.enb_installation_dir, "config", "contrib_sha256.csv"))
-                        expected_sha256 = contrib_sha256_df[contrib_sha256_df["file"] == name]["sha256"].values[0]
-                        hasher = hashlib.sha256()
-                        with open(cached_path, "rb") as cached_file:
-                            hasher.update(cached_file.read())
-                        outdated_contrib = expected_sha256 != hasher.hexdigest()
-                except (KeyError, IndexError):
-                    outdated_contrib = False
+                expected_sha256 = cls._expected_contrib_sha256(url, name)
 
-                if not os.path.isfile(cached_path) or enb.config.options.force or outdated_contrib:
+                def cached_is_valid():
+                    """A cached file is used only if it is there and, when its hash is known, it matches."""
+                    if not os.path.isfile(cached_path):
+                        return False
+                    return expected_sha256 is None or cls._file_sha256(cached_path) == expected_sha256
+
+                if enb.config.options.force or not cached_is_valid():
                     enb.logger.message(f"Downloading {url} into cache...")
+                    response = requests.get(url, allow_redirects=True, timeout=120)
+                    response.raise_for_status()
                     with open(cached_path, "wb") as output_file:
-                        output_file.write(requests.get(url, allow_redirects=True).content)
+                        output_file.write(response.content)
+                    if not cached_is_valid():
+                        os.remove(cached_path)
+                        raise ValueError(
+                            f"The file downloaded from {url} does not have the expected SHA-256 ({expected_sha256}); "
+                            f"it was discarded. Check that the URL points to the raw file of the right branch.")
                 enb.logger.message(f"Copying {cached_path} into {output_path}"
                                    f"{' (run with -f to force download)' if enb.config.options.force else ''}")
                 shutil.copyfile(cached_path, output_path)
@@ -410,6 +439,10 @@ def import_all_installables():
         try:
             builtins.__import__ = tolerant_import
             importlib.import_module(module_name)
+        except Exception as ex:  # pylint: disable=broad-except
+            # One plugin that cannot be imported (e.g., a dependency that is not installed) must not hide the rest
+            enb.logger.verbose(f"Plugin module {module_name} could not be imported and is not listed: "
+                               f"{type(ex).__name__}: {ex}")
         finally:
             builtins.__import__ = original_import
 
