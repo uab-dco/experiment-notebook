@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Evaluate the availability of data compressor/decompressor pairs (codecs) defined for enb.
 
-By default, all detected, non-"abstract" codecs are tested.
+By default, all detected, non-"abstract" codecs are tested. The codecs of the public plugins and those of the
+privative plugins (the ones that need external downloads) are reported separately, and the codecs that are not
+available for any data type are not drawn: they are listed in `never_available.txt` with the first line of their error.
 If one or more command line arguments are passed, only codec classes matching that name will be tested.
 Empty codec selections are invalid.
 """
@@ -114,6 +116,66 @@ class CodecSummaryTable(enb.atable.SummaryTable):
         row[_column_name] = type_to_availability
 
 
+def read_privative_plugin_names(plugin_dir):
+    """Names of the (installed) plugins that need external downloads, as written by the build of this template."""
+    path = os.path.join(plugin_dir, "privative.txt")
+    if not os.path.isfile(path):
+        return set()
+    with open(path, encoding="utf-8") as privative_file:
+        return set(line.strip() for line in privative_file if line.strip())
+
+
+def is_privative(codec, privative_names):
+    """True if the codec comes from a plugin that needs external downloads (its module is `plugins.<name>...`)."""
+    parts = type(codec).__module__.split(".")
+    return len(parts) > 1 and parts[0] == "plugins" and parts[1] in privative_names
+
+
+def never_available_report(full_df):
+    """Return a dict label -> first line of the error, for the codecs that do not work for any input."""
+    report = {}
+    for label, label_df in full_df.groupby("task_label"):
+        if not label_df["is_working"].any():
+            errors = [str(e) for e in label_df["error_str"].dropna() if e != "No error"]
+            lines = [line for line in (errors[0] if errors else "").replace("\\n", "\n").splitlines() if line.strip()]
+            report[label] = lines[-1].strip("' ")[:200] if lines else "no error message"
+    return report
+
+
+def plot_availability(summary_df, output_dir):
+    """Draw the availability of the codecs of summary_df (one row of subplots per codec) in output_dir."""
+    analyzer = enb.aanalysis.DictNumericAnalyzer()
+    all_keys = sorted(list(summary_df.iloc[0]["type_to_availability"].keys()))
+
+    selected_keys = all_keys
+    key_to_x = {k: i for i, k in enumerate(selected_keys)}
+    for i in range(4, len(selected_keys), 4):
+        for k in all_keys[i:]:
+            key_to_x[k] += 1.75
+
+    analyzer.get_df(
+        full_df=summary_df,
+        target_columns=["type_to_availability"],
+        group_by="group_label",
+        output_plot_dir=output_dir,
+        key_to_x=key_to_x,
+        x_tick_list=[key_to_x[k] for k in selected_keys],
+        x_tick_label_list=selected_keys,
+        x_tick_label_angle=90,
+        fig_width=10,
+        fig_height=3 + 0.55 * len(summary_df),
+        y_tick_list=CodecSummaryTable.availability_modes,
+        y_tick_label_list=[CodecSummaryTable.availability_to_label[m] for m in
+                           CodecSummaryTable.availability_modes],
+        y_min=-0.3,
+        y_max=2.3,
+        global_x_label="Data type",
+        show_count=False,
+        global_y_label="",
+        show_grid=True,
+    )
+
+
 def main():
     enb.config.options.chunk_size = enb.config.options.chunk_size or 2048
     enb.logger.message("\n[bold]Codec Availability Test[/bold]\n", markup=True)
@@ -184,42 +246,38 @@ def main():
     exp = AvailabilityExperiment(codecs=codec_list)
     full_availability_df = exp.get_df()
 
-    summary_df = CodecSummaryTable(
-        csv_support_path=os.path.join(options.persistence_dir, f"persistence_summary.csv"),
-        full_df=full_availability_df).get_df()
-    analyzer = enb.aanalysis.DictNumericAnalyzer()
+    # Codecs that do not work for any input are not drawn: they are listed instead
+    never_available = never_available_report(full_availability_df)
+    os.makedirs(options.analysis_dir, exist_ok=True)
+    never_available_path = os.path.join(options.analysis_dir, "never_available.txt")
+    with open(never_available_path, "w", encoding="utf-8") as never_file:
+        for label, error in sorted(never_available.items()):
+            never_file.write(f"{label}: {error}\n")
+    if never_available:
+        print(f"{len(never_available)} codec(s) are not available for any data type "
+              f"(see {never_available_path}):")
+        for label, error in sorted(never_available.items()):
+            print(f"\t- {label}: {error}")
 
-    all_keys = sorted(list(summary_df.iloc[0]["type_to_availability"].keys()))
-
-    selected_keys = all_keys
-    key_to_x = {k: i for i, k in enumerate(selected_keys)}
-    for i in range(4, len(selected_keys), 4):
-        for k in all_keys[i:]:
-            key_to_x[k] += 1.75
-
-    analyzer.get_df(
-        full_df=summary_df,
-        target_columns=["type_to_availability"],
-        group_by="group_label",
-        key_to_x=key_to_x,
-        x_tick_list=[key_to_x[k] for k in selected_keys],
-        x_tick_label_list=selected_keys,
-        x_tick_label_angle=90,
-        fig_width=10,
-        fig_height=27,
-        y_tick_list=CodecSummaryTable.availability_modes,
-        y_tick_label_list=[CodecSummaryTable.availability_to_label[m] for m in
-                           CodecSummaryTable.availability_modes],
-        y_min=-0.3,
-        y_max=2.3,
-        global_x_label="Data type",
-        show_count=False,
-        global_y_label="",
-        show_grid=True,
-    )
+    # Public codecs (everything that does not need external downloads) and privative ones, each in its own figure
+    privative_names = read_privative_plugin_names(plugin_dir)
+    privative_labels = {c.label for c in codec_list if is_privative(c, privative_names)}
+    for part, selected in (("public", lambda label: label not in privative_labels),
+                           ("privative", lambda label: label in privative_labels)):
+        part_df = full_availability_df[
+            full_availability_df["task_label"].map(selected)
+            & ~full_availability_df["task_label"].isin(never_available)]
+        if part_df.empty:
+            enb.logger.verbose(f"No available {part} codecs: no plot for them")
+            continue
+        summary_df = CodecSummaryTable(
+            csv_support_path=os.path.join(options.persistence_dir, f"persistence_summary_{part}.csv"),
+            full_df=part_df).get_df()
+        plot_availability(summary_df, output_dir=os.path.join(options.plot_dir, part))
 
     enb.logger.verbose("Test all codecs successfully completed")
-    print(f"You can now see the availability plots in .pdf and .png format at {options.plot_dir}")
+    print(f"You can now see the availability plots (public and privative codecs) in .pdf and .png format "
+          f"at {options.plot_dir}")
 
 
 if __name__ == '__main__':
