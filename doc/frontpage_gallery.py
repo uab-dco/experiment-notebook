@@ -102,7 +102,7 @@ df = MonteCarloPi().get_df(target_indices=range(10**4, 4 * 10**6, 10**4))
 analysis = enb.Analysis(df=df)
 analysis.plot(enb.Line("samples", "estimate"))
 '''),
-    ("texts", "A table whose rows are files and whose columns are Python methods", "*scatter*", "df.reset_index(drop=True)[['index', 'lines', 'words', 'unique_words']].head(4)", '''\
+    ("texts", "A table whose rows are files and whose columns are Python methods", "*scatter*", "table.get_df().reset_index(drop=True)[['index', 'lines', 'words', 'unique_words']].head(4)", '''\
 class TextStats(enb.atable.ATable):
     def column_lines(self, index, row):
         return len(open(index).read().splitlines())
@@ -113,19 +113,18 @@ class TextStats(enb.atable.ATable):
     def column_unique_words(self, index, row):
         return len(set(open(index).read().split()))
 
-df = TextStats(dataset=enb.Dataset("texts")).get_df()
+table = TextStats(dataset=enb.Dataset("texts"))
 #--plot--
-analysis = enb.Analysis(df=df)
+analysis = enb.Analysis(table)
 analysis.plot(enb.Scatter("words", "unique_words"))
 '''),
-    ("compression", "Compression experiment: codecs, a parameter sweep and a column of our own", "*hbar*", "df.groupby('task_label')[['bpppc', 'space_saving_percent']].mean()", '''\
+    ("compression", "Compression experiment: codecs, a parameter sweep and a column of our own", "*hbar*", "experiment.get_df().groupby('task_label')[['bpppc', 'space_saving_percent']].mean()", '''\
 class MyExperiment(enb.icompression.LosslessCompressionExperiment):
     def column_space_saving_percent(self, index, row):
         return 100 * (1 - 1 / row["compression_ratio_dr"])
 
 codecs = [LZ77Huffman(), BZIP2()] + [LZMA(compression_level=l) for l in (1, 5, 9)]
 experiment = MyExperiment(codecs=codecs)
-df = experiment.get_df()
 #--plot--
 analysis = enb.Analysis(experiment)
 analysis.plot(enb.Bars("bpppc", group_by="task_label"))
@@ -150,17 +149,16 @@ analysis.plot(enb.Histogram("space_saving_percent", group_by="type_name", combin
 '''),
     ("baseline", "Each codec against a baseline", "*line*", None, '''\
 analysis = enb.Analysis(experiment)
-analysis.transform("four", lambda df: df[df.task_label.isin(
-    ["BZIP2 level 5", "LZ77 Huffman level 5", "LZMA level 1", "LZMA level 5"])])
 analysis.plot(enb.Line("size_bytes", "bpppc", group_by="task_label", baseline="LZMA level 5",
                        average_identical_x=True, fig_width=6.5, legend_column_count=2),
-              transform="four")
+              transform=lambda df: df[df.task_label.isin(
+                  ["BZIP2 level 5", "LZ77 Huffman level 5", "LZMA level 1", "LZMA level 5"])])
 '''),
     ("line", "Lines, one per group", "*line*", None, '''\
 analysis = enb.Analysis(experiment)
-analysis.transform("small", lambda df: df[(df.size_bytes == df.size_bytes.min())
-                                          & df.task_label.isin(["BZIP2 level 5", "LZMA level 9"])])
-analysis.plot(enb.Line("entropy_1B_bps", "bpppc", group_by="task_label"), transform="small")
+analysis.plot(enb.Line("entropy_1B_bps", "bpppc", group_by="task_label"),
+              transform=lambda df: df[(df.size_bytes == df.size_bytes.min())
+                                      & df.task_label.isin(["BZIP2 level 5", "LZMA level 9"])])
 '''),
     ("colormap", "Colormaps of a value over two columns", "*colormap*", None, '''\
 analysis = enb.Analysis(experiment)

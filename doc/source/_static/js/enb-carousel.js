@@ -20,10 +20,30 @@ document.addEventListener("DOMContentLoaded", function () {
             dot.addEventListener("click", function () { show(i); });
             dots.appendChild(dot);
         });
+        // The controls go to the top, on both sides of the title of the slide that is shown (with the dots under it)
+        var controls = carousel.querySelector(".enb-controls");
+        var prev = carousel.querySelector(".enb-prev");
+        var next = carousel.querySelector(".enb-next");
+        var head = document.createElement("div");
+        head.className = "enb-head";
+        var middle = document.createElement("div");
+        middle.className = "enb-head-middle";
+        var headTitle = document.createElement("div");
+        headTitle.className = "enb-head-title";
+        middle.appendChild(headTitle);
+        middle.appendChild(dots);
+        head.appendChild(prev);
+        head.appendChild(middle);
+        head.appendChild(next);
+        carousel.insertBefore(head, track);
+        if (controls) { controls.parentNode.removeChild(controls); }
+        carousel.classList.add("enb-head-on");
         function mark() {
             Array.prototype.forEach.call(dots.children, function (dot, i) {
                 dot.className = i === state.current ? "enb-dot-active" : "";
             });
+            var title = slides[state.current] && slides[state.current].querySelector(".enb-slide-title");
+            headTitle.textContent = title ? title.textContent : "";
         }
         function show(i) {
             state.current = (i + slides.length) % slides.length;

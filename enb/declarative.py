@@ -9,6 +9,8 @@ A script only declares what it needs; enb runs it, at the end of the script or w
     analysis = enb.Analysis(experiment, style="ieee")
     analysis.transform("only8bit", lambda df: df[df.type_name == "u8be"])
     analysis.plot(enb.Scatter("bpppc", "compression_time_seconds", group_by="task_label"), transform="only8bit")
+    # or, without naming it:
+    analysis.plot(enb.Scatter("bpppc", "compression_time_seconds"), transform=lambda df: df[df.type_name == "u8be"])
     analysis.plot(enb.Boxplot("bpppc", group_by="task_label", baseline="LZMA level 5"))
 
 The table of an experiment can also be obtained at any point with ``experiment.get_df()``, which computes it right
@@ -487,26 +489,42 @@ class Analysis:
         self.transforms[name] = function
         return self
 
+    @staticmethod
+    def _steps(transform):
+        """The steps of a `transform` argument as a list: a name, a function DataFrame -> DataFrame, or a list of them."""
+        if transform is None:
+            return []
+        return [transform] if isinstance(transform, str) or callable(transform) else list(transform)
+
+    def _function_of(self, step):
+        """The function of a transformation step: the step itself if it is a function, else the registered one."""
+        if callable(step):
+            return step
+        try:
+            return self.transforms[step]
+        except KeyError:
+            raise KeyError(f"No transform named {step!r}; the registered ones are "
+                           f"{', '.join(repr(t) for t in self.transforms) or 'none'}. "
+                           f"You can also pass a function: transform=lambda df: df[...]") from None
+
     def get_df(self, transform=None):
-        """The table after the named transformation(s), in order (`transform` a name or a list of names)."""
+        """The table after the transformation(s), in order (`transform`: a registered name, a function
+        DataFrame -> DataFrame, or a list of them)."""
         df = self.df
-        for name in ([transform] if isinstance(transform, str) else (transform or [])):
-            try:
-                function = self.transforms[name]
-            except KeyError:
-                raise KeyError(f"No transform named {name!r}; the registered ones are "
-                               f"{', '.join(repr(t) for t in self.transforms) or 'none'}.") from None
-            df = function(df)
+        for step in self._steps(transform):
+            df = self._function_of(step)(df)
         return df
 
     def plot(self, spec, transform=None):
-        """Add a plot (a :class:`PlotSpec`) to the analysis. `transform`: the name (or list of names) of the registered
-        transformations applied to the table before this plot."""
+        """Add a plot (a :class:`PlotSpec`) to the analysis. `transform`: what is applied to the table before this
+        plot: the name of a registered transformation, a function DataFrame -> DataFrame (e.g.
+        ``transform=lambda df: df[df.size > 100]``), or a list of them."""
         if not isinstance(spec, PlotSpec):
             raise TypeError(f"Expected a plot such as enb.Scatter(...), not {spec!r}.")
-        for name in ([transform] if isinstance(transform, str) else (transform or [])):
-            if name not in self.transforms:
-                raise KeyError(f"No transform named {name!r}; register it with analysis.transform({name!r}, function).")
+        for step in self._steps(transform):
+            if not callable(step) and step not in self.transforms:
+                raise KeyError(f"No transform named {step!r}; register it with analysis.transform({step!r}, function), "
+                               f"or pass a function.")
         errors = self.problems(spec, transform)
         if errors:
             raise ValueError("\n".join(errors))
@@ -567,7 +585,8 @@ class Analysis:
         of its transformation or a number."""
         if spec.name:
             return spec.name
-        label = transform if isinstance(transform, str) else "_".join(transform) if transform else None
+        label = "_".join(step if isinstance(step, str) else getattr(step, "__name__", "") for step in
+                         Analysis._steps(transform)).replace("<lambda>", "").strip("_") or None
         taken = taken_by_signature.setdefault(spec.signature(), set())
         if None not in taken:
             taken.add(None)

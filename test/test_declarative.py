@@ -140,6 +140,18 @@ class TestPlotSpecs(unittest.TestCase):
         self.assertEqual([("x", "y")], enb.Scatter("x", "y").target_columns)
         self.assertEqual(["a", "b"], enb.Boxplot("a", "b").target_columns)
 
+    def test_a_transform_can_be_a_function(self):
+        import pandas as pd
+        analysis = enb.Analysis(df=pd.DataFrame({"a": [1, 2, 3, 4], "b": [1, 4, 9, 16]}))
+        analysis.transform("big", lambda df: df[df.a > 1])
+        analysis.plot(enb.Scatter("a", "b"), transform=lambda df: df[df.a > 2])
+        analysis.plot(enb.Scatter("a", "b"), transform=["big", lambda df: df[df.a < 4]])
+        analysis.done = True  # not to be run at exit
+        self.assertEqual([3, 4], list(analysis.get_df(analysis.plots[0][1]).a))
+        self.assertEqual([2, 3], list(analysis.get_df(analysis.plots[1][1]).a))
+        with self.assertRaisesRegex(KeyError, "or pass a function"):
+            analysis.plot(enb.Scatter("a", "b"), transform="nothing")
+
     def test_analysis_needs_data_and_known_transforms(self):
         with self.assertRaises(ValueError):
             enb.Analysis()

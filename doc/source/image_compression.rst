@@ -51,15 +51,3 @@ See:
 .. note:: `enb` uses `numpy` arrays, *e.g.*,  when loading images in memory.
           It is recommended that you get acquainted with `numpy` if you intend
           to manipulate images with `enb`.
-
-**Contents**
-
-.. toctree::
-   :maxdepth: 1
-
-   lossless_compression_example
-   lossy_compression_example
-   image_compression_plugins
-   defining_new_compressors
-   image_manipulation
-   data_curation

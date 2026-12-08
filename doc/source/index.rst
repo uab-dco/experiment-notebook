@@ -51,7 +51,6 @@ Experiment Notebook (enb) user manual
    showcase
    walkthrough
    agents
-   whats_new
 
 .. toctree::
    :hidden:
@@ -59,6 +58,12 @@ Experiment Notebook (enb) user manual
    :caption: Image processing and compression
 
    image_compression
+   lossless_compression_example
+   lossy_compression_example
+   image_compression_plugins
+   defining_new_compressors
+   image_manipulation
+   data_curation
 
 .. toctree::
    :hidden:
@@ -68,5 +73,6 @@ Experiment Notebook (enb) user manual
    command_line_interface
    cluster_setup
    api
+   whats_new
    authorship
    thanks

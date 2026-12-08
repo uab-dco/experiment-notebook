@@ -388,3 +388,23 @@ body:not(:has(.enb-front)) .wy-nav-content { margin-left: auto; margin-right: au
 /* Previous / next buttons: only a dark gray border, no background */
 .enb-prev, .enb-next { background: transparent; border: 2px solid #3f3f3f; color: #3f3f3f; }
 .enb-prev:hover, .enb-next:hover { background: transparent; border-color: #835b96; color: #835b96; }
+
+/* Carousel controls at the top, on both sides of the title of the slide (the title is shown by the script) */
+.enb-head { display: flex; align-items: center; justify-content: center; gap: 1em; padding: 0.4em 0.6em 0.2em 0.6em; }
+.enb-head-middle { flex: 1 1 auto; min-width: 0; text-align: center; }
+.enb-head-title { font-size: 1.05em; font-weight: 700; color: #835b96; line-height: 1.3; }
+.enb-head .enb-dots { justify-content: center; margin-top: 0.35em; }
+.enb-head-on .enb-slide-title { display: none; }
+.enb-head .enb-prev, .enb-head .enb-next { flex: 0 0 auto; }
+/* Previous / next: a solid dark border and nothing inside, whatever the theme or the state of the button */
+.enb-prev, .enb-next, .enb-prev:hover, .enb-next:hover, .enb-prev:focus, .enb-next:focus,
+.enb-prev:active, .enb-next:active {
+    -webkit-appearance: none; appearance: none; background: none !important; background-image: none !important;
+    box-shadow: none !important; outline: none; }
+.enb-prev, .enb-next { border: 2px solid #3f3f3f !important; color: #3f3f3f; }
+.enb-prev:hover, .enb-next:hover, .enb-prev:focus-visible, .enb-next:focus-visible {
+    border-color: #835b96 !important; color: #835b96; }
+/* No blue as a highlight: selected text and keyboard focus use the colors of the project */
+::selection { background: #f3ac05; color: #3f3f3f; }
+:focus-visible { outline: 2px solid #835b96; outline-offset: 2px; }
+.enb-prev:focus-visible, .enb-next:focus-visible { outline: 2px solid #835b96 !important; }
