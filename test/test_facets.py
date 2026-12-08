@@ -5,7 +5,7 @@ jobs in the test process with a function that collects the axes.
 Run with `cd test && python -m unittest test_facets`.
 """
 __author__ = "Miguel Hernández-Cabronero"
-__since__ = "2026/12/10"
+__since__ = "2026/12/08"
 
 import glob
 import json

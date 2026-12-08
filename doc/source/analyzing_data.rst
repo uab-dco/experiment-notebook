@@ -446,7 +446,7 @@ An example of LaTeX output is shown below
     \begin{tabular}{lccc}
     \toprule
                      & \textbf{Blue} & \textbf{Green} & \textbf{Red} \\
-    \toprule
+    \midrule
     \textbf{Africa}  & 1081.500 & 569.000  & 966.750  \\
     \textbf{America} & 924.000  & 325.000  & 1014.000 \\
     \textbf{Asia}    & 675.333  & 738.000  & 1044.500 \\
@@ -532,7 +532,7 @@ and corresponding Latex code:
     \begin{tabular}{lcc}
     \toprule
                      & \textbf{Green}    & \textbf{Blue}     & \textbf{All}      \\
-    \toprule
+    \midrule
     \textbf{Europe}  & 767.500           & \textbf{498.000}  & \textbf{632.750}  \\
     \textbf{America} & \textbf{325.000}  & 924.000           & 724.333           \\
     \textbf{Africa}  & 569.000           & 1081.500          & 825.250           \\

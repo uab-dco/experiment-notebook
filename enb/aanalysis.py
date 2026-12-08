@@ -4449,7 +4449,7 @@ class ScalarNumericJointAnalyzer(Analyzer):
                                     r"\textbf{" + str(x or self.global_group_name) + r"}")
                                              for x in x_categories)
                                 + " \\\\\n")
-                            latex_file.write("\\toprule\n")
+                            latex_file.write("\\midrule\n")
 
                             # Write data rows
                             for y_category in y_categories:

@@ -43,7 +43,22 @@ calling_script_dir = _os.path.realpath(
 
 # Are we currently running the main enb CLI or the CLI for a host script?
 # True means main enb CLI.
-is_enb_cli = _os.path.basename(_sys.argv[0]) in ["__main__.py", "enb"]
+def _is_python_m_enb():
+    """True for `python -m enb ...`: while the package is imported, Python still gives "-m" as the script name."""
+    if _sys.argv[0] != "-m":
+        return False
+    arguments = list(getattr(_sys, "orig_argv", []))  # Python >= 3.10
+    for position, argument in enumerate(arguments[1:], start=1):
+        if argument == "-m":
+            return position + 1 < len(arguments) and arguments[position + 1] == "enb"
+        if argument == "-menb":
+            return True
+        if not argument.startswith("-"):
+            return False
+    return False
+
+
+is_enb_cli = _os.path.basename(_sys.argv[0]) in ["__main__.py", "enb"] or _is_python_m_enb()
 
 # Data dir
 default_base_dataset_dir = _os.path.join(calling_script_dir, "datasets")

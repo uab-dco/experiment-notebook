@@ -203,7 +203,7 @@ class SingletonCLI(metaclass=Singleton):
         description="A number of options can be set via the command line interface, then "
                     "accessed via enb.config.options.property_name. All of them are optional, "
                     "and may be interpreted differently by enb core modules and client code.",
-        add_help=os.path.basename(sys.argv[0]) not in ["__main__.py", "enb"])
+        add_help=not enb.is_enb_cli)
     # Set to True after initialization
     _custom_attribute_handler_active = False
 
