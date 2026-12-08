@@ -525,7 +525,7 @@ PANEL_TITLES = {
     "flexible": "Flexible: any computer-based experiment",
     "reproducible": "Reproducible: containers, multiplatform results, standard formats and libraries",
     "plotting": "Easy plotting: ready for publications",
-    "fast": "Fast & self-calibration: parallel by default, on one computer or a cluster",
+    "fast": "Fast & self-calibrating: parallel by default, on one computer or a cluster",
     "multisession": "Multisession: live progress, compute only what is new",
 }
 

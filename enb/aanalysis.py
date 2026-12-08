@@ -4495,6 +4495,8 @@ class ScalarNumericJointAnalyzer(Analyzer):
     def should_highlight_cell(self, summary_dict, summary_table, x_categories, x_category,
                               y_categories, y_category):
         highlight = False
+        if (x_category, y_category) not in summary_dict:
+            return False  # an empty cell (no data for that combination) is never highlighted
 
         if summary_table.highlight_best_row:
             if summary_table.highlight_best_row.lower() == "low":
@@ -4738,6 +4740,7 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
             # show_global option
             y_categories.append(_self.analyzer.global_group_name)
             cell_text.append([_self.analyzer.number_format.format(avg_dict[(x_category, None)])
+                              if (x_category, None) in avg_dict else ""  # no data in that column at all
                               for x_category in x_categories])
 
         if _self.show_global_column and len(x_categories) > 1:
@@ -4746,7 +4749,8 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
                 y_cat_iterable = y_categories[:-1] + [None]
             else:
                 y_cat_iterable = y_categories
-            cell_text = [row + [_self.analyzer.number_format.format(avg_dict[(None, y_category)])]
+            cell_text = [row + [_self.analyzer.number_format.format(avg_dict[(None, y_category)])
+                                if (None, y_category) in avg_dict else ""]  # no data in that row at all
                          for row, y_category in zip(cell_text, y_cat_iterable)]
 
         return [enb.plotdata.Table(x_values=x_categories, y_values=y_categories,
