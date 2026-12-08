@@ -532,7 +532,7 @@ PANEL_TITLES = {
 
 
 #: Slides whose output reads better below the code than next to it
-STACKED = {"line", "colormap", "layout", "store_blocks", "store_copy", "table", "csv", "sessions", "interrupted", "parallel"}
+STACKED = {"line", "baseline", "dict", "colormap", "layout", "store_blocks", "store_copy", "table", "csv", "sessions", "interrupted", "parallel"}
 
 
 def number_examples(slides):

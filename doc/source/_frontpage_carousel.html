@@ -132,7 +132,7 @@ $ enb run                # in a container, the same everywhere
   <div class="enb-slide-code"><div class="enb-section">Files on disk</div><div class="highlight"><pre><span></span>persistence/
     MyExperiment.parquet/
         _manifest.json                        2.1 KB
-        block_ee2554a47b744d9f8c68fe847c7e81c8.parquet   35.8 KB
+        block_bb86beff719f4337b7255082766e6773.parquet   35.6 KB
 </pre></div></div>
   <div class="enb-slide-plot"><div class="enb-section">How it is stored</div><svg viewBox="0 0 560 270" role="img" aria-label="A table is a folder with a manifest and immutable Parquet blocks" class="enb-diagram">
   <rect x="8" y="8" width="544" height="254" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
@@ -250,7 +250,7 @@ $ enb run                # in a container, the same everywhere
 </pre></div></div>
   <div class="enb-slide-plot"><div class="enb-section">Output</div><img src="_static/frontpage/gallery/table.png" alt="Tables for your paper, as an image and as LaTeX"></div>
 </figure>
-<figure class="enb-slide">
+<figure class="enb-slide enb-slide-stack">
   <h3 class="enb-slide-title enb-slide-title-wide" title="Each codec against a baseline">Example 4: Each codec against a baseline: the difference to LZMA level 5, by image size</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">analysis</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Analysis</span><span class="p">(</span><span class="n">experiment</span><span class="p">)</span>
 <span class="n">analysis</span><span class="o">.</span><span class="n">transform</span><span class="p">(</span><span class="s2">"four"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">df</span><span class="p">:</span> <span class="n">df</span><span class="p">[</span><span class="n">df</span><span class="o">.</span><span class="n">task_label</span><span class="o">.</span><span class="n">isin</span><span class="p">(</span>
@@ -291,7 +291,7 @@ $ enb run                # in a container, the same everywhere
 </pre></div></div>
   <div class="enb-slide-plot"><div class="enb-section">Output</div><img src="_static/frontpage/gallery/colormap.png" alt="Colormaps of a value over two columns"></div>
 </figure>
-<figure class="enb-slide">
+<figure class="enb-slide enb-slide-stack">
   <h3 class="enb-slide-title enb-slide-title-wide" title="Dictionaries: a line for every group, plus anything you want to add">Example 9: Most frequent words of each text (cells holding dictionaries), with a reference line and a note</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">collections</span>
 
