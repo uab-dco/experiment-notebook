@@ -11,7 +11,7 @@ Experiment Notebook (enb) user manual
    <div class="enb-hero">
      <img class="enb-hero-logo" src="_static/frontpage/enb_logo.png" alt="enb logo">
      <h1>Experiment NoteBook<sup>*</sup></h1>
-     <p class="enb-tagline">Reproducible computer science experiments</p>
+     <p class="enb-tagline">Reproducible computer experiments</p>
      <div class="enb-features" role="tablist">
        <button type="button" class="enb-feature enb-feature-active" data-panel="flexible"><strong>Flexible</strong><span>any computer-based experiment</span></button>
        <button type="button" class="enb-feature" data-panel="reproducible"><strong>Reproducible</strong><span>stages in containers</span></button>
