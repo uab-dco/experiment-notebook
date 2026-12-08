@@ -148,7 +148,7 @@ os.chdir(cwd)
 # The skill file for AI agents is served at _static/enb_skill.md (a stable URL). Its only source is the agent-skill
 # template plugin: refresh the copy here (test/test_agent_skill.py checks that both are identical).
 _skill_source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
-                             "enb", "plugins", "template_agent_skill", "enb_skill.md")
+                             "enb", "plugin", "template_agent_skill", "enb_skill.md")
 _skill_copy = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_static", "enb_skill.md")
 with open(_skill_source, "rb") as _source_file:
     _skill_bytes = _source_file.read()

@@ -9,7 +9,7 @@ Subpackages
 
    enb.compression
    enb.config
-   enb.plugins
+   enb.plugin
 
 Submodules
 ----------

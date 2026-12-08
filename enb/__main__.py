@@ -245,7 +245,7 @@ class PluginInstall(argparse.Action):
         assert " " not in plugin_name, \
             f"Plugin names cannot have spaces: {repr(plugin_name)}"
         try:
-            plugin = [p for p in enb.plugins.list_all_installables() if
+            plugin = [p for p in enb.plugin.list_all_installables() if
                       p.name == plugin_name][0]
         except IndexError:
             enb.logger.error(
@@ -260,7 +260,7 @@ class PluginInstall(argparse.Action):
             with open(os.path.join("plugins", "__init__.py"), "w"):
                 pass
         destination_dir = namespace.destination_dir or os.path.join("plugins", plugin_name)
-        if os.path.exists(destination_dir) and not issubclass(plugin, enb.plugins.Template):
+        if os.path.exists(destination_dir) and not issubclass(plugin, enb.plugin.Template):
             enb.logger.error(f"Error installing {repr(plugin.name)}.\n"
                              f"The destination dir {repr(destination_dir)} "
                              "already exists. Remove and try again.")
@@ -269,7 +269,7 @@ class PluginInstall(argparse.Action):
         # Install
         try:
             plugin.install(installation_dir=destination_dir)
-        except (SyntaxError, ValueError, enb.plugins.installable.PipInstallError) as ex:
+        except (SyntaxError, ValueError, enb.plugin.installable.PipInstallError) as ex:
             enb.logger.error(
                 f"Error installing plugin {repr(plugin_name)} into {repr(os.path.abspath(destination_dir))}. "
                 f"The following exception was raised:\n{ex}")
@@ -288,7 +288,7 @@ class PluginList(argparse.Action):
         provided queries.
         """
         # pylint: disable=no-self-use
-        query_list = [enb.plugins.installable.TAG_ALIASES.get(q.lower().strip(), q) for q in query_list]
+        query_list = [enb.plugin.installable.TAG_ALIASES.get(q.lower().strip(), q) for q in query_list]
         return any(query.lower() in installable.name.lower() or
                    (installable.label.lower()
                     and query in installable.label.lower()) or
@@ -305,7 +305,7 @@ class PluginList(argparse.Action):
             print("Note: `enb plugin list` is deprecated, use `enb install --list`.", file=sys.stderr)
         # Process input and obtain the list of installables (plugins)
         # that match the query (all if no query was presented)
-        all_installables = enb.plugins.list_all_installables()
+        all_installables = enb.plugin.list_all_installables()
         filtered_installables = [
             i for i in all_installables
             if self.installable_matches_querys(
@@ -341,8 +341,8 @@ class PluginList(argparse.Action):
         """Show the categories (tags) of the plugins, with how many there are in each one."""
         # pylint: disable=no-self-use
         print(f"There are {plugin_count} plugins and templates, in these categories (a plugin may be in several):\n")
-        tags = enb.plugins.installable.InstallableMeta.tag_to_installable
-        descriptions = enb.plugins.installable.tag_to_description
+        tags = enb.plugin.installable.InstallableMeta.tag_to_installable
+        descriptions = enb.plugin.installable.tag_to_description
         shown = [t for t in descriptions if t in tags] + sorted(t for t in tags if t not in descriptions)
         width = max(len(t) for t in shown)
         for tag in shown:
@@ -370,7 +370,7 @@ class PluginList(argparse.Action):
 
     def print_plugins_by_category(self, installables):
         """Print the `installables` in sections, one per category (tag), each one in alphabetical order."""
-        descriptions = enb.plugins.installable.tag_to_description
+        descriptions = enb.plugin.installable.tag_to_description
         tags = [t for t in descriptions if any(t in i.tags for i in installables)]
         for tag in tags:
             members = sorted((i for i in installables if tag in i.tags), key=lambda i: i.name.lower())

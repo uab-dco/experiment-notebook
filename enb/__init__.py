@@ -129,7 +129,11 @@ from .compression import pgm
 from .compression import tarlite
 
 # Plugin and template support
-from . import plugins
+from . import plugin
+from . import _plugins_alias
+
+_plugins_alias.install(plugin)
+plugins = plugin  # the former name of enb.plugin, still working
 from . import declarative
 from . import settings as _settings_module
 from .settings import Settings, settings

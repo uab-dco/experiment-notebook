@@ -35,7 +35,7 @@ class TestIniTemplates(unittest.TestCase):
     def test_install_short_and_full(self):
         for name, shorter in (("enb.ini", True), ("enb.full.ini", False)):
             with tempfile.TemporaryDirectory() as tmp:
-                enb.plugins.install(name, tmp, overwrite=True, automatic_import=False)
+                enb.plugin.install(name, tmp, overwrite=True, automatic_import=False)
                 with open(os.path.join(tmp, "enb.ini")) as installed:
                     text = installed.read()
                 self.assertTrue(all(not line.strip() or line.startswith("#") for line in text.splitlines()))

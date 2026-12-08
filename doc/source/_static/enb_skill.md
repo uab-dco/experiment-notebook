@@ -19,7 +19,7 @@ missing rows on the next run. Plots are drawn from that table. Follow these rule
 
 ```
 my_experiment/
-    s0_install.py      stage 0: only installs plugins (enb.plugins.install)
+    s0_install.py      stage 0: only installs plugins (enb.plugin.install)
     s1_compress.py     stage 1: experiment and its plots
     s1.5_tune.py       stages are ordered by their number, read as a decimal
     common.py          shared code (tasks, codecs, datasets): any .py without the s<N>_ prefix
@@ -136,7 +136,7 @@ class DeflateExperiment(enb.experiment.Experiment):
 ## Plugins
 
 - `enb install --list` shows the categories; `enb install --list -v` every plugin; `enb install --list zstd` searches.
-- `enb install <name> plugins/<name>` (or `enb.plugins.install("<name>")` in `s0_install.py`) installs a codec
+- `enb install <name> plugins/<name>` (or `enb.plugin.install("<name>")` in `s0_install.py`) installs a codec
   wrapper and its pip dependencies, and adds them to `dependencies.txt`. Use them before writing your own wrapper.
 - Native code (C, Rust) for a slow column function: `enb install native-c <dir>` or `enb install native-rust <dir>` give a
   library built with `make`, ctypes bindings for numpy arrays (no copies), an experiment and a benchmark. Load the library

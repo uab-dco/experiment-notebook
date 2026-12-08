@@ -6,11 +6,11 @@ import tempfile
 import unittest
 from unittest import mock
 
-import enb.plugins
-import enb.plugins.installable as installable
+import enb.plugin
+import enb.plugin.installable as installable
 
 
-class FakeInstallable(enb.plugins.Installable):
+class FakeInstallable(enb.plugin.Installable):
     name = None  # not listed as a real installable
     required_pip_modules = ["definitely-not-an-installed-package-xyz", "numpy>=0", "numpy>=99999"]
 
@@ -49,7 +49,7 @@ class TestInstallDependencies(unittest.TestCase):
         self.assertIn("definitely-not-an-installed-package-xyz", calls[0])
 
     def test_nothing_is_run_if_all_is_satisfied(self):
-        class Satisfied(enb.plugins.Installable):
+        class Satisfied(enb.plugin.Installable):
             name = None
             required_pip_modules = ["numpy>=0"]
 
@@ -59,7 +59,7 @@ class TestInstallDependencies(unittest.TestCase):
 
     def test_failure_suggests_a_separate_stage(self):
         with mock.patch.object(installable.subprocess, "getstatusoutput", lambda command: (1, "boom")):
-            with self.assertRaises(enb.plugins.PipInstallError) as context:
+            with self.assertRaises(enb.plugin.PipInstallError) as context:
                 FakeInstallable.install_required_pip_modules()
         self.assertIn("boom", str(context.exception))
         self.assertIn("s0_install.py", str(context.exception))
@@ -72,14 +72,14 @@ class TestInstallFromScripts(unittest.TestCase):
     def test_existing_plugin_only_updates_missing_dependencies(self):
         with tempfile.TemporaryDirectory() as target, \
                 mock.patch.object(installable, "get_installable_by_name", return_value=self.fake):
-            enb.plugins.install("fake", target_dir=target, automatic_import=False)
+            enb.plugin.install("fake", target_dir=target, automatic_import=False)
         self.fake.install.assert_not_called()
         self.fake.install_required_pip_modules.assert_called_once_with(only_unsatisfied=True)
 
     def test_update_can_be_disabled(self):
         with tempfile.TemporaryDirectory() as target, \
                 mock.patch.object(installable, "get_installable_by_name", return_value=self.fake):
-            enb.plugins.install("fake", target_dir=target, automatic_import=False, update_dependencies=False)
+            enb.plugin.install("fake", target_dir=target, automatic_import=False, update_dependencies=False)
         self.fake.install.assert_not_called()
         self.fake.install_required_pip_modules.assert_not_called()
 
@@ -87,7 +87,7 @@ class TestInstallFromScripts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as parent, \
                 mock.patch.object(installable, "get_installable_by_name", return_value=self.fake):
             target = os.path.join(parent, "new")
-            enb.plugins.install("fake", target_dir=target, automatic_import=False)
+            enb.plugin.install("fake", target_dir=target, automatic_import=False)
         self.fake.install.assert_called_once()
 
 

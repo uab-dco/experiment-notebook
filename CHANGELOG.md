@@ -2,6 +2,7 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Change (`enb.plugin`):** the package of plugins and templates is now `enb.plugin` (singular; `enb.plugin.install("huffman")`, `enb.plugin.Plugin`, `enb.plugin.Template`), so that it is not mistaken for the `plugins/` folder of a project. `enb.plugins` keeps working as an alias of the very same modules, so existing scripts and installed plugins need no change.
 - **New (templates with native code):** `enb install native-c <dir>` and `enb install native-rust <dir>` (tag `native` in `enb install --list`) install a small C library (built with `make`) or Rust crate (a `cdylib` with no external crates, built with `cargo`), `ctypes` bindings that pass numpy arrays to it without copying (any dtype of eight, contiguity and byte order handled, return codes turned into exceptions, panics caught in Rust, GIL released), an `Experiment` and `ExperimentTask` whose columns call the kernels from enb's worker processes, a declarative script with plots, a micro-benchmark (native vs numpy vs pure Python), a self-check and a README with the ownership, thread and error-handling rules and how to adapt it to C++ or to PyO3. Without a compiler or `cargo` the installation still copies the files, says what to install, and the example falls back to numpy. New manual page "Native code (C, C++, Rust) in your experiments" (`native_code`).
 - **New (option `--keep_removed_columns`):** by default, the stored columns that a table no longer defines are dropped from its persistence the next time rows are stored (columns that are added are always computed). With this option (or `keep_removed_columns = True` in an `enb.ini`) they are kept: rows stored later leave them empty and the stored rows keep their values. `enb check` tells which stored columns are no longer defined and what will happen to them.
 - **New (`enb check` reports the state of the tables and the plots):** besides the datasets, `enb check` now tells, for every table of the script, what its persistence has stored (rows and size on disk; for tables with a dataset, how many of the rows that `get_df()` would compute are already stored; columns that are new or no longer defined; columns with empty cells that will be computed again), and lists the plots. Nothing is computed: only the manifest and the keys of the stored rows are read (`ATable.persistence_status()`, which can be called from any script). An `Experiment` no longer computes its file properties in check mode.
@@ -30,8 +31,8 @@
 - **Change (`enb install --list`):** without arguments it shows only the categories (tags) of the plugins and how many each has; `-v` lists the plugins of each category alphabetically; a query (e.g. `enb install --list zip`) lists the matching plugins, with their details (authors, URLs, ...) with `-vv`. The tags `codec` and `data compression` are now `compression`, and `project` is `template` (the old names still work in queries). The `Ignoring import error in plugin_...` messages are not shown any more.
 - **Change (progress panel, done):** the line of each host once the computation is done shows only `Avg. Jobs`, `Avg. CPU` and `Peak RAM` (no swap). `TableProgress.summary` still has the peak swap.
 - **Fix (colormaps):** the bins of `ScalarNumeric2DAnalyzer` colormaps without data were drawn as a value of zero (the lowest color); they are now empty (transparent, `no_data_color`). `bad_data_color` applies only to the values above the maximum.
-- **Change (`enb install` updates the dependencies):** the pip dependencies of a plugin or template are installed with `pip install --upgrade`, so they are up to date. A pip failure now stops with `enb.plugins.PipInstallError` (a clean message in the CLI) that suggests doing the installation in a stage of its own.
-- **Change (`enb.plugins.install` from scripts):** when the plugin is already present, the dependencies that are missing, or whose version does not satisfy the requirement, are installed (nothing is downloaded if they are fine); new parameter `update_dependencies` (default True). The page about stages documents installing in a separate `s0_install.py` stage.
+- **Change (`enb install` updates the dependencies):** the pip dependencies of a plugin or template are installed with `pip install --upgrade`, so they are up to date. A pip failure now stops with `enb.plugin.PipInstallError` (a clean message in the CLI) that suggests doing the installation in a stage of its own.
+- **Change (`enb.plugin.install` from scripts):** when the plugin is already present, the dependencies that are missing, or whose version does not satisfy the requirement, are installed (nothing is downloaded if they are fine); new parameter `update_dependencies` (default True). The page about stages documents installing in a separate `s0_install.py` stage.
 - **Documentation:** the cluster page (`cluster_setup`) is rewritten for `enb run --ssh_csv`: requirements, the cluster CSV, running, data outside the project, firewall, troubleshooting and how to move from the former mechanism.
 - **Change (former cluster CSV format removed):** a cluster CSV with the columns `head_ip`, `node_interface` or `head_interface` (one row per remote node, the head not included) is no longer read: it stops with an error that explains the current format (one row per node, the head included, with the columns `address` and `node_ip` and optionally `cpu_limit`, `datasets`, `image` and `engine`; the same file in every node). Remove those columns and add a row for the head.
 - **Change (in-process cluster mode removed; use `enb run --ssh_csv`):** a script that is not started by `enb run` no longer starts a ray head and connects to the nodes of a cluster CSV itself (with `ssh`, `sshfs` and `dpipe`, using the columns `ssh_user`, `ssh_port` and `local_ssh_file`, and `enb.parallel_ray.RemoteNode`). If such a script gets a cluster CSV (`--ssh_csv`, `--ssh_cluster_csv_path` or `ssh_cluster_csv_path` in an `.ini` file), it stops at startup with a message that says to run it with `enb run <stage> --ssh_csv <file>`; set `ssh_cluster_csv_path = None` (or do not select a cluster) to run on one computer.
@@ -172,7 +173,7 @@
   differently-implemented `ppm_to_raw` of the `template_ppm_to_raw` plugin, which is untouched).
 - `jinja2` is no longer a core dependency: it is only needed by the `Template` plugin mechanism
   (`enb plugin install <a template> <dir>`), which now declares it as a `required_pip_modules` of
-  `enb.plugins.Template` (installed automatically, same as `h5py`/`sortedcontainers` for their
+  `enb.plugin.Template` (installed automatically, same as `h5py`/`sortedcontainers` for their
   plugins) instead of being imported at `enb` import time. New `Installable.install_required_pip_modules()`
   factors out that pip-install + project-`dependencies.txt`-sync step so `Template.install()` (which
   does not call `super().install()`) can call it too.
@@ -631,7 +632,7 @@ This is done automatically if installed from pip.
         - arithmetic codec (`arithmetic_codec`)
         - a non-block-adaptive huffman codec (`huffman`)
         - SPECK (`speck`)
-    - Added the `enb.plugins.install` method that ensures a plugin is installed and is able to automatically import it.
+    - Added the `enb.plugin.install` method that ensures a plugin is installed and is able to automatically import it.
       Check out `enb plugin list` for all plugins available in this fashion.
 
 * General improvements
@@ -786,7 +787,7 @@ Improvements and other changes
       them. This has great potential for both analysis and plotting.
 
     - Some core plugins are now automatically included with `enb` distributions. That is, you will find them
-      at `enb/plugins`, where `enb/` is the installation destination folder (e.g., your venv). However, integration is
+      at `enb/plugin`, where `enb/` is the installation destination folder (e.g., your venv). However, integration is
       not yet complete, and **plugins still need to be manually built**. To facilitate the task,
       the `build_all_plugins.sh` script has been temporarily included as well.
 

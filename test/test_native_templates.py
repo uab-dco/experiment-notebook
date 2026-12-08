@@ -21,7 +21,7 @@ from unittest import mock
 
 import numpy as np
 
-import enb.plugins
+import enb.plugin
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PYTHON_PATH_ENV = dict(os.environ, PYTHONPATH=ENB_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
@@ -144,7 +144,7 @@ class NativeTemplateTests:
         status, output = enb_cli("install", "--list", "native", cwd=self.tmp.name)
         self.assertEqual(0, status, output)
         self.assertIn(f" {self.template_name} :: ", output)
-        installable = enb.plugins.get_installable_by_name(self.template_name)
+        installable = enb.plugin.get_installable_by_name(self.template_name)
         self.assertLessEqual({"native", "template"}, installable.tags)
         self.assertEqual([], installable.required_pip_modules)
 
@@ -185,7 +185,7 @@ class TestWithoutToolchain(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         target = os.path.join(tmp.name, "project")
         with mock.patch("shutil.which", return_value=None), mock.patch.object(enb.logger, "warn") as warn:
-            enb.plugins.get_installable_by_name(name).install(installation_dir=target)
+            enb.plugin.get_installable_by_name(name).install(installation_dir=target)
         return target, "\n".join(str(call.args[0]) for call in warn.call_args_list if call.args)
 
     def test_c_without_compiler(self):

@@ -6,7 +6,7 @@ Basic workflow: |ATable|
 ========================
 
 This page explains the most basic workflow with ``enb`` with a
-`simple example <https://github.com/miguelinux314/experiment-notebook/tree/dev/enb/plugins/template_basic_workflow_example>`_.
+`simple example <https://github.com/miguelinux314/experiment-notebook/tree/dev/enb/plugin/template_basic_workflow_example>`_.
 In this example, |ATable| is subclassed to gather some statistics about a text corpus.
 You can look at the sources in that link, or install a self-contained version with::
 
@@ -208,7 +208,7 @@ plots are still declared with a single line each:
     analysis.transform("long_articles", lambda df: df[df.line_count > 400])
     analysis.plot(enb.Histogram("word_count"), transform="long_articles")
 
-A sample plot produced by this `full script <https://raw.githubusercontent.com/miguelinux314/experiment-notebook/master/enb/plugins/template_basic_workflow_example/basic_workflow.py>`_ is shown next.
+A sample plot produced by this `full script <https://raw.githubusercontent.com/miguelinux314/experiment-notebook/master/enb/plugin/template_basic_workflow_example/basic_workflow.py>`_ is shown next.
 
 .. figure:: _static/basic_workflow/ScalarNumericAnalyzer_word_count_groupby-status_histogram.png
     :width: 100%
@@ -301,7 +301,7 @@ columns. In general, to employ it:
 
 |
 
-Putting everything together, here's the `full source code <https://raw.githubusercontent.com/miguelinux314/experiment-notebook/master/enb/plugins/template_basic_workflow_example/basic_workflow.py>`_
+Putting everything together, here's the `full source code <https://raw.githubusercontent.com/miguelinux314/experiment-notebook/master/enb/plugin/template_basic_workflow_example/basic_workflow.py>`_
 of this basic workflow example:
 
 .. code-block:: python

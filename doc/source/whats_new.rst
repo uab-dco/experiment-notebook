@@ -60,6 +60,8 @@ Renamed
      - ``min_ram_scale`` (the old name still works, with a warning)
    * - ``enb plugin install`` and ``enb plugin list``
      - ``enb install <name> [dir]`` and ``enb install --list`` (the old ones still work, hidden, with a note)
+   * - ``enb.plugins`` (the package)
+     - ``enb.plugin`` (the old name still works as an alias of the same modules)
    * - ``enb export-csv``
      - ``enb csv``
    * - tags ``codec`` and ``data compression``; ``project``
