@@ -257,3 +257,16 @@ body:has(.enb-hero) .wy-nav-content { max-width: none; }
     body:has(.enb-front) .wy-nav-side { display: none; }
     body:has(.enb-front) .wy-nav-content-wrap { margin-left: 0; }
 }
+/* Output shown under the code, and diagrams */
+.enb-slide-plot:empty { display: none; }
+.enb-slide:has(.enb-slide-plot:empty) { grid-template-columns: minmax(0, 1fr); }
+.enb-slide-code .enb-output {
+    margin: 0.5em 0 0 0; padding: 0.5em 0.8em; background: #f4f1f6; color: #3f3f3f; border-left: 4px solid #835b96;
+    border-radius: 0 6px 6px 0; font-size: 0.74em; line-height: 1.35; overflow-x: auto; white-space: pre;
+}
+.enb-diagram { display: block; width: 100%; height: auto; max-height: 22em; }
+.enb-diagram .d-title { font: bold 15px "Roboto Slab", serif; fill: #3f3f3f; }
+.enb-diagram .d-strong { font: bold 14px "Lato", sans-serif; fill: #3f3f3f; }
+.enb-diagram .d-small { font: 12px "Lato", sans-serif; fill: #4e4a4a; }
+.enb-diagram .d-block rect { fill: #ffffff; stroke: #835b96; stroke-width: 2; }
+.enb-diagram .d-block.d-new rect { fill: #fff2d1; stroke: #f3ac05; stroke-dasharray: 6 4; }

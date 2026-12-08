@@ -32,14 +32,24 @@ WIDTH = 1000
 # Not shown in the page: the imports and the codecs of the zip plugin (installed with `enb install zip plugins`).
 PRELUDE = '''\
 import glob
+import numpy as np
 import enb
 from plugins import LZ77Huffman, LZMA, BZIP2
 '''
 
-# Code slides that produce a figure. They run in order, in one folder, sharing the persistence and the variables.
-# name, caption, output file pattern, code (what the reader sees is exactly what runs, after the prelude).
-CODE_SLIDES = [
-    ("texts", "Your own experiment: columns are methods", "*scatter*", '''\
+# Everything that runs, in order, in one folder, sharing the persistence and the variables. Each entry:
+# name, caption, code (what the reader sees is exactly what runs, after the prelude), the pattern of the png it
+# produces (or None), and an expression whose value is shown as the output (or None).
+RUNS = [
+    ("pi", "Not only files: an experiment can be anything computable", None, "df.reset_index(drop=True)[['index', 'estimate']]", '''\
+class MonteCarloPi(enb.atable.ATable):
+    def column_estimate(self, index, row):
+        points = np.random.rand(index, 2)
+        return 4 * np.mean(np.hypot(*points.T) < 1)
+
+df = MonteCarloPi().get_df(target_indices=[10, 1000, 100000])
+'''),
+    ("texts", "A table whose rows are files and whose columns are Python methods", None, "df.reset_index(drop=True)[['index', 'lines', 'words']].head(5)", '''\
 class TextStats(enb.atable.ATable):
     def column_lines(self, index, row):
         return len(open(index).read().splitlines())
@@ -48,53 +58,72 @@ class TextStats(enb.atable.ATable):
         return len(open(index).read().split())
 
 df = TextStats().get_df(target_indices=glob.glob("texts/*.txt"))
-
-enb.aanalysis.TwoNumericAnalyzer().get_df(
-    full_df=df, target_columns=[("lines", "words")],
-    selected_render_modes="scatter")
 '''),
-    ("hbar", "Provided experiments: lossless compression of your images", "*hbar*", '''\
+    ("provided", "Provided experiments: codecs on your images, measured for you", None, "df.reset_index(drop=True)[['task_label', 'bpppc', 'compression_ratio', 'compression_time_seconds']].head(6)", '''\
 codecs = [LZ77Huffman(), LZMA(), BZIP2()]
 df = enb.icompression.LosslessCompressionExperiment(codecs=codecs).get_df()
-
-enb.aanalysis.ScalarNumericAnalyzer().get_df(
-    full_df=df, target_columns=["bpppc"], group_by="task_label",
-    selected_render_modes="hbar")
 '''),
-    ("scatter", "Any two columns: rate against time, one color per codec", "*scatter*", '''\
-enb.aanalysis.TwoNumericAnalyzer().get_df(
-    full_df=df, target_columns=[("bpppc", "compression_time_seconds")],
-    group_by="task_label", legend_column_count=3,
-    selected_render_modes="scatter")
+    ("sweep", "Sweep a parameter: one task per value", None, "sweep.reset_index(drop=True)[['task_label', 'bpppc']].groupby('task_label').mean()", '''\
+levels = [LZMA(compression_level=level) for level in (1, 5, 9)]
+sweep = enb.icompression.LosslessCompressionExperiment(codecs=levels).get_df()
 '''),
-    ("boxplot", "Extend them: subclass and add your own columns", "*boxplot*", '''\
+    ("subclass", "Extend them: subclass and add your own columns", None, "df.reset_index(drop=True)[['task_label', 'compression_ratio', 'space_saving_percent']].head(6)", '''\
 class MyExperiment(enb.icompression.LosslessCompressionExperiment):
     def column_space_saving_percent(self, index, row):
         return 100 * (1 - 1 / row["compression_ratio_dr"])
 
 df = MyExperiment(codecs=codecs).get_df()  # only the new column is computed
-
+'''),
+    ("hbar", "Bars: the mean of a column for each group", "*hbar*", None, '''\
+enb.aanalysis.ScalarNumericAnalyzer().get_df(
+    full_df=df, target_columns=["bpppc"], group_by="task_label",
+    selected_render_modes="hbar")
+'''),
+    ("scatter", "Any two columns: rate against time, one color per codec", "*scatter*", None, '''\
+enb.aanalysis.TwoNumericAnalyzer().get_df(
+    full_df=df, target_columns=[("bpppc", "compression_time_seconds")],
+    group_by="task_label", legend_column_count=3,
+    selected_render_modes="scatter")
+'''),
+    ("boxplot", "Boxplots, with the individual samples", "*boxplot*", None, '''\
 analyzer = enb.aanalysis.ScalarNumericAnalyzer()
 analyzer.show_individual_samples = True
 analyzer.get_df(
     full_df=df, target_columns=["space_saving_percent"],
     group_by="task_label", selected_render_modes="boxplot")
 '''),
-    ("histogram", "Distributions, grouped by any column", "*histogram*", '''\
+    ("histogram", "Distributions, grouped by any column", "*histogram*", None, '''\
 enb.aanalysis.ScalarNumericAnalyzer().get_df(
     full_df=df, target_columns=["space_saving_percent"],
     group_by="type_name", combine_groups=True,
     selected_render_modes="histogram")
 '''),
-    ("table", "Tables for your paper, as an image and as LaTeX", "*table*", '''\
+    ("line", "Lines, one per group", "*line*", None, '''\
+enb.aanalysis.TwoNumericAnalyzer().get_df(
+    full_df=df, target_columns=[("entropy_1B_bps", "bpppc")],
+    group_by="task_label", selected_render_modes="line")
+'''),
+    ("colormap", "Colormaps of a value over two columns", "*colormap*", None, '''\
+enb.aanalysis.ScalarNumeric2DAnalyzer().get_df(
+    full_df=df,
+    target_columns=[("entropy_1B_bps", "compression_time_seconds", "bpppc")])
+'''),
+    ("table", "Tables for your paper, as an image and as LaTeX", "*table*", None, '''\
 enb.aanalysis.ScalarNumericJointAnalyzer().get_df(
     full_df=df,
     target_columns=[("task_label", "type_name", "compression_ratio")])
 '''),
+    ("ieee", "Styles: the same plot for an IEEE paper", "*boxplot*", None, '''\
+analyzer.get_df(
+    full_df=df, target_columns=["space_saving_percent"],
+    group_by="task_label", style_list=["ieee"],
+    fig_width=3.5, selected_render_modes="boxplot")
+'''),
 ]
 
-# Slides that do not run code: shown with their own code-like text (lexer: text, or bash) and side content in html.
 GIF = '<img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: two stages and one increment">'
+
+# Slides that do not run code: their own code-like text (lexer: text, or bash) and html at the side.
 OTHER_SLIDES = {
     "layout": dict(
         title="A project is a folder of stages",
@@ -116,25 +145,6 @@ $ enb clean        # remove what enb run keeps
   <li>Every stage runs in the same container image, with the pinned versions of its dependencies.</li>
   <li>Inputs, results and plots live in the project folder.</li>
   <li>The same project runs on one computer or on a cluster: <code>enb run --ssh_csv</code>.</li>
-</ul>'''),
-    "persist": dict(
-        title="Results are stored as Parquet, and exported on demand",
-        lexer="text",
-        code='''\
-persistence/
-    CompressionExperiment.parquet/
-analysis/
-    ..._table.tex
-plots/
-    ..._hbar.pdf
-    ..._scatter.png
-
-$ enb csv          # tables to CSV
-''',
-        side='''<ul class="enb-points">
-  <li>Parquet: open it with pandas, R, Spark or any other Parquet reader.</li>
-  <li>CSV, LaTeX tables and PDF or PNG figures, ready to attach to a paper.</li>
-  <li>Share the project folder: whoever gets it can inspect the raw data.</li>
 </ul>'''),
     "progress": dict(
         title="A live box while it runs, on every computer",
@@ -159,16 +169,44 @@ $ enb run s1     # analysis of all 96
         lexer=None, code=None, side=GIF),
 }
 
-# Panels: key, the slides each button of the banner shows (names of CODE_SLIDES or OTHER_SLIDES)
+# Panels: key, the slides each button of the banner shows (names of RUNS, OTHER_SLIDES, or the store slides)
 PANELS = [
-    ("flexible", ["texts", "hbar", "boxplot"]),
+    ("flexible", ["pi", "texts", "provided", "sweep", "subclass"]),
     ("reproducible", ["layout", "progress"]),
-    ("disseminable", ["persist", "table"]),
-    ("plotting", ["hbar", "scatter", "boxplot", "histogram", "table"]),
+    ("disseminable", ["store_blocks", "store_copy", "table"]),
+    ("plotting", ["hbar", "scatter", "boxplot", "histogram", "line", "colormap", "table", "ieee"]),
     ("progress", ["progress", "resume_gif"]),
     ("resumable", ["resume", "resume_gif"]),
 ]
 
+SVG_BLOCKS = '''<svg viewBox="0 0 560 270" role="img" aria-label="A table is a folder with a manifest and immutable Parquet blocks" class="enb-diagram">
+  <rect x="8" y="8" width="544" height="254" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
+  <text x="24" y="36" class="d-title">persistence/MyTable.parquet/</text>
+  <rect x="24" y="52" width="512" height="52" rx="8" fill="#f3ac05"/>
+  <text x="40" y="74" class="d-strong">_manifest.json</text>
+  <text x="40" y="94" class="d-small">the live blocks, the columns and their kinds; replaced atomically</text>
+  <g class="d-block"><rect x="24" y="124" width="160" height="92" rx="8"/><text x="40" y="152" class="d-strong">block 1</text><text x="40" y="174" class="d-small">rows 1 to 32 768</text><text x="40" y="194" class="d-small">immutable</text></g>
+  <g class="d-block"><rect x="200" y="124" width="160" height="92" rx="8"/><text x="216" y="152" class="d-strong">block 2</text><text x="216" y="174" class="d-small">rows 32 769 to 65 536</text><text x="216" y="194" class="d-small">immutable</text></g>
+  <g class="d-block d-new"><rect x="376" y="124" width="160" height="92" rx="8"/><text x="392" y="152" class="d-strong">block 3</text><text x="392" y="174" class="d-small">new rows are appended</text><text x="392" y="194" class="d-small">in a new block</text></g>
+  <text x="24" y="244" class="d-small">Parquet, zstd-compressed. 32 768 rows per block by default; a killed run never leaves a half-written table.</text>
+</svg>'''
+
+SVG_COPY = '''<svg viewBox="0 0 560 270" role="img" aria-label="Copy the folder to another computer and read it with any Parquet tool" class="enb-diagram">
+  <rect x="8" y="40" width="190" height="190" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
+  <text x="24" y="70" class="d-title">your computer</text>
+  <rect x="24" y="86" width="158" height="52" rx="8" fill="#f3ac05"/><text x="36" y="108" class="d-strong">my_project/</text><text x="36" y="127" class="d-small">persistence/ plots/</text>
+  <text x="24" y="170" class="d-small">computed once,</text><text x="24" y="190" class="d-small">stored as you go</text>
+  <path d="M206 135 H 354" stroke="#3f3f3f" stroke-width="3" fill="none" marker-end="url(#arrow)"/>
+  <text x="212" y="120" class="d-strong">just copy it</text>
+  <text x="212" y="158" class="d-small">cp, rsync, scp,</text><text x="212" y="176" class="d-small">a shared folder...</text>
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#3f3f3f"/></marker></defs>
+  <rect x="362" y="40" width="190" height="190" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
+  <text x="378" y="70" class="d-title">anyone else</text>
+  <g class="d-block"><rect x="378" y="84" width="158" height="30" rx="6"/><text x="390" y="104" class="d-small">pandas, R, Spark, DuckDB</text></g>
+  <g class="d-block"><rect x="378" y="124" width="158" height="30" rx="6"/><text x="390" y="144" class="d-small">any Parquet reader</text></g>
+  <g class="d-block d-new"><rect x="378" y="164" width="158" height="30" rx="6"/><text x="390" y="184" class="d-small">enb: continues from it</text></g>
+  <text x="378" y="216" class="d-small">no database, no export step</text>
+</svg>'''
 
 def highlight(code, lexer="python"):
     lexer = {"python": pygments.lexers.PythonLexer(), "bash": pygments.lexers.BashLexer(),
@@ -177,23 +215,26 @@ def highlight(code, lexer="python"):
 
 
 def make_data(folder):
-    """Six synthetic raw images (8 and 16 bits, named with their geometry as enb expects), twelve text files, and the
+    """24 synthetic raw images (8 and 16 bits, named with their geometry as enb expects), twelve text files, and the
     zip plugin."""
     import numpy as np
     rng = np.random.default_rng(3)
-    y, x = np.mgrid[0:256, 0:256]
-    images = dict(
-        gradient=(x * 0.6 + y * 0.4 + rng.normal(0, 3, x.shape), "u1", "u8be"),
-        noisy=(128 + rng.normal(0, 40, x.shape), "u1", "u8be"),
-        rings=(128 + 90 * np.sin(np.hypot(x - 128, y - 128) / 9) + rng.normal(0, 6, x.shape), "u1", "u8be"),
-        stripes=(128 + 100 * np.sign(np.sin(x / 11)) + rng.normal(0, 2, x.shape), "u1", "u8be"),
-        smooth16=(20000 + 15000 * np.sin(x / 40) * np.cos(y / 55) + rng.normal(0, 30, x.shape), "<u2", "u16le"),
-        sensor16=(9000 + rng.gamma(2, 500, x.shape), "<u2", "u16le"))
+    y, x = np.mgrid[0:192, 0:192]
+    makers = dict(
+        gradient=lambda r: x * r.uniform(0.3, 0.9) + y * r.uniform(0.1, 0.6) + r.normal(0, r.uniform(1, 8), x.shape),
+        noisy=lambda r: 128 + r.normal(0, r.uniform(8, 60), x.shape),
+        rings=lambda r: 128 + 90 * np.sin(np.hypot(x - 96, y - 96) / r.uniform(4, 14)) + r.normal(0, r.uniform(2, 14), x.shape),
+        stripes=lambda r: 128 + 100 * np.sign(np.sin(x / r.uniform(5, 20))) + r.normal(0, r.uniform(1, 10), x.shape))
     os.makedirs(os.path.join(folder, "datasets"))
-    for name, (data, dtype, type_name) in images.items():
-        bits = 8 if dtype == "u1" else 16
-        data.clip(0, 2 ** bits - 1).astype(dtype).tofile(
-            os.path.join(folder, "datasets", f"{name}-{type_name}-1x256x256.raw"))
+    for i in range(24):
+        kind = list(makers)[i % 4]
+        data = makers[kind](rng)
+        sixteen = i % 3 == 2
+        if sixteen:
+            data = data * 250 + rng.normal(0, 40, x.shape)
+        dtype, type_name = ("<u2", "u16le") if sixteen else ("u1", "u8be")
+        data.clip(0, 2 ** (16 if sixteen else 8) - 1).astype(dtype).tofile(
+            os.path.join(folder, "datasets", f"{kind}{i:02d}-{type_name}-1x192x192.raw"))
     os.makedirs(os.path.join(folder, "texts"))
     words = "the of and to in is that for it as was with be by on not he this are or his from at which".split()
     for i in range(12):
@@ -206,28 +247,37 @@ def make_data(folder):
                    stderr=subprocess.DEVNULL)
 
 
-def run_example(name, pattern, code, folder, namespace, hidden=""):
-    """Execute the code in the shared folder and return the path of the (png) figure it wrote."""
+def run_example(name, pattern, code, show, folder, namespace, hidden=""):
+    """Execute the code in the shared folder. Return the path of the (png) figure it wrote (or None) and the text
+    of the expression `show` (or None)."""
     import enb
-    cwd = os.getcwd()
-    os.chdir(folder)
-    try:
-        enb.config.options.plot_dir = os.path.join(folder, "plots", name)
-        enb.config.options.analysis_dir = os.path.join(folder, "analysis", name)
-        enb.config.options.persistence_dir = os.path.join(folder, "persistence")
-        enb.config.options.base_dataset_dir = os.path.join(folder, "datasets")
+    import pandas as pd
+    enb.config.options.plot_dir = os.path.join(folder, "plots", name)
+    enb.config.options.analysis_dir = os.path.join(folder, "analysis", name)
+    enb.config.options.persistence_dir = os.path.join(folder, "persistence")
+    enb.config.options.base_dataset_dir = os.path.join(folder, "datasets")
+    if folder not in sys.path:
         sys.path.insert(0, folder)
-        exec(compile(hidden + code, f"<{name}>", "exec"), namespace)
-    finally:
-        os.chdir(cwd)
-    found = sorted(glob.glob(os.path.join(folder, "plots", name, "**", pattern + ".png"), recursive=True))
-    if not found:
-        raise RuntimeError(f"Example {name} did not write a png matching {pattern}")
-    return found[0]
+    exec(compile(hidden + code, f"<{name}>", "exec"), namespace)
+    output = None
+    if show:
+        with pd.option_context("display.width", 78, "display.max_columns", 8, "display.precision", 3,
+                               "display.max_colwidth", 30):
+            output = str(eval(show, namespace))
+    figure = None
+    if pattern:
+        found = sorted(glob.glob(os.path.join(folder, "plots", name, "**", pattern + ".png"), recursive=True))
+        if not found:
+            raise RuntimeError(f"Example {name} did not write a png matching {pattern}")
+        figure = found[0]
+    return figure, output
 
 
-def slide_html(title, code_html, side_html, wide=False):
-    code_block = f'<div class="enb-slide-code">{code_html}</div>' if code_html else ""
+def slide_html(title, code_html, side_html, output=None, wide=False):
+    code_block = ""
+    if code_html:
+        code_block = f'<div class="enb-slide-code">{code_html}' \
+                     + (f'<pre class="enb-output">{html.escape(output)}</pre>' if output else "") + "</div>"
     return f'''<figure class="enb-slide{" enb-slide-wide" if wide else ""}">
   {code_block}
   <div class="enb-slide-plot">{side_html}</div>
@@ -244,6 +294,20 @@ def carousel_html(key, slides):
             '</div>\n</div>\n</div>\n')
 
 
+def store_listing(folder):
+    """The real content of the persistence folder of the compression experiment, as a tree with file sizes."""
+    lines = ["persistence/"]
+    for table in sorted(os.listdir(os.path.join(folder, "persistence"))):
+        path = os.path.join(folder, "persistence", table)
+        if not os.path.isdir(path):
+            continue
+        lines.append(f"    {table}/")
+        for name in sorted(os.listdir(path)):
+            size = os.path.getsize(os.path.join(path, name))
+            lines.append(f"        {name:<34} {size / 1024:6.1f} KB")
+    return "\n".join(lines) + "\n"
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     by_name = {}
@@ -251,23 +315,45 @@ def main():
         make_data(workdir)
         os.chdir(workdir)  # the worker processes (created later) inherit it: the shown relative paths work
         namespace = {"__name__": "__main__"}
-        for index, (name, title, pattern, code) in enumerate(CODE_SLIDES):
-            figure = Image.open(run_example(name, pattern, code, workdir, namespace,
-                                            PRELUDE if index == 0 else "")).convert("RGBA")
-            background = Image.new("RGBA", figure.size, "white")
-            background.alpha_composite(figure)
-            figure = background.convert("RGB")
-            figure = figure.resize((WIDTH, int(figure.height * WIDTH / figure.width)), Image.LANCZOS)
-            figure = figure.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
-            figure.save(os.path.join(OUT_DIR, f"{name}.png"), optimize=True)
-            by_name[name] = slide_html(
-                title, highlight(code),
-                f'<img src="_static/frontpage/gallery/{name}.png" alt="{html.escape(title)}">')
+        for index, (name, title, code_unused, pattern, show, code) in enumerate(
+                [(r[0], r[1], None, r[2], r[3], r[4]) for r in RUNS]):
+            figure_path, output = run_example(name, pattern, code, show, workdir, namespace,
+                                              PRELUDE if index == 0 else "")
+            if figure_path:
+                figure = Image.open(figure_path).convert("RGBA")
+                background = Image.new("RGBA", figure.size, "white")
+                background.alpha_composite(figure)
+                figure = background.convert("RGB")
+                figure = figure.resize((WIDTH, int(figure.height * WIDTH / figure.width)), Image.LANCZOS)
+                figure = figure.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+                figure.save(os.path.join(OUT_DIR, f"{name}.png"), optimize=True)
+                side = f'<img src="_static/frontpage/gallery/{name}.png" alt="{html.escape(title)}">'
+            else:
+                side = '<div class="enb-output-note">Result:</div>' if False else ""
+            by_name[name] = (title, code, output, side)
+        # The persistence folder, as it was really written, and read back with plain pandas
+        import pandas as pd
+        store = next(d for d in os.listdir(os.path.join(workdir, "persistence")) if "Compression" in d)
+        read_code = f'import pandas as pd\n\ndf = pd.read_parquet("persistence/{store}")\nprint(df.shape)\n'
+        shape = pd.read_parquet(os.path.join(workdir, "persistence", store)).shape
+        listing = store_listing(workdir)
+    html_slides = {}
+    for name, (title, code, output, side) in by_name.items():
+        if side:
+            html_slides[name] = slide_html(title, highlight(code), side)
+        else:  # code with its real output, on the left; nothing at the side
+            html_slides[name] = slide_html(title, highlight(code), "", output=output, wide=False)
+    html_slides["store_blocks"] = slide_html(
+        "A table is a folder: a manifest and immutable Parquet blocks (this is the real folder of the experiment)",
+        highlight(listing, "text"), SVG_BLOCKS)
+    html_slides["store_copy"] = slide_html(
+        "Copy the folder, and anything that reads Parquet can use it",
+        highlight(read_code), SVG_COPY, output=f"{shape}")
     for name, slide in OTHER_SLIDES.items():
-        by_name[name] = slide_html(slide["title"], highlight(slide["code"], slide["lexer"]) if slide["code"] else "",
-                                   slide["side"], wide=not slide["code"])
+        html_slides[name] = slide_html(slide["title"], highlight(slide["code"], slide["lexer"]) if slide["code"] else "",
+                                       slide["side"], wide=not slide["code"])
     with open(HTML_PATH, "w", encoding="utf-8") as file:
-        file.write("".join(carousel_html(key, [by_name[n] for n in names]) for key, names in PANELS))
+        file.write("".join(carousel_html(key, [html_slides[n] for n in names]) for key, names in PANELS))
     print(f"Wrote {len(PANELS)} panels to {HTML_PATH}")
 
 
