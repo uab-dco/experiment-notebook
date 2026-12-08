@@ -60,7 +60,7 @@ Experiment Notebook (enb) user manual
        <h2>Live reports</h2>
        <p>While it computes, <code>enb</code> shows the rows done, the speed and the time left, and the jobs, CPU, RAM,
           swap and disk of every computer.</p>
-       <img src="_static/frontpage/live_report.svg" alt="The live progress box of enb with two computers">
+       <img src="_static/frontpage/live_report.gif" alt="The live progress box of enb with two computers, animated">
      </a>
 
    </div>

@@ -2,6 +2,7 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Documentation:** the front page shows an animated GIF of the live progress box (recorded from the real panel).
 - **Fix:** installing a plugin with a version requirement such as `jinja2>=3.1.2` wrote a file named `=3.1.2` in the current folder (the pip command was not quoted for the shell) and installed the package without the version bound.
 - **New `ieee` plot style** (`style_list = ["ieee"]`): Times-like 8 pt text inside the figures, embedded TrueType fonts and thin lines for IEEE publications; use it with `fig_width = 3.5` (one column) or `7.16`, `show_grid` and `show_subgrid`.
 - **Fix:** `show_subgrid` raised `UnboundLocalError` when both axes had custom tick labels.
