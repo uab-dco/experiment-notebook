@@ -1,66 +1,90 @@
-.. Experiment Notebook documentation master file, created by
-   sphinx-quickstart on Wed Apr  1 11:33:35 2020.
-   You can adapt this file completely to your liking, but it should at least
-   contain the root `toctree` directive.
+.. Experiment Notebook documentation master file.
+
+.. rst-class:: enb-hidden-title
 
 Experiment Notebook (enb) user manual
 =====================================
 
+.. raw:: html
+
+   <div class="enb-hero">
+     <img class="enb-hero-logo" src="_static/frontpage/enb_logo.png" alt="enb logo">
+     <div class="enb-hero-text">
+       <h1>Experiment Notebook</h1>
+       <p class="enb-tagline">Focus on what is new in your experiment.<br>
+          <code>enb</code> deals with the repetitive stuff.</p>
+       <p class="enb-buttons">
+         <a class="enb-button enb-button-main" href="installation.html">Install</a>
+         <a class="enb-button" href="basic_workflow.html">Tutorial</a>
+         <a class="enb-button" href="https://github.com/miguelinux314/experiment-notebook">GitHub</a>
+       </p>
+     </div>
+   </div>
+
+   <div class="enb-cards">
+
+     <a class="enb-card" href="experiments.html">
+       <svg viewBox="0 0 48 48" aria-hidden="true">
+         <path d="M8 14h32M8 24h32M8 34h32" /><circle cx="14" cy="14" r="3" /><circle cx="26" cy="24" r="3" />
+         <circle cx="34" cy="34" r="3" />
+       </svg>
+       <h2>Reproducible, persistent, disseminable</h2>
+       <p>Every result is stored as it is computed and reused in the next run, by you and by whoever gets your project
+          folder. <code>enb run</code> runs your stages in a container (podman or docker), also across several
+          computers.</p>
+     </a>
+
+     <a class="enb-card" href="image_compression.html">
+       <svg viewBox="0 0 48 48" aria-hidden="true">
+         <rect x="6" y="10" width="36" height="28" rx="3" /><path d="M6 32l10-10 8 8 6-6 12 12" /><circle cx="32" cy="19" r="3" />
+       </svg>
+       <h2>Flexible, with image compression in focus</h2>
+       <p>A table, a few Python methods, any experiment. Image sets, lossless and lossy codecs, distortion metrics
+          and plugins for external codecs come ready to use.</p>
+     </a>
+
+     <a class="enb-card" href="analyzing_data.html">
+       <svg viewBox="0 0 48 48" aria-hidden="true">
+         <path d="M6 40h36M6 40V8" /><rect x="12" y="24" width="6" height="16" /><rect x="22" y="14" width="6" height="26" />
+         <rect x="32" y="20" width="6" height="20" />
+       </svg>
+       <h2>Automatic plotting and stages</h2>
+       <p>Columns in, figures and tables out: histograms, scatter and line plots, colormaps, all drawn in one parallel
+          batch. Split the work into stages that <code>enb run</code> runs one after the other.</p>
+     </a>
+
+     <a class="enb-card enb-card-wide" href="experiments.html">
+       <svg viewBox="0 0 48 48" aria-hidden="true">
+         <rect x="5" y="9" width="38" height="30" rx="3" /><path d="M10 28h8l4-10 6 14 4-8h6" />
+       </svg>
+       <h2>Live reports</h2>
+       <p>While it computes, <code>enb</code> shows the rows done, the speed and the time left, and the jobs, CPU, RAM,
+          swap and disk of every computer.</p>
+       <img src="_static/frontpage/live_report.svg" alt="The live progress box of enb with two computers">
+     </a>
+
+   </div>
+
+   <p class="enb-index">
+     <a href="installation.html">Installation</a>
+     <a href="basic_workflow.html">Basic workflow</a>
+     <a href="experiments.html">Experiments</a>
+     <a href="analyzing_data.html">Analyzing data</a>
+     <a href="data_curation.html">Data curation</a>
+     <a href="image_compression.html">Image compression</a>
+     <a href="command_line_interface.html">Command line</a>
+     <a href="cluster_setup.html">Clusters</a>
+     <a href="api.html">API</a>
+   </p>
+
 .. program-output:: bash ../decolorize_enb_version.sh
 
-.. figure:: img/enb_logo.png
-    :target: #
-    :width: 25%
-    :alt: |enb| logo
-    :align: center
-
-The Experiment Notebook (from now on, ``enb``) library is designed to help you obtain
-and report computer-based experimental data. Focus on what is new in your
-current experiment, and let ``enb`` deal with the repetitive stuff.
-
-Some of the main features of ``enb`` are:
-
-  * **Flexible**: With a few lines of code, you can easily
-    create custom experiments and/or analyze the results you want.
-    `enb` provides an easy Python interface and out-of-the-box templates and examples
-    and this user manual to get you started in no time.
-    By default, only standard packages need to be installed.
-
-  * **Disseminable and reproducible**: ``enb`` offers simple and complex tools to create
-    figures and tables to report your data.
-    You can also distribute your project folder and let others
-    verify and re-run your experiment.
-
-  * **Persistent**: With `enb`, all intermediate results are periodically stored and kept after an
-    experiement is completed. This way, you don't need to run all computations over and over again.
-    This applies to others running your experiments on other computers.
-
-  * **Extensible**: you can always add new samples, define new columns and produce new figures.
-    You will only need to obtain results for the newly defined data columns or samples.
-
-  * **Parallel in nature**: you can use all the CPUs / GPUs in your local machine, and even
-    distribute the load across a cluster of computers (clusters only supported on Linux and MacOS).
-
-Please visit `the enb github page <https://github.com/miguelinux314/experiment-notebook>`_ for
-full access to the code.
-
-.. note::
-   ``enb`` is based on well-known python libraries such as ``pandas`` and ``matplotlib``.
-   No prior knowledge of these libraries is required, although basic understanding of ``pandas``
-   can be most useful.
-
-.. note::
-   Clustering support is provided only on Linux and MacOS systems. The `ray` library
-   as well as the `ssh` and `sshfs` tools are employed for this purpose.
-   If `ray` is not available, e.g., on Windows, the `pathos` library is employed for
-   parallelization, and no clustering support is provided.
-   See full details for multi-computer parallelization in :doc:`cluster_setup`.
-
-The following help pages will tour you through the most important features of ``enb``,
-and show minimal examples that you can use as starting point for your projects.
-You can also take a look at the automatically generated :ref:`API<api>`.
+``enb`` is based on well-known python libraries such as ``pandas`` and ``matplotlib``; no prior knowledge of
+them is required. Multi-computer parallelization needs Linux or MacOS, see :doc:`cluster_setup`.
+The code is on `the enb github page <https://github.com/miguelinux314/experiment-notebook>`_.
 
 .. toctree::
+   :hidden:
    :maxdepth: 1
    :caption: Documentation contents:
 
