@@ -150,8 +150,11 @@ analysis.plot(enb.Histogram("space_saving_percent", group_by="type_name", combin
 '''),
     ("baseline", "Each codec against a baseline", "*line*", None, '''\
 analysis = enb.Analysis(experiment)
-analysis.plot(enb.Line("size_bytes", "bpppc", group_by="task_label",
-                       baseline="LZMA level 5", average_identical_x=True))
+analysis.transform("four", lambda df: df[df.task_label.isin(
+    ["BZIP2 level 5", "LZ77 Huffman level 5", "LZMA level 1", "LZMA level 5"])])
+analysis.plot(enb.Line("size_bytes", "bpppc", group_by="task_label", baseline="LZMA level 5",
+                       average_identical_x=True, fig_width=6.5, legend_column_count=2),
+              transform="four")
 '''),
     ("line", "Lines, one per group", "*line*", None, '''\
 analysis = enb.Analysis(experiment)
@@ -166,6 +169,24 @@ analysis.plot(enb.Colormap("entropy_1B_bps", "size_bytes", "bpppc", bin_count=8)
     ("table", "Tables for your paper, as an image and as LaTeX", "*table*", None, '''\
 analysis = enb.Analysis(experiment)
 analysis.plot(enb.Table("task_label", "type_name", "compression_ratio"))
+'''),
+    ("dict", "Dictionaries: a line for every group, plus anything you want to add", "*line*", None, '''\
+import collections
+
+class Frequencies(enb.atable.ATable):
+    @enb.atable.column_function(enb.atable.ColumnProperties("top_words", has_dict_values=True), "size_class")
+    def set_top_words(self, index, row):
+        words = open(index).read().split()
+        counts = collections.Counter(words).most_common(8)
+        row["top_words"] = {rank + 1: 100 * count / len(words) for rank, (_, count) in enumerate(counts)}
+        row["size_class"] = "long texts" if len(words) > 25000 else "short texts"
+
+analysis = enb.Analysis(Frequencies(dataset=enb.Dataset("texts")))
+analysis.plot(enb.DictLine("top_words", group_by="size_class",
+                           extra=enb.plotdata.HorizontalLine(5, line_style="--"),
+                           modify=lambda ax: ax.annotate(
+                               "the most frequent word", xy=(1, 10), xytext=(2.5, 11),
+                               arrowprops=dict(arrowstyle="->"))))
 '''),
     ("ieee", "Styles: the same plot for an IEEE paper", "*boxplot*", None, '''\
 analysis = enb.Analysis(experiment, style="ieee")
@@ -189,6 +210,7 @@ GOALS = {
     "line": "Does the entropy predict what a codec reaches?",
     "colormap": "Bits per sample against two image properties; empty bins are transparent",
     "table": "LaTeX tables for the paper, and CSV",
+    "dict": "Most frequent words of each text (cells holding dictionaries), with a reference line and a note",
     "ieee": "The same figure, IEEE journal style",
     "store_blocks": "Standard Parquet, saved as you compute",
     "csv": "CSV for any spreadsheet",
@@ -274,7 +296,7 @@ $ enb clean       # when you are done: free the disk
 PANELS = [
     ("flexible", ["music", "ports", "compression", "birthday", "texts", "pi"]),
     ("reproducible", ["layout", "store_blocks", "store_copy", "csv", "table"]),
-    ("plotting", ["scatter", "boxplot", "table", "baseline", "hbar", "histogram", "line", "colormap", "ieee"]),
+    ("plotting", ["scatter", "boxplot", "table", "baseline", "hbar", "histogram", "line", "colormap", "dict", "ieee"]),
     ("fast", ["parallel", "dispatcher"]),
     ("multisession", ["sessions", "interrupted", "resume"]),
 ]
