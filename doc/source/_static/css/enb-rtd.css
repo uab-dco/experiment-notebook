@@ -135,7 +135,7 @@ a.icon.icon-home {
 body:has(.enb-hero) .wy-nav-content { max-width: none; }
 .enb-section { margin-top: 1.2em; }
 .enb-cards-4 { grid-template-columns: repeat(4, 1fr); }
-.enb-glance { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 1.5em; margin-bottom: 1.5em; align-items: start; }
+.enb-glance { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 1.5em; margin-bottom: 1.5em; align-items: start; }
 .enb-glance h3 { margin: 0 0 0.4em 0; font-size: 1em; color: #835b96; }
 .enb-glance .highlight pre { overflow-x: auto; font-size: 0.82em; line-height: 1.4; margin: 0 0 0.5em 0; }
 .enb-glance p { color: #4e4a4a; font-size: 0.92em; margin: 0.3em 0 0 0; }

@@ -2,7 +2,8 @@
 """Generate the carousel of the front page of the documentation: for each kind of plot, a minimal example whose
 code is executed here to produce the figure shown next to it (so code and figure always match).
 
-Usage (from this folder, with enb importable; the data are those of the `analysis-gallery` template):
+Usage (from this folder, with enb importable). The data are generated here (18 small files of text, a smooth signal and
+a noisy image); the first example runs a compression experiment on them and the others analyze its table:
     python3 frontpage_gallery.py
 
 Writes source/_static/frontpage/gallery/<name>.png and source/_frontpage_carousel.html (included by index.rst).
@@ -22,86 +23,89 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(HERE, "source", "_static", "frontpage", "gallery")
 HTML_PATH = os.path.join(HERE, "source", "_frontpage_carousel.html")
-DATA_DIR = os.path.join(os.path.dirname(HERE), "enb", "plugins", "template_analysis_gallery_example", "input_csv")
 
-# name, title, analyzer, output file pattern, code (what the reader sees is exactly what runs)
-EXAMPLES = [
-    ("histogram", "Histograms of a column, by group", "ScalarNumericAnalyzer", "*histogram*", '''\
+# name, title, analyzer, output file pattern, code (what the reader sees is exactly what runs). The slides run in order
+# in one folder, sharing the persistence and the variables: the first one runs the experiment, the others analyze `df`.
+EXPERIMENT = '''\
+import glob
+import time
+import bz2, lzma, zlib
+
 import enb
-import pandas as pd
 
-iris = pd.read_csv("input_csv/iris_dataset.csv")
+
+class Codec(enb.experiment.ExperimentTask):
+    """A compressor with its level: each one is a task of the experiment."""
+
+    def __init__(self, name, compress, level):
+        super().__init__(param_dict=dict(codec=name, level=level))
+        self.compress = lambda data: compress(data, level)
+
+    @property
+    def label(self):
+        return f"{self.param_dict['codec']} {self.param_dict['level']}"
+
+
+class CompressionExperiment(enb.experiment.Experiment):
+    @enb.atable.column_function("compressed_size", "compression_seconds")
+    def set_compression(self, index, row):
+        path, codec = self.index_to_path_task(index)
+        with open(path, "rb") as file:
+            data = file.read()
+        start = time.process_time()
+        row["compressed_size"] = len(codec.compress(data))
+        row["compression_seconds"] = time.process_time() - start
+
+    def column_compression_ratio(self, index, row):
+        path, _ = self.index_to_path_task(index)
+        return self.get_dataset_info_row(path)["size_bytes"] / row["compressed_size"]
+
+
+codecs = [Codec("zlib", lambda d, l: zlib.compress(d, l), l) for l in (1, 6, 9)] \\
+    + [Codec("bz2", bz2.compress, l) for l in (1, 9)] \\
+    + [Codec("lzma", lambda d, l: lzma.compress(d, preset=l), l) for l in (1, 6)]
+
+experiment = CompressionExperiment(tasks=codecs, dataset_paths=glob.glob("data/*/*.bin"))
+df = experiment.get_df()  # computed in parallel, stored, and only computed once
 
 enb.aanalysis.ScalarNumericAnalyzer().get_df(
-    full_df=iris,
-    target_columns=["petal_length"],
-    group_by="class",
-    combine_groups=True,
-    selected_render_modes="histogram")
-'''),
-    ("scatter", "Scatter plot with a regression line per group", "TwoNumericAnalyzer", "*scatter*", '''\
-import enb
-import pandas as pd
+    full_df=df,
+    target_columns=["compression_ratio"],
+    group_by="task_label",
+    selected_render_modes="hbar")
+'''
 
-iris = pd.read_csv("input_csv/iris_dataset.csv")
-
-analyzer = enb.aanalysis.TwoNumericAnalyzer()
-analyzer.show_linear_regression = True
-analyzer.get_df(
-    full_df=iris,
-    target_columns=[("sepal_width", "petal_length")],
-    group_by="class",
+EXAMPLES = [
+    ("hbar", "An experiment: data files x compressors, columns as methods", "ScalarNumericAnalyzer", "*hbar*", EXPERIMENT),
+    ("scatter", "Compression ratio against time, one color per compressor", "TwoNumericAnalyzer", "*scatter*", '''\
+enb.aanalysis.TwoNumericAnalyzer().get_df(
+    full_df=df,
+    target_columns=[("compression_seconds", "compression_ratio")],
+    group_by="task_label",
     legend_column_count=3,
     selected_render_modes="scatter")
 '''),
+    ("histogram", "Distribution of the ratio for each kind of data", "ScalarNumericAnalyzer", "*histogram*", '''\
+enb.aanalysis.ScalarNumericAnalyzer().get_df(
+    full_df=df,
+    target_columns=["compression_ratio"],
+    group_by="corpus",
+    combine_groups=True,
+    selected_render_modes="histogram")
+'''),
     ("boxplot", "Boxplots with the individual samples", "ScalarNumericAnalyzer", "*boxplot*", '''\
-import enb
-import pandas as pd
-
-iris = pd.read_csv("input_csv/iris_dataset.csv")
-
 analyzer = enb.aanalysis.ScalarNumericAnalyzer()
 analyzer.show_individual_samples = True
 analyzer.get_df(
-    full_df=iris,
-    target_columns=["petal_length"],
-    group_by="class",
+    full_df=df,
+    target_columns=["compression_ratio"],
+    group_by="task_label",
     selected_render_modes="boxplot")
 '''),
-    ("line", "Lines compared to a reference group", "TwoNumericAnalyzer", "*line*", '''\
-import enb
-import pandas as pd
-
-functions = pd.read_csv("input_csv/function.csv")
-
-enb.aanalysis.TwoNumericAnalyzer().get_df(
-    full_df=functions,
-    target_columns=[("x", "f(x)")],
-    group_by="f",
-    reference_group="2·x",
-    selected_render_modes="line")
-'''),
-    ("colormap", "Colormap of a value over two columns", "ScalarNumeric2DAnalyzer", "*colormap*", '''\
-import enb
-import pandas as pd
-
-data = pd.read_csv("input_csv/2d_data_example.csv")
-
-analyzer = enb.aanalysis.ScalarNumeric2DAnalyzer()
-analyzer.bin_count = 10
-analyzer.get_df(
-    full_df=data,
-    target_columns=[("x", "y", "value")])
-'''),
-    ("table", "A table of average values, as an image and as LaTeX", "ScalarNumericJointAnalyzer", "*table*", '''\
-import enb
-import pandas as pd
-
-sales = pd.read_csv("input_csv/continent_data_example.csv")
-
+    ("table", "Average ratio per kind of data and compressor, as an image and as LaTeX", "ScalarNumericJointAnalyzer", "*table*", '''\
 enb.aanalysis.ScalarNumericJointAnalyzer().get_df(
-    full_df=sales,
-    target_columns=[("Color", "Origin", "Price")])
+    full_df=df,
+    target_columns=[("corpus", "task_label", "compression_ratio")])
 '''),
 ]
 
@@ -113,21 +117,39 @@ def highlight(code):
                               pygments.formatters.HtmlFormatter(cssclass="highlight")).rstrip("\n")
 
 
-def run_example(name, pattern, code, workdir):
-    """Execute the code in a folder with the data, and return the path of the (png) figure it wrote."""
+def make_data(folder):
+    """The 18 data files of the examples (text, a smooth signal and a noisy gradient image), deterministic."""
+    import numpy as np
+    rng = np.random.default_rng(1)
+    words = "the of and to in is that for it as was with be by on not he this are or his from at which but have an".split()
+    for i in range(18):
+        kind = ("text", "signal", "image")[i % 3]
+        os.makedirs(os.path.join(folder, "data", kind), exist_ok=True)
+        if kind == "text":
+            data = " ".join(rng.choice(words, int(rng.integers(10_000, 40_000)))).encode()
+        elif kind == "signal":
+            data = np.round(np.cumsum(rng.normal(size=int(rng.integers(30_000, 90_000)))) * 4).astype("<i2").tobytes()
+        else:
+            h, w = 200, int(rng.integers(150, 400))
+            data = np.clip(np.add.outer(np.arange(h), np.arange(w)) % 256 + rng.normal(0, 18, (h, w)), 0, 255) \
+                .astype("u1").tobytes()
+        with open(os.path.join(folder, "data", kind, f"{kind}_{i:02d}.bin"), "wb") as file:
+            file.write(data)
+
+
+def run_example(name, pattern, code, folder, namespace):
+    """Execute the code in the shared folder and return the path of the (png) figure it wrote."""
     import enb
-    folder = os.path.join(workdir, name)
-    os.makedirs(folder)
-    shutil.copytree(DATA_DIR, os.path.join(folder, "input_csv"))
     cwd = os.getcwd()
     os.chdir(folder)
     try:
-        enb.config.options.plot_dir = os.path.join(folder, "plots")
-        enb.config.options.analysis_dir = os.path.join(folder, "analysis")
-        exec(compile(code, f"<{name}>", "exec"), {"__name__": "__main__"})
+        enb.config.options.plot_dir = os.path.join(folder, "plots", name)
+        enb.config.options.analysis_dir = os.path.join(folder, "analysis", name)
+        enb.config.options.persistence_dir = os.path.join(folder, "persistence")
+        exec(compile(code, f"<{name}>", "exec"), namespace)
     finally:
         os.chdir(cwd)
-    found = sorted(glob.glob(os.path.join(folder, "plots", "**", pattern + ".png"), recursive=True))
+    found = sorted(glob.glob(os.path.join(folder, "plots", name, "**", pattern + ".png"), recursive=True))
     if not found:
         raise RuntimeError(f"Example {name} did not write a png matching {pattern}")
     return found[0]
@@ -137,8 +159,10 @@ def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     slides = []
     with tempfile.TemporaryDirectory(prefix="enb-gallery-") as workdir:
+        make_data(workdir)
+        namespace = {"__name__": "__main__"}
         for name, title, analyzer, pattern, code in EXAMPLES:
-            figure = Image.open(run_example(name, pattern, code, workdir)).convert("RGBA")
+            figure = Image.open(run_example(name, pattern, code, workdir, namespace)).convert("RGBA")
             background = Image.new("RGBA", figure.size, "white")
             background.alpha_composite(figure)
             figure = background.convert("RGB")
@@ -151,7 +175,7 @@ def main():
   <figcaption>{html.escape(title)} <span>({analyzer})</span></figcaption>
 </figure>''')
     with open(HTML_PATH, "w", encoding="utf-8") as file:
-        file.write('<h3 class="enb-figs-title">Figures out: a minimal, runnable example per kind of plot</h3>\n'
+        file.write('<h3 class="enb-figs-title">A real experiment, then its plots: the code and what it produces (each example continues the previous one)</h3>\n'
                    '<div class="enb-carousel">\n<div class="enb-slides">\n' + "\n".join(slides) + '\n</div>\n'
                    '<div class="enb-controls">\n'
                    '<button type="button" class="enb-prev" aria-label="Previous example">&#10094;</button>\n'

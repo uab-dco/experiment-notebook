@@ -1,100 +1,98 @@
-<h3 class="enb-figs-title">Figures out: a minimal, runnable example per kind of plot</h3>
+<h3 class="enb-figs-title">A real experiment, then its plots: the code and what it produces (each example continues the previous one)</h3>
 <div class="enb-carousel">
 <div class="enb-slides">
 <figure class="enb-slide">
-  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">enb</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">glob</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">bz2</span><span class="o">,</span><span class="w"> </span><span class="nn">lzma</span><span class="o">,</span><span class="w"> </span><span class="nn">zlib</span>
 
-<span class="n">iris</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="s2">"input_csv/iris_dataset.csv"</span><span class="p">)</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">enb</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Codec</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">experiment</span><span class="o">.</span><span class="n">ExperimentTask</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""A compressor with its level: each one is a task of the experiment."""</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="n">compress</span><span class="p">,</span> <span class="n">level</span><span class="p">):</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">param_dict</span><span class="o">=</span><span class="nb">dict</span><span class="p">(</span><span class="n">codec</span><span class="o">=</span><span class="n">name</span><span class="p">,</span> <span class="n">level</span><span class="o">=</span><span class="n">level</span><span class="p">))</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">compress</span> <span class="o">=</span> <span class="k">lambda</span> <span class="n">data</span><span class="p">:</span> <span class="n">compress</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">level</span><span class="p">)</span>
+
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">label</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">param_dict</span><span class="p">[</span><span class="s1">'codec'</span><span class="p">]</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">param_dict</span><span class="p">[</span><span class="s1">'level'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">CompressionExperiment</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">experiment</span><span class="o">.</span><span class="n">Experiment</span><span class="p">):</span>
+    <span class="nd">@enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">column_function</span><span class="p">(</span><span class="s2">"compressed_size"</span><span class="p">,</span> <span class="s2">"compression_seconds"</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">set_compression</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+        <span class="n">path</span><span class="p">,</span> <span class="n">codec</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">index_to_path_task</span><span class="p">(</span><span class="n">index</span><span class="p">)</span>
+        <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="s2">"rb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">file</span><span class="p">:</span>
+            <span class="n">data</span> <span class="o">=</span> <span class="n">file</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
+        <span class="n">start</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">process_time</span><span class="p">()</span>
+        <span class="n">row</span><span class="p">[</span><span class="s2">"compressed_size"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">codec</span><span class="o">.</span><span class="n">compress</span><span class="p">(</span><span class="n">data</span><span class="p">))</span>
+        <span class="n">row</span><span class="p">[</span><span class="s2">"compression_seconds"</span><span class="p">]</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">process_time</span><span class="p">()</span> <span class="o">-</span> <span class="n">start</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">column_compression_ratio</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+        <span class="n">path</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">index_to_path_task</span><span class="p">(</span><span class="n">index</span><span class="p">)</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_dataset_info_row</span><span class="p">(</span><span class="n">path</span><span class="p">)[</span><span class="s2">"size_bytes"</span><span class="p">]</span> <span class="o">/</span> <span class="n">row</span><span class="p">[</span><span class="s2">"compressed_size"</span><span class="p">]</span>
+
+
+<span class="n">codecs</span> <span class="o">=</span> <span class="p">[</span><span class="n">Codec</span><span class="p">(</span><span class="s2">"zlib"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">d</span><span class="p">,</span> <span class="n">l</span><span class="p">:</span> <span class="n">zlib</span><span class="o">.</span><span class="n">compress</span><span class="p">(</span><span class="n">d</span><span class="p">,</span> <span class="n">l</span><span class="p">),</span> <span class="n">l</span><span class="p">)</span> <span class="k">for</span> <span class="n">l</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">6</span><span class="p">,</span> <span class="mi">9</span><span class="p">)]</span> \
+    <span class="o">+</span> <span class="p">[</span><span class="n">Codec</span><span class="p">(</span><span class="s2">"bz2"</span><span class="p">,</span> <span class="n">bz2</span><span class="o">.</span><span class="n">compress</span><span class="p">,</span> <span class="n">l</span><span class="p">)</span> <span class="k">for</span> <span class="n">l</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">9</span><span class="p">)]</span> \
+    <span class="o">+</span> <span class="p">[</span><span class="n">Codec</span><span class="p">(</span><span class="s2">"lzma"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">d</span><span class="p">,</span> <span class="n">l</span><span class="p">:</span> <span class="n">lzma</span><span class="o">.</span><span class="n">compress</span><span class="p">(</span><span class="n">d</span><span class="p">,</span> <span class="n">preset</span><span class="o">=</span><span class="n">l</span><span class="p">),</span> <span class="n">l</span><span class="p">)</span> <span class="k">for</span> <span class="n">l</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">6</span><span class="p">)]</span>
+
+<span class="n">experiment</span> <span class="o">=</span> <span class="n">CompressionExperiment</span><span class="p">(</span><span class="n">tasks</span><span class="o">=</span><span class="n">codecs</span><span class="p">,</span> <span class="n">dataset_paths</span><span class="o">=</span><span class="n">glob</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"data/*/*.bin"</span><span class="p">))</span>
+<span class="n">df</span> <span class="o">=</span> <span class="n">experiment</span><span class="o">.</span><span class="n">get_df</span><span class="p">()</span>  <span class="c1"># computed in parallel, stored, and only computed once</span>
 
 <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
-    <span class="n">full_df</span><span class="o">=</span><span class="n">iris</span><span class="p">,</span>
-    <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"petal_length"</span><span class="p">],</span>
-    <span class="n">group_by</span><span class="o">=</span><span class="s2">"class"</span><span class="p">,</span>
-    <span class="n">combine_groups</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-    <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"histogram"</span><span class="p">)</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
+    <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"compression_ratio"</span><span class="p">],</span>
+    <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span>
+    <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"hbar"</span><span class="p">)</span>
 </pre></div></div>
-  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/histogram.png" alt="Histograms of a column, by group" loading="lazy"></div>
-  <figcaption>Histograms of a column, by group <span>(ScalarNumericAnalyzer)</span></figcaption>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/hbar.png" alt="An experiment: data files x compressors, columns as methods" loading="lazy"></div>
+  <figcaption>An experiment: data files x compressors, columns as methods <span>(ScalarNumericAnalyzer)</span></figcaption>
 </figure>
 <figure class="enb-slide">
-  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">enb</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
-
-<span class="n">iris</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="s2">"input_csv/iris_dataset.csv"</span><span class="p">)</span>
-
-<span class="n">analyzer</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">TwoNumericAnalyzer</span><span class="p">()</span>
-<span class="n">analyzer</span><span class="o">.</span><span class="n">show_linear_regression</span> <span class="o">=</span> <span class="kc">True</span>
-<span class="n">analyzer</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
-    <span class="n">full_df</span><span class="o">=</span><span class="n">iris</span><span class="p">,</span>
-    <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"sepal_width"</span><span class="p">,</span> <span class="s2">"petal_length"</span><span class="p">)],</span>
-    <span class="n">group_by</span><span class="o">=</span><span class="s2">"class"</span><span class="p">,</span>
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">TwoNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
+    <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"compression_seconds"</span><span class="p">,</span> <span class="s2">"compression_ratio"</span><span class="p">)],</span>
+    <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span>
     <span class="n">legend_column_count</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
     <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"scatter"</span><span class="p">)</span>
 </pre></div></div>
-  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/scatter.png" alt="Scatter plot with a regression line per group" loading="lazy"></div>
-  <figcaption>Scatter plot with a regression line per group <span>(TwoNumericAnalyzer)</span></figcaption>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/scatter.png" alt="Compression ratio against time, one color per compressor" loading="lazy"></div>
+  <figcaption>Compression ratio against time, one color per compressor <span>(TwoNumericAnalyzer)</span></figcaption>
 </figure>
 <figure class="enb-slide">
-  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">enb</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
-
-<span class="n">iris</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="s2">"input_csv/iris_dataset.csv"</span><span class="p">)</span>
-
-<span class="n">analyzer</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span>
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
+    <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"compression_ratio"</span><span class="p">],</span>
+    <span class="n">group_by</span><span class="o">=</span><span class="s2">"corpus"</span><span class="p">,</span>
+    <span class="n">combine_groups</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"histogram"</span><span class="p">)</span>
+</pre></div></div>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/histogram.png" alt="Distribution of the ratio for each kind of data" loading="lazy"></div>
+  <figcaption>Distribution of the ratio for each kind of data <span>(ScalarNumericAnalyzer)</span></figcaption>
+</figure>
+<figure class="enb-slide">
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">analyzer</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span>
 <span class="n">analyzer</span><span class="o">.</span><span class="n">show_individual_samples</span> <span class="o">=</span> <span class="kc">True</span>
 <span class="n">analyzer</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
-    <span class="n">full_df</span><span class="o">=</span><span class="n">iris</span><span class="p">,</span>
-    <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"petal_length"</span><span class="p">],</span>
-    <span class="n">group_by</span><span class="o">=</span><span class="s2">"class"</span><span class="p">,</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
+    <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"compression_ratio"</span><span class="p">],</span>
+    <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span>
     <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"boxplot"</span><span class="p">)</span>
 </pre></div></div>
   <div class="enb-slide-plot"><img src="_static/frontpage/gallery/boxplot.png" alt="Boxplots with the individual samples" loading="lazy"></div>
   <figcaption>Boxplots with the individual samples <span>(ScalarNumericAnalyzer)</span></figcaption>
 </figure>
 <figure class="enb-slide">
-  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">enb</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
-
-<span class="n">functions</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="s2">"input_csv/function.csv"</span><span class="p">)</span>
-
-<span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">TwoNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
-    <span class="n">full_df</span><span class="o">=</span><span class="n">functions</span><span class="p">,</span>
-    <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"x"</span><span class="p">,</span> <span class="s2">"f(x)"</span><span class="p">)],</span>
-    <span class="n">group_by</span><span class="o">=</span><span class="s2">"f"</span><span class="p">,</span>
-    <span class="n">reference_group</span><span class="o">=</span><span class="s2">"2·x"</span><span class="p">,</span>
-    <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"line"</span><span class="p">)</span>
+  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericJointAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+    <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
+    <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"corpus"</span><span class="p">,</span> <span class="s2">"task_label"</span><span class="p">,</span> <span class="s2">"compression_ratio"</span><span class="p">)])</span>
 </pre></div></div>
-  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/line.png" alt="Lines compared to a reference group" loading="lazy"></div>
-  <figcaption>Lines compared to a reference group <span>(TwoNumericAnalyzer)</span></figcaption>
-</figure>
-<figure class="enb-slide">
-  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">enb</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
-
-<span class="n">data</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="s2">"input_csv/2d_data_example.csv"</span><span class="p">)</span>
-
-<span class="n">analyzer</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumeric2DAnalyzer</span><span class="p">()</span>
-<span class="n">analyzer</span><span class="o">.</span><span class="n">bin_count</span> <span class="o">=</span> <span class="mi">10</span>
-<span class="n">analyzer</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
-    <span class="n">full_df</span><span class="o">=</span><span class="n">data</span><span class="p">,</span>
-    <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"x"</span><span class="p">,</span> <span class="s2">"y"</span><span class="p">,</span> <span class="s2">"value"</span><span class="p">)])</span>
-</pre></div></div>
-  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/colormap.png" alt="Colormap of a value over two columns" loading="lazy"></div>
-  <figcaption>Colormap of a value over two columns <span>(ScalarNumeric2DAnalyzer)</span></figcaption>
-</figure>
-<figure class="enb-slide">
-  <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">enb</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
-
-<span class="n">sales</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="s2">"input_csv/continent_data_example.csv"</span><span class="p">)</span>
-
-<span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericJointAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
-    <span class="n">full_df</span><span class="o">=</span><span class="n">sales</span><span class="p">,</span>
-    <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"Color"</span><span class="p">,</span> <span class="s2">"Origin"</span><span class="p">,</span> <span class="s2">"Price"</span><span class="p">)])</span>
-</pre></div></div>
-  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/table.png" alt="A table of average values, as an image and as LaTeX" loading="lazy"></div>
-  <figcaption>A table of average values, as an image and as LaTeX <span>(ScalarNumericJointAnalyzer)</span></figcaption>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/table.png" alt="Average ratio per kind of data and compressor, as an image and as LaTeX" loading="lazy"></div>
+  <figcaption>Average ratio per kind of data and compressor, as an image and as LaTeX <span>(ScalarNumericJointAnalyzer)</span></figcaption>
 </figure>
 </div>
 <div class="enb-controls">
