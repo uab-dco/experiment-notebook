@@ -442,6 +442,9 @@ class CompressionExperiment(enb.experiment.Experiment):
         # pylint: disable=too-many-arguments
         if dataset is not None and dataset_paths is not None:
             raise ValueError("Give the input files as dataset or as dataset_paths, not both.")
+        if dataset_info_table is not None and csv_dataset_path is not None:
+            raise ValueError("csv_dataset_path is ignored when dataset_info_table is given (that table has its own "
+                             "persistence): give only one of them.")
         table_class = type(dataset_info_table) if dataset_info_table is not None \
             else self.default_file_properties_table_class
         csv_dataset_path = csv_dataset_path if csv_dataset_path is not None \

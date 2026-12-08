@@ -222,6 +222,9 @@ class Experiment(enb.atable.ATable):
             dataset_paths = enb.atable.get_all_input_files(
                 ext=self.dataset_files_extension)
 
+        if dataset_info_table is not None and csv_dataset_path is not None:
+            raise ValueError("csv_dataset_path is ignored when dataset_info_table is given (that table has its own "
+                             "persistence): give only one of them.")
         if csv_dataset_path is None:
             csv_dataset_path = os.path.join(
                 options.persistence_dir,
@@ -253,7 +256,7 @@ class Experiment(enb.atable.ATable):
             self.dataset_table_df = self.dataset_info_table.get_df(
                 target_indices=dataset_paths,
                 overwrite=overwrite_file_properties,
-                fill=True)
+                fill=None)
 
         self.target_file_paths = dataset_paths
 
@@ -284,7 +287,7 @@ class Experiment(enb.atable.ATable):
 
     @enb.atable.with_persistence_scope
     def get_df(self, target_indices=None,
-               fill=True, overwrite=None, chunk_size=None):
+               fill=None, overwrite=None, chunk_size=None):
         """Get a DataFrame with the results of the experiment. The produced
         DataFrame contains the columns from the dataset info table (but they
         are not stored in the experiment's persistence file).
@@ -295,6 +298,8 @@ class Experiment(enb.atable.ATable):
           :meth:`enb.atable.ATable.get_df`. If not None, a positive integer that determines
           the number of table rows (the size of a chunk, the unit of task computation and checkpointing)
           that are processed before made persistent. If None, chunks are adaptive.
+        :param fill: if True, the missing values are computed; if False, only the stored ones are returned. If None,
+          the missing values are computed unless `no_new_results` is set (`--render_only`).
         :param overwrite: if not None, a flag determining whether existing
           values should be calculated again. If none, options
         """

@@ -1205,8 +1205,9 @@ def _update_ticks_and_grid(column_properties, combine_groups, global_x_max,
             if column_properties else False)
 
         if semilog_y:
+            # A base given for the plot (not the default one) wins over that of the column
             base_y = column_properties.semilog_y_base \
-                if column_properties is not None else semilog_y_base
+                if column_properties is not None and semilog_y_base == 10 else semilog_y_base
             group_axes.semilogy(base=base_y)
             if combine_groups or len(sorted_group_names) <= 2:
                 numticks = 11

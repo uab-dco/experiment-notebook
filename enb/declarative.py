@@ -259,6 +259,21 @@ def _did_you_mean(name, candidates):
     return f" Did you mean {close[0]!r}?" if close else ""
 
 
+#: Options that are attributes of the analyzers but that only the figure reads (the analyzer ignores them): they are
+#: always given to the figure
+_OPTIONS_OF_THE_FIGURE = frozenset((
+    "fig_width", "fig_height", "horizontal_margin", "vertical_margin", "legend_column_count", "semilog_y_min_bound",
+    "semilog_y_base", "group_row_margin"))
+
+
+def _safe_equal(a, b):
+    """a == b as a bool, also for values that compare elementwise."""
+    try:
+        return bool(a == b)
+    except (ValueError, TypeError):
+        return False
+
+
 @functools.lru_cache(maxsize=None)
 def known_plot_options(analyzer_name):
     """The names of all the options that plots of an analyzer class accept (besides the columns, `group_by`,
@@ -271,7 +286,7 @@ def known_plot_options(analyzer_name):
     names |= {f.name for f in dataclasses.fields(enb._plotjob.PlotConfig)}
     names |= set(enb._plotjob.DATA_SIDE_OPTIONS)
     names |= {f.name for f in dataclasses.fields(enb._plotjob.FacetConfig)}
-    names |= {"facet_by", "facet_order", "max_facet_count", "group_layout", "group_label_separator"}
+    names |= {"output_analysis_dir", "facet_by", "facet_order", "max_facet_count", "group_layout", "group_label_separator"}
     names |= {n for n in dir(analyzer) if not n.startswith("_") and not callable(getattr(analyzer, n, None))}
     names -= {"self", "full_df", "target_columns", "group_by", "reference_group", "kwargs", "render_kwargs"}
     return frozenset(names)
@@ -282,6 +297,52 @@ _SET_BY_THE_PLOT = {
     "selected_render_modes": "the kind of plot is the class that you use (e.g. enb.Boxplot, enb.Histogram, enb.CDF).",
     "column_to_properties": "enb takes the properties of the columns from the table.",
 }
+
+
+_FIGURE_OPTIONS_OF_3D = ("semilog_y", "show_subgrid", "subgrid_alpha", "x_tick_label_angle", "left_y_label",
+                         "vary_line_styles", "force_monochrome_group", "group_row_margin", "marker_by_group_name",
+                         "grouped_legend", "row_clusters", "show_grid", "grid_alpha", "tick_direction")
+_SCALAR_STD_AND_SIZE = ("show_individual_samples", "main_marker_size", "secondary_alpha", "secondary_marker_size",
+                        "secondary_line_width")
+
+#: Options that a kind of plot accepts but that have no effect on it, by (analyzer name, render mode): giving them a
+#: value other than their default is an error (before, they were silently ignored)
+_NO_EFFECT = {
+    ("TwoNumericAnalyzer", "scatter"): ("main_line_width", "average_identical_x"),
+    ("TwoNumericAnalyzer", "line"): ("show_x_std", "show_y_std", "show_individual_samples", "show_linear_regression",
+                                      "secondary_alpha", "secondary_marker_size", "secondary_line_width"),
+    ("DictNumericAnalyzer", "line"): ("show_x_std", "secondary_line_width", "secondary_marker_size"),
+    ("ScalarNumericAnalyzer", "boxplot"): ("show_x_std", "y_min", "y_max", "y_tick_list", "y_tick_label_list",
+                                           "common_group_scale"),
+    ("ScalarNumericAnalyzer", "histogram"): ("show_individual_samples", "secondary_alpha", "secondary_marker_size",
+                                             "secondary_line_width"),
+    ("ScalarNumericAnalyzer", "cdf"): _SCALAR_STD_AND_SIZE + ("show_x_std", "common_group_scale"),
+    ("ScalarNumericAnalyzer", "hbar"): ("show_individual_samples", "main_marker_size", "show_x_std", "y_min",
+                                        "y_max", "y_tick_list", "y_tick_label_list", "common_group_scale"),
+    ("ScalarNumeric2DAnalyzer", "colormap"): ("show_subgrid", "subgrid_alpha", "x_tick_label_angle"),
+    ("ScalarNumeric3DAnalyzer", "surface"): _FIGURE_OPTIONS_OF_3D,
+    ("ScalarNumeric3DAnalyzer", "contour"): _FIGURE_OPTIONS_OF_3D,
+    ("ScalarNumericJointAnalyzer", "table"): (
+        "show_grid", "show_subgrid", "grid_alpha", "subgrid_alpha", "tick_direction", "legend_position",
+        "x_min", "x_max", "y_min", "y_max", "semilog_y", "x_tick_list", "x_tick_label_list", "y_tick_list",
+        "y_tick_label_list", "vary_line_styles", "show_count", "show_global", "latex_decimal_count"),
+}
+#: Options that the plots of a grid of panels (`facet_by`) accept but do not use
+_NO_EFFECT_IN_FACETS = ("combine_groups", "group_row_margin", "left_y_label", "title_y", "marker_by_group_name",
+                        "grouped_legend", "row_clusters")
+
+
+def _default_of(analyzer_name, name):
+    """The value that an option has when it is not given (the one of the analyzer, else of the figure)."""
+    import enb._plotjob  # pylint: disable=import-outside-toplevel
+    analyzer = getattr(enb.aanalysis, analyzer_name)()
+    analyzer._was_get_df_called = True  # pylint: disable=protected-access  (it is only inspected)
+    if hasattr(analyzer, name) and not callable(getattr(analyzer, name)):
+        return getattr(analyzer, name)
+    for field in dataclasses.fields(enb._plotjob.PlotConfig):
+        if field.name == name:
+            return field.default
+    return None
 
 
 class PlotSpec:
@@ -359,6 +420,38 @@ class PlotSpec:
                 found.append(f"{type(self).__name__}: the option {name!r} cannot be given, {_SET_BY_THE_PLOT[name]}")
             elif name not in known:
                 found.append(f"{type(self).__name__}: unknown option {name!r}.{_did_you_mean(name, known)}")
+        found.extend(self.options_without_effect())
+        return found
+
+    def options_without_effect(self):
+        """The options of this plot that are known but that this kind of plot does not use, as error messages (an
+        option with the value that it has by default is not reported)."""
+        found = []
+        kind = (self.analyzer_name, self.render_mode)
+        listed = set(_NO_EFFECT.get(kind, ()))
+        if self.facet_by is not None:
+            listed |= set(_NO_EFFECT_IN_FACETS)
+        if kind != ("ScalarNumericJointAnalyzer", "table"):
+            listed.add("global_group_name")
+        if self.render_mode in ("scatter", "line") and self.analyzer_name == "TwoNumericAnalyzer":
+            listed.add("show_count")
+        if kind in (("ScalarNumericAnalyzer", "boxplot"), ("ScalarNumericAnalyzer", "hbar"),
+                    ("ScalarNumericAnalyzer", "cdf")):
+            listed.add("combine_groups")
+        for name in sorted(listed & set(self.options)):
+            value = self.options[name]
+            if name == "combine_groups" and self.facet_by is None:
+                # These plots always draw the groups in one subplot, whatever the default of the analyzer
+                if value:
+                    continue
+            elif _safe_equal(value, _default_of(self.analyzer_name, name)):
+                continue
+            where = "plots with facet_by" if self.facet_by is not None and name in _NO_EFFECT_IN_FACETS \
+                else f"{type(self).__name__} plots"
+            found.append(f"{type(self).__name__}: the option {name!r} has no effect on {where}; remove it (or use "
+                         f"another kind of plot).")
+        if self.options.get("show_reference_group") is False and self.baseline is None:
+            found.append(f"{type(self).__name__}: show_reference_group has no effect without a baseline.")
         return found
 
     @property
@@ -623,7 +716,7 @@ class Analysis:
                 # The figure size is always an option of the figure: the attribute of the analyzer is only the default
                 # of the plots that do not give it
                 if (hasattr(analyzer, key) and not callable(getattr(analyzer, key))
-                        and key not in ("fig_width", "fig_height")):
+                        and key not in _OPTIONS_OF_THE_FIGURE):
                     setattr(analyzer, key, value)
                 else:
                     render_kwargs[key] = value

@@ -1994,7 +1994,8 @@ class ScalarNumericAnalyzer(Analyzer):
         and render mode. Return the updated dict.
         """
         # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
-        legend_given = "show_legend" in column_kwargs
+        # A legend shown or hidden on purpose (as an option of the call or of the analyzer) is kept
+        legend_given = "show_legend" in column_kwargs or "show_legend" in self.__dict__
         # Update common rendering kwargs
         column_kwargs = super().update_render_kwargs_one_case(
             column_selection=column_selection, reference_group=reference_group,
@@ -3259,6 +3260,8 @@ class TwoNumericSummary(ScalarNumericSummary):
                 x_values=x_values,
                 y_values=y_values,
                 alpha=_self.analyzer.main_alpha,
+                # Only a width set on purpose is used: the default of lines is thinner than main_line_width
+                line_width=(_self.analyzer.main_line_width if "main_line_width" in vars(_self.analyzer) else 1.5),
                 marker_size=_self.analyzer.main_marker_size - 1))
         else:
             raise SyntaxError(
@@ -3956,6 +3959,7 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
             vmin=vmin,
             vmax=vmax,
             no_data_color=self.analyzer.no_data_color,
+            bad_data_color=self.analyzer.bad_data_color,
             color_map=self.analyzer.color_map)]
 
 
