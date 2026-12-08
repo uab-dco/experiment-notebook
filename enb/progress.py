@@ -152,7 +152,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
 
         # Display the rows bar; with the info level, below it one line per host (this machine, and the remote nodes of a
         # ray cluster) with (with several hosts, its name and) all its bars: jobs, CPU, RAM, swap and disk. Once done,
-        # these lines have the average jobs and CPU and the peak RAM and swap of each host
+        # these lines have the average jobs and CPU and the peak RAM of each host
         rows = [self.upper_progress]
         if enb.logger.level_active(enb.logger.level_info.name):
             rows.append(self.lower_progress)
@@ -380,7 +380,7 @@ class _FlexRenderable:
 #: Bars of a host: key, label
 HOST_BARS = (("jobs", "Jobs"), ("cpu", "CPU"), ("ram", "RAM"), ("swap", "Swap"), ("disk", "Disk"))
 #: Bars of the summary of a host, shown once the computation is done: key, label
-SUMMARY_BARS = (("jobs", "Avg jobs"), ("cpu", "Avg CPU"), ("ram", "Peak RAM"), ("swap", "Peak swap"))
+SUMMARY_BARS = (("jobs", "Avg. Jobs"), ("cpu", "Avg. CPU"), ("ram", "Peak RAM"))
 #: The bars whose width fits their label; the others share the rest of the line
 FITTED_BARS = ("jobs", "swap", "disk")
 #: Figure that the fitted bars (swap, disk) are as wide as: 100% still fits, with less padding
@@ -567,7 +567,7 @@ def host_name_markup(tracker, name):
 
 def summary_line(tracker, name, entry, width, indent=0, ram_reserved=None):
     """The line of a host once the computation is done: bars like those of `host_line` with the average jobs and CPU and
-    the peak RAM and swap of the `entry` of :attr:`enb.reporting.TableProgress.summary`. `name` as in `host_line`."""
+    the peak RAM of the `entry` of :attr:`enb.reporting.TableProgress.summary`. `name` as in `host_line`."""
     line = " " * indent
     rest = width - indent
     if rest >= 6:

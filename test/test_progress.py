@@ -553,7 +553,7 @@ class TestSummary(unittest.TestCase):
             self.assertEqual(summary, model.summary)  # nothing is added once stopped
         return summary, lines
 
-    def test_the_done_box_has_average_jobs_and_cpu_and_peak_ram_and_swap(self):
+    def test_the_done_box_has_average_jobs_and_cpu_and_peak_ram(self):
         summary, lines = self.run_box([(10, 24, 1.0, 40, 0), (30, 20, 0.5, 94, 12), (10, 4, 0.25, 20, 2)])
         self.assertEqual(1, len(summary))
         entry = summary[0]
@@ -563,9 +563,11 @@ class TestSummary(unittest.TestCase):
         self.assertEqual((94, 100, 12, 200),
                          (entry["ram_peak"], entry["ram_total"], entry["swap_peak"], entry["swap_total"]))
         self.assertEqual(1, len(lines))
-        for text in (" Avg jobs: 18/24 ", " Avg CPU: 55% ", " Peak RAM: 94% ", " Peak swap: 6% "):
+        for text in (" Avg. Jobs: 18/24 ", " Avg. CPU: 55% ", " Peak RAM: 94% "):
             self.assertIn(text, lines[0])
         self.assertNotIn("Disk", lines[0])
+        self.assertNotIn("Swap", lines[0])
+        self.assertNotIn("swap", lines[0])
         self.assertNotIn("host-a", lines[0])  # the only host
         self.assertEqual(130, len(lines[0]))
 
@@ -583,15 +585,15 @@ class TestSummary(unittest.TestCase):
         self.assertEqual(2, len(lines))
         self.assertTrue(lines[0].startswith("host-a "), lines[0])
         self.assertTrue(lines[1].startswith("  node-c "), lines[1])
-        self.assertIn(" Avg jobs: 18/24 ", lines[0])
-        self.assertIn(" Avg jobs: 9/12 ", lines[1])
-        self.assertIn(" Peak swap: 10% ", lines[1])
+        self.assertIn(" Avg. Jobs: 18/24 ", lines[0])
+        self.assertIn(" Avg. Jobs: 9/12 ", lines[1])
+        self.assertNotIn("swap", lines[1])
 
     def test_a_box_done_at_once_has_no_cpu_figure(self):
         summary, lines = self.run_box([(0.1, 0, 0.0, 30, 0)])
         self.assertIsNone(summary[0]["cpu"])
         self.assertEqual(30, summary[0]["ram_peak"])
-        self.assertIn(" Avg CPU: - ", lines[0])
+        self.assertIn(" Avg. CPU: - ", lines[0])
 
     def test_there_is_no_summary_unless_watched(self):
         model = reporting.TableProgress(enb.atable.ATable(index="i"), row_count=3, chunk_size=None)
