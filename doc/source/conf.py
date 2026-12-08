@@ -114,6 +114,7 @@ html_css_files = [
 
 html_js_files = [
     'js/enb-carousel.js',
+    'js/enb-gallery.js',
 ]
 
 

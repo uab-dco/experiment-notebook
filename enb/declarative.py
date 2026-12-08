@@ -578,7 +578,8 @@ class Analysis:
                 else:
                     render_kwargs[key] = value
             if self.style:
-                render_kwargs.setdefault("style_list", [self.style])
+                render_kwargs.setdefault("style_list", list(self.style) if isinstance(self.style, (list, tuple))
+                                         else [self.style])
             if spec.facet_by is not None:
                 render_kwargs["facet_by"] = spec.facet_by
             folder = self._output_folder(spec, transform)
