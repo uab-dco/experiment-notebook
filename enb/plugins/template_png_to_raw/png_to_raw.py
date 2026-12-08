@@ -16,7 +16,7 @@ from enb.compression.png import PNGCurationTable
 def png_to_raw(png_dir_path: str | os.PathLike, raw_dir_path: str | os.PathLike):
     PNGCurationTable(original_base_dir=png_dir_path,
                      version_base_dir=raw_dir_path,
-                     csv_support_path=None).get_df()
+                     csv_support_path=os.devnull).get_df()  # one-shot conversion: nothing to persist
 
 
 if __name__ == '__main__':
