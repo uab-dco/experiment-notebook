@@ -5,6 +5,10 @@ Installation
 
 This page provides help on how to install `enb` in a single computer.
 
+.. tip:: `enb` is agent-friendly (plain Python, declarative experiments, deterministic persistence, ``enb check``).
+   To let an AI agent set up and run your experiments, give it the skill file described in :doc:`agents`
+   (``enb install agent-skill .``).
+
 Before you install: your working environment
 --------------------------------------------
 

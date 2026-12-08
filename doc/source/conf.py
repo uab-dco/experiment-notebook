@@ -145,6 +145,17 @@ if status != 0:
                     f"Output=[{output}]")
 os.chdir(cwd)
 
+# The skill file for AI agents is served at _static/enb_skill.md (a stable URL). Its only source is the agent-skill
+# template plugin: refresh the copy here (test/test_agent_skill.py checks that both are identical).
+_skill_source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
+                             "enb", "plugins", "template_agent_skill", "enb_skill.md")
+_skill_copy = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_static", "enb_skill.md")
+with open(_skill_source, "rb") as _source_file:
+    _skill_bytes = _source_file.read()
+if not os.path.exists(_skill_copy) or open(_skill_copy, "rb").read() != _skill_bytes:
+    with open(_skill_copy, "wb") as _copy_file:
+        _copy_file.write(_skill_bytes)
+
 # Generat ethe list of FileVersionTable instances
 import enb
 with open(os.path.join(os.path.dirname(__file__), "file_version_table.txt"), "w") as output_file:
