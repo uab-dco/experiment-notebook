@@ -1505,6 +1505,17 @@ def get_groupby_str(group_by):
     raise ValueError(group_by)
 
 
+def _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_name, axis):
+    """Unless they are already in column_kwargs, set its `<axis>_min` and `<axis>_max` entries to the plot_min and
+    plot_max of the column in column_to_properties, or else to the minimum and maximum found in summary_df."""
+    if f"{axis}_min" not in column_kwargs:
+        plot_min = column_to_properties[column_name].plot_min
+        column_kwargs[f"{axis}_min"] = float(summary_df[f"{column_name}_min"].min()) if plot_min is None else plot_min
+    if f"{axis}_max" not in column_kwargs:
+        plot_max = column_to_properties[column_name].plot_max
+        column_kwargs[f"{axis}_max"] = float(summary_df[f"{column_name}_max"].max()) if plot_max is None else plot_max
+
+
 @enb.config.aini.managed_attributes
 class ScalarNumericAnalyzer(Analyzer):
     """Analyzer subclass for scalar columns with numeric values.
@@ -1678,16 +1689,7 @@ class ScalarNumericAnalyzer(Analyzer):
             column_kwargs["y_tick_label_list"] = []
 
         # Calculate axis limits
-        if "x_min" not in column_kwargs:
-            column_kwargs["x_min"] = float(
-                summary_df[f"{column_selection}_min"].min()) \
-                if column_to_properties[column_selection].plot_min is None else \
-                column_to_properties[column_selection].plot_min
-        if "x_max" not in column_kwargs:
-            column_kwargs["x_max"] = float(
-                summary_df[f"{column_selection}_max"].max()) \
-                if column_to_properties[column_selection].plot_max is None else \
-                column_to_properties[column_selection].plot_max
+        _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_selection, "x")
 
         # Adjust a common scale for all subplots
         if self.common_group_scale and (
@@ -1752,16 +1754,7 @@ class ScalarNumericAnalyzer(Analyzer):
             column_kwargs["global_y_label"] = ""
 
         # Calculate axis limits
-        if "x_min" not in column_kwargs:
-            column_kwargs["x_min"] = float(
-                summary_df[f"{column_selection}_min"].min()) \
-                if column_to_properties[column_selection].plot_min is None else \
-                column_to_properties[column_selection].plot_min
-        if "x_max" not in column_kwargs:
-            column_kwargs["x_max"] = float(
-                summary_df[f"{column_selection}_max"].max()) \
-                if column_to_properties[column_selection].plot_max is None else \
-                column_to_properties[column_selection].plot_max
+        _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_selection, "x")
 
         column_kwargs["combine_groups"] = True
 
@@ -1830,16 +1823,7 @@ class ScalarNumericAnalyzer(Analyzer):
                       and column_kwargs["x_min"] is not None
         forced_xmax = "x_max" in column_kwargs \
                       and column_kwargs["x_max"] is not None
-        if "x_min" not in column_kwargs:
-            column_kwargs["x_min"] = float(
-                summary_df[f"{column_selection}_min"].min()) \
-                if column_to_properties[column_selection].plot_min is None else \
-                column_to_properties[column_selection].plot_min
-        if "x_max" not in column_kwargs:
-            column_kwargs["x_max"] = float(
-                summary_df[f"{column_selection}_max"].max()) \
-                if column_to_properties[column_selection].plot_max is None else \
-                column_to_properties[column_selection].plot_max
+        _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_selection, "x")
 
         margin = 0.05 * (column_kwargs["x_max"] - column_kwargs["x_min"])
         if not forced_xmin:
@@ -2436,26 +2420,8 @@ class TwoNumericAnalyzer(Analyzer):
                  if reference_group else "")
 
         # Calculate axis limits
-        if "x_min" not in column_kwargs:
-            column_kwargs["x_min"] = float(
-                summary_df[f"{x_column_name}_min"].min()) \
-                if column_to_properties[x_column_name].plot_min is None \
-                else column_to_properties[x_column_name].plot_min
-        if "x_max" not in column_kwargs:
-            column_kwargs["x_max"] = float(
-                summary_df[f"{x_column_name}_max"].max()) \
-                if column_to_properties[x_column_name].plot_max is None \
-                else column_to_properties[x_column_name].plot_max
-        if "y_min" not in column_kwargs:
-            column_kwargs["y_min"] = float(
-                summary_df[f"{y_column_name}_min"].min()) \
-                if column_to_properties[y_column_name].plot_min is None \
-                else column_to_properties[y_column_name].plot_min
-        if "y_max" not in column_kwargs:
-            column_kwargs["y_max"] = float(
-                summary_df[f"{y_column_name}_max"].max()) \
-                if column_to_properties[y_column_name].plot_max is None \
-                else column_to_properties[y_column_name].plot_max
+        _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, x_column_name, "x")
+        _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, y_column_name, "y")
 
         if len(summary_df) >= 5 and "group_row_margin" not in column_kwargs:
             column_kwargs["group_row_margin"] = 0.2 * len(summary_df)
