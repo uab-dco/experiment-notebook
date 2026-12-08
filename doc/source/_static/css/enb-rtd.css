@@ -356,3 +356,11 @@ body:has(.enb-front) .rst-footer-buttons { display: none; }
 .enb-slide-code > * { justify-self: center; }
 .enb-slide-code > .enb-section { justify-self: start; }
 .enb-slide-code .enb-execution { margin-left: auto; margin-right: auto; }
+.enb-points-wide { display: block; max-width: 56em; }
+/* Footer: where enb is developed */
+.enb-developed-at { display: flex; align-items: center; justify-content: center; gap: 1.2em; margin: 1em 0 0.5em 0; color: #3f3f3f; }
+.enb-developed-at img { display: block; background: transparent; }
+.enb-developed-at .enb-logo-uab { height: 56px; width: auto; }
+.enb-developed-at .enb-logo-deic { height: 40px; width: auto; }
+.enb-developed-at .enb-authorship-link { margin-left: 1.5em; }
+.enb-developed-at a { color: #d89a00; }

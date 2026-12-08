@@ -58,9 +58,24 @@ document.addEventListener("DOMContentLoaded", function () {
     features.forEach(function (feature) {
         feature.addEventListener("click", function () { select(feature.getAttribute("data-panel")); });
     });
+    // All the panels are as tall as the tallest one, so the left block stays where it is whichever button is selected
+    function equalize() {
+        var tallest = 0;
+        panels.forEach(function (panel) {
+            var shown = panel.classList.contains("enb-panel-active");
+            panel.style.minHeight = "";
+            if (!shown) { panel.style.display = "block"; panel.style.visibility = "hidden"; }
+            tallest = Math.max(tallest, panel.offsetHeight);
+            if (!shown) { panel.style.display = ""; panel.style.visibility = ""; }
+        });
+        panels.forEach(function (panel) { panel.style.minHeight = tallest + "px"; });
+    }
+    window.addEventListener("load", equalize);
+    window.addEventListener("resize", equalize);
     document.body.classList.add("enb-js");
     var wanted = (window.location.hash || "").replace("#", "");
     if (features.length) {
         select(carousels[wanted] ? wanted : features[0].getAttribute("data-panel"));
+        equalize();
     }
 });
