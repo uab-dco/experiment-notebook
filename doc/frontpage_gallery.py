@@ -15,6 +15,7 @@ index.rst includes).
 import glob
 import html
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -262,6 +263,18 @@ def make_data(folder):
                    stderr=subprocess.DEVNULL)
 
 
+def last_box(text):
+    """The last progress box (from its top border to its bottom border) of the captured output, without ANSI codes."""
+    text = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", text)
+    lines = text.splitlines()
+    tops = [i for i, line in enumerate(lines) if line.startswith("╭")]
+    bottoms = [i for i, line in enumerate(lines) if line.startswith("╰")]
+    if not tops or not bottoms or bottoms[-1] < tops[-1]:
+        return None
+    box = lines[tops[-1]:bottoms[-1] + 1]
+    return "\n".join(line.rstrip() for line in box)
+
+
 def run_example(name, pattern, code, show, folder, namespace, hidden=""):
     """Execute the code in the shared folder. Return the path of the (png) figure it wrote (or None) and the text
     of the expression `show` (or None)."""
@@ -273,7 +286,19 @@ def run_example(name, pattern, code, show, folder, namespace, hidden=""):
     enb.config.options.base_dataset_dir = os.path.join(folder, "datasets")
     if folder not in sys.path:
         sys.path.insert(0, folder)
-    exec(compile(hidden + code, f"<{name}>", "exec"), namespace)
+    enb.config.options.verbose = 1  # the progress box is printed (its final state, when not in a terminal)
+    sys.stdout.flush()
+    capture = tempfile.TemporaryFile(mode="w+b")
+    saved_fd = os.dup(1)
+    os.dup2(capture.fileno(), 1)
+    try:
+        exec(compile(hidden + code, f"<{name}>", "exec"), namespace)
+    finally:
+        sys.stdout.flush()
+        os.dup2(saved_fd, 1)
+        os.close(saved_fd)
+    capture.seek(0)
+    progress = last_box(capture.read().decode("utf-8", "replace"))
     output = None
     if show:
         with pd.option_context("display.width", 78, "display.max_columns", 8, "display.precision", 3,
@@ -285,18 +310,25 @@ def run_example(name, pattern, code, show, folder, namespace, hidden=""):
         if not found:
             raise RuntimeError(f"Example {name} did not write a png matching {pattern}")
         figure = found[0]
-    return figure, output
+    return figure, output, progress
 
 
-def slide_html(title, code_html, side_html, output=None, wide=False, goal=None):
-    """One slide. With code, the title and the goal are the head of the code's own box; without it they go above."""
-    head = f'<div class="enb-box-head" title="{html.escape(title)}"><strong>{html.escape(goal or title)}</strong></div>'
+def slide_html(title, code_html, side_html, output=None, wide=False, goal=None, progress=None):
+    """One slide. With code: the goal is the title, then the sections "Python code", "Progress" (the final state of the
+    live box, when there is one) and "Output" (the printed result, or the figure at the side). Without code, the
+    title goes above."""
+    heading = f'<h3 class="enb-slide-title" title="{html.escape(title)}">{html.escape(goal or title)}</h3>'
     if code_html:
-        code_block = f'<div class="enb-slide-code">{head}{code_html}' \
-                     + (f'<pre class="enb-output">{html.escape(output)}</pre>' if output else "") + "</div>"
-        outside = ""
+        parts = [heading, '<div class="enb-section">Python code</div>', code_html]
+        if progress:
+            parts += ['<div class="enb-section">Progress</div>', f'<pre class="enb-progress">{html.escape(progress)}</pre>']
+        if output:
+            parts += ['<div class="enb-section">Output</div>', f'<pre class="enb-output">{html.escape(output)}</pre>']
+        code_block, outside = '<div class="enb-slide-code">' + "".join(parts) + "</div>", ""
+        if side_html:
+            side_html = '<div class="enb-section">Output</div>' + side_html
     else:
-        code_block, outside = "", head.replace("enb-box-head", "enb-box-head enb-box-head-free")
+        code_block, outside = "", heading.replace("enb-slide-title", "enb-slide-title enb-slide-title-free")
     return f'''<figure class="enb-slide{" enb-slide-wide" if wide else ""}">
   {outside}
   {code_block}
@@ -304,8 +336,18 @@ def slide_html(title, code_html, side_html, output=None, wide=False, goal=None):
 </figure>'''
 
 
+PANEL_TITLES = {
+    "flexible": "Flexible: any computer-based experiment",
+    "reproducible": "Reproducible: stages in containers",
+    "disseminable": "Disseminable: Parquet, CSV and LaTeX",
+    "plotting": "Plotting: ready for publications",
+    "progress": "Progress: live, on every computer",
+    "resumable": "Resumable: stop, add data, continue",
+}
+
+
 def carousel_html(key, slides):
-    return (f'<div class="enb-panel" data-panel="{key}">\n<div class="enb-carousel">\n<div class="enb-slides">\n'
+    return (f'<div class="enb-panel" data-panel="{key}">\n<h2 class="enb-panel-title">{html.escape(PANEL_TITLES[key])}</h2>\n<div class="enb-carousel">\n<div class="enb-slides">\n'
             + "\n".join(slides) + '\n</div>\n<div class="enb-controls">\n'
             '<button type="button" class="enb-prev" aria-label="Previous example">&#10094;</button>\n'
             '<div class="enb-dots"></div>\n'
@@ -333,7 +375,7 @@ def main():
         namespace = {"__name__": "__main__"}
         for index, (name, title, code_unused, pattern, show, code) in enumerate(
                 [(r[0], r[1], None, r[2], r[3], r[4]) for r in RUNS]):
-            figure_path, output = run_example(name, pattern, code, show, workdir, namespace,
+            figure_path, output, progress = run_example(name, pattern, code, show, workdir, namespace,
                                               PRELUDE if index == 0 else "")
             if figure_path:
                 figure = Image.open(figure_path).convert("RGBA")
@@ -346,7 +388,7 @@ def main():
                 side = f'<img src="_static/frontpage/gallery/{name}.png" alt="{html.escape(title)}">'
             else:
                 side = '<div class="enb-output-note">Result:</div>' if False else ""
-            by_name[name] = (title, code, output, side)
+            by_name[name] = (title, code, output, side, progress)
         # The persistence folder, as it was really written, and read back with plain pandas
         import pandas as pd
         store = "MyExperiment.parquet"
@@ -354,11 +396,11 @@ def main():
         shape = pd.read_parquet(os.path.join(workdir, "persistence", store)).shape
         listing = store_listing(workdir, store)
     html_slides = {}
-    for name, (title, code, output, side) in by_name.items():
+    for name, (title, code, output, side, progress) in by_name.items():
         if side:
-            html_slides[name] = slide_html(title, highlight(code), side, goal=GOALS.get(name))
+            html_slides[name] = slide_html(title, highlight(code), side, progress=progress, goal=GOALS.get(name))
         else:  # code with its real output, on the left; nothing at the side
-            html_slides[name] = slide_html(title, highlight(code), "", output=output, wide=False, goal=GOALS.get(name))
+            html_slides[name] = slide_html(title, highlight(code), "", output=output, progress=progress, wide=False, goal=GOALS.get(name))
     html_slides["store_blocks"] = slide_html(
         "A table is a folder: a manifest and immutable Parquet blocks (the listing is the real one)",
         highlight(listing, "text"), SVG_BLOCKS.replace("@STORE@", store), goal=GOALS["store_blocks"])
