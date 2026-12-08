@@ -26,25 +26,26 @@ Experiment Notebook (enb) user manual
    <div class="enb-glance">
      <div class="enb-glance-code">
        <h3>A few lines of code</h3>
-   <div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">glob</span>
-   <span class="kn">import</span><span class="w"> </span><span class="nn">enb</span>
+   <div class="highlight"><pre><span></span><span class="kn">import</span> <span class="nn">glob</span>
+   <span class="kn">import</span> <span class="nn">enb</span>
    
    
-   <span class="k">class</span><span class="w"> </span><span class="nc">WikiTable</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">ATable</span><span class="p">):</span>
-       <span class="k">def</span><span class="w"> </span><span class="nf">column_line_count</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+   <span class="k">class</span> <span class="nc">WikiTable</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">ATable</span><span class="p">):</span>
+       <span class="k">def</span> <span class="nf">column_line_count</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
            <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">file_path</span><span class="p">)</span> <span class="k">as</span> <span class="n">file</span><span class="p">:</span>
                <span class="k">return</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">file</span><span class="p">)</span>
    
-       <span class="k">def</span><span class="w"> </span><span class="nf">column_word_count</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+       <span class="k">def</span> <span class="nf">column_word_count</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
            <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">file_path</span><span class="p">)</span> <span class="k">as</span> <span class="n">file</span><span class="p">:</span>
                <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="n">file</span><span class="o">.</span><span class="n">read</span><span class="p">()</span><span class="o">.</span><span class="n">split</span><span class="p">())</span>
    
    
-   <span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
-       <span class="n">sample_paths</span> <span class="o">=</span> <span class="n">glob</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"data/wiki/*.txt"</span><span class="p">)</span>
-       <span class="n">df</span> <span class="o">=</span> <span class="n">WikiTable</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="n">sample_paths</span><span class="p">)</span>
+   <span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">&quot;__main__&quot;</span><span class="p">:</span>
+       <span class="n">paths</span> <span class="o">=</span> <span class="n">glob</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">&quot;data/wiki/*.txt&quot;</span><span class="p">)</span>
+       <span class="n">df</span> <span class="o">=</span> <span class="n">WikiTable</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="n">paths</span><span class="p">)</span>
        <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">TwoNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
-           <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span> <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"line_count"</span><span class="p">,</span> <span class="s2">"word_count"</span><span class="p">)])</span>
+           <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span>
+           <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">&quot;line_count&quot;</span><span class="p">,</span> <span class="s2">&quot;word_count&quot;</span><span class="p">)])</span>
    </pre></div>
        <p>Columns are plain methods; <code>enb</code> computes them in parallel, stores them, and plots them.
           Run the stages of a project with <code>enb run</code>.</p>

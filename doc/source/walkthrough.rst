@@ -17,6 +17,7 @@ When you are comfortable with these, continue with :doc:`image_compression` for 
 reference pages: :doc:`command_line_interface`, :doc:`cluster_setup` and the :doc:`api`.
 
 .. toctree::
+   :hidden:
    :maxdepth: 1
 
    installation
