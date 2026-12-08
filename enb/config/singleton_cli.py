@@ -18,10 +18,17 @@ import sys
 import argparse
 import itertools
 import inspect
+import difflib
 
 import enb
 from ..misc import split_camel_case, Singleton, get_defining_class_name, remove_argparse_action
 from .aini import ini
+
+
+def _write_stderr(message):
+    """Write a line to the standard error as it is (enb's print would wrap it, and it may not exist yet)."""
+    sys.stderr.write(message + "\n")
+    sys.stderr.flush()
 
 
 class ValidationAction(argparse.Action):
@@ -203,7 +210,10 @@ class SingletonCLI(metaclass=Singleton):
         description="A number of options can be set via the command line interface, then "
                     "accessed via enb.config.options.property_name. All of them are optional, "
                     "and may be interpreted differently by enb core modules and client code.",
-        add_help=not enb.is_enb_cli)
+        add_help=not enb.is_enb_cli,
+        # No abbreviations: scripts using enb have their own arguments, and `--plot` of a script must not be
+        # taken as an abbreviation of enb's `--plot_dir`
+        allow_abbrev=False)
     # Set to True after initialization
     _custom_attribute_handler_active = False
 
@@ -218,22 +228,92 @@ class SingletonCLI(metaclass=Singleton):
         try:
             original_option_string_actions = list(self._argparser._option_string_actions)
 
-            known_args, unknown_args = self._argparser.parse_known_args()
+            # Precedence: command line > ini files > default in the code. To tell what has been given in the command
+            # line, every option starts as None in the namespace: argparse then does not apply the defaults, and
+            # (e.g., for the count options) the ini value is replaced instead of added to.
+            actions = [action for action in self._argparser._actions if action.dest in self._alias_to_name]
+            namespace = argparse.Namespace(**{action.dest: None for action in actions})
+            known_args, unknown_args = self._argparser.parse_known_args(namespace=namespace)
 
-            for k, v in known_args.__dict__.items():
-                self._name_to_property[self._alias_to_name[k]] = v
+            self._cli_given = set()
+            for action in actions:
+                name = self._alias_to_name[action.dest]
+                value = getattr(known_args, action.dest)
+                if value is None:
+                    value = self._default_value(action, name)
+                else:
+                    self._cli_given.add(name)
+                self._name_to_property[name] = value
 
             # The setter values are activated only for python-source modifications
             self._custom_attribute_handler_active = True
 
             # Report unrecognized arguments only for the main process
-            if os.path.basename(sys.argv[0]) != self.worker_script_name \
-                    and not enb.is_enb_cli \
-                    and self._name_to_property["verbose"]:
-                for arg in unknown_args:
-                    print(f"Warning: unrecognized parameter {repr(arg)}")
+            if os.path.basename(sys.argv[0]) != self.worker_script_name:
+                self._report_unrecognized(unknown_args)
         finally:
             self._argparser._option_string_actions = original_option_string_actions
+
+    def _default_value(self, action, name):
+        """The default value of an option, as the command line parser would have obtained it: the strings of the
+        .ini files go through the type of the argument. Errors are reported naming the .ini file and the key.
+        """
+        value = action.default
+        if isinstance(value, str) and action.type is not None:
+            try:
+                value = action.type(value)
+            except (argparse.ArgumentTypeError, TypeError, ValueError) as ex:
+                self._exit_with_invalid_value(name, action.default, ex)
+        if value is not None and action.choices is not None and value not in action.choices:
+            self._exit_with_invalid_value(
+                name, value, f"it must be one of {', '.join(str(c) for c in action.choices)}")
+        return value
+
+    def _exit_with_invalid_value(self, name, value, ex):
+        """Exit with a one-line message (no usage and no traceback) that names the option, its value and where
+        the value comes from (the command line or an .ini file).
+        """
+        if name in getattr(self, "_cli_given", ()):
+            origin = "the command line"
+        else:
+            path = ini.source_of(name)
+            origin = f"the .ini file {path}" if path else "the default value defined in the code"
+        message = str(ex) or type(ex).__name__
+        _write_stderr(f"enb: invalid value {value!r} for option {name!r} in {origin}: {message}")
+        sys.exit(2)
+
+    def _report_unrecognized(self, unknown_args):
+        """Warn about the arguments that enb did not recognize: always if they look like a typo of an enb option
+        (the script may also have its own arguments, which are left alone), and with -v for the rest.
+        """
+        if enb.is_enb_cli:
+            # The arguments of the `enb` command are those of its subcommands
+            return
+        long_names = sorted(string.lstrip("-") for string in self._argparser._option_string_actions
+                            if string.startswith("--"))
+        for arg in unknown_args:
+            if not arg.startswith("-"):
+                continue
+            name = arg.lstrip("-").split("=")[0]
+            suggestion = difflib.get_close_matches(name, long_names, n=1, cutoff=0.8) if len(name) >= 4 else []
+            if suggestion:
+                _write_stderr(f"Warning: unrecognized parameter {arg!r}. Did you mean '--{suggestion[0]}'? "
+                              f"(If it is an argument of your own script, ignore this message.)")
+            elif self._name_to_property.get("verbose"):
+                print(f"Warning: unrecognized parameter {repr(arg)}")
+
+    def run_setters(self):
+        """Run the setter function of every option that is not None, which validates and normalizes its value.
+        This is done once, at the end of the import of enb. An invalid value stops the execution with a short message
+        that names the option, its value and where it comes from (the command line or an .ini file).
+        """
+        for name, value in list(self._name_to_property.items()):
+            if value is None:
+                continue
+            try:
+                self.__setattr__(name, value)
+            except Exception as ex:  # pylint: disable=broad-except
+                self._exit_with_invalid_value(name, value, ex)
 
     @classmethod
     def assert_setter_signature(cls, f):
@@ -447,6 +527,11 @@ class SingletonCLI(metaclass=Singleton):
                 name_to_property[name] = r if r is not None else value
             except KeyError:
                 # Setting an entirely new property
+                if not key.startswith("_"):
+                    suggestion = difflib.get_close_matches(key, list(name_to_property), n=1, cutoff=0.8)
+                    if suggestion:
+                        _write_stderr(f"Warning: options.{key} is a new attribute, not an enb option. "
+                                      f"Did you mean {suggestion[0]!r}?")
                 alias_to_name[key] = key
                 name_to_property[key] = value
                 name_to_setter[key] = lambda a, b: b

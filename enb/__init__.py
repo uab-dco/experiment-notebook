@@ -176,7 +176,9 @@ if not parallel_ray.is_parallel_process():
 
     __file__ = _os.path.abspath(__file__)
     if not is_enb_cli:
-        _os.chdir(calling_script_dir)
+        # The project root is the working dir (by default, the folder of the script)
+        _project_root = config.aoptions.resolve_project_root(config.options.project_root)
+        _os.chdir(_project_root if _os.path.isdir(_project_root) else calling_script_dir)
 
     if parallel_ray.is_ray_enabled():
         logger.info(f"Using ray for parallelization (CPU limit: {config.options.cpu_limit})\n")
@@ -195,7 +197,7 @@ if not parallel_ray.is_parallel_process():
     declarative.install()
 
 # Run the setter functions on the default values too, allowing validation and normalization
-config.options.update(config.options, trigger_events=True)
+config.options.run_setters()
 
 # Remote process invoked with ray need to have some imports added
 parallel_ray.fix_imports()

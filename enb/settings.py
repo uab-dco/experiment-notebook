@@ -5,7 +5,8 @@
 limits, run switches). ``print(enb.settings())`` shows a short summary, ``.as_dict()`` gives the same as data. With
 ``-vv`` (extra verbose) enb prints it once, before the first table is computed.
 
-Paths are shown relative to the project root, and no host or user names are included, so the summary can be pasted
+Paths are shown as they will be used, relative to the project root when they are inside it (or as `~/...` when they
+are in the home folder outside of it), and no host or user names are included, so the summary can be pasted
 in a report or a bug report as it is.
 """
 
@@ -20,17 +21,35 @@ _lock = threading.Lock()
 _shown = False
 
 
-def _relative(path):
-    """`path` relative to the project root if it is inside it, else as it is."""
+def _display(path):
+    """The path as it will really be used, in a form that is safe to paste in a report: relative to the project root
+    if it is inside it; `~/...` if it is outside it but inside the home folder (so the user name is never shown);
+    otherwise absolute (the home of any other user is shown as `/home/<user>`).
+
+    A relative path is relative to the working dir, as everywhere else (that is the project root for the scripts,
+    see `enb.config.options.project_root`, and the folder where `enb` was run for the `enb` command).
+    """
     if not path:
         return str(path)
     try:
-        root = os.path.abspath(options.project_root)
-        full = os.path.abspath(path if os.path.isabs(path) else os.path.join(root, path))
-        relative = os.path.relpath(full, root)
-        return full if relative.startswith("..") else relative
-    except (ValueError, TypeError):
+        full = os.path.realpath(os.path.abspath(os.path.expanduser(str(path))))
+        root = os.path.realpath(os.getcwd() if enb.is_enb_cli else options.project_root)
+        home = os.path.realpath(os.path.expanduser("~"))
+        for base, prefix in ((root, ""), (home, "~")):
+            if full == base or full.startswith(base.rstrip(os.sep) + os.sep):
+                relative = os.path.relpath(full, base)
+                if prefix:
+                    return prefix if relative == "." else os.path.join(prefix, relative)
+                return relative
+        parts = full.split(os.sep)
+        if len(parts) > 2 and parts[1] in ("home", "Users"):
+            parts[2] = "<user>"
+        return os.sep.join(parts)
+    except (ValueError, TypeError, OSError):
         return str(path)
+
+
+_relative = _display
 
 
 class Settings:

@@ -577,7 +577,7 @@ def parallel_decorator(*args, **kwargs):
             enb.config.options before f is called.
             """
             config.options.update(_opts, trigger_events=False)
-            new_level = logger.get_level(logger.level_message.name,
+            new_level = logger.get_level(config.options.selected_log_level,
                                          config.options.verbose)
             log.logger.selected_log_level = new_level
             builtins.print = logger.print_to_log

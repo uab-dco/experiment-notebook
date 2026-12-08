@@ -76,6 +76,20 @@ options. An example option of this is shown next:
   attributes of |options|. You can copy and modify the default enb.ini template to your project
   if you would like to use file-based configuration.
 
+  The value of an option is the first of: the command line; the `[enb.config.options]` section of the `*.ini` files
+  (the project's, then those given with `--ini` or listed in `extra_ini_paths`, override the user's
+  `~/.config/enb/enb.ini`, which overrides the one installed with enb); the default that enb computes from the
+  script's location (e.g., `plots/<script>`, `persistence`, `bin/`). A key set to `None` in an ini file also means
+  the computed default. This holds for every option, including `plot_dir`, `analysis_dir`, `base_tmp_dir`,
+  `external_bin_base_dir`, `project_root` and `extra_ini_paths`. Relative paths are relative to the project root
+  (by default, the script's folder, which is also the working dir). Booleans accept
+  `true/false`, `yes/no`, `on/off` and `1/0` in any case; a wrong value, or a misspelled option name, is reported
+  naming the file, the key and the value.
+
+  Options are matched by their full name: an argument of your own script such as `--plot` is never taken as an
+  abbreviation of `--plot_dir`. `selected_log_level` is the level shown by default, and each `-v` shows one more
+  level.
+
 .. note:: You can also modify |options| in your code as in `enb.config.options.verbose = 5`.
   If you do, this is applied after the CLI parameter recognition, and therefore overwrites
   any values set via `--option=value`.

@@ -76,8 +76,9 @@ To run a stage on some of the cohorts only, name them on the command line, e.g. 
 The settings of a run report themselves: ``print(enb.settings())`` shows the stage, the datasets with their cohorts and
 number of files, the persistence folder and save period, the output folders, the computing limits and the run switches
 (``--quick``, ``--force``, ``--render_only``, ``--cohort``); ``enb.settings().as_dict()`` gives the same as data. With the
-information level (``-vv``) the summary is printed once, before the first table is computed. It uses paths relative to
-the project, so it can be pasted into a report as it is::
+information level (``-vv``) the summary is printed once, before the first table is computed. It shows the paths as they are
+used: relative to the project when inside it, ``~/...`` when in the home folder outside it, and never the user name, so
+it can be pasted into a report as it is::
 
     enb settings
       stage         s1_search.py
