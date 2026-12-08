@@ -103,7 +103,9 @@ class Dataset:
     Without cohorts, all the files below the root are one cohort named `all`.
 
     Pass it, or one of its cohorts (``data["scenes"]``), as `dataset_paths` of an experiment. `-q` (quick) is applied
-    here, and a missing root or an empty cohort is an error with a clear message (see :meth:`check`).
+    here, and a missing root or an empty cohort is an error with a clear message (see :meth:`check`). The option
+    `--cohort name[,name]` (e.g. `enb run 1 --cohort scenes`) restricts the dataset as a whole to those cohorts; a
+    cohort chosen in the code, ``data["scenes"]``, is not affected by it.
     """
 
     def __init__(self, root=None, cohorts=None):
@@ -120,6 +122,19 @@ class Dataset:
         self.cohorts = {name: Cohort(self, name, patterns) for name, patterns in cohorts.items()}
         with _lock:
             _registry["datasets"].append(self)
+
+    def active_cohorts(self):
+        """The cohorts that the dataset provides: all of them, or those named by the `--cohort` option (a name that
+        this dataset does not have is an error)."""
+        selected = options.cohort
+        if not selected:
+            return list(self.cohorts.values())
+        missing = [name for name in selected if name not in self.cohorts]
+        if missing:
+            raise DatasetError(
+                f"--cohort {','.join(selected)}: the dataset in {self.root!r} has no cohort "
+                f"{', '.join(repr(m) for m in missing)}; its cohorts are {', '.join(repr(c) for c in self.cohorts)}.")
+        return [self.cohorts[name] for name in selected]
 
     def cohort(self, name):
         """The :class:`Cohort` with that name."""
@@ -142,7 +157,7 @@ class Dataset:
     def abspaths(self):
         """Like :meth:`files`, with absolute paths."""
         found = set()
-        for cohort in self.cohorts.values():
+        for cohort in self.active_cohorts():
             found.update(cohort.abspaths())
         paths = sorted(found, key=lambda p: (p.lower(), p))
         return paths[:options.quick] if options.quick else paths
@@ -169,7 +184,8 @@ class Dataset:
         """
         if not os.path.isdir(self.root):
             raise DatasetError(f"The dataset folder {self.root!r} does not exist.")
-        counts = {name: len(cohort.abspaths()) for name, cohort in self.cohorts.items()}
+        active = self.active_cohorts()
+        counts = {cohort.name: len(cohort.abspaths()) for cohort in active}
         empty = [name for name, count in counts.items() if count == 0]
         if empty:
             raise DatasetError(

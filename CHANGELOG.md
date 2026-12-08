@@ -2,6 +2,7 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **New (option `--cohort`):** `enb run 1 --cohort scenes,masks` (or `cohort` in an `enb.ini`) restricts every `enb.Dataset` of the stage to those cohorts; a dataset that has none of the names is an error that lists its cohorts. A cohort chosen in the code (`data["scenes"]`) is not affected.
 - **Change (`enb install --list`):** the tag `image` is folded into `compression` (as `codec` and `data compression` were): the category list has one less entry, and `enb install --list image` still works as a filter.
 - **Change (`test-codecs` template):** it finds the compression plugins again (it looked for the old tag `codec`, so after the tag rework it installed none), records which of them are privative (they need external downloads), and `test_all_codecs.py` draws one figure for the public codecs and another for the privative ones, sized to the number of codecs; the codecs that are not available for any data type are not drawn and are listed with their error in `analysis/never_available.txt`. The documentation page about the codecs describes both parts.
 - **New (plots):** `enb.DictLine(column)` plots columns of dictionaries; every plot specification accepts `extra=` (one or a list of the elements of `enb.plotdata`, drawn in every subplot) and `modify=` (a function called with each matplotlib axes of the figure once it is drawn, to add anything else); the renderer takes it as `modify_axes=`.

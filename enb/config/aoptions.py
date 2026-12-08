@@ -157,6 +157,19 @@ class ExecutionOptions:
         """
         return int(value)
 
+    @OptionsBase.property("cohort", type=str, default=None)
+    def cohort(self, value):
+        """Names (separated by commas) of the cohorts of an `enb.Dataset` to use, e.g. `--cohort scenes,masks`;
+        None (the default) uses all of them. A dataset that has none of these cohorts is an error. A cohort chosen
+        in the code (`data["scenes"]`) is always that cohort.
+        """
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            value = ",".join(str(v) for v in value)
+        names = [name.strip() for name in value.split(",") if name.strip()]
+        return names or None
+
     @OptionsBase.property("render_only", action="store_true")
     def no_new_results(self, value):
         """If True, ATable's get_df method relies entirely on the loaded persistence data, no new rows are computed.

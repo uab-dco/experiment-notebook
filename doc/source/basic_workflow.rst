@@ -67,6 +67,9 @@ We tell |enb| that these are our input samples by declaring a dataset: the folde
 A dataset can also split its files into named groups (*cohorts*), selected with ``data["name"]``, e.g.
 ``enb.Dataset("data", cohorts={"people": "wiki/[a-m]*.txt", "all_txt": "wiki/*.txt"})``.
 With ``-q``, |enb| keeps only a few files of each cohort, and ``enb check`` verifies that no cohort is empty.
+To run a stage on some of the cohorts only, name them on the command line, e.g. ``enb run 1 --cohort people``
+(several, separated by commas; a dataset without that cohort is an error). A cohort chosen in the code,
+``data["people"]``, is not affected.
 
 For now our test dataset is all set!
 
@@ -189,7 +192,6 @@ A sample plot produced by this `full script <https://raw.githubusercontent.com/m
     from different experiments, build one dataframe (e.g. with ``pandas.concat``) and give it with ``df=``.
     (2) Options of the analyzers that have no counterpart in the plot declarations are passed on as they are, without being checked beforehand. (3) Only the plots declared with ``enb.<Plot>`` are covered; anything else (the
     ``enb.aanalysis`` analyzers used directly, custom ones) keeps working exactly as before.
-    (4) Selecting one cohort of a dataset on the command line (``enb run --cohort ...``) is not implemented.
 
 
 **5 - Adding more columns**

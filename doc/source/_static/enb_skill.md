@@ -153,7 +153,6 @@ hides the box.
 
 - A plain ATable computed with `get_df(target_indices=...)` is computed again on every dataset file by an
   `enb.Analysis` of it: give the table `dataset=` instead.
-- Selecting cohorts per stage from the command line.
 - One analysis over several experiments: build a DataFrame with pandas and use `enb.Analysis(df=...)`.
 
 More: https://miguelinux314.github.io/experiment-notebook/agents.html and the manual's Walkthrough.

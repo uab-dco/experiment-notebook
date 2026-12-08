@@ -56,6 +56,24 @@ class TestDataset(unittest.TestCase):
         with self.assertRaises(enb.declarative.DatasetError):
             enb.Dataset(os.path.join(self.root, "absent")).check()
 
+    def test_the_cohort_option_restricts_the_dataset_as_a_whole(self):
+        data = enb.Dataset(self.root, cohorts={"scenes": "raw/**/*.raw", "masks": "mask*/**/*.raw"})
+        previous = enb.config.options.cohort
+        try:
+            enb.config.options.cohort = "masks"
+            self.assertEqual(["mask1/m.raw", "mask2/n.raw"], self.names(data.abspaths()))
+            self.assertEqual({"masks": 2}, data.check()["counts"])
+            # a cohort chosen in the code is not affected
+            self.assertEqual(3, len(data["scenes"].abspaths()))
+            enb.config.options.cohort = "scenes, masks"
+            self.assertEqual(5, len(data))
+            enb.config.options.cohort = "nothing"
+            with self.assertRaisesRegex(enb.declarative.DatasetError, "no cohort 'nothing'.*'scenes', 'masks'"):
+                data.files()
+        finally:
+            enb.config.options.cohort = previous
+        self.assertEqual(5, len(data))
+
     def test_quick_limits_the_files(self):
         data = enb.Dataset(self.root)
         saved = enb.config.options.quick
@@ -217,6 +235,20 @@ enb.run_stage()
         with open(os.path.join(self.folder, "calls.txt"), encoding="utf-8") as file:
             self.assertEqual("xx", file.read())  # one call per group (subplot)
         self.assertEqual(1, len(self.figures()))
+
+    def test_the_cohort_option_from_the_command_line(self):
+        text = """
+import enb
+data = enb.Dataset("datasets", cohorts={"scenes": "raw/*.raw", "masks": "mask*/*.raw"})
+open("count.txt", "w").write(str(len(data)))
+"""
+        result = run_script(self.folder, text, "--cohort", "masks")
+        self.assertEqual(0, result.returncode, result.stdout[-800:] + result.stderr[-800:])
+        with open(os.path.join(self.folder, "count.txt"), encoding="utf-8") as file:
+            self.assertEqual("2", file.read())
+        result = run_script(self.folder, text, "--cohort", "scenes,masks")
+        with open(os.path.join(self.folder, "count.txt"), encoding="utf-8") as file:
+            self.assertEqual("4", file.read())
 
     def test_a_failing_analysis_at_exit_makes_the_script_fail(self):
         text = (SCRIPT % ("", "")).replace('enb.Histogram("half", where="size < 5000")', 'enb.Histogram("missing")')

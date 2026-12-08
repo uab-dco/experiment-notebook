@@ -186,7 +186,6 @@ Not covered yet
 ---------------
 
 - One analysis over several experiments: combine their tables with pandas and use ``enb.Analysis(df=...)``.
-- Selecting the cohorts of a stage from the command line.
 - A plain |ATable| takes its inputs only through ``ATable(dataset=...)`` or ``get_df(target_indices=...)``. If such
   a table was computed with ``get_df(target_indices=...)``, an ``enb.Analysis`` of it calls ``get_df()`` again and
   computes every file of the dataset folder: prefer ``dataset=``.
