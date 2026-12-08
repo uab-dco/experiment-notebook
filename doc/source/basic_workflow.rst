@@ -65,7 +65,9 @@ We tell |enb| that these are our input samples by declaring a dataset: the folde
     data = enb.Dataset("data/wiki")
 
 A dataset can also split its files into named groups (*cohorts*), selected with ``data["name"]``, e.g.
-``enb.Dataset("data", cohorts={"people": "wiki/[a-m]*.txt", "all_txt": "wiki/*.txt"})``.
+``enb.Dataset("data", cohorts={"people": "wiki/[a-m]*.txt", "all_txt": "wiki/*.txt"})``. A cohort is defined by a
+glob, by any iterable of globs or paths (a list, a generator, ...), or by a function that returns one, e.g.
+``cohorts={"recent": lambda: read_catalog("recent.txt")}``.
 With ``-q``, |enb| keeps only a few files of each cohort, and ``enb check`` verifies that no cohort is empty.
 To run a stage on some of the cohorts only, name them on the command line, e.g. ``enb run 1 --cohort people``
 (several, separated by commas; a dataset without that cohort is an error). A cohort chosen in the code,

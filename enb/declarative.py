@@ -65,12 +65,31 @@ def _is_hidden(path, root):
 
 
 class Cohort:
-    """A named group of the files of a :class:`Dataset`: iterate it, or take its :meth:`files`."""
+    """A named group of the files of a :class:`Dataset`: iterate it, or take its :meth:`files`.
+
+    What defines it (`patterns`) can be a glob relative to the root of the dataset (a `str`), or any iterable of
+    globs or paths (a list, a set, a generator, a pandas Series, ...; paths are relative to the root or absolute), or
+    a function without arguments that returns such an iterable and is called every time the files are needed
+    (e.g., to read them from a catalog file). An iterator or generator is read once, when the cohort is created.
+    """
 
     def __init__(self, dataset, name, patterns):
         self.dataset = dataset
         self.name = name
-        self.patterns = [patterns] if isinstance(patterns, str) else list(patterns)
+        if callable(patterns):
+            self._source = patterns
+        elif isinstance(patterns, (str, os.PathLike)):
+            self._source = [os.fspath(patterns)]
+        else:
+            self._source = [os.fspath(p) for p in patterns]  # also reads iterators and generators, once
+
+    @property
+    def patterns(self):
+        """The globs or paths that define the cohort (the result of the function, if it was given one)."""
+        source = self._source() if callable(self._source) else self._source
+        if isinstance(source, (str, os.PathLike)):
+            return [os.fspath(source)]
+        return [os.fspath(p) for p in source]
 
     def files(self):
         """Sorted list of the files of the cohort (at most `options.quick` if `-q` was given), as the paths that
@@ -82,7 +101,11 @@ class Cohort:
         root = self.dataset.root
         found = set()
         for pattern in self.patterns:
-            for path in glob.glob(os.path.join(root, pattern), recursive=True):
+            full = os.path.join(root, pattern)  # an absolute pattern stays as it is
+            if os.path.isfile(full):  # a path that is named explicitly is always included
+                found.add(os.path.abspath(full))
+                continue
+            for path in glob.glob(full, recursive=True):
                 if os.path.isfile(path) and not _is_hidden(path, root):
                     found.add(os.path.abspath(path))
         paths = sorted(found, key=lambda p: (p.lower(), p))
@@ -111,7 +134,8 @@ class Dataset:
     def __init__(self, root=None, cohorts=None):
         """
         :param root: folder of the dataset. By default, `enb.config.options.base_dataset_dir`.
-        :param cohorts: dict name -> glob (or list of globs) relative to `root`, e.g. {"scenes": "raw/**/*.raw"}.
+        :param cohorts: dict name -> what defines the cohort: a glob relative to `root` (e.g. "raw/**/*.raw"), an
+          iterable of globs or paths (a list, a generator, ...), or a function without arguments that returns one.
           None: a single cohort `all` with everything.
         """
         self.root = os.path.abspath(root if root is not None else options.base_dataset_dir)

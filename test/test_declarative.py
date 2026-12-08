@@ -47,6 +47,31 @@ class TestDataset(unittest.TestCase):
         with self.assertRaises(enb.declarative.DatasetError):
             data.cohort("missing")
 
+    def test_cohorts_from_iterables_and_functions(self):
+        import pathlib
+        calls = []
+
+        def catalog():
+            calls.append(1)
+            return ["mask1/m.raw", pathlib.Path("mask2") / "n.raw"]
+
+        data = enb.Dataset(self.root, cohorts={
+            "a_list": ["raw/a.raw", "raw/b.raw"],
+            "a_generator": (f"raw/{name}.raw" for name in ("a", "b")),
+            "a_set": {"raw/sub/c.raw"},
+            "mixed": ["raw/a.raw", "mask1/*.raw"],
+            "explicit_hidden": [os.path.join(self.root, "raw", ".hidden.raw")],
+            "from_function": catalog})
+        self.assertEqual(["raw/a.raw", "raw/b.raw"], self.names(data["a_list"].abspaths()))
+        generator_cohort = data["a_generator"]
+        self.assertEqual(["raw/a.raw", "raw/b.raw"], self.names(generator_cohort.abspaths()))
+        self.assertEqual(["raw/a.raw", "raw/b.raw"], self.names(generator_cohort.abspaths()))  # read only once
+        self.assertEqual(["raw/sub/c.raw"], self.names(data["a_set"].abspaths()))
+        self.assertEqual(["mask1/m.raw", "raw/a.raw"], self.names(data["mixed"].abspaths()))
+        self.assertEqual(["raw/.hidden.raw"], self.names(data["explicit_hidden"].abspaths()))
+        self.assertEqual(["mask1/m.raw", "mask2/n.raw"], self.names(data["from_function"].abspaths()))
+        self.assertTrue(calls)
+
     def test_check_reports_counts_and_empty_cohorts(self):
         data = enb.Dataset(self.root, cohorts={"scenes": "raw/*.raw"})
         self.assertEqual({"scenes": 2}, data.check()["counts"])
