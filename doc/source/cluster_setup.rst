@@ -5,6 +5,10 @@
 Configuring `enb` in a cluster of computers
 ===========================================
 
+.. note::
+
+   This page describes the former mechanism, which was removed. It is being rewritten for ``enb run --ssh_csv``.
+
 Thanks to the `ray` library, your code using `enb` can easily scale from one to multiple computers.
 
 This cluster employs `ray`, `ssh` and `sshfs`, and does not require docker, k8s, AWS or anything similar.

@@ -1,2 +1,7 @@
-address,ssh_user,ssh_port,local_ssh_file,cpu_limit
-# 192.168.1.3,your_user,22,~/.ssh/id_rsa,0
+# One row per node, the head (the computer that runs `enb run`) included. The same file is used in every node.
+# address: what is passed to ssh (e.g., a Host alias of ~/.ssh/config), not used in the row of the head.
+# node_ip: the address of the node, at which the other nodes reach it. The head is the row whose node_ip is an address of this computer.
+# Optional columns: cpu_limit, datasets, image, engine.
+address,node_ip,cpu_limit
+# head,192.168.1.2,
+# node1,192.168.1.3,

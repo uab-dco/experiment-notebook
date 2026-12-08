@@ -10,8 +10,6 @@ import json
 import re
 import glob
 import logging
-import math
-import threading
 import time
 import builtins
 import ast
@@ -20,13 +18,9 @@ import shutil
 import string
 import subprocess
 import random
-import signal
 import platform
 import importlib
 import psutil
-import pandas as pd
-import textwrap
-import itertools
 import contextlib
 
 import enb
@@ -45,9 +39,6 @@ except ImportError as ex:
     _ray_present = False
 
 # Flags indicating whether external tools are present
-_ssh_present = shutil.which("ssh") is not None
-_sshfs_present = shutil.which("sshfs") is not None
-_dpipe_present = shutil.which("dpipe") is not None
 _ray_cli_present = shutil.which("ray") is not None
 _ray_disabled_warning_issued = False
 
@@ -83,8 +74,17 @@ def managed_head_ip():
 
 
 def remote_project_path():
-    """Return the path of the project in the remote nodes."""
-    return MANAGED_PROJECT_DIR if managed_head_ip() else RemoteNode.remote_project_mount_path
+    """Return the path of the project in the remote nodes (the same as in the head: they run the same image)."""
+    return MANAGED_PROJECT_DIR
+
+
+def not_managed_message(csv_path):
+    """Return the error message for a script that selects a cluster CSV but was not started by `enb run`."""
+    return (f"A cluster CSV is selected (ssh_cluster_csv_path={csv_path!r}, from --ssh_csv or --ssh_cluster_csv_path, "
+            "or an .ini file), but this script was not started by `enb run`, which is the only way to use a cluster "
+            "of several hosts. Run it with `enb run <stage> --ssh_csv <file>` (the file has one row per node, the "
+            "head included, with the columns address and node_ip), or deselect the cluster (remove the option, or "
+            "set ssh_cluster_csv_path = None) to run on this computer only.")
 
 
 def wait_until_nodes_joined(count_joined, count_failed, expected, timeout_seconds=NODE_WAIT_SECONDS,
@@ -110,6 +110,14 @@ def is_ray_enabled():
     if not options.ssh_cluster_csv_path:
         return False
 
+    # The nodes are started by `enb run` (on the host), which makes the stage container the head: a script that is
+    # started by other means cannot use a cluster. `enb run` itself (the enb command) does not run ray. (With
+    # `python -m enb`, enb is imported while sys.argv[0] is still "-m".)
+    if not managed_head_ip():
+        if enb.is_enb_cli or sys.argv[0] == "-m":
+            return False
+        raise RuntimeError(not_managed_message(options.ssh_cluster_csv_path))
+
     # ray is disabled if the ray command cannot be found
     if not _ray_present:
         if not _ray_disabled_warning_issued:
@@ -129,33 +137,6 @@ def is_ray_enabled():
                 "An enb cluster configuration was selected "
                 f"({repr(options.ssh_cluster_csv_path)}) "
                 "but ray is not currently supported on Windows.")
-            _ray_disabled_warning_issued = True
-        return False
-
-    # The ssh, sshfs and dpipe tools are used by the host, not here, when `enb run` manages the nodes
-    if managed_head_ip():
-        return True
-
-    # ray is disabled in any of the needed tools are missing
-    failing_tool = None
-    needed_package = None
-    if not _ssh_present:
-        failing_tool = "ssh"
-    elif not _sshfs_present:
-        failing_tool = "sshfs" if not options.no_remote_mount_needed else None
-    elif not _dpipe_present:
-        failing_tool = "dpipe" if not options.no_remote_mount_needed else None
-        needed_package = "vde2"
-    if failing_tool:
-        if not _ray_disabled_warning_issued:
-            enb.logger.warn(
-                f"An enb cluster configuration was selected "
-                f"({repr(options.ssh_cluster_csv_path)}) "
-                f"but {failing_tool} was not found in the path. "
-                f"No remote nodes will be used in this session.\n"
-                f"Please install "
-                f"{needed_package if needed_package is not None else failing_tool} "
-                f"in your system and/or fix the path it and retry.")
             _ray_disabled_warning_issued = True
         return False
 
@@ -353,8 +334,6 @@ class HeadNode:
         self.ray_port_count = int(ray_port_count)
         self.session_password = ''.join(
             random.choices(string.ascii_letters, k=128))
-        # List of RemoteNode instances started by this head node
-        self.remote_nodes = []
         self.address = managed_head_ip() or self.get_node_ip()
 
     def start(self):
@@ -409,8 +388,7 @@ class HeadNode:
                              _head_node_ip=enb.misc.get_node_ip(),
                              # Add the remotely mounted project to sys.path so that ray
                              # can perform adequate deserialization
-                             PYTHONPATH=str(project_path
-                                            if options.ssh_cluster_csv_path else options.project_root),
+                             PYTHONPATH=str(project_path),
                          ),
                          # Workers need to chdir to the remotely mounted dir so that
                          # all imports work as expected
@@ -422,59 +400,6 @@ class HeadNode:
         if expected:
             self.wait_for_managed_nodes(expected)
 
-        if options.ssh_cluster_csv_path and not managed:
-            failing_tool = None
-            needed_package = None
-            if not _ssh_present:
-                failing_tool = "ssh"
-            elif not _sshfs_present:
-                failing_tool = "sshfs" if not options.no_remote_mount_needed else None
-            elif not _dpipe_present:
-                failing_tool = "dpipe" if not options.no_remote_mount_needed else None
-                needed_package = "vde2"
-            if failing_tool:
-                requirements = needed_package if needed_package is not None \
-                    else failing_tool
-                enb.logger.warn(
-                    f"An enb cluster configuration was selected "
-                    f"({repr(options.ssh_cluster_csv_path)}) "
-                    f"but {failing_tool} was not found in the path. "
-                    f"No remote nodes will be used in this session.\n"
-                    f"Please install {requirements} "
-                    f"in your system and/or fix the path it and retry.")
-            else:
-                if not os.path.exists(options.ssh_cluster_csv_path):
-                    raise ValueError(
-                        "The cluster configuration file was set to "
-                        f"{repr(options.ssh_cluster_csv_path)} "
-                        "but it does not exist. "
-                        "Either set enb.config.options.ssh_cluster_csv_path to None "
-                        "or to an existing file. See "
-                        "https://miguelinux314.github.io/experiment-notebook/installation.html"
-                        " for more details.")
-
-                self.remote_nodes = self.parse_cluster_config_csv(options.ssh_cluster_csv_path)
-                logger.info(f"Connecting {len(self.remote_nodes)} remote nodes.")
-                connected_nodes = []
-                for rn in self.remote_nodes:
-                    logger.info(f"Connecting to {rn}")
-                    try:
-                        rn.connect()
-                        connected_nodes.append(rn)
-                    except RuntimeError as connection_ex:
-                        reason_str = textwrap.indent("\n".join(
-                            itertools.chain(
-                                *(textwrap.wrap(line, shutil.get_terminal_size()[0] - 6)
-                                  for line in
-                                  repr(connection_ex).replace(r"\n", "\n").splitlines()))),
-                            " " * 4)
-
-                        logger.warn(
-                            f"Cannot connect to {rn.address}:{rn.ssh_port}. Reason:\n" +
-                            reason_str +
-                            f".\nExecution will continue without node {rn.address}:{rn.ssh_port}.")
-                self.remote_nodes = connected_nodes
-                logger.info(f"Done connecting {len(self.remote_nodes)} remote nodes.")
 
     @staticmethod
     def _joined_nodes():
@@ -503,17 +428,10 @@ class HeadNode:
         logger.verbose(self.status_str)
 
     def stop(self):
-        """Stop the ray head node after disconnecting from all remote nodes.
+        """Stop the ray head node. The remote nodes are stopped by `enb run`.
         """
         with logger.info_context("Disconnecting from ray"):
             ray.shutdown()
-
-        if self.remote_nodes:
-            with logger.info_context("Stopping remote nodes...\n",
-                                     msg_after="disconnected all remote nodes."):
-                for rn in self.remote_nodes:
-                    rn.disconnect()
-            self.remote_nodes = []
 
         with logger.info_context("Stopping ray server."):
             # This tiny delay allows error messages from child processes to reach the
@@ -527,23 +445,6 @@ class HeadNode:
                 logger.error(
                     "Error stopping ray process. You might need to run `ray stop` manually.\n"
                     f"Command: {repr(invocation)}.\nOutput: {repr(output)}")
-
-    def parse_cluster_config_csv(self, csv_path):
-        """Read a CSV defining remote nodes and return a list with as many
-        RemoteNode as data rows in the CSV.
-        """
-
-        def clean_value(s, default_value=None):
-            return s if (isinstance(s, str) and s) or not math.isnan(s) else default_value
-
-        return [RemoteNode(
-            address=clean_value(row["address"], None),
-            ssh_user=clean_value(row["ssh_user"], os.getlogin()),
-            ssh_port=clean_value(row["ssh_port"], 22),
-            local_ssh_file=clean_value(row["local_ssh_file"], None),
-            cpu_limit=clean_value(row["cpu_limit"], None),
-            head_node=self)
-            for _, row in pd.read_csv(csv_path, comment="#").iterrows()]
 
     def get_node_ip(self):
         """Adapted from https://stackoverflow.com/a/166589/992926.
@@ -563,185 +464,22 @@ class HeadNode:
         gpu_str = str(int(ray.cluster_resources()['GPU'])
                       if 'GPU' in ray.cluster_resources() else 0) + \
                   " GPU devices"
-        if managed_head_ip():
-            nodes = [n for n in ray.nodes() if n.get("Alive")]
-            patterns = {f["node_ip"]: f["pattern"] for f in cluster_filters()}
+        nodes = [n for n in ray.nodes() if n.get("Alive")]
+        patterns = {f["node_ip"]: f["pattern"] for f in cluster_filters()}
 
-            def describe(node):
-                restriction = patterns.get(node["NodeManagerAddress"])
-                return (f"{node['NodeManagerAddress']} ({int(node['Resources'].get('CPU', 0))} CPUs"
-                        + (f", only datasets matching {restriction}" if restriction
-                           and not default_pattern(restriction) else "") + ")")
+        def describe(node):
+            restriction = patterns.get(node["NodeManagerAddress"])
+            return (f"{node['NodeManagerAddress']} ({int(node['Resources'].get('CPU', 0))} CPUs"
+                    + (f", only datasets matching {restriction}" if restriction
+                       and not default_pattern(restriction) else "") + ")")
 
-            return f"The current enb/ray cluster consists of {len(nodes)} node(s): " \
-                   + ", ".join(describe(n) for n in nodes) \
-                   + f". Total: {cpu_str}, {gpu_str}."
-        remote_node_str = "\n\t\t * ".join(str(rn) for rn in self.remote_nodes)
-
-        return f"The current enb/ray cluster consists of:\n" \
-               f"\t- {len(self.remote_nodes) + 1} total nodes.\n" + \
-            ((f"\t- {len(self.remote_nodes)} remote nodes:"
-              f"\n\t\t * {remote_node_str}\n") if self.remote_nodes else "") + \
-            f"\t- {cpu_str}.\n" \
-            f"\t- {gpu_str}."
+        return f"The current enb/ray cluster consists of {len(nodes)} node(s): " \
+               + ", ".join(describe(n) for n in nodes) \
+               + f". Total: {cpu_str}, {gpu_str}."
 
 
 # Single HeadNode instance that controls the ray cluster
 _head_node = None
-
-
-class RemoteNode:
-    """Represent a remote node of the cluster, with tools to connect via ssh.
-    """
-    # pylint: disable=too-many-instance-attributes
-    remote_project_mount_path = os.path.join(enb.user_config_dir, "remote_mount")
-
-    def __init__(self, address, ssh_port, head_node, ssh_user=None,
-                 local_ssh_file=None, cpu_limit=None,
-                 remote_mount_needed=None):
-        # pylint: disable=too-many-arguments
-        assert is_ray_enabled()
-
-        self.address = address
-        self.ssh_user = ssh_user
-        self.ssh_port = ssh_port
-        self.local_ssh_file = local_ssh_file
-        self.head_node = head_node
-        self.mount_popen = None
-        self.cpu_limit = cpu_limit
-        if self.cpu_limit is not None and self.cpu_limit <= 0:
-            self.cpu_limit = None
-        self.remote_mount_needed = not options.no_remote_mount_needed \
-            if remote_mount_needed is None else remote_mount_needed
-
-    def connect(self):
-        """Connect to a remote ray head node.
-        """
-        assert not is_parallel_process()
-
-        ssh_address = \
-            f"{self.ssh_user + '@' if self.ssh_user else ''}{self.address}"
-
-        # Create remote_node_folder_path on the remote host if not existing
-        with logger.info_context(f"Stopping ray on {self.address}"):
-            invocation = \
-                f"ssh -p {self.ssh_port if self.ssh_port else 22} " \
-                f"-i {self.local_ssh_file if self.local_ssh_file else ''} " \
-                f"{ssh_address} " \
-                f"ray stop --force"
-            status, output = subprocess.getstatusoutput(invocation)
-            if status != 0:
-                raise RuntimeError(
-                    f"Error stopping remote ray process on {self}.\n"
-                    f"Command: {repr(invocation)}.\nOutput: {repr(output)}")
-
-        if self.remote_mount_needed:
-            # Create remote_node_folder_path on the remote host if not existing
-            with logger.info_context(
-                    f"Creating remote mount point on {self.address}"):
-                invocation = f"ssh -p {self.ssh_port if self.ssh_port else 22} " \
-                             f"{'-i ' + self.local_ssh_file if self.local_ssh_file else ''} " \
-                             f"{self.ssh_user + '@' if self.ssh_user else ''}{self.address} " \
-                             f"mkdir -p {self.remote_project_mount_path}"
-                status, output = subprocess.getstatusoutput(invocation)
-                if status != 0:
-                    raise RuntimeError(
-                        f"Error creating remote mount point on {self}.\n"
-                        f"Command: {repr(invocation)}.\nOutput: {repr(output)}")
-
-            # Umount remote_node_folder_path on the remote host if previously mounted
-            with logger.info_context(
-                    f"Unmounting remote mount point on {self.address} (if it was mounted)"):
-                invocation = f"ssh -p {self.ssh_port if self.ssh_port else 22} " \
-                             f"{'-i ' + self.local_ssh_file if self.local_ssh_file else ''} " \
-                             f"{self.ssh_user + '@' if self.ssh_user else ''}{self.address} " \
-                             f"umount {self.remote_project_mount_path}"
-                subprocess.getstatusoutput(invocation)
-
-            # Mount the project root on remote_node_folder_path - use a separate process
-            self.mount_project_remotely()
-        else:
-            enb.logger.debug(f"{self}: Not mounting via sshfs because "
-                             f"self.mount_remotely={self.remote_mount_needed}")
-
-        with logger.info_context(f"Starting ray process on {self.address}"):
-            invocation = \
-                f"ssh -p {self.ssh_port if self.ssh_port else 22} " \
-                f"{'-i ' + self.local_ssh_file if self.local_ssh_file else ''} " \
-                f"{self.ssh_user + '@' if self.ssh_user else ''}{self.address} " \
-                f"ray start --address " \
-                f"{self.head_node.address}:{self.head_node.ray_port} " \
-                f"--node-manager-port {self.head_node.ray_port + 2} " \
-                f"--object-manager-port {self.head_node.ray_port + 3} " \
-                f"--min-worker-port {self.head_node.ray_port + 5} " \
-                f"--max-worker-port " \
-                f"{self.head_node.ray_port + self.head_node.ray_port_count - 1}" \
-                + (f" --num-cpus {self.cpu_limit}" if self.cpu_limit else "")
-            status, output = subprocess.getstatusoutput(invocation)
-            if status != 0:
-                raise RuntimeError(f"Error starting remote ray on {self}.\n"
-                                   f"Command: {repr(invocation)}.\nOutput: {repr(output)}")
-
-    def mount_project_remotely(self):
-        """Use sshfs to mount the remote project folder into the remote node.
-        """
-        # Mount the project root on remote_node_folder_path
-        invocation = f"dpipe /usr/lib/openssh/sftp-server = " \
-                     f"ssh -p {self.ssh_port if self.ssh_port else 22} " \
-                     f"{'-i ' + self.local_ssh_file if self.local_ssh_file else ''} " \
-                     f"{self.ssh_user + '@' if self.ssh_user else ''}{self.address} " \
-                     f"sshfs :{options.project_root} {self.remote_project_mount_path} " \
-                     "-C -o sshfs_sync -o slave"
-
-        # pylint: disable=consider-using-with,subprocess-popen-preexec-fn
-        self.mount_popen = subprocess.Popen(
-            invocation, stdout=subprocess.PIPE,
-            preexec_fn=os.setsid, shell=True)
-        # pylint: enable=consider-using-with,subprocess-popen-preexec-fn
-
-        remote_mount_thread = threading.Thread(
-            target=self.mount_popen.communicate, daemon=True)
-        remote_mount_thread.start()
-
-        remote_mount_thread.join(timeout=1)
-        if not remote_mount_thread.is_alive():
-            raise RuntimeError(
-                "Error mounting project folder remotely "
-                "(is sshfs installed in the remote node?)")
-
-    def disconnect(self):
-        """Disconnect from a remote node.
-        """
-        assert not is_parallel_process()
-
-        # Create remote_node_folder_path on the remote host if not existing
-        with logger.info_context(f"Disconnecting {self.address} (stopping ray)"):
-            invocation = f"ssh -p {self.ssh_port if self.ssh_port else 22} " \
-                         f"{'-i ' + self.local_ssh_file if self.local_ssh_file else ''} " \
-                         f"{self.ssh_user + '@' if self.ssh_user else ''}{self.address} " \
-                         f"ray stop --force"
-            status, output = subprocess.getstatusoutput(invocation)
-            if status != 0:
-                logger.debug(f"Error disconnecting {self}. "
-                             f"Command: {repr(invocation)}.\nOutput: {repr(output)}")
-
-        if self.remote_mount_needed:
-            target_str = f"{self.ssh_user + '@' if self.ssh_user else ''}{self.address} " \
-                         f"sshfs :{options.project_root}"
-            for proc in psutil.process_iter():
-                cmd_str = " ".join(proc.cmdline())
-                if target_str in cmd_str:
-                    try:
-                        os.kill(proc.pid, signal.SIGTERM)
-                    except ProcessLookupError:
-                        logger.info(
-                            f"Cannot kill previously found process {proc.pid}")
-
-    def __repr__(self):
-        return f"{self.__class__.__name__}(address={self.address}, " \
-               f"ssh_port={self.ssh_port}, ssh_user={self.ssh_user}, " \
-               f"local_ssh_file={self.local_ssh_file}, " \
-               f"cpu_limit={self.cpu_limit})"
 
 
 def init_ray():
@@ -767,8 +505,6 @@ def init_ray():
                               ray_port_count=options.ray_port_count)
         _head_node.start()
         options.head_address = _head_node.get_node_ip()
-        if not managed_head_ip():
-            logger.verbose(_head_node.status_str + "\n")
 
 
 def stop_ray():
