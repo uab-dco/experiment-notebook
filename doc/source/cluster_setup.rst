@@ -135,7 +135,7 @@ configuration file, e.g., `enb_cluster.csv`. You can install a template for this
 
 .. code:: bash
 
-    enb plugin install cluster-config .
+    enb install cluster-config .
 
 The configuration file is simply a CSV with one row per remote node to be connected, with
 the following columns:
@@ -188,7 +188,7 @@ You can install it with:
 
 .. code-block:: bash
 
-    enb plugin install montecarlo-pi mp
+    enb install montecarlo-pi mp
 
 This will create an example experiment `montecarlo_pi_experiment.py` which approximates the value
 of pi by pseudorandom simulation.

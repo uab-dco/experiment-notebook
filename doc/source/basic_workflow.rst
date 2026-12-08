@@ -10,7 +10,7 @@ This page explains the most basic workflow with ``enb`` with a
 In this example, |ATable| is subclassed to gather some statistics about a text corpus.
 You can look at the sources in that link, or install a self-contained version with::
 
-   enb plugin install basic-workflow bw
+   enb install basic-workflow bw
 
 
 Then, classes from the :mod:`enb.aanalysis` module are used to summarize and plot the obtained results.

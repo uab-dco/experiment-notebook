@@ -24,10 +24,10 @@ An example output of running `enb help` (to display usage help) is shown next:
 Listing available plugins and templates
 +++++++++++++++++++++++++++++++++++++++
 
-The |enb| library comes packed with several plugins and templates. To access them, one can use `enb pluginp`.
-In particular, `enb plugin -h` shows all available options.
+The |enb| library comes packed with several plugins and templates. To access them, use `enb install`.
+In particular, `enb install -h` shows all available options.
 
-Use `enb plugin list` to get a list of all available plugins and templates. You can add extra parameters for filtering
+Use `enb install --list` to get a list of all available plugins and templates. You can add extra parameters for filtering
 and/or `-v` for extra details.
 
 .. program-output:: bash ../decolorize_plugin_list.sh
@@ -39,9 +39,9 @@ To install a plugin or template, use the following syntax
 
 .. code-block:: bash
 
-    enb plugin install <plugin-name> <destination-folder>
+    enb install <plugin-name> <destination-folder>
 
-For example, `enb plugin install zip ./codecs/zip_codecs` should produce something similar to:
+For example, `enb install zip ./codecs/zip_codecs` should produce something similar to:
 
 
 .. code-block:: text

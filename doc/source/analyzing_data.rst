@@ -22,7 +22,7 @@ a general use case.
 
     .. code-block:: bash
 
-        enb plugin install analysis-gallery ag
+        enb install analysis-gallery ag
 
 
 One numeric column
@@ -865,7 +865,7 @@ You can install a copy of the full configuration file and then modify it as need
 
     .. code-block:: bash
 
-        enb plugin install enb.ini ./your_project_folder/
+        enb install enb.ini ./your_project_folder/
 
 Once an |Analyzer| has been instantiated, its attributes can be modified like any other object.
 Attribute values are independently read for each call to `get_df`.
@@ -1052,7 +1052,7 @@ Each element in `style_list` must be one of the following:
 
     .. code-block:: bash
 
-        enb plugin install matplotlibrc .
+        enb install matplotlibrc .
 
 .. note:: You can select any number of styles for your plots.
     When a list of styles is used for a plot, its elements are processed from left to right.

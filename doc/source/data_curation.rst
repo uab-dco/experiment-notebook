@@ -95,7 +95,7 @@ and using plugins), i.e.,
 
 .. code-block:: bash
 
-    enb plugin install file_version_example ./fve
+    enb install file_version_example ./fve
 
 
 .. note:: **Tip**: you can pass `check_generated_files=False` to the initializer of |FileVersionTable|

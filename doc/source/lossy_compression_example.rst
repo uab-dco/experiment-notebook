@@ -17,17 +17,17 @@ via the following command line command:
 
 .. code-block:: bash
 
-    enb plugin install lossy-compression lc
+    enb install lossy-compression lc
 
 In addition, we are going to install some lossy codecs from the ones listed
-with `enb plugin list codec`. Namely, JPEG-LS and the Versatile Video Coder (VVC).
+with `enb install --list codec`. Namely, JPEG-LS and the Versatile Video Coder (VVC).
 These can be easily installed as enb plugins. Please be patient with the installation,
 which compiles both tools from source:
 
 .. code-block:: bash
 
-    enb plugin install jpeg lc/plugins/jpeg;
-    enb plugin install vvc lc/plugins/vvc
+    enb install jpeg lc/plugins/jpeg;
+    enb install vvc lc/plugins/vvc
 
 
 Dataset curation

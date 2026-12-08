@@ -314,7 +314,7 @@ def sync_project_dependencies(target_dir="."):
 
 
 def add_project_pip_modules(modules, source_name, project_dir=None):
-    """Called by `enb plugin install` after it pip-installs a plugin's `required_pip_modules` into the
+    """Called by `enb install` after it pip-installs a plugin's `required_pip_modules` into the
     current (bare-metal) environment. If project_dir/dependencies.txt exists (project_dir defaults to
     the current working directory, like `enb run`'s own default), append any of `modules` not already
     listed there as a plain requirement line (no version pin: this is the user-edited file), with a
@@ -340,7 +340,7 @@ def add_project_pip_modules(modules, source_name, project_dir=None):
         with open(project_dependencies, "a") as dependencies_file:
             if text and not text.endswith("\n"):
                 dependencies_file.write("\n")
-            dependencies_file.write(f"# added by `enb plugin install {source_name}`\n")
+            dependencies_file.write(f"# added by `enb install {source_name}`\n")
             for module in added:
                 dependencies_file.write(module + "\n")
     if os.path.isfile(os.path.join(project_run_dir(project_dir), DEPENDENCIES_FILE_NAME)):

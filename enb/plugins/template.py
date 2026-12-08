@@ -63,10 +63,11 @@ class Template(Installable, metaclass=MetaTemplate):
             fields = dict(original_fields) if original_fields is not None else dict()
             if cls.required_fields_to_help:
                 ini_cli_fields, unused_options = cls.get_field_parser().parse_known_args()
-                # Syntax is "plugin install <template> <installation>, so
-                # four non-parsed options are expected
-                assert len(unused_options) >= 4, (sys.argv, ini_cli_fields, unused_options)
-                unused_options = unused_options[4:]
+                # Syntax is "install <template> <installation>" (the former "plugin install <template>
+                # <installation>" is also valid), so three (four) non-parsed options are expected
+                leading = 4 if sys.argv[1:2] == ["plugin"] else 3
+                assert len(unused_options) >= leading, (sys.argv, ini_cli_fields, unused_options)
+                unused_options = unused_options[leading:]
                 for field_name in cls.required_fields_to_help:
                     if field_name not in fields:
                         try:
@@ -188,7 +189,7 @@ class Template(Installable, metaclass=MetaTemplate):
                 description += "\n".join(defined_field_lines)
 
         parser = argparse.ArgumentParser(
-            prog=f"enb plugin install {cls.name}",
+            prog=f"enb install {cls.name}",
             description=description,
             formatter_class=argparse.RawTextHelpFormatter)
         required_flags_group = parser.add_argument_group(

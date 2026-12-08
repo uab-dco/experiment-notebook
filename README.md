@@ -23,18 +23,18 @@ You can use this library in your python scripts by adding:
 Several project demos and templates for your experiments are provided with enb. For a list of documentation templates,
 you can run:
 
-    enb plugin list documentation
+    enb install --list documentation
 
 For example, you can try the distributed (although not really accurate)
 [pi approximation project](https://github.com/miguelinux314/experiment-notebook/blob/dev/enb/plugins/template_montecarlo_pi/montecarlo_pi_experiment.py):
 
-    enb plugin install montecarlo-pi ./mp
+    enb install montecarlo-pi ./mp
     ./mp/montecarlo_pi_experiment.py
 
 Or check out the most basic working examples with
 the [basic workflow example](https://github.com/miguelinux314/experiment-notebook/blob/dev/enb/plugins/template_basic_workflow_example/basic_workflow.py)
 
-    enb plugin install basic-workflow ./bw
+    enb install basic-workflow ./bw
     ./bw/basic_workflow.py
 
 ## Resources

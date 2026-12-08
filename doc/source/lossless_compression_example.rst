@@ -26,7 +26,7 @@ Lossless compression template installation
 A template for lossless compression experiments is provided as the `lossless-compression` plugin in enb.
 To install this plugin under the `.lc/` folder, run (after following :doc:`installation`)::
 
-    enb plugin install lossless-compression lc
+    enb install lossless-compression lc
 
 You should see a message similar to the following::
 
@@ -73,13 +73,13 @@ expects subclasses of |LosslessCodec|.
 The |enb| library provides a wide range of lossless and lossy codecs that can be installed via
 the command line interface. A list of available codecs can be shown with the following command::
 
-    enb plugin list codec
+    enb install --list codec
 
 It is recommended that you install your codec plugins under the `./plugins` folder created under
 the installation dir of  the `lossless-compression` plugin. In this example, we are going to
 install the `zip` codecs plugin as follows::
 
-    enb plugin install zip lc/plugins/zip
+    enb install zip lc/plugins/zip
 
 Once you have installed all codec plugins, a list of the codecs to be used in the experiment needs to be defined.
 In this example we will be using the following 4 codecs to compare BZIP2 and LZMA at their best

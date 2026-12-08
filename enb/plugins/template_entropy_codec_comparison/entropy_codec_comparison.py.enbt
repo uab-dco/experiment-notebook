@@ -24,7 +24,7 @@ if __name__ == '__main__':
 
     if not codecs:
         enb.logger.error("No codec has been defined, nor installed under ./plugins. "
-                         "Try `enb plugin list codec` for a list of "
+                         "Try `enb install --list codec` for a list of "
                          "available plugins. You can change 'codec' for any other search string.")
         sys.exit(1)
 

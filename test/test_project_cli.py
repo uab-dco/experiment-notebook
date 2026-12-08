@@ -271,7 +271,7 @@ class TestFirstRun(unittest.TestCase):
             with open(os.path.join(d, "dependencies.txt")) as f:
                 text = f.read()
             self.assertIn("h5py", text)
-            self.assertIn("enb plugin install hdf5", text)
+            self.assertIn("enb install hdf5", text)
             # Idempotent: a second install does not add it again
             self.assertEqual(project.add_project_pip_modules(["h5py"], "hdf5", d), [])
 
