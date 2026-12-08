@@ -18,7 +18,17 @@ import textwrap
 import collections
 import pandas as pd
 import hashlib
+import importlib.metadata
 import enb.misc
+
+
+class PipInstallError(Exception):
+    """Raised when pip fails to install the dependencies of an installable. The message suggests how to organize
+    a project so that a failure here does not prevent the remaining stages from loading."""
+
+    hint = ("Tip: do the installation in its own stage (for example s0_install.py, which only calls `enb install ...` or "
+            "`enb.plugins.install(...)`), so that when it fails the error is isolated there and the remaining stages "
+            "are not affected, and you can fix the problem and run just that stage again (`enb run s0`).")
 
 
 class InstallableMeta(type):
@@ -114,22 +124,51 @@ class Installable(metaclass=InstallableMeta):
     tested_on = set()
 
     @classmethod
-    def install_required_pip_modules(cls):
-        """Pip-install `cls.required_pip_modules` into the current (bare-metal) environment, and keep
-        the project's `dependencies.txt` (and, if present, the container definition's dependencies.txt) in sync with them too,
-        so a containerized `enb run` installs them as well. Called by `install()`; subclasses that
+    def unsatisfied_pip_modules(cls):
+        """Return the sublist of `cls.required_pip_modules` that is not installed in the current environment, or
+        whose installed version does not satisfy the requirement. No network is used."""
+        unsatisfied = []
+        for module in cls.required_pip_modules:
+            try:
+                import packaging.requirements
+                requirement = packaging.requirements.Requirement(module)
+                name, specifier = requirement.name, requirement.specifier
+            except Exception:
+                name, specifier = module, None
+            try:
+                version = importlib.metadata.version(name)
+            except importlib.metadata.PackageNotFoundError:
+                unsatisfied.append(module)
+                continue
+            if specifier is not None and version not in specifier:
+                unsatisfied.append(module)
+        return unsatisfied
+
+    @classmethod
+    def install_required_pip_modules(cls, only_unsatisfied=False):
+        """Pip-install (and upgrade, so that the dependencies are up to date) `cls.required_pip_modules` into
+        the current (bare-metal) environment, and keep the project's `dependencies.txt` (and, if present, the
+        container definition's dependencies.txt) in sync with them too, so a containerized `enb run`
+        installs them as well. Called by `install()`; subclasses that
         override `install()` without calling `super().install()` (e.g. `Template`) must call this
-        themselves if they declare `required_pip_modules`. Does nothing if the list is empty."""
-        if not cls.required_pip_modules:
+        themselves if they declare `required_pip_modules`. Does nothing if the list is empty.
+
+        :param only_unsatisfied: if True, pip is only called for the modules that are not installed or
+          whose version does not satisfy the requirement (so nothing is downloaded when everything is fine).
+        :raises PipInstallError: if pip fails.
+        """
+        modules = cls.unsatisfied_pip_modules() if only_unsatisfied else list(cls.required_pip_modules)
+        if not modules:
             return
         # Quoted: the command goes through a shell, where `jinja2>=3.1.2` would be a redirection to a file named `=3.1.2`
-        invocation = f"{shlex.quote(sys.executable)} -m pip install " \
-                     f"{' '.join(shlex.quote(m) for m in cls.required_pip_modules)}"
+        invocation = f"{shlex.quote(sys.executable)} -m pip install --upgrade " \
+                     f"{' '.join(shlex.quote(m) for m in modules)}"
         print(f"Installing pip dependencies of {cls.name} with {repr(invocation)}...")
         status, output = subprocess.getstatusoutput(invocation)
         if status != 0:
-            raise Exception(f"Error installing {cls.name} dependencies ({cls.required_pip_modules}). "
-                            f"Status = {status} != 0.\nInput=[{invocation}].\nOutput=[{output}]")
+            raise PipInstallError(f"Error installing {cls.name} dependencies ({modules}). "
+                                  f"Status = {status} != 0.\nInput=[{invocation}].\nOutput=[{output}]\n"
+                                  f"{PipInstallError.hint}")
 
         # (imported as `enb_project`, not `enb.project`: binding the bare name `enb` here would
         # shadow the module-level `enb` import for the rest of this function.)
@@ -311,19 +350,26 @@ class Installable(metaclass=InstallableMeta):
         print()
 
 
-def install(name, target_dir=None, overwrite=False, automatic_import=True):
-    """Install an Installable by name into target_dir.
+def install(name, target_dir=None, overwrite=False, automatic_import=True, update_dependencies=True):
+    """Install an Installable by name into target_dir. It can be called from a script, e.g., from a stage
+    dedicated to installing what the following stages need (so a failure to install stays in that stage).
 
     :param name: name of the installable (e.g., plugin) to be installed. Run `enb install --list` in the CLI
       to get a list of all available installables.
     :param target_dir: If `target_dir` is None, it is set to `plugins/<plugin_name>` by default.
-    :param overwrite: If overwrite is False and target_dir already exists, no action is taken.
+    :param overwrite: If overwrite is False and target_dir already exists, the installable is not copied again.
     :param automatic_import: If True, the installable is imported as a module.
+    :param update_dependencies: if True (default), the pip dependencies of the installable are installed
+      or upgraded when it is installed now. If the installable was already present, only the dependencies that
+      are missing, or whose version is not the required one, are installed (nothing is downloaded otherwise).
+    :raises PipInstallError: if pip fails to install the dependencies.
     """
     target_dir = os.path.join("plugins", name) if target_dir is None else target_dir
+    installable = get_installable_by_name(name=name)
     if overwrite or not os.path.exists(target_dir):
-        installable = get_installable_by_name(name=name)
         installable.install(installation_dir=target_dir, overwrite_destination=False)
+    elif update_dependencies:
+        installable.install_required_pip_modules(only_unsatisfied=True)
     if automatic_import:
         importlib.import_module(".".join(target_dir.split(os.sep)))
 

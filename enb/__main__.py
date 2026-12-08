@@ -253,7 +253,7 @@ class PluginInstall(argparse.Action):
         # Install
         try:
             plugin.install(installation_dir=destination_dir)
-        except (SyntaxError, ValueError) as ex:
+        except (SyntaxError, ValueError, enb.plugins.installable.PipInstallError) as ex:
             enb.logger.error(
                 f"Error installing plugin {repr(plugin_name)} into {repr(os.path.abspath(destination_dir))}. "
                 f"The following exception was raised:\n{ex}")
