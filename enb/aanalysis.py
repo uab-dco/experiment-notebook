@@ -504,9 +504,10 @@ class Analyzer(enb.atable.ATable):
 
     def __init__(self, csv_support_path=None, column_to_properties=None,
                  progress_report_period=None):
+        # Analyzers compute their results from the dataframe they are given: they are not stored by default
         super().__init__(csv_support_path=csv_support_path,
                          column_to_properties=column_to_properties,
-                         progress_report_period=progress_report_period)
+                         progress_report_period=progress_report_period, persist=False)
         # Requests planned with plan() and not rendered yet
         self._queue = []
         # Column statistics shared by the requests of one render() call (None outside of it)

@@ -2,6 +2,8 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **`enb.settings()`:** the settings of a run as an object that reports itself (`print()`, `.as_dict()`): stage, datasets with their cohorts, persistence, outputs, computing limits and run switches. With `-vv` it is printed once before the first table. `Experiment(dataset=...)` and `FilePropertiesTable(dataset=...)` take the same `Dataset` or cohort as any other table.
+- **Persistence is automatic for every table:** an `ATable` without `csv_support_path` now stores its rows in `<persistence_dir>/<ClassName>.parquet` (it used to store nothing), so rerunning computes only what is missing. `persist=False` (new argument) disables it; summary tables and analyzers are derived on the fly and are not stored by default. `csv_support_path` is no longer needed and stays for special cases.
 - Documentation: the multisession panel of the front page explains `save_period` (results saved every 15 minutes by default, `--save_period` in seconds).
 - **New (cohorts from iterables):** the cohorts of an `enb.Dataset` can be defined by an iterable of globs or paths (list, set, generator, pandas Series; relative to the root or absolute; a path named explicitly is included even if it is hidden) or by a function without arguments that returns one and is called every time the files are needed; an iterator or generator is read once.
 - **New (option `--cohort`):** `enb run 1 --cohort scenes,masks` (or `cohort` in an `enb.ini`) restricts every `enb.Dataset` of the stage to those cohorts; a dataset that has none of the names is an error that lists its cohorts. A cohort chosen in the code (`data["scenes"]`) is not affected.

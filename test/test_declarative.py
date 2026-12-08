@@ -261,6 +261,69 @@ enb.run_stage()
             self.assertEqual("xx", file.read())  # one call per group (subplot)
         self.assertEqual(1, len(self.figures()))
 
+    def test_plain_tables_persist_automatically(self):
+        text = """
+import enb
+class T(enb.atable.ATable):
+    def column_size(self, index, row):
+        open("counter.txt", "a").write("x")
+        return len(open(index, "rb").read())
+data = enb.Dataset("datasets", cohorts={"scenes": "raw/*.raw"})
+print(T(dataset=data).get_df().shape)
+class Never(enb.atable.ATable):
+    def column_size(self, index, row):
+        open("never.txt", "a").write("x")
+        return 1
+Never(dataset=data, persist=False).get_df()
+"""
+        for _ in range(2):
+            result = run_script(self.folder, text)
+            self.assertEqual(0, result.returncode, result.stdout[-800:] + result.stderr[-800:])
+        self.assertEqual(2, self.counter())  # computed once for the two files, then loaded
+        with open(os.path.join(self.folder, "never.txt")) as file:
+            self.assertEqual(4, len(file.read()))  # not stored: computed in both runs
+        self.assertTrue(os.path.isdir(os.path.join(self.folder, "persistence", "T.parquet")))
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "persistence", "Never.parquet")))
+
+    def test_experiment_and_file_properties_take_the_dataset(self):
+        text = """
+import enb
+class Task(enb.experiment.ExperimentTask):
+    def __init__(self, k):
+        super().__init__(param_dict=dict(k=k))
+class E(enb.experiment.Experiment):
+    @enb.atable.column_function("double")
+    def set_double(self, index, row):
+        row["double"] = 2 * enb.atable.get_canonical_path(index[0]).count("a")
+data = enb.Dataset("datasets", cohorts={"scenes": "raw/*.raw", "masks": "mask1/*.raw"})
+print("EXPERIMENT", E([Task(1)], dataset=data["masks"]).get_df().shape)
+print("PROPERTIES", enb.sets.FilePropertiesTable(dataset=data["scenes"]).get_df().shape)
+try:
+    E([Task(1)], dataset=data, dataset_paths=["x"])
+except ValueError as ex:
+    print("BOTH", "not both" in str(ex))
+"""
+        result = run_script(self.folder, text)
+        self.assertEqual(0, result.returncode, result.stdout[-800:] + result.stderr[-800:])
+        self.assertIn("EXPERIMENT (2,", result.stdout)
+        self.assertIn("PROPERTIES (2,", result.stdout)
+        self.assertIn("BOTH True", result.stdout)
+
+    def test_settings_report_themselves(self):
+        text = """
+import enb
+data = enb.Dataset("datasets", cohorts={"scenes": "raw/*.raw", "masks": "mask1/*.raw"})
+settings = enb.settings()
+print(settings)
+assert settings.as_dict()["datasets"]["datasets"] == {"scenes": 2}, settings.as_dict()  # --cohort scenes
+import os
+assert os.path.expanduser("~") not in str(settings)
+"""
+        result = run_script(self.folder, text, "--cohort", "scenes")
+        self.assertEqual(0, result.returncode, result.stdout[-800:] + result.stderr[-800:])
+        self.assertIn("datasets: scenes 2", result.stdout)
+        self.assertIn("cohort scenes", result.stdout)
+
     def test_the_cohort_option_from_the_command_line(self):
         text = """
 import enb

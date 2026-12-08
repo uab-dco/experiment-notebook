@@ -45,7 +45,9 @@ by pandas, because these are used to efficiently signal the absence of data
 Persistence
 ===========
 
-The working persistence of a table with `csv_support_path=<dir>/persistence_<Table>.csv` is the folder
+Every table stores its rows automatically (unless it is created with `persist=False`), by default in
+`<persistence_dir>/<Table>.parquet/`, where `persistence_dir` is the option of that name (`persistence/` in the
+project by default). The working persistence of a table with `csv_support_path=<dir>/persistence_<Table>.csv` is the folder
 `<dir>/<Table>.parquet/` (see :mod:`enb.persistence_store`): Apache Parquet blocks of up to
 `options.persistence_block_rows` rows and a manifest that is replaced atomically at the end of every chunk, so that
 a killed run never leaves a partial row. Only one process can write to a table at a time (a second live writer gets
@@ -681,6 +683,7 @@ def with_persistence_scope(fun):
         try:
             if _persistence_scope_depths[key] == 1:
                 enb.persistence_store.install_sigterm_exit()
+                enb._settings_module.show_once()
             result = fun(self, *args, **kwargs)
             outermost = _persistence_scope_depths[key] == 1
             if outermost:
@@ -731,6 +734,11 @@ class ATable(metaclass=MetaTable):
     #: for every row instead, which is slower).
     reuse_row_context = None
 
+    #: If True (the default), a table that is not given a `csv_support_path` stores its rows automatically in
+    #: `<persistence_dir>/<ClassName>.parquet`, so that rerunning only computes what is missing. Internal tables
+    #: that are derived from other data on the fly (summaries, analyzers) set it to False.
+    persists_by_default = True
+
     def get_reuse_row_context(self):
         """Return True if the rows of this table share one table copy per worker and chunk. The
         `reuse_row_context` class attribute, if it is not None, takes precedence over
@@ -742,8 +750,11 @@ class ATable(metaclass=MetaTable):
     def __init__(self, index="index", csv_support_path=None,
                  column_to_properties=None,
                  progress_report_period=None,
-                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None, dataset=None):
+                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None, dataset=None, persist=True):
         """
+        :param persist: if False, the table is not stored (it is computed again in every run), unless a
+          `csv_support_path` is given. By default, the rows are stored in the persistence folder of the project
+          (`enb.config.options.persistence_dir`, `persistence/` by default), in `<ClassName>.parquet`.
         :param dataset: if not None, an :class:`enb.Dataset` (or one of its cohorts): `get_df()` without
           `target_indices` computes the table for its files, instead of all the files in the dataset dir.
         :param index: string with column name or list of column names that will be
@@ -751,8 +762,9 @@ class ATable(metaclass=MetaTable):
           either one instance (when a single column name is given)
           or a list of as many instances as elements are contained in self.index.
           See `self.indices.
-        :param csv_support_path: path to a file where this ATable contents
-          are to be stored and retrieved. If None, persistence is disabled.
+        :param csv_support_path: path that sets where the table is stored (`<dir>/persistence_<Table>.csv` is
+          stored in the folder `<dir>/<Table>.parquet`). Most users do not need it: if None, the default folder
+          (see `persist`) is used. Use `os.devnull` to disable persistence.
         :param column_to_properties: if not None, it is a mapping from strings to callables
           that defines the columns of the table and how to obtain the cell values
         :param progress_report_period: if not None, it must be a positive number of seconds
@@ -772,6 +784,8 @@ class ATable(metaclass=MetaTable):
         # Set up the index, column properties and persistence CSV file for this table
         self.dataset = dataset
         self.index = index
+        if csv_support_path is None and persist and self.persists_by_default and options.persistence_dir:
+            csv_support_path = default_csv_support_path(self.__class__.__name__)
         self.csv_support_path = csv_support_path
         if column_to_properties is not None:
             #: The `column_properties` attribute keeps track of what columns
@@ -2256,6 +2270,8 @@ class SummaryTable(ATable):
     analyzers en :mod:`enb.aanalysis`.
     """
 
+    persists_by_default = False  # derived from the given dataframe, which may change between runs
+
     def __init__(self, full_df, column_to_properties=None, copy_df=False,
                  csv_support_path=None, group_by=None, include_all_group=False):
         """
@@ -2385,6 +2401,12 @@ class SummaryTable(ATable):
         """
         # pylint: disable=unused-argument,no-self-use
         return index
+
+
+def default_csv_support_path(table_name):
+    """The `csv_support_path` that a table gets by default: in the persistence dir of the project, named after the
+    table class. Its persistence is the folder `<persistence_dir>/<table_name>.parquet`."""
+    return os.path.join(options.persistence_dir, f"persistence_{table_name}.csv")
 
 
 def persistence_folder_of(csv_support_path):
