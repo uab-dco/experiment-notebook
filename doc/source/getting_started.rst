@@ -1,12 +1,13 @@
 .. include:: ./tag_definition.rst
 
-Tour B: a compression project in five sessions
-==============================================
+Getting started: a compression project in five sessions
+=======================================================
 
-This is an alternative to the :doc:`walkthrough`. Instead of one page per concept, it follows **one project that grows**:
+This is the quickest way into |enb|. It follows **one project that grows**:
 you have a folder of images, you want to know which lossless codec to use, and in the end you need figures for a paper.
 Each session takes a few minutes, ends with something you can run and look at, and leaves the project ready for the next
-one. Every script on this page was run as shown, on synthetic images.
+one. Every script on this page was run as shown, on synthetic images. The pages of the :doc:`manual <walkthrough>` explain
+each concept in depth; they are linked where they are needed.
 
 .. contents::
    :local:

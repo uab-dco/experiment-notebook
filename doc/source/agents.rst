@@ -204,7 +204,7 @@ Not covered yet
 More
 ----
 
-- :doc:`showcase` and :doc:`walkthrough` for the complete tour.
+- :doc:`getting_started`, :doc:`showcase` and :doc:`walkthrough` for the complete tour.
 - :doc:`running_stages` for ``enb run``, ``enb touch`` and ``enb clean``.
 - :doc:`experiments` and :doc:`analyzing_data` for tasks, columns, memory and every analyzer.
 - :doc:`command_line_interface` for ``enb install`` and the options of scripts.

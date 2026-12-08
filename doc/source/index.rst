@@ -22,8 +22,8 @@ Experiment Notebook (enb) user manual
      </div>
      <p class="enb-buttons">
        <a class="enb-button enb-button-main" href="installation.html">Install <span class="enb-os"><i class="fa fa-linux" title="Linux: supported, tested on every change"></i><i class="fa fa-apple" title="macOS: tested in CI"></i><i class="fa fa-windows" title="Windows: tested in CI"></i></span></a>
+       <a class="enb-button" href="getting_started.html">Get started</a>
        <a class="enb-button" href="walkthrough.html">User/agent manual</a>
-       <a class="enb-button" href="showcase.html">Worked example</a>
      </p>
      <span class="enb-not-jupyter">*not a Jupyter notebook</span>
    </div>
@@ -46,9 +46,16 @@ Experiment Notebook (enb) user manual
 .. toctree::
    :hidden:
    :maxdepth: 2
-   :caption: Walkthrough
+   :caption: Getting started
 
+   getting_started
    showcase
+
+.. toctree::
+   :hidden:
+   :maxdepth: 2
+   :caption: Manual
+
    walkthrough
    agents
    reports
