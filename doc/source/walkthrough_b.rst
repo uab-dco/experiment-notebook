@@ -86,11 +86,16 @@ instance). Before computing anything, ask |enb| whether the project makes sense:
 
     $ enb check tour2.py
     tour2.py:
-      Dataset /path/to/codecs_project/datasets: 8bit: 48 files, 16bit: 12 files
+      Dataset datasets: 8bit: 48 files, 16bit: 12 files
+      Table MyExperiment: 52 rows stored in persistence/MyExperiment.parquet (11.7 kB); 52 of 240 expected rows are stored, 188 to compute.
+      Plot Boxplot('space_saving_percent') group_by='task_label'
+      Plot Scatter('bpppc', 'compression_time_seconds') group_by='task_label'
     1 of 1 scripts checked fine.
 
 ``enb check`` runs your scripts up to the point where a table would be computed and stops there: it finds missing
-dataset folders and empty cohorts, and tells you which datasets each script uses. Two options turn the same script into a pilot run or a partial run:
+dataset folders and empty cohorts, tells you which datasets each script uses, how much of each table is already
+stored (so you know how long the real run will take) and which plots are declared. A misspelled plot option or
+column (``legend_colum_count``, ``group_by="task_lable"``) is an error, with a suggestion, as soon as the plot is declared. Two options turn the same script into a pilot run or a partial run:
 
 .. code-block:: bash
 

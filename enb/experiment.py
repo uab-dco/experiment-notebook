@@ -8,6 +8,7 @@ import os
 import collections
 import contextlib
 import itertools
+import pandas as pd
 import random
 import inspect
 import time
@@ -230,10 +231,14 @@ class Experiment(enb.atable.ATable):
 
         enb.logger.debug(f"[{self.__class__.__name__}] ", end="")
         enb.logger.info(f"Obtaining dataset properties table for {self.__class__.__name__}...")
-        self.dataset_table_df = self.dataset_info_table.get_df(
-            target_indices=dataset_paths,
-            overwrite=overwrite_file_properties,
-            fill=True)
+        if enb.declarative.is_check_mode():
+            # `enb check` computes nothing: the file properties are not needed to see what the script declares
+            self.dataset_table_df = pd.DataFrame(columns=list(self.dataset_info_table.column_to_properties))
+        else:
+            self.dataset_table_df = self.dataset_info_table.get_df(
+                target_indices=dataset_paths,
+                overwrite=overwrite_file_properties,
+                fill=True)
 
         self.target_file_paths = dataset_paths
 
@@ -249,6 +254,11 @@ class Experiment(enb.atable.ATable):
                              self.task_name_column],
                          ram_fraction=ram_fraction, input_ram_scale=input_ram_scale,
                          min_ram_scale=min_ram_scale, dataset=self._dataset_given)
+
+    def expected_indices(self):
+        """The (file, task name) pairs that `get_df()` computes by default."""
+        return list(itertools.product(sorted(set(self.target_file_paths)),
+                                      sorted(set(str(t.name) for t in self.tasks))))
 
     @enb.atable.with_persistence_scope
     def get_df(self, target_indices=None,
