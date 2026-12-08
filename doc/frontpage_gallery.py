@@ -57,12 +57,11 @@ class Music(enb.atable.ATable):
     def column_size_kb(self, index, row):
         return os.path.getsize(index) / 1024
 
-df = Music().get_df(target_indices=glob.glob("music/*.mp3"))
+df = Music(dataset=enb.Dataset("music")).get_df()
 #--plot--
 top5 = df[df.artist.isin(df.artist.value_counts().head(5).index)]
-enb.aanalysis.ScalarNumericAnalyzer().get_df(
-    full_df=top5, target_columns=["size_kb"], group_by="artist",
-    selected_render_modes="boxplot")
+analysis = enb.Analysis(df=top5)
+analysis.plot(enb.Boxplot("size_kb", group_by="artist"))
 '''),
     ("ports", "A port scan of this computer, one row per port", "*hbar*", "df[df['open']].reset_index(drop=True)[['index']].head(4)", '''\
 class PortScan(enb.atable.ATable):
@@ -78,9 +77,8 @@ class PortScan(enb.atable.ATable):
 
 df = PortScan().get_df(target_indices=range(40000, 60000))
 #--plot--
-enb.aanalysis.ScalarNumericAnalyzer().get_df(
-    full_df=df, target_columns=["open_percent"], group_by="block",
-    selected_render_modes="hbar")
+analysis = enb.Analysis(df=df)
+analysis.plot(enb.Bars("open_percent", group_by="block"))
 '''),
     ("birthday", "A probability experiment: the birthday paradox", "*line*", "df[df.group_size.isin([10, 23, 40, 60])].reset_index(drop=True)[['group_size', 'shared_probability']]", '''\
 class Birthdays(enb.atable.ATable):
@@ -94,9 +92,8 @@ class Birthdays(enb.atable.ATable):
 
 df = Birthdays().get_df(target_indices=range(2, 100))
 #--plot--
-enb.aanalysis.TwoNumericAnalyzer().get_df(
-    full_df=df, target_columns=[("group_size", "shared_probability")],
-    selected_render_modes="line")
+analysis = enb.Analysis(df=df)
+analysis.plot(enb.Line("group_size", "shared_probability"))
 '''),
     ("pi", "Not only files: an experiment can be anything computable", "*line*", "df.reset_index(drop=True)[['index', 'estimate']].tail(3)", '''\
 class MonteCarloPi(enb.atable.ATable):
@@ -109,8 +106,8 @@ class MonteCarloPi(enb.atable.ATable):
 
 df = MonteCarloPi().get_df(target_indices=range(10**4, 4 * 10**6, 10**4))
 #--plot--
-enb.aanalysis.TwoNumericAnalyzer().get_df(
-    full_df=df, target_columns=[("samples", "estimate")], selected_render_modes="line")
+analysis = enb.Analysis(df=df)
+analysis.plot(enb.Line("samples", "estimate"))
 '''),
     ("texts", "A table whose rows are files and whose columns are Python methods", "*scatter*", "df.reset_index(drop=True)[['index', 'lines', 'words', 'unique_words']].head(4)", '''\
 class TextStats(enb.atable.ATable):
@@ -123,11 +120,10 @@ class TextStats(enb.atable.ATable):
     def column_unique_words(self, index, row):
         return len(set(open(index).read().split()))
 
-df = TextStats().get_df(target_indices=glob.glob("texts/*.txt"))
+df = TextStats(dataset=enb.Dataset("texts")).get_df()
 #--plot--
-enb.aanalysis.TwoNumericAnalyzer().get_df(
-    full_df=df, target_columns=[("words", "unique_words")],
-    selected_render_modes="scatter")
+analysis = enb.Analysis(df=df)
+analysis.plot(enb.Scatter("words", "unique_words"))
 '''),
     ("compression", "Compression experiment: codecs, a parameter sweep and a column of our own", "*hbar*", "df.groupby('task_label')[['bpppc', 'space_saving_percent']].mean()", '''\
 class MyExperiment(enb.icompression.LosslessCompressionExperiment):
@@ -135,68 +131,52 @@ class MyExperiment(enb.icompression.LosslessCompressionExperiment):
         return 100 * (1 - 1 / row["compression_ratio_dr"])
 
 codecs = [LZ77Huffman(), BZIP2()] + [LZMA(compression_level=l) for l in (1, 5, 9)]
-df = MyExperiment(codecs=codecs).get_df()
+experiment = MyExperiment(codecs=codecs)
+df = experiment.get_df()
 #--plot--
-enb.aanalysis.ScalarNumericAnalyzer().get_df(
-    full_df=df, target_columns=["bpppc"], group_by="task_label",
-    selected_render_modes="hbar")
+analysis = enb.Analysis(experiment)
+analysis.plot(enb.Bars("bpppc", group_by="task_label"))
 '''),
     ("hbar", "Bars: the mean of a column for each group", "*hbar*", None, '''\
-enb.aanalysis.ScalarNumericAnalyzer().get_df(
-    full_df=df, target_columns=["bpppc"], group_by="task_label",
-    selected_render_modes="hbar")
+analysis = enb.Analysis(experiment)
+analysis.plot(enb.Bars("bpppc", group_by="task_label"))
 '''),
     ("scatter", "Any two columns: rate against time, one color per codec", "*scatter*", None, '''\
-analyzer = enb.aanalysis.TwoNumericAnalyzer()
-analyzer.show_individual_samples = False
-analyzer.get_df(
-    full_df=df, target_columns=[("bpppc", "compression_time_seconds")],
-    group_by="task_label", legend_column_count=3,
-    selected_render_modes="scatter")
+analysis = enb.Analysis(experiment)
+analysis.plot(enb.Scatter("bpppc", "compression_time_seconds", group_by="task_label",
+                          show_individual_samples=False, legend_column_count=3))
 '''),
     ("boxplot", "Boxplots, with the individual samples", "*boxplot*", None, '''\
-analyzer = enb.aanalysis.ScalarNumericAnalyzer()
-analyzer.show_individual_samples = True
-analyzer.get_df(
-    full_df=df, target_columns=["space_saving_percent"],
-    group_by="task_label", selected_render_modes="boxplot")
+analysis = enb.Analysis(experiment)
+analysis.plot(enb.Boxplot("space_saving_percent", group_by="task_label",
+                          show_individual_samples=True))
 '''),
     ("histogram", "Distributions, grouped by any column", "*histogram*", None, '''\
-enb.aanalysis.ScalarNumericAnalyzer().get_df(
-    full_df=df, target_columns=["space_saving_percent"],
-    group_by="type_name", combine_groups=True,
-    selected_render_modes="histogram")
+analysis = enb.Analysis(experiment)
+analysis.plot(enb.Histogram("space_saving_percent", group_by="type_name", combine_groups=True))
 '''),
     ("baseline", "Each codec against a baseline", "*line*", None, '''\
-analyzer = enb.aanalysis.TwoNumericAnalyzer()
-analyzer.average_identical_x = True
-analyzer.get_df(
-    full_df=df, target_columns=[("size_bytes", "bpppc")], group_by="task_label",
-    reference_group="LZMA level 5", selected_render_modes="line")
+analysis = enb.Analysis(experiment)
+analysis.plot(enb.Line("size_bytes", "bpppc", group_by="task_label",
+                       baseline="LZMA level 5", average_identical_x=True))
 '''),
     ("line", "Lines, one per group", "*line*", None, '''\
-few = df[df.task_label.isin(["BZIP2 level 5", "LZMA level 9"])]
-enb.aanalysis.TwoNumericAnalyzer().get_df(
-    full_df=few[few.size_bytes == few.size_bytes.min()], target_columns=[("entropy_1B_bps", "bpppc")],
-    group_by="task_label", selected_render_modes="line")
+analysis = enb.Analysis(experiment)
+analysis.transform("small", lambda df: df[(df.size_bytes == df.size_bytes.min())
+                                          & df.task_label.isin(["BZIP2 level 5", "LZMA level 9"])])
+analysis.plot(enb.Line("entropy_1B_bps", "bpppc", group_by="task_label"), transform="small")
 '''),
     ("colormap", "Colormaps of a value over two columns", "*colormap*", None, '''\
-analyzer = enb.aanalysis.ScalarNumeric2DAnalyzer()
-analyzer.bin_count = 8
-analyzer.get_df(
-    full_df=df,
-    target_columns=[("entropy_1B_bps", "size_bytes", "bpppc")])
+analysis = enb.Analysis(experiment)
+analysis.plot(enb.Colormap("entropy_1B_bps", "size_bytes", "bpppc", bin_count=8))
 '''),
     ("table", "Tables for your paper, as an image and as LaTeX", "*table*", None, '''\
-enb.aanalysis.ScalarNumericJointAnalyzer().get_df(
-    full_df=df,
-    target_columns=[("task_label", "type_name", "compression_ratio")])
+analysis = enb.Analysis(experiment)
+analysis.plot(enb.Table("task_label", "type_name", "compression_ratio"))
 '''),
     ("ieee", "Styles: the same plot for an IEEE paper", "*boxplot*", None, '''\
-enb.aanalysis.ScalarNumericAnalyzer().get_df(
-    full_df=df, target_columns=["space_saving_percent"],
-    group_by="task_label", style_list=["ieee"],
-    fig_width=3.5, selected_render_modes="boxplot")
+analysis = enb.Analysis(experiment, style="ieee")
+analysis.plot(enb.Boxplot("space_saving_percent", group_by="task_label", fig_width=3.5))
 '''),
 ]
 
@@ -254,12 +234,12 @@ $ enb run                # in a container, the same everywhere
         title="New datasets or new stages: reuse everything already computed",
         lexer="bash", label="Commands",
         code='''\
-$ enb run s0     # the first 1200 images
+$ enb run         # the first 1200 images
 $ cp more/* datasets/
-$ enb run s0     # 1200 rows loaded at once,
-                 # only the 100 new ones computed
-$ enb run s1     # analysis of all 1300: one stage only
-$ enb clean      # when you are done: free the disk
+$ enb run         # 1200 rows loaded at once,
+                  # only the 100 new ones computed
+$ enb run         # a new column or stage? only it is computed
+$ enb clean       # when you are done: free the disk
 ''',
         side='''<ul class="enb-points">
   <li>Work in sessions: run a part, look at it, add more.</li>
@@ -269,9 +249,9 @@ $ enb clean      # when you are done: free the disk
     "parallel": dict(
         title="The same code, on this computer or on a cluster",
         lexer=None, code=None,
-        side='''<p class="enb-session-line">This computer, limited to 8 CPUs and half of its RAM: <code>enb run s1 --cpu_limit 8 --ram_fraction 0.5</code></p>
+        side='''<p class="enb-session-line">This computer, limited to 8 CPUs and half of its RAM: <code>enb run --cpu_limit 8 --ram_fraction 0.5</code></p>
 <img class="enb-execution" src="_static/frontpage/parallel_local.gif" alt="enb run on one computer with 8 CPUs">
-<p class="enb-session-line">The same code on a cluster of three computers, 68 CPUs: <code>enb run s1 --ssh_csv cluster.csv</code></p>
+<p class="enb-session-line">The same code on a cluster of three computers, 68 CPUs: <code>enb run --ssh_csv cluster.csv</code></p>
 <img class="enb-execution" src="_static/frontpage/parallel_cluster.gif" alt="enb run on a cluster of three computers">'''),
     "dispatcher": dict(
         title="An automatic job dispatcher that calibrates itself",
@@ -287,14 +267,14 @@ $ enb clean      # when you are done: free the disk
         title="Interrupted? Run it again",
         lexer=None, code=None,
         side='''<p class="enb-session-line">Stopped with Ctrl-C at 500 of 1200 rows: nothing is lost; run it again and it continues from what was saved</p>
-<img class="enb-execution" src="_static/frontpage/interrupted.gif" alt="enb run s0 -v interrupted at 500 rows, then run again: 500 rows loaded, the rest computed">'''),
+<img class="enb-execution" src="_static/frontpage/interrupted.gif" alt="enb run -v interrupted at 500 rows, then run again: 500 rows loaded, the rest computed">'''),
     "sessions": dict(
         title="Add data, run again",
         lexer=None, code=None,
         side='''<p class="enb-session-line">Session 1: 1200 images, all computed</p>
-<img class="enb-execution" src="_static/frontpage/session1.png" alt="enb run s0 -v: 1200 rows computed (final state)">
+<img class="enb-execution" src="_static/frontpage/session1.png" alt="enb run -v: 1200 rows computed (final state)">
 <p class="enb-session-line">Session 2: 100 new images, 1200 rows loaded, 100 computed</p>
-<img class="enb-execution" src="_static/frontpage/session2.gif" alt="enb run s0 -v: 1200 rows loaded, 100 computed">'''),
+<img class="enb-execution" src="_static/frontpage/session2.gif" alt="enb run -v: 1200 rows loaded, 100 computed">'''),
 }
 
 # Panels: key, the slides each button of the banner shows (names of RUNS, OTHER_SLIDES, or the store slides)
@@ -398,7 +378,7 @@ HIDDEN = {}
 
 
 def record_gif(name, code, show, folder, hidden):
-    """Run the example as a stage script (``s0_<name>.py``, with -v, as ``enb run s0 -v`` does inside its container) in a
+    """Run the example as a stage script (``s0_<name>.py``, with -v, as ``enb run -v`` does inside its container) in a
     real terminal, and render the recording as a GIF. Return the file name of the GIF."""
     script = f"s0_{name}.py"
     with open(os.path.join(folder, script), "w", encoding="utf-8") as file:
@@ -408,7 +388,7 @@ def record_gif(name, code, show, folder, hidden):
     cast = os.path.join(folder, f"{name}.cast")
     gif = os.path.join(OUT_DIR, f"{name}.gif")
     environment = dict(os.environ, PYTHONPATH=os.path.dirname(HERE))
-    command = f"printf '\\033[1m$ enb run s0 -v\\033[0m\\n'; {sys.executable} {script} -v 2>/dev/null"
+    command = f"printf '\\033[1m$ enb run -v\\033[0m\\n'; {sys.executable} {script} -v 2>/dev/null"
     subprocess.run([sys.executable, ENB_GIF, "record", "--size", EXECUTIONS[name], "--out", cast, "--cwd", folder,
                     "--", "bash", "-c", command], check=True, env=environment, stdout=subprocess.DEVNULL)
     subprocess.run([sys.executable, ENB_GIF, "render", cast, "--out", gif, "--title", "enb run", "--speed", "1",
@@ -477,6 +457,7 @@ def run_example(name, pattern, code, show, folder, namespace, hidden=""):
     os.dup2(capture.fileno(), 1)
     try:
         exec(compile(hidden + code, f"<{name}>", "exec"), namespace)
+        enb.run_stage()  # what a script does when it ends: draw the declared plots
     finally:
         sys.stdout.flush()
         os.dup2(saved_fd, 1)
@@ -510,7 +491,7 @@ def slide_html(title, code_html, side_html, output=None, wide=False, goal=None, 
         if execution:
             parts += ['<div class="enb-section">Execution</div>',
                       f'<img class="enb-execution" src="_static/frontpage/gallery/{execution}" '
-                      f'alt="Terminal capture: enb run s0 -v">']
+                      f'alt="Terminal capture: enb run -v">']
         if output:
             parts += ['<div class="enb-section">Output</div>', f'<pre class="enb-output">{html.escape(output)}</pre>']
         code_block = '<div class="enb-slide-code">' + "".join(parts) + "</div>"
@@ -581,6 +562,8 @@ def main():
     by_name = {}
     with tempfile.TemporaryDirectory(prefix="enb-gallery-") as workdir:
         make_data(workdir)
+        import enb
+        enb.config.options.project_root = workdir  # as in a project: the indices of the tables are relative to it
         os.chdir(workdir)  # the worker processes (created later) inherit it: the shown relative paths work
         namespace = {"__name__": "__main__"}
         for index, (name, title, code_unused, pattern, show, code) in enumerate(

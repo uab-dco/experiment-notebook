@@ -256,6 +256,14 @@ class Table(PlotSpec):
 # ---------------------------------------------------------------------------------------------------------------
 # Analysis
 
+def _without_function(column):
+    """A copy of the ColumnProperties without the function that computes the column."""
+    import copy
+    column = copy.copy(column)
+    column.fun = None
+    return column
+
+
 class _NotSent:
     """Stands for a declarative object that was found in the globals of a script when a worker process received a
     function of that script (workers only need the functions, never the analyses or datasets)."""
@@ -348,6 +356,10 @@ class Analysis:
         self.done = True
         analyzers = []
         properties = getattr(self.experiment, "column_to_properties", None)
+        if properties is not None:
+            # Plots need labels and limits, not the functions that compute the columns (whose globals may be the
+            # whole script, and would be sent to every worker with each figure)
+            properties = {name: _without_function(column) for name, column in properties.items()}
         for spec, transform in self.plots:
             df = self.get_df(transform)
             if spec.where is not None:

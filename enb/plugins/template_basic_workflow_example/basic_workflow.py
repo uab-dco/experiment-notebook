@@ -4,11 +4,7 @@
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2020/09/13"
 
-import os
-import glob
-import shutil
-import enb.atable
-import enb.aanalysis
+import enb
 
 
 class WikiTable(enb.atable.ATable):
@@ -31,41 +27,18 @@ class WikiTable(enb.atable.ATable):
             row["status"] = "dead" if "death_place" in contents.lower() else "alive"
 
 
-def main():
-    # Step 1: get a list of all data samples
-    sample_paths = glob.glob("./data/wiki/*.txt")
+# Step 1: the samples (all the files below the folder)
+data = enb.Dataset("data/wiki")
 
-    # Step 2: run experiment to gather data
-    table = WikiTable() # csv_support_path="persistence_basic_workflow.csv")
-    result_df = table.get_df(target_indices=sample_paths)
+# Step 2: the table, computed for those samples
+table = WikiTable(dataset=data)
+result_df = table.get_df()
 
-    # Show part of the returned table for the documentation.
-    print(result_df[["index", "line_count"]])
+# Show part of the returned table for the documentation.
+print(result_df[["index", "line_count"]])
 
-
-    # Step 3: plot results
-    #   Distribution of line counts
-    analysis_df = enb.aanalysis.ScalarNumericAnalyzer().get_df(
-        full_df=result_df,
-        target_columns=["line_count"])
-    os.makedirs("analysis", exist_ok=True)
-    analysis_df.to_csv("analysis/line_count_analysis.csv")
-
-    #   Distribution of word count grouped by status
-    analysis_df = enb.aanalysis.ScalarNumericAnalyzer().get_df(
-        full_df=result_df,
-        target_columns=["word_count"],
-        group_by="status",
-        show_global=False)
-    os.makedirs("analysis", exist_ok=True)
-    analysis_df.to_csv("analysis/word_count_analysis.csv")
-
-    #   Scatter plot: line count vs word count
-    enb.aanalysis.TwoNumericAnalyzer().get_df(
-        full_df=result_df,
-        target_columns=[("line_count", "word_count")],
-        column_to_properties=table.column_to_properties)
-
-
-if __name__ == '__main__':
-    main()
+# Step 3: the plots (enb draws them when the script ends)
+analysis = enb.Analysis(table)
+analysis.plot(enb.Histogram("line_count"))
+analysis.plot(enb.Histogram("word_count", group_by="status", show_global=False))
+analysis.plot(enb.Scatter("line_count", "word_count"))

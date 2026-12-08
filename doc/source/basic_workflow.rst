@@ -57,12 +57,16 @@ the following files under the `./data/wiki/` folder:
     scientific_method.txt
 
 
-We will want to tell |enb| that these are our input
-One can gather all such input samples with a single line (after `import glob`):
+We tell |enb| that these are our input samples by declaring a dataset: the folder, and nothing else
+(without cohorts, all the files below it are the samples; hidden files are skipped):
 
 .. code-block:: python
 
-  sample_paths = glob.glob("./data/wiki/*.txt")
+    data = enb.Dataset("data/wiki")
+
+A dataset can also split its files into named groups (*cohorts*), selected with ``data["name"]``, e.g.
+``enb.Dataset("data", cohorts={"people": "wiki/[a-m]*.txt", "all_txt": "wiki/*.txt"})``.
+With ``-q``, |enb| keeps only a few files of each cohort, and ``enb check`` verifies that no cohort is empty.
 
 For now our test dataset is all set!
 
@@ -94,17 +98,17 @@ creates a `WikiTable` class that contains a `line_count` column. This is all we 
 **3 - Retrieving a results table**
 ----------------------------------
 
-At this point we are ready to retrieve our table of results. To do so, we call the `get_df` method
-from |ATable| subclasses such as the `WikiTable` class we just defined:
+At this point we are ready to retrieve our table of results. We give the dataset to our |ATable| subclass
+and call its `get_df` method:
 
 .. code-block:: python
 
-    result_df = WikiTable().get_df(target_indices=sample_paths)
+    table = WikiTable(dataset=data)
+    result_df = table.get_df()
 
-Here, `result_df` is a |DataFrame| instance contains one row per element in `sample_paths`.
-The |enb| provides tools for analyzing and plotting results for columns you define.
-Notwithstanding, you can use `result_df` directly as the full-fledged |pandas| dataframe it is.
-For instance, you can access and print the `line_count` column as follows:
+Here, `result_df` is a |DataFrame| instance with one row per file in the dataset.
+You can use it directly as the full-fledged |pandas| dataframe it is. For instance, you can access and print the
+`line_count` column as follows:
 
 .. code-block:: python
 
@@ -124,88 +128,68 @@ Which should produce something similar to the following (ignoring the private co
    ./data/wiki/n_chomsky.txt        1854
     ./data/wiki/k_popper.txt         533
 
+.. note::
+    Calling `get_df()` yourself is optional. If the script only declares an :class:`enb.Analysis` of the table
+    (next section), |enb| computes the table when the plots are drawn. Calling `get_df()` with its default
+    arguments, as above, is also fine: |enb| remembers that result and does not compute it again.
+    Passing an explicit list, ``get_df(target_indices=[...])``, is still possible for a hand-picked subset; those
+    results are not reused by the analysis.
+
 
 **4 - Data analysis and plotting**
 ----------------------------------
 
-Once you have your result dataframe after calling `get_df`, there are several ways
-to analyze and plot them:
-
-1. You can use |Analyzer| subclasses from the |aanalysis| module. This is the fastest
-   way and the best integrated with `enb`. This documentation provides help
-   for almost exclusively this way of analysis and plotting.
-
-2. You can combine `pandas`/`numpy`/`matplotlib`/`seaborn` manually to perform your own analysis.
-   The `enb` library does this internally for you, but this will give you total control
-   with the default interfaces of these libraries.
-
-3. It is also possible to export your data in CSV and employ other tools such as
-   `R`/`SPSS`/`Office` to conduct your analysis.
-
-In all cases, the result dataframe may be further manipulated if needed,
-e.g., using |pandas|' grouping and selection interface. For instance, rows with certain values in a column
-may need to be discarded from the analysis.
-
-Using approach (1) above, i.e., pure `enb`, there are several tools at your avail
-to analyze and report one or more data columns from a dataframe returned by |ATable|'s `get_df` method.
-
-.. note::
-    * The :doc:`analyzing_data` page provides detailed information on how to analyze and plot
-      different types of data with |enb|, using the |aanalysis| module.
-    * You can use |aanalysis| tools also for |DataFrame| instances obtained from |DataFrame| instances
-      directly obtained from CSV files (e.g., produced by some other tool).
-
-The most basic automatic analyzer is :class:`enb.aanalysis.ScalarNumericAnalyzer`.
-By default, it produces an histogram of the values of a given data column, in addition to average values
-and +/- 1 standard deviation error bars. The following example shows how to show a basic
-plot related to the `line_count` column defined above.
+You declare what you want to see, and |enb| draws it when the script ends (or earlier, if you call
+:func:`enb.run_stage`):
 
 .. code-block:: python
 
-    # Generate plots and analysis dataframe.
-    analysis_df = enb.aanalysis.ScalarNumericAnalyzer().get_df(
-        full_df=result_df,
-        target_columns=["line_count"])
+    analysis = enb.Analysis(table)
+    analysis.plot(enb.Histogram("line_count"))
 
-    # Save analysis dataframe to CSV.
-    os.makedirs("analysis", exist_ok=True)
-    analysis_df.to_csv("analysis/line_count_analysis.csv")
-
-You can `download the resulting figure <_static/basic_workflow/ScalarNumericAnalyzer_line_count_groupby-None_histogram.pdf>`_.
+By default, a histogram shows the distribution of the values of the column, in addition to the average and
++/- 1 standard deviation error bars. All the figures declared in one analysis are drawn in one parallel batch,
+as PDF and PNG files in the ``plots/<script name>/`` folder, with the tables behind them in ``analysis/<script name>/``.
 
 .. note::
+    * The :doc:`analyzing_data` page provides detailed information on how to analyze and plot
+      different types of data with |enb|, using the |aanalysis| module (the plot declarations of this page are
+      shortcuts to those analyzers).
+    * An analysis can also be given a |DataFrame| directly, e.g. one read from a CSV file produced by another tool:
+      ``enb.Analysis(df=my_df)``.
+    * Prefer pandas, numpy or matplotlib for something |enb| does not draw? ``result_df`` is a plain dataframe;
+      you can also export it to CSV (``enb csv``) and use R, SPSS or any other tool.
 
-  * ``full_df`` is the :class:`pandas.DataFrame` instance produced by :class:`enb.atable.ATable`.
+Plots can group the rows by the value of a column. If the ``status`` column is defined in the ``WikiTable`` class
+as shown in the full script below, then
 
-Note that several grouping options are available when reporting data.
-For instance, you can use the name of a column to split the full dataframe into
-subgroups based on the value of that column.
+.. code-block:: python
 
-For instance,
-if the ``status`` column is defined in the ``WikiTable`` class of our example as follows,
+    analysis.plot(enb.Histogram("word_count", group_by="status", show_global=False))
 
-  .. code-block:: python
+draws one histogram per status. Other plots are declared in the same way (``enb.Scatter("line_count",
+"word_count")``, ``enb.Boxplot``, ``enb.Bars``, ``enb.Line``, ``enb.Colormap``, ``enb.Table``), and accept
+``baseline=`` (compare every group against one of them) and ``where=`` (a pandas query that selects the rows).
 
-     @enb.atable.column_function(enb.atable.ColumnProperties("status"))
-     def set_dead_person(self, file_path, row):
-       with open(file_path, "r") as input_file:
-          row[_column_name] = "dead" if "death_place" in input_file.read() else "alive"
+Changing the dataframe before plotting is done with a named transformation, which is selected by name, so that
+plots are still declared with a single line each:
 
-then one can make a grouped analysis with the following code snippet:
+.. code-block:: python
 
-  .. code-block:: python
-
-        scalar_analyzer.analyze_df(
-                full_df=result_df,
-                target_columns=["word_count"],
-                group_by="status")
-
+    analysis.transform("long_articles", lambda df: df[df.line_count > 400])
+    analysis.plot(enb.Histogram("word_count"), transform="long_articles")
 
 A sample plot produced by this `full script <https://raw.githubusercontent.com/miguelinux314/experiment-notebook/master/enb/plugins/template_basic_workflow_example/basic_workflow.py>`_ is shown next.
 
 .. figure:: _static/basic_workflow/ScalarNumericAnalyzer_word_count_groupby-status_histogram.png
     :width: 100%
 
+.. note::
+    **What this declarative style does not cover (yet).** (1) ``Analysis`` plots one table; to compare tables
+    from different experiments, build one dataframe (e.g. with ``pandas.concat``) and give it with ``df=``.
+    (2) Options of the analyzers that have no counterpart in the plot declarations are passed on as they are, without being checked beforehand. (3) Only the plots declared with ``enb.<Plot>`` are covered; anything else (the
+    ``enb.aanalysis`` analyzers used directly, custom ones) keeps working exactly as before.
+    (4) Selecting one cohort of a dataset on the command line (``enb run --cohort ...``) is not implemented.
 
 
 **5 - Adding more columns**
@@ -294,18 +278,14 @@ of this basic workflow example:
 
 .. code-block:: python
 
-    import os
-    import glob
-    import shutil
-    import enb.atable
-    import enb.aanalysis
+    import enb
 
 
     class WikiTable(enb.atable.ATable):
         # Methods that start with column_ are automatically recognized as such.
         # They just need to return the intended value.
         def column_line_count(self, file_path, row):
-            with open(file_path, "r") as input_file:
+            with open(file_path, encoding="utf-8", mode="r") as input_file:
                 return sum(1 for line in input_file)
 
         # More information about a column can be provided
@@ -315,52 +295,25 @@ of this basic workflow example:
             enb.atable.ColumnProperties(name="word_count", label="Word count", plot_min=0),
             "status")
         def set_word_count(self, file_path, row):
-            with open(file_path, "r") as input_file:
+            with open(file_path, mode="r", encoding="utf-8") as input_file:
                 contents = input_file.read()
                 row["word_count"] = len(contents.split())
                 row["status"] = "dead" if "death_place" in contents.lower() else "alive"
 
 
-    def main():
-        # Step 1: get a list of all data samples
-        sample_paths = glob.glob("./data/wiki/*.txt")
+    # Step 1: the samples (all the files below the folder)
+    data = enb.Dataset("data/wiki")
 
-        # Step 2: run experiment to gather data
-        table = WikiTable() # csv_support_path="persistence_basic_workflow.csv")
-        result_df = table.get_df(target_indices=sample_paths)
+    # Step 2: the table, computed for those samples
+    table = WikiTable(dataset=data)
+    result_df = table.get_df()
 
-        # Show part of the returned table for the documentation.
-        print(result_df[["index", "line_count"]])
+    # Show part of the returned table for the documentation.
+    print(result_df[["index", "line_count"]])
 
-
-        # Step 3: plot results
-        #   Distribution of line counts
-        analysis_df = enb.aanalysis.ScalarNumericAnalyzer().get_df(
-            full_df=result_df,
-            target_columns=["line_count"])
-        os.makedirs("analysis", exist_ok=True)
-        analysis_df.to_csv("analysis/line_count_analysis.csv")
-
-        #   Distribution of word count grouped by status
-        analysis_df = enb.aanalysis.ScalarNumericAnalyzer().get_df(
-            full_df=result_df,
-            target_columns=["word_count"],
-            group_by="status",
-            show_global=False)
-        os.makedirs("analysis", exist_ok=True)
-        analysis_df.to_csv("analysis/word_count_analysis.csv")
-
-        #   Scatter plot: line count vs word count
-        enb.aanalysis.TwoNumericAnalyzer().get_df(
-            full_df=result_df,
-            target_columns=[("line_count", "word_count")],
-            column_to_properties=table.column_to_properties)
-
-        # Render a PNG version as well
-        shutil.rmtree("plots_png", ignore_errors=True)
-        enb.aanalysis.pdf_to_png("plots", "plots_png")
-
-
-    if __name__ == '__main__':
-        main()
+    # Step 3: the plots (enb draws them when the script ends)
+    analysis = enb.Analysis(table)
+    analysis.plot(enb.Histogram("line_count"))
+    analysis.plot(enb.Histogram("word_count", group_by="status", show_global=False))
+    analysis.plot(enb.Scatter("line_count", "word_count"))
 
