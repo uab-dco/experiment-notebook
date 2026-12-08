@@ -322,10 +322,30 @@ of a project creates everything again, with the package versions installed at th
 container are kept, and so are other images and the nodes of a ray cluster. Do not run it while `enb run` is
 building a container.
 
+.. _live-progress-and-reports:
+
+Live progress and reports
+-------------------------
+
+While a table is computed, |enb| shows a live box in the terminal: the table and the script that started it, the rows
+done with the speed and the time left, and the time elapsed in the top right corner.
+
+.. image:: _static/frontpage/live_report.gif
+   :alt: The live progress box of enb with two computers, animated
+
+With the information level (``-vv``, or ``-v`` if your ``enb.ini`` already has ``verbose = 1``) the box also has one
+line per computer with its jobs (CPUs in use over CPUs), CPU, RAM, swap and disk. When a ray cluster is used
+(see :doc:`cluster_setup`), the head and each remote node have their line, starting with the name of the host. When the
+computation ends, these lines show the average jobs and CPU and the peak RAM and swap of each host.
+
+Other interfaces can show the same information and the log messages through ``enb.reporting``. The box is shown only on
+interactive terminals; use ``--force_live_progress`` to show it anyway (e.g., when recording a terminal) and
+``--disable_progress_bar`` to turn it off.
+
 What's next?
 ------------
 
-In the next section, |enb| tools for analyzing and plotting are discussed.
+The next page, :doc:`analyzing_data`, shows the |enb| tools for analyzing and plotting the columns you computed.
 
-In :doc:`image_compression`, you can
-topics specifics to experiments related to lossless and lossy image compression.
+After the walkthrough, :doc:`image_compression` has the topics specific to experiments on lossless and lossy image
+compression.

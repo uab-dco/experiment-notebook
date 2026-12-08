@@ -15,13 +15,53 @@ Experiment Notebook (enb) user manual
           <code>enb</code> deals with the repetitive stuff.</p>
        <p class="enb-buttons">
          <a class="enb-button enb-button-main" href="installation.html">Install</a>
-         <a class="enb-button" href="basic_workflow.html">Tutorial</a>
+         <a class="enb-button" href="walkthrough.html">Walkthrough</a>
          <a class="enb-button" href="https://github.com/miguelinux314/experiment-notebook">GitHub</a>
        </p>
      </div>
    </div>
 
-   <div class="enb-cards">
+   <h2 class="enb-section">At a glance</h2>
+
+   <div class="enb-glance">
+     <div class="enb-glance-code">
+       <h3>A few lines of code</h3>
+   <div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">glob</span>
+   <span class="kn">import</span><span class="w"> </span><span class="nn">enb</span>
+   
+   
+   <span class="k">class</span><span class="w"> </span><span class="nc">WikiTable</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">ATable</span><span class="p">):</span>
+       <span class="k">def</span><span class="w"> </span><span class="nf">column_line_count</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+           <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">file_path</span><span class="p">)</span> <span class="k">as</span> <span class="n">file</span><span class="p">:</span>
+               <span class="k">return</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">file</span><span class="p">)</span>
+   
+       <span class="k">def</span><span class="w"> </span><span class="nf">column_word_count</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+           <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">file_path</span><span class="p">)</span> <span class="k">as</span> <span class="n">file</span><span class="p">:</span>
+               <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="n">file</span><span class="o">.</span><span class="n">read</span><span class="p">()</span><span class="o">.</span><span class="n">split</span><span class="p">())</span>
+   
+   
+   <span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
+       <span class="n">sample_paths</span> <span class="o">=</span> <span class="n">glob</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"data/wiki/*.txt"</span><span class="p">)</span>
+       <span class="n">df</span> <span class="o">=</span> <span class="n">WikiTable</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="n">sample_paths</span><span class="p">)</span>
+       <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">TwoNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
+           <span class="n">full_df</span><span class="o">=</span><span class="n">df</span><span class="p">,</span> <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"line_count"</span><span class="p">,</span> <span class="s2">"word_count"</span><span class="p">)])</span>
+   </pre></div>
+       <p>Columns are plain methods; <code>enb</code> computes them in parallel, stores them, and plots them.
+          Run the stages of a project with <code>enb run</code>.</p>
+     </div>
+     <div class="enb-glance-out">
+       <h3>Figures and tables out</h3>
+       <img src="_static/frontpage/out_scatter.png" alt="Scatter plot of lines against words, drawn by enb">
+       <img src="_static/frontpage/out_histogram.png" alt="Histogram of word counts by group, drawn by enb">
+       <p>Plots and <code>.csv</code>/<code>.tex</code> tables, ready for publications.</p>
+     </div>
+     <div class="enb-glance-progress">
+       <h3>Progress while it runs</h3>
+       <img src="_static/frontpage/live_report.gif" alt="The live progress box of enb with two computers, animated">
+     </div>
+   </div>
+
+   <div class="enb-cards enb-cards-2">
 
      <a class="enb-card" href="experiments.html">
        <svg viewBox="0 0 48 48" aria-hidden="true">
@@ -53,29 +93,32 @@ Experiment Notebook (enb) user manual
           batch. Split the work into stages that <code>enb run</code> runs one after the other.</p>
      </a>
 
-     <a class="enb-card enb-card-wide" href="experiments.html">
+     <a class="enb-card" href="experiments.html#live-progress-and-reports">
        <svg viewBox="0 0 48 48" aria-hidden="true">
          <rect x="5" y="9" width="38" height="30" rx="3" /><path d="M10 28h8l4-10 6 14 4-8h6" />
        </svg>
        <h2>Live reports</h2>
        <p>While it computes, <code>enb</code> shows the rows done, the speed and the time left, and the jobs, CPU, RAM,
           swap and disk of every computer.</p>
-       <img src="_static/frontpage/live_report.gif" alt="The live progress box of enb with two computers, animated">
      </a>
 
    </div>
 
-   <p class="enb-index">
-     <a href="installation.html">Installation</a>
-     <a href="basic_workflow.html">Basic workflow</a>
-     <a href="experiments.html">Experiments</a>
-     <a href="analyzing_data.html">Analyzing data</a>
-     <a href="data_curation.html">Data curation</a>
-     <a href="image_compression.html">Image compression</a>
-     <a href="command_line_interface.html">Command line</a>
-     <a href="cluster_setup.html">Clusters</a>
-     <a href="api.html">API</a>
-   </p>
+
+.. rst-class:: enb-section
+
+Where to start
+--------------
+
+**Walkthrough.** A guided tour, step by step: :doc:`installation`, your :doc:`first experiment <basic_workflow>`,
+:doc:`running a project in stages <running_stages>`, :doc:`custom experiments <experiments>` and
+:doc:`analyzing the data <analyzing_data>`. Start with the :doc:`walkthrough`.
+
+**Image processing and compression.** The main use case of ``enb``: image sets, lossless and lossy codecs,
+distortion metrics, plugins for external codecs, and how to add your own. See :doc:`image_compression`.
+
+**Reference.** The :doc:`command line <command_line_interface>`, :doc:`running on several computers <cluster_setup>`,
+the :doc:`API <api>` and the :doc:`credits <thanks>`.
 
 .. program-output:: bash ../decolorize_enb_version.sh
 
@@ -85,16 +128,23 @@ The code is on `the enb github page <https://github.com/miguelinux314/experiment
 
 .. toctree::
    :hidden:
-   :maxdepth: 1
-   :caption: Documentation contents:
+   :maxdepth: 2
+   :caption: Walkthrough
 
-   installation
-   basic_workflow
-   running_stages
-   experiments
-   analyzing_data
-   data_curation
+   walkthrough
+
+.. toctree::
+   :hidden:
+   :maxdepth: 2
+   :caption: Image processing and compression
+
    image_compression
+
+.. toctree::
+   :hidden:
+   :maxdepth: 1
+   :caption: Reference
+
    command_line_interface
    cluster_setup
    api
