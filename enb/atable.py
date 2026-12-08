@@ -2451,7 +2451,15 @@ class SummaryTable(ATable):
         return index
 
 
-_declared_tables = []
+class _TableRegistry(list):
+    """Weak references to the tables created in this process. It is never sent to worker processes (functions are
+    serialized together with the globals of their module): it is pickled as an empty registry."""
+
+    def __reduce__(self):
+        return _TableRegistry, ()
+
+
+_declared_tables = _TableRegistry()
 
 
 def declared_tables():
