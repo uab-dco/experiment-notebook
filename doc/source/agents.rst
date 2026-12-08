@@ -95,7 +95,9 @@ The stage declares the experiment and its plots:
   Pass it, or a cohort such as ``DATA["scenes"]``, as ``dataset_paths=`` of an |Experiment| or as ``dataset=`` of a
   plain |ATable|. ``-q`` is applied there, and a missing folder or an empty cohort is a clear error.
 - Plot specifications: ``enb.Scatter(x, y)``, ``enb.Line(x, y)``, ``enb.Boxplot(column)``, ``enb.Histogram(column)``,
-  ``enb.Bars(column)`` and ``enb.Colormap(x, y, value)``. All take ``group_by=``, ``baseline=`` (the group the others
+  ``enb.Bars(column)``, ``enb.CDF(column)``, ``enb.Colormap(x, y, value)``, ``enb.Surface(x, y, z)`` (3D;
+  ``kind="surface"|"wireframe"|"scatter"``, ``elev=``, ``azim=``) and ``enb.Contour(x, y, z)`` (iso-lines;
+  ``levels=``, ``filled=True``). All take ``group_by=``, ``baseline=`` (the group the others
   are compared to), ``where=`` (a pandas query string or a function DataFrame → DataFrame) and any analyzer option,
   such as ``legend_column_count=3``.
 - ``analysis.transform("name", fn)`` registers a function DataFrame → DataFrame; a plot uses it with

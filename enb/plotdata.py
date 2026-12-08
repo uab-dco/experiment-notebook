@@ -5,7 +5,9 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2019/09/10"
 
 import os
+import difflib
 import itertools
+import warnings
 import glob
 import collections
 import matplotlib
@@ -886,6 +888,297 @@ class Table(PlottableData2D):
                     if float(row[col_index]) == best_value:
                         table.get_celld()[(row_index+1, col_index)].set_text_props(
                             fontproperties=matplotlib.font_manager.FontProperties(weight='bold'))
+
+
+class PlottableDataXYZ(PlottableData):
+    """Base class of the elements that draw a numeric z over two continuous numeric columns x and y (a surface, a
+    set of contour lines). The (x, y) samples do not need to lie on a grid: scattered samples are triangulated.
+
+    Samples with a missing or infinite coordinate are ignored, and the samples with the same (x, y) are replaced by
+    their mean z (e.g., the same configuration measured on several files), except where noted.
+    """
+    # pylint: disable=too-many-instance-attributes
+
+    #: Matplotlib projection of the axes that the element is drawn in: "3d", or None for the usual 2D axes
+    projection = None
+    color_map = "viridis"
+    alpha = 0.8
+
+    def __init__(self, x_values, y_values, z_values, z_label=None, color_map=None, vmin=None, vmax=None,
+                 show_colorbar=True, **kwargs):
+        """
+        :param x_values, y_values, z_values: coordinates of the samples (sequences of the same length)
+        :param z_label: label of the z axis (3D) or of the color bar
+        :param color_map: name of the matplotlib colormap that maps z to colors, where z is mapped to colors
+        :param vmin, vmax: z values of the ends of the colormap (if None, the range of z)
+        :param show_colorbar: if True and z is mapped to colors, a color bar is drawn (the renderer replaces the one
+          of each panel with a shared one when there are several panels)
+        """
+        # pylint: disable=too-many-arguments
+        self.x_values = np.asarray(x_values, dtype=float).reshape(-1)
+        self.y_values = np.asarray(y_values, dtype=float).reshape(-1)
+        self.z_values = np.asarray(z_values, dtype=float).reshape(-1)
+        if not len(self.x_values) == len(self.y_values) == len(self.z_values):
+            raise ValueError(f"Invalid lengths of x_values, y_values and z_values "
+                             f"({len(self.x_values)}, {len(self.y_values)}, {len(self.z_values)})")
+        super().__init__(**kwargs)
+        self.z_label = z_label
+        self.color_map = color_map if color_map is not None else self.color_map
+        self.vmin = vmin
+        self.vmax = vmax
+        self.show_colorbar = show_colorbar
+
+    #: True if the element cannot share its axes with those of other groups (the renderer then draws a panel per group)
+    needs_own_panel = False
+
+    def finite_points(self):
+        """The samples whose three coordinates are finite, as three arrays."""
+        keep = np.isfinite(self.x_values) & np.isfinite(self.y_values) & np.isfinite(self.z_values)
+        return self.x_values[keep], self.y_values[keep], self.z_values[keep]
+
+    def averaged_points(self):
+        """The finite samples with the repeated (x, y) positions merged into one of mean z, sorted by (x, y), as
+        three arrays."""
+        x_values, y_values, z_values = self.finite_points()
+        if len(x_values) == 0:
+            return x_values, y_values, z_values
+        positions, inverse = np.unique(np.column_stack([x_values, y_values]), axis=0, return_inverse=True)
+        inverse = np.asarray(inverse).reshape(-1)
+        counts = np.bincount(inverse)
+        means = np.bincount(inverse, weights=z_values) / counts
+        return positions[:, 0], positions[:, 1], means
+
+    def grid(self):
+        """If the merged samples are exactly all the nodes of a grid (the cartesian product of the distinct x and
+        distinct y values, at least 2 of each), return (X, Y, Z), three 2D arrays indexed [y, x]; otherwise None."""
+        x_values, y_values, z_values = self.averaged_points()
+        x_nodes, y_nodes = np.unique(x_values), np.unique(y_values)
+        if len(x_nodes) < 2 or len(y_nodes) < 2 or len(x_nodes) * len(y_nodes) != len(x_values):
+            return None
+        z_grid = np.empty((len(y_nodes), len(x_nodes)))
+        z_grid[np.searchsorted(y_nodes, y_values), np.searchsorted(x_nodes, x_values)] = z_values
+        x_grid, y_grid = np.meshgrid(x_nodes, y_nodes)
+        return x_grid, y_grid, z_grid
+
+    def triangulation(self):
+        """The Delaunay triangulation of the merged samples, and their z values: (matplotlib Triangulation, z)."""
+        # pylint: disable=import-outside-toplevel
+        import matplotlib.tri
+        x_values, y_values, z_values = self.averaged_points()
+        if len(x_values) < 3:
+            raise ValueError(f"{type(self).__name__} needs at least 3 samples with different (x, y) positions, "
+                             f"found {len(x_values)}.")
+        try:
+            return matplotlib.tri.Triangulation(x_values, y_values), z_values
+        except (RuntimeError, ValueError) as ex:
+            raise ValueError(f"{type(self).__name__} cannot triangulate the (x, y) samples (are they all on a "
+                             f"line?): {ex}") from ex
+
+    def z_range(self):
+        """The (minimum, maximum) of the colormap: vmin and vmax if given, else the range of the finite z values."""
+        finite = self.finite_points()[2]
+        low = self.vmin if self.vmin is not None else (float(finite.min()) if len(finite) else 0.0)
+        high = self.vmax if self.vmax is not None else (float(finite.max()) if len(finite) else 1.0)
+        if low == high:
+            low, high = low - 0.5, high + 0.5
+        return low, high
+
+    def norm(self):
+        """The matplotlib normalization that maps z_range() to the colormap."""
+        # pylint: disable=import-outside-toplevel
+        import matplotlib.colors
+        return matplotlib.colors.Normalize(*self.z_range())
+
+    def colormap(self):
+        """The matplotlib colormap of the element."""
+        return matplotlib.colormaps[self.color_map] if isinstance(self.color_map, str) else self.color_map
+
+    def add_colorbar(self, axes, mappable=None, **kwargs):
+        """Add a color bar of the colormap of the element to the figure of the axes, taking space from them."""
+        # pylint: disable=import-outside-toplevel
+        import matplotlib.cm
+        mappable = mappable if mappable is not None else matplotlib.cm.ScalarMappable(
+            norm=self.norm(), cmap=self.colormap())
+        kwargs.setdefault("label", self.z_label)
+        return axes.figure.colorbar(mappable, ax=axes, **kwargs)
+
+    def render_axis_labels(self, axes=None):
+        axes = plt.gca() if axes is None else axes
+        if self.z_label is not None and hasattr(axes, "set_zlabel"):
+            axes.set_zlabel(self.z_label)
+
+
+class SurfaceData(PlottableDataXYZ):
+    """A numeric z over (x, y) in a 3D axes, drawn as a surface, a wireframe or a cloud of 3D points (`kind`).
+    Gridded samples (every combination of some x and y values) give a regular mesh; scattered samples are
+    triangulated, so the surface also works for them.
+    """
+    projection = "3d"
+    valid_kinds = ("surface", "wireframe", "scatter")
+
+    def __init__(self, x_values, y_values, z_values, kind="surface", elev=None, azim=None, z_min=None, z_max=None,
+                 line_width=0.6, marker_size=14, color_by_z=None, **kwargs):
+        """
+        :param kind: "surface" (a filled mesh; transparent when `alpha` < 1), "wireframe" (only the mesh lines) or
+          "scatter" (one 3D point per sample, none are merged)
+        :param elev, azim: elevation and azimuth of the point of view, in degrees (matplotlib's default is 30, -60)
+        :param z_min, z_max: limits of the z axis (if None, those of the data)
+        :param line_width: width of the mesh lines of the wireframe
+        :param marker_size: area of the points of the "scatter" kind
+        :param color_by_z: if True, the color of the surface (or of the points) follows z through the colormap and a
+          color bar is drawn; if False, it has the color of the element; if None, the renderer chooses (True when
+          only one group is drawn in the axes). A wireframe always has the color of the element.
+        """
+        # pylint: disable=too-many-arguments
+        super().__init__(x_values, y_values, z_values, **kwargs)
+        if kind not in self.valid_kinds:
+            close = difflib.get_close_matches(str(kind), self.valid_kinds, n=1)
+            raise ValueError(f"Invalid kind {kind!r}: it must be one of {', '.join(map(repr, self.valid_kinds))}."
+                             + (f" Did you mean {close[0]!r}?" if close else ""))
+        self.kind = kind
+        self.elev = elev
+        self.azim = azim
+        self.z_min = z_min
+        self.z_max = z_max
+        self.line_width = line_width
+        self.marker_size = marker_size
+        self.color_by_z = color_by_z
+
+    def render(self, axes=None):
+        axes = plt.gca() if axes is None else axes
+        if getattr(axes, "name", None) != "3d":
+            raise TypeError("SurfaceData must be drawn in 3D axes (created with projection='3d'), "
+                            f"not in {axes!r}")
+        with np.errstate(all="ignore"), warnings.catch_warnings():
+            # enb turns warnings into errors; matplotlib's 3D shading can warn about degenerate (flat) faces
+            warnings.simplefilter("ignore")
+            self._render(axes)
+        self.render_axis_labels(axes=axes)
+        if self.z_min is not None or self.z_max is not None:
+            axes.set_zlim(self.z_min, self.z_max)
+        if self.elev is not None or self.azim is not None:
+            axes.view_init(elev=self.elev, azim=self.azim)
+
+    def _render(self, axes):
+        color_by_z = bool(self.color_by_z) and self.kind != "wireframe"
+        color_kwargs = dict(cmap=self.colormap(), norm=self.norm()) if color_by_z else dict(
+            color=self.color if self.color is not None else "C0")
+        artist = None
+        if self.kind == "scatter":
+            x_values, y_values, z_values = self.finite_points()
+            scatter_kwargs = dict(c=z_values, **color_kwargs) if color_by_z else color_kwargs
+            artist = axes.scatter(x_values, y_values, z_values, s=self.marker_size, alpha=self.alpha,
+                                  marker=self.marker if self.marker not in (None, "", " ", "None") else "o",
+                                  linewidths=0, **scatter_kwargs)
+        else:
+            grid = self.grid()
+            if grid is not None:
+                x_grid, y_grid, z_grid = grid
+                if self.kind == "wireframe":
+                    axes.plot_wireframe(x_grid, y_grid, z_grid, color=color_kwargs["color"],
+                                        linewidth=self.line_width, alpha=self.alpha)
+                else:
+                    artist = axes.plot_surface(x_grid, y_grid, z_grid, rcount=z_grid.shape[0], ccount=z_grid.shape[1],
+                                               linewidth=0, antialiased=True, alpha=self.alpha, **color_kwargs)
+            else:
+                triangulation, z_values = self.triangulation()
+                if self.kind == "wireframe":
+                    artist = axes.plot_trisurf(triangulation, z_values, color=color_kwargs["color"],
+                                               edgecolor=color_kwargs["color"], linewidth=self.line_width,
+                                               alpha=self.alpha, shade=False)
+                    artist.set_facecolor((1, 1, 1, 0))
+                    artist = None
+                else:
+                    artist = axes.plot_trisurf(triangulation, z_values, linewidth=0, antialiased=True,
+                                               alpha=self.alpha, **color_kwargs)
+        if color_by_z and self.show_colorbar:
+            # The z axis already has the label
+            self.add_colorbar(axes, shrink=0.6, pad=0.12, label=None)
+
+
+class _LevelFormatter:
+    """Callable (picklable) that writes the value of a contour level with a format string of the style "{:.2f}" or
+    "%.2f"."""
+
+    def __init__(self, format_string):
+        self.format_string = format_string
+
+    def __call__(self, value):
+        return self.format_string % value if "%" in self.format_string else self.format_string.format(value)
+
+
+class ContourData(PlottableDataXYZ):
+    """Contour lines (iso-lines, with their value written on them) or filled contours of a numeric z over (x, y), in
+    2D axes: e.g. an efficiency profile that depends on two variables. Gridded and scattered samples work (they are
+    triangulated).
+    """
+    alpha = 1
+
+    def __init__(self, x_values, y_values, z_values, levels=8, filled=False, label_levels=True, label_format="{:g}",
+                 line_width=1.0, show_points=False, **kwargs):
+        """
+        :param levels: a number of levels (rounded to "nice" values), or the list of the z values of the levels
+        :param filled: if True, the regions between levels are filled with the colors of the colormap, and a
+          color bar is drawn; if False, only the lines are drawn, with the color of the element
+        :param label_levels: if True, the value of each level is written on its lines
+        :param label_format: format of those labels, e.g. "{:g}", "{:.2f}" or "%.2f"
+        :param line_width: width of the contour lines
+        :param show_points: if True, the positions of the samples are marked with small dots
+        """
+        # pylint: disable=too-many-arguments
+        super().__init__(x_values, y_values, z_values, **kwargs)
+        self.levels = levels
+        self.filled = filled
+        self.label_levels = label_levels
+        self.label_format = label_format
+        self.line_width = line_width
+        self.show_points = show_points
+
+    @property
+    def needs_own_panel(self):
+        return bool(self.filled)
+
+    def level_values(self):
+        """The z value of each level, as a list."""
+        # pylint: disable=import-outside-toplevel
+        if not isinstance(self.levels, (int, np.integer)):
+            return [float(level) for level in self.levels]
+        import matplotlib.ticker
+        low, high = self.z_range()
+        return [float(v) for v in matplotlib.ticker.MaxNLocator(self.levels + 1).tick_values(low, high)]
+
+    def render(self, axes=None):
+        axes = plt.gca() if axes is None else axes
+        triangulation, z_values = self.triangulation()
+        levels = self.level_values()
+        with np.errstate(all="ignore"), warnings.catch_warnings():
+            # "No contour levels were found within the data range" is a UserWarning, which enb turns into an error
+            warnings.simplefilter("ignore")
+            if self.filled:
+                filled = axes.tricontourf(
+                    triangulation, z_values, levels=levels, cmap=self.colormap(),
+                    norm=self.norm() if (self.vmin is not None or self.vmax is not None) else None,
+                    alpha=self.alpha if self.alpha < 1 else None, extend="both")
+                lines = axes.tricontour(triangulation, z_values, levels=levels, colors="black",
+                                        linewidths=self.line_width * 0.5, alpha=0.6)
+                if self.show_colorbar:
+                    self.add_colorbar(axes, filled)
+            else:
+                lines = axes.tricontour(triangulation, z_values, levels=levels,
+                                        colors=[self.color if self.color is not None else "C0"],
+                                        linewidths=self.line_width, alpha=1, negative_linestyles="solid")
+            if self.label_levels and len(lines.allsegs) and any(len(segs) for segs in lines.allsegs):
+                labels = axes.clabel(lines, inline=True, fontsize=7, fmt=_LevelFormatter(self.label_format))
+                if self.filled:
+                    # Readable over any color of the fill
+                    import matplotlib.patheffects  # pylint: disable=import-outside-toplevel
+                    for label in labels:
+                        label.set_path_effects([matplotlib.patheffects.withStroke(linewidth=2, foreground="white")])
+        if self.show_points:
+            x_values, y_values, _ = self.averaged_points()
+            axes.plot(x_values, y_values, linestyle="none", marker=".", markersize=3, color="black", alpha=0.35,
+                      zorder=3)
+        self.render_axis_labels(axes=axes)
 
 
 def get_available_styles():

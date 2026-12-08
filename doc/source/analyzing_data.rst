@@ -846,8 +846,9 @@ with a baseline, which keep the flat layout.
 More kinds of plots
 -------------------
 
-Three additions for the figures of papers. All of them are drawn by the analyzers, work in the declarative interface
-and in ``analyzer.get_df(...)``, and are produced by ``doc/plot_modes_example.py`` (synthetic data, `ieee` style).
+Additions for the figures of papers. All of them are drawn by the analyzers, work in the declarative interface
+and in ``analyzer.get_df(...)``, and are produced by ``doc/plot_modes_example.py`` and ``doc/plot_3d_example.py``
+(synthetic data, `ieee` style).
 
 .. rubric:: Cumulative distribution: ``enb.CDF``
 
@@ -899,6 +900,106 @@ lines or markers of the plot itself.
    :width: 70%
 
    Compression time against rate for several codec families and effort levels.
+
+.. rubric:: 3D surfaces: ``enb.Surface``
+
+*How does the throughput depend on the block size and on the quantization step?* ``enb.Surface(x, y, z)`` draws a numeric
+column ``z`` over two continuous numeric columns ``x`` and ``y`` in a 3D axes (it is the ``"surface"`` render mode
+of :class:`enb.aanalysis.ScalarNumeric3DAnalyzer`, which takes target columns ``("x", "y", "z")``). The samples can be
+on a grid, or scattered (a random search, an optimizer, measurements at arbitrary parameters): scattered samples
+are triangulated. The samples that share their ``(x, y)`` position (e.g., the same configuration measured on
+several images) are replaced by their mean ``z``; samples with a missing or infinite coordinate are ignored.
+
+.. code-block:: python
+
+    analysis.plot(enb.Surface("Log2 block size", "Quantization step", "Throughput (MB per s)",
+                              elev=28, azim=-125))
+
+.. figure:: _static/plot_modes/surface_grid.png
+   :width: 70%
+
+   Samples on a grid (four images per node): the color follows ``z`` and a color bar is drawn when only one group is
+   shown.
+
+The options (keywords of the spec, attributes of the analyzer, or entries of the
+``[enb.aanalysis.ScalarNumeric3DAnalyzer]`` section of an ``enb.ini``) are:
+
+- ``kind``: ``"surface"`` (default; a regular mesh for gridded samples and a triangulated one for scattered samples),
+  ``"wireframe"`` (only the mesh lines) or ``"scatter"`` (one 3D point per sample, none is averaged).
+- ``elev`` and ``azim``: the point of view, in degrees (matplotlib's default is ``30`` and ``-60``).
+- ``z_min`` and ``z_max``: the limits of the z axis and of the color scale. If they are not given, the ``plot_min`` and
+  ``plot_max`` of the z column (see :class:`enb.atable.ColumnProperties`) are used, and then the range of the data.
+  The label of the z axis is the ``label`` of the column; the limits of x and y come from ``x_min``, ``x_max``,
+  ``y_min`` and ``y_max`` or from their columns, as in the other plots.
+- ``alpha``: transparency of the surface (by default ``0.9``, and ``0.55`` when several groups share the axes).
+- ``color_map``: the matplotlib colormap that maps ``z`` to colors (``"viridis"``).
+
+With ``group_by``, the surfaces of the groups are drawn in the same axes, each with the color of its group, with
+transparency and one legend. Several semi-transparent surfaces that cross are hard to read from some angles: try other
+``elev`` and ``azim``, or ``combine_groups=False``, which draws each group in its own panel (a grid with at most three
+panels per row and, since they all show the same quantity, the same color scale and one color bar).
+
+.. code-block:: python
+
+    analysis.plot(enb.Surface("Log2 block size", "Quantization step", "Throughput (MB per s)",
+                              group_by="Codec", elev=24, azim=-130))
+    analysis.plot(enb.Surface("Log2 block size", "Quantization step", "Throughput (MB per s)",
+                              kind="wireframe", where="Codec == 'Codec A'"))
+
+.. figure:: _static/plot_modes/surface_groups.png
+   :width: 70%
+
+   Two codecs measured at 400 random configurations each: one surface per codec.
+
+.. figure:: _static/plot_modes/surface_wireframe.png
+   :width: 70%
+
+   ``kind="wireframe"`` shows the triangulation of the scattered samples.
+
+.. rubric:: Contour lines (efficiency profiles): ``enb.Contour``
+
+When the quantity of interest depends on two variables, the classic way of reading it in a paper is a set of
+iso-lines with their value written on them (an *efficiency profile*), which 2D axes show without hiding anything.
+``enb.Contour(x, y, z)`` (the ``"contour"`` mode of the same analyzer) accepts the same data as ``enb.Surface``, gridded or
+scattered, and the same ``z_min``, ``z_max`` and ``color_map``. Its own options are:
+
+- ``levels``: the number of levels (rounded to "nice" values, ``8`` by default) or the list of the ``z`` values of the
+  levels, e.g., ``levels=[10, 20, 40, 60]``.
+- ``filled``: ``True`` fills the regions between levels with the colors of the colormap and adds a color bar.
+- ``label_levels`` and ``label_format``: write the value of each level on its lines (``True`` by default), formatted as
+  ``"{:g}"``, ``"{:.2f}"`` or ``"%.2f"``.
+- ``show_points``: ``True`` marks the position of the samples with small dots.
+
+.. code-block:: python
+
+    analysis.plot(enb.Contour("Log2 block size", "Quantization step", "Throughput (MB per s)",
+                              group_by="Codec", levels=[10, 20, 40, 60]))
+
+.. figure:: _static/plot_modes/contour_groups.png
+   :width: 70%
+
+   With ``group_by``, the iso-lines of each group have the color of the group (legend above). The same levels are
+   used for all groups.
+
+Filled contours cannot be drawn over each other, so with ``group_by`` and ``filled=True`` each group has its own
+panel, with the same levels and colors in every panel and one color bar for all of them. ``combine_groups=False``
+does the same for iso-lines.
+
+.. code-block:: python
+
+    analysis.plot(enb.Contour("Log2 block size", "Quantization step", "Throughput (MB per s)",
+                              group_by="Codec", filled=True, levels=10, show_points=True))
+
+.. figure:: _static/plot_modes/contour_filled.png
+   :width: 90%
+
+   One panel per codec, with the position of the 400 samples of each.
+
+Both specs also work with ``extra=`` and ``modify=`` like any other plot, and in
+``analyzer.get_df(full_df=df, target_columns=[("x", "y", "z")], selected_render_modes=["surface"])``. ``facet_by`` is not
+available for these two plots, and ``baseline=`` works as in ``enb.Colormap``: the mean ``z`` of the baseline group is
+subtracted from the ``z`` of all the groups. The two plottable data classes, :class:`enb.plotdata.SurfaceData` and
+:class:`enb.plotdata.ContourData`, can also be used directly with :func:`enb.render.render_plds_by_group`.
 
 Other proposals that are not implemented yet (violin plots, clustered bars with error bars, mean and confidence
 intervals over a sweep, ...) are discussed in ``doc/plot_ideas.md``.

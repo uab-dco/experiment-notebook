@@ -258,7 +258,8 @@ def known_plot_options(analyzer_name):
 class PlotSpec:
     """What to plot: the columns, how to group them and the options of the plot. Subclasses are the kinds of plot
     (:class:`Scatter`, :class:`Line`, :class:`Boxplot`, :class:`Histogram`, :class:`CDF`, :class:`Bars`, :class:`Colormap`,
-    :class:`Table`, :class:`DictLine`). Any other keyword is an option of the analyzer or of the figure (e.g.
+    :class:`Surface`, :class:`Contour`, :class:`Table`, :class:`DictLine`). Any other keyword is an option of the
+    analyzer or of the figure (e.g.
     `legend_column_count=3`). Two keywords add things to the figure: `extra=` is one or a list of the elements of
     :mod:`enb.plotdata` (e.g. `enb.plotdata.HorizontalLine(1.0)`, `enb.plotdata.ScatterData(x_values=[1], y_values=[2])`)
     that are drawn in every subplot, and `modify=` is a function that is called with every matplotlib axes of the
@@ -374,6 +375,23 @@ class Bars(PlotSpec):
 class Colormap(PlotSpec):
     """A column (the third) as a function of two others (x, y), as a colormap."""
     analyzer_name, render_mode, column_count = "ScalarNumeric2DAnalyzer", "colormap", 3
+
+
+class Surface(PlotSpec):
+    """A numeric column (the third) over two continuous numeric columns (x, y), in a 3D axes. The samples can be
+    scattered (they are triangulated) or on a grid. Options: `kind` ("surface", "wireframe" or "scatter"), `elev` and
+    `azim` (point of view in degrees), `z_min` and `z_max`, `alpha`, `color_map`; with `group_by`, the surfaces of
+    the groups share the axes with transparency (`combine_groups=False` gives a panel per group)."""
+    analyzer_name, render_mode, column_count = "ScalarNumeric3DAnalyzer", "surface", 3
+
+
+class Contour(PlotSpec):
+    """Iso-lines of a numeric column (the third) over two continuous numeric columns (x, y), with the value written
+    on each line: e.g. an efficiency profile that depends on two variables. The samples can be scattered (they are
+    triangulated) or on a grid. Options: `levels` (a number, or the list of z values), `filled=True` (colored regions
+    and a color bar), `label_levels`, `label_format`, `show_points`, `z_min`, `z_max`, `color_map`; with `group_by`,
+    the lines of each group have a color (filled contours take a panel per group)."""
+    analyzer_name, render_mode, column_count = "ScalarNumeric3DAnalyzer", "contour", 3
 
 
 class Table(PlotSpec):

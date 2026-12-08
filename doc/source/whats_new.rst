@@ -25,7 +25,7 @@ The new way of writing experiments
    * - ``TwoNumericAnalyzer`` (``scatter``, ``line``), ``ScalarNumericAnalyzer`` (``histogram``, ``hbar``,
        ``boxplot``), ``DictNumericAnalyzer``, ``ScalarNumeric2DAnalyzer``, ``ScalarNumericJointAnalyzer``
      - ``enb.Scatter``, ``enb.Line``, ``enb.Histogram``, ``enb.Bars``, ``enb.Boxplot``, ``enb.DictLine``,
-       ``enb.Colormap``, ``enb.Table``
+       ``enb.Colormap``, ``enb.Table``, and, new, ``enb.CDF``, ``enb.Surface``, ``enb.Contour``
    * - ``analyzer.reference_group="..."``
      - ``baseline="..."``
    * - a modified dataframe computed by hand before plotting
@@ -43,7 +43,8 @@ Every plot specification also accepts ``extra=`` (elements of :mod:`enb.plotdata
 
 Every plot specification also accepts ``facet_by="column"`` (a grid of panels, :ref:`sec_facets`), ``name="folder"``
 (where its files go) and, for several columns in ``group_by``, ``group_layout`` and ``group_label_separator``.
-``enb.CDF``, ``vary_line_styles=True`` and ``enb.plotdata.ParetoFront`` are described in :ref:`sec_more_plots`.
+``enb.CDF``, ``vary_line_styles=True``, ``enb.plotdata.ParetoFront``, ``enb.Surface`` (a numeric column over two
+continuous ones, in 3D) and ``enb.Contour`` (iso-lines or filled contours of it) are described in :ref:`sec_more_plots`.
 Misspelled options and columns are an error as soon as ``analysis.plot(...)`` is called.
 
 Renamed

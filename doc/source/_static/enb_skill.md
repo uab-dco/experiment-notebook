@@ -82,7 +82,9 @@ class DeflateExperiment(enb.experiment.Experiment):
   a cohort (`data["scenes"]`) as `dataset_paths=` of an Experiment, or as `dataset=` of a plain `enb.atable.ATable`.
   `-q` is applied there.
 - Plot specs: `enb.Scatter(x, y)`, `enb.Line(x, y)`, `enb.Boxplot(col)`, `enb.Histogram(col)`, `enb.Bars(col)`,
-  `enb.Colormap(x, y, value)`. Each takes `group_by=`, `baseline=` (a group to compare against), `where=` (a pandas
+  `enb.CDF(col)`, `enb.Colormap(x, y, value)`, `enb.Surface(x, y, z)` (3D axes; `kind="surface"|"wireframe"|"scatter"`,
+  `elev=`, `azim=`) and `enb.Contour(x, y, z)` (iso-lines with labelled levels; `levels=` a number or a list, `filled=True`);
+  z over scattered or gridded (x, y). Each takes `group_by=`, `baseline=` (a group to compare against), `where=` (a pandas
   query string or a function DataFrame -> DataFrame) and any analyzer option (e.g. `legend_column_count=3`).
 - `analysis.transform("name", fn)` registers a DataFrame -> DataFrame function; plots select it with
   `transform="name"` (or a list of names). `enb.Analysis(experiment, style="ieee")` sets the style of every plot;
