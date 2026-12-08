@@ -73,5 +73,8 @@ document.addEventListener("DOMContentLoaded", function () {
         feature.addEventListener("click", function () { select(feature.getAttribute("data-panel")); });
     });
     document.body.classList.add("enb-js");
-    if (features.length) { select(features[0].getAttribute("data-panel")); }
+    var wanted = (window.location.hash || "").replace("#", "");
+    if (features.length) {
+        select(carousels[wanted] ? wanted : features[0].getAttribute("data-panel"));
+    }
 });
