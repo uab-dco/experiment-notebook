@@ -803,6 +803,44 @@ shown in their names, since they would differ from panel to panel. A column with
 their own subfolder of the analysis folder, and the returned dataframe has all the panels, in the column `facet_value`.
 
 
+.. _sec_multi_group_by:
+
+Groups defined by several columns
+---------------------------------
+
+`group_by` can be a list of columns, e.g. ``group_by=["task_label", "type_name"]``: there is a group for each
+combination. Their names are written as "BZIP2 level 5, u16le" (never as the text of a tuple) in row labels, legends
+and titles; the separator is `group_label_separator` (default ``", "``). File names and analysis tables keep the names
+they always had. `baseline` and `group_name_order` accept a group as a tuple (``("LZMA level 1", "u8be")``), by its
+label (``"LZMA level 1, u8be"``) or as the text of the tuple.
+
+With ``group_layout="auto"`` (default) the groups are also distributed according to the kind of plot; the first column
+is the first level and the others, joined, the second level:
+
+- ``enb.Boxplot`` and ``enb.Bars``: the rows of a value of the first level form a cluster, with a gap between clusters
+  and its name written once, centered on its rows. Rows are colored by the second level, so that the color means
+  the same in all the clusters, and there is one legend for it.
+- ``enb.Scatter``, ``enb.Line`` and ``enb.DictLine``: all the groups are drawn in one subplot, colored by the first level and
+  with the marker of the second level; two legends above the plot show the levels separately.
+- ``enb.Histogram`` (when it is the only plot of the request and `group_by` has two columns): the values of the second
+  level are the panels (see :ref:`sec_facets`) and the first level the groups of each panel.
+
+With ``group_layout="flat"``, or one column, groups are laid out as before (one row, color or marker per group; only the
+labels are cleaned). The automatic layouts are not used with `facet_by` or with a histogram with more than two columns or
+with a baseline, which keep the flat layout.
+
+.. code-block:: python
+
+    analysis.plot(enb.Boxplot("bpppc", group_by=["task_label", "type_name"], fig_width=3.5))
+    analysis.plot(enb.Scatter("size_bytes", "bpppc", group_by=["task_label", "type_name"], fig_width=3.5))
+
+.. figure:: _static/multi_group_by_boxplot.png
+
+   Output of ``doc/multi_group_by_example.py`` (synthetic data, `ieee` style, 3.5 in wide).
+
+.. figure:: _static/multi_group_by_scatter.png
+
+
 Customizing plot appearance
 ---------------------------
 

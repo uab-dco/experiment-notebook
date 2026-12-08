@@ -13,6 +13,7 @@ import matplotlib
 import matplotlib.patheffects
 import matplotlib.patches
 import matplotlib.ticker
+import matplotlib.transforms
 from matplotlib import pyplot as plt
 import enb
 from enb.misc import CircularList
@@ -78,6 +79,8 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
                          extra_plds=tuple(),
                          # A function called with each of the matplotlib axes (the subplots) once they are drawn
                          modify_axes=None,
+                         # Groups defined by several columns (see below)
+                         marker_by_group_name=None, grouped_legend=None, row_clusters=None,
                          # Plot title
                          plot_title=None, title_y=None,
                          # Legend
@@ -179,6 +182,16 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
     :param extra_plds: an iterable of additional PlottableData instances to
       be rendered in all subplots.
 
+    Groups defined by several columns (set by the analyzers when `group_by` has several columns):
+
+    :param marker_by_group_name: if not None, a dictionary of markers for the groups of the combined subplot (instead
+      of one marker of the marker cycle per group).
+    :param grouped_legend: if not None, a dict that replaces the legend of the groups with one that shows two levels
+      separately: `colors` (label -> color), optionally `markers` (label -> marker) and the legend titles
+      `color_title` and `marker_title`; `color_style` "patch" draws the colors as patches (bars).
+    :param row_clusters: if not None, a list of (text, y position) pairs: each text is drawn, rotated, to the left
+      of the y tick labels and centered on the y position (the label of a cluster of rows).
+
     Global title:
 
     :param plot_title: title to be displayed.
@@ -243,9 +256,10 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
                 combine_groups=combine_groups,
                 legend_position=legend_position,
                 pds_by_group_name=pds_by_group_name,
-                show_legend=show_legend,
+                show_legend=show_legend and grouped_legend is None,
                 sorted_group_names=[t[0] for t in groupname_axis_tuples],
-                y_labels_by_group_name=y_labels_by_group_name)
+                y_labels_by_group_name=y_labels_by_group_name,
+                marker_by_group_name=marker_by_group_name)
 
             _render_plottable_data(
                 color_by_group_name=color_by_group_name,
@@ -276,6 +290,11 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
                 group_row_margin=group_row_margin, pds_by_group_name=pds_by_group_name,
                 semilog_y_min_bound=semilog_y_min_bound,
                 grid_alpha=grid_alpha, subgrid_alpha=subgrid_alpha)
+
+            if grouped_legend is not None and show_legend:
+                _draw_grouped_legend(groupname_axis_tuples[0][1], grouped_legend)
+            if row_clusters:
+                _draw_row_clusters(groupname_axis_tuples[0][1], row_clusters)
 
             # Draw title at the right height of the first axis so that tight_layout works well
             # and the legend does not (typically) overlap.
@@ -346,6 +365,7 @@ def render_plds_by_panel(pds_by_panel, output_plot_path, column_properties, glob
                          output_formats=None, png_dpi=300, deterministic_output=False,
                          # Accepted so that the options of a PlotConfig can be passed as they are (see below)
                          combine_groups=True, group_row_margin=None, left_y_label=False, title_y=None,
+                         marker_by_group_name=None, grouped_legend=None, row_clusters=None,
                          **removed_options):
     """Render a grid of panels ("facets", or small multiples): each panel is one subplot with the groups that
     `pds_by_panel` holds for it, all drawn in the same axes (as `combine_groups=True` does in
@@ -353,7 +373,8 @@ def render_plds_by_panel(pds_by_panel, output_plot_path, column_properties, glob
     axes, and there is one legend above all of them.
 
     The arguments not described here are those of :func:`render_plds_by_group`, with the same meaning in each
-    panel. `combine_groups`, `group_row_margin`, `left_y_label` and `title_y` are accepted and ignored.
+    panel. `combine_groups`, `group_row_margin`, `left_y_label`, `title_y`, `marker_by_group_name`, `grouped_legend` and
+    `row_clusters` are accepted and ignored.
 
     :param pds_by_panel: dict panel value -> dict group name -> list of PlottableData instances. The panels are
       drawn in the order of the dictionary, row by row.
@@ -523,6 +544,50 @@ def _shared_legend(fig, panel_axes, sorted_group_names, legend_labels, legend_po
     legend.get_frame().set_facecolor((1, 1, 1, 0))
 
 
+def _draw_grouped_legend(axes, grouped_legend):
+    """Private to render_plds_by_group.
+    Add above the axes up to two legends, side by side: the colors (left) and the markers (right) of the levels
+    of a group defined by several columns.
+    """
+    from matplotlib.lines import Line2D  # pylint: disable=import-outside-toplevel
+    colors = grouped_legend.get("colors") or {}
+    markers = grouped_legend.get("markers") or {}
+    if colors:
+        if grouped_legend.get("color_style") == "patch":
+            handles = [matplotlib.patches.Patch(facecolor=color, alpha=0.6, edgecolor=color) for color in colors.values()]
+        else:
+            handles = [Line2D([], [], color=color, marker="o", linestyle="-", alpha=0.8) for color in colors.values()]
+        # Alone, the legend is one row; next to that of the markers, one column
+        columns = 1 if markers else (len(colors) if len(colors) <= 4 else math.ceil(len(colors) / 2))
+        legend = axes.legend(handles, list(colors), title=grouped_legend.get("color_title"), loc="lower left",
+                             bbox_to_anchor=(0, 1), frameon=False, borderaxespad=0.3, alignment="left", ncol=columns)
+        if markers:
+            axes.add_artist(legend)
+    if markers:
+        handles = [Line2D([], [], color="0.35", marker=marker, linestyle="") for marker in markers.values()]
+        axes.legend(handles, list(markers), title=grouped_legend.get("marker_title"), loc="lower right",
+                    bbox_to_anchor=(1, 1), frameon=False, borderaxespad=0.3, alignment="right")
+
+
+def _draw_row_clusters(axes, row_clusters):
+    """Private to render_plds_by_group.
+    Write the label of each cluster of rows (text, y position) rotated, just left of the y tick labels.
+    """
+    figure = axes.figure
+    figure.draw_without_rendering()
+    renderer = figure.canvas.get_renderer()
+    boxes = [label.get_window_extent(renderer) for label in axes.yaxis.get_ticklabels()
+             if label.get_visible() and label.get_text()]
+    axes_box = axes.get_window_extent(renderer)
+    left = min(box.x0 for box in boxes) if boxes else axes_box.x0
+    pad = matplotlib.rcParams["axes.labelpad"] * figure.dpi / 72
+    x_position = (left - pad - axes_box.x0) / axes_box.width
+    transform = matplotlib.transforms.blended_transform_factory(axes.transAxes, axes.transData)
+    for text, y_position in row_clusters:
+        axes.text(x_position, y_position, text, transform=transform, rotation=90, ha="right", va="center",
+                  clip_on=False)
+
+
 def _get_color_by_group_name(color_by_group_name, sorted_group_names):
     """Private to render_plds_by_group.
     Return a dictionary of colors assiged to each group.
@@ -609,7 +674,7 @@ def _get_sorted_group_names(group_name_order, pds_by_group_name):
 
 
 def _combine_groups(combine_groups, legend_position, pds_by_group_name,
-                    show_legend, sorted_group_names, y_labels_by_group_name):
+                    show_legend, sorted_group_names, y_labels_by_group_name, marker_by_group_name=None):
     """Private to render_plds_by_group.
     If combine_groups is True, update the PlottableData instances
     so that they can be plotted in the same axes and the legend box
@@ -634,7 +699,8 @@ def _combine_groups(combine_groups, legend_position, pds_by_group_name,
                         continue
             for pld in pds_by_group_name[group_name]:
                 if pld.marker not in NO_MARKER_NAMES:
-                    pld.marker = marker_cycle[i]
+                    pld.marker = marker_cycle[i] if not marker_by_group_name or group_name not in marker_by_group_name \
+                        else marker_by_group_name[group_name]
 
 
 def _apply_styles(style_list):
