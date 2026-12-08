@@ -1,0 +1,160 @@
+---
+name: enb
+description: Write, run and check experiments with enb (Experiment NoteBook), the Python library for parallel, persistent, table-based computer experiments and their plots (data compression and others). Use it when a project imports enb, has stage scripts named s<N>_*.py, or when asked to set up, run, resume, check or plot an enb experiment.
+---
+
+<!--
+enb skill file, installed with `enb install agent-skill <dir>` or downloaded from the enb manual
+(https://miguelinux314.github.io/experiment-notebook/agents.html).
+For Claude Code, save it as `.claude/skills/enb/SKILL.md` in the project (or in `~/.claude/skills/enb/SKILL.md`
+for every project). Other agents can read it as a plain instructions file.
+-->
+
+# Working with enb
+
+enb computes a table (one row per input file, or per file and task) in parallel, stores every row, and only computes
+missing rows on the next run. Plots are drawn from that table. Follow these rules.
+
+## Project layout
+
+```
+my_experiment/
+    s0_install.py      stage 0: only installs plugins (enb.plugins.install)
+    s1_compress.py     stage 1: experiment and its plots
+    s1.5_tune.py       stages are ordered by their number, read as a decimal
+    common.py          shared code (tasks, codecs, datasets): any .py without the s<N>_ prefix
+    dependencies.txt   extra pip packages for `enb run` (optional)
+    enb.ini            project options (optional; `enb install enb.ini .`)
+    datasets/          inputs (symbolic links to the originals are fine)
+    persistence/       written by enb: <Table>.parquet/ per table. Never edit, move or delete it by hand
+    plots/<script>/    figures of each script (png and pdf)
+    analysis/<script>/ csv and tex tables of each script
+```
+
+- A stage is `s<number>_<name>.py`. Do not import stages from other stages (importing runs them, and names with a
+  dot such as `s1.5_tune.py` cannot be imported): put shared classes in a plain module such as `common.py` and
+  `import common` from each stage.
+- Do not write `os.chdir(...)`. `import enb` already changes to the script's folder, and `enb run` runs every stage
+  from the project root. Write paths relative to the project root.
+- A stage reads what earlier stages wrote and fails with a clear message if it is missing; stages never call each
+  other.
+
+## Writing a stage (declarative)
+
+```python
+#!/usr/bin/env python3
+"""Stage 1: compress every scene with zlib at 9 levels and plot the ratios."""
+import enb
+from common import DATA, Deflate, DeflateExperiment
+
+experiment = DeflateExperiment(tasks=[Deflate(level) for level in range(1, 10)],
+                               dataset_paths=DATA["scenes"])
+analysis = enb.Analysis(experiment)
+analysis.transform("big", lambda df: df[df["compressed_bytes"] > 1000])
+analysis.plot(enb.Boxplot("ratio", group_by="task_label"))
+analysis.plot(enb.Scatter("compressed_bytes", "ratio", group_by="task_label"), transform="big")
+enb.run_stage()
+```
+
+```python
+# common.py
+import os, zlib
+import enb
+
+DATA = enb.Dataset("datasets", cohorts={"scenes": "scenes/*.raw", "masks": "masks/*.raw"})
+
+class Deflate(enb.experiment.ExperimentTask):
+    def __init__(self, level):
+        super().__init__(param_dict=dict(level=level))   # param_dict -> task name -> persistence key
+
+class DeflateExperiment(enb.experiment.Experiment):
+    def column_compressed_bytes(self, index, row):       # column_<name> returns the cell
+        path, task = self.index_to_path_task(index)
+        with open(path, "rb") as f:
+            return len(zlib.compress(f.read(), task.param_dict["level"]))
+
+    def column_ratio(self, index, row):                  # later columns can read earlier ones from row
+        path, _ = self.index_to_path_task(index)
+        return os.path.getsize(path) / row["compressed_bytes"]
+```
+
+- `enb.Dataset(root, cohorts={name: glob or [globs]})`; no cohorts means every file below the root. Pass the dataset or
+  a cohort (`data["scenes"]`) as `dataset_paths=` of an Experiment, or as `dataset=` of a plain `enb.atable.ATable`.
+  `-q` is applied there.
+- Plot specs: `enb.Scatter(x, y)`, `enb.Line(x, y)`, `enb.Boxplot(col)`, `enb.Histogram(col)`, `enb.Bars(col)`,
+  `enb.Colormap(x, y, value)`. Each takes `group_by=`, `baseline=` (a group to compare against), `where=` (a pandas
+  query string or a function DataFrame -> DataFrame) and any analyzer option (e.g. `legend_column_count=3`).
+- `analysis.transform("name", fn)` registers a DataFrame -> DataFrame function; plots select it with
+  `transform="name"` (or a list of names). `enb.Analysis(experiment, style="ieee")` sets the style of every plot;
+  `enb.Analysis(df=...)` plots any DataFrame.
+- What was declared runs when the script ends normally. End every stage with `enb.run_stage()` anyway: a plot that
+  fails at exit is only printed and the script still exits with status 0; inside `run_stage()` it raises.
+- `experiment.get_df()` returns the table at any point; the analysis then reuses it instead of computing it again.
+- Plain analyzers still work: `enb.aanalysis.ScalarNumericAnalyzer().get_df(full_df=df, target_columns=[...], ...)`.
+
+## Tasks, names and persistence
+
+- One run with many parametrized tasks (a list of codec instances, a parameter grid) beats many sequential runs: enb
+  keeps every CPU busy, reads each input once and shares one persistence. Split into several `get_df()` calls only when
+  later tasks depend on earlier results (searches).
+- The task name (built from `param_dict`) and the file path are the row key. If something changes results but not
+  the name, old rows are reused silently: put it in `param_dict`, or recompute with `-f`.
+- Only missing rows are computed. After an interruption (Ctrl-C once: clean stop; twice: forced), run the same
+  command again and it resumes. Rows are saved every `--save_period` seconds (default 900).
+- A column that returns NaN/None is treated as missing and recomputed on every run, unless declared with
+  `nan_is_valid=True` (in `enb.atable.ColumnProperties` or `@enb.atable.column_function`).
+- Never write `persistence/` yourself. `enb csv persistence` exports `persistence/persistence_<Table>.csv`
+  for inspection (CSV files are not written automatically).
+
+## Running
+
+- `enb check`: runs every stage in check mode (or only the scripts given): each stops before computing a table and
+  the declared datasets are verified (the folder exists, every cohort has files). Run it first; it computes nothing.
+- `python3 s1_compress.py -q -v`: pilot on the first file(s); `-qq`... for more. Then the full run without `-q`.
+- `enb run -v`: every stage, in order, in a container (podman or docker). `enb run 1`, `enb run 1.5`,
+  `enb run 0-2`, `enb run s1_compress.py` select stages. Options of `enb run` (`--dry-run`, `--engine`,
+  `--engine-opts`) go before the stage; everything after it goes to the scripts.
+- `python3 s1_compress.py --render_only`: redraw plots from stored rows, computing nothing new.
+- `-h` on any script lists every option; any option can also go in `enb.ini`.
+
+## Resources
+
+- Run exactly one enb process on the machine at a time; enb already parallelizes. No `make -j`, no two stages at
+  once, no parallel code of your own around `get_df()`.
+- `--cpu_limit N` caps the workers. `--ram_fraction F` (default 0.9) is the fraction of the machine's RAM that may be
+  in use while rows start; enb learns how much RAM each kind of row needs and holds rows back to fit.
+- Timing columns are only meaningful with nothing else heavy running; `--repetitions N` averages times.
+- In synced folders (Dropbox and the like) keep heavy outputs and scratch runs out of the synced tree.
+
+## Plugins
+
+- `enb install --list` shows the categories; `enb install --list -v` every plugin; `enb install --list zstd` searches.
+- `enb install <name> plugins/<name>` (or `enb.plugins.install("<name>")` in `s0_install.py`) installs a codec
+  wrapper and its pip dependencies, and adds them to `dependencies.txt`. Use them before writing your own wrapper.
+
+## Reading the progress box
+
+With `-v` each table being computed shows a box titled with the table class: the `Rows: x/y` bar with percentage,
+speed and ETA. With `-vv` there is also one line per host: `Jobs` (running/CPUs, or a word such as `loading`,
+`measuring`, `saving`), CPU, RAM, swap and disk. On local runs the RAM bar reads `RAM (x4.4): 40%`, where `x4.4` is
+the RAM that the running rows are expected to need over the size of their inputs. When rows wait for RAM, the jobs
+count shows how many fit. When done, each host line has `Avg. Jobs`, `Avg. CPU` and `Peak RAM`. More `-v` (debug)
+hides the box.
+
+## Common mistakes
+
+- `import enb` has side effects: it changes to the script's folder, replaces `print` with enb's logger, turns numpy
+  floating point errors and `UserWarning` into exceptions, and parses enb's options from the command line (read them
+  in `enb.config.options`). Handle divisions by zero and overflows explicitly.
+- Editing generated files: `persistence/`, `plots/`, `analysis/` are outputs; change the code and rerun.
+- Different tasks with the same name in one experiment raise `ValueError`; give each a distinct `param_dict`.
+
+## Not covered by the declarative interface yet
+
+- `enb.Table(...)` (summary tables) fails when drawn: use `enb.aanalysis.ScalarNumericJointAnalyzer` directly.
+- A plain ATable computed with `get_df(target_indices=...)` is computed again on every dataset file by an
+  `enb.Analysis` of it: give the table `dataset=` instead.
+- Selecting cohorts per stage from the command line.
+- One analysis over several experiments: build a DataFrame with pandas and use `enb.Analysis(df=...)`.
+
+More: https://miguelinux314.github.io/experiment-notebook/agents.html and the manual's Walkthrough.
