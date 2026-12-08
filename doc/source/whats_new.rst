@@ -1,0 +1,94 @@
+.. include:: ./tag_definition.rst
+
+.. _whats_new:
+
+What changed in |enb| 2.0
+=========================
+
+This page highlights what a project written for |enb| 1.x has to know. The complete list, entry by entry, is in
+the ``CHANGELOG.md`` of the repository.
+
+The new way of writing experiments
+----------------------------------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 60
+
+   * - 1.x
+     - 2.0
+   * - ``glob.glob("data/*.txt")`` passed as ``target_indices``
+     - ``enb.Dataset("data", cohorts={...})``, given to a table as ``Table(dataset=...)`` or to an experiment as
+       ``dataset_paths=`` (new)
+   * - ``enb.aanalysis.ScalarNumericAnalyzer().get_df(full_df=df, target_columns=[...], ...)``
+     - ``enb.Analysis(experiment).plot(enb.Boxplot("column", group_by=...))`` (new; the analyzers keep working)
+   * - ``TwoNumericAnalyzer`` (``scatter``, ``line``), ``ScalarNumericAnalyzer`` (``histogram``, ``hbar``,
+       ``boxplot``), ``DictNumericAnalyzer``, ``ScalarNumeric2DAnalyzer``, ``ScalarNumericJointAnalyzer``
+     - ``enb.Scatter``, ``enb.Line``, ``enb.Histogram``, ``enb.Bars``, ``enb.Boxplot``, ``enb.DictLine``,
+       ``enb.Colormap``, ``enb.Table``
+   * - ``analyzer.reference_group="..."``
+     - ``baseline="..."``
+   * - a modified dataframe computed by hand before plotting
+     - ``analysis.transform("name", fn)`` and ``transform="name"`` in the plot
+   * - ``enb run s1`` and ``enb run s1_search.py``
+     - ``enb run`` (every stage), ``enb run search`` (by name), ``enb run 1`` (by number); stages are ``s<x.y>_*.py``
+       or ``stage<x.y>_*.py``
+   * - ``os.chdir(...)`` at the start of each stage
+     - nothing: stages run from the project root, where the shared modules can be imported
+   * - plots drawn when ``get_df`` is called
+     - drawn when the script ends, or with ``enb.run_stage()``; ``enb check`` verifies datasets without computing
+
+Every plot specification also accepts ``extra=`` (elements of :mod:`enb.plotdata` drawn in each subplot) and
+``modify=`` (a function called with each matplotlib axes once the figure is drawn).
+
+Renamed
+-------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 60
+
+   * - Before
+     - Now
+   * - ``input_ram_scale`` (parameter, option, ``enb.ini``)
+     - ``min_ram_scale`` (the old name still works, with a warning)
+   * - ``enb plugin install`` and ``enb plugin list``
+     - ``enb install <name> [dir]`` and ``enb install --list`` (the old ones still work, hidden, with a note)
+   * - ``enb export-csv``
+     - ``enb csv``
+   * - tags ``codec`` and ``data compression``; ``project``
+     - ``compression``; ``template``
+   * - ``pgm_to_raw`` and ``ppm_to_raw`` in ``enb.compression.pgm``
+     - ``read_pam`` and ``write_pam`` (and the new ``PAMWrapperCodec``, ``PNGCodec``)
+
+Removed
+-------
+
+- The CSV written when the process ends, and the ``write_csv`` parameter and option of ``get_df``: use ``enb csv``.
+- ``target_columns`` of ``ATable.get_df``; ``ATable.write_persistence`` (the persistence is a Parquet folder, see
+  below, with ``export_csv()`` and ``remove_persistence()``).
+- The in-process cluster mode (``enb.parallel_ray.RemoteNode``, ``no_remote_mount_needed``) and the former cluster
+  CSV columns (``head_ip``, ``node_interface``, ``ssh_user``, ...): use ``enb run --ssh_csv`` (:doc:`cluster_setup`).
+- ``global_y_label_margin`` (the label is always placed next to the tick labels).
+- ``enb.render.parallel_render_plds_by_group``, ``enb.misc.LapTimer``, ``enb.misc.csv_to_latex_tabular``,
+  ``enb.config.propagates_options``, ``enb.atable.string_or_float`` and ``get_nonscalar_value``, and a few more
+  unused helpers (see the changelog).
+- ``h5py``, ``sortedcontainers`` and ``astropy`` as core dependencies: the plugins that need them install them.
+
+Changed behavior
+----------------
+
+- **Persistence:** each table is a Parquet folder, ``persistence/<Table>.parquet/``, saved every ``save_period``
+  seconds (900 by default; it was 60); old ``persistence_<Table>.csv`` files are imported once.
+- **Analyzers:** ``get_df`` is now ``plan`` + rendering; ``analyzer.plan(...)`` only queues a figure and
+  ``analyzer.render()`` or ``enb.aanalysis.render_all([...])`` draws everything in one parallel batch. Figures are
+  described by picklable ``PlotJob`` objects and one ``PlotConfig`` (the old keyword arguments are still accepted).
+  A failing figure raises ``PlotBatchError`` after the others are drawn. PDFs have no creation date
+  (``deterministic_output=False`` restores it).
+- **Parallel rows:** a worker shares one table object per chunk (``reuse_row_context=True``): column functions must
+  not depend on state left by a previous row.
+- **RAM:** the dispatcher learns what each kind of row needs (``ATable.row_ram_key``, ``row_input_bytes``) and keeps
+  the use within ``ram_fraction`` (:doc:`running_stages`).
+- **Containers:** ``enb run`` keeps its container definition outside the project (in your user configuration
+  folder); ``enb clean`` and ``enb clean --all`` remove what it keeps.
+- ``ReindexedVersion`` writes in ``version_base_dir``, like the other file versions.

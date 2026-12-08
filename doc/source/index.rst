@@ -51,6 +51,7 @@ Experiment Notebook (enb) user manual
    showcase
    walkthrough
    agents
+   whats_new
 
 .. toctree::
    :hidden:
