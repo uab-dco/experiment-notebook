@@ -139,6 +139,8 @@ from . import settings as _settings_module
 from .settings import Settings, settings
 from .declarative import (Dataset, Analysis, Scatter, Line, DictLine, Boxplot, Histogram, CDF, Bars, Colormap,
                           Surface, Contour, Table, run_stage)
+from . import reports
+from .reports import build_report
 
 # For backwards compatibility
 isets.FITSVersionTable = fits.FITSVersionTable

@@ -33,6 +33,9 @@ from enb.config import options
 
 #: Environment variable that `enb check` sets in the scripts it runs: they stop at the first table computation
 CHECK_ENV = "ENB_CHECK"
+#: Environment variable that `enb report` sets (with CHECK_ENV) in the scripts it runs: the path of the JSON file where
+#: they write what they declared (see :func:`report_manifest`) when they end
+REPORT_MANIFEST_ENV = "ENB_REPORT_MANIFEST"
 
 
 class DatasetError(Exception):
@@ -626,9 +629,9 @@ class Analysis:
                             f"Give the plot a name= to choose it.")
         return folder
 
-    def figure_paths(self):
-        """The PDF files that :meth:`run` writes for each plot (a list of lists, in the order of `plots`), without
-        drawing anything. The PNG of each figure is written next to it."""
+    def _planned_files(self):
+        """For each plot, in the order of `plots`: `(spec, folder, pdf paths)`, where `folder` is the subfolder of the
+        plots and analysis folders that the plot uses (None if it has none), without drawing anything."""
         with _lock:
             taken = {signature: set(folders) for signature, folders in _registry.get("output_folders", {}).items()}
         found = []
@@ -640,10 +643,44 @@ class Analysis:
             analyzer = getattr(enb.aanalysis, spec.analyzer_name)()
             analyzer._was_get_df_called = True  # pylint: disable=protected-access
             plot_dir = os.path.join(options.plot_dir, folder) if folder else options.plot_dir
-            found.append([analyzer.get_output_pdf_path(
+            found.append((spec, folder, [analyzer.get_output_pdf_path(
                 column_selection=column, group_by=spec.group_by, reference_group=spec.baseline,
-                output_plot_dir=plot_dir, render_mode=spec.render_mode) for column in spec.target_columns])
+                output_plot_dir=plot_dir, render_mode=spec.render_mode) for column in spec.target_columns]))
         return found
+
+    def figure_paths(self):
+        """The PDF files that :meth:`run` writes for each plot (a list of lists, in the order of `plots`), without
+        drawing anything. The PNG of each figure is written next to it."""
+        return [paths for _, _, paths in self._planned_files()]
+
+    def report_plots(self):
+        """What each plot writes, as the data that `enb report` needs (absolute paths, whether they exist or not): a
+        list, in the order of `plots`, of dicts with the `title` of the plot (its name, or the plot itself), its
+        `analyzer`, `columns` (a text), `group_by`, `folder`, its `figures` (one dict per figure, with its `title` and
+        `pdf`) and its `tables` (one dict, with its `title` and the `tex` of its analysis table)."""
+
+        def column_text(column):
+            return " vs ".join(map(str, column)) if isinstance(column, (tuple, list)) else str(column)
+
+        plots = []
+        for spec, folder, paths in self._planned_files():
+            title = spec.name or repr(spec)
+            figures = [dict(title=title if len(paths) == 1 else f"{title}: {column_text(column)}", pdf=pdf)
+                       for column, pdf in zip(spec.target_columns, paths)]
+            tables = []
+            if options.analysis_dir:
+                analyzer = getattr(enb.aanalysis, spec.analyzer_name)()
+                analyzer._was_get_df_called = True  # pylint: disable=protected-access
+                analysis_dir = os.path.join(options.analysis_dir, folder) if folder else options.analysis_dir
+                tex = analyzer.get_output_pdf_path(
+                    column_selection=spec.target_columns, group_by=spec.group_by, reference_group=spec.baseline,
+                    output_plot_dir=analysis_dir, render_mode=spec.render_mode)[:-len(".pdf")] + ".tex"
+                tables.append(dict(title=f"{title} (table)", tex=tex))
+            group_by = spec.group_by if isinstance(spec.group_by, str) else ", ".join(spec.group_columns()) or None
+            plots.append(dict(title=title, analyzer=spec.analyzer_name, columns=", ".join(
+                column_text(c) for c in spec.target_columns), group_by=group_by, folder=folder, figures=figures,
+                              tables=tables))
+        return plots
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -711,27 +748,36 @@ def _project_folder():
 
 def _documents():
     """The main LaTeX files of the project (those with a \\documentclass) in its report and slides folders, as
-    (path of the .tex, path of its PDF or None). The PDF is looked for next to the source and in its `build` folder."""
+    (path of the .tex, path of its PDF or None): the files directly in those folders (`report/main.tex`) and those in
+    a folder of their own (`report/<name>/main.tex`, as `enb report` builds them). The PDF is looked for next to the
+    source and in its `build` folder."""
     found = []
     for name in DOCUMENT_FOLDERS:
-        folder = os.path.join(_project_folder(), name)
-        if not os.path.isdir(folder):
+        base = os.path.join(_project_folder(), name)
+        if not os.path.isdir(base):
             continue
-        for entry in sorted(os.listdir(folder)):
-            path = os.path.join(folder, entry)
-            if not entry.endswith(".tex") or not os.path.isfile(path):
-                continue
-            try:
-                with open(path, encoding="utf-8", errors="replace") as file:
-                    if "\\documentclass" not in file.read(20000):
-                        continue
-            except OSError:
-                continue
-            stem = entry[:-len(".tex")]
-            pdfs = [p for p in (os.path.join(folder, stem + ".pdf"), os.path.join(folder, "build", stem + ".pdf"))
-                    if os.path.isfile(p)]
-            found.append((path, max(pdfs, key=os.path.getmtime) if pdfs else None))
+        folders = [base] + [os.path.join(base, entry) for entry in sorted(os.listdir(base))
+                            if entry != "build" and os.path.isdir(os.path.join(base, entry))]
+        for folder in folders:
+            for entry in sorted(os.listdir(folder)):
+                path = os.path.join(folder, entry)
+                if not entry.endswith(".tex") or not os.path.isfile(path):
+                    continue
+                try:
+                    with open(path, encoding="utf-8", errors="replace") as file:
+                        if "\\documentclass" not in file.read(20000):
+                            continue
+                except OSError:
+                    continue
+                stem = entry[:-len(".tex")]
+                pdfs = [p for p in (os.path.join(folder, stem + ".pdf"), os.path.join(folder, "build", stem + ".pdf"))
+                        if os.path.isfile(p)]
+                found.append((path, max(pdfs, key=os.path.getmtime) if pdfs else None))
     return found
+
+
+#: The reports that `enb report` builds by default, each in `report/<name>/`: name and main file
+DEFAULT_DOCUMENTS = (("default_report", "report.tex"), ("default_slides", "slides.tex"))
 
 
 def checklist():
@@ -782,14 +828,16 @@ def checklist():
     documents = _documents()
     for path, pdf in documents:
         label = os.path.relpath(path, _project_folder())
+        hint = "; run `enb report`" if os.path.basename(os.path.dirname(path)) in dict(DEFAULT_DOCUMENTS) else ""
         if pdf is None:
-            items.append((" ", f"{label} built (no PDF yet)"))
+            items.append((" ", f"{label} built (no PDF yet{hint})"))
         elif os.path.getmtime(pdf) < max(os.path.getmtime(path), newest_figure):
-            items.append((" ", f"{label} built (its PDF is older than the source or the figures)"))
+            items.append((" ", f"{label} built (its PDF is older than the source or the figures{hint})"))
         else:
             items.append(("x", f"{label} built (up to date)"))
     if not documents:
-        items.append(("?", "no report or slides (no LaTeX document in report/ or slides/)"))
+        items.append(("?", "no report or slides (no LaTeX document in report/ or slides/): "
+                           "`enb report` builds report/default_report and report/default_slides"))
     return items
 
 
@@ -828,11 +876,49 @@ def check_report():
     return lines, ok
 
 
+def report_manifest():
+    """What the script declared, as plain data (JSON-able) for the documents built by `enb report`: the project, its
+    settings, the persisted tables (name, rows, columns) and the plots with the figure and table files that they write
+    (absolute paths, whether they exist yet or not). Nothing is computed."""
+    import datetime  # pylint: disable=import-outside-toplevel
+    tables = []
+    for table in enb.atable.declared_tables():
+        try:
+            status = table.persistence_status()
+            if not status["persistent"]:
+                continue
+            columns = [c for c in table._persistent_columns()  # pylint: disable=protected-access
+                       if not c.startswith("__") and c not in ("row_created", "row_updated")]
+        except Exception:  # pylint: disable=broad-except
+            continue
+        tables.append(dict(name=status["table"], rows=status["stored_rows"], columns=columns))
+    plots = []
+    for analysis in [a for a in _registry["analyses"] if isinstance(a, Analysis)]:
+        plots.extend(analysis.report_plots())
+    root = os.path.abspath(_project_folder())
+    return dict(project=os.path.basename(root), project_root=root, date=datetime.date.today().isoformat(),
+                settings=enb.settings().as_dict(), tables=tables, plots=plots)
+
+
+def _write_report_manifest():
+    """If `enb report` asked for it (see REPORT_MANIFEST_ENV), write the manifest of what the script declared."""
+    path = os.environ.get(REPORT_MANIFEST_ENV)
+    if not path:
+        return
+    import json  # pylint: disable=import-outside-toplevel
+    try:
+        with open(path, "w", encoding="utf-8") as file:
+            json.dump(report_manifest(), file, indent=1, default=str)
+    except Exception as error:  # pylint: disable=broad-except
+        sys.stderr.write(f"Could not write the report manifest {path}: {error}\n")
+
+
 def _at_exit():
     """Called when the main process ends: report the check, or run what is pending, unless the script failed."""
     if _failed[0]:
         return
     if is_check_mode():
+        _write_report_manifest()
         lines, ok = check_report()
         for line in lines:
             sys.stdout.write(line + "\n")

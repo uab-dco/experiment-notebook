@@ -37,6 +37,7 @@ include enb/misc.py
 include enb/parallel.py
 include enb/parallel_ray.py
 include enb/persistence_store.py
+include enb/reports.py
 include enb/plotdata.py
 include enb/_plotjob.py
 include enb/plugin/__init__.py
@@ -252,6 +253,10 @@ include enb/plugin/template_basic_workflow_example/data/wiki/s_beauvoir.txt
 include enb/plugin/template_basic_workflow_example/__plugin__.py
 include enb/plugin/template_cluster_config/enb_cluster.csv
 include enb/plugin/template_cluster_config/__plugin__.py
+include enb/plugin/template_default_report/__plugin__.py
+include enb/plugin/template_default_report/report/default_report/enbreport.cls
+include enb/plugin/template_default_report/report/default_report/report.tex
+include enb/plugin/template_default_report/report/default_slides/slides.tex
 include enb/plugin/template_colors/colors-dark.ini
 include enb/plugin/template_colors/colors-default.ini
 include enb/plugin/template_colors/__plugin__.py

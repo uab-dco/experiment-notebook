@@ -117,6 +117,9 @@ class DeflateExperiment(enb.experiment.Experiment):
   the declared datasets are verified (the folder exists, every cohort has files), every table reports how many of
   its rows are already stored and which columns are still to compute, and unknown plot options or columns are errors
   (also raised when `analysis.plot(...)` is called). Run it first; it computes nothing.
+- `enb report`: builds `report/default_report/report.tex` and `report/default_slides/slides.tex` (one figure per slide)
+  from the figures and tables of the plots, by relative path, and compiles them to PDF if LaTeX is installed. Own
+  documents go in `report/<name>/` (a `.tex` and/or a `build.py` with `build(context)`): `enb report <name>`.
 - `python3 s1_compress.py -q -v`: pilot on the first file(s); `-qq`... for more. Then the full run without `-q`.
 - `enb run -v`: every stage, in order, in a container (podman or docker). `enb run 1`, `enb run 1.5`,
   `enb run 0-2`, `enb run s1_compress.py` select stages. Options of `enb run` (`--dry-run`, `--engine`,

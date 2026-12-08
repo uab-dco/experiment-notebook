@@ -47,6 +47,14 @@ Every plot specification also accepts ``facet_by="column"`` (a grid of panels, :
 continuous ones, in 3D) and ``enb.Contour`` (iso-lines or filled contours of it) are described in :ref:`sec_more_plots`.
 Misspelled options and columns are an error as soon as ``analysis.plot(...)`` is called.
 
+Reports and slides
+------------------
+
+``enb report`` builds a LaTeX report (``report/default_report``) and slides with one figure per slide
+(``report/default_slides``) from the figures and tables that the plots wrote, referenced by relative path, and compiles
+them if LaTeX is installed. Your own reports live next to them in ``report/<name>/`` (a ``.tex``, and optionally a
+``build.py``). See :doc:`reports`.
+
 Renamed
 -------
 
