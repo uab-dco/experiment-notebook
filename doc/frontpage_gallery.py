@@ -298,15 +298,19 @@ def run_example(name, pattern, code, show, folder, namespace, hidden=""):
 
 
 def slide_html(title, code_html, side_html, output=None, wide=False, goal=None):
-    code_block = ""
+    """One slide. With code, the title and the goal are the head of the code's own box; without it they go above."""
+    head = f'<div class="enb-box-head"><strong>{html.escape(title)}</strong>' \
+           + (f'<span>{html.escape(goal)}</span>' if goal else "") + "</div>"
     if code_html:
-        code_block = f'<div class="enb-slide-code">{code_html}' \
+        code_block = f'<div class="enb-slide-code">{head}{code_html}' \
                      + (f'<pre class="enb-output">{html.escape(output)}</pre>' if output else "") + "</div>"
+        outside = ""
+    else:
+        code_block, outside = "", head.replace("enb-box-head", "enb-box-head enb-box-head-free")
     return f'''<figure class="enb-slide{" enb-slide-wide" if wide else ""}">
-  {f'<p class="enb-goal">{html.escape(goal)}</p>' if goal else ''}
+  {outside}
   {code_block}
   <div class="enb-slide-plot">{side_html}</div>
-  <figcaption>{html.escape(title)}</figcaption>
 </figure>'''
 
 

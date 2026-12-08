@@ -282,3 +282,12 @@ body:has(.enb-hero) .wy-nav-content { max-width: none; }
 /* One-sentence goal above the caption of each example */
 .enb-slide figcaption { grid-column: 1 / -1; }
 .enb-goal { grid-column: 1 / -1; margin: 0 0 0.4em 0; font-size: 1.02em; font-weight: 700; color: #3f3f3f; text-align: center; }
+/* Title and goal are the head of the code box (as wide as the code, never wider) */
+.enb-slide-code { display: grid; width: fit-content; }
+.enb-box-head { width: 0; min-width: 100%; box-sizing: border-box; padding: 0.55em 0.8em; margin-bottom: 0.35em;
+    background: #f4f1f6; border-left: 4px solid #835b96; border-radius: 0 6px 6px 0; color: #3f3f3f;
+    font-size: 0.86em; line-height: 1.35; }
+.enb-box-head strong { display: block; }
+.enb-box-head span { display: block; margin-top: 0.15em; color: #4e4a4a; }
+.enb-box-head-free { width: auto; min-width: 0; grid-column: 1 / -1; text-align: center; border-left: 0; border-radius: 6px; }
+.enb-slide figcaption, .enb-goal { display: none; }
