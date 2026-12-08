@@ -95,3 +95,39 @@ div.rst-content .note {
 a.icon.icon-home {
     color: #3f3f3f !important;
 }
+
+
+/* Front page */
+.enb-hero {
+    display: flex; align-items: center; gap: 2em; flex-wrap: wrap; justify-content: center;
+    background: #3f3f3f; color: #dddddd; border-radius: 12px; padding: 2em 1.5em; margin-bottom: 1.5em;
+}
+.enb-hero-logo { width: 150px; height: 150px; }
+.enb-hero h1 { color: #f3ac05; font-size: 2.6em; margin: 0 0 0.2em 0; }
+.enb-tagline { font-size: 1.2em; margin: 0 0 1em 0; }
+.enb-tagline code { background: none; border: none; color: #f3ac05; font-size: 1em; }
+.enb-button {
+    display: inline-block; padding: 0.5em 1.3em; margin-right: 0.5em; border-radius: 20px;
+    border: 2px solid #f3ac05; color: #f3ac05 !important; font-weight: bold;
+}
+.enb-button:hover { background: #f3ac05 !important; color: #3f3f3f !important; }
+.enb-button-main { background: #f3ac05; color: #3f3f3f !important; }
+.enb-hidden-title > h1 { display: none; }
+.enb-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.2em; margin-bottom: 1.5em; }
+.enb-card {
+    display: block; background: #ffffff; border-top: 5px solid #f3ac05; border-radius: 10px; padding: 1.2em 1.4em;
+    color: #3f3f3f !important; box-shadow: 2px 3px 6px rgba(0, 0, 0, 0.25);
+}
+.enb-card:hover { background: #ffffff !important; border-top-color: #835b96; color: #3f3f3f !important; }
+.enb-card-wide { grid-column: 1 / span 3; }
+.enb-card svg { width: 44px; height: 44px; fill: none; stroke: #835b96; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.enb-card h2 { font-size: 1.05em; margin: 0.3em 0; color: #3f3f3f; }
+.enb-card p { margin: 0 0 0.6em 0; color: #4e4a4a; font-size: 0.92em; }
+.enb-card code { background: #eeeeee; border: none; color: #3f3f3f; }
+.enb-card img { width: 100%; border-radius: 8px; }
+.enb-index { text-align: center; margin-bottom: 1.5em; }
+.enb-index a { display: inline-block; margin: 0.2em 0.6em; }
+@media (max-width: 800px) {
+    .enb-cards { grid-template-columns: 1fr; }
+    .enb-card-wide { grid-column: auto; }
+}
