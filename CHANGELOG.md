@@ -2,6 +2,7 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- Documentation: an alternative tour, "Tour B" (`walkthrough_b`): one compression project in five sessions, linked from the walkthrough page, to compare with the existing one.
 - **Plugins and the codec availability test:** a file taken from the download cache or from the network is checked against `contrib_sha256.csv` (looked up by the file name in its URL) and a bad one is discarded instead of used (a stale HTML page had been cached as the JPEG XL archive); the JPEG XL URL pointed to the wrong repository and branch; a plugin whose module cannot be imported no longer hides the whole plugin listing; `test-codecs` reports the plugins that failed to install, lists the codecs that cannot be created as never available, excludes LCFramework (its default combination is an exhaustive search) and draws taller rows with shorter y labels.
 - Documentation: the multisession panel of the front page explains `save_period` (results saved every 15 minutes by default, `--save_period` in seconds).
 - **New (cohorts from iterables):** the cohorts of an `enb.Dataset` can be defined by an iterable of globs or paths (list, set, generator, pandas Series; relative to the root or absolute; a path named explicitly is included even if it is hidden) or by a function without arguments that returns one and is called every time the files are needed; an iterator or generator is read once.
