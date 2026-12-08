@@ -285,7 +285,7 @@ def record_gif(name, code, show, folder, hidden):
     subprocess.run([sys.executable, ENB_GIF, "record", "--size", EXECUTIONS[name], "--out", cast, "--cwd", folder,
                     "--", "bash", "-c", command], check=True, env=environment, stdout=subprocess.DEVNULL)
     subprocess.run([sys.executable, ENB_GIF, "render", cast, "--out", gif, "--title", "enb run", "--speed", "1",
-                    "--fps", "6", "--font-size", "15", "--max-kb", "700"], check=True, stdout=subprocess.DEVNULL)
+                    "--fps", "6", "--font-size", "15", "--max-kb", "700", "--hold", "3.5"], check=True, stdout=subprocess.DEVNULL)
     return f"{name}.gif"
 
 
