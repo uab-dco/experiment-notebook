@@ -35,7 +35,7 @@ import enb
 
 
 class Codec(enb.experiment.ExperimentTask):
-    """A compressor with its level: each one is a task of the experiment."""
+    """A compressor and its level: one task of the experiment."""
 
     def __init__(self, name, compress, level):
         super().__init__(param_dict=dict(codec=name, level=level))
@@ -47,7 +47,8 @@ class Codec(enb.experiment.ExperimentTask):
 
 
 class CompressionExperiment(enb.experiment.Experiment):
-    @enb.atable.column_function("compressed_size", "compression_seconds")
+    @enb.atable.column_function(
+        "compressed_size", "compression_seconds")
     def set_compression(self, index, row):
         path, codec = self.index_to_path_task(index)
         with open(path, "rb") as file:
@@ -58,15 +59,18 @@ class CompressionExperiment(enb.experiment.Experiment):
 
     def column_compression_ratio(self, index, row):
         path, _ = self.index_to_path_task(index)
-        return self.get_dataset_info_row(path)["size_bytes"] / row["compressed_size"]
+        size = self.get_dataset_info_row(path)["size_bytes"]
+        return size / row["compressed_size"]
 
 
-codecs = [Codec("zlib", lambda d, l: zlib.compress(d, l), l) for l in (1, 6, 9)] \\
-    + [Codec("bz2", bz2.compress, l) for l in (1, 9)] \\
-    + [Codec("lzma", lambda d, l: lzma.compress(d, preset=l), l) for l in (1, 6)]
+lzma_compress = lambda data, level: lzma.compress(data, preset=level)
+codecs = [Codec("zlib", zlib.compress, 1), Codec("zlib", zlib.compress, 9),
+          Codec("bz2", bz2.compress, 1), Codec("bz2", bz2.compress, 9),
+          Codec("lzma", lzma_compress, 1), Codec("lzma", lzma_compress, 6)]
 
-experiment = CompressionExperiment(tasks=codecs, dataset_paths=glob.glob("data/*/*.bin"))
-df = experiment.get_df()  # computed in parallel, stored, and only computed once
+experiment = CompressionExperiment(
+    tasks=codecs, dataset_paths=glob.glob("data/*/*.bin"))
+df = experiment.get_df()  # parallel, stored, never recomputed
 
 enb.aanalysis.ScalarNumericAnalyzer().get_df(
     full_df=df,
@@ -171,7 +175,7 @@ def main():
             figure.save(os.path.join(OUT_DIR, f"{name}.png"), optimize=True)
             slides.append(f'''<figure class="enb-slide">
   <div class="enb-slide-code">{highlight(code)}</div>
-  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/{name}.png" alt="{html.escape(title)}" loading="lazy"></div>
+  <div class="enb-slide-plot"><img src="_static/frontpage/gallery/{name}.png" alt="{html.escape(title)}"></div>
   <figcaption>{html.escape(title)} <span>({analyzer})</span></figcaption>
 </figure>''')
     with open(HTML_PATH, "w", encoding="utf-8") as file:

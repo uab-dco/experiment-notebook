@@ -152,7 +152,7 @@ body:has(.enb-hero) .wy-nav-content { max-width: none; }
 .enb-slides::-webkit-scrollbar { display: none; }
 .enb-slide {
     flex: 0 0 100%; scroll-snap-align: start; margin: 0; padding: 0.8em; box-sizing: border-box;
-    display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 1em; align-items: center;
+    display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 6fr); gap: 1em; align-items: center;
 }
 .enb-slide-code .highlight pre { overflow-x: auto; font-size: 0.82em; line-height: 1.45; margin: 0; }
 .enb-slide-plot img { display: block; width: 100%; height: auto; max-height: 26em; object-fit: contain; }
