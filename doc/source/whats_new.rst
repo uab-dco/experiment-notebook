@@ -79,7 +79,9 @@ Changed behavior
 ----------------
 
 - **Persistence:** each table is a Parquet folder, ``persistence/<Table>.parquet/``, saved every ``save_period``
-  seconds (900 by default; it was 60); old ``persistence_<Table>.csv`` files are imported once.
+  seconds (900 by default; it was 60); old ``persistence_<Table>.csv`` files are imported once. Every table is now
+  stored automatically, also a plain |ATable| (before, it needed a ``csv_support_path``); ``persist=False`` disables
+  it, and the ``csv_support_path`` argument is no longer needed.
 - **Analyzers:** ``get_df`` is now ``plan`` + rendering; ``analyzer.plan(...)`` only queues a figure and
   ``analyzer.render()`` or ``enb.aanalysis.render_all([...])`` draws everything in one parallel batch. Figures are
   described by picklable ``PlotJob`` objects and one ``PlotConfig`` (the old keyword arguments are still accepted).

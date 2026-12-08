@@ -85,7 +85,7 @@ class TestDispatch(unittest.TestCase):
             enb.config.options.base_tmp_dir = tmp_dir
             enb.config.options.cpu_limit = 2
             try:
-                table = DispatchTable(index="i")
+                table = DispatchTable(index="i", persist=False)
                 table.reuse_row_context = True
                 df = table.get_df(target_indices=list(range(40)), chunk_size=20)
                 self.assertEqual(list(df["square"]), [i * i for i in range(40)])
@@ -93,7 +93,7 @@ class TestDispatch(unittest.TestCase):
                 self.assertGreater(df["mutations"].max(), 1)
                 # The context files are removed after each chunk
                 self.assertEqual([f for f in os.listdir(tmp_dir) if f.startswith("enb_row_context_")], [])
-                table = DispatchTable(index="i")
+                table = DispatchTable(index="i", persist=False)
                 df = table.get_df(target_indices=list(range(40)), chunk_size=20)
                 self.assertEqual(set(df["mutations"]), {1})
             finally:
@@ -122,7 +122,7 @@ class TestDispatch(unittest.TestCase):
         enb.config.options.verbose = -1
         try:
             with self.assertRaises(atable.ColumnFailedError):
-                FailingTable(index="i").get_df(target_indices=list(range(6)))
+                FailingTable(index="i", persist=False).get_df(target_indices=list(range(6)))
         finally:
             enb.config.options.verbose = verbose
 
@@ -162,7 +162,7 @@ class TestRowIsolation(unittest.TestCase):
             enb.config.options.cpu_limit = 1
             enb.config.options.base_tmp_dir = tmp_dir
             try:
-                table = table_class(index="i")
+                table = table_class(index="i", persist=False)
                 table.reuse_row_context = reuse
                 df = table.get_df(target_indices=list(range(8)), chunk_size=8)
                 self.assertEqual((table.counter, table.items, table.task.param_dict["q"]), (0, [], 0))
@@ -183,7 +183,7 @@ class TestRowIsolation(unittest.TestCase):
 
     def test_fallback_warns_once_per_chunk(self):
         from enb import _row_context
-        table = LockTable(index="i")
+        table = LockTable(index="i", persist=False)
         with tempfile.TemporaryDirectory() as tmp_dir:
             path = os.path.join(tmp_dir, "ctx")
             with open(path, "wb") as f:
@@ -205,7 +205,7 @@ class TestRowIsolation(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp_dir:
             path = os.path.join(tmp_dir, "ctx")
             with open(path, "wb") as f:
-                f.write(atable._serialize_row_context(atable_instance=IsolationTable(index="i"),
+                f.write(atable._serialize_row_context(atable_instance=IsolationTable(index="i", persist=False),
                                                       column_fun_tuples=[], empty_df=pd.DataFrame()))
             first = _row_context.get_context(path, "tok2", False)[0]
             first.items.append(1)

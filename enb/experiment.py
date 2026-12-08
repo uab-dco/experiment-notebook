@@ -119,8 +119,10 @@ class Experiment(enb.atable.ATable):
                  dataset_info_table=None,
                  overwrite_file_properties=False,
                  task_families=None,
-                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None):
+                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None, dataset=None):
         """
+        :param dataset: the input files, as an :class:`enb.Dataset` or one of its cohorts (the same object that
+          `dataset=` takes in any other table). It is the preferred name of `dataset_paths`; give only one of them.
         :param tasks: an iterable of :py:class:`ExperimentTask` instances.
           Each test file is processed by all defined tasks. For each (file,
           task) combination, a row is included in the table returned by
@@ -192,6 +194,11 @@ class Experiment(enb.atable.ATable):
                     self.task_name_to_family_label[
                         task_name] = task_family.label
 
+        if dataset is not None:
+            if dataset_paths is not None:
+                raise ValueError("Give the input files as dataset or as dataset_paths, not both.")
+            dataset_paths = dataset
+        self._dataset_given = dataset_paths if hasattr(dataset_paths, "files") else None
         if dataset_paths is not None:
             if hasattr(dataset_paths, "files"):  # an enb.Dataset or one of its cohorts
                 dataset_paths = dataset_paths.files()
@@ -246,7 +253,7 @@ class Experiment(enb.atable.ATable):
                          index=self.dataset_info_table.indices + [
                              self.task_name_column],
                          ram_fraction=ram_fraction, input_ram_scale=input_ram_scale,
-                         min_ram_scale=min_ram_scale)
+                         min_ram_scale=min_ram_scale, dataset=self._dataset_given)
 
     def expected_indices(self):
         """The (file, task name) pairs that `get_df()` computes by default."""

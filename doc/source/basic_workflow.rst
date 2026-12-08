@@ -73,6 +73,25 @@ To run a stage on some of the cohorts only, name them on the command line, e.g. 
 (several, separated by commas; a dataset without that cohort is an error). A cohort chosen in the code,
 ``data["people"]``, is not affected.
 
+The settings of a run report themselves: ``print(enb.settings())`` shows the stage, the datasets with their cohorts and
+number of files, the persistence folder and save period, the output folders, the computing limits and the run switches
+(``--quick``, ``--force``, ``--render_only``, ``--cohort``); ``enb.settings().as_dict()`` gives the same as data. With the
+information level (``-vv``) the summary is printed once, before the first table is computed. It uses paths relative to
+the project, so it can be pasted into a report as it is::
+
+    enb settings
+      stage         s1_search.py
+      project       .
+      datasets      data: people 12, all_txt 40
+      persistence   persistence (saved every 900 s)
+      outputs       plots plots/s1_search, analysis analysis/s1_search
+      computing     CPUs all, RAM 90%, cluster none
+      run           quick off, force no, render only no, cohort all
+
+Every table, including a plain |ATable|, stores its rows automatically in ``persistence/<ClassName>.parquet``, so a
+rerun only computes what is missing. Pass ``persist=False`` to a table that must not be stored. Tables with the
+same class name share a folder: give different tables different class names.
+
 For now our test dataset is all set!
 
 **2 - Simple column definition**

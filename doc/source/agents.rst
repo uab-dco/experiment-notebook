@@ -119,6 +119,9 @@ Persistence and resuming
 - A row is keyed by the input file and the task name, which is built from ``param_dict``. If something changes the
   results but not the name, the stored rows are reused silently: put it in ``param_dict``, or recompute with ``-f``.
   Different tasks with the same name in one experiment raise ``ValueError``.
+- Every table is stored automatically in ``persistence/<ClassName>.parquet/``: do not pass a path (``csv_support_path``
+  is only for special cases). Tables of different content must have different class names. ``persist=False`` makes a
+  table that is never stored.
 - Only missing rows are computed. Rows are saved every ``--save_period`` seconds (900 by default). After an
   interruption (Ctrl-C once stops cleanly; a second Ctrl-C forces the exit), run the same command again to resume.
 - A column that returns NaN or None counts as missing and is recomputed on every run, unless it is declared with

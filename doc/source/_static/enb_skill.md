@@ -99,6 +99,9 @@ class DeflateExperiment(enb.experiment.Experiment):
   later tasks depend on earlier results (searches).
 - The task name (built from `param_dict`) and the file path are the row key. If something changes results but not
   the name, old rows are reused silently: put it in `param_dict`, or recompute with `-f`.
+- Every table is stored automatically in `persistence/<ClassName>.parquet/`: do not pass a path (`csv_support_path`
+  is only for special cases). Tables with different content need different class names; `persist=False` makes a
+  table that is never stored.
 - Only missing rows are computed. After an interruption (Ctrl-C once: clean stop; twice: forced), run the same
   command again and it resumes. Rows are saved every `--save_period` seconds (default 900).
 - A column that returns NaN/None is treated as missing and recomputed on every run, unless declared with
