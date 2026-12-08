@@ -32,7 +32,8 @@ class PipInstallError(Exception):
 
 
 #: Old names of the tags, and the tag that now replaces them
-TAG_ALIASES = {"codec": "compression", "data compression": "compression", "project": "template"}
+TAG_ALIASES = {"codec": "compression", "data compression": "compression", "image": "compression",
+               "project": "template"}
 
 
 class InstallableMeta(type):
@@ -441,8 +442,7 @@ def get_installable_by_name(name):
 # Lean description of the intention of each tag.
 tag_to_description = collections.OrderedDict()
 tag_to_description["documentation"] = "Documentation examples referenced in the user manual"
-tag_to_description["compression"] = "Data compression: codecs and tools"
+tag_to_description["compression"] = "Data and image compression: codecs and tools"
 tag_to_description["template"] = "Templates and projects formatted into the installation dir, including configuration files"
 tag_to_description["test"] = "Plugins for testing purposes"
-tag_to_description["image"] = "Tools for image processing (including compression and analysis)"
 tag_to_description["privative"] = "Plugins requiring additional privative software"

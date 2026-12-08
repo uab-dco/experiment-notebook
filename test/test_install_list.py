@@ -41,12 +41,13 @@ class TestInstallList(unittest.TestCase):
     def test_old_tags_are_replaced_by_compression_and_template(self):
         tags = enb.plugins.installable.InstallableMeta.tag_to_installable
         enb.plugins.list_all_installables()
-        for old in ("codec", "data compression", "project"):
+        for old in ("codec", "data compression", "image", "project"):
             self.assertNotIn(old, tags)
         self.assertIn("compression", tags)
 
     def test_old_names_still_work_as_a_filter(self):
         self.assertIn(" zip :: ", listing("codec"))
+        self.assertIn(" zip :: ", listing("image"))
 
 
 if __name__ == '__main__':

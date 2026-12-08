@@ -385,3 +385,6 @@ body:has(.enb-front) .enb-front { margin-bottom: 0; }
 .enb-front .enb-button { font-size: 0.88em; padding: 0.4em 0.65em; }
 /* Manual pages: the text column is centered in the space right of the menu, with the same maximum width */
 body:not(:has(.enb-front)) .wy-nav-content { margin-left: auto; margin-right: auto; }
+/* Previous / next buttons: only a dark gray border, no background */
+.enb-prev, .enb-next { background: transparent; border: 2px solid #3f3f3f; color: #3f3f3f; }
+.enb-prev:hover, .enb-next:hover { background: transparent; border-color: #835b96; color: #835b96; }
