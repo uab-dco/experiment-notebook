@@ -144,13 +144,10 @@ def main():
             slides.append(f'''<figure class="enb-slide">
   <div class="enb-slide-code">{highlight(code)}</div>
   <div class="enb-slide-plot"><img src="_static/frontpage/gallery/{name}.png" alt="{html.escape(title)}"></div>
-  <figcaption>{html.escape(title)} <span>({analyzer})</span></figcaption>
+  <figcaption>{html.escape(title)}</figcaption>
 </figure>''')
     with open(HTML_PATH, "w", encoding="utf-8") as file:
-        file.write('<h3 class="enb-figs-title">Clean code, and the plots it produces</h3>\n'
-                   '<div class="enb-carousel">\n<div class="enb-slides">\n' + "\n".join(slides) + '\n</div>\n'
-                   '<p class="enb-carousel-note">Synthetic data: 6 small images and the <code>zip</code> codecs (<code>enb install zip</code>). '
-                   'Imports omitted. Each example continues the previous one.</p>\n'
+        file.write('<div class="enb-carousel">\n<div class="enb-slides">\n' + "\n".join(slides) + '\n</div>\n'
                    '<div class="enb-controls">\n'
                    '<button type="button" class="enb-prev" aria-label="Previous example">&#10094;</button>\n'
                    '<div class="enb-dots"></div>\n'

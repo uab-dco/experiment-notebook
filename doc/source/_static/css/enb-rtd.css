@@ -229,3 +229,10 @@ body:has(.enb-hero) .wy-nav-content { max-width: none; }
     .enb-slide figcaption { grid-column: auto; }
     .enb-main .enb-glance { grid-template-columns: minmax(0, 1fr); }
 }
+.enb-hero { position: relative; }
+.enb-hero h1 sup { font-size: 0.55em; color: #ffffff; margin-left: 0.1em; }
+.enb-not-jupyter { position: absolute; right: 0.9em; bottom: 0.6em; font-size: 0.72em; font-style: italic; color: #bdbdbd; }
+.enb-front .enb-hero { padding-bottom: 1.8em; }
+/* Side navigation: the pages of a section (second level) are always shown */
+.wy-menu-vertical li.toctree-l1 > ul { display: block; }
+.wy-menu-vertical li.toctree-l1 > a button.toctree-expand { display: none; }

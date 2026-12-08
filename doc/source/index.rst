@@ -11,7 +11,7 @@ Experiment Notebook (enb) user manual
    <div class="enb-hero">
      <img class="enb-hero-logo" src="_static/frontpage/enb_logo.png" alt="enb logo">
      <div class="enb-hero-text">
-       <h1>Experiment Notebook</h1>
+       <h1>Experiment Notebook<sup>*</sup></h1>
        <p class="enb-tagline">Focus on what is new in your experiment.<br>
           <code>enb</code> deals with the repetitive stuff:</p>
        <ul class="enb-automates">
@@ -33,6 +33,7 @@ Experiment Notebook (enb) user manual
          <a href="api.html">API</a>
        </p>
      </div>
+     <span class="enb-not-jupyter">*not a Jupyter notebook</span>
    </div>
    <div class="enb-main">
 
@@ -54,7 +55,7 @@ Experiment Notebook (enb) user manual
        </ul>
      </div>
      <div class="enb-glance-progress">
-       <h3>Progress while it runs: two stages and one increment</h3>
+       <h3>Progress while it runs</h3>
        <div class="enb-scroll-x">
          <img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: an experiment on 64 rows, 32 more rows added later and computed alone, then its analysis">
        </div>
