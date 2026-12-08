@@ -281,4 +281,4 @@ body:has(.enb-hero) .wy-nav-content { max-width: none; }
 }
 /* One-sentence goal above the caption of each example */
 .enb-slide figcaption { grid-column: 1 / -1; }
-.enb-goal { display: block; font-weight: 700; color: #3f3f3f; margin-bottom: 0.2em; }
+.enb-goal { grid-column: 1 / -1; margin: 0 0 0.4em 0; font-size: 1.02em; font-weight: 700; color: #3f3f3f; text-align: center; }

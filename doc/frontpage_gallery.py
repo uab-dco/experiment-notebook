@@ -303,9 +303,10 @@ def slide_html(title, code_html, side_html, output=None, wide=False, goal=None):
         code_block = f'<div class="enb-slide-code">{code_html}' \
                      + (f'<pre class="enb-output">{html.escape(output)}</pre>' if output else "") + "</div>"
     return f'''<figure class="enb-slide{" enb-slide-wide" if wide else ""}">
+  {f'<p class="enb-goal">{html.escape(goal)}</p>' if goal else ''}
   {code_block}
   <div class="enb-slide-plot">{side_html}</div>
-  <figcaption>{(f'<span class="enb-goal">{html.escape(goal)}</span>' if goal else '')}{html.escape(title)}</figcaption>
+  <figcaption>{html.escape(title)}</figcaption>
 </figure>'''
 
 
