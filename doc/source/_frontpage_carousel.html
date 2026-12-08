@@ -374,7 +374,8 @@ $ enb run                # in a container, the same everywhere
   <h3 class="enb-slide-title enb-slide-title-free" title="Interrupted? Run it again">Interrupted? Run it again: it continues from what was saved</h3>
   
   <div class="enb-slide-plot"><p class="enb-session-line">Stopped with Ctrl-C at 500 of 1200 rows: nothing is lost; run it again and it continues from what was saved</p>
-<img class="enb-execution" src="_static/frontpage/interrupted.gif" alt="enb run -v interrupted at 500 rows, then run again: 500 rows loaded, the rest computed"></div>
+<img class="enb-execution" src="_static/frontpage/interrupted.gif" alt="enb run -v interrupted at 500 rows, then run again: 500 rows loaded, the rest computed">
+<p class="enb-session-line">Results are saved every 15 minutes by default; change it with <code>enb run --save_period 60</code> (seconds). A shorter period loses less work if a run is killed, a longer one spends less time saving.</p></div>
 </figure>
 <figure class="enb-slide">
   <h3 class="enb-slide-title enb-slide-title-wide" title="New datasets or new stages: reuse everything already computed">New datasets or new stages: only what is new is computed</h3>
