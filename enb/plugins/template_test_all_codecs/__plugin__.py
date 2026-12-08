@@ -43,10 +43,16 @@ class TestAllCodecsPlugin(enb.plugins.Template):
                 continue
             print("\n" + "-"*shutil.get_terminal_size().columns + "\n")
             print(f"\t... installing {repr(plugin.name)}...")
+            plugin_target = os.path.join(plugin_dir, plugin.name)
             try:
-                plugin.install(os.path.join(plugin_dir, plugin.name))
+                plugin.install(plugin_target)
             except Exception as ex:
                 codecname_exception_list.append((plugin.name, ex))
+            else:
+                # install() reports its errors and removes the incomplete folder instead of raising
+                if not os.path.isdir(plugin_target):
+                    codecname_exception_list.append(
+                        (plugin.name, "the installation failed (see the messages above)"))
         if not codecname_exception_list:
             print("\nAll codecs successfully installed!")
         else:

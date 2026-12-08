@@ -70,8 +70,8 @@ class CodecSummaryTable(enb.atable.SummaryTable):
     # These are the availability levels supported so far
     UNAVAILABLE, NOT_LOSSLESS, LOSSLESS = range(3)
     availability_to_label = {
-        UNAVAILABLE: "Unavailable",
-        NOT_LOSSLESS: "Not lossless",
+        UNAVAILABLE: "None",
+        NOT_LOSSLESS: "Lossy",
         LOSSLESS: "Lossless",
     }
     availability_modes = [UNAVAILABLE, NOT_LOSSLESS, LOSSLESS]
@@ -163,7 +163,7 @@ def plot_availability(summary_df, output_dir):
         x_tick_label_list=selected_keys,
         x_tick_label_angle=90,
         fig_width=10,
-        fig_height=3 + 0.55 * len(summary_df),
+        fig_height=3 + 0.65 * len(summary_df),  # three y labels need room in each row
         y_tick_list=CodecSummaryTable.availability_modes,
         y_tick_label_list=[CodecSummaryTable.availability_to_label[m] for m in
                            CodecSummaryTable.availability_modes],
@@ -210,7 +210,9 @@ def main():
     # Remove any unwanted classes from the analysis
     excluded_names = (
         "abstract", "fapec", "v2f", "magli", "greenbook", "mhdc", "mhdc_pot",
-        "fpc", "spdp", "zstandard_train", "quantizationwrappercodec")
+        "fpc", "spdp", "zstandard_train", "quantizationwrappercodec",
+        # its default combination is an exhaustive search: minutes per tiny sample
+        "lcframework")
 
     # Instantiate the codec classes that can be initialized automatically
     codec_classes = set(
@@ -226,7 +228,14 @@ def main():
                                f"({', '.join(repr(v) for v in sys.argv[1:] if not v.startswith('-'))}). "
                                f"Exiting now.", rule=True)
             raise ValueError(sys.argv)
-    codec_list = list(cls() for cls in codec_classes)
+    codec_list = []
+    not_instantiable = {}
+    for cls in sorted(codec_classes, key=lambda c: c.__name__):
+        try:
+            codec_list.append(cls())
+        except Exception as ex:  # pylint: disable=broad-except
+            # e.g., a privative plugin whose binaries were not provided: reported as never available
+            not_instantiable[cls.__name__] = (str(ex).strip().splitlines() or [repr(ex)])[0]
 
     # Add manual codecs to be included in the analysis
     codec_list.append(enb.icompression.QuantizationWrapperCodec(
@@ -248,6 +257,7 @@ def main():
 
     # Codecs that do not work for any input are not drawn: they are listed instead
     never_available = never_available_report(full_availability_df)
+    never_available.update(not_instantiable)
     os.makedirs(options.analysis_dir, exist_ok=True)
     never_available_path = os.path.join(options.analysis_dir, "never_available.txt")
     with open(never_available_path, "w", encoding="utf-8") as never_file:

@@ -20,6 +20,13 @@ runs your experiments, see :doc:`agents`, which also offers a ready-made skill f
 When you are comfortable with these, continue with :doc:`image_compression` for image sets and codecs, or consult the
 reference pages: :doc:`command_line_interface`, :doc:`cluster_setup` and the :doc:`api`.
 
+Two tours, to compare
+---------------------
+
+The tour above goes concept by concept. :doc:`walkthrough_b` is an alternative: one compression project that grows in
+five short sessions (a first answer, your data in groups, your own measurements, figures for a paper, a project others
+can rerun). Both are kept for now.
+
 .. toctree::
    :hidden:
    :maxdepth: 1
@@ -29,3 +36,4 @@ reference pages: :doc:`command_line_interface`, :doc:`cluster_setup` and the :do
    running_stages
    experiments
    analyzing_data
+   walkthrough_b
