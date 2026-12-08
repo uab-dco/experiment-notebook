@@ -1,0 +1,193 @@
+.. include:: ./tag_definition.rst
+
+.. _running_stages:
+
+Running experiments in stages: ``enb run`` and ``enb clean``
+============================================================
+
+Real experiments rarely fit in one script. You prepare the data, you search for good parameters, you compress with the
+chosen ones, and you plot. |enb| supports this directly: a *project* is a folder of numbered **stage scripts**
+(``s0_...py``, ``s1_...py``, ...), and the command ``enb run`` executes them in order inside a container that
+fixes the versions of every dependency. ``enb clean`` removes what ``enb run`` keeps for the project.
+
+Why stages
+----------
+
+- **Reproducible:** every stage runs in the same container image, built from the |enb| version that created it and the
+  pinned versions of its dependencies. The Python of the host does not matter.
+- **Resumable:** the results of each stage are stored in the project's ``persistence/`` folder, so running a stage
+  again only computes what is missing.
+- **Selectable:** run all the stages, one of them, or a range, with options that can differ between runs.
+- **Portable:** the same project can run on a cluster of computers with ``enb run --ssh_csv``
+  (see :doc:`cluster_setup`).
+
+Project layout
+--------------
+
+.. code-block:: text
+
+    my_experiment/
+        dependencies.txt      extra Python packages your stages need (one requirement per line); optional
+        s0_make_datasets.py   stage 0: prepare the data
+        s1_search.py          stage 1: first experiment
+        s2_compress_plot.py   stage 2: experiment, tables and plots
+        datasets/             input data (symbolic links to the originals are fine)
+        plugins/              codec binaries and wrappers
+        enb.ini               optional project options
+        persistence/          created by |enb|: one ``<Table>.parquet`` folder per table
+        plots/<script>/       created by the stages
+        analysis/<script>/    created by the stages
+
+A file is a stage if its name is ``s<number>_<anything>.py``. The number may have decimals: ``s1.5_tune.py`` runs
+between ``s1_*.py`` and ``s2_*.py``. The stages are ordered by that number, read as a decimal number
+(so ``s2`` comes before ``s10``). Each stage is an ordinary |enb| script, which should work from any folder and have
+a ``main()``:
+
+.. code-block:: python
+
+    #!/usr/bin/env python3
+    """Stage 1: what it does, which files it reads and which files it writes."""
+    import os
+    import enb
+
+    def main():
+        os.chdir(os.path.dirname(os.path.abspath(__file__)))
+        ...  # define and run your experiment, as in the previous chapters
+
+    if __name__ == "__main__":
+        main()
+
+Stages should read what the previous ones wrote (in ``persistence/``, ``analysis/`` or ``datasets/``) and fail with a
+clear message when it is missing, instead of calling each other. Keep each stage's outputs in its own
+``plots/<script name>/`` and ``analysis/<script name>/`` folders.
+
+``enb run``
+-----------
+
+Run it from the project folder:
+
+.. code-block:: bash
+
+    enb run                 # every stage, in order
+    enb run 1               # the stages of group 1: s1_*.py, s1.5_*.py, ...
+    enb run 1.5             # exactly the stage s1.5_*.py
+    enb run 0-2             # every stage of groups 0, 1 and 2
+    enb run s1_search.py    # only that script
+
+Choosing the stages
++++++++++++++++++++
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 75
+
+   * - Selector
+     - Stages that run
+   * - *(none)*
+     - Every stage of the project
+   * - ``N`` or ``sN``
+     - Every stage of group N, including ``sN_*.py`` and ``sN.y_*.py``
+   * - ``x.y`` or ``sx.y``
+     - Exactly that stage
+   * - ``x-y``
+     - Every stage of every group in that range
+   * - a script name
+     - Only that script
+
+Options: before and after the stage
++++++++++++++++++++++++++++++++++++
+
+The options of ``enb run`` itself go **before** the stage selector. Everything **after** it is handed to the script of
+every selected stage, so any |enb| option can be given there:
+
+.. code-block:: bash
+
+    enb run --dry-run 2             # option of enb run, then the stage
+    enb run 1 --chunk_size 256 -v   # options for the script of stage 1
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Option of ``enb run``
+     - Meaning
+   * - ``--dry-run``
+     - Only show the container commands that would be run (and, with a cluster, the ssh, rsync and firewall
+       commands).
+   * - ``--engine E``
+     - Container engine: ``podman`` (rootless is enough) or ``docker``. By default, podman if found, then docker.
+   * - ``--engine-opts "OPTIONS"``
+     - Extra options appended to ``<engine> run``, e.g. ``--engine-opts "--shm-size=8g --cpus 4"``. Your option
+       replaces the corresponding default of |enb|.
+   * - ``--symlink-depth N``
+     - How many directory levels below the project are searched for symbolic links to mount (default 2).
+
+What happens the first time
++++++++++++++++++++++++++++
+
+1. |enb| creates the container definition of the project (a ``Containerfile``, a ``dependencies.txt`` with the
+   pinned requirements of |enb| followed by your own ``dependencies.txt``, and, if |enb| is installed from source,
+   a copy of its code). It is **not** stored in the project but in your user configuration folder
+   (``~/.config/enb/run/<project path>`` on Linux).
+2. It builds the image (the first run needs network access and takes a while). Later runs reuse the image; it is
+   rebuilt if your ``dependencies.txt`` or the |enb| code changed.
+3. For each selected stage it runs ``python <stage>.py <your options>`` in a container with the project mounted at
+   ``/work``. Files you write there appear in your project folder.
+
+To add a Python package, put it in the project's ``dependencies.txt`` and run again. A package that is not on PyPI
+as a wheel can be given as a tarball URL (the container has no ``git``).
+
+Data outside the project
+++++++++++++++++++++++++
+
+Symbolic links inside the project (for example ``datasets/`` pointing to the original data) are mounted into the
+container at the same path, so the stages see the same files as you do. Folders such as ``.git``, ``__pycache__``,
+``venv`` or ``node_modules`` are never searched. If a link is deeper than the search depth, raise it with
+``--symlink-depth`` or mount the path yourself with ``--engine-opts "-v /host/path:/host/path"``.
+
+Resources
++++++++++
+
+- **Shared memory:** containers get only 64 MB of ``/dev/shm`` by default; ``enb run`` passes 90% of the host RAM
+  (a ceiling, used only on demand). Change it with ``--engine-opts "--shm-size=..."``.
+- **Memory limits:** the stage gets a RAM limit of 95% of the host RAM plus the host's swap, and is the preferred
+  victim of the kernel's out-of-memory killer, so that a memory spike goes to swap instead of killing the machine.
+  See :doc:`experiments` for how |enb| schedules rows according to the memory they need.
+- **GPUs:** if the host has an NVIDIA GPU and the NVIDIA container toolkit is installed, it is passed to the container.
+- **One run at a time:** |enb| already parallelizes inside a run. Do not start two ``enb run`` of the same project at
+  once: they compete for CPUs and memory, distort timing columns, and the second writer on a table is refused.
+- **Stopping:** press Ctrl-C once; workers and external codecs are stopped, locks released, and what was already saved
+  is kept. A second Ctrl-C forces the exit. Running again resumes the work.
+
+Several computers
++++++++++++++++++
+
+``enb run --ssh_csv cluster.csv`` runs the same stages on a group of computers with ray, starting the same image on
+every node through ssh. See :doc:`cluster_setup`.
+
+``enb touch``
+-------------
+
+``enb touch`` sets the modification time of the stage scripts so that the oldest is the first to run: ``ls -tr`` then
+lists them in execution order.
+
+``enb clean``
+-------------
+
+``enb run`` keeps three things per project **outside** the project folder: the container image, a local copy
+used as build context, and the container definition. ``enb clean`` removes all three. Your project files, the
+``persistence/`` results, plots and analysis are never touched.
+
+.. code-block:: bash
+
+    enb clean           # for the project in the current folder
+    enb clean --all     # for every project of this host
+
+Use it to reclaim disk space, or to start from a fresh image (the next ``enb run`` rebuilds everything). Images are
+large, so cleaning projects you no longer run is worthwhile.
+
+Without the container
+---------------------
+
+Stages are plain Python scripts, so ``python s1_search.py --chunk_size 256`` still works in your own environment, with
+whatever versions are installed there. Use ``enb run`` when you want the result to be reproducible by others.

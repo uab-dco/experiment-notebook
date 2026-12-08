@@ -66,6 +66,7 @@ You can also take a look at the automatically generated :ref:`API<api>`.
 
    installation
    basic_workflow
+   running_stages
    experiments
    analyzing_data
    data_curation
