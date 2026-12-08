@@ -364,3 +364,10 @@ body:has(.enb-front) .rst-footer-buttons { display: none; }
 .enb-developed-at .enb-logo-deic { height: 40px; width: auto; }
 .enb-developed-at .enb-authorship-link { margin-left: 1.5em; }
 .enb-developed-at a { color: #d89a00; }
+/* Front page: logos under the main box, no footer, no extra padding at the bottom */
+.enb-front .enb-left { align-self: center; display: flex; flex-direction: column; gap: 0.9em; }
+.enb-front .enb-left .enb-hero { position: relative; top: auto; align-self: stretch; }
+.enb-front .enb-developed-at { margin: 0; justify-content: center; }
+body:has(.enb-front) footer { display: none; }
+body:has(.enb-front) .rst-content, body:has(.enb-front) .wy-nav-content { padding-bottom: 0; margin-bottom: 0; }
+body:has(.enb-front) .enb-front { margin-bottom: 0; }

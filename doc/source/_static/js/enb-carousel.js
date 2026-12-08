@@ -72,6 +72,18 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     window.addEventListener("load", equalize);
     window.addEventListener("resize", equalize);
+    // Left and right arrow keys move the carousel of the selected panel
+    document.addEventListener("keydown", function (event) {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
+        var target = event.target;
+        if (target && (/^(input|textarea|select)$/i.test(target.tagName) || target.isContentEditable)) { return; }
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") { return; }
+        var active = Object.keys(carousels).map(function (k) { return carousels[k]; })
+            .filter(function (c) { return c.panel.classList.contains("enb-panel-active"); })[0];
+        if (!active) { return; }
+        active.show(active.state.current + (event.key === "ArrowRight" ? 1 : -1));
+        event.preventDefault();
+    });
     document.body.classList.add("enb-js");
     var wanted = (window.location.hash || "").replace("#", "");
     if (features.length) {
