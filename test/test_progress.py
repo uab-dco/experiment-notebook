@@ -34,6 +34,39 @@ def new_box(rows=10, info=None):
         return make()
 
 
+class TestBarsAreAligned(unittest.TestCase):
+    """The bar of the rows starts where the first bar of the lines of the hosts starts (several hosts), or where their
+    second bar starts (one host, whose line has no name)."""
+
+    @staticmethod
+    def starts(line):
+        return [j for j in range(1, len(line)) if line[j] in "━─" and line[j - 1] not in "━─"]
+
+    def render(self, node_count):
+        import io
+        box = new_box(96, info=True)
+        usage = dict(ram_total=100, ram_used=48, swap_total=100, swap_used=3, disk_total=100, disk_used=41)
+        box.row_task = types.SimpleNamespace(completed=50, total=96, speed=1.5, finished=False, time_remaining=24.0,
+                                             elapsed=4)
+        box.progress.nodes = [dict(name=f"node{i}", ip=f"10.0.0.{i}", hostname=f"node{i}", head=i == 0, cpus=4,
+                                   running=4, cpu=0.5, usage=usage) for i in range(node_count)] \
+            if node_count > 1 else []
+        box.progress.host_usage = lambda: dict(usage, cpu=0.62)
+        console = rich.console.Console(width=112, force_terminal=False, file=io.StringIO(), record=True)
+        console.print(box.panel)
+        return console.export_text().splitlines()
+
+    def test_several_hosts(self):
+        lines = self.render(3)
+        rows_start = self.starts(lines[1])[0]
+        for line in lines[2:5]:
+            self.assertEqual(rows_start, self.starts(line)[0], "\n".join(lines))
+
+    def test_one_host(self):
+        lines = self.render(1)
+        self.assertEqual(self.starts(lines[1])[0], self.starts(lines[2])[2], "\n".join(lines))
+
+
 class TestPanelColumns(unittest.TestCase):
     def tracker(self, total, completed, speed, finished=False):
         tracker = new_box(total)
@@ -419,11 +452,11 @@ class TestNodeBlocks(unittest.TestCase):
         tracker = new_box(10, info=True)
         if nodes:
             tracker.progress.nodes = [
-                dict(name="node-b", ip="10.0.0.1", hostname="node-b", head=True, cpus=0, running=0, cpu=0.02,
+                dict(name="host-a", ip="10.0.0.1", hostname="host-a", head=True, cpus=0, running=0, cpu=0.02,
                      usage=self.usage(20, 1, 90)),
-                dict(name="ssd", ip="10.0.0.2", hostname="node-d", head=False, cpus=8, running=5, cpu=0.5,
+                dict(name="node-c", ip="10.0.0.2", hostname="host-c", head=False, cpus=8, running=5, cpu=0.5,
                      usage=self.usage(55, 0, 20)),
-                dict(name="node-c", ip="10.0.0.3", hostname="pe", head=False, cpus=12, running=12, cpu=None,
+                dict(name="host-b", ip="10.0.0.3", hostname="host-b", head=False, cpus=12, running=12, cpu=None,
                      usage=None)]
         return tracker
 
@@ -439,9 +472,9 @@ class TestNodeBlocks(unittest.TestCase):
             self.assertIn(label, lines[0])
         # the name of the host comes first, then the jobs bar
         start = 2 + progress.HOST_NAME_WIDTH + 1
-        self.assertEqual("  " + "ssd".ljust(progress.HOST_NAME_WIDTH) + " ", lines[0][:start])
+        self.assertEqual("  " + "node-c".ljust(progress.HOST_NAME_WIDTH) + " ", lines[0][:start])
         self.assertIn(" Jobs: 5/8 ", lines[0][start:start + tracker.jobs_bar_width()])
-        self.assertIn("node-c", lines[1])
+        self.assertIn("host-b", lines[1])
         self.assertIn("12/12", lines[1])
         self.assertIn(" CPU: - ", lines[1])  # not known yet
         self.assertIn(" RAM: - ", lines[1])
@@ -455,7 +488,7 @@ class TestNodeBlocks(unittest.TestCase):
         model.max_jobs, model.running_jobs = 20, 13
         column = progress._JobsProgressColumn(tracker)
         row = plain(column.get_render_str(120))
-        self.assertTrue(row.startswith("node-b".ljust(progress.HOST_NAME_WIDTH) + " "), row)
+        self.assertTrue(row.startswith("host-a".ljust(progress.HOST_NAME_WIDTH) + " "), row)
         self.assertNotIn("RAM (x", row)  # the RAM scale is only shown without a cluster
         self.assertIn(" Jobs: 0/0 ", row)  # the head has no CPUs: no 13/20 of the cluster
         model.nodes[0].update(cpus=4, running=3)
@@ -463,7 +496,7 @@ class TestNodeBlocks(unittest.TestCase):
         model.nodes = []
         row = plain(column.get_render_str(120))
         self.assertIn("RAM (x1): ", row)
-        self.assertNotIn("node-b", row)
+        self.assertNotIn("host-a", row)
         self.assertIn(" Jobs: 13/20 ", row)
 
     def test_the_rows_are_part_of_the_panel_at_the_info_level_only(self):
@@ -472,8 +505,8 @@ class TestNodeBlocks(unittest.TestCase):
                                        file=__import__("io").StringIO())
         console.print(tracker.panel)
         text = console.export_text()
-        self.assertEqual(1, text.count("ssd "))
-        self.assertEqual(1, text.count("node-b "))
+        self.assertEqual(1, text.count("node-c "))
+        self.assertEqual(1, text.count("host-a "))
         self.assertNotIn("head ", text)
         self.assertEqual(0, text.count("MScale"))
         self.assertFalse(any(isinstance(row, progress._NodeBlocks) for row in self.verbose_tracker().group.renderables))
@@ -498,7 +531,7 @@ class TestSummary(unittest.TestCase):
         with mock.patch.object(reporting.time, "monotonic", side_effect=lambda: clock[0]), \
                 mock.patch.object(reporting, "cpu_usage", side_effect=lambda *a, **k: reading["cpu"]), \
                 mock.patch.object(reporting, "system_usage", side_effect=lambda *a, **k: reading["usage"]), \
-                mock.patch.object(reporting.socket, "gethostname", return_value="node-b"):
+                mock.patch.object(reporting.socket, "gethostname", return_value="host-a"):
             tracker = new_box(100, info=True)
             model = tracker.progress
             model.max_jobs = 24
@@ -524,7 +557,7 @@ class TestSummary(unittest.TestCase):
         summary, lines = self.run_box([(10, 24, 1.0, 40, 0), (30, 20, 0.5, 94, 12), (10, 4, 0.25, 20, 2)])
         self.assertEqual(1, len(summary))
         entry = summary[0]
-        self.assertEqual("node-b", entry["name"])
+        self.assertEqual("host-a", entry["name"])
         self.assertAlmostEqual((10 * 24 + 30 * 20 + 10 * 4) / 50, entry["jobs"])
         self.assertAlmostEqual((10 * 1.0 + 30 * 0.5 + 10 * 0.25) / 50, entry["cpu"])
         self.assertEqual((94, 100, 12, 200),
@@ -533,23 +566,23 @@ class TestSummary(unittest.TestCase):
         for text in (" Avg jobs: 18/24 ", " Avg CPU: 55% ", " Peak RAM: 94% ", " Peak swap: 6% "):
             self.assertIn(text, lines[0])
         self.assertNotIn("Disk", lines[0])
-        self.assertNotIn("node-b", lines[0])  # the only host
+        self.assertNotIn("host-a", lines[0])  # the only host
         self.assertEqual(130, len(lines[0]))
 
     def test_each_host_of_a_cluster_has_its_line_starting_with_its_name(self):
         def nodes(jobs, cpu, usage):
-            return [dict(name="node-b", head=True, cpus=24, running=jobs, cpu=cpu, usage=usage),
-                    dict(name="ssd", head=False, cpus=12, running=jobs // 2, cpu=cpu / 2, usage=self.usage(50, 20))]
+            return [dict(name="host-a", head=True, cpus=24, running=jobs, cpu=cpu, usage=usage),
+                    dict(name="node-c", head=False, cpus=12, running=jobs // 2, cpu=cpu / 2, usage=self.usage(50, 20))]
 
         summary, lines = self.run_box([(10, 24, 1.0, 40, 0), (10, 12, 0.5, 80, 4)], nodes=nodes)
-        self.assertEqual(["node-b", "ssd"], [entry["name"] for entry in summary])
+        self.assertEqual(["host-a", "node-c"], [entry["name"] for entry in summary])
         self.assertAlmostEqual(18, summary[0]["jobs"])
         self.assertAlmostEqual(9, summary[1]["jobs"])
         self.assertEqual(12, summary[1]["cpus"])
         self.assertEqual((50, 20), (summary[1]["ram_peak"], summary[1]["swap_peak"]))
         self.assertEqual(2, len(lines))
-        self.assertTrue(lines[0].startswith("node-b "), lines[0])
-        self.assertTrue(lines[1].startswith("  ssd "), lines[1])
+        self.assertTrue(lines[0].startswith("host-a "), lines[0])
+        self.assertTrue(lines[1].startswith("  node-c "), lines[1])
         self.assertIn(" Avg jobs: 18/24 ", lines[0])
         self.assertIn(" Avg jobs: 9/12 ", lines[1])
         self.assertIn(" Peak swap: 10% ", lines[1])
@@ -569,7 +602,7 @@ class TestSummary(unittest.TestCase):
 
 class TestNodesThread(unittest.TestCase):
     SNAPSHOT = [dict(name="hw", ip="10.0.0.1", hostname="hw", head=True, cpus=0, running=0),
-                dict(name="ssd", ip="10.0.0.2", hostname="s", head=False, cpus=8, running=5)]
+                dict(name="node-c", ip="10.0.0.2", hostname="s", head=False, cpus=8, running=5)]
 
     def tracker(self):
         return new_box(10, info=True).progress
@@ -585,7 +618,7 @@ class TestNodesThread(unittest.TestCase):
                 mock.patch.object(thread, "remote_stats", return_value={"10.0.0.2": dict(cpu=0.7, usage=usage)}) as remote:
             nodes = thread.poll()
         self.assertEqual([self.SNAPSHOT[1]["ip"]], [node["ip"] for node in remote.call_args[0][0]])
-        self.assertEqual(["hw", "ssd"], [node["name"] for node in nodes])
+        self.assertEqual(["hw", "node-c"], [node["name"] for node in nodes])
         self.assertEqual([0.1, 0.7], [node["cpu"] for node in nodes])
         self.assertEqual(usage, nodes[1]["usage"])
         # a node that did not answer in time

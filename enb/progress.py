@@ -211,6 +211,13 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         """Stop the live display."""
         self.stop()
 
+    def shows_host_names(self):
+        """True if the lines of the hosts start with the name of the host (several hosts)."""
+        progress = self.progress
+        if progress.stopped and progress.summary:
+            return len(progress.summary) > 1
+        return len(progress.nodes) > 1
+
     def jobs_bar_width(self):
         """Width in characters of the jobs bar: it fits its label with up to 999/999 jobs (more digits if there can be
         more jobs)."""
@@ -537,7 +544,10 @@ class _RowProgressColumn(_ProgressTextColumn):
         digits = len(str(self.row_task.total))
         completed = f"{self.row_task.completed:0{digits}d}"
         total = str(self.row_task.total)
-        padding = " " * max(0, tracker.jobs_bar_width() - len(f"Rows: {completed}/{total}"))
+        # With the names of the hosts shown, the first bar of their lines starts one character before that of
+        # the rows (the separator between table columns), so the text is one character shorter to line them up
+        width = tracker.jobs_bar_width() - (1 if tracker.shows_host_names() else 0)
+        padding = " " * max(0, width - len(f"Rows: {completed}/{total}"))
         return (f"[{tracker.style_text_label}]Rows[/{tracker.style_text_label}]"
                 f"[{tracker.style_text_separator}]:[/{tracker.style_text_separator}] "
                 f"[{tracker.style_text_completed}]{completed}[/{tracker.style_text_completed}]"

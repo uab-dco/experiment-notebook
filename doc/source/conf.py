@@ -67,8 +67,32 @@ def skip(app, what, name, obj, would_skip, options):
 
     return False
 
+def scrub_local_paths(app, exception):
+    """Do not publish the paths of the machine that built the documentation (e.g., the default values of attributes
+    such as global_ini_path): the installation folder and the home folder are replaced in every html file."""
+    if exception:
+        return
+    import os
+    replacements = [(os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")),
+                     "/path/to/enb"),
+                    (os.path.expanduser("~"), "~")]
+    for folder, _, names in os.walk(app.outdir):
+        for name in names:
+            if name.endswith((".html", ".js", ".txt", ".inv")) and not name.endswith(".inv"):
+                path = os.path.join(folder, name)
+                with open(path, encoding="utf-8", errors="surrogateescape") as file:
+                    text = file.read()
+                new_text = text
+                for old, new in replacements:
+                    new_text = new_text.replace(old, new)
+                if new_text != text:
+                    with open(path, "w", encoding="utf-8", errors="surrogateescape") as file:
+                        file.write(new_text)
+
+
 def setup(app):
     app.connect("autodoc-skip-member", skip)
+    app.connect("build-finished", scrub_local_paths)
 
 # -- Options for HTML output -------------------------------------------------
 
