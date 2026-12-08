@@ -250,7 +250,7 @@ class Colormap(PlotSpec):
 
 class Table(PlotSpec):
     """Summary tables (csv and LaTeX) of the columns, per group."""
-    analyzer_name, render_mode = "ScalarNumericJointAnalyzer", "table"
+    analyzer_name, render_mode, column_count = "ScalarNumericJointAnalyzer", "table", 3
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -410,7 +410,15 @@ def _at_exit():
             os._exit(1)
         return
     if any(not a.done for a in _registry["analyses"]):
-        run_stage()
+        try:
+            run_stage()
+        except BaseException:  # pylint: disable=broad-except
+            # An exception in an exit handler does not change the exit status: the stage must still be seen as failed
+            import traceback
+            traceback.print_exc()
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os._exit(1)
 
 
 def install():

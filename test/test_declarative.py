@@ -187,6 +187,11 @@ class TestRunningScripts(unittest.TestCase):
         self.assertNotEqual(0, result.returncode)
         self.assertEqual([], self.figures())
 
+    def test_a_failing_analysis_at_exit_makes_the_script_fail(self):
+        text = (SCRIPT % ("", "")).replace('enb.Histogram("half", where="size < 5000")', 'enb.Histogram("missing")')
+        result = run_script(self.folder, text)
+        self.assertNotEqual(0, result.returncode)
+
     def test_run_stage_can_be_called_and_runs_once(self):
         result = run_script(self.folder, SCRIPT % ("", "enb.run_stage()\nprint('after run_stage')"))
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
