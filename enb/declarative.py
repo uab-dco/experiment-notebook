@@ -620,10 +620,10 @@ class Analysis:
             analyzer = getattr(enb.aanalysis, spec.analyzer_name)()
             render_kwargs = {}
             for key, value in spec.options.items():
-                # The figure size of a grid of panels is always an option of the figure (for the other plots, an
-                # existing `fig_width=` keeps being set as an attribute of the analyzer, as it always was)
+                # The figure size is always an option of the figure: the attribute of the analyzer is only the default
+                # of the plots that do not give it
                 if (hasattr(analyzer, key) and not callable(getattr(analyzer, key))
-                        and not (spec.facet_by is not None and key in ("fig_width", "fig_height"))):
+                        and key not in ("fig_width", "fig_height")):
                     setattr(analyzer, key, value)
                 else:
                     render_kwargs[key] = value

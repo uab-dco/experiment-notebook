@@ -2188,8 +2188,10 @@ class ScalarNumericAnalyzer(Analyzer):
 
         _set_group_row_axis(column_kwargs)
 
-        column_kwargs["fig_height"] = 0.5 + 0.5 * len(
-            column_kwargs["pds_by_group_name"])
+        # The height that fits the bars, unless the plot gives its own
+        if column_kwargs.get("fig_height") is None:
+            column_kwargs["fig_height"] = 0.5 + 0.5 * len(
+                column_kwargs["pds_by_group_name"])
 
         return column_kwargs
 
@@ -4270,8 +4272,9 @@ class ScalarNumericJointAnalyzer(Analyzer):
         if "global_y_label" not in column_kwargs:
             column_kwargs["global_y_label"] = None
 
-        column_kwargs["fig_height"] = self.fig_height
-        column_kwargs["fig_width"] = self.fig_width
+        for size in ("fig_width", "fig_height"):
+            if column_kwargs.get(size) is None:
+                column_kwargs[size] = getattr(self, size)
 
         for group_name, pds in column_kwargs["pds_by_group_name"].items():
             table = [pd for pd in pds if isinstance(pd, enb.plotdata.Table)]
