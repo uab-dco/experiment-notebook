@@ -52,7 +52,7 @@ def _get_cli_parser():
     cli_parser.enb_is_main = True
     cli_parser.enb_category_order = ["Experiments", "Data and plugins", "Help"]
     cli_parser.enb_examples = [
-        ("enb run", "run every stage s<x.y>_*.py of the working dir in a container"),
+        ("enb run", "run every stage (s<x.y>_*.py or stage<x.y>_*.py) of the working dir in a container"),
         ("enb run 1 -v", "run the stages of group 1, passing -v to the scripts"),
         ("enb install --list", "list the available plugins and templates"),
         ("enb install hdf5 .", "install a plugin in the working dir"),
@@ -168,13 +168,13 @@ def _get_cli_parser():
                     "every cohort has files.")
     cli_parser.check_parser.add_argument(
         "scripts", nargs="*", metavar="script",
-        help="Scripts to check. If none is given, the stage scripts s<x.y>_*.py of the working dir.")
+        help="Scripts to check. If none is given, the stage scripts s<x.y>_*.py (or stage<x.y>_*.py) of the working dir.")
 
     # run command
     cli_parser.run_parser = cli_parser.subparsers.add_parser(
         "run",
         help="Run the stage scripts of the working dir in a container.",
-        description="Run the stage scripts s<x.y>_*.py of the working dir, in the order of x.y, inside the "
+        description="Run the stage scripts s<x.y>_*.py (or stage<x.y>_*.py) of the working dir, in the order of x.y, inside the "
                     "container whose definition is stored in the user configuration dir (`enb clean` removes it).")
     cli_parser.run_parser.add_argument(
         "args", nargs=argparse.REMAINDER,
@@ -185,7 +185,7 @@ def _get_cli_parser():
     cli_parser.touch_parser = cli_parser.subparsers.add_parser(
         "touch",
         help="Set the modification times of the stage scripts in execution order.",
-        description="Set the modification time of the stage scripts s<x.y>_*.py of the working dir in the order in "
+        description="Set the modification time of the stage scripts s<x.y>_*.py (or stage<x.y>_*.py) of the working dir in the order in "
                     "which `enb run` executes them (the first one is the oldest), so that `ls -tr` lists them in "
                     "execution order.")
 
@@ -437,9 +437,13 @@ def check_command(scripts):
     """Run each script with `ENB_CHECK=1` (see :mod:`enb.declarative`) and show what they declared. Return the exit code."""
     import subprocess
     if not scripts:
-        scripts = [name for _, name in enb.project.list_stages(".")]
+        try:
+            scripts = [name for _, name in enb.project.list_stages(".")]
+        except ValueError as error:
+            print(error)
+            return 1
     if not scripts:
-        print("No stage scripts (s<x.y>_*.py) found in the working dir.")
+        print("No stage scripts (s<x.y>_*.py or stage<x.y>_*.py) found in the working dir.")
         return 1
     failed = []
     for script in scripts:

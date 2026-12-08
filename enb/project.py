@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Implementation of the `enb run` command.
 
-`enb run [stage]` runs the stage scripts `s<x.y>_*.py` of the project, ordered by the number x.y
+`enb run [stage]` runs the stage scripts `s<x.y>_*.py` (or `stage<x.y>_*.py`) of the project, ordered by the number x.y
 (as a float), inside the container defined in `run/`. The container installs the enb version that
 created it, and the pinned versions of its dependencies, so that results are reproducible.
 The container definition (Containerfile, dependencies.txt and, if enb is installed from source, enb_src) is not
@@ -43,11 +43,12 @@ FIRST_RUN_MESSAGE = (
     "  >> If your stage scripts import packages other than enb's own dependencies, add them to the file\n"
     "  >> {deps} in the project dir (one pip requirement per line, e.g. `tifffile==2026.10.15`).\n"
     "  >> The container is rebuilt when that file or the Containerfile change; `enb clean` removes it.\n")
-STAGE_RE = re.compile(r"^s(\d+(?:\.\d+)?)_.+\.py$")
+#: A stage script name: `s<x.y>_<name>.py` or `stage<x.y>_<name>.py` (a project uses one of the two, not both)
+STAGE_RE = re.compile(r"^(s|stage)(\d+(?:\.\d+)?)_.+\.py$")
 #: A stage selector: an optional leading "s", a number, and an optional "-number" for a range, e.g. "0", "s0",
 #: "1.5", "0-2", "s0-2". A bare integer endpoint selects/extends to its whole stage group (e.g. "0" is every
 #: s0*, including both s0_foo.py and s0.5_bar.py); a decimal endpoint is an exact boundary.
-STAGE_SELECTOR_RE = re.compile(r"^s?(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?$")
+STAGE_SELECTOR_RE = re.compile(r"^(?:stage|s)?(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?$")
 
 def project_run_dir(project_dir):
     """Return the folder with the container definition of the project, outside of it: <enb.user_config_dir>/run/
@@ -406,13 +407,17 @@ def _dist_installed():
 # ------------------------------------------------------------------------------------------------ run
 
 def list_stages(project_dir="."):
-    """Return the list of (number, file name) of the stage scripts of project_dir, ordered by number
-    (as a float) and then by name."""
-    stages = []
+    """Return the list of (number, file name) of the stage scripts of project_dir (`s<x.y>_*.py` or
+    `stage<x.y>_*.py`, not both: ValueError), ordered by number (as a float) and then by name."""
+    stages, prefixes = [], set()
     for name in os.listdir(project_dir):
         match = STAGE_RE.match(name)
         if match and os.path.isfile(os.path.join(project_dir, name)):
-            stages.append((float(match.group(1)), name))
+            stages.append((float(match.group(2)), name))
+            prefixes.add(match.group(1))
+    if len(prefixes) > 1:
+        raise ValueError(f"The stages in {project_dir} mix the names s<x.y>_*.py and stage<x.y>_*.py: "
+                         "use only one of the two.")
     return sorted(stages)
 
 
@@ -428,11 +433,31 @@ def touch_stages(project_dir="."):
     return stages
 
 
+def stage_name(script):
+    """The name of a stage, without its number prefix and extension: `search` for `s1_search.py`."""
+    return re.sub(r"^(?:stage|s)\d+(?:\.\d+)?_", "", script)[:-len(".py")]
+
+
+def _select_by_stage_name(stages, text):
+    """The stages whose name (see :func:`stage_name`) is `text`, or contains it if none is equal to it. If several
+    stages have that name, ValueError lists them with their numbers so that the user can choose."""
+    text = text[:-len(".py")] if text.endswith(".py") else text
+    exact = [s for s in stages if stage_name(s[1]) == text]
+    matches = exact or ([s for s in stages if text and text in stage_name(s[1])])
+    if len(matches) > 1:
+        listing = ", ".join(f"{number:g}: {name}" for number, name in matches)
+        raise ValueError(f"`{text}` matches several stages ({listing}). Select one by its number (e.g. "
+                         f"`enb run {matches[0][0]:g}`) or its script name (e.g. `enb run {matches[0][1]}`).")
+    return matches
+
+
 def select_stages(stages, selector=None):
     """Return the stages (see :func:`list_stages`) selected by selector: None for all of them, a stage selector
-    (see :data:`STAGE_SELECTOR_RE`: a number x.y, an optional leading "s", and an optional "-number" range;
+    (see :data:`STAGE_SELECTOR_RE`: a number x.y, an optional leading "s" or "stage", and an optional "-number" range;
     e.g. "0"/"s0" selects every substage of group 0, "0-2"/"s0-2" every substage of groups 0 through 2, and
-    "1.5"/"s1.5" exactly that substage), or a script name (with or without directory and `.py`)."""
+    "1.5"/"s1.5" exactly that substage), a script name (with or without directory and `.py`), or the name of a stage
+    without its number (`search` for `s1_search.py`; if several stages match, ValueError lists them with their
+    numbers)."""
     if selector is None:
         return stages
     match = STAGE_SELECTOR_RE.match(selector)
@@ -452,6 +477,8 @@ def select_stages(stages, selector=None):
         base = os.path.basename(selector)
         base = base if base.endswith(".py") else base + ".py"
         selected = [s for s in stages if s[1] == base]
+        if not selected:
+            selected = _select_by_stage_name(stages, os.path.basename(selector))
     if not selected:
         raise ValueError(f"No stage matches {selector!r}. Available: {', '.join(n for _, n in stages) or 'none'}")
     return selected
@@ -1248,9 +1275,13 @@ def run_project(selector=None, project_dir=".", engine=None, dry_run=False, scri
     if script_args and script_args[0] == "--":
         script_args = script_args[1:]
     project_dir = os.path.abspath(project_dir)
-    stages = select_stages(list_stages(project_dir), selector)
+    try:
+        stages = select_stages(list_stages(project_dir), selector)
+    except ValueError as error:  # mixed stage names, or a selector that matches nothing
+        enb.logger.error(str(error))
+        return 1
     if not stages:
-        enb.logger.error(f"No stage scripts (s<x.y>_*.py) found in {project_dir}")
+        enb.logger.error(f"No stage scripts (s<x.y>_*.py or stage<x.y>_*.py) found in {project_dir}")
         return 1
     created = create_container_definition(project_dir)
     if not created:

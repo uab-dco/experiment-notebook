@@ -38,24 +38,23 @@ Project layout
         plots/<script>/       created by the stages
         analysis/<script>/    created by the stages
 
-A file is a stage if its name is ``s<number>_<anything>.py``. The number may have decimals: ``s1.5_tune.py`` runs
+A file is a stage if its name is ``s<number>_<anything>.py`` (or ``stage<number>_<anything>.py``; use one of the
+two forms in a project, not both). The number may have decimals: ``s1.5_tune.py`` runs
 between ``s1_*.py`` and ``s2_*.py``. The stages are ordered by that number, read as a decimal number
-(so ``s2`` comes before ``s10``). Each stage is an ordinary |enb| script, which should work from any folder and have
-a ``main()``:
+(so ``s2`` comes before ``s10``). Each stage is an ordinary |enb| script. It runs with the project folder as its
+working folder, so paths such as ``datasets/`` just work, and the other Python files at the root of the project (for
+instance a ``common.py`` with shared functions) can be imported with a plain ``import common``. Nothing needs to be
+done to make this so (``import enb`` also makes the folder of the script the working folder when you run it with
+``python``):
 
 .. code-block:: python
 
     #!/usr/bin/env python3
     """Stage 1: what it does, which files it reads and which files it writes."""
-    import os
     import enb
+    import common  # a module at the root of the project
 
-    def main():
-        os.chdir(os.path.dirname(os.path.abspath(__file__)))
-        ...  # define and run your experiment, as in the previous chapters
-
-    if __name__ == "__main__":
-        main()
+    ...  # declare your experiment and analysis, as in the previous chapters
 
 Stages should read what the previous ones wrote (in ``persistence/``, ``analysis/`` or ``datasets/``) and fail with a
 clear message when it is missing, instead of calling each other. Keep each stage's outputs in its own
@@ -72,6 +71,7 @@ Run it from the project folder:
     enb run 1               # the stages of group 1: s1_*.py, s1.5_*.py, ...
     enb run 1.5             # exactly the stage s1.5_*.py
     enb run 0-2             # every stage of groups 0, 1 and 2
+    enb run search          # the stage named search (s1_search.py); if several are named so, they are listed
     enb run s1_search.py    # only that script
 
 Choosing the stages
@@ -91,6 +91,9 @@ Choosing the stages
      - Exactly that stage
    * - ``x-y``
      - Every stage of every group in that range
+   * - a stage name, e.g. ``search``
+     - The stage ``sN_search.py``. If several stages have that name, none runs and they are listed with their
+       numbers, so that you can choose one
    * - a script name
      - Only that script
 
