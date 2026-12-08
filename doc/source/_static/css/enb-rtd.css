@@ -187,3 +187,9 @@ body:has(.enb-hero) .wy-nav-content { max-width: none; }
 /* Readable title in the top bar of narrow screens */
 .wy-nav-top, .wy-nav-top a { color: #3f3f3f !important; font-weight: bold; }
 .wy-nav-top i { color: #3f3f3f; }
+
+/* Hero list: what enb automates */
+.enb-automates { list-style: none; margin: 0 0 1.2em 0; padding: 0; text-align: left; }
+.enb-automates li { margin: 0.35em 0; color: #dddddd; font-size: 0.95em; }
+.enb-automates li::before { content: "\2192"; color: #f3ac05; font-weight: bold; margin-right: 0.6em; }
+.enb-automates strong { color: #ffffff; }

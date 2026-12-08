@@ -12,7 +12,14 @@ Experiment Notebook (enb) user manual
      <div class="enb-hero-text">
        <h1>Experiment Notebook</h1>
        <p class="enb-tagline">Focus on what is new in your experiment.<br>
-          <code>enb</code> deals with the repetitive stuff.</p>
+          <code>enb</code> deals with the repetitive stuff:</p>
+       <ul class="enb-automates">
+         <li><strong>Reproducible:</strong> stages run in containers, from one project folder.</li>
+         <li><strong>Disseminable:</strong> results kept as Parquet, exportable to CSV and LaTeX, ready to share.</li>
+         <li><strong>Plotting:</strong> figures and tables ready for publications, straight from your columns.</li>
+         <li><strong>Progress monitoring:</strong> a live box with rows, speed, CPU, RAM and disk of every computer.</li>
+         <li><strong>Resumable across sessions:</strong> stop, add data, run again: only what is new is computed.</li>
+       </ul>
        <p class="enb-buttons">
          <a class="enb-button enb-button-main" href="installation.html">Install</a>
          <a class="enb-button" href="walkthrough.html">Walkthrough</a>
