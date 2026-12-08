@@ -11,6 +11,7 @@ __since__ = "2020/01/01"
 import ast
 import contextlib
 import dataclasses
+import difflib
 import functools
 import os
 import math
@@ -24,6 +25,7 @@ import time
 import traceback
 import typing
 import warnings
+import natsort
 import numpy as np
 import scipy.stats
 import pandas as pd
@@ -32,7 +34,7 @@ from enb.atable import clean_column_name
 from enb import plotdata
 from enb.config import options
 from enb.experiment import TaskFamily
-from enb._plotjob import PlotConfig, PlotJob, PlotResult, PlotBatchError, PlotJobRunner
+from enb._plotjob import FACET_OPTIONS, FacetConfig, PlotConfig, PlotJob, PlotResult, PlotBatchError, PlotJobRunner
 
 
 @dataclasses.dataclass(eq=False)
@@ -460,6 +462,14 @@ class Analyzer(enb.atable.ATable):
     legend_position = "title"
     # If more than one group is displayed, when applicable, adjust plots to use the same scale in every subplot?
     common_group_scale = True
+    # Largest number of distinct values of a `facet_by` column (one panel each) that is accepted
+    max_facet_count = 12
+    # The groups of the request that is being reduced, if group_by has several columns (see _GroupLevels)
+    _group_levels = None
+    # Ranges that replace those of the data while the panels of a `facet_by` figure are analyzed (see _reduce_facets)
+    _facet_ranges = None
+    # Whether the `facet_by` option (a grid of panels) is available
+    _supports_facets = True
 
     # Main title to be displayed
     plot_title = None
@@ -684,6 +694,47 @@ class Analyzer(enb.atable.ATable):
         for column in full_df.columns:
             if column not in request.column_to_properties:
                 request.column_to_properties[column] = enb.atable.ColumnProperties(clean_column_name(column))
+        self._group_levels_as_facets(request)
+        self._check_facets(request)
+
+    def _group_levels_as_facets(self, request):
+        """If the only render mode is the histogram and group_by has two columns, the second one defines the panels
+        (facet_by) and the first one the groups of each panel, which is cleaner than one row per combination. Not done
+        with a baseline, with group_layout="flat", with an explicit facet_by or with more than max_facet_count panels."""
+        kwargs, group_by = request.render_kwargs, request.group_by
+        modes = request.selected_render_modes
+        modes = {modes} if isinstance(modes, str) else set(self.selected_render_modes if modes is None else modes)
+        if (modes != {"histogram"} or kwargs.get("facet_by") is not None or kwargs.get("group_layout", "auto") != "auto"
+                or request.reference_group is not None or not self._supports_facets
+                or not isinstance(group_by, (list, tuple)) or len(group_by) != 2
+                or not all(isinstance(g, str) and g in request.full_df.columns for g in group_by)
+                or request.full_df[group_by[1]].nunique() > self.max_facet_count):
+            return
+        request.group_by = group_by[0]
+        kwargs["facet_by"] = group_by[1]
+
+    def _check_facets(self, request):
+        """Raise a ValueError if the `facet_by` option of the request does not name a column of the dataframe, or
+        the column has no values or more distinct values than `max_facet_count`."""
+        facet_by = request.render_kwargs.get("facet_by")
+        if facet_by is None:
+            return
+        if not self._supports_facets:
+            raise ValueError(f"{self.__class__.__name__} does not support facet_by (a grid of panels).")
+        columns = list(request.full_df.columns)
+        if not isinstance(facet_by, str) or facet_by not in columns:
+            close = difflib.get_close_matches(str(facet_by), [str(c) for c in columns], n=3)
+            raise ValueError(
+                f"facet_by={facet_by!r} is not a column of the dataframe. Available columns: "
+                f"{', '.join(repr(c) for c in columns)}." + (f" Did you mean {' or '.join(repr(c) for c in close)}?"
+                                                              if close else ""))
+        count = request.full_df[facet_by].nunique()
+        if count == 0:
+            raise ValueError(f"The facet_by column {facet_by!r} has no values (all are missing).")
+        if count > self.max_facet_count:
+            raise ValueError(
+                f"The facet_by column {facet_by!r} has {count} distinct values, more than the {self.max_facet_count} "
+                f"panels that are allowed (one per value): select a subset with where=, or use another column.")
 
     def _needed_columns(self, request):
         """Names of the dataframe columns a worker needs to reduce the request: the target and grouping columns
@@ -694,6 +745,9 @@ class Analyzer(enb.atable.ATable):
         columns = []
         for selection in request.target_columns:
             columns.extend([selection] if isinstance(selection, str) else list(selection))
+        facet_by = request.render_kwargs.get("facet_by")
+        if isinstance(facet_by, str):
+            columns.append(facet_by)
         group_by = request.group_by
         if group_by is None:
             pass
@@ -723,20 +777,195 @@ class Analyzer(enb.atable.ATable):
         # pylint: disable=too-many-arguments
         full_df = self._prepare_request(request)
         self._stats_scope_token = id(request.full_df) if self._stats_cache is not None else None
+        render_kwargs = dict(request.render_kwargs)
+        facet_by = render_kwargs.pop("facet_by", None)
+        facet_order = render_kwargs.pop("facet_order", None)
         try:
+            if facet_by is not None:
+                return self._reduce_facets(request, full_df, facet_by, facet_order, render_kwargs)
             return self._reduce_request_df(
                 full_df, request.target_columns, request.selected_render_modes,
                 request.output_plot_dir, request.group_by, request.reference_group,
                 request.column_to_properties, request.show_global, request.show_count,
-                **request.render_kwargs)
+                **render_kwargs)
         finally:
             self._stats_scope_token = None
             self._finish_request(request)
+
+    def _reduce_facets(self, request, full_df, facet_by, facet_order, render_kwargs):
+        """Like the reduction of a normal request, for the `facet_by` option: the data of each value of that column
+        is analyzed on its own (its groups all in one panel), and each figure is one job that holds all the panels.
+        Return (summary dataframe of all panels, with their value in the column `facet_value`, list of PlotJob)."""
+        # pylint: disable=too-many-locals
+        values = _facet_values(full_df[facet_by], facet_order)
+        facet_options = {name: render_kwargs[name] for name in FACET_OPTIONS if name in render_kwargs}
+        render_kwargs = {k: v for k, v in render_kwargs.items() if k not in FACET_OPTIONS}
+        render_kwargs.update(combine_groups=True, group_layout="flat")
+        group_name_order = render_kwargs.pop("group_name_order", None)
+        show_count = request.show_count if request.show_count is not None else False
+        facet = FacetConfig(**facet_options)
+        share_x, share_y = facet.share_x, facet.share_y
+        self._facet_ranges = self._facet_column_ranges(request, full_df, share_x)
+        scope = self._stats_scope_token
+        analysis_dir = options.analysis_dir
+        summaries, jobs_by_value = [], {}
+        try:
+            for value in values:
+                self._stats_scope_token = None if scope is None else (scope, facet_by, value)
+                if analysis_dir:
+                    # The tables of each panel have their own subdirectory
+                    options.analysis_dir = os.path.join(analysis_dir, f"facet__{facet_by}__{_file_safe(value)}")
+                summary_df, jobs = self._reduce_request_df(
+                    full_df[full_df[facet_by] == value], request.target_columns, request.selected_render_modes,
+                    request.output_plot_dir, request.group_by, request.reference_group,
+                    request.column_to_properties, request.show_global, show_count, **render_kwargs)
+                summaries.append(summary_df.assign(facet_value=value))
+                jobs_by_value[value] = jobs
+        finally:
+            options.analysis_dir = analysis_dir
+            self._facet_ranges = None
+        merged_jobs = []
+        for panel_jobs in zip(*jobs_by_value.values()):
+            merged_jobs.append(self._merge_facet_jobs(
+                dict(zip(values, panel_jobs)), facet_by, facet, group_name_order, render_kwargs))
+        return pd.concat(summaries), merged_jobs
+
+    def _facet_column_ranges(self, request, full_df, share_x):
+        """Dict column -> (minimum, maximum) that replaces the range of the data of each panel when the panels are
+        analyzed, so that, e.g., all histograms have the same bins. By default, none."""
+        # pylint: disable=unused-argument
+        return {}
+
+    def _merge_facet_jobs(self, jobs_by_value, facet_by, facet, group_name_order, render_kwargs):
+        """Combine the jobs that draw the same figure for each value of the facet column into one job with all the
+        panels, whose groups are in the same order in all of them, with the limits of the shared axes merged."""
+        # pylint: disable=too-many-arguments,too-many-locals
+        values, jobs = list(jobs_by_value), list(jobs_by_value.values())
+        first = jobs[0]
+        group_names = {}
+        for job in jobs:
+            group_names.update({name: None for name in job.pds_by_group_name})
+        names = enb.render._get_sorted_group_names(  # pylint: disable=protected-access
+            group_name_order=group_name_order, pds_by_group_name=group_names) if group_names else []
+        labels = {}
+        for job in reversed(jobs):
+            labels.update(job.y_labels_by_group_name or {})
+        limits = {value: {key: getattr(job.config, key) for key in ("x_min", "x_max", "y_min", "y_max")
+                          if _is_finite_number(getattr(job.config, key))}
+                  for value, job in jobs_by_value.items()}
+        for shared, key, merge in ((facet.share_x, "x_min", min), (facet.share_x, "x_max", max),
+                                   (facet.share_y, "y_min", min), (facet.share_y, "y_max", max)):
+            found = [panel[key] for panel in limits.values() if key in panel]
+            if shared and found:
+                for panel in limits.values():
+                    panel[key] = merge(found)
+        config = dataclasses.replace(
+            first.config, fig_width=render_kwargs.get("fig_width"), fig_height=render_kwargs.get("fig_height"))
+        stem, extension = os.path.splitext(first.output_path)
+        merged = dataclasses.replace(
+            first, output_path=f"{stem}-facetby__{facet_by}{extension}", config=config,
+            label=f"{first.label} facet {facet_by}", pds_by_group_name={},
+            pds_by_panel={value: job.pds_by_group_name for value, job in jobs_by_value.items()},
+            facet_column=facet_by, facet=facet, panel_limits=limits, group_name_order=names, y_labels_by_group_name=labels)
+        return self._finish_merged_facet_job(merged)
+
+    def _finish_merged_facet_job(self, job):
+        """Hook for subclasses: adjust the job that combines the panels (see :meth:`_merge_facet_jobs`)."""
+        return job
+
+    def _apply_group_layout(self, job, levels, column_to_properties):
+        """Distribute the groups of a figure whose `group_by` has several columns (`group_layout="auto"`): in the
+        plots with a row per group (boxplot, bars), the rows of a first level value make a cluster, separated from the
+        others by a gap and named once, and the color is that of the other levels; in the plots that draw
+        the groups together (scatter, line) the color is that of the first level and the marker that of the others, and
+        the legend shows the two separately."""
+        # pylint: disable=too-many-locals
+        names = list(job.pds_by_group_name)
+        if not names:
+            return
+        label_of = lambda columns: levels.separator.join(  # pylint: disable=unnecessary-lambda-assignment
+            _column_label(column_to_properties, column) for column in columns)
+        colors, markers = enb.render.color_cycle, enb.render.marker_cycle
+        split = {name: levels.levels_of(name) for name in names}
+        known = set(levels.display.values())
+        firsts = natsort.natsorted({f for n, (f, _) in split.items() if n in known}, alg=natsort.IGNORECASE)
+        rests = natsort.natsorted({r for n, (_, r) in split.items() if n in known}, alg=natsort.IGNORECASE)
+        # Groups that are not a combination of values (the "All" group) are neutral
+        neutral = "tab:gray"
+        if job.render_mode in ("boxplot", "hbar"):
+            by_rest = {rest: colors[i] for i, rest in enumerate(rests)}
+            if job.color_by_group_name is None:
+                job.color_by_group_name = {n: by_rest.get(split[n][1], neutral) if n in known else neutral
+                                           for n in names}
+            order = [n for n in (job.group_name_order or []) if n in job.pds_by_group_name]
+            order += natsort.natsorted(
+                (n for n in names if n not in order),
+                key=lambda n: (n not in known, split[n][0], split[n][1]), alg=natsort.IGNORECASE)
+            positions, clusters, previous = {}, [], None
+            position = 0.0
+            for name in reversed(order):
+                first = split[name][0] if name in known else None
+                if previous is not None and (first is None or first != previous[0]):
+                    position += CLUSTER_GAP
+                if previous is None or first is None or first != previous[0]:
+                    clusters.append([first, []])
+                positions[name] = position
+                clusters[-1][1].append(position)
+                previous = (first,)
+                position += 1
+            for name, plds in job.pds_by_group_name.items():
+                for pld in plds:
+                    if isinstance(pld, plotdata.VerticalLine):
+                        continue
+                    if job.render_mode == "boxplot":
+                        pld.y_values = [positions[name]] * len(pld.y_values)
+                    else:
+                        pld.x_values = (positions[name],)
+            ordered = sorted(order, key=positions.get)
+            labels = job.y_labels_by_group_name or {}
+            job.y_tick_list = [positions[n] for n in ordered]
+            job.y_tick_label_list = [
+                labels.get(n, n).replace(n, split[n][1], 1) if n in known and split[n][1] else labels.get(n, n)
+                for n in ordered]
+            job.config.y_min, job.config.y_max = -0.5, position - 1 + 0.5
+            job.row_clusters = [(first, sum(rows) / len(rows)) for first, rows in clusters
+                                if first is not None and any(split[n][1] for n in order if split[n][0] == first)]
+            if rests and rests != [""]:
+                job.grouped_legend = dict(colors={rest: by_rest[rest] for rest in rests if rest},
+                                          color_title=label_of(levels.columns[1:]),
+                                          color_style="patch")
+                job.config.show_legend = True
+            # Room for the gaps (the renderer has a height of its own if there is none)
+            if job.render_mode == "hbar" and job.config.fig_height == 0.5 + 0.5 * len(names):
+                job.config.fig_height = 0.5 + 0.5 * position
+            elif job.config.fig_height is None:
+                job.config.fig_height = max(3, 0.5 * position)
+        elif job.render_mode in ("line", "scatter") and job.pds_by_panel is None:
+            by_first = {first: colors[i] for i, first in enumerate(firsts)}
+            by_rest = {rest: markers[i] for i, rest in enumerate(rests)}
+            if job.color_by_group_name is None:
+                job.color_by_group_name = {n: by_first.get(split[n][0], neutral) if n in known else neutral
+                                           for n in names}
+            job.marker_by_group_name = {n: by_rest.get(split[n][1], "o") for n in names}
+            legend_colors = {first: by_first[first] for first in firsts}
+            legend_colors.update({n: neutral for n in names if n not in known})
+            job.grouped_legend = dict(
+                colors=legend_colors, color_title=label_of(levels.columns[:1]),
+                markers={rest: by_rest[rest] for rest in rests if rest}, marker_title=label_of(levels.columns[1:]))
+            if not job.config.combine_groups:
+                job.config.combine_groups = True
+                job.config.show_legend = True
 
     def _reduce_request_df(self, full_df, target_columns, selected_render_modes,
                            output_plot_dir, group_by, reference_group, column_to_properties,
                            show_global, show_count, **render_kwargs):
         # pylint: disable=arguments-differ,too-many-arguments
+        group_layout = render_kwargs.pop("group_layout", "auto")
+        if group_layout not in ("auto", "flat"):
+            raise ValueError(f"group_layout must be 'auto' or 'flat', not {group_layout!r}.")
+        group_levels = _GroupLevels.of(full_df, group_by, render_kwargs.pop("group_label_separator", ", "))
+        if group_levels is not None:
+            reference_group = group_levels.to_raw(reference_group)
         original_show_reference_group = self.show_reference_group
         show_count = show_count if show_count is not None else self.show_count
         show_global = show_global if show_global is not None else self.show_global
@@ -791,16 +1020,32 @@ class Analyzer(enb.atable.ATable):
 
                 selected_render_modes = selected_render_modes if srm is None else srm
 
-                # Collect the figures to be drawn (not drawn here)
-                plot_jobs = self.render_all_modes(
-                    summary_df=summary_df,
-                    target_columns=target_columns,
-                    output_plot_dir=output_plot_dir,
-                    reference_group=reference_group,
-                    group_by=group_by,
-                    column_to_properties=column_to_properties,
-                    selected_render_modes=selected_render_modes,
-                    **render_kwargs)
+                # Collect the figures to be drawn (not drawn here). If the groups are defined by several columns, the
+                # figures name them with readable labels (the tables keep their names)
+                render_df, render_reference, render_extra = summary_df, reference_group, render_kwargs
+                if group_levels is not None:
+                    render_df = group_levels.render_summary(summary_df)
+                    render_reference = group_levels.to_display(reference_group)
+                    render_extra = dict(render_kwargs)
+                    if render_extra.get("group_name_order") is not None:
+                        render_extra["group_name_order"] = [
+                            group_levels.to_display(name) for name in render_extra["group_name_order"]]
+                self._group_levels = group_levels
+                try:
+                    plot_jobs = self.render_all_modes(
+                        summary_df=render_df,
+                        target_columns=target_columns,
+                        output_plot_dir=output_plot_dir,
+                        reference_group=render_reference,
+                        group_by=group_by,
+                        column_to_properties=column_to_properties,
+                        selected_render_modes=selected_render_modes,
+                        **render_extra)
+                finally:
+                    self._group_levels = None
+                if group_levels is not None and group_layout == "auto":
+                    for job in plot_jobs:
+                        self._apply_group_layout(job, group_levels, column_to_properties)
 
                 self.save_analysis_tables(
                     group_by=group_by,
@@ -884,6 +1129,7 @@ class Analyzer(enb.atable.ATable):
                     column_kwargs,
                     label=f"{self.__class__.__name__} {column_selection} {render_mode}"
                           f"{' by ' + get_groupby_str(group_by) if group_by else ''}"))
+                plot_jobs[-1].render_mode = render_mode
 
         # The figures are drawn by render(), all together
         return plot_jobs
@@ -1023,6 +1269,8 @@ class Analyzer(enb.atable.ATable):
         parameter selection.
         """
         # pylint: disable=too-many-arguments
+        if self._group_levels is not None:
+            reference_group = self._group_levels.to_raw(reference_group)
         if isinstance(column_selection, str):
             column_selection_str = f"{column_selection}"
         elif isinstance(column_selection, collections.abc.Iterable):
@@ -1469,6 +1717,106 @@ def is_family_grouping(group_by):
         return False
 
 
+class _GroupLevels:
+    """The groups of a `group_by` with several columns: the name of each group (the text of the tuple of its values,
+    which is what the summary tables use) and its readable label ("BZIP2 level 5, u16le"), with the value of each
+    level."""
+
+    def __init__(self, full_df, columns, separator):
+        self.columns = list(columns)
+        self.separator = separator
+        self.levels, self.keys = {}, {}
+        for key in full_df.groupby(self.columns, sort=False).size().index:
+            key = tuple(key)
+            self.keys[str(key)] = key
+            self.levels[str(key)] = tuple(str(value) for value in key)
+        self.display = {raw: separator.join(levels) for raw, levels in self.levels.items()}
+        self.key_of_label = {label: self.keys[raw] for raw, label in self.display.items()}
+
+    @classmethod
+    def of(cls, full_df, group_by, separator):
+        """The levels of group_by, or None if it is not a list of two or more column names."""
+        if isinstance(group_by, (list, tuple)) and len(group_by) >= 2 and all(isinstance(g, str) for g in group_by) \
+                and all(g in full_df.columns for g in group_by):
+            return cls(full_df, group_by, separator)
+        return None
+
+    def to_raw(self, name):
+        """The group as the analysis names it (the tuple of its values), for a group given in any of these forms: that
+        tuple (or a list), its text, or its readable label. Unknown names are returned as they are."""
+        if name is None:
+            return None
+        if isinstance(name, (tuple, list)):
+            return tuple(name)
+        if name in self.key_of_label:
+            return self.key_of_label[name]
+        return self.keys.get(name, name)
+
+    def to_display(self, name):
+        """The readable label of the group (see :meth:`to_raw` for the accepted forms)."""
+        if name is None:
+            return None
+        key = self.to_raw(name)
+        if isinstance(key, tuple):
+            return self.display.get(str(key), self.separator.join(str(value) for value in key))
+        return key
+
+    def render_summary(self, summary_df):
+        """A copy of the summary dataframe whose groups are named with their readable labels."""
+        labels = [self.display.get(label, label) for label in summary_df["group_label"]]
+        summary_df = summary_df.copy()
+        summary_df["group_label"] = labels
+        summary_df.index = labels
+        return summary_df
+
+    def levels_of(self, label):
+        """(first level, the other levels joined by the separator) of a group by its readable label."""
+        values = next((v for raw, v in self.levels.items() if self.display[raw] == label), None)
+        if values is None:
+            return label, ""
+        return values[0], self.separator.join(values[1:])
+
+
+#: Distance, in rows, between the clusters of rows of the plots of groups with several columns
+CLUSTER_GAP = 0.6
+
+
+def _is_finite_number(value):
+    """True if value is a real number that is not NaN or infinite."""
+    try:
+        return math.isfinite(value)
+    except TypeError:
+        return False
+
+
+def _file_safe(value):
+    """A short version of str(value) that is safe to use in a file name."""
+    return re.sub(r"[^\w.=+-]+", "_", str(value))[:60]
+
+
+def _facet_values(series, facet_order=None):
+    """The values of the facet column, one per panel, in panel order: `facet_order` first (the values that it names
+    and the column does not have are ignored with a warning), then the other values in their natural order."""
+    present = list(pd.unique(series.dropna()))
+    try:
+        natural = sorted(present)
+    except TypeError:
+        natural = natsort.natsorted(present, key=str, alg=natsort.IGNORECASE)
+    if not all(isinstance(v, numbers.Number) for v in natural):
+        natural = natsort.natsorted(present, key=str, alg=natsort.IGNORECASE)
+    if facet_order is None:
+        return natural
+    ordered = []
+    for value in facet_order:
+        if value in present:
+            if value not in ordered:
+                ordered.append(value)
+        else:
+            enb.logger.warn(f"facet_order has {value!r}, which is not a value of the facet column ({natural}). "
+                            "Ignoring it.")
+    return ordered + [v for v in natural if v not in ordered]
+
+
 def get_groupby_str(group_by):
     """Return a string identifying the group_by method.
     If None, 'None' is returned.
@@ -1682,7 +2030,7 @@ class ScalarNumericAnalyzer(Analyzer):
                 group_name = tup[0]
                 try:
                     group_name = ast.literal_eval(group_name)
-                except ValueError:
+                except (ValueError, SyntaxError):
                     pass
                 try:
                     if not isinstance(group_name, str) and len(group_name) == 1:
@@ -1889,6 +2237,42 @@ class ScalarNumericAnalyzer(Analyzer):
         _set_group_row_axis(column_kwargs)
 
         return column_kwargs
+
+    def _facet_column_ranges(self, request, full_df, share_x):
+        """With shared x axes, the histograms of all the panels use the same bins: those of the range of the whole
+        column."""
+        modes = request.selected_render_modes
+        modes = {modes} if isinstance(modes, str) else set(self.selected_render_modes if modes is None else modes)
+        ranges = {}
+        if share_x and "histogram" in modes:
+            for column in request.target_columns:
+                finite = full_df[column].replace([np.inf, -np.inf], np.nan).dropna() \
+                    if isinstance(column, str) else []
+                if len(finite) > 0:
+                    ranges[column] = (finite.min(), finite.max())
+        return ranges
+
+    def _finish_merged_facet_job(self, job):
+        """Boxplots and horizontal bars show one row per group: the position of each group is the same in all the
+        panels, and their axis shows all the groups."""
+        if job.render_mode not in ("boxplot", "hbar"):
+            return job
+        names = list(job.group_name_order)
+        position = {name: len(names) - 1 - rank for rank, name in enumerate(names)}
+        for panel in job.pds_by_panel.values():
+            for name, plds in panel.items():
+                for pld in plds:
+                    if isinstance(pld, plotdata.VerticalLine):
+                        continue
+                    if job.render_mode == "boxplot":
+                        pld.y_values = [position[name]] * len(pld.y_values)
+                    else:
+                        pld.x_values = (position[name],)
+        job.y_tick_list = list(range(len(names)))
+        job.y_tick_label_list = [(job.y_labels_by_group_name or {}).get(name, name) for name in reversed(names)]
+        for limits in job.panel_limits.values():
+            limits.update(y_min=-0.5, y_max=len(names) - 0.5)
+        return job
 
     def build_summary_atable(self, full_df, target_columns, reference_group,
                              group_by, include_all_group, **render_kwargs):
@@ -2102,10 +2486,9 @@ class ScalarNumericSummary(AnalyzerSummary):
                 _self.analyzer.column_to_properties[column_name].plot_max]
         except KeyError:
             analysis_range = [None, None]
-        analysis_range[0] = analysis_range[0] if analysis_range[0] is not None \
-            else self.column_to_xmin_xmax[column_name][0]
-        analysis_range[1] = analysis_range[1] if analysis_range[1] is not None \
-            else self.column_to_xmin_xmax[column_name][1]
+        xmin_xmax = (_self.analyzer._facet_ranges or {}).get(column_name, self.column_to_xmin_xmax[column_name])
+        analysis_range[0] = analysis_range[0] if analysis_range[0] is not None else xmin_xmax[0]
+        analysis_range[1] = analysis_range[1] if analysis_range[1] is not None else xmin_xmax[1]
         if analysis_range[0] == analysis_range[1]:
             # Avoid unnecessary warnings from matplotlib
             analysis_range = [analysis_range[0], analysis_range[0] + 1]
@@ -2462,8 +2845,8 @@ class TwoNumericAnalyzer(Analyzer):
                     with open(analysis_output_path, "w", encoding="utf-8") \
                             as analysis_file:
                         for index, row in summary_df.iterrows():
-                            group_name = re.match(
-                                r"\('(.+)',\)", index).group(1)
+                            match = re.match(r"\('(.+)',\)", index)
+                            group_name = match.group(1) if match else row["group_label"]
                             x_values = row[f"{repr(column_pair)}" \
                                            f"_render-{render_mode}"][0].x_values
                             y_values = row[f"{repr(column_pair)}" \
@@ -3252,6 +3635,7 @@ class ScalarNumeric2DAnalyzer(ScalarNumericAnalyzer):
 
     bin_count = 50
     valid_render_modes = {"colormap"}
+    _supports_facets = False
     selected_render_modes = {"colormap"}
     x_tick_format_str = "{:.2f}"
     y_tick_format_str = "{:.2f}"
@@ -3521,6 +3905,7 @@ class ScalarNumericJointAnalyzer(Analyzer):
     of averages, e.g., for each corpus/task combination.
     """
     valid_render_modes = {"table"}
+    _supports_facets = False
     selected_render_modes = set(valid_render_modes)
     # Show the global "All" row
     show_global_row = False

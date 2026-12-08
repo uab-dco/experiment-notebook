@@ -758,6 +758,88 @@ then one can use f as the reference group, which results in plotting f(x)-f(x), 
 
 .. figure:: _static/analysis_gallery/TwoNumericAnalyzer-functions-line-withreference.png
 
+.. _sec_facets:
+
+Facets: a grid of panels
+------------------------
+
+`group_by` selects the series (one per group) and `facet_by` adds a second grouping that selects the *panel*: the
+figure is a grid with one subplot per value of that column, each showing the groups of `group_by`. This is the
+"small multiples" figure of many papers: the same group has the same color and marker in every panel, the axes are
+shared (tick labels only in the outer panels), there is a single legend above all the panels, and the panels are
+titled "(a) corpus = aerial", "(b) corpus = medical", and so on. In the declarative interface:
+
+.. code-block:: python
+
+    analysis = enb.Analysis(df=results, style="ieee")
+    analysis.plot(enb.Line(
+        "bpp", "psnr", group_by="codec", facet_by="corpus", fig_width=7.16, fig_height=2.5,
+        x_min=0, x_max=4.25, y_min=22, y_max=49,
+        global_x_label="Bits per pixel", global_y_label="PSNR (dB)"))
+
+.. figure:: _static/facets_example.png
+
+   Output of ``doc/facets_example.py`` (synthetic data, `ieee` style, 7.16 in wide, three panels in one row).
+
+`facet_by` is accepted by ``enb.Scatter``, ``enb.Line``, ``enb.Boxplot``, ``enb.Histogram``, ``enb.Bars`` and
+``enb.DictLine`` and, with the same name, by the `plan` and `get_df` methods of |ScalarNumericAnalyzer|,
+|TwoNumericAnalyzer| and |DictNumericAnalyzer| (``analyzer.get_df(..., group_by="codec", facet_by="corpus")``). It
+combines with `where`, `baseline`, `extra` and `style`; `modify` is called once with the axes of each panel. The
+other options are:
+
+- `facet_columns`: panels per row (default: the number of panels, at most 3; the rows are computed). Unused cells of
+  the last row stay empty. Without `fig_height`, the height grows with the number of rows.
+- `share_x`, `share_y` (default True): the panels share their limits (computed over all of them, so that the panels
+  can be compared); with False, each panel has its own.
+- `panel_labels`: True for "(a) corpus = value", a format string with the fields `letter`, `index`, `value` and
+  `column` (``"({letter}) {value}"``), a function ``value -> title``, or False for no titles.
+- `facet_order`: list with the order of the panels (default: the natural order of the values).
+- `facet_legend`: "shared" (default), one legend above the panels, with the series of the groups; "each", a legend
+  inside every panel; None, no legend.
+
+Groups appear in the same order in every panel (`group_name_order`, or else the natural order), and counts are not
+shown in their names, since they would differ from panel to panel. A column with more than 12 distinct values
+(`max_facet_count`) or that does not exist is an error that names it. The analysis tables of each panel are written to
+their own subfolder of the analysis folder, and the returned dataframe has all the panels, in the column `facet_value`.
+
+
+.. _sec_multi_group_by:
+
+Groups defined by several columns
+---------------------------------
+
+`group_by` can be a list of columns, e.g. ``group_by=["task_label", "type_name"]``: there is a group for each
+combination. Their names are written as "BZIP2 level 5, u16le" (never as the text of a tuple) in row labels, legends
+and titles; the separator is `group_label_separator` (default ``", "``). File names and analysis tables keep the names
+they always had. `baseline` and `group_name_order` accept a group as a tuple (``("LZMA level 1", "u8be")``), by its
+label (``"LZMA level 1, u8be"``) or as the text of the tuple.
+
+With ``group_layout="auto"`` (default) the groups are also distributed according to the kind of plot; the first column
+is the first level and the others, joined, the second level:
+
+- ``enb.Boxplot`` and ``enb.Bars``: the rows of a value of the first level form a cluster, with a gap between clusters
+  and its name written once, centered on its rows. Rows are colored by the second level, so that the color means
+  the same in all the clusters, and there is one legend for it.
+- ``enb.Scatter``, ``enb.Line`` and ``enb.DictLine``: all the groups are drawn in one subplot, colored by the first level and
+  with the marker of the second level; two legends above the plot show the levels separately.
+- ``enb.Histogram`` (when it is the only plot of the request and `group_by` has two columns): the values of the second
+  level are the panels (see :ref:`sec_facets`) and the first level the groups of each panel.
+
+With ``group_layout="flat"``, or one column, groups are laid out as before (one row, color or marker per group; only the
+labels are cleaned). The automatic layouts are not used with `facet_by` or with a histogram with more than two columns or
+with a baseline, which keep the flat layout.
+
+.. code-block:: python
+
+    analysis.plot(enb.Boxplot("bpppc", group_by=["task_label", "type_name"], fig_width=3.5))
+    analysis.plot(enb.Scatter("size_bytes", "bpppc", group_by=["task_label", "type_name"], fig_width=3.5))
+
+.. figure:: _static/multi_group_by_boxplot.png
+
+   Output of ``doc/multi_group_by_example.py`` (synthetic data, `ieee` style, 3.5 in wide).
+
+.. figure:: _static/multi_group_by_scatter.png
+
 
 Customizing plot appearance
 ---------------------------
