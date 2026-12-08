@@ -429,7 +429,7 @@ class RayOptions:
     @OptionsBase.property("ssh_csv", type=str, default=None)
     def ssh_cluster_csv_path(self, value):
         """Path to the CSV file containing a enb ssh cluster configuration.
-        See https://miguelinux314.github.io/experiment-notebook/installation.html.
+        See https://miguelinux314.github.io/experiment-notebook/cluster_setup.html.
         None means no cluster, also when an `enb.ini` file selects one.
         """
         if value is None:
@@ -502,7 +502,7 @@ class RayOptions:
     @OptionsBase.property(action=_singleton_cli.PositiveIntegerAction)
     def ray_port(self, value):
         """Ray port and first port that need to be open in case a cluster
-        is to be set up. Refer to https://miguelinux314.github.io/experiment-notebook/installation.html
+        is to be set up. Refer to https://miguelinux314.github.io/experiment-notebook/cluster_setup.html
         for further information on this.
         """
         _singleton_cli.PositiveIntegerAction.assert_valid_value(value)

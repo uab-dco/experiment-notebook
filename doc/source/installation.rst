@@ -58,18 +58,8 @@ Additional information on plugins specific for image compression is provided in 
 Cluster installation
 ^^^^^^^^^^^^^^^^^^^^
 
-If you would like multi-computer parallelization, please install the `ray` python library as well
-as the `ssh` (server and client), `sshfs` and `vde2` (for the `dpipe` command) packages.
-
-On Debian, Ubuntu and derivatives this can be achieved by:
-
-.. code-block:: bash
-
-    pip install ray[default]
-    sudo apt install openssh-client openssh-server sshfs vde2
-
-The `enb` library will show a warning and proceed locally if any of these tools are not available.
-Please see :doc:`cluster_setup` for full information on how to set up a cluster.
+Running on several computers is done with ``enb run --ssh_csv`` (see :doc:`cluster_setup`): the requirements of each
+computer, and what to do when one of them is missing, are listed there.
 
 
 Windows and MacOS
