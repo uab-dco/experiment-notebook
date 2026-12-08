@@ -282,7 +282,8 @@ $ enb clean       # when you are done: free the disk
         title="Interrupted? Run it again",
         lexer=None, code=None,
         side='''<p class="enb-session-line">Stopped with Ctrl-C at 500 of 1200 rows: nothing is lost; run it again and it continues from what was saved</p>
-<img class="enb-execution" src="_static/frontpage/interrupted.gif" alt="enb run -v interrupted at 500 rows, then run again: 500 rows loaded, the rest computed">'''),
+<img class="enb-execution" src="_static/frontpage/interrupted.gif" alt="enb run -v interrupted at 500 rows, then run again: 500 rows loaded, the rest computed">
+<p class="enb-session-line">Results are saved every 15 minutes by default; change it with <code>enb run --save_period 60</code> (seconds). A shorter period loses less work if a run is killed, a longer one spends less time saving.</p>'''),
     "sessions": dict(
         title="Add data, run again",
         lexer=None, code=None,

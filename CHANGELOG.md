@@ -2,6 +2,7 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- Documentation: the multisession panel of the front page explains `save_period` (results saved every 15 minutes by default, `--save_period` in seconds).
 - **New (cohorts from iterables):** the cohorts of an `enb.Dataset` can be defined by an iterable of globs or paths (list, set, generator, pandas Series; relative to the root or absolute; a path named explicitly is included even if it is hidden) or by a function without arguments that returns one and is called every time the files are needed; an iterator or generator is read once.
 - **New (option `--cohort`):** `enb run 1 --cohort scenes,masks` (or `cohort` in an `enb.ini`) restricts every `enb.Dataset` of the stage to those cohorts; a dataset that has none of the names is an error that lists its cohorts. A cohort chosen in the code (`data["scenes"]`) is not affected.
 - **Change (`enb install --list`):** the tag `image` is folded into `compression` (as `codec` and `data compression` were): the category list has one less entry, and `enb install --list image` still works as a filter.
