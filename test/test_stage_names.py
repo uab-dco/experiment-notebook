@@ -58,6 +58,25 @@ class TestStageNames(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No stage matches"):
             enb.project.select_stages(stages, "unknown")
 
+    def test_a_stage_runs_from_the_project_root_and_imports_its_modules(self):
+        import subprocess
+        import sys
+        touch(self.folder)
+        with open(os.path.join(self.folder, "common.py"), "w", encoding="utf-8") as file:
+            file.write("VALUE = 42\n")
+        with open(os.path.join(self.folder, "s0_stage.py"), "w", encoding="utf-8") as file:
+            file.write("import os\nimport enb\nimport common\nprint('CWD', os.path.realpath(os.getcwd()), common.VALUE)\n")
+        elsewhere = tempfile.mkdtemp()
+        try:
+            result = subprocess.run([sys.executable, os.path.join(self.folder, "s0_stage.py")], cwd=elsewhere,
+                                    capture_output=True, text=True, timeout=300, check=False,
+                                    env=dict(os.environ, PYTHONPATH=os.path.dirname(os.path.dirname(
+                                        os.path.abspath(__file__)))))
+        finally:
+            os.rmdir(elsewhere)
+        self.assertEqual(0, result.returncode, result.stderr[-1500:])
+        self.assertIn(f"CWD {os.path.realpath(self.folder)} 42", result.stdout.replace("\x1b[0m", ""))
+
     def test_run_reports_the_mix_instead_of_failing(self):
         touch(self.folder, "s0_a.py", "stage1_b.py")
         self.assertEqual(1, enb.project.run_project(project_dir=self.folder, dry_run=True))
