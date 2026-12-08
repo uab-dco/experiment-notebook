@@ -131,18 +131,48 @@ a.icon.icon-home {
     .enb-cards { grid-template-columns: 1fr; }
     .enb-card-wide { grid-column: auto; }
 }
-/* Front page: glance section and 2-column cards */
+/* Front page: use the whole width (modern browsers; others keep the normal width) */
+body:has(.enb-hero) .wy-nav-content { max-width: none; }
 .enb-section { margin-top: 1.2em; }
-.enb-cards-2 { grid-template-columns: repeat(2, 1fr); }
-.enb-glance { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.2em; margin-bottom: 1.5em; }
+.enb-cards-4 { grid-template-columns: repeat(4, 1fr); }
+.enb-glance { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 1.5em; margin-bottom: 1.5em; align-items: start; }
 .enb-glance h3 { margin: 0 0 0.4em 0; font-size: 1em; color: #835b96; }
-.enb-glance img { width: 100%; border-radius: 6px; border: 1px solid #e1e4e5; margin-bottom: 0.5em; }
-.enb-glance .highlight pre { overflow-x: auto; font-size: 0.8em; line-height: 1.35; margin: 0 0 0.5em 0; }
+.enb-glance .highlight pre { overflow-x: auto; font-size: 0.82em; line-height: 1.4; margin: 0 0 0.5em 0; }
 .enb-glance p { color: #4e4a4a; font-size: 0.92em; margin: 0.3em 0 0 0; }
 .enb-glance-progress { grid-column: 1 / span 2; }
-.enb-glance-out img { width: 100%; }
-@media (max-width: 800px) {
-    .enb-glance, .enb-cards-2 { grid-template-columns: 1fr; }
+.enb-scroll-x { overflow-x: auto; }
+.enb-scroll-x img { display: block; margin: 0 auto; max-width: 100%; border-radius: 6px; }
+/* Carousel */
+.enb-carousel { position: relative; background: #ffffff; border: 1px solid #e1e4e5; border-radius: 8px; overflow: hidden; }
+.enb-slides { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.enb-slides::-webkit-scrollbar { display: none; }
+.enb-slides figure { flex: 0 0 100%; scroll-snap-align: start; margin: 0; padding: 0.6em 0.6em 2.4em 0.6em; box-sizing: border-box; }
+.enb-slides img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: contain; background: #ffffff; }
+.enb-slides figcaption { text-align: center; color: #3f3f3f; font-size: 0.9em; margin-top: 0.3em; }
+.enb-slides figcaption span { color: #835b96; }
+.enb-prev, .enb-next {
+    position: absolute; top: 40%; transform: translateY(-50%); border: none; cursor: pointer; font-size: 1.4em;
+    width: 2em; height: 2em; border-radius: 50%; background: rgba(63, 63, 63, 0.65); color: #f3ac05;
+}
+.enb-prev { left: 0.5em; }
+.enb-next { right: 0.5em; }
+.enb-prev:hover, .enb-next:hover { background: #3f3f3f; }
+.enb-dots { position: absolute; bottom: 0.7em; left: 0; right: 0; text-align: center; }
+.enb-dots button { width: 0.7em; height: 0.7em; margin: 0 0.25em; padding: 0; border: none; border-radius: 50%; background: #cccccc; cursor: pointer; }
+.enb-dots button.enb-dot-active { background: #835b96; }
+@media (max-width: 1100px) {
+    .enb-cards-4 { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 900px) {
+    .enb-glance { grid-template-columns: minmax(0, 1fr); }
     .enb-glance-progress { grid-column: auto; }
-    .enb-glance-out img { width: 100%; }
+}
+@media (max-width: 600px) {
+    .enb-cards, .enb-cards-4 { grid-template-columns: minmax(0, 1fr); }
+    .enb-hero { padding: 1.2em 1em; gap: 1em; text-align: center; }
+    .enb-hero h1 { font-size: 2em; }
+    .enb-hero-logo { width: 110px; height: 110px; }
+    .enb-button { margin: 0.2em; }
+    .enb-scroll-x img { max-width: none; width: 700px; }
+    .enb-prev, .enb-next { width: 1.7em; height: 1.7em; font-size: 1.1em; }
 }

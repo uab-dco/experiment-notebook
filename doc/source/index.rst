@@ -51,18 +51,50 @@ Experiment Notebook (enb) user manual
           Run the stages of a project with <code>enb run</code>.</p>
      </div>
      <div class="enb-glance-out">
-       <h3>Figures and tables out</h3>
-       <img src="_static/frontpage/out_scatter.png" alt="Scatter plot of lines against words, drawn by enb">
-       <img src="_static/frontpage/out_histogram.png" alt="Histogram of word counts by group, drawn by enb">
-       <p>Plots and <code>.csv</code>/<code>.tex</code> tables, ready for publications.</p>
+       <h3>Figures out</h3>
+       <div class="enb-carousel">
+         <div class="enb-slides">
+         <figure>
+           <img src="_static/frontpage/gallery/histogram.png" alt="Histograms by group" loading="lazy">
+           <figcaption>Histograms by group <span>(ScalarNumericAnalyzer)</span></figcaption>
+         </figure>
+         <figure>
+           <img src="_static/frontpage/gallery/scatter.png" alt="Scatter plot with linear regressions" loading="lazy">
+           <figcaption>Scatter plot with linear regressions <span>(TwoNumericAnalyzer)</span></figcaption>
+         </figure>
+         <figure>
+           <img src="_static/frontpage/gallery/boxplot.png" alt="Boxplots with the individual samples" loading="lazy">
+           <figcaption>Boxplots with the individual samples <span>(ScalarNumericAnalyzer)</span></figcaption>
+         </figure>
+         <figure>
+           <img src="_static/frontpage/gallery/colormap.png" alt="Colormap of a 2D function" loading="lazy">
+           <figcaption>Colormap of a 2D function <span>(ScalarNumeric2DAnalyzer)</span></figcaption>
+         </figure>
+         <figure>
+           <img src="_static/frontpage/gallery/line.png" alt="Lines against a reference group" loading="lazy">
+           <figcaption>Lines against a reference group <span>(TwoNumericAnalyzer)</span></figcaption>
+         </figure>
+         <figure>
+           <img src="_static/frontpage/gallery/dict.png" alt="Dictionary-valued columns (HEVC mode counts)" loading="lazy">
+           <figcaption>Dictionary-valued columns (HEVC mode counts) <span>(DictNumericAnalyzer)</span></figcaption>
+         </figure>
+         </div>
+         <button type="button" class="enb-prev" aria-label="Previous figure">&#10094;</button>
+         <button type="button" class="enb-next" aria-label="Next figure">&#10095;</button>
+         <div class="enb-dots"></div>
+       </div>
+       <p>Plots and <code>.csv</code>/<code>.tex</code> tables, ready for publications. Example data: the Iris data set and
+          small test functions.</p>
      </div>
      <div class="enb-glance-progress">
        <h3>Progress while it runs</h3>
-       <img src="_static/frontpage/live_report.gif" alt="The live progress box of enb with two computers, animated">
+       <div class="enb-scroll-x">
+         <img src="_static/frontpage/live_report.gif" alt="The live progress box of enb with two computers, animated">
+       </div>
      </div>
    </div>
 
-   <div class="enb-cards enb-cards-2">
+   <div class="enb-cards enb-cards-4">
 
      <a class="enb-card" href="experiments.html">
        <svg viewBox="0 0 48 48" aria-hidden="true">

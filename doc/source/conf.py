@@ -112,6 +112,10 @@ html_css_files = [
     'css/enb-rtd.css',
 ]
 
+html_js_files = [
+    'js/enb-carousel.js',
+]
+
 
 #
 html_context = {
