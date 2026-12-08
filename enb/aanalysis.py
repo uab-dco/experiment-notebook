@@ -1386,9 +1386,7 @@ class AnalyzerSummary(enb.atable.SummaryTable):
         _self, group_label, row = args  # pylint: disable=unused-variable
         column_selection = kwargs["column_selection"]
         render_mode = kwargs["render_mode"]
-        if render_mode not in self.analyzer.valid_render_modes:
-            raise ValueError(
-                f"Invalid requested render mode {repr(render_mode)}")
+        _check_render_mode(self.analyzer, render_mode)
 
         raise SyntaxError(
             f"Subclasses must implement this method, "
@@ -1542,6 +1540,25 @@ def _check_target_column(column_name, full_df, target_columns):
             f"Full selection: {repr(target_columns)}")
 
 
+def _check_render_mode(analyzer, render_mode):
+    """Raise a ValueError if render_mode is not one of the valid render modes of the analyzer."""
+    if render_mode not in analyzer.valid_render_modes:
+        raise ValueError(f"Invalid requested render mode {repr(render_mode)}")
+
+
+def _group_avg_tuples(plds_by_group, first_value):
+    """List of (group, first_value(plottable data of the group)), with 0 for the empty groups, where first_value
+    raises an IndexError."""
+    group_avg_tuples = []
+    for group, plds in plds_by_group.items():
+        try:
+            group_avg_tuples.append((group, first_value(plds)))
+        except IndexError:
+            # Empty group
+            group_avg_tuples.append((group, 0))
+    return group_avg_tuples
+
+
 def _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_name, axis):
     """Unless they are already in column_kwargs, set its `<axis>_min` and `<axis>_max` entries to the plot_min and
     plot_max of the column in column_to_properties, or else to the minimum and maximum found in summary_df."""
@@ -1616,35 +1633,20 @@ class ScalarNumericAnalyzer(Analyzer):
             self.get_render_column_name(column_selection=column_selection,
                                         selected_render_mode=render_mode)]
 
+        # The average of each group is found differently in each mode, and each mode has its own method
         if render_mode == "histogram":
-            group_avg_tuples = []
-            for group, plds in plds_by_group.items():
-                try:
-                    group_avg_tuples.append(
-                        (group, [p.x_values[0] for p in plds if
-                                 isinstance(p, plotdata.ScatterData)][0]))
-                except IndexError:
-                    # Empty group
-                    group_avg_tuples.append((group, 0))
-
+            group_avg_tuples = _group_avg_tuples(
+                plds_by_group,
+                lambda plds: [p.x_values[0] for p in plds if isinstance(p, plotdata.ScatterData)][0])
+            fun = self.update_render_kwargs_one_case_histogram
         elif render_mode == "hbar":
-            group_avg_tuples = []
-            for group, plds in plds_by_group.items():
-                try:
-                    group_avg_tuples.append((group, plds[0].y_values[0]))
-                except IndexError:
-                    # Empty group
-                    group_avg_tuples.append((group, 0))
+            group_avg_tuples = _group_avg_tuples(plds_by_group, lambda plds: plds[0].y_values[0])
+            fun = self.update_render_kwargs_one_case_hbar
         elif render_mode == "boxplot":
-            group_avg_tuples = []
-            for group, plds in plds_by_group.items():
-                try:
-                    group_avg_tuples.append(
-                        (group, [p.x_values[0] for p in plds
-                                 if isinstance(p, plotdata.ErrorLines)][0]))
-                except IndexError:
-                    # Empty group
-                    group_avg_tuples.append((group, 0))
+            group_avg_tuples = _group_avg_tuples(
+                plds_by_group,
+                lambda plds: [p.x_values[0] for p in plds if isinstance(p, plotdata.ErrorLines)][0])
+            fun = self.update_render_kwargs_one_case_boxplot
         else:
             raise ValueError(f"Unsupported render mode {render_mode}")
 
@@ -1663,12 +1665,6 @@ class ScalarNumericAnalyzer(Analyzer):
                     pass
                 column_kwargs["group_name_order"].append(group_name)
 
-        if render_mode == "histogram":
-            fun = self.update_render_kwargs_one_case_histogram
-        elif render_mode == "hbar":
-            fun = self.update_render_kwargs_one_case_hbar
-        else:
-            fun = self.update_render_kwargs_one_case_boxplot
         return fun(
             column_selection=column_selection,
             reference_group=reference_group,
@@ -2083,9 +2079,7 @@ class ScalarNumericSummary(AnalyzerSummary):
         render_mode = kwargs["render_mode"]
         column_series = group_df[column_name].copy()
 
-        if render_mode not in _self.analyzer.valid_render_modes:
-            raise ValueError(
-                f"Invalid requested render mode {repr(render_mode)}")
+        _check_render_mode(_self.analyzer, render_mode)
         assert render_mode == "histogram"
 
         # Set the analysis range based on column properties if provided,
@@ -2214,9 +2208,7 @@ class ScalarNumericSummary(AnalyzerSummary):
         render_mode = kwargs["render_mode"]
         column_series = group_df[column_name]
 
-        if render_mode not in _self.analyzer.valid_render_modes:
-            raise ValueError(
-                f"Invalid requested render mode {repr(render_mode)}")
+        _check_render_mode(_self.analyzer, render_mode)
         assert render_mode == "hbar"
 
         finite_only_series = self.remove_nans_and_report(column_series, column_name, group_label)
@@ -2244,9 +2236,7 @@ class ScalarNumericSummary(AnalyzerSummary):
         render_mode = kwargs["render_mode"]
         column_series = group_df[column_name]
 
-        if render_mode not in _self.analyzer.valid_render_modes:
-            raise ValueError(
-                f"Invalid requested render mode {repr(render_mode)}")
+        _check_render_mode(_self.analyzer, render_mode)
         assert render_mode == "boxplot"
 
         finite_only_series = self.remove_nans_and_report(column_series, column_name, group_label)
@@ -2749,9 +2739,7 @@ class TwoNumericSummary(ScalarNumericSummary):
         reference_group = kwargs["reference_group"]
         x_column_series = group_df[x_column_name]
         y_column_series = group_df[y_column_name]
-        if render_mode not in _self.analyzer.valid_render_modes:
-            raise ValueError(
-                f"Invalid requested render mode {repr(render_mode)}")
+        _check_render_mode(_self.analyzer, render_mode)
 
         plds_this_case = []
         if render_mode == "scatter":
@@ -3214,9 +3202,7 @@ class DictNumericSummary(AnalyzerSummary):
         _self, group_label, row = args  # pylint: disable=unused-variable
         column_name = kwargs["column_selection"]
         render_mode = kwargs["render_mode"]
-        if render_mode not in _self.analyzer.valid_render_modes:
-            raise ValueError(
-                f"Invalid requested render mode {repr(render_mode)}")
+        _check_render_mode(_self.analyzer, render_mode)
 
         # Only one mode is supported in this version of enb
         assert render_mode == "line"
@@ -3504,9 +3490,7 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
         y_column_series = group_df[y_column_name].apply(float)
         data_column_series = group_df[data_column_name].apply(float)
 
-        if render_mode not in _self.analyzer.valid_render_modes:
-            raise ValueError(
-                f"Invalid requested render mode {repr(render_mode)}")
+        _check_render_mode(_self.analyzer, render_mode)
 
         common_range = np.array(
             [list(self.column_to_min_max[x_column_name]),
