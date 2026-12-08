@@ -32,9 +32,8 @@ class EntropyCodecComparisonTemplate(enb.plugins.Template):
         if os.path.exists(target_enb_ini) and not options.force:
             enb.logger.warn(f"File {target_enb_ini} already exists. Not overwriting.")
         else:
-            shutil.copyfile(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                                         f"config", "enb.ini"),
-                            os.path.join(installation_dir, f"enb.ini"))
+            # Short enb.ini with the most common options (`enb install enb.full.ini` has them all)
+            enb.plugins.install("enb.ini", installation_dir, overwrite=True, automatic_import=False)
             
         for p in cls.additional_plugins:
             with enb.logger.message_context(f"Installing plugin {repr(p)}"):

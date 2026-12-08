@@ -741,6 +741,7 @@ def _update_ticks_and_grid(column_properties, combine_groups, global_x_max,
             x_tick_label_list = [column_properties.hist_label_dict[x] for x
                                  in x_tick_values]
 
+        subgrid_axis = None  # no minor ticks (and no subgrid) when both axes have custom tick labels
         plt.sca(group_axes)
         plt.xticks(x_tick_list, x_tick_label_list,
                    rotation=x_tick_label_angle)
@@ -767,7 +768,7 @@ def _update_ticks_and_grid(column_properties, combine_groups, global_x_max,
             pass
         if show_grid:
             plt.grid(which="major", axis="both", alpha=grid_alpha)
-        if show_subgrid:
+        if show_subgrid and subgrid_axis is not None:
             plt.grid(which="minor", axis=subgrid_axis, alpha=subgrid_alpha)
 
     return semilog_y

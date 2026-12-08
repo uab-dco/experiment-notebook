@@ -16,8 +16,10 @@ include enb/config/aini.py
 include enb/config/aoptions.py
 include enb/config/contrib_sha256.csv
 include enb/config/enb.ini
+include enb/config/enb_ini_short.template
 include enb/config/__init__.py
 include enb/config/mpl_styles/README.md
+include enb/config/mpl_styles/ieee
 include enb/config/mpl_styles/single_column
 include enb/config/mpl_styles/slides
 include enb/config/mpl_styles/two_columns
@@ -245,6 +247,7 @@ include enb/plugins/template_cluster_config/__plugin__.py
 include enb/plugins/template_colors/colors-dark.ini
 include enb/plugins/template_colors/colors-default.ini
 include enb/plugins/template_colors/__plugin__.py
+include enb/plugins/template_enb_full_ini/__plugin__.py
 include enb/plugins/template_enb_ini/__plugin__.py
 include enb/plugins/template_entropy_codec_comparison/datasets/image_u8be-1x256x128.raw
 include enb/plugins/template_entropy_codec_comparison/entropy_codec_comparison.py.enbt

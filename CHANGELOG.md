@@ -2,6 +2,9 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **New `ieee` plot style** (`style_list = ["ieee"]`): Times-like 8 pt text inside the figures, embedded TrueType fonts and thin lines for IEEE publications; use it with `fig_width = 3.5` (one column) or `7.16`, `show_grid` and `show_subgrid`.
+- **Fix:** `show_subgrid` raised `UnboundLocalError` when both axes had custom tick labels.
+- **`enb install enb.ini` installs a short enb.ini** with the most common options (all commented out, including an IEEE snippet); `enb install enb.full.ini` installs the complete one (every option) as `enb.ini`. The experiment templates now install the short one instead of the complete file.
 - **Fix (`-h` of every enb script crashed):** the help of `--ram_fraction` had an unescaped `%`, so `python script.py -h` raised `TypeError: %o format`. A test now formats the help of every option.
 - **Fix (clean installs failed to write the `.tex` summaries):** `jinja2` is a core dependency again: pandas' `DataFrame.style`, used by every analyzer to write its `.tex` summary, needs it (it had been moved to the template plugin only).
 - **Fix (options):** a leftover decorator made `GeneralOptions` lose its group decoration (it decorated an unused helper, `_str_to_bool`, which is removed).

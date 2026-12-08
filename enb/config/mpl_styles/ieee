@@ -1,0 +1,35 @@
+# Figures for IEEE publications (Transactions, journals and conferences).
+# - Text inside the plots (axis labels, tick labels, legend, annotations) is set in a Times-like serif face at 8 pt,
+#   the size of IEEE's figure captions, so that it stays legible at the final printed size.
+# - Fonts are embedded as TrueType (42), as IEEE's PDF eXpress requires (no Type 3 fonts).
+# - Thin lines and ticks suited to the printed size.
+# Figure sizes are not part of a matplotlib style: use fig_width = 3.5 (one column) or fig_width = 7.16 (full page
+# width), in inches, and show_grid = True, show_subgrid = True, for example in your enb.ini (see `enb install enb.ini`).
+font.family          : serif
+font.serif           : Times New Roman, Times, Nimbus Roman, Nimbus Roman No9 L, Tinos, Liberation Serif, STIXGeneral, DejaVu Serif
+mathtext.fontset     : stix
+font.size            : 8
+axes.labelsize       : 8
+axes.titlesize       : 8
+xtick.labelsize      : 8
+ytick.labelsize      : 8
+legend.fontsize      : 8
+figure.titlesize     : 8
+legend.frameon       : false
+axes.linewidth       : 0.5
+lines.linewidth      : 1.0
+lines.markersize     : 4
+patch.linewidth      : 0.5
+xtick.major.width    : 0.5
+ytick.major.width    : 0.5
+xtick.minor.width    : 0.4
+ytick.minor.width    : 0.4
+xtick.major.size     : 3
+ytick.major.size     : 3
+xtick.minor.size     : 1.5
+ytick.minor.size     : 1.5
+grid.linewidth       : 0.4
+pdf.fonttype         : 42
+ps.fonttype          : 42
+savefig.transparent  : true
+savefig.dpi          : 300
