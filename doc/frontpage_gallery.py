@@ -129,8 +129,8 @@ GOALS = {
     "table": "LaTeX tables for the paper, and CSV",
     "ieee": "The same figure, IEEE journal style",
     "store_blocks": "Standard Parquet, saved as you compute",
-    "store_copy": "Copy the folder; read it anywhere",
-    "layout": "Containerized stages, anyone can run them again",
+    "store_copy": "Copy the folder; read it on any platform",
+    "layout": "Anyone can run it again, in the same container",
     "resume": "New datasets: only their rows are computed",
     "session1": "Session 1: the first 1200 images are computed",
     "session2": "Session 2, later: 100 new images are added; the 1200 stored rows load at once, only the new ones are computed",
@@ -141,26 +141,22 @@ GIF = '<img src="_static/frontpage/live_report.gif" alt="The live progress box o
 # Slides that do not run code: their own code-like text (lexer: text, or bash) and html at the side.
 OTHER_SLIDES = {
     "layout": dict(
-        title="A project is a folder of stages, run in a container",
-        lexer="text", label="Project and commands",
+        title="A project is a folder, run in a container",
+        lexer="text", label="Project and command",
         code='''\
 my_project/
-    dependencies.txt     # pinned once
-    s0_make_data.py
-    s1_experiment.py
-    s2_plots.py
+    dependencies.txt     # versions, pinned once
+    s0_experiment.py
     datasets/
     persistence/         # Parquet
-    plots/
+    plots/               # PDF, PNG
 
-$ enb run          # every stage, in order, in a container
-$ enb run s1       # only one
-$ enb clean        # remove what enb run keeps
+$ enb run                # in a container, the same everywhere
 ''',
         side='''<ul class="enb-points">
-  <li><strong>Containerized runs:</strong> every stage runs in the same podman or docker image, built from <code>dependencies.txt</code>.</li>
-  <li><strong>Standard formats:</strong> results are Parquet, CSV and LaTeX; plots are PDF and PNG.</li>
-  <li>The same project runs on one computer or on a cluster: <code>enb run --ssh_csv</code>.</li>
+  <li><strong>Containerized runs:</strong> the same podman or docker image, built from <code>dependencies.txt</code>, for everyone.</li>
+  <li><strong>Multiplatform results:</strong> Parquet and CSV open on Linux, macOS and Windows, in pandas, R, Spark or DuckDB.</li>
+  <li><strong>Standard formats and libraries:</strong> Parquet, CSV and LaTeX; pandas, numpy and matplotlib.</li>
 </ul>'''),
     "resume": dict(
         title="New datasets: reuse everything already computed",
@@ -170,7 +166,8 @@ $ enb run s0     # the first 1200 images
 $ cp more/* datasets/
 $ enb run s0     # 1200 rows loaded at once,
                  # only the 100 new ones computed
-$ enb run s1     # analysis of all 1300
+$ enb run s1     # analysis of all 1300: one stage only
+$ enb clean      # when you are done: free the disk
 ''',
         side='''<ul class="enb-points">
   <li>Work in sessions: run a part, look at it, add more.</li>
@@ -368,7 +365,7 @@ def slide_html(title, code_html, side_html, output=None, wide=False, goal=None, 
 
 PANEL_TITLES = {
     "flexible": "Flexible: any computer-based experiment",
-    "reproducible": "Reproducible: containerized runs, standard formats",
+    "reproducible": "Reproducible: containers, multiplatform results, standard formats and libraries",
     "plotting": "Plotting: ready for publications",
     "multisession": "Multisession: live progress, compute only what is new",
 }

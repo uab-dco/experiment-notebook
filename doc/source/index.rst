@@ -14,7 +14,7 @@ Experiment Notebook (enb) user manual
      <p class="enb-tagline">Reproducible computer experiments</p>
      <div class="enb-features" role="tablist">
        <button type="button" class="enb-feature enb-feature-active" data-panel="flexible"><strong>Flexible</strong><span>any computer-based experiment</span></button>
-       <button type="button" class="enb-feature" data-panel="reproducible"><strong>Reproducible</strong><span>containerized runs, standard formats</span></button>
+       <button type="button" class="enb-feature" data-panel="reproducible"><strong>Reproducible</strong><span>containers, any platform, standard formats</span></button>
        <button type="button" class="enb-feature" data-panel="plotting"><strong>Plotting</strong><span>ready for publications</span></button>
        <button type="button" class="enb-feature" data-panel="multisession"><strong>Multisession</strong><span>live progress, compute only what is new</span></button>
      </div>

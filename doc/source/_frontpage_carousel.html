@@ -46,28 +46,24 @@
 </div>
 </div>
 <div class="enb-panel" data-panel="reproducible">
-<h2 class="enb-panel-title">Reproducible: containerized runs, standard formats</h2>
+<h2 class="enb-panel-title">Reproducible: containers, multiplatform results, standard formats and libraries</h2>
 <div class="enb-carousel">
 <div class="enb-slides">
 <figure class="enb-slide enb-slide-stack">
-  <h3 class="enb-slide-title enb-slide-title-wide" title="A project is a folder of stages, run in a container">Containerized stages, anyone can run them again</h3>
-  <div class="enb-slide-code"><div class="enb-section">Project and commands</div><div class="highlight"><pre><span></span>my_project/
-    dependencies.txt     # pinned once
-    s0_make_data.py
-    s1_experiment.py
-    s2_plots.py
+  <h3 class="enb-slide-title enb-slide-title-wide" title="A project is a folder, run in a container">Anyone can run it again, in the same container</h3>
+  <div class="enb-slide-code"><div class="enb-section">Project and command</div><div class="highlight"><pre><span></span>my_project/
+    dependencies.txt     # versions, pinned once
+    s0_experiment.py
     datasets/
     persistence/         # Parquet
-    plots/
+    plots/               # PDF, PNG
 
-$ enb run          # every stage, in order, in a container
-$ enb run s1       # only one
-$ enb clean        # remove what enb run keeps
+$ enb run                # in a container, the same everywhere
 </pre></div></div>
   <div class="enb-slide-plot"><ul class="enb-points">
-  <li><strong>Containerized runs:</strong> every stage runs in the same podman or docker image, built from <code>dependencies.txt</code>.</li>
-  <li><strong>Standard formats:</strong> results are Parquet, CSV and LaTeX; plots are PDF and PNG.</li>
-  <li>The same project runs on one computer or on a cluster: <code>enb run --ssh_csv</code>.</li>
+  <li><strong>Containerized runs:</strong> the same podman or docker image, built from <code>dependencies.txt</code>, for everyone.</li>
+  <li><strong>Multiplatform results:</strong> Parquet and CSV open on Linux, macOS and Windows, in pandas, R, Spark or DuckDB.</li>
+  <li><strong>Standard formats and libraries:</strong> Parquet, CSV and LaTeX; pandas, numpy and matplotlib.</li>
 </ul></div>
 </figure>
 <figure class="enb-slide enb-slide-stack">
@@ -75,7 +71,7 @@ $ enb clean        # remove what enb run keeps
   <div class="enb-slide-code"><div class="enb-section">Files on disk</div><div class="highlight"><pre><span></span>persistence/
     MyExperiment.parquet/
         _manifest.json                        2.1 KB
-        block_9971664abf984b0e85fefff5570986b1.parquet   18.0 KB
+        block_9444bf7c30fa4f2c839d6483c03a915b.parquet   18.0 KB
 </pre></div></div>
   <div class="enb-slide-plot"><div class="enb-section">How it is stored</div><svg viewBox="0 0 560 270" role="img" aria-label="A table is a folder with a manifest and immutable Parquet blocks" class="enb-diagram">
   <rect x="8" y="8" width="544" height="254" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
@@ -91,7 +87,7 @@ $ enb clean        # remove what enb run keeps
 </svg></div>
 </figure>
 <figure class="enb-slide enb-slide-stack">
-  <h3 class="enb-slide-title enb-slide-title-wide" title="Copy the folder, and anything that reads Parquet can use it">Copy the folder; read it anywhere</h3>
+  <h3 class="enb-slide-title enb-slide-title-wide" title="Copy the folder, and anything that reads Parquet can use it">Copy the folder; read it on any platform</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
 
 <span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_parquet</span><span class="p">(</span><span class="s2">"persistence/MyExperiment.parquet"</span><span class="p">)</span>
@@ -231,7 +227,8 @@ $ enb clean        # remove what enb run keeps
 $<span class="w"> </span>cp<span class="w"> </span>more/*<span class="w"> </span>datasets/
 $<span class="w"> </span>enb<span class="w"> </span>run<span class="w"> </span>s0<span class="w">     </span><span class="c1"># 1200 rows loaded at once,</span>
 <span class="w">                 </span><span class="c1"># only the 100 new ones computed</span>
-$<span class="w"> </span>enb<span class="w"> </span>run<span class="w"> </span>s1<span class="w">     </span><span class="c1"># analysis of all 1300</span>
+$<span class="w"> </span>enb<span class="w"> </span>run<span class="w"> </span>s1<span class="w">     </span><span class="c1"># analysis of all 1300: one stage only</span>
+$<span class="w"> </span>enb<span class="w"> </span>clean<span class="w">      </span><span class="c1"># when you are done: free the disk</span>
 </pre></div></div>
   <div class="enb-slide-plot"><ul class="enb-points">
   <li>Work in sessions: run a part, look at it, add more.</li>
