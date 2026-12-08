@@ -7,9 +7,9 @@ Installation
 
 .. code-block:: bash
 
-   python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+   python3 -m venv .venv && source .venv/bin/activate    # Windows: .venv\Scripts\activate
    pip install enb
-   enb install --list                                     # codecs, templates and examples you can add
+   enb install --list                                      # the codecs and templates you can add
 
 Needs Python 3.10 or newer. If something goes wrong, or you need a container engine or a compiler, read on.
 
