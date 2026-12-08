@@ -310,6 +310,83 @@ open("count.txt", "w").write(str(len(data)))
         self.assertIn("scenes: 2 files", output)
         self.assertIn("1 of 1 scripts checked fine", output)
 
+    def test_check_reports_what_the_tables_have_stored(self):
+        env = {enb.declarative.CHECK_ENV: "1"}
+        result = run_script(self.folder, SCRIPT % ("", ""), env=env)
+        self.assertIn("Table T: nothing stored yet", result.stdout)
+        run_script(self.folder, SCRIPT % ("df = table.get_df(target_indices=data.files())", ""))
+        result = run_script(self.folder, SCRIPT % ("df = table.get_df(target_indices=data.files())", ""), env=env)
+        self.assertEqual(0, result.returncode, result.stderr[-2000:])
+        self.assertIn("Table T: 4 rows stored", result.stdout)
+        self.assertIn("all the columns are stored", result.stdout)
+        # A column defined after the rows were stored is reported as pending
+        text = SCRIPT.replace("    def column_kind", "    def column_double(self, index, row):\n        return 2 * row['size']\n\n"
+                                                        "    def column_kind")
+        result = run_script(self.folder, text % ("", ""), env=env)
+        self.assertIn("new columns to compute: double", result.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "counter.txt")) and self.counter() > 4)
+
+    def test_the_checklist_follows_the_work_done(self):
+        env = {enb.declarative.CHECK_ENV: "1"}
+        script = SCRIPT % ("df = table.get_df(target_indices=data.files())", "")
+        result = run_script(self.folder, script, env=env)
+        self.assertIn("[ ] table T computed (nothing stored yet)", result.stdout)
+        self.assertIn("[ ] plot Boxplot('size') drawn (1 of 1 figure files missing)", result.stdout)
+        self.assertIn("[?] no report or slides", result.stdout)
+        # A report whose PDF does not exist, then one that is up to date
+        os.makedirs(os.path.join(self.folder, "slides"))
+        tex = os.path.join(self.folder, "slides", "talk.tex")
+        with open(tex, "w") as file:
+            file.write("\\documentclass{beamer}\n")
+        run_script(self.folder, script)
+        result = run_script(self.folder, script, env=env)
+        self.assertIn("[?] table T has 4 rows stored", result.stdout)
+        self.assertIn("[x] plot Boxplot('size') drawn", result.stdout)
+        self.assertIn("[ ] slides/talk.tex built (no PDF yet)", result.stdout)
+        with open(os.path.join(self.folder, "slides", "talk.pdf"), "wb") as file:
+            file.write(b"%PDF")
+        result = run_script(self.folder, script, env=env)
+        self.assertIn("[x] slides/talk.tex built (up to date)", result.stdout)
+
+    def test_unknown_options_and_columns_fail_when_the_plot_is_declared(self):
+        for plot, expected in (('enb.Scatter("size", "half", legend_colum_count=2)', "Did you mean 'legend_column_count'"),
+                               ('enb.Boxplot("size", group_by="kidn")', "Did you mean 'kind'"),
+                               ('enb.Boxplot("sise")', "Did you mean 'size'")):
+            with self.subTest(plot=plot):
+                result = run_script(self.folder, SCRIPT % ("", f"analysis.plot({plot})"))
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(expected, result.stderr)
+                self.assertEqual([], self.figures())
+        # `enb check` reports them as well, without stopping the script
+        text = SCRIPT % ("", "") + "\nanalysis.plots.append((enb.Boxplot('sise'), None))\n"
+        result = run_script(self.folder, text, env={enb.declarative.CHECK_ENV: "1"})
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("ERROR Boxplot: 'sise' is not a column", result.stdout)
+
+    def test_plots_that_would_overwrite_each_other_get_their_own_folders(self):
+        extra = ('analysis.plot(enb.Boxplot("size", group_by="kind", baseline="scene", where="size < 5000"))\n'
+                 'analysis.plot(enb.Boxplot("size", group_by="kind", baseline="scene", where="size < 2000"), name="small")')
+        result = run_script(self.folder, SCRIPT % ("", extra))
+        self.assertEqual(0, result.returncode, result.stderr[-2000:])
+        folders = sorted({os.path.relpath(base, os.path.join(self.folder, "plots"))
+                          for base, _, names in os.walk(os.path.join(self.folder, "plots"))
+                          for name in names if name.endswith(".png") and "Scalar" in name and "boxplot" in name})
+        self.assertEqual([".", "2", "small"], folders)
+        analysis_folders = sorted(d for d in os.listdir(os.path.join(self.folder, "analysis"))
+                                  if os.path.isdir(os.path.join(self.folder, "analysis", d)))
+        self.assertEqual(["2", "small"], analysis_folders)
+
+    def test_plots_declared_after_run_stage_are_drawn_at_exit(self):
+        later = 'enb.run_stage()\nanalysis.plot(enb.Boxplot("half", name="late"))'
+        result = run_script(self.folder, SCRIPT % ("", later))
+        self.assertEqual(0, result.returncode, result.stderr[-2000:])
+        self.assertEqual(4, len(self.figures()), self.figures())
+
+    def test_sys_exit_with_an_error_does_not_run_the_analysis(self):
+        result = run_script(self.folder, SCRIPT % ("", "import sys\nsys.exit(3)"))
+        self.assertEqual(3, result.returncode)
+        self.assertEqual([], self.figures())
+
 
 if __name__ == '__main__':
     unittest.main()

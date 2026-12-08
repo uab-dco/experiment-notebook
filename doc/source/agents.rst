@@ -137,7 +137,8 @@ Commands for the workflow
      - Use
    * - ``enb check``
      - Run every stage (or the scripts given) in check mode: each stops before computing a table, and the declared
-       datasets are verified. Computes nothing; run it first.
+       datasets are verified, unknown plot options and columns are reported, and each table tells how many of its rows are
+       already stored and which columns are still to compute. Computes nothing; run it first.
    * - ``python3 s1_compress.py -q -v``
      - Pilot on the first file (``-qq`` for two, and so on).
    * - ``enb run -v``

@@ -454,7 +454,8 @@ def check_command(scripts):
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
         lines = [line for line in result.stdout.splitlines() if line.strip()]
         for line in lines:
-            print(f"  {line}")
+            sys.stdout.write(f"  {line}\n")  # not print: the logger would wrap long lines and split the paths
+        sys.stdout.flush()
         if result.returncode != 0:
             failed.append(script)
     print(f"\n{len(scripts) - len(failed)} of {len(scripts)} scripts checked fine" +

@@ -226,6 +226,7 @@ import threading
 import time
 import shutil
 import traceback
+import weakref
 import pandas as pd
 from typing import List
 
@@ -773,6 +774,7 @@ class ATable(metaclass=MetaTable):
         self.dataset = dataset
         self.index = index
         self.csv_support_path = csv_support_path
+        _declared_tables.append(weakref.ref(self))
         if column_to_properties is not None:
             #: The `column_properties` attribute keeps track of what columns
             #: have been defined, and the methods that need to be called to computed them.
@@ -2162,6 +2164,52 @@ class ATable(metaclass=MetaTable):
                 while sync_thread.is_alive():
                     sync_thread.join(0.2)
 
+    def expected_indices(self):
+        """The indices that `get_df()` would compute by default, if they can be known without computing anything
+        (the files of the table's dataset), else None. Used by `enb check`."""
+        files = getattr(getattr(self, "dataset", None), "files", None)
+        return list(files()) if files is not None else None
+
+    def persistence_status(self):
+        """What the persistence of this table has stored, read without computing anything (it can take a while for
+        tables with millions of rows). Returns a dict with: `table`, `persistent` (False if the table is not stored),
+        `folder`, `exists`, `stored_rows`, `size_bytes`, `expected_rows` and `expected_stored` (how many of the rows
+        that `get_df()` would compute by default are already stored; None if that is not known), `new_columns`
+        (defined and not stored: they will be computed for every row), `removed_columns` (stored and no longer
+        defined) and `empty_cells` (the number of empty cells of each stored column, which are computed again) and, if
+        stored, `modified` (time of the last change)."""
+        folder = self.persistence_folder
+        status = dict(table=self.__class__.__name__, persistent=folder is not None, folder=folder, exists=False,
+                      stored_rows=0, size_bytes=0, expected_rows=None, expected_stored=None, new_columns=[],
+                      removed_columns=[], empty_cells={})
+        if folder is None:
+            return status
+        expected = self.expected_indices()
+        if expected is not None:
+            status["expected_rows"] = len(expected)
+        store = enb.persistence_store.get_store(folder=folder, key_column=self.private_index_column,
+                                                block_rows=options.persistence_block_rows)
+        if not store.exists():
+            status["expected_stored"] = 0 if expected is not None else None
+            return status
+        status["exists"] = True
+        try:
+            status["modified"] = os.path.getmtime(store.manifest_path)
+        except OSError:
+            pass
+        status["stored_rows"] = store.row_count
+        status["size_bytes"] = sum(os.path.getsize(store.block_path(entry)) for entry in store.blocks
+                                   if os.path.isfile(store.block_path(entry)))
+        defined = self._persistent_columns()
+        stored = store.columns
+        status["new_columns"] = [c for c in defined if c not in stored]
+        status["removed_columns"] = [c for c in stored if c not in defined]
+        status["empty_cells"] = {c: n for c, n in store.nulls.items() if n and c in defined}
+        if expected is not None:
+            keys = [indices_to_internal_loc(index) for index in expected]
+            status["expected_stored"] = sum(1 for key in keys if store.contains(key))
+        return status
+
     def remove_persistence(self):
         """Delete the persistence of this table: its Parquet folder and its CSV file."""
         folder = self.persistence_folder
@@ -2385,6 +2433,15 @@ class SummaryTable(ATable):
         """
         # pylint: disable=unused-argument,no-self-use
         return index
+
+
+_declared_tables = []
+
+
+def declared_tables():
+    """The tables that were created so far in this process and are still alive, in creation order."""
+    alive = [ref() for ref in _declared_tables]
+    return [table for table in alive if table is not None]
 
 
 def persistence_folder_of(csv_support_path):
