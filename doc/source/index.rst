@@ -27,7 +27,6 @@ Experiment Notebook (enb) user manual
          <a class="enb-button" href="https://github.com/miguelinux314/experiment-notebook">GitHub</a>
        </p>
        <p class="enb-hero-nav">
-         <a href="walkthrough.html">Walkthrough</a>
          <a href="image_compression.html">Image compression</a>
          <a href="command_line_interface.html">Command line</a>
          <a href="cluster_setup.html">Clusters</a>

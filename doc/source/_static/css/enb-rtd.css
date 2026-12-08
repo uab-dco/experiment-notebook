@@ -224,3 +224,8 @@ body:has(.enb-hero) .wy-nav-content { max-width: none; }
     .enb-front { grid-template-columns: minmax(0, 1fr); }
     .enb-front .enb-hero { position: static; }
 }
+@media (max-width: 900px) {
+    .enb-slide { grid-template-columns: minmax(0, 1fr); }
+    .enb-slide figcaption { grid-column: auto; }
+    .enb-main .enb-glance { grid-template-columns: minmax(0, 1fr); }
+}
