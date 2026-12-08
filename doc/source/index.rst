@@ -90,6 +90,7 @@ The code is on `the enb github page <https://github.com/miguelinux314/experiment
 
    installation
    basic_workflow
+   running_stages
    experiments
    analyzing_data
    data_curation
