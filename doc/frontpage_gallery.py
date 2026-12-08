@@ -185,7 +185,7 @@ analysis = enb.Analysis(Frequencies(dataset=enb.Dataset("texts")))
 analysis.plot(enb.DictLine("top_words", group_by="size_class",
                            extra=enb.plotdata.HorizontalLine(5, line_style="--"),
                            modify=lambda ax: ax.annotate(
-                               "the most frequent word", xy=(1, 10), xytext=(2.5, 11),
+                               "the most frequent word", xy=(1, 10), xytext=(2.5, 8.5),
                                arrowprops=dict(arrowstyle="->"))))
 '''),
     ("ieee", "Styles: the same plot for an IEEE paper", "*boxplot*", None, '''\

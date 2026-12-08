@@ -27,8 +27,9 @@ Listing available plugins and templates
 The |enb| library comes packed with several plugins and templates. To access them, use `enb install`.
 In particular, `enb install -h` shows all available options.
 
-Use `enb install --list` to get a list of all available plugins and templates. You can add extra parameters for filtering
-and/or `-v` for extra details.
+Use `enb install --list` to see the categories of the available plugins and templates and how many each has.
+Add a category or any other word to list the matching ones (e.g., `enb install --list compression`), `-v` to list
+the plugins of every category, and `-vv` for more details (authors, URLs, ...).
 
 .. program-output:: bash ../decolorize_plugin_list.sh
 

@@ -132,7 +132,7 @@ $ enb run                # in a container, the same everywhere
   <div class="enb-slide-code"><div class="enb-section">Files on disk</div><div class="highlight"><pre><span></span>persistence/
     MyExperiment.parquet/
         _manifest.json                        2.1 KB
-        block_bb86beff719f4337b7255082766e6773.parquet   35.6 KB
+        block_d7f2615ca9344e828684f1f4e0a4fa6d.parquet   35.6 KB
 </pre></div></div>
   <div class="enb-slide-plot"><div class="enb-section">How it is stored</div><svg viewBox="0 0 560 270" role="img" aria-label="A table is a folder with a manifest and immutable Parquet blocks" class="enb-diagram">
   <rect x="8" y="8" width="544" height="254" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
@@ -307,7 +307,7 @@ $ enb run                # in a container, the same everywhere
 <span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">DictLine</span><span class="p">(</span><span class="s2">"top_words"</span><span class="p">,</span> <span class="n">group_by</span><span class="o">=</span><span class="s2">"size_class"</span><span class="p">,</span>
                            <span class="n">extra</span><span class="o">=</span><span class="n">enb</span><span class="o">.</span><span class="n">plotdata</span><span class="o">.</span><span class="n">HorizontalLine</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="n">line_style</span><span class="o">=</span><span class="s2">"--"</span><span class="p">),</span>
                            <span class="n">modify</span><span class="o">=</span><span class="k">lambda</span> <span class="n">ax</span><span class="p">:</span> <span class="n">ax</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span>
-                               <span class="s2">"the most frequent word"</span><span class="p">,</span> <span class="n">xy</span><span class="o">=</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">10</span><span class="p">),</span> <span class="n">xytext</span><span class="o">=</span><span class="p">(</span><span class="mf">2.5</span><span class="p">,</span> <span class="mi">11</span><span class="p">),</span>
+                               <span class="s2">"the most frequent word"</span><span class="p">,</span> <span class="n">xy</span><span class="o">=</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">10</span><span class="p">),</span> <span class="n">xytext</span><span class="o">=</span><span class="p">(</span><span class="mf">2.5</span><span class="p">,</span> <span class="mf">8.5</span><span class="p">),</span>
                                <span class="n">arrowprops</span><span class="o">=</span><span class="nb">dict</span><span class="p">(</span><span class="n">arrowstyle</span><span class="o">=</span><span class="s2">"-&gt;"</span><span class="p">))))</span>
 </pre></div></div>
   <div class="enb-slide-plot"><div class="enb-section">Output</div><img src="_static/frontpage/gallery/dict.png" alt="Dictionaries: a line for every group, plus anything you want to add"></div>
