@@ -160,14 +160,19 @@ def main_screen(parser, console):
         found.setdefault(getattr(sub, "enb_category", DEFAULT_CATEGORY), []).append((name, first_sentence(summary)))
     order = list(getattr(parser, "enb_category_order", ())) + [c for c in found if c not in
                                                               getattr(parser, "enb_category_order", ())]
-    categories = {c: found[c] for c in order if c in found}
+    command_order = list(getattr(parser, "enb_command_order", ()))
+    categories = {c: sorted(found[c], key=lambda entry: command_order.index(entry[0]) if entry[0] in command_order
+                            else len(command_order)) for c in order if c in found}
     rows = []
     for number, (category, commands) in enumerate(categories.items()):
         rows += ([None] if number else []) + [category] + commands
     console.print()
+    tagline = getattr(parser, "enb_tagline", None)
+    if tagline:
+        console.print(rich.text.Text.from_markup(f"[{STYLE_ACCENT}]{parser.prog}[/][{STYLE_TEXT}]: {tagline}[/]"))
     print_box(console, f"[{STYLE_ACCENT}]Syntax:[/] {parser.prog} [{STYLES_ARGUMENT[0]}]<command>[/] "
                        f"[{STYLE_LABEL}][options][/]", rows_table(rows))
-    if parser.description:
+    if parser.description and not tagline:
         console.print(rich.text.Text(first_sentence(parser.description) + ".", style=STYLE_TEXT), width=box_width(console))
     console.print(rich.text.Text(f"Use `{parser.prog} <command> -h` for the details of a command.",
                                  style=STYLE_LABEL))

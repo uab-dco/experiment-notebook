@@ -51,6 +51,8 @@ def _get_cli_parser():
                     "https://github.com/miguelinux314/experiment-notebook for the full documentation.")
     cli_parser.enb_is_main = True
     cli_parser.enb_category_order = ["Experiments", "Data and plugins", "Help"]
+    cli_parser.enb_command_order = ["run", "check", "touch", "clean"]
+    cli_parser.enb_tagline = "reproducible experiments"
     cli_parser.enb_examples = [
         ("enb run", "run every stage (s<x.y>_*.py or stage<x.y>_*.py) of the working dir in a container"),
         ("enb run 1 -v", "run the stages of group 1, passing -v to the scripts"),
