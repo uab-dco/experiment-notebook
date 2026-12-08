@@ -121,6 +121,29 @@ analyzer.get_df(
 '''),
 ]
 
+# What we are trying to do in each example (shown above it, in plain words)
+GOALS = {
+    "pi": "Goal: estimate pi with random points, using more points each time. The row index is the number of points; each column is something computed from it.",
+    "texts": "Goal: describe a folder of text files. Each file is a row, each method that starts with column_ is a measurement.",
+    "provided": "Goal: which of three lossless codecs compresses our images best? enb runs every codec on every image, checks that the image is recovered exactly, and times it.",
+    "sweep": "Goal: does a higher LZMA level pay off? One task per level, the same images, the same measurements.",
+    "subclass": "Goal: add a measure of our own, the space saved, to that experiment. Only the new column is computed.",
+    "hbar": "Goal: compare the codecs at a glance: the mean bits per sample of each.",
+    "scatter": "Goal: look at the trade-off: bits per sample against compression time, one color per codec.",
+    "boxplot": "Goal: see the spread over the images, not only the mean, and every individual image.",
+    "histogram": "Goal: do 8-bit and 16-bit images behave differently? Distribution of the space saved, per image type.",
+    "line": "Goal: does the entropy of an image predict what a codec reaches? One line per codec.",
+    "colormap": "Goal: see how the compression time depends on two properties of the images at once.",
+    "table": "Goal: the numbers for the paper: compression ratio of each codec on each image type.",
+    "ieee": "Goal: the same figure with the style of an IEEE journal, one column wide.",
+    "store_blocks": "Goal: results you can keep and share. Every table is saved as a folder of Parquet files while it is computed.",
+    "store_copy": "Goal: use the results elsewhere. Copy the folder; pandas, R, Spark or DuckDB read it, and enb continues from it.",
+    "layout": "Goal: a project that anyone can run again: the same stages, in the same container, in the same order.",
+    "progress": "Goal: know what is happening while it runs, on every computer of a cluster.",
+    "resume": "Goal: do not recompute. Run a part first, add data later, and only the new work is done.",
+    "resume_gif": "Goal: see the same thing as it runs: two stages, then more images and a third.",
+}
+
 GIF = '<img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: two stages and one increment">'
 
 # Slides that do not run code: their own code-like text (lexer: text, or bash) and html at the side.
@@ -274,7 +297,7 @@ def run_example(name, pattern, code, show, folder, namespace, hidden=""):
     return figure, output
 
 
-def slide_html(title, code_html, side_html, output=None, wide=False):
+def slide_html(title, code_html, side_html, output=None, wide=False, goal=None):
     code_block = ""
     if code_html:
         code_block = f'<div class="enb-slide-code">{code_html}' \
@@ -282,7 +305,7 @@ def slide_html(title, code_html, side_html, output=None, wide=False):
     return f'''<figure class="enb-slide{" enb-slide-wide" if wide else ""}">
   {code_block}
   <div class="enb-slide-plot">{side_html}</div>
-  <figcaption>{html.escape(title)}</figcaption>
+  <figcaption>{(f'<span class="enb-goal">{html.escape(goal)}</span>' if goal else '')}{html.escape(title)}</figcaption>
 </figure>'''
 
 
@@ -338,18 +361,18 @@ def main():
     html_slides = {}
     for name, (title, code, output, side) in by_name.items():
         if side:
-            html_slides[name] = slide_html(title, highlight(code), side)
+            html_slides[name] = slide_html(title, highlight(code), side, goal=GOALS.get(name))
         else:  # code with its real output, on the left; nothing at the side
-            html_slides[name] = slide_html(title, highlight(code), "", output=output, wide=False)
+            html_slides[name] = slide_html(title, highlight(code), "", output=output, wide=False, goal=GOALS.get(name))
     html_slides["store_blocks"] = slide_html(
         "A table is a folder: a manifest and immutable Parquet blocks (the listing is the real one)",
-        highlight(listing, "text"), SVG_BLOCKS.replace("@STORE@", store))
+        highlight(listing, "text"), SVG_BLOCKS.replace("@STORE@", store), goal=GOALS["store_blocks"])
     html_slides["store_copy"] = slide_html(
         "Copy the folder, and anything that reads Parquet can use it",
-        highlight(read_code), SVG_COPY, output=f"{shape}")
+        highlight(read_code), SVG_COPY, output=f"{shape}", goal=GOALS["store_copy"])
     for name, slide in OTHER_SLIDES.items():
         html_slides[name] = slide_html(slide["title"], highlight(slide["code"], slide["lexer"]) if slide["code"] else "",
-                                       slide["side"], wide=not slide["code"])
+                                       slide["side"], wide=not slide["code"], goal=GOALS.get(name))
     with open(HTML_PATH, "w", encoding="utf-8") as file:
         file.write("".join(carousel_html(key, [html_slides[n] for n in names]) for key, names in PANELS))
     print(f"Wrote {len(PANELS)} panels to {HTML_PATH}")

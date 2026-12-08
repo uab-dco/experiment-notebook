@@ -9,11 +9,11 @@
 
 <span class="n">df</span> <span class="o">=</span> <span class="n">MonteCarloPi</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="p">[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">1000</span><span class="p">,</span> <span class="mi">100000</span><span class="p">])</span>
 </pre></div><pre class="enb-output">    index  estimate
-0      10     2.800
-1    1000     3.036
-2  100000     3.135</pre></div>
+0      10     3.200
+1    1000     3.132
+2  100000     3.150</pre></div>
   <div class="enb-slide-plot"></div>
-  <figcaption>Not only files: an experiment can be anything computable</figcaption>
+  <figcaption><span class="enb-goal">Goal: estimate pi with random points, using more points each time. The row index is the number of points; each column is something computed from it.</span>Not only files: an experiment can be anything computable</figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">TextStats</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">ATable</span><span class="p">):</span>
@@ -31,20 +31,20 @@
 3  texts/text_08.txt     36    284
 4  texts/text_07.txt     58    466</pre></div>
   <div class="enb-slide-plot"></div>
-  <figcaption>A table whose rows are files and whose columns are Python methods</figcaption>
+  <figcaption><span class="enb-goal">Goal: describe a folder of text files. Each file is a row, each method that starts with column_ is a measurement.</span>A table whose rows are files and whose columns are Python methods</figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">codecs</span> <span class="o">=</span> <span class="p">[</span><span class="n">LZ77Huffman</span><span class="p">(),</span> <span class="n">LZMA</span><span class="p">(),</span> <span class="n">BZIP2</span><span class="p">()]</span>
 <span class="n">df</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">icompression</span><span class="o">.</span><span class="n">LosslessCompressionExperiment</span><span class="p">(</span><span class="n">codecs</span><span class="o">=</span><span class="n">codecs</span><span class="p">)</span><span class="o">.</span><span class="n">get_df</span><span class="p">()</span>
 </pre></div><pre class="enb-output">             task_label  bpppc  compression_ratio  compression_time_seconds
-0         BZIP2 level 5  5.572              1.436                     0.003
-1  LZ77 Huffman level 5  6.399              1.250                     0.001
-2          LZMA level 5  5.694              1.405                     0.015
-3         BZIP2 level 5  5.449              1.468                     0.004
-4  LZ77 Huffman level 5  7.278              1.099                     0.001
-5          LZMA level 5  5.748              1.392                     0.014</pre></div>
+0         BZIP2 level 5  5.572              1.436                 2.708e-03
+1  LZ77 Huffman level 5  6.399              1.250                 9.673e-04
+2          LZMA level 5  5.694              1.405                 1.467e-02
+3         BZIP2 level 5  5.449              1.468                 3.585e-03
+4  LZ77 Huffman level 5  7.278              1.099                 1.413e-03
+5          LZMA level 5  5.748              1.392                 1.291e-02</pre></div>
   <div class="enb-slide-plot"></div>
-  <figcaption>Provided experiments: codecs on your images, measured for you</figcaption>
+  <figcaption><span class="enb-goal">Goal: which of three lossless codecs compresses our images best? enb runs every codec on every image, checks that the image is recovered exactly, and times it.</span>Provided experiments: codecs on your images, measured for you</figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">levels</span> <span class="o">=</span> <span class="p">[</span><span class="n">LZMA</span><span class="p">(</span><span class="n">compression_level</span><span class="o">=</span><span class="n">level</span><span class="p">)</span> <span class="k">for</span> <span class="n">level</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">9</span><span class="p">)]</span>
@@ -55,7 +55,7 @@ LZMA level 1  9.034
 LZMA level 5  8.844
 LZMA level 9  8.845</pre></div>
   <div class="enb-slide-plot"></div>
-  <figcaption>Sweep a parameter: one task per value</figcaption>
+  <figcaption><span class="enb-goal">Goal: does a higher LZMA level pay off? One task per level, the same images, the same measurements.</span>Sweep a parameter: one task per value</figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">MyExperiment</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">icompression</span><span class="o">.</span><span class="n">LosslessCompressionExperiment</span><span class="p">):</span>
@@ -71,7 +71,7 @@ LZMA level 9  8.845</pre></div>
 4  LZ77 Huffman level 5              1.099                 9.028
 5          LZMA level 5              1.392                28.147</pre></div>
   <div class="enb-slide-plot"></div>
-  <figcaption>Extend them: subclass and add your own columns</figcaption>
+  <figcaption><span class="enb-goal">Goal: add a measure of our own, the space saved, to that experiment. Only the new column is computed.</span>Extend them: subclass and add your own columns</figcaption>
 </figure>
 </div>
 <div class="enb-controls">
@@ -102,12 +102,12 @@ $ enb clean        # remove what enb run keeps
   <li>Inputs, results and plots live in the project folder.</li>
   <li>The same project runs on one computer or on a cluster: <code>enb run --ssh_csv</code>.</li>
 </ul></div>
-  <figcaption>A project is a folder of stages</figcaption>
+  <figcaption><span class="enb-goal">Goal: a project that anyone can run again: the same stages, in the same container, in the same order.</span>A project is a folder of stages</figcaption>
 </figure>
 <figure class="enb-slide enb-slide-wide">
   
   <div class="enb-slide-plot"><img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: two stages and one increment"></div>
-  <figcaption>A live box while it runs, on every computer</figcaption>
+  <figcaption><span class="enb-goal">Goal: know what is happening while it runs, on every computer of a cluster.</span>A live box while it runs, on every computer</figcaption>
 </figure>
 </div>
 <div class="enb-controls">
@@ -124,7 +124,7 @@ $ enb clean        # remove what enb run keeps
   <div class="enb-slide-code"><div class="highlight"><pre><span></span>persistence/
     MyExperiment.parquet/
         _manifest.json                        2.1 KB
-        block_3fdd613e065548aeb6a3d5745d7fcaab.parquet   13.7 KB
+        block_bff0187b7cea4450bca81f5d34650c04.parquet   13.7 KB
 </pre></div></div>
   <div class="enb-slide-plot"><svg viewBox="0 0 560 270" role="img" aria-label="A table is a folder with a manifest and immutable Parquet blocks" class="enb-diagram">
   <rect x="8" y="8" width="544" height="254" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
@@ -138,7 +138,7 @@ $ enb clean        # remove what enb run keeps
   <text x="24" y="240" class="d-small">Parquet, zstd-compressed, 32 768 rows per block by default.</text>
   <text x="24" y="256" class="d-small">A run that is killed never leaves a half-written table.</text>
 </svg></div>
-  <figcaption>A table is a folder: a manifest and immutable Parquet blocks (the listing is the real one)</figcaption>
+  <figcaption><span class="enb-goal">Goal: results you can keep and share. Every table is saved as a folder of Parquet files while it is computed.</span>A table is a folder: a manifest and immutable Parquet blocks (the listing is the real one)</figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
@@ -162,7 +162,7 @@ $ enb clean        # remove what enb run keeps
   <g class="d-block d-new"><rect x="378" y="164" width="158" height="30" rx="6"/><text x="390" y="184" class="d-small">enb: continues from it</text></g>
   <text x="378" y="216" class="d-small">no database, no export step</text>
 </svg></div>
-  <figcaption>Copy the folder, and anything that reads Parquet can use it</figcaption>
+  <figcaption><span class="enb-goal">Goal: use the results elsewhere. Copy the folder; pandas, R, Spark or DuckDB read it, and enb continues from it.</span>Copy the folder, and anything that reads Parquet can use it</figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericJointAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
@@ -170,7 +170,7 @@ $ enb clean        # remove what enb run keeps
     <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"task_label"</span><span class="p">,</span> <span class="s2">"type_name"</span><span class="p">,</span> <span class="s2">"compression_ratio"</span><span class="p">)])</span>
 </pre></div></div>
   <div class="enb-slide-plot"><img src="_static/frontpage/gallery/table.png" alt="Tables for your paper, as an image and as LaTeX"></div>
-  <figcaption>Tables for your paper, as an image and as LaTeX</figcaption>
+  <figcaption><span class="enb-goal">Goal: the numbers for the paper: compression ratio of each codec on each image type.</span>Tables for your paper, as an image and as LaTeX</figcaption>
 </figure>
 </div>
 <div class="enb-controls">
@@ -189,7 +189,7 @@ $ enb clean        # remove what enb run keeps
     <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"hbar"</span><span class="p">)</span>
 </pre></div></div>
   <div class="enb-slide-plot"><img src="_static/frontpage/gallery/hbar.png" alt="Bars: the mean of a column for each group"></div>
-  <figcaption>Bars: the mean of a column for each group</figcaption>
+  <figcaption><span class="enb-goal">Goal: compare the codecs at a glance: the mean bits per sample of each.</span>Bars: the mean of a column for each group</figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">TwoNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
@@ -198,7 +198,7 @@ $ enb clean        # remove what enb run keeps
     <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"scatter"</span><span class="p">)</span>
 </pre></div></div>
   <div class="enb-slide-plot"><img src="_static/frontpage/gallery/scatter.png" alt="Any two columns: rate against time, one color per codec"></div>
-  <figcaption>Any two columns: rate against time, one color per codec</figcaption>
+  <figcaption><span class="enb-goal">Goal: look at the trade-off: bits per sample against compression time, one color per codec.</span>Any two columns: rate against time, one color per codec</figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">analyzer</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span>
@@ -208,7 +208,7 @@ $ enb clean        # remove what enb run keeps
     <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span> <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"boxplot"</span><span class="p">)</span>
 </pre></div></div>
   <div class="enb-slide-plot"><img src="_static/frontpage/gallery/boxplot.png" alt="Boxplots, with the individual samples"></div>
-  <figcaption>Boxplots, with the individual samples</figcaption>
+  <figcaption><span class="enb-goal">Goal: see the spread over the images, not only the mean, and every individual image.</span>Boxplots, with the individual samples</figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
@@ -217,7 +217,7 @@ $ enb clean        # remove what enb run keeps
     <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"histogram"</span><span class="p">)</span>
 </pre></div></div>
   <div class="enb-slide-plot"><img src="_static/frontpage/gallery/histogram.png" alt="Distributions, grouped by any column"></div>
-  <figcaption>Distributions, grouped by any column</figcaption>
+  <figcaption><span class="enb-goal">Goal: do 8-bit and 16-bit images behave differently? Distribution of the space saved, per image type.</span>Distributions, grouped by any column</figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">TwoNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
@@ -225,7 +225,7 @@ $ enb clean        # remove what enb run keeps
     <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">,</span> <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"line"</span><span class="p">)</span>
 </pre></div></div>
   <div class="enb-slide-plot"><img src="_static/frontpage/gallery/line.png" alt="Lines, one per group"></div>
-  <figcaption>Lines, one per group</figcaption>
+  <figcaption><span class="enb-goal">Goal: does the entropy of an image predict what a codec reaches? One line per codec.</span>Lines, one per group</figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumeric2DAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
@@ -233,7 +233,7 @@ $ enb clean        # remove what enb run keeps
     <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"entropy_1B_bps"</span><span class="p">,</span> <span class="s2">"compression_time_seconds"</span><span class="p">,</span> <span class="s2">"bpppc"</span><span class="p">)])</span>
 </pre></div></div>
   <div class="enb-slide-plot"><img src="_static/frontpage/gallery/colormap.png" alt="Colormaps of a value over two columns"></div>
-  <figcaption>Colormaps of a value over two columns</figcaption>
+  <figcaption><span class="enb-goal">Goal: see how the compression time depends on two properties of the images at once.</span>Colormaps of a value over two columns</figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericJointAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
@@ -241,7 +241,7 @@ $ enb clean        # remove what enb run keeps
     <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">"task_label"</span><span class="p">,</span> <span class="s2">"type_name"</span><span class="p">,</span> <span class="s2">"compression_ratio"</span><span class="p">)])</span>
 </pre></div></div>
   <div class="enb-slide-plot"><img src="_static/frontpage/gallery/table.png" alt="Tables for your paper, as an image and as LaTeX"></div>
-  <figcaption>Tables for your paper, as an image and as LaTeX</figcaption>
+  <figcaption><span class="enb-goal">Goal: the numbers for the paper: compression ratio of each codec on each image type.</span>Tables for your paper, as an image and as LaTeX</figcaption>
 </figure>
 <figure class="enb-slide">
   <div class="enb-slide-code"><div class="highlight"><pre><span></span><span class="n">analyzer</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
@@ -250,7 +250,7 @@ $ enb clean        # remove what enb run keeps
     <span class="n">fig_width</span><span class="o">=</span><span class="mf">3.5</span><span class="p">,</span> <span class="n">selected_render_modes</span><span class="o">=</span><span class="s2">"boxplot"</span><span class="p">)</span>
 </pre></div></div>
   <div class="enb-slide-plot"><img src="_static/frontpage/gallery/ieee.png" alt="Styles: the same plot for an IEEE paper"></div>
-  <figcaption>Styles: the same plot for an IEEE paper</figcaption>
+  <figcaption><span class="enb-goal">Goal: the same figure with the style of an IEEE journal, one column wide.</span>Styles: the same plot for an IEEE paper</figcaption>
 </figure>
 </div>
 <div class="enb-controls">
@@ -266,12 +266,12 @@ $ enb clean        # remove what enb run keeps
 <figure class="enb-slide enb-slide-wide">
   
   <div class="enb-slide-plot"><img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: two stages and one increment"></div>
-  <figcaption>A live box while it runs, on every computer</figcaption>
+  <figcaption><span class="enb-goal">Goal: know what is happening while it runs, on every computer of a cluster.</span>A live box while it runs, on every computer</figcaption>
 </figure>
 <figure class="enb-slide enb-slide-wide">
   
   <div class="enb-slide-plot"><img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: two stages and one increment"></div>
-  <figcaption>Two stages and one increment, as shown while running</figcaption>
+  <figcaption><span class="enb-goal">Goal: see the same thing as it runs: two stages, then more images and a third.</span>Two stages and one increment, as shown while running</figcaption>
 </figure>
 </div>
 <div class="enb-controls">
@@ -296,12 +296,12 @@ $<span class="w"> </span>enb<span class="w"> </span>run<span class="w"> </span>s
   <li>Add a column to your table: only that column is computed.</li>
   <li>Interrupted? Run it again: it continues from what was already saved.</li>
 </ul></div>
-  <figcaption>Run a part, add more, continue</figcaption>
+  <figcaption><span class="enb-goal">Goal: do not recompute. Run a part first, add data later, and only the new work is done.</span>Run a part, add more, continue</figcaption>
 </figure>
 <figure class="enb-slide enb-slide-wide">
   
   <div class="enb-slide-plot"><img src="_static/frontpage/live_report.gif" alt="The live progress box of enb: two stages and one increment"></div>
-  <figcaption>Two stages and one increment, as shown while running</figcaption>
+  <figcaption><span class="enb-goal">Goal: see the same thing as it runs: two stages, then more images and a third.</span>Two stages and one increment, as shown while running</figcaption>
 </figure>
 </div>
 <div class="enb-controls">

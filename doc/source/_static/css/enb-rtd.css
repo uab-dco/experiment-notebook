@@ -279,3 +279,6 @@ body:has(.enb-hero) .wy-nav-content { max-width: none; }
 @media (max-width: 1250px) {
     .enb-slide, .enb-slide:has(.enb-slide-plot:empty) { grid-template-columns: minmax(0, 1fr); justify-items: center; }
 }
+/* One-sentence goal above the caption of each example */
+.enb-slide figcaption { grid-column: 1 / -1; }
+.enb-goal { display: block; font-weight: 700; color: #3f3f3f; margin-bottom: 0.2em; }
