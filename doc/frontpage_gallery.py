@@ -59,20 +59,13 @@ class TextStats(enb.atable.ATable):
 
 df = TextStats().get_df(target_indices=glob.glob("texts/*.txt"))
 '''),
-    ("provided", "Provided experiments: codecs on your images, measured for you", None, "df.reset_index(drop=True)[['task_label', 'bpppc', 'compression_ratio', 'compression_time_seconds']].head(6)", '''\
-codecs = [LZ77Huffman(), LZMA(), BZIP2()]
-df = enb.icompression.LosslessCompressionExperiment(codecs=codecs).get_df()
-'''),
-    ("sweep", "Sweep a parameter: one task per value", None, "sweep.reset_index(drop=True)[['task_label', 'bpppc']].groupby('task_label').mean()", '''\
-levels = [LZMA(compression_level=level) for level in (1, 5, 9)]
-sweep = enb.icompression.LosslessCompressionExperiment(codecs=levels).get_df()
-'''),
-    ("subclass", "Extend them: subclass and add your own columns", None, "df.reset_index(drop=True)[['task_label', 'compression_ratio', 'space_saving_percent']].head(6)", '''\
+    ("compression", "Compression experiment: codecs, a parameter sweep and a column of our own", None, "df.groupby('task_label')[['bpppc', 'space_saving_percent']].mean()", '''\
 class MyExperiment(enb.icompression.LosslessCompressionExperiment):
     def column_space_saving_percent(self, index, row):
         return 100 * (1 - 1 / row["compression_ratio_dr"])
 
-df = MyExperiment(codecs=codecs).get_df()  # only the new column is computed
+codecs = [LZ77Huffman(), BZIP2()] + [LZMA(compression_level=l) for l in (1, 5, 9)]
+df = MyExperiment(codecs=codecs).get_df()
 '''),
     ("hbar", "Bars: the mean of a column for each group", "*hbar*", None, '''\
 enb.aanalysis.ScalarNumericAnalyzer().get_df(
@@ -125,9 +118,7 @@ analyzer.get_df(
 GOALS = {
     "pi": "Estimate pi with more and more random points",
     "texts": "Describe a folder of text files",
-    "provided": "Which lossless codec is best on our images?",
-    "sweep": "Does a higher LZMA level pay off?",
-    "subclass": "Add our own measure: the space saved",
+    "compression": "Best codec and LZMA level? Plus a measure of our own",
     "hbar": "Compare the codecs at a glance",
     "scatter": "Rate against time, one color per codec",
     "boxplot": "The spread over the images, not only the mean",
@@ -194,7 +185,7 @@ $ enb run s1     # analysis of all 96
 
 # Panels: key, the slides each button of the banner shows (names of RUNS, OTHER_SLIDES, or the store slides)
 PANELS = [
-    ("flexible", ["pi", "texts", "provided", "sweep", "subclass"]),
+    ("flexible", ["pi", "texts", "compression"]),
     ("reproducible", ["layout", "progress"]),
     ("disseminable", ["store_blocks", "store_copy", "table"]),
     ("plotting", ["hbar", "scatter", "boxplot", "histogram", "line", "colormap", "table", "ieee"]),

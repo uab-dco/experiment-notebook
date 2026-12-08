@@ -10,9 +10,9 @@
 
 <span class="n">df</span> <span class="o">=</span> <span class="n">MonteCarloPi</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="p">[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">1000</span><span class="p">,</span> <span class="mi">100000</span><span class="p">])</span>
 </pre></div><pre class="enb-output">    index  estimate
-0      10     3.200
-1    1000     3.224
-2  100000     3.135</pre></div>
+0      10     4.000
+1    1000     3.076
+2  100000     3.148</pre></div>
   <div class="enb-slide-plot"></div>
 </figure>
 <figure class="enb-slide">
@@ -35,42 +35,19 @@
 </figure>
 <figure class="enb-slide">
   
-  <div class="enb-slide-code"><div class="enb-box-head" title="Provided experiments: codecs on your images, measured for you"><strong>Which lossless codec is best on our images?</strong></div><div class="highlight"><pre><span></span><span class="n">codecs</span> <span class="o">=</span> <span class="p">[</span><span class="n">LZ77Huffman</span><span class="p">(),</span> <span class="n">LZMA</span><span class="p">(),</span> <span class="n">BZIP2</span><span class="p">()]</span>
-<span class="n">df</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">icompression</span><span class="o">.</span><span class="n">LosslessCompressionExperiment</span><span class="p">(</span><span class="n">codecs</span><span class="o">=</span><span class="n">codecs</span><span class="p">)</span><span class="o">.</span><span class="n">get_df</span><span class="p">()</span>
-</pre></div><pre class="enb-output">             task_label  bpppc  compression_ratio  compression_time_seconds
-0         BZIP2 level 5  5.572              1.436                 2.705e-03
-1  LZ77 Huffman level 5  6.399              1.250                 9.997e-04
-2          LZMA level 5  5.694              1.405                 1.202e-02
-3         BZIP2 level 5  5.449              1.468                 3.537e-03
-4  LZ77 Huffman level 5  7.278              1.099                 1.318e-03
-5          LZMA level 5  5.748              1.392                 1.189e-02</pre></div>
-  <div class="enb-slide-plot"></div>
-</figure>
-<figure class="enb-slide">
-  
-  <div class="enb-slide-code"><div class="enb-box-head" title="Sweep a parameter: one task per value"><strong>Does a higher LZMA level pay off?</strong></div><div class="highlight"><pre><span></span><span class="n">levels</span> <span class="o">=</span> <span class="p">[</span><span class="n">LZMA</span><span class="p">(</span><span class="n">compression_level</span><span class="o">=</span><span class="n">level</span><span class="p">)</span> <span class="k">for</span> <span class="n">level</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">9</span><span class="p">)]</span>
-<span class="n">sweep</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">icompression</span><span class="o">.</span><span class="n">LosslessCompressionExperiment</span><span class="p">(</span><span class="n">codecs</span><span class="o">=</span><span class="n">levels</span><span class="p">)</span><span class="o">.</span><span class="n">get_df</span><span class="p">()</span>
-</pre></div><pre class="enb-output">              bpppc
-task_label         
-LZMA level 1  9.034
-LZMA level 5  8.844
-LZMA level 9  8.845</pre></div>
-  <div class="enb-slide-plot"></div>
-</figure>
-<figure class="enb-slide">
-  
-  <div class="enb-slide-code"><div class="enb-box-head" title="Extend them: subclass and add your own columns"><strong>Add our own measure: the space saved</strong></div><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">MyExperiment</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">icompression</span><span class="o">.</span><span class="n">LosslessCompressionExperiment</span><span class="p">):</span>
+  <div class="enb-slide-code"><div class="enb-box-head" title="Compression experiment: codecs, a parameter sweep and a column of our own"><strong>Best codec and LZMA level? Plus a measure of our own</strong></div><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">MyExperiment</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">icompression</span><span class="o">.</span><span class="n">LosslessCompressionExperiment</span><span class="p">):</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">column_space_saving_percent</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
         <span class="k">return</span> <span class="mi">100</span> <span class="o">*</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="mi">1</span> <span class="o">/</span> <span class="n">row</span><span class="p">[</span><span class="s2">"compression_ratio_dr"</span><span class="p">])</span>
 
-<span class="n">df</span> <span class="o">=</span> <span class="n">MyExperiment</span><span class="p">(</span><span class="n">codecs</span><span class="o">=</span><span class="n">codecs</span><span class="p">)</span><span class="o">.</span><span class="n">get_df</span><span class="p">()</span>  <span class="c1"># only the new column is computed</span>
-</pre></div><pre class="enb-output">             task_label  compression_ratio  space_saving_percent
-0         BZIP2 level 5              1.436                20.393
-1  LZ77 Huffman level 5              1.250                 8.584
-2          LZMA level 5              1.405                18.663
-3         BZIP2 level 5              1.468                31.887
-4  LZ77 Huffman level 5              1.099                 9.028
-5          LZMA level 5              1.392                28.147</pre></div>
+<span class="n">codecs</span> <span class="o">=</span> <span class="p">[</span><span class="n">LZ77Huffman</span><span class="p">(),</span> <span class="n">BZIP2</span><span class="p">()]</span> <span class="o">+</span> <span class="p">[</span><span class="n">LZMA</span><span class="p">(</span><span class="n">compression_level</span><span class="o">=</span><span class="n">l</span><span class="p">)</span> <span class="k">for</span> <span class="n">l</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">9</span><span class="p">)]</span>
+<span class="n">df</span> <span class="o">=</span> <span class="n">MyExperiment</span><span class="p">(</span><span class="n">codecs</span><span class="o">=</span><span class="n">codecs</span><span class="p">)</span><span class="o">.</span><span class="n">get_df</span><span class="p">()</span>
+</pre></div><pre class="enb-output">                      bpppc  space_saving_percent
+task_label                                       
+BZIP2 level 5         8.791                21.478
+LZ77 Huffman level 5  9.454                13.705
+LZMA level 1          9.034                18.855
+LZMA level 5          8.844                21.182
+LZMA level 9          8.845                21.166</pre></div>
   <div class="enb-slide-plot"></div>
 </figure>
 </div>
@@ -125,7 +102,7 @@ $ enb clean        # remove what enb run keeps
   <div class="enb-slide-code"><div class="enb-box-head" title="A table is a folder: a manifest and immutable Parquet blocks (the listing is the real one)"><strong>Results saved as you compute them</strong></div><div class="highlight"><pre><span></span>persistence/
     MyExperiment.parquet/
         _manifest.json                        2.1 KB
-        block_6d45361bf90148cabc97ee9084b2ef38.parquet   13.7 KB
+        block_0fce801ea0fa4611bba83c3653e16ad8.parquet   18.0 KB
 </pre></div></div>
   <div class="enb-slide-plot"><svg viewBox="0 0 560 270" role="img" aria-label="A table is a folder with a manifest and immutable Parquet blocks" class="enb-diagram">
   <rect x="8" y="8" width="544" height="254" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
@@ -146,7 +123,7 @@ $ enb clean        # remove what enb run keeps
 
 <span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_parquet</span><span class="p">(</span><span class="s2">"persistence/MyExperiment.parquet"</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">df</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
-</pre></div><pre class="enb-output">(72, 24)</pre></div>
+</pre></div><pre class="enb-output">(120, 24)</pre></div>
   <div class="enb-slide-plot"><svg viewBox="0 0 560 270" role="img" aria-label="Copy the folder to another computer and read it with any Parquet tool" class="enb-diagram">
   <rect x="8" y="40" width="190" height="190" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
   <text x="24" y="70" class="d-title">your computer</text>
