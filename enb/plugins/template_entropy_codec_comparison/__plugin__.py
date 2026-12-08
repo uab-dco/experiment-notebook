@@ -38,7 +38,7 @@ class EntropyCodecComparisonTemplate(enb.plugins.Template):
             
         for p in cls.additional_plugins:
             with enb.logger.message_context(f"Installing plugin {repr(p)}"):
-                invocation = f"{sys.executable} -m enb plugin install {p} {os.path.join(installation_dir, 'plugins', p)}"
+                invocation = f"{sys.executable} -m enb install {p} {os.path.join(installation_dir, 'plugins', p)}"
                 status, output = subprocess.getstatusoutput(invocation)
                 if status != 0:
                     raise Exception(f"Status = {status} != 0.\n"

@@ -7,22 +7,22 @@ Using existing image compression codecs
 =======================================
 
 The |enb| library offers a set of codecs that can be installed 
-    * via the `enb plugin install` command-line interface (CLI).
+    * via the `enb install` command-line interface (CLI).
     * via the :meth:`enb.plugins.install` method within your scripts via 
 
-Installation via enb plugin install
+Installation via enb install
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 In the CLI, you can list the available codecs by performing a search among all available plugins:
 
 .. code-block:: bash
 
-    enb plugin list codec
+    enb install --list codec
 
 And then, for instance to install the `zip` plugin one can simply run:
 
 .. code-block:: bash
 
-    enb plugin install zip installation_folder
+    enb install zip installation_folder
 
 Installation via :meth:`enb.plugins.install`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -46,7 +46,7 @@ all publicly available codecs, you can install the `test-codecs` plugin with:
 
 .. code-block:: bash
 
-    enb plugin install test-codecs tc --include_privative_codecs=False
+    enb install test-codecs tc --include_privative_codecs=False
 
 and then run the `test_all_codecs.py` script, e.g., with:
 

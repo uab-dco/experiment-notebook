@@ -25,7 +25,7 @@ You can look at the sources in that link, or install a self-contained version in
 
 .. code-block:: bash
 
-   enb plugin install port-experiment-example ee
+   enb install port-experiment-example ee
 
 The two |ATable| s of an Experiment
 -----------------------------------

@@ -9,28 +9,83 @@ import sys
 import argparse
 import textwrap
 import enb
+import enb.cli_help
 import enb.project
 from enb.config import options
+
+
+#: Sections of `enb run -h`: the options of `enb run` (before the stage) are not argparse arguments, since the
+#: stage and the options of the scripts follow them (see `enb.project.split_run_args`).
+RUN_HELP_SECTIONS = [
+    ("Options of enb run (they go first)", [
+        ("--engine E", "container engine: podman, then docker, by default", "#1990ff"),
+        ("--dry-run", "only show the container commands that would be run", "#1990ff"),
+        ("--engine-opts \"OPTIONS\"", "extra options appended to `<engine> run`, e.g. --shm-size=8g (by default "
+                                      "90% of the host RAM, and the NVIDIA GPUs if the host has them)", "#1990ff"),
+        ("--symlink-depth N", "directory levels below the project dir searched for symlinks to mount (default 2)",
+         "#1990ff"),
+    ]),
+    ("Stage (optional, all by default)", [
+        ("N or sN", "every substage of group N, including s0_*.py", "#9b5ccb bold"),
+        ("x.y or sx.y", "exactly that substage", "#9b5ccb bold"),
+        ("x-y", "every substage of every group in that range", "#9b5ccb bold"),
+        ("script name", "only that script", "#9b5ccb bold"),
+    ]),
+    ("Options of the scripts (the rest)", [
+        ("any option", "e.g. --chunk_size 256, passed to the script of every selected stage", "#45e193 bold"),
+        ("--ssh_csv FILE", "run on the computers of a cluster CSV with ray: the stages are the head and the same "
+                           "image starts on the nodes through ssh", "#45e193 bold"),
+    ]),
+]
 
 
 def _get_cli_parser():
     """Produce and return the main argument parser for enb.
     """
-    cli_parser = argparse.ArgumentParser(
+    cli_parser = enb.cli_help.HelpArgumentParser(
         prog="enb",
-        description="CLI to the experiment notebook (enb) framework (see "
-                    "https://github.com/miguelinux314/experiment-notebook)."
-                    "\n\nSeveral subcommands are available; "
-                    "use `enb <subcommand> -h` to show help about "
-                    "any specific command.",
-        formatter_class=argparse.RawTextHelpFormatter)
-    cli_parser.subparsers = cli_parser.add_subparsers(
-        dest="command", required=True,
-        description="Available enb CLI commands.")
+        description="Command line of the experiment notebook (enb) framework: run experiments in containers, "
+                    "manage plugins and inspect persisted results. See "
+                    "https://github.com/miguelinux314/experiment-notebook for the full documentation.")
+    cli_parser.enb_is_main = True
+    cli_parser.enb_category_order = ["Experiments", "Data and plugins", "Help"]
+    cli_parser.enb_examples = [
+        ("enb run", "run every stage s<x.y>_*.py of the working dir in a container"),
+        ("enb run 1 -v", "run the stages of group 1, passing -v to the scripts"),
+        ("enb install --list", "list the available plugins and templates"),
+        ("enb install hdf5 .", "install a plugin in the working dir"),
+        ("enb csv", "export the persisted tables as CSV files"),
+        ("enb clean", "remove the container image kept for this project"),
+    ]
+    # Without a command, the help is shown (see main())
+    cli_parser.subparsers = cli_parser.add_subparsers(dest="command", required=False, metavar="<command>")
 
-    # plugin subcommand
+    # install command: installs plugins and templates, or lists the available ones
+    cli_parser.install_parser = cli_parser.subparsers.add_parser(
+        "install",
+        help="Install a plugin or template, or list the available ones (--list).",
+        description="Install a plugin or a template (codecs, experiment templates, ...) into a directory of your "
+                    "project, together with the pip modules it needs. With --list, show the available plugins and "
+                    "templates instead (the arguments are then words to filter them).")
+    cli_parser.install_parser.add_argument(
+        "plugin_name", nargs="?", metavar="name",
+        help="Name of the plugin or template to install (see --list). With --list: a word to filter the list.")
+    cli_parser.install_parser.add_argument(
+        "destination_dir", nargs="?", default=None, metavar="dir",
+        help="Directory that will contain the installed plugin. Defaults to plugins/<name> in the working dir. "
+             "With --list: another word to filter the list.")
+    cli_parser.install_parser.add_argument(
+        "--list", action="store_true", dest="list_installables",
+        help="List the available plugins and templates instead of installing one.")
+    cli_parser.install_parser.add_argument(
+        "-v", action="count", default=0, help="With --list, show additional information about each plugin.")
+    cli_parser.install_parser.add_argument(
+        "--exclude", nargs="*", metavar="word", default=[], type=str,
+        help="With --list, do not list the plugins that match any of these words.")
+
+    # plugin subcommand (the former way to install and list plugins: now `enb install` and `enb install --list`)
     cli_parser.plugin_parser = cli_parser.subparsers.add_parser(
-        "plugin", help="Install and manage plugins.")
+        "plugin", help=argparse.SUPPRESS)
     cli_parser.plugin_parser.subparsers = cli_parser.plugin_parser.add_subparsers(
         description="Plugin subcommands", dest="subcommand", required=True)
     # # plugin install
@@ -94,7 +149,9 @@ def _get_cli_parser():
     # csv command
     cli_parser.csv_parser = cli_parser.subparsers.add_parser(
         "csv",
-        help="Build the CSV files (<dir>/persistence_<Table>.csv) of the persisted tables (<dir>/<Table>.parquet).")
+        help="Export the persisted tables as CSV files.",
+        description="Build the CSV files (<dir>/persistence_<Table>.csv) of the persisted tables "
+                    "(<dir>/<Table>.parquet).")
     cli_parser.csv_parser.add_argument(
         "paths", nargs="*", metavar="path",
         help="A persistence folder (<Table>.parquet), the path of its CSV file, or a directory that contains "
@@ -103,38 +160,28 @@ def _get_cli_parser():
     # run command
     cli_parser.run_parser = cli_parser.subparsers.add_parser(
         "run",
-        help="Run the stage scripts s<x.y>_*.py of the working dir, in the order of x.y, "
-             "inside the container whose definition is stored in the user configuration dir (`enb clean` removes it).")
+        help="Run the stage scripts of the working dir in a container.",
+        description="Run the stage scripts s<x.y>_*.py of the working dir, in the order of x.y, inside the "
+                    "container whose definition is stored in the user configuration dir (`enb clean` removes it).")
     cli_parser.run_parser.add_argument(
         "args", nargs=argparse.REMAINDER,
-        metavar="[--engine E] [--dry-run] [--engine-opts OPTIONS] [--symlink-depth N] [stage] [script options]",
-        help="Options of `enb run` (--engine E: container engine, default podman then docker; --dry-run: only show "
-             "the container commands; --engine-opts \"OPTIONS\": extra options appended to `<engine> run`, e.g. "
-             "--engine-opts \"--shm-size=8g\"; by default --shm-size is 90%% of the host RAM, and the NVIDIA GPUs "
-             "are passed to the container if the host has them and the NVIDIA container toolkit; --symlink-depth N: "
-             "directory levels below the project dir searched for symlinks to mount in the container "
-             "(default 2; raise it if a symlink sits deeper)) go first. If the script options include "
-             "--ssh_csv <cluster.csv> (see doc/agent_guide_experiments.md, multi-host ray), the stages are the ray "
-             "head and `enb run` starts the same image on the nodes of the CSV through ssh. Then an optional stage selector (default: "
-             "all stages): a bare integer (e.g. `0`, or `s0`) selects every substage of that group, including "
-             "s0_*.py; `x.y` (e.g. `1.5`, or `s1.5`) selects exactly that substage; `x-y` (e.g. `0-2`) selects "
-             "every substage of every group in that range; or a script name, to run only that one. Any further "
-             "arguments, "
-             "e.g. `enb run --chunk_size 256` or `enb run 1.5 --chunk_size 256`, are passed to the script "
-             "of every selected stage.")
+        metavar="options",
+        help=argparse.SUPPRESS)
 
     # touch command
     cli_parser.touch_parser = cli_parser.subparsers.add_parser(
         "touch",
-        help="Set the modification time of the stage scripts s<x.y>_*.py of the working dir in the order in "
-             "which `enb run` executes them (the first one is the oldest), so that `ls -tr` lists them in "
-             "execution order.")
+        help="Set the modification times of the stage scripts in execution order.",
+        description="Set the modification time of the stage scripts s<x.y>_*.py of the working dir in the order in "
+                    "which `enb run` executes them (the first one is the oldest), so that `ls -tr` lists them in "
+                    "execution order.")
 
     # clean command
     cli_parser.clean_parser = cli_parser.subparsers.add_parser(
         "clean",
-        help="Remove what `enb run` keeps for the project in the working dir: its container image, its local "
-             "build context and its container definition (in the user configuration dir).")
+        help="Remove what `enb run` keeps for the project.",
+        description="Remove what `enb run` keeps for the project in the working dir: its container image, its local "
+                    "build context and its container definition (in the user configuration dir).")
     cli_parser.clean_parser.add_argument(
         "--all", action="store_true", dest="clean_all",
         help="Remove it for all projects of this host, not only the one in the working dir. "
@@ -142,7 +189,30 @@ def _get_cli_parser():
 
     # Help command
     cli_parser.help_parser = cli_parser.subparsers.add_parser(
-        "help", help="Show this help and exit.")
+        "help", help="Show this help.")
+
+    # How the help screens group and describe the commands (see enb.cli_help)
+    for category, parsers in (("Experiments", (cli_parser.run_parser, cli_parser.touch_parser,
+                                               cli_parser.clean_parser)),
+                              ("Data and plugins", (cli_parser.install_parser, cli_parser.csv_parser,
+                                                    cli_parser.show_parser)),
+                              ("Help", (cli_parser.help_parser,))):
+        for command_parser in parsers:
+            command_parser.enb_category = category
+    cli_parser.run_parser.enb_sections = RUN_HELP_SECTIONS
+    cli_parser.run_parser.enb_examples = [
+        ("enb run", "all the stages, in order"),
+        ("enb run 0", "every substage of group 0 (s0_*.py, s0.1_*.py, ...)"),
+        ("enb run 1.5 --chunk_size 256", "only s1.5_*.py, with an option for the script"),
+        ("enb run --dry-run 2", "only show the container commands for the stages of group 2"),
+        ("enb run s0 -v --ssh_csv cluster.csv", "run on several computers with ray (stage first)"),
+    ]
+    cli_parser.install_parser.enb_examples = [
+        ("enb install --list", "all the plugins and templates"),
+        ("enb install --list -v jpeg", "those that match `jpeg`, with details"),
+        ("enb install hdf5 .", "install the hdf5 plugin in the working dir"),
+        ("enb install template_basic_workflow_example my_project", "start a project from a template")]
+    cli_parser.run_parser.enb_syntax = "[options] [stage] [script options]"
 
     return cli_parser
 
@@ -152,6 +222,8 @@ class PluginInstall(argparse.Action):
     """
 
     def __call__(self, parser, namespace, values, option_string=None):
+        if sys.argv[1:2] == ["plugin"]:
+            print("Note: `enb plugin install` is deprecated, use `enb install <name> [dir]`.", file=sys.stderr)
         # Get plugin name and instance
         plugin_name = namespace.plugin_name.strip()
         assert " " not in plugin_name, \
@@ -162,8 +234,8 @@ class PluginInstall(argparse.Action):
         except IndexError:
             enb.logger.error(
                 f"Invalid plugin name {repr(plugin_name)}. "
-                "Run `enb plugin list` to see all available plugins, "
-                "or `enb plugin list <something>` to filter that list.")
+                "Run `enb install --list` to see all available plugins, "
+                "or `enb install --list <something>` to filter that list.")
             sys.exit(1)
 
         # Configure output paths
@@ -212,6 +284,8 @@ class PluginList(argparse.Action):
                    for query in query_list)
 
     def __call__(self, parser, namespace, values, option_string=None):
+        if sys.argv[1:2] == ["plugin"]:
+            print("Note: `enb plugin list` is deprecated, use `enb install --list`.", file=sys.stderr)
         # Process input and obtain the list of installables (plugins)
         # that match the query (all if no query was presented)
         all_installables = enb.plugins.list_all_installables()
@@ -383,6 +457,18 @@ def csv_command(paths):
     return status
 
 
+def install_command(parser, options):
+    """Run `enb install`: list the available plugins and templates with --list, else install the one named."""
+    if options.list_installables:
+        options.filter = [word for word in (options.plugin_name, options.destination_dir) if word]
+        PluginList(option_strings=[], dest="status")(parser, options, None)
+        return 0
+    if not options.plugin_name:
+        parser.error("the name of the plugin to install is required (use --list to see the available ones)")
+    PluginInstall(option_strings=[], dest="status")(parser, options, None)
+    return getattr(options, "status", 0)
+
+
 def main():
     """Entry point for the enb CLI (not just importing enb from a script).
     """
@@ -390,9 +476,10 @@ def main():
     cli_options, _ = cli_parser.parse_known_args()
 
     if cli_options.command is None:
-        print("No command provided. Showing help instead.\n")
-        print(f"{' [ enb help ] ':-^80s}")
         cli_parser.print_help()
+        return
+    elif cli_options.command == "install":
+        sys.exit(install_command(cli_parser.install_parser, cli_options))
     elif cli_options.command == "help":
         cli_parser.print_help()
         return

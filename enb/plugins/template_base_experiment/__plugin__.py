@@ -11,7 +11,7 @@ class ExperimentTemplate(enb.plugins.Template):
     name = "experiment"
     author = ["Miguel Hernández-Cabronero"]
     label = "Generic experiment template. " \
-            "Run `enb plugin list experiment` for specific experiment templates."
+            "Run `enb install --list experiment` for specific experiment templates."
     tags = {"project", "documentation"}
     tested_on = {"linux", "windows"}
 

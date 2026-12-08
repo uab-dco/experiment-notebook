@@ -19,10 +19,10 @@ from .installable import Installable
 class Plugin(Installable):
     """Plugins are self-contained, python modules that may assume enb is installed.
 
-    - They can be installed into your projects via the enb CLI (e.g., with `enb plugin install <name> <clone_dir>`),
+    - They can be installed into your projects via the enb CLI (e.g., with `enb install <name> <clone_dir>`),
       and then imported like any other module.
 
-    - The list of plugins available off-the-box can be obtained using the enb CLI (e.g., with `enb plugin list`).
+    - The list of plugins available off-the-box can be obtained using the enb CLI (e.g., with `enb install --list`).
 
     - Plugins may declare pip dependencies, which are attempted to be satisfied automatically when the plugins
       are installed. In addition, plugins may define their `extra_requirements_message` member to be not None,
