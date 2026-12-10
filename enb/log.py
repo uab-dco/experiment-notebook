@@ -551,6 +551,8 @@ class Logger(metaclass=Singleton):
             for name, level in self.name_to_level.items())
         return "\n".join(lines)
 
+    _level_aliases = {"warning": "warn", "informative": "info"}
+
     def get_level(self, name, lower_priority=0):
         """If lower_priority is 0, return the logging level associated with
         the name passed as argument. Otherwise, the aforementioned level's
@@ -559,8 +561,8 @@ class Logger(metaclass=Singleton):
 
         After that, the available level with the closest priority is chosen.
         """
-        # Obtain the logger for the given name
-        base_level = self.name_to_level[name]
+        # Obtain the logger for the given name (the longer names of the options are accepted, too)
+        base_level = self.name_to_level[self._level_aliases.get(name, name)]
 
         # Shift priority if requested - always return something in the list
         # of available levels

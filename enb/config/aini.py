@@ -31,6 +31,7 @@ import glob
 import ast
 import configparser
 import textwrap
+import difflib
 
 from .. import calling_script_dir, is_enb_cli, enb_installation_dir, user_config_dir
 from .. import default_persistence_dir, default_base_dataset_dir, default_analysis_dir, default_output_plots_dir
@@ -39,7 +40,8 @@ from ..misc import Singleton as _Singleton, class_to_fqn, BootstrapLogger
 
 class AdditionalIniParser(argparse.ArgumentParser):
     def __init__(self):
-        super().__init__(add_help=False)
+        # No abbreviations: `--in` or `--ini_x` of a script's own parser must not be taken as enb's `--ini`
+        super().__init__(add_help=False, allow_abbrev=False)
         self.add_argument("--extra_ini_paths", "--ini", nargs="+", required=False, default=[])
 
     def get_extra_ini_paths(self):
@@ -53,7 +55,7 @@ class AdditionalIniParser(argparse.ArgumentParser):
 
         for path in parsed_options.extra_ini_paths:
             if not os.path.exists(path):
-                raise SyntaxError("Input ini path {path} does not exist. Run with -h for help.")
+                raise SyntaxError(f"Input ini path {path} does not exist. Run with -h for help.")
             extra_ini_paths.append(os.path.abspath(path))
         return extra_ini_paths
 
@@ -70,25 +72,93 @@ class Ini(metaclass=_Singleton):
                              key=lambda s: os.path.basename(s).lower())
     extra_ini_paths = AdditionalIniParser().get_extra_ini_paths()
 
+    #: Section of the ini files with the values of the enb.config.options
+    options_section = "enb.config.options"
+
     def __init__(self):
         super().__init__()
         # Keep track of what config files have been used to get the final result
         self.used_config_paths = []
-        self.extra_ini_paths = self.extra_ini_paths if self.extra_ini_paths is not None else []
+        # The last file that has defined each (section, key), and the keys of each file, for error messages
+        self.key_sources = {}
+        self.file_keys = {}
+        self.extra_ini_paths = list(self.extra_ini_paths) if self.extra_ini_paths is not None else []
 
-        # Parse configuration files with the specified prioritization
+        # Parse configuration files with the specified prioritization:
+        # installation < user < project (script folder) < command line (--ini) < those listed in extra_ini_paths
         self.config_parser = configparser.ConfigParser()
         self.update_from_path(self.global_ini_path)
-        # Set default values of non-constant default options
-        self.set_key("enb.config.options", "persistence_dir", default_persistence_dir)
-        self.set_key("enb.config.options", "base_dataset_dir", default_base_dataset_dir)
-        self.set_key("enb.config.options", "analysis_dir", default_analysis_dir)
-        self.set_key("enb.config.options", "output_plots_dir", default_output_plots_dir)
+        # The default values of the options that are computed from the location of the script (a None in any
+        # ini file means "use the computed default")
+        self.computed_defaults = {}
+        self.set_computed_default("persistence_dir", default_persistence_dir)
+        self.set_computed_default("base_dataset_dir", default_base_dataset_dir)
+        self.set_computed_default("analysis_dir", default_analysis_dir)
+        self.set_computed_default("plot_dir", default_output_plots_dir)
+        self.set_computed_default("project_root", calling_script_dir)
 
         if os.path.exists(self.user_ini_path):
             self.update_from_path(self.user_ini_path)
         for ini_path in self.all_ini_paths:
             self.update_from_path(ini_path)
+        self._read_listed_extra_ini_paths()
+        self._apply_computed_defaults()
+
+    def set_computed_default(self, name, value):
+        """Register `value` as the default of the option `name` of the `enb.config.options` section, to be used
+        when no ini file (nor the command line) defines it, or an ini file sets it to None.
+        Values are plain strings (paths); a None value registers nothing.
+        """
+        if value is None:
+            return
+        self.computed_defaults[name] = str(value)
+        self._apply_computed_defaults()
+
+    def _apply_computed_defaults(self):
+        """Fill the keys that are missing or None with their computed default."""
+        for name, value in self.computed_defaults.items():
+            try:
+                current = self.get_key(self.options_section, name)
+            except KeyError:
+                current = None
+            if current is None or current == "":
+                self.set_key(self.options_section, name, value)
+
+    def _read_listed_extra_ini_paths(self):
+        """The `extra_ini_paths` option can also be given in an ini file, as a list of paths (relative paths are
+        relative to the folder of the file that lists them). Those files are read after all the others, and may
+        list further ones.
+        """
+        for _ in range(16):
+            try:
+                listed = self.get_key(self.options_section, "extra_ini_paths")
+            except KeyError:
+                return
+            if isinstance(listed, str):
+                listed = [listed]
+            if not isinstance(listed, (list, tuple)):
+                return
+            source = self.key_sources.get((self.options_section, "extra_ini_paths"))
+            base = os.path.dirname(source) if source else self.local_ini_dir
+            new_paths = []
+            for path in listed:
+                if not isinstance(path, str) or not path:
+                    continue
+                path = os.path.abspath(os.path.join(base, os.path.expanduser(path)))
+                if path in self.used_config_paths or path in self.all_ini_paths or path in new_paths:
+                    continue
+                if not os.path.isfile(path):
+                    sys.stderr.write(f"Warning: the .ini file {path} listed in extra_ini_paths ({source}) "
+                                     f"does not exist. It is ignored.\n")
+                    # Do not warn again in the next round
+                    self.extra_ini_paths.append(path)
+                    continue
+                new_paths.append(path)
+            if not new_paths:
+                return
+            self.extra_ini_paths.extend(new_paths)
+            for path in new_paths:
+                self.update_from_path(path)
 
     @property
     def all_ini_paths(self):
@@ -109,16 +179,26 @@ class Ini(metaclass=_Singleton):
         try:
             if parsed.read(ini_path) != [ini_path]:
                 raise configparser.ParsingError("Error parsing file.")
-        except (configparser.Error, OSError, UnicodeDecodeError) as ex:
+            # Interpolation (e.g., %(name)s) is applied here, within each file. The result is escaped so that
+            # a literal % in the file (written as %%) is a literal % in the merged configuration, too.
+            merged = {name: {k: v.replace("%", "%%") for k, v in section.items()} for name, section in parsed.items()}
+            self.config_parser.read_dict(merged)
+        except (configparser.Error, OSError, UnicodeDecodeError, ValueError) as ex:
             self._warn_ignored(ini_path, ex)
             return
-        self.config_parser.read_dict(parsed)
         self.used_config_paths.append(ini_path)
+        keys_in_file = {name: list(section) for name, section in merged.items()}
+        self.file_keys[ini_path] = keys_in_file
+        for name, keys in keys_in_file.items():
+            for key in keys:
+                self.key_sources[(name, key)] = ini_path
 
     @staticmethod
     def _warn_ignored(ini_path, ex):
-        print(f"Warning: found invalid ini path {ini_path} ({repr(ex).strip()}). "
-              f"Any configuration in this file will be ignored.", file=sys.stderr)
+        if isinstance(ex, configparser.InterpolationError):
+            ex = f"{ex.message} (write a literal % as %%)"
+        sys.stderr.write(f"Warning: found invalid ini path {ini_path} ({repr(ex).strip()}). "
+                         f"Any configuration in this file will be ignored.\n")
 
     def get_key(self, section, name):
         """Return a read key value in the given section (if existing),
@@ -126,12 +206,17 @@ class Ini(metaclass=_Singleton):
         valid python literals (essentially numbers, lists, dicts, tuples, booleans and None).
         """
         try:
+            raw = self.config_parser[section][name]
+        except configparser.InterpolationError:
+            # Not a valid reference (e.g., a lone % that was set programmatically): the text itself is the value
+            raw = self.config_parser.get(section, name, raw=True)
+        try:
             # Attempt to interpret the string as a literal
-            return ast.literal_eval(self.config_parser[section][name])
+            return ast.literal_eval(raw)
         except (SyntaxError, ValueError):
             # The key could not be parsed as a literal, it is returned as a string
             # (this is configparser's default)
-            return self.config_parser[section][name]
+            return raw
 
     def set_key(self, section, name, value):
         """Set the value of a key in a section.
@@ -139,7 +224,30 @@ class Ini(metaclass=_Singleton):
         :param name: key of the parameter to modify.
         :param value: value to be set.
         """
-        self.config_parser[section][name] = value
+        self.config_parser[section][name] = value.replace("%", "%%") if isinstance(value, str) else value
+
+    def source_of(self, name, section=None):
+        """Return the path of the last ini file that defines the key `name` of `section` (by default, that of
+        the enb.config.options), or None if no file defines it (i.e., it is a computed default).
+        """
+        return self.key_sources.get((section or self.options_section, name))
+
+    def warn_unknown_option_keys(self, known_names):
+        """Print a warning for each key of the `enb.config.options` section of the user, project and extra ini
+        files that is not the name of an option, suggesting the closest option name if there is a similar one.
+        The ini file that comes with enb is not checked.
+        """
+        known_names = sorted(set(known_names))
+        for ini_path in self.used_config_paths:
+            if ini_path == self.global_ini_path:
+                continue
+            for key in self.file_keys.get(ini_path, {}).get(self.options_section, []):
+                if key in known_names:
+                    continue
+                suggestion = difflib.get_close_matches(key, known_names, n=1, cutoff=0.7)
+                hint = f" Did you mean {suggestion[0]!r}?" if suggestion else ""
+                sys.stderr.write(f"Warning: unknown option {key!r} in section [{self.options_section}] of "
+                                 f"{ini_path}; it has no effect.{hint}\n")
 
     @property
     def sections_by_name(self):

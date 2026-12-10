@@ -33,6 +33,7 @@ its regular location (enb.config.options).
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2019/08/04"
 
+import argparse
 import os
 import tempfile
 
@@ -46,19 +47,31 @@ from . import ini
 from . import singleton_cli as _singleton_cli
 
 # Allowed message types
-_logging_level_names = ["core", "error", "warning", "message", "verbose", "informative", "debug"]
+# ("warn" and "info" are the names of the logger's levels, "warning" and "informative" their longer aliases)
+_logging_level_names = ["core", "error", "warning", "warn", "message", "verbose", "informative", "info", "debug"]
 
 
 def _parse_bool(value):
-    """Interpret booleans and the strings accepted from the command line or .ini files."""
+    """Interpret booleans and the strings accepted from the command line or .ini files:
+    true/false, yes/no, on/off and 1/0, in any case. Anything else raises an argparse.ArgumentTypeError
+    (a ValueError for argparse is not enough to print the accepted values).
+    """
     if isinstance(value, str):
         lowered = value.strip().lower()
         if lowered in ("true", "1", "yes", "on"):
             return True
         if lowered in ("false", "0", "no", "off"):
             return False
-        raise ValueError(f"Invalid boolean value {value!r}")
+        raise argparse.ArgumentTypeError(
+            f"invalid boolean value {value!r}: use true, false, yes, no, on, off, 1 or 0")
     return bool(value)
+
+
+def resolve_project_root(value):
+    """Absolute path of the project root given its value in the options: a leading ~ is expanded, and a relative path
+    is relative to the folder of the calling script.
+    """
+    return os.path.abspath(os.path.join(calling_script_dir, os.path.expanduser(str(value))))
 
 
 class OptionsBase(_singleton_cli.SingletonCLI):
@@ -82,9 +95,11 @@ class OptionsBase(_singleton_cli.SingletonCLI):
         """Absolute paths are stored relative to the project root, which is the working dir of the scripts that
         import enb. The enb command line tool has no project root (it would be the folder where it is installed)
         and does not change its working dir, so it keeps them as they are.
+        A leading ~ is expanded. Relative paths (e.g., from an .ini file) are relative to the project root.
         """
+        value = os.path.expanduser(str(value))
         if value and value[0] == os.sep and not is_enb_cli:
-            value = os.path.relpath(value, self.project_root)
+            value = os.path.relpath(value, resolve_project_root(self.project_root))
         return value
 
     def __str__(self):
@@ -103,20 +118,22 @@ class GeneralOptions:
     @OptionsBase.property("v", action="count")
     def verbose(self, value):
         """Be verbose? Repeat for more. Change at any time to increase the logger's verbosity.
+        Each repetition shows one more level of messages than selected_log_level.
         """
         from .. import log
 
         log.logger.selected_log_level = log.get_level(
-            name=log.logger.level_message.name, lower_priority=float(value))
+            name=self.selected_log_level, lower_priority=float(value))
 
         return value
 
-    @OptionsBase.property("ini", nargs="*", type=str, default=[])
+    @OptionsBase.property("ini", nargs="*", type=str)
     def extra_ini_paths(self, value):
         """Additional .ini files to be used to attain file-based configurations,
         in addition to the default ones (system, user and project).
         If defined more than once, the last definition sets the list instead of appending
-        to a common list of extra ini paths.
+        to a common list of extra ini paths. In an .ini file, a list of paths (relative to that file's folder)
+        can also be given, e.g., `extra_ini_paths = ["../common.ini"]`.
         """
         pass
 
@@ -176,7 +193,7 @@ class ExecutionOptions:
         This can be useful to speed up the rendering process, for instance to try different
         aesthetic plotting options. Use this option only if you know you need it.
         """
-        return bool(value)
+        return _parse_bool(value)
 
     @OptionsBase.property("keep_removed_columns", action="store_true")
     def keep_removed_columns(self, value):
@@ -211,14 +228,14 @@ class ExecutionOptions:
         """If this flag is activated, the wall time instead of the CPU time is reported by default by
         tcall.get_status_output_time.
         """
-        return bool(value)
+        return _parse_bool(value)
 
     @OptionsBase.property(action="store_true")
     def force_sanity_checks(self, value):
         """If this flag is used, extra sanity checks are performed by enb during the execution of this script.
         The trade-off for rare error condition detection is a slower execution time.
         """
-        return bool(value)
+        return _parse_bool(value)
 
     @OptionsBase.property(type=float)
     def save_period(self, value):
@@ -316,7 +333,7 @@ class ExecutionOptions:
         """If this flag is enabled, no progress bar is employed
         (useful to minimize the stdout volume of long-running experiments).
         """
-        return bool(value)
+        return _parse_bool(value)
 
 
 @_singleton_cli.property_class(OptionsBase)
@@ -324,12 +341,16 @@ class DirOptions:
     """Options regarding default data directories.
     """
 
-    @OptionsBase.property(action=_singleton_cli.ReadableDirAction, 
-                          default=calling_script_dir)
+    @OptionsBase.property(action=_singleton_cli.ReadableDirAction)
     def project_root(self, value):
         """Project root path. It should not normally be modified.
+        By default, it is the folder of the script. The relative paths of the other options (e.g., from an .ini
+        file) are relative to it, and it is the working dir of the script. If it is relative, it is relative to
+        the folder of the script.
         """
+        value = resolve_project_root(value)
         _singleton_cli.ReadableDirAction.assert_valid_value(value)
+        return value
 
     @OptionsBase.property(action=_singleton_cli.ReadableOrCreableDirAction, 
                           default=None)
@@ -393,9 +414,9 @@ class DirOptions:
             pass
     else:
         default_tmp_dir = os.path.expanduser("~/enb_tmp")
+    ini.set_computed_default("base_tmp_dir", default_tmp_dir)
 
-    @OptionsBase.property(action=_singleton_cli.WritableOrCreableDirAction,
-                          default=default_tmp_dir)
+    @OptionsBase.property(action=_singleton_cli.WritableOrCreableDirAction)
     def base_tmp_dir(self, value):
         """Temporary dir used for intermediate data storage.
 
@@ -404,26 +425,29 @@ class DirOptions:
 
         The dir is created when defined if necessary.
         """
+        value = os.path.expanduser(str(value))
         _singleton_cli.WritableOrCreableDirAction.assert_valid_value(value)
+        return value
 
     # Base dir for external binaries (e.g., codecs or other tools)
     default_external_binary_dir = os.path.join(calling_script_dir, "bin")
     default_external_binary_dir = default_external_binary_dir \
         if _singleton_cli.ReadableDirAction.check_valid_value(default_external_binary_dir) else None
+    # (it has no default if there is no bin/ folder next to the script)
+    ini.set_computed_default("external_bin_base_dir", default_external_binary_dir)
 
-    @OptionsBase.property(action=_singleton_cli.ReadableDirAction, default=default_external_binary_dir,
-                          required=False)
+    @OptionsBase.property(action=_singleton_cli.ReadableDirAction, required=False)
     def external_bin_base_dir(self, value):
         """External binary base dir.
 
         In case a centralized repository is defined at the project or system level.
         """
+        value = os.path.expanduser(str(value))
         _singleton_cli.ReadableDirAction.assert_valid_value(value)
+        return value
 
     # Output plots dir
-    @OptionsBase.property(
-        action=_singleton_cli.WritableOrCreableDirAction,
-        default=default_output_plots_dir)
+    @OptionsBase.property(action=_singleton_cli.WritableOrCreableDirAction)
     def plot_dir(self, value):
         """Directory to store produced plots.
         """
@@ -432,7 +456,7 @@ class DirOptions:
         return value
 
     # Output analysis dir
-    @OptionsBase.property(action=_singleton_cli.WritableOrCreableDirAction, default=default_analysis_dir)
+    @OptionsBase.property(action=_singleton_cli.WritableOrCreableDirAction)
     def analysis_dir(self, value):
         """Directory to store analysis results.
         """
@@ -501,7 +525,7 @@ class RayOptions:
         """If this flag is used, then swap memory will not be allowed by ray. By default, swap memory is enabled.
         Note that your system may become unstable if swap memory is used (specially a big portion thereof).
         """
-        return bool(value)
+        return _parse_bool(value)
 
     @OptionsBase.property(type=str)
     def worker_script_name(self, value):
@@ -513,12 +537,12 @@ class RayOptions:
                               f"including any extension, and without any path indication. Found {value} instead")
         return str(value)
 
-    @OptionsBase.property(type=str)
+    @OptionsBase.property(type=float)
     def preshutdown_wait_seconds(self, value):
-        """A wait period can be held before shutting down ray. This allows displaying messages produced by
+        """A wait period (seconds) can be held before shutting down ray. This allows displaying messages produced by
         child processes (e.g., stack traces) in case of abrupt termination of enb client code.
         """
-        return float(value) if float(value) <= 0 else 0
+        return max(float(value), 0.0)
 
     @OptionsBase.property(action=_singleton_cli.PositiveIntegerAction)
     def ray_port(self, value):
@@ -546,9 +570,14 @@ class LoggingOptions(OptionsBase):
 
     @OptionsBase.property(type=str, choices=_logging_level_names)
     def selected_log_level(self, value):
-        """Maximum log level / minimum priority required when printing messages.
+        """Maximum log level / minimum priority required when printing messages (before applying `verbose`, which
+        shows one more level per repetition).
         """
-        return str(value)
+        from .. import log
+
+        value = str(value)
+        log.logger.selected_log_level = log.get_level(name=value, lower_priority=float(self.verbose or 0))
+        return value
 
     @OptionsBase.property(type=str, choices=_logging_level_names)
     def default_print_level(self, value):
@@ -557,13 +586,13 @@ class LoggingOptions(OptionsBase):
         """
         return str(value)
 
-    @OptionsBase.property(type=bool, choices=[True, False])
+    @OptionsBase.property(type=_parse_bool, choices=[True, False])
     def log_level_prefix(self, value):
         """If True, logged messages include a prefix, e.g., based on their priority.
         """
         from .. import log
 
-        log.logger.show_prefixes = bool(value)
+        log.logger.show_prefixes = _parse_bool(value)
         return log.logger.show_prefixes
 
     @OptionsBase.property(type=str, choices=_logging_level_names)
@@ -575,7 +604,7 @@ class LoggingOptions(OptionsBase):
 
         log.logger.show_prefix_level = log.logger.get_level(value)
         
-    @OptionsBase.property(type=bool, choices=[True, False])
+    @OptionsBase.property(type=_parse_bool, choices=[True, False])
     def force_live_progress(self, value):
         """If True, the progress panels shown by ATable are forced to be updated live
         even if the output is not an interactive terminal.
@@ -584,7 +613,7 @@ class LoggingOptions(OptionsBase):
         to which the output is redirected, because the output will include the periodic
         screen writes and deletions produced, e.g., every second.
         """
-        return bool(value)
+        return _parse_bool(value)
 
 
 class Options(GeneralOptions, ExecutionOptions, DirOptions, RayOptions, LoggingOptions):
