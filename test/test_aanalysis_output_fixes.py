@@ -152,6 +152,16 @@ class TestDict(Env):
                   column_to_properties={"d": enb.atable.ColumnProperties("d", has_dict_values=True)},
                   output_plot_dir=self.plot_dir)
         self.assertEqual(an.kw["x_tick_list"], [0, 5, 10])
+        self.assertEqual(an.kw["x_tick_label_list"], ["100", "105", "110"])
+
+    def test_keys_are_next_to_each_other_unless_placed_by_value(self):
+        analyzer = enb.aanalysis.DictNumericAnalyzer()
+        analyzer.key_to_x = None
+        analyzer.column_name_to_keys = {"d": [1, 2, 10]}
+        self.assertEqual([0, 1, 2], analyzer.key_positions("d", [1, 2, 10]))
+        self.assertEqual([2], analyzer.key_positions("d", [10]))
+        analyzer.x_by_key_value = True
+        self.assertEqual([1, 2, 10], analyzer.key_positions("d", [1, 2, 10]))
 
 
 class TestTwoNumeric(Env):

@@ -173,7 +173,7 @@ def _copy_enb_source(source_root, destination):
     """Copy the files needed to install enb from source_root into destination."""
     shutil.rmtree(destination, ignore_errors=True)
     os.makedirs(destination)
-    for name in ("setup.py", "pyproject.toml", "README.md", "MANIFEST.in", "LICENSE.txt"):
+    for name in ENB_SOURCE_TOP_FILES:
         if os.path.isfile(os.path.join(source_root, name)):
             shutil.copy2(os.path.join(source_root, name), destination)
     # A dangling symbolic link (e.g., a plugin binary linked to a path that no longer exists) is not copied: it would
@@ -184,7 +184,7 @@ def _copy_enb_source(source_root, destination):
 
 PROJECT_DEPENDENCIES_HASH_NAME = ".project_dependencies.sha256"
 ENB_SOURCE_MARKER_NAME = ".enb_source.marker"
-ENB_SOURCE_TOP_FILES = ("setup.py", "pyproject.toml", "README.md", "MANIFEST.in", "LICENSE.txt")
+ENB_SOURCE_TOP_FILES = ("setup.py", "pyproject.toml", "README.md", "LICENSE.txt")
 
 
 def _enb_source_files(source_root):

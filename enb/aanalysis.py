@@ -439,9 +439,9 @@ class Analyzer(enb.atable.ATable):
     group_row_margin = None
 
     # Show grid lines at the major ticks?
-    show_grid = False
+    show_grid = None  # None: no grid, unless the style has one (see enb.render.STYLES_WITH_GRID)
     # Show grid lines at the minor ticks?
-    show_subgrid = False
+    show_subgrid = None
     # Transparency (between 0 and 1) of the main grid, if shown
     grid_alpha = 0.6
     # Transparency (between 0 and 1) of the subgrid, if shown
@@ -1933,14 +1933,15 @@ def _set_group_row_axis(column_kwargs):
     column_kwargs["show_legend"] = False
 
 
-def _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_name, axis):
+def _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_name, axis, is_difference=False):
     """Unless they are already in column_kwargs, set its `<axis>_min` and `<axis>_max` entries to the plot_min and
-    plot_max of the column in column_to_properties, or else to the minimum and maximum found in summary_df."""
+    plot_max of the column in column_to_properties, or else to the minimum and maximum found in summary_df.
+    With `is_difference` (the axis shows differences to a baseline) the limits of the column do not apply."""
     if f"{axis}_min" not in column_kwargs:
-        plot_min = column_to_properties[column_name].plot_min
+        plot_min = None if is_difference else column_to_properties[column_name].plot_min
         column_kwargs[f"{axis}_min"] = float(summary_df[f"{column_name}_min"].min()) if plot_min is None else plot_min
     if f"{axis}_max" not in column_kwargs:
-        plot_max = column_to_properties[column_name].plot_max
+        plot_max = None if is_difference else column_to_properties[column_name].plot_max
         column_kwargs[f"{axis}_max"] = float(summary_df[f"{column_name}_max"].max()) if plot_max is None else plot_max
 
 
@@ -2861,8 +2862,10 @@ class TwoNumericAnalyzer(Analyzer):
                  if reference_group else "")
 
         # Calculate axis limits
-        _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, x_column_name, "x")
-        _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, y_column_name, "y")
+        _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, x_column_name, "x",
+                                 is_difference=bool(reference_group) and "scatter" in self.selected_render_modes)
+        _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, y_column_name, "y",
+                                 is_difference=bool(reference_group))
 
         if len(summary_df) >= 5 and "group_row_margin" not in column_kwargs:
             column_kwargs["group_row_margin"] = 0.2 * len(summary_df)
@@ -3320,6 +3323,9 @@ class DictNumericAnalyzer(Analyzer):
 
     # Specific analyzer attributes:
     show_individual_samples = True
+    # False: the keys are plotted next to each other, in order, whatever their values. True: numeric keys are placed
+    # at their value, so that the distances between them are to scale (ignored if a key_to_x mapping is given).
+    x_by_key_value = False
     # Columns of dictionaries are not stored in the shared Arrow data (they would be turned into structs):
     # requests are always reduced in the main process.
     serial_summary = True
@@ -3436,6 +3442,16 @@ class DictNumericAnalyzer(Analyzer):
         # pylint: disable=attribute-defined-outside-init
         self.key_to_x = None
 
+    def key_positions(self, column_name, keys):
+        """The x values where the given keys of the column are plotted (see key_to_x and x_by_key_value)."""
+        if self.key_to_x:
+            return [self.key_to_x[k] for k in keys]
+        all_keys = self.column_name_to_keys[column_name]
+        if self.x_by_key_value and not any(isinstance(k, str) for k in all_keys):
+            return list(keys)
+        position = {k: i for i, k in enumerate(all_keys)}
+        return [position[k] for k in keys]
+
     def update_render_kwargs_one_case(
             self, column_selection, reference_group, render_mode,
             summary_df, output_plot_dir,
@@ -3469,21 +3485,20 @@ class DictNumericAnalyzer(Analyzer):
                                         render_mode=render_mode,
                                         summary_df=summary_df)
 
-        # Set the x ticks and labels
-        if "x_tick_list" not in column_kwargs:
-            column_kwargs["x_tick_list"] = list(range(len(self.column_name_to_keys[column_name])))
-            column_kwargs["x_tick_list"] = [
-                column_kwargs["x_tick_list"][0],
-                column_kwargs["x_tick_list"][len(column_kwargs["x_tick_list"]) // 2],
-                column_kwargs["x_tick_list"][-1]
-            ]
-        if "x_tick_label_list" not in column_kwargs:
-            column_kwargs["x_tick_label_list"] = [str(x) for x in column_kwargs["x_tick_list"]]
-            column_kwargs["x_tick_label_list"] = [
-                column_kwargs["x_tick_label_list"][0],
-                column_kwargs["x_tick_label_list"][len(column_kwargs["x_tick_label_list"]) // 2],
-                column_kwargs["x_tick_label_list"][-1]
-            ]
+        # Set the x ticks and labels: the first, middle and last keys, where they are plotted (with x_by_key_value,
+        # the axis is a numeric one and matplotlib chooses the ticks)
+        keys = self.column_name_to_keys[column_name]
+        numeric_axis = self.x_by_key_value and not self.key_to_x and not any(isinstance(k, str) for k in keys)
+        if not numeric_axis:
+            tick_keys = [keys[0], keys[len(keys) // 2], keys[-1]]
+            if self.key_to_x:
+                tick_keys = [k for k in tick_keys if k in self.key_to_x]
+            if "x_tick_list" not in column_kwargs:
+                column_kwargs["x_tick_list"] = self.key_positions(column_name, tick_keys)
+                column_kwargs.setdefault("x_tick_label_list", [
+                    f"{k:g}" if isinstance(k, float) else str(k) for k in tick_keys])
+            else:
+                column_kwargs.setdefault("x_tick_label_list", [str(x) for x in column_kwargs["x_tick_list"]])
 
         return column_kwargs
 
@@ -3648,12 +3663,7 @@ class DictNumericSummary(AnalyzerSummary):
 
         key_values, avg_values = zip(*sorted(row[f"{column_name}_avg"].items()))
 
-        if _self.analyzer.key_to_x:
-            x_values = [_self.analyzer.key_to_x[k] for k in key_values]
-        elif any(isinstance(k, str) for k in key_values):
-            x_values = range(len(key_values))
-        else:
-            x_values = key_values
+        x_values = _self.analyzer.key_positions(column_name, key_values)
 
         if _self.analyzer.show_individual_samples and \
                 (self.analyzer.secondary_alpha is None

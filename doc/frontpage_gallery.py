@@ -62,7 +62,7 @@ df = Music(dataset=enb.Dataset("music")).get_df()
 #--plot--
 top5 = df[df.artist.isin(df.artist.value_counts().head(5).index)]
 analysis = enb.Analysis(df=top5)
-analysis.plot(enb.Boxplot("size_kb", group_by="artist"))
+analysis.plot(enb.Boxplot("size_kb", group_by="artist", sort_by_average=True))
 '''),
     ("ports", "A port scan of this computer, one row per port", None, "open_ports[['index', 'open']].reset_index(drop=True)", '''\
 class PortScan(enb.atable.ATable):
@@ -119,16 +119,20 @@ table = TextStats(dataset=enb.Dataset("texts"))
 analysis = enb.Analysis(table)
 analysis.plot(enb.Scatter("words", "unique_words"))
 '''),
-    ("compression", "Compression experiment: codecs, a parameter sweep and a column of our own", "*hbar*", "experiment.get_df().groupby('task_label')[['bpppc', 'space_saving_percent']].mean()", '''\
-class MyExperiment(enb.icompression.LosslessCompressionExperiment):
-    def column_space_saving_percent(self, index, row):
-        return 100 * (1 - 1 / row["compression_ratio_dr"])
+    ("compression", "Lossy compression: a rate-distortion plot, one line per codec family", "*line*", "lossy.get_df().groupby('task_label')[['bpppc', 'psnr_dr']].mean()", '''\
+codecs, families = [], []
+for codec in (LZ77Huffman(), BZIP2(), LZMA()):
+    family = enb.experiment.TaskFamily(label=codec.label)
+    for qstep in (2, 4, 8, 16, 32):  # quantize before compressing
+        codecs.append(enb.compression.wrapper.QuantizationWrapperCodec(codec, qstep))
+        family.add_task(codecs[-1].name)
+    families.append(family)
 
-codecs = [LZ77Huffman(), BZIP2()] + [LZMA(compression_level=l) for l in (1, 5, 9)]
-experiment = MyExperiment(codecs=codecs)
+images = enb.Dataset("datasets", cohorts={"8bit": "*-u8be-*.raw"})["8bit"]
+lossy = enb.icompression.LossyCompressionExperiment(codecs=codecs, dataset=images, task_families=families)
 #--plot--
-analysis = enb.Analysis(experiment)
-analysis.plot(enb.Bars("bpppc", group_by="task_label"))
+analysis = enb.Analysis(lossy)
+analysis.plot(enb.Line("bpppc", "psnr_dr", group_by=families, x_min=1, y_min=25))
 '''),
     ("hbar", "Bars: the mean of a column for each group", "*hbar*", None, '''\
 analysis = enb.Analysis(experiment)
@@ -151,7 +155,8 @@ analysis.plot(enb.Histogram("space_saving_percent", group_by="type_name", combin
     ("baseline", "Each codec against a baseline", "*line*", None, '''\
 analysis = enb.Analysis(experiment)
 analysis.plot(enb.Line("size_bytes", "bpppc", group_by="task_label", baseline="LZMA level 5",
-                       average_identical_x=True, fig_width=6.5, legend_column_count=2),
+                       average_identical_x=True, fig_width=8, legend_column_count=4,
+                       y_min=-0.3, y_max=1.1, x_tick_label_angle=30),
               transform=lambda df: df[df.task_label.isin(
                   ["BZIP2 level 5", "LZ77 Huffman level 5", "LZMA level 1", "LZMA level 5"])])
 '''),
@@ -191,21 +196,21 @@ analysis = enb.Analysis(experiment)
 analysis.plot(enb.Table("task_label", "type_name", "compression_ratio"))
 '''),
     ("dict", "Dictionaries: a line for every group, plus anything you want to add", "*line*", None, '''\
-import collections
+class PixelValues(enb.atable.ATable):
+    @enb.atable.column_function(
+        enb.atable.ColumnProperties("pixel_values", label="Pixel value", has_dict_values=True), "kind")
+    def set_pixel_values(self, index, row):
+        counts = np.bincount(np.fromfile(index, dtype="u1") // 16, minlength=16)
+        row["pixel_values"] = {16 * k: 100 * count / counts.sum() for k, count in enumerate(counts)}
+        row["kind"] = os.path.basename(index).split("-")[0].rstrip("0123456789")
 
-class Frequencies(enb.atable.ATable):
-    @enb.atable.column_function(enb.atable.ColumnProperties("top_words", has_dict_values=True), "size_class")
-    def set_top_words(self, index, row):
-        words = open(index).read().split()
-        counts = collections.Counter(words).most_common(8)
-        row["top_words"] = {rank + 1: 100 * count / len(words) for rank, (_, count) in enumerate(counts)}
-        row["size_class"] = "long texts" if len(words) > 25000 else "short texts"
-
-analysis = enb.Analysis(Frequencies(dataset=enb.Dataset("texts")))
-analysis.plot(enb.DictLine("top_words", group_by="size_class",
-                           extra=enb.plotdata.HorizontalLine(5, line_style="--"),
+images = enb.Dataset("datasets", cohorts={"8bit": "*-u8be-*.raw"})["8bit"]
+analysis = enb.Analysis(PixelValues(dataset=images))
+analysis.plot(enb.DictLine("pixel_values", group_by="kind", combine_groups=True,
+                           left_y_label="Pixels (%)", fig_width=8, x_by_key_value=True,  # keys to scale
+                           extra=enb.plotdata.HorizontalLine(6.25, line_style="--"),
                            modify=lambda ax: ax.annotate(
-                               "the most frequent word", xy=(1, 10), xytext=(2.5, 8.5),
+                               "all values equally frequent", xy=(72, 6.25), xytext=(40, 33),
                                arrowprops=dict(arrowstyle="->"))))
 '''),
     ("ieee", "Styles: the same plot for an IEEE paper", "*boxplot*", None, '''\
@@ -220,8 +225,8 @@ GOALS = {
     "ports": "Which ports of this computer are open?",
     "birthday": "How many people until two share a birthday? (Monte Carlo)",
     "pi": "Estimate pi with more and more random points",
-    "texts": "Describe a folder of text files",
-    "compression": "Best codec and LZMA level? Plus a measure of our own",
+    "texts": "Describe a corpus",
+    "compression": "Which codec gives the best quality for a given rate?",
     "hbar": "Compare the codecs at a glance",
     "baseline": "Each codec against a baseline: the difference to LZMA level 5, by image size",
     "scatter": "Rate against time, one color per codec",
@@ -234,7 +239,7 @@ GOALS = {
     "surface": "How efficient is each pair of parameters? A 3D surface over two continuous columns",
     "contour": "The same profile as filled contour lines, as in an efficiency map",
     "table": "LaTeX tables for the paper, and CSV",
-    "dict": "Most frequent words of each text (cells holding dictionaries), with a reference line and a note",
+    "dict": "Which pixel values does each kind of image use? Cells holding dictionaries, plus a reference line",
     "ieee": "The same figure, IEEE journal style",
     "store_blocks": "Standard Parquet, saved as you compute",
     "csv": "CSV for any spreadsheet",
@@ -319,7 +324,7 @@ $ enb clean       # when you are done: free the disk
 
 # Panels: key, the slides each button of the banner shows (names of RUNS, OTHER_SLIDES, or the store slides)
 PANELS = [
-    ("flexible", ["music", "ports", "compression", "birthday", "texts", "pi"]),
+    ("flexible", ["birthday", "compression", "texts", "music", "ports", "pi", "surface", "contour", "facets"]),
     ("reproducible", ["layout", "store_blocks", "store_copy", "csv", "table"]),
     ("plotting", ["scatter", "boxplot", "table", "baseline", "hbar", "histogram", "cdf", "facets", "line", "colormap", "surface", "contour", "dict", "ieee"]),
     ("fast", ["parallel", "dispatcher"]),
@@ -414,7 +419,15 @@ EXECUTIONS = {"music": "92x14", "ports": "92x14", "birthday": "92x14", "pi": "92
 #: Code that the page does not show, before an example (the dummy servers that the port scan finds)
 #: Helper process that listens on a few ports, which the port scan example finds
 SERVERS = "import socket, time\nservers = []\nfor port in (40123, 45678, 52000, 58008):\n    server = socket.socket()\n    server.bind(('127.0.0.1', port))\n    server.listen()\n    servers.append(server)\ntime.sleep(36000)\n"
-HIDDEN = {}
+#: The lossless experiment that the plotting slides analyze
+HIDDEN = {"hbar": '''\
+class MyExperiment(enb.icompression.LosslessCompressionExperiment):
+    def column_space_saving_percent(self, index, row):
+        return 100 * (1 - 1 / row["compression_ratio_dr"])
+
+codecs = [LZ77Huffman(), BZIP2()] + [LZMA(compression_level=l) for l in (1, 5, 9)]
+experiment = MyExperiment(codecs=codecs)
+'''}
 
 
 def record_gif(name, code, show, folder, hidden):
@@ -557,7 +570,7 @@ PANEL_TITLES = {
 
 
 #: Slides whose output reads better below the code than next to it
-STACKED = {"cdf", "facets", "surface", "contour", "line", "baseline", "dict", "colormap", "layout", "store_blocks", "store_copy", "table", "csv", "sessions", "interrupted", "parallel"}
+STACKED = {"scatter", "boxplot", "hbar", "histogram", "ieee", "cdf", "facets", "surface", "contour", "line", "baseline", "dict", "colormap", "layout", "store_blocks", "store_copy", "table", "csv", "sessions", "interrupted", "parallel"}
 
 
 def number_examples(slides):
@@ -612,12 +625,9 @@ def main():
             figure_path, output, progress = run_example(name, pattern, code, show, workdir, namespace,
                                               (PRELUDE if index == 0 else "") + HIDDEN.get(name, ""))
             if figure_path:
-                figure = Image.open(figure_path).convert("RGBA")
-                background = Image.new("RGBA", figure.size, "white")
-                background.alpha_composite(figure)
-                figure = background.convert("RGB")
+                figure = Image.open(figure_path).convert("RGBA")  # transparent background, as enb saves it
                 figure = figure.resize((WIDTH, int(figure.height * WIDTH / figure.width)), Image.LANCZOS)
-                figure = figure.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+                figure = figure.quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
                 figure.save(os.path.join(OUT_DIR, f"{name}.png"), optimize=True)
                 side = f'<img src="_static/frontpage/gallery/{name}.png" alt="{html.escape(title)}">'
             else:

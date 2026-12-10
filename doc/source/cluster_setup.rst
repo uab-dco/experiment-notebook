@@ -80,7 +80,9 @@ that you can start the run from any of them. Lines starting with ``#`` are comme
    * - ``datasets``
      - Optional. Which dataset entries the node may run: a regular expression searched (not anchored) in the path of
        each entry relative to the base dataset folder, with alternatives joined with ``|``
-       (e.g. ``mhdc|aviris_moffett``). Empty or ``*``: every entry. Put the cell between double quotes if the
+       (e.g. ``mhdc|aviris_moffett``). Or cohorts of the |enb| datasets of the script (see :doc:`basic_workflow`),
+       as ``cohort:scenes`` or ``cohort:scenes|masks``: the node runs the files of those cohorts. Empty or ``*``:
+       every entry. Put the cell between double quotes if the
        expression has commas. The head always runs every entry, so its ``datasets`` is ignored (and the file can be
        the same everywhere). With filters, at most 8 remote nodes are supported. An invalid expression stops
        ``enb run`` at startup.

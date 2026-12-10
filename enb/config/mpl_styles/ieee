@@ -4,7 +4,8 @@
 # - Fonts are embedded as TrueType (42), as IEEE's PDF eXpress requires (no Type 3 fonts).
 # - Thin lines and ticks suited to the printed size.
 # Figure sizes are not part of a matplotlib style: use fig_width = 3.5 (one column) or fig_width = 7.16 (full page
-# width), in inches, and show_grid = True, show_subgrid = True, for example in your enb.ini (see `enb install enb.ini`).
+# width), in inches. The plots of enb with this style have a grid and a subgrid unless show_grid = False or
+# show_subgrid = False are given to them.
 font.family          : serif
 font.serif           : Times New Roman, Times, Nimbus Roman, Nimbus Roman No9 L, Tinos, Liberation Serif, STIXGeneral, DejaVu Serif
 mathtext.fontset     : stix

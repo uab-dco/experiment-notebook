@@ -143,12 +143,32 @@ def is_ray_enabled():
     return True
 
 
+#: A node filter that starts with this lists cohorts of the datasets of the script, e.g. `cohort:scenes|masks`
+COHORT_PREFIX = "cohort:"
+
+
+def filter_cohorts(pattern):
+    """The names of the cohorts of a `cohort:` filter, or None if the filter is a regular expression."""
+    if not pattern.startswith(COHORT_PREFIX):
+        return None
+    return [name.strip().removeprefix(COHORT_PREFIX).strip() for name in pattern.split("|")]
+
+
 def normalized_pattern(pattern):
-    """Return the regular expression of a node filter: empty or a lone `*` mean every dataset entry (`.*`).
-    Raise ValueError if it is not a valid regular expression."""
+    """Return the node filter: empty or a lone `*` mean every dataset entry (`.*`); otherwise a `cohort:` filter or a
+    regular expression. Raise ValueError if it is neither."""
     pattern = (pattern or "").strip()
     if pattern in ("", "*"):
         return ".*"
+    names = filter_cohorts(pattern)
+    if names is not None:
+        if not all(names):
+            raise ValueError(f"Missing cohort name in the datasets filter of a cluster node: {pattern!r} (write, "
+                             "e.g., cohort:scenes or cohort:scenes|masks).")
+        return pattern
+    if COHORT_PREFIX in pattern:
+        raise ValueError(f"The datasets filter of a cluster node cannot mix cohorts and a regular expression: "
+                         f"{pattern!r} (write, e.g., cohort:scenes|masks, or only the regular expression).")
     try:
         re.compile(pattern)
     except re.error as ex:
@@ -200,6 +220,33 @@ def path_matches(relative_path, pattern):
     return re.search(normalized_pattern(pattern), relative_path) is not None
 
 
+#: (cohort name, number of datasets declared) -> real paths of the files of the cohort
+_cohort_files = {}
+
+
+def cohort_files(name):
+    """The real paths of the files of the cohort `name` of the datasets that the script declared (enb.Dataset)."""
+    datasets = enb.declarative.declared_datasets()
+    key = (name, len(datasets))
+    if key not in _cohort_files:
+        found = [dataset.cohorts[name] for dataset in datasets if name in dataset.cohorts]
+        if not found:
+            known = sorted({c for dataset in datasets for c in dataset.cohorts})
+            enb.logger.warn(f"The cluster file asks for the cohort {name!r}, which no enb.Dataset of this script has "
+                            f"(cohorts: {', '.join(known) or 'none'}): it adds no rows to that node.")
+        _cohort_files[key] = {os.path.realpath(path) for cohort in found for path in cohort.abspaths()}
+    return _cohort_files[key]
+
+
+def entry_matches(path, pattern):
+    """True if the node filter (see normalized_pattern) lets the node run the dataset entry `path`."""
+    names = filter_cohorts(pattern)
+    if names is None:
+        return path_matches(dataset_relative_path(path), pattern)
+    real = os.path.realpath(path)
+    return any(real in cohort_files(name) for name in names)
+
+
 def row_resources(index):
     """Return the custom ray resources that the row with the given index asks for, so that only the head and the
     nodes whose filter matches its dataset entry (the index, or its first element if it is a tuple or list) can run
@@ -213,7 +260,8 @@ def row_resources(index):
     if not isinstance(candidate, (str, os.PathLike)):
         return None
     relative = dataset_relative_path(os.fspath(candidate))
-    mask = sum(1 << i for i, f in enumerate(filters) if path_matches(relative, f.get("pattern")))
+    mask = sum(1 << i for i, f in enumerate(filters)
+               if entry_matches(os.fspath(candidate), normalized_pattern(f.get("pattern"))))
     if mask == 0 and options.ray_head_cpus == 0:
         raise RuntimeError(f"No node of the cluster can run the dataset entry {relative!r}: it matches the `datasets` "
                            "filter of no node and the head has no CPUs (ray_head_cpus=0), so it would wait forever. "
