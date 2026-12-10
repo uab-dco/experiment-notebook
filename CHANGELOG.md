@@ -3,6 +3,7 @@
 
 # Current development version v2.0.0-dev
 - **Change (`ieee` style):** plots with this style have a grid and a subgrid by default (`show_grid=False`, `show_subgrid=False` remove them).
+- **New (cohorts in the cluster file):** the `datasets` column accepts `cohort:name` (or `cohort:a|b`), the cohorts of the `enb.Dataset` of the script, besides a regular expression.
 - **Change (packaging):** the git hooks and the generated `MANIFEST.in` are gone: `setup.py` packages the git-tracked files under `enb/`; `tools/contrib_sha256.py` updates the hashes of `contrib/`, and a test checks them.
 - **Fix and new (`DictLine`):** the keys are plotted next to each other, in order, also when they are numbers (their default ticks, labelled with the keys, used to be misplaced); `x_by_key_value=True` places numeric keys at their value.
 - **Fix (baseline plots):** line and scatter plots against a baseline were clipped to the `plot_min`/`plot_max` of the column, which hid the negative differences.

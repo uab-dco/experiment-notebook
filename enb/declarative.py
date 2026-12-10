@@ -131,6 +131,12 @@ class Cohort:
         return f"Cohort({self.name!r}, {self.patterns!r}, root={self.dataset.root!r})"
 
 
+def declared_datasets():
+    """The enb.Dataset instances that the script created, in order."""
+    with _lock:
+        return list(_registry["datasets"])
+
+
 class Dataset:
     """The input files of an experiment: a root folder and, optionally, named cohorts (globs relative to the root).
     Without cohorts, all the files below the root are one cohort named `all`.
