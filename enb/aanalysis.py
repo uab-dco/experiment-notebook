@@ -439,9 +439,9 @@ class Analyzer(enb.atable.ATable):
     group_row_margin = None
 
     # Show grid lines at the major ticks?
-    show_grid = False
+    show_grid = None  # None: no grid, unless the style has one (see enb.render.STYLES_WITH_GRID)
     # Show grid lines at the minor ticks?
-    show_subgrid = False
+    show_subgrid = None
     # Transparency (between 0 and 1) of the main grid, if shown
     grid_alpha = 0.6
     # Transparency (between 0 and 1) of the subgrid, if shown

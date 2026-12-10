@@ -151,7 +151,8 @@ analysis.plot(enb.Histogram("space_saving_percent", group_by="type_name", combin
     ("baseline", "Each codec against a baseline", "*line*", None, '''\
 analysis = enb.Analysis(experiment)
 analysis.plot(enb.Line("size_bytes", "bpppc", group_by="task_label", baseline="LZMA level 5",
-                       average_identical_x=True, fig_width=8, legend_column_count=4),
+                       average_identical_x=True, fig_width=8, legend_column_count=4,
+                       y_min=-0.3, y_max=1.1, x_tick_label_angle=30),
               transform=lambda df: df[df.task_label.isin(
                   ["BZIP2 level 5", "LZ77 Huffman level 5", "LZMA level 1", "LZMA level 5"])])
 '''),
@@ -196,16 +197,17 @@ class PixelValues(enb.atable.ATable):
         enb.atable.ColumnProperties("pixel_values", label="Pixel value", has_dict_values=True), "kind")
     def set_pixel_values(self, index, row):
         counts = np.bincount(np.fromfile(index, dtype="u1") // 16, minlength=16)
-        row["pixel_values"] = {16 * k: 100 * count / counts.sum() for k, count in enumerate(counts)}
+        row["pixel_values"] = {k: 100 * count / counts.sum() for k, count in enumerate(counts)}  # 16 bins
         row["kind"] = os.path.basename(index).split("-")[0].rstrip("0123456789")
 
 images = enb.Dataset("datasets", cohorts={"8bit": "*-u8be-*.raw"})["8bit"]
 analysis = enb.Analysis(PixelValues(dataset=images))
 analysis.plot(enb.DictLine("pixel_values", group_by="kind", combine_groups=True,
-                           left_y_label="Pixels (%)", fig_width=8,
+                           left_y_label="Pixels (%)", fig_width=8, x_tick_list=[0, 4, 8, 12, 15],
+                           x_tick_label_list=["0", "64", "128", "192", "255"],
                            extra=enb.plotdata.HorizontalLine(6.25, line_style="--"),
                            modify=lambda ax: ax.annotate(
-                               "all values equally frequent", xy=(1, 6.25), xytext=(1, 18),
+                               "all values equally frequent", xy=(4.5, 6.25), xytext=(2.4, 33),
                                arrowprops=dict(arrowstyle="->"))))
 '''),
     ("ieee", "Styles: the same plot for an IEEE paper", "*boxplot*", None, '''\
