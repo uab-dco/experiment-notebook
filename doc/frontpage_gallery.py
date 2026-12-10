@@ -119,16 +119,20 @@ table = TextStats(dataset=enb.Dataset("texts"))
 analysis = enb.Analysis(table)
 analysis.plot(enb.Scatter("words", "unique_words"))
 '''),
-    ("compression", "Compression experiment: codecs, a parameter sweep and a column of our own", "*hbar*", "experiment.get_df().groupby('task_label')[['bpppc', 'space_saving_percent']].mean()", '''\
-class MyExperiment(enb.icompression.LosslessCompressionExperiment):
-    def column_space_saving_percent(self, index, row):
-        return 100 * (1 - 1 / row["compression_ratio_dr"])
+    ("compression", "Lossy compression: a rate-distortion plot, one line per codec family", "*line*", "lossy.get_df().groupby('task_label')[['bpppc', 'psnr_dr']].mean()", '''\
+codecs, families = [], []
+for codec in (LZ77Huffman(), BZIP2(), LZMA()):
+    family = enb.experiment.TaskFamily(label=codec.label)
+    for qstep in (2, 4, 8, 16, 32):  # quantize before compressing
+        codecs.append(enb.compression.wrapper.QuantizationWrapperCodec(codec, qstep))
+        family.add_task(codecs[-1].name)
+    families.append(family)
 
-codecs = [LZ77Huffman(), BZIP2()] + [LZMA(compression_level=l) for l in (1, 5, 9)]
-experiment = MyExperiment(codecs=codecs)
+images = enb.Dataset("datasets", cohorts={"8bit": "*-u8be-*.raw"})["8bit"]
+lossy = enb.icompression.LossyCompressionExperiment(codecs=codecs, dataset=images, task_families=families)
 #--plot--
-analysis = enb.Analysis(experiment)
-analysis.plot(enb.Bars("bpppc", group_by="task_label"))
+analysis = enb.Analysis(lossy)
+analysis.plot(enb.Line("bpppc", "psnr_dr", group_by=families, x_min=1, y_min=25))
 '''),
     ("hbar", "Bars: the mean of a column for each group", "*hbar*", None, '''\
 analysis = enb.Analysis(experiment)
@@ -197,17 +201,16 @@ class PixelValues(enb.atable.ATable):
         enb.atable.ColumnProperties("pixel_values", label="Pixel value", has_dict_values=True), "kind")
     def set_pixel_values(self, index, row):
         counts = np.bincount(np.fromfile(index, dtype="u1") // 16, minlength=16)
-        row["pixel_values"] = {k: 100 * count / counts.sum() for k, count in enumerate(counts)}  # 16 bins
+        row["pixel_values"] = {16 * k: 100 * count / counts.sum() for k, count in enumerate(counts)}
         row["kind"] = os.path.basename(index).split("-")[0].rstrip("0123456789")
 
 images = enb.Dataset("datasets", cohorts={"8bit": "*-u8be-*.raw"})["8bit"]
 analysis = enb.Analysis(PixelValues(dataset=images))
 analysis.plot(enb.DictLine("pixel_values", group_by="kind", combine_groups=True,
-                           left_y_label="Pixels (%)", fig_width=8, x_tick_list=[0, 4, 8, 12, 15],
-                           x_tick_label_list=["0", "64", "128", "192", "255"],
+                           left_y_label="Pixels (%)", fig_width=8, x_by_key_value=True,  # keys to scale
                            extra=enb.plotdata.HorizontalLine(6.25, line_style="--"),
                            modify=lambda ax: ax.annotate(
-                               "all values equally frequent", xy=(4.5, 6.25), xytext=(2.4, 33),
+                               "all values equally frequent", xy=(72, 6.25), xytext=(40, 33),
                                arrowprops=dict(arrowstyle="->"))))
 '''),
     ("ieee", "Styles: the same plot for an IEEE paper", "*boxplot*", None, '''\
@@ -223,7 +226,7 @@ GOALS = {
     "birthday": "How many people until two share a birthday? (Monte Carlo)",
     "pi": "Estimate pi with more and more random points",
     "texts": "Describe a corpus",
-    "compression": "Best codec and LZMA level? Plus a measure of our own",
+    "compression": "Which codec gives the best quality for a given rate?",
     "hbar": "Compare the codecs at a glance",
     "baseline": "Each codec against a baseline: the difference to LZMA level 5, by image size",
     "scatter": "Rate against time, one color per codec",
@@ -416,7 +419,15 @@ EXECUTIONS = {"music": "92x14", "ports": "92x14", "birthday": "92x14", "pi": "92
 #: Code that the page does not show, before an example (the dummy servers that the port scan finds)
 #: Helper process that listens on a few ports, which the port scan example finds
 SERVERS = "import socket, time\nservers = []\nfor port in (40123, 45678, 52000, 58008):\n    server = socket.socket()\n    server.bind(('127.0.0.1', port))\n    server.listen()\n    servers.append(server)\ntime.sleep(36000)\n"
-HIDDEN = {}
+#: The lossless experiment that the plotting slides analyze
+HIDDEN = {"hbar": '''\
+class MyExperiment(enb.icompression.LosslessCompressionExperiment):
+    def column_space_saving_percent(self, index, row):
+        return 100 * (1 - 1 / row["compression_ratio_dr"])
+
+codecs = [LZ77Huffman(), BZIP2()] + [LZMA(compression_level=l) for l in (1, 5, 9)]
+experiment = MyExperiment(codecs=codecs)
+'''}
 
 
 def record_gif(name, code, show, folder, hidden):

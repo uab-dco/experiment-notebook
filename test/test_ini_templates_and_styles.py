@@ -2,6 +2,7 @@
 """Tests of the short and full enb.ini templates and of the ieee plot style."""
 import configparser
 import os
+import runpy
 import re
 import tempfile
 import unittest
@@ -54,8 +55,10 @@ class TestIeeeStyle(unittest.TestCase):
             self.assertEqual(plt.rcParams["pdf.fonttype"], 42)
 
     def test_ieee_style_is_distributed(self):
-        with open(os.path.join(os.path.dirname(enb.enb_installation_dir), "MANIFEST.in")) as manifest:
-            self.assertIn("enb/config/mpl_styles/ieee", manifest.read())
+        root = os.path.dirname(enb.enb_installation_dir)
+        setup = runpy.run_path(os.path.join(root, "setup.py"), run_name="setup_functions")
+        _, data = setup["packages_and_data"](setup["enb_files"](root))
+        self.assertIn("mpl_styles/ieee", data["enb.config"])
 
 
 if __name__ == "__main__":
