@@ -62,7 +62,7 @@ df = Music(dataset=enb.Dataset("music")).get_df()
 #--plot--
 top5 = df[df.artist.isin(df.artist.value_counts().head(5).index)]
 analysis = enb.Analysis(df=top5)
-analysis.plot(enb.Boxplot("size_kb", group_by="artist"))
+analysis.plot(enb.Boxplot("size_kb", group_by="artist", sort_by_average=True))
 '''),
     ("ports", "A port scan of this computer, one row per port", None, "open_ports[['index', 'open']].reset_index(drop=True)", '''\
 class PortScan(enb.atable.ATable):
@@ -151,7 +151,7 @@ analysis.plot(enb.Histogram("space_saving_percent", group_by="type_name", combin
     ("baseline", "Each codec against a baseline", "*line*", None, '''\
 analysis = enb.Analysis(experiment)
 analysis.plot(enb.Line("size_bytes", "bpppc", group_by="task_label", baseline="LZMA level 5",
-                       average_identical_x=True, fig_width=6.5, legend_column_count=2),
+                       average_identical_x=True, fig_width=8, legend_column_count=4),
               transform=lambda df: df[df.task_label.isin(
                   ["BZIP2 level 5", "LZ77 Huffman level 5", "LZMA level 1", "LZMA level 5"])])
 '''),
@@ -191,21 +191,21 @@ analysis = enb.Analysis(experiment)
 analysis.plot(enb.Table("task_label", "type_name", "compression_ratio"))
 '''),
     ("dict", "Dictionaries: a line for every group, plus anything you want to add", "*line*", None, '''\
-import collections
+class PixelValues(enb.atable.ATable):
+    @enb.atable.column_function(
+        enb.atable.ColumnProperties("pixel_values", label="Pixel value", has_dict_values=True), "kind")
+    def set_pixel_values(self, index, row):
+        counts = np.bincount(np.fromfile(index, dtype="u1") // 16, minlength=16)
+        row["pixel_values"] = {16 * k: 100 * count / counts.sum() for k, count in enumerate(counts)}
+        row["kind"] = os.path.basename(index).split("-")[0].rstrip("0123456789")
 
-class Frequencies(enb.atable.ATable):
-    @enb.atable.column_function(enb.atable.ColumnProperties("top_words", has_dict_values=True), "size_class")
-    def set_top_words(self, index, row):
-        words = open(index).read().split()
-        counts = collections.Counter(words).most_common(8)
-        row["top_words"] = {rank + 1: 100 * count / len(words) for rank, (_, count) in enumerate(counts)}
-        row["size_class"] = "long texts" if len(words) > 25000 else "short texts"
-
-analysis = enb.Analysis(Frequencies(dataset=enb.Dataset("texts")))
-analysis.plot(enb.DictLine("top_words", group_by="size_class",
-                           extra=enb.plotdata.HorizontalLine(5, line_style="--"),
+images = enb.Dataset("datasets", cohorts={"8bit": "*-u8be-*.raw"})["8bit"]
+analysis = enb.Analysis(PixelValues(dataset=images))
+analysis.plot(enb.DictLine("pixel_values", group_by="kind", combine_groups=True,
+                           left_y_label="Pixels (%)", fig_width=8,
+                           extra=enb.plotdata.HorizontalLine(6.25, line_style="--"),
                            modify=lambda ax: ax.annotate(
-                               "the most frequent word", xy=(1, 10), xytext=(2.5, 8.5),
+                               "all values equally frequent", xy=(1, 6.25), xytext=(1, 18),
                                arrowprops=dict(arrowstyle="->"))))
 '''),
     ("ieee", "Styles: the same plot for an IEEE paper", "*boxplot*", None, '''\
@@ -234,7 +234,7 @@ GOALS = {
     "surface": "How efficient is each pair of parameters? A 3D surface over two continuous columns",
     "contour": "The same profile as filled contour lines, as in an efficiency map",
     "table": "LaTeX tables for the paper, and CSV",
-    "dict": "Most frequent words of each text (cells holding dictionaries), with a reference line and a note",
+    "dict": "Which pixel values does each kind of image use? Cells holding dictionaries, plus a reference line",
     "ieee": "The same figure, IEEE journal style",
     "store_blocks": "Standard Parquet, saved as you compute",
     "csv": "CSV for any spreadsheet",
@@ -319,7 +319,7 @@ $ enb clean       # when you are done: free the disk
 
 # Panels: key, the slides each button of the banner shows (names of RUNS, OTHER_SLIDES, or the store slides)
 PANELS = [
-    ("flexible", ["birthday", "compression", "texts", "music", "ports", "pi"]),
+    ("flexible", ["birthday", "compression", "texts", "music", "ports", "pi", "surface", "contour", "facets"]),
     ("reproducible", ["layout", "store_blocks", "store_copy", "csv", "table"]),
     ("plotting", ["scatter", "boxplot", "table", "baseline", "hbar", "histogram", "cdf", "facets", "line", "colormap", "surface", "contour", "dict", "ieee"]),
     ("fast", ["parallel", "dispatcher"]),
@@ -557,7 +557,7 @@ PANEL_TITLES = {
 
 
 #: Slides whose output reads better below the code than next to it
-STACKED = {"cdf", "facets", "surface", "contour", "line", "baseline", "dict", "colormap", "layout", "store_blocks", "store_copy", "table", "csv", "sessions", "interrupted", "parallel"}
+STACKED = {"scatter", "boxplot", "hbar", "histogram", "ieee", "cdf", "facets", "surface", "contour", "line", "baseline", "dict", "colormap", "layout", "store_blocks", "store_copy", "table", "csv", "sessions", "interrupted", "parallel"}
 
 
 def number_examples(slides):
@@ -612,12 +612,9 @@ def main():
             figure_path, output, progress = run_example(name, pattern, code, show, workdir, namespace,
                                               (PRELUDE if index == 0 else "") + HIDDEN.get(name, ""))
             if figure_path:
-                figure = Image.open(figure_path).convert("RGBA")
-                background = Image.new("RGBA", figure.size, "white")
-                background.alpha_composite(figure)
-                figure = background.convert("RGB")
+                figure = Image.open(figure_path).convert("RGBA")  # transparent background, as enb saves it
                 figure = figure.resize((WIDTH, int(figure.height * WIDTH / figure.width)), Image.LANCZOS)
-                figure = figure.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+                figure = figure.quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
                 figure.save(os.path.join(OUT_DIR, f"{name}.png"), optimize=True)
                 side = f'<img src="_static/frontpage/gallery/{name}.png" alt="{html.escape(title)}">'
             else:

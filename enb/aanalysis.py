@@ -1933,14 +1933,15 @@ def _set_group_row_axis(column_kwargs):
     column_kwargs["show_legend"] = False
 
 
-def _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_name, axis):
+def _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_name, axis, is_difference=False):
     """Unless they are already in column_kwargs, set its `<axis>_min` and `<axis>_max` entries to the plot_min and
-    plot_max of the column in column_to_properties, or else to the minimum and maximum found in summary_df."""
+    plot_max of the column in column_to_properties, or else to the minimum and maximum found in summary_df.
+    With `is_difference` (the axis shows differences to a baseline) the limits of the column do not apply."""
     if f"{axis}_min" not in column_kwargs:
-        plot_min = column_to_properties[column_name].plot_min
+        plot_min = None if is_difference else column_to_properties[column_name].plot_min
         column_kwargs[f"{axis}_min"] = float(summary_df[f"{column_name}_min"].min()) if plot_min is None else plot_min
     if f"{axis}_max" not in column_kwargs:
-        plot_max = column_to_properties[column_name].plot_max
+        plot_max = None if is_difference else column_to_properties[column_name].plot_max
         column_kwargs[f"{axis}_max"] = float(summary_df[f"{column_name}_max"].max()) if plot_max is None else plot_max
 
 
@@ -2858,8 +2859,10 @@ class TwoNumericAnalyzer(Analyzer):
                  if reference_group else "")
 
         # Calculate axis limits
-        _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, x_column_name, "x")
-        _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, y_column_name, "y")
+        _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, x_column_name, "x",
+                                 is_difference=bool(reference_group) and "scatter" in self.selected_render_modes)
+        _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, y_column_name, "y",
+                                 is_difference=bool(reference_group))
 
         if len(summary_df) >= 5 and "group_row_margin" not in column_kwargs:
             column_kwargs["group_row_margin"] = 0.2 * len(summary_df)

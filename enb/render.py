@@ -247,6 +247,7 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
         # Render all gathered data with the selected configuration
         with plt.style.context([]):
             _apply_styles(style_list=style_list)
+            show_grid, show_subgrid = _style_grid_defaults(style_list, show_grid, show_subgrid)
 
             if _has_xyz_data(pds_by_group_name):
                 # Surfaces and contours: z over (x, y), in a figure of their own
@@ -606,6 +607,7 @@ def render_plds_by_panel(pds_by_panel, output_plot_path, column_properties, glob
                                   sep="...\n", msg_after=f"Done rendering into {output_plot_path}"):
         with plt.style.context([]):
             _apply_styles(style_list=style_list)
+            show_grid, show_subgrid = _style_grid_defaults(style_list, show_grid, show_subgrid)
             sorted_group_names = _get_sorted_group_names(group_name_order=group_name_order,
                                                          pds_by_group_name=group_names)
             ncols = min(facet_columns if facet_columns else 3, len(panels))
@@ -903,6 +905,17 @@ def _combine_groups(combine_groups, legend_position, pds_by_group_name,
                         pld.extra_kwargs = {}
                     if "linestyle" not in pld.extra_kwargs and "ls" not in pld.extra_kwargs:
                         pld.extra_kwargs["linestyle"] = line_style_cycle[i]
+
+
+#: Styles meant for figures with a grid and a subgrid: name -> defaults of the rendering options
+STYLES_WITH_GRID = ("ieee",)
+
+
+def _style_grid_defaults(style_list, show_grid, show_subgrid):
+    """The grid options not given (None) are True with a style of STYLES_WITH_GRID."""
+    if any(os.path.basename(str(style)) in STYLES_WITH_GRID for style in (style_list or ())):
+        return True if show_grid is None else show_grid, True if show_subgrid is None else show_subgrid
+    return show_grid, show_subgrid
 
 
 def _apply_styles(style_list):
