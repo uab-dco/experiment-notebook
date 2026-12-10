@@ -220,7 +220,7 @@ GOALS = {
     "ports": "Which ports of this computer are open?",
     "birthday": "How many people until two share a birthday? (Monte Carlo)",
     "pi": "Estimate pi with more and more random points",
-    "texts": "Describe a folder of text files",
+    "texts": "Describe a corpus",
     "compression": "Best codec and LZMA level? Plus a measure of our own",
     "hbar": "Compare the codecs at a glance",
     "baseline": "Each codec against a baseline: the difference to LZMA level 5, by image size",
@@ -319,7 +319,7 @@ $ enb clean       # when you are done: free the disk
 
 # Panels: key, the slides each button of the banner shows (names of RUNS, OTHER_SLIDES, or the store slides)
 PANELS = [
-    ("flexible", ["music", "ports", "compression", "birthday", "texts", "pi"]),
+    ("flexible", ["birthday", "compression", "texts", "music", "ports", "pi"]),
     ("reproducible", ["layout", "store_blocks", "store_copy", "csv", "table"]),
     ("plotting", ["scatter", "boxplot", "table", "baseline", "hbar", "histogram", "cdf", "facets", "line", "colormap", "surface", "contour", "dict", "ieee"]),
     ("fast", ["parallel", "dispatcher"]),
