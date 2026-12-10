@@ -671,6 +671,27 @@ _persistence_scope_depths = {}
 SLOW_STEP_MIN_ROWS = 5000
 
 
+#: Name of the column that tables built from an :class:`enb.Dataset` with named cohorts get automatically.
+COHORT_COLUMN = "cohort"
+#: Value of the cohort column for a row whose file is in none of the cohorts of the dataset.
+NO_COHORT = "(no cohort)"
+
+
+def _index_path(index):
+    """The file path of a row index: the index itself, or its first element (e.g., in an Experiment)."""
+    return index[0] if isinstance(index, (tuple, list)) else index
+
+
+def _set_cohort_column(self, index, row):
+    """Column function of the automatic `cohort` column: the name of the first cohort that has the file."""
+    path = _index_path(index)
+    names = self.__dict__.get("_cohort_chunk_names")  # the names of the rows of the chunk being computed
+    if names is None or path not in names:
+        names = self.dataset.cohort_names()
+    return names.get(path, names.get(get_canonical_path(path)
+                                     if isinstance(path, str) and os.path.isabs(path) else path, NO_COHORT))
+
+
 def with_persistence_scope(fun):
     """Decorator for the get_df and fill methods of ATable subclasses. The outermost call of a table makes
     SIGTERM end the process normally (unless a handler is already set) from the start, and makes the stored data
@@ -683,6 +704,7 @@ def with_persistence_scope(fun):
         _persistence_scope_depths[key] = _persistence_scope_depths.get(key, 0) + 1
         try:
             if _persistence_scope_depths[key] == 1:
+                self.__dict__.pop("_cohort_cache", None)  # the cohorts are read again in every run
                 enb.persistence_store.install_sigterm_exit()
                 enb._settings_module.show_once()
             result = fun(self, *args, **kwargs)
@@ -694,6 +716,7 @@ def with_persistence_scope(fun):
             _persistence_scope_depths[key] -= 1
             if _persistence_scope_depths[key] <= 0:
                 _persistence_scope_depths.pop(key, None)
+                self.__dict__.pop("_cohort_cache", None)
 
     return wrapper
 
@@ -811,6 +834,14 @@ class ATable(metaclass=MetaTable):
                                  column_properties=ColumnProperties(
                                      "row_updated"))
 
+        # The automatic cohort column (only of this instance: other tables of the same class may not have it)
+        self._auto_cohort_column = False
+        if self._wants_cohort_column():
+            self.column_to_properties = collections.OrderedDict(self.column_to_properties)
+            self.add_column_function(self, fun=_set_cohort_column,
+                                     column_properties=ColumnProperties(COHORT_COLUMN, label="Cohort"))
+            self._auto_cohort_column = True
+
         # Initialize the periodicity with which progress is reported when -v is specified
         # in the CLI.
         progress_report_period = progress_report_period if progress_report_period is not None \
@@ -834,7 +865,41 @@ class ATable(metaclass=MetaTable):
         # use it, but it must not travel with the table to the worker processes, nor be copied.
         state = self.__dict__.copy()
         state.pop("_enb_last_df", None)
+        state.pop("_cohort_cache", None)
         return state
+
+    def _wants_cohort_column(self):
+        """True if the table gets the automatic `cohort` column: its dataset (or the dataset of its cohort) was created
+        with named cohorts, and the table does not define a column with that name itself."""
+        return bool(getattr(self.dataset, "has_cohorts", False)) \
+            and hasattr(self.dataset, "cohort_names") and COHORT_COLUMN not in self.column_to_properties
+
+    def _expected_cohorts(self, target_indices):
+        """The current cohort of each of the target indices (a list), or None if the table has no automatic cohort
+        column. The cohorts are read once per outermost call of get_df (or fill)."""
+        if not self.__dict__.get("_auto_cohort_column"):
+            return None
+        names = self.__dict__.get("_cohort_cache")
+        if names is None:
+            names = self.dataset.cohort_names()
+            if _persistence_scope_depths.get(id(self)):
+                self.__dict__["_cohort_cache"] = names
+        expected = []
+        for index in target_indices:
+            path = _index_path(index)
+            name = names.get(path)
+            if name is None and isinstance(path, str) and os.path.isabs(path):
+                name = names.get(get_canonical_path(path))
+            expected.append(NO_COHORT if name is None else name)
+        return expected
+
+    @staticmethod
+    def _stale_cohort_locs(stored, locs, expected):
+        """The locs of `stored` (a Series of stored cohorts indexed by loc) whose value is not the expected one
+        (`expected` is aligned with `locs`); empty cells are not stale (they are computed anyway)."""
+        wanted = pd.Series(expected, index=locs)
+        wanted = wanted[~wanted.index.duplicated()].reindex(stored.index)
+        return stored.index[(stored.notna() & (stored != wanted)).to_numpy()]
 
     # Methods related to defining columns and retrieving them afterwards
 
@@ -1353,6 +1418,19 @@ class ATable(metaclass=MetaTable):
         # that some rows would still need to be computed.
         target_df = loaded_table
 
+        # The cohorts of the dataset may have been redefined since the rows were stored: the stored cohorts that are
+        # not the current ones are emptied, so that only that column is computed again for those rows
+        expected_cohorts = self._expected_cohorts(target_indices)
+        if expected_cohorts is not None and COHORT_COLUMN in target_df.columns and len(target_df):
+            stale = self._stale_cohort_locs(target_df[COHORT_COLUMN], target_locs, expected_cohorts)
+            if len(stale):
+                loaded_table = target_df = target_df.copy()
+                if fill_needed or overwrite:
+                    target_df.loc[stale, COHORT_COLUMN] = None
+                else:  # nothing is computed: the rows still show the current cohort
+                    current = pd.Series(expected_cohorts, index=target_locs)
+                    target_df.loc[stale, COHORT_COLUMN] = current[~current.index.duplicated()][stale].to_numpy()
+
         assert len(target_df) <= len(target_locs), \
             (f"Error: Duplicated target indices? "
              f"|target_df| = {len(target_df)}, |target_locs| = {len(target_locs)}")
@@ -1405,15 +1483,20 @@ class ATable(metaclass=MetaTable):
             # Process only row with columns that need an update, and rows that did not exist.
             if self.csv_support_path:
                 self._store_partial = store_partial  # read by compute_target_rows
-            computed_df = self.compute_target_rows(
-                # By passing target_df instead of loaded_table,
-                # there is less memory (and possibly network traffic) footprint.
-                loaded_df=loaded_table,
-                target_df=target_df,
-                target_indices=indices_to_compute,
-                target_columns=target_columns,
-                overwrite=overwrite,
-                progress_tracker=progress_tracker)
+            if expected_cohorts is not None:  # sent to the workers with the table (only the cohorts of this chunk)
+                self._cohort_chunk_names = {_index_path(i): c for i, c in zip(target_indices, expected_cohorts)}
+            try:
+                computed_df = self.compute_target_rows(
+                    # By passing target_df instead of loaded_table,
+                    # there is less memory (and possibly network traffic) footprint.
+                    loaded_df=loaded_table,
+                    target_df=target_df,
+                    target_indices=indices_to_compute,
+                    target_columns=target_columns,
+                    overwrite=overwrite,
+                    progress_tracker=progress_tracker)
+            finally:
+                self.__dict__.pop("_cohort_chunk_names", None)
             self.__dict__.pop("_store_partial", None)  # for subclasses that compute the rows their own way
 
             # Insert or update rows
@@ -2097,7 +2180,14 @@ class ATable(metaclass=MetaTable):
         nulls = store.nulls
         if any(c not in stored_columns or nulls.get(c, 0) > 0 for c in target_columns):
             return False
-        return store.contains_all([indices_to_internal_loc(v) for v in target_indices])
+        locs = [indices_to_internal_loc(v) for v in target_indices]
+        if not store.contains_all(locs):
+            return False
+        expected_cohorts = self._expected_cohorts(target_indices)
+        if expected_cohorts is not None:  # the cohorts of the dataset may have changed since the rows were stored
+            stored = store.read_rows(locs, [COHORT_COLUMN])
+            return stored is not None and len(self._stale_cohort_locs(stored[COHORT_COLUMN], locs, expected_cohorts)) == 0
+        return True
 
     def _persistence_df_to_store_ready(self, df):
         """Return df (a copy) with the columns that hold non-scalar values or objects encoded as stored."""

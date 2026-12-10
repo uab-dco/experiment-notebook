@@ -101,6 +101,15 @@ class Cohort:
             return [os.fspath(source)]
         return [os.fspath(p) for p in source]
 
+    @property
+    def has_cohorts(self):
+        """True if the dataset of this cohort was created with explicit cohorts."""
+        return self.dataset.has_cohorts
+
+    def cohort_names(self):
+        """Dict path (as the tables use it as index) -> name of the cohort, for every file: always this cohort's."""
+        return {enb.atable.get_canonical_path(p): self.name for p in self.abspaths()}
+
     def files(self):
         """Sorted list of the files of the cohort (at most `options.quick` if `-q` was given), as the paths that
         tables use as indices (the same as when `get_df()` takes the dataset files by default)."""
@@ -195,6 +204,16 @@ class Dataset:
             found.update(cohort.abspaths())
         paths = sorted(found, key=lambda p: (p.lower(), p))
         return paths[:options.quick] if options.quick else paths
+
+    def cohort_names(self):
+        """Dict path (as the tables use it as index) -> name of the cohort, for every file of the dataset (see
+        :meth:`files`). A file of several cohorts gets the first one, in the order in which they were declared (among
+        those that `--cohort` selects, if it was given). This is what the automatic `cohort` column of the tables holds."""
+        names = {}
+        for cohort in self.active_cohorts():
+            for path in cohort.files():
+                names.setdefault(path, cohort.name)
+        return names
 
     def cohort_of(self, path):
         """Name of the first cohort that contains `path`, or None."""

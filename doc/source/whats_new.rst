@@ -19,7 +19,8 @@ The new way of writing experiments
      - 2.0
    * - ``glob.glob("data/*.txt")`` passed as ``target_indices``
      - ``enb.Dataset("data", cohorts={...})``, given to a table as ``Table(dataset=...)`` or to an experiment (compression
-       experiments too) as ``dataset=`` (new; ``dataset_paths=`` keeps working)
+       experiments too) as ``dataset=`` (new; ``dataset_paths=`` keeps working); with cohorts, the table has a ``cohort``
+       column (one row per file; a file in several cohorts gets the first), e.g. ``group_by="cohort"``
    * - ``enb.aanalysis.ScalarNumericAnalyzer().get_df(full_df=df, target_columns=[...], ...)``
      - ``enb.Analysis(experiment).plot(enb.Boxplot("column", group_by=...))`` (new; the analyzers keep working)
    * - ``TwoNumericAnalyzer`` (``scatter``, ``line``), ``ScalarNumericAnalyzer`` (``histogram``, ``hbar``,

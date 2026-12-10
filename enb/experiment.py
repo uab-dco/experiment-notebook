@@ -270,6 +270,13 @@ class Experiment(enb.atable.ATable):
                          ram_fraction=ram_fraction, input_ram_scale=input_ram_scale,
                          min_ram_scale=min_ram_scale, dataset=self._dataset_given)
 
+    def _wants_cohort_column(self):
+        """The `cohort` column comes with the file properties table (one value per file), unless that table does not
+        have it (e.g., it was given without the dataset): then the experiment table has it itself."""
+        return super()._wants_cohort_column() \
+            and not getattr(self.dataset_info_table, "_auto_cohort_column", False) \
+            and enb.atable.COHORT_COLUMN not in self.dataset_info_table.column_to_properties
+
     def expected_indices(self):
         """The (file, task name) pairs that `get_df()` computes by default."""
         return list(itertools.product(sorted(set(self.target_file_paths)),
@@ -384,7 +391,9 @@ class Experiment(enb.atable.ATable):
                                  for c in df.columns
                                  if c.endswith(rsuffix)
                                  and not c.startswith("row_created")
-                                 and not c.startswith("row_updated")]
+                                 and not c.startswith("row_updated")
+                                 and not (c == enb.atable.COHORT_COLUMN
+                                          and getattr(self.dataset_info_table, "_auto_cohort_column", False))]
             if redundant_columns:
                 enb.logger.warn(
                     f"Found redundant dataset/experiment column(s): "
