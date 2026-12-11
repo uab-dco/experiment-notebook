@@ -433,18 +433,23 @@ experiment = MyExperiment(codecs=codecs)
 '''}
 
 
+#: Added to the recorded scripts: only the progress box of -vv, without the log messages (settings summary, notices)
+BOX_ONLY = ("enb.reporting.Reporters.log.remove(enb.reporting.Reporters.console_log)\n"
+            "enb.config.options.verbose = 2\n")
+
+
 def record_gif(name, code, show, folder, hidden):
-    """Run the example as a stage script (``s0_<name>.py``, with -vv, as ``enb run -vv`` does inside its container) in a
-    real terminal, and render the recording as a GIF. Return the file name of the GIF."""
+    """Run the example as a stage script (``s0_<name>.py``) in a real terminal, showing the progress box of -vv, and
+    render the recording as a GIF. Return the file name of the GIF."""
     script = f"s0_{name}.py"
     with open(os.path.join(folder, script), "w", encoding="utf-8") as file:
-        file.write(hidden + code.split("#--plot--\n")[0] + f"\nimport pandas as pd\n"
+        file.write(hidden.replace("import enb\n", "import enb\n" + BOX_ONLY) + code.split("#--plot--\n")[0] + f"\nimport sys\nimport pandas as pd\n"
                    f"with pd.option_context('display.width', 78, 'display.max_columns', 8, 'display.precision', 3, "
-                   f"'display.max_colwidth', 30):\n    print({show})\n")
+                   f"'display.max_colwidth', 30):\n    sys.stdout.write(str({show}) + '\\n')\n")
     cast = os.path.join(folder, f"{name}.cast")
     gif = os.path.join(OUT_DIR, f"{name}.gif")
     environment = dict(os.environ, PYTHONPATH=os.path.dirname(HERE))
-    command = f"printf '\\033[1m$ enb run -vv\\033[0m\\n'; {sys.executable} {script} -vv 2>/dev/null"
+    command = f"printf '\\033[1m$ enb run -vv\\033[0m\\n'; {sys.executable} {script} 2>/dev/null"
     subprocess.run([sys.executable, ENB_GIF, "record", "--size", EXECUTIONS[name], "--out", cast, "--cwd", folder,
                     "--", "bash", "-c", command], check=True, env=environment, stdout=subprocess.DEVNULL)
     subprocess.run([sys.executable, ENB_GIF, "render", cast, "--out", gif, "--title", "enb run", "--speed", "1",
