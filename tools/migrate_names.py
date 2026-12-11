@@ -1016,7 +1016,8 @@ class PythonRewriter:
         for node in self.tree.body:
             is_docstring = isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and not position
             if is_docstring or isinstance(node, (ast.Import, ast.ImportFrom)) and node.col_offset == 0:
-                if isinstance(node, ast.ImportFrom) and node.module and node.module.split(".")[0] == "enb":
+                if isinstance(node, ast.ImportFrom) and node.module and node.module.split(".")[0] == "enb" \
+                        and "import enb" in additions:
                     break
                 position = self.line_starts[node.end_lineno]
             else:
