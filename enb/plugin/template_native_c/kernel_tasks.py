@@ -80,8 +80,8 @@ class KernelExperiment(enb.experiment.Experiment):
         enb.atable.ColumnProperties(name="elements", label="Elements in the file"),
         enb.atable.ColumnProperties(name="log10_size_bytes", label="log10 of the size of the file (bytes)"),
         "dtype_name", "worker_pid")
-    def set_file_info(self, index, row):
-        path, _ = self.index_to_path_task(index)
+    def set_file_info(self, sample, row):
+        path, _ = self.index_to_path_task(sample)
         row["log10_size_bytes"] = float(np.log10(os.path.getsize(path)))
         row["dtype_name"] = os.path.basename(path).split("_")[0]
         row["elements"] = int(os.path.basename(path).split("_")[1].split(".")[0])
@@ -91,8 +91,8 @@ class KernelExperiment(enb.experiment.Experiment):
     @enb.atable.column_function(
         "sum_squares", "dot", "hamming", "entropy",
         *(column for kernel in KERNELS for column in _timing_columns(kernel)))
-    def set_kernel_results(self, index, row):
-        path, task = self.index_to_path_task(index)
+    def set_kernel_results(self, sample, row):
+        path, task = self.index_to_path_task(sample)
         kernels, repetitions = task.kernels, task.repetitions
 
         x = read_samples(path)

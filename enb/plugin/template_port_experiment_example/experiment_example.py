@@ -35,8 +35,8 @@ class PortExperiment(enb.experiment.Experiment):
     """
     dataset_files_extension = "txt"
 
-    def column_port_open(self, index, row):
-        url_file_path, checkport_task = self.index_to_path_task(index)
+    def column_port_open(self, sample, row):
+        url_file_path, checkport_task = self.index_to_path_task(sample)
         return checkport_task.check_one_port(url_file_path)
 
 

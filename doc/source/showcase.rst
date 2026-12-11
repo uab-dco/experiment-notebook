@@ -19,7 +19,7 @@ of our own.
    from plugins import LZ77Huffman, LZMA, BZIP2   # installed with: enb install zip .
 
    class MyExperiment(enb.icompression.LosslessCompressionExperiment):
-       def column_space_saving_percent(self, index, row):
+       def column_space_saving_percent(self, sample, row):
            return 100 * (1 - 1 / row["compression_ratio_dr"])
 
    codecs = [LZ77Huffman(), BZIP2()] + [LZMA(compression_level=l) for l in (1, 5, 9)]

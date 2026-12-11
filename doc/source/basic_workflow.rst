@@ -133,8 +133,8 @@ With |enb| you decide what columns (fields) are computed for each input. Results
 are then automatically stored in a different row per input.
 
 The easiest way is to define a custom column is to inherit from |ATable| and
-define a `def column_XYZ(self, index, row)` method, where XYZ is the name of your
-column. That method should process the input `index` (in this example, the path to a `.txt` file)
+define a `def column_XYZ(self, sample, row)` method, where XYZ is the name of your
+column. That method should process the input `sample` (in this example, the path to a `.txt` file)
 and return the value of XYZ for that input.
 
 For instance,
@@ -142,10 +142,10 @@ For instance,
 .. code-block:: python
 
        class WikiTable(enb.atable.ATable):
-           def column_line_count(self, index, row):
+           def column_line_count(self, sample, row):
                """Computes the number of lines in the input .txt file.
                """
-               with open(index, "r") as input_file:
+               with open(sample, "r") as input_file:
                    return sum(1 for line in input_file)
 
 creates a `WikiTable` class that contains a `line_count` column. This is all we need for now.
@@ -261,7 +261,7 @@ automatically contains all columns defined for `WikiTable`:
   .. code-block:: python
 
      class NewWikiTable(WikiTable):
-        def column_new_data(self, index, row):
+        def column_new_data(self, sample, row):
             # ...
 
 

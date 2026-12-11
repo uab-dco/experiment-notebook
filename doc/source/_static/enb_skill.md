@@ -68,13 +68,13 @@ class Deflate(enb.experiment.ExperimentTask):
         super().__init__(param_dict=dict(level=level))   # param_dict -> task name -> persistence key
 
 class DeflateExperiment(enb.experiment.Experiment):
-    def column_compressed_bytes(self, index, row):       # column_<name> returns the cell
-        path, task = self.index_to_path_task(index)
+    def column_compressed_bytes(self, sample, row):       # column_<name> returns the cell
+        path, task = self.index_to_path_task(sample)
         with open(path, "rb") as f:
             return len(zlib.compress(f.read(), task.param_dict["level"]))
 
-    def column_ratio(self, index, row):                  # later columns can read earlier ones from row
-        path, _ = self.index_to_path_task(index)
+    def column_ratio(self, sample, row):                  # later columns can read earlier ones from row
+        path, _ = self.index_to_path_task(sample)
         return os.path.getsize(path) / row["compressed_bytes"]
 ```
 

@@ -11,18 +11,18 @@ import enb
 
 
 class MontecarloPiExperiment(enb.experiment.Experiment):
-    def column_sample_size(self, index, row):
+    def column_sample_size(self, sample, row):
         """Keep track of how many samples were employed for this approximation.
         """
-        task = self.index_to_path_task(index)[1]
+        task = self.index_to_path_task(sample)[1]
         return task.param_dict["sample_size"]
 
-    def column_computed_on_ip(self, index, row):
+    def column_computed_on_ip(self, sample, row):
         """Register the node that computed this particular sample.
         """
         return enb.misc.get_node_ip()
 
-    def column_estimated_pi_value(self, index, row):
+    def column_estimated_pi_value(self, sample, row):
         """Make a Montecarlo approximation of pi.
         """
         random_values = -1 + 2 * np.random.random((row["sample_size"], 2))

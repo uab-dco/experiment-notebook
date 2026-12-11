@@ -21,18 +21,18 @@ class MyExperiment(enb.experiment.Experiment):
     https://miguelinux314.github.io/experiment-notebook/experiments.html
     """
 
-    def column_my_value1(self, index, row):
+    def column_my_value1(self, sample, row):
         """Methods starting with `column_` are treated as column definitions,
         and the return value is assigned to the column name (what comes
         after `column_`, i.e., `my_value1` in this case.
 
         """
-        path, task = self.index_to_path_task(index)
+        path, task = self.index_to_path_task(sample)
         return len(task.name) + len(task.param_dict)
 
     @enb.atable.column_function(enb.atable.ColumnProperties(
         name="my_value2", label="A second custom value"))
-    def set_value2(self, index, row):
+    def set_value2(self, sample, row):
         """Methods decorated with @enb.atable.column_function are also
         treated as column definitions.
 

@@ -34,8 +34,8 @@ class AvailabilityExperiment(enb.experiment.Experiment):
                                     label="Compression ratio respect to the dynamic range."),
         enb.atable.ColumnProperties("error_str", label="Error string for this execution"),
     ])
-    def set_availability_columns(self, index, row):
-        file_path, codec = self.index_to_path_task(index)
+    def set_availability_columns(self, sample, row):
+        file_path, codec = self.index_to_path_task(sample)
         try:
             with tempfile.NamedTemporaryFile() as tmp_compressed_file, \
                     tempfile.NamedTemporaryFile(suffix=".raw") as tmp_reconstructed_file:
@@ -48,7 +48,7 @@ class AvailabilityExperiment(enb.experiment.Experiment):
                 if not os.path.isfile(tmp_compressed_file.name) or not os.path.getsize(
                         tmp_compressed_file.name):
                     raise enb.icompression.CompressionException(
-                        f"[E]rror compressing {index} -- did not produce a file")
+                        f"[E]rror compressing {sample} -- did not produce a file")
                 codec.decompress(
                     compressed_path=tmp_compressed_file.name,
                     reconstructed_path=tmp_reconstructed_file.name,
@@ -86,8 +86,8 @@ class CodecSummaryTable(enb.atable.SummaryTable):
                                 has_dict_values=True,
                                 plot_min=min(availability_modes) - 0.2,
                                 plot_max=max(availability_modes) + 0.2)
-    def set_type_bands_to_availability(self, index, row):
-        local_df = self.label_to_df[index]
+    def set_type_bands_to_availability(self, group_label, row):
+        local_df = self.label_to_df[group_label]
         type_to_availability = dict()
         for (type_name, component_count), type_df in local_df.groupby(
                 ["type_name", "component_count"]):

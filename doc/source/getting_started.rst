@@ -131,7 +131,7 @@ A column is a method. Subclass the experiment, add one, and compare several leve
 
 
     class MyExperiment(enb.icompression.LosslessCompressionExperiment):
-        def column_space_saving_percent(self, index, row):
+        def column_space_saving_percent(self, sample, row):
             return 100 * (1 - 1 / row["compression_ratio_dr"])
 
 

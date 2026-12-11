@@ -51,8 +51,8 @@ worker process imports ``fastkernels``, which loads the shared library the first
 
     class KernelExperiment(enb.experiment.Experiment):
         @enb.atable.column_function("hamming", "hamming_seconds")
-        def set_hamming(self, index, row):
-            path, task = self.index_to_path_task(index)
+        def set_hamming(self, sample, row):
+            path, task = self.index_to_path_task(sample)
             x = np.fromfile(path, dtype=...)
             row["hamming"], row["hamming_seconds"] = best_of(
                 lambda: task.kernels.hamming_distance(x, x[::-1].copy()), repetitions=5)

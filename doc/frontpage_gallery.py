@@ -50,13 +50,13 @@ from plugins import LZ77Huffman, LZMA, BZIP2
 RUNS = [
     ("music", "A music folder: the artist of every mp3, and the top 5", "*boxplot*", "df.artist.value_counts().head(5)", '''\
 class Music(enb.atable.ATable):
-    def column_artist(self, index, row):
-        with open(index, "rb") as file:
+    def column_artist(self, sample, row):
+        with open(sample, "rb") as file:
             file.seek(-128, 2)  # the ID3v1 tag: the last 128 bytes
             return file.read(128)[33:63].rstrip(b"\\0 ").decode("latin-1")
 
-    def column_size_kb(self, index, row):
-        return os.path.getsize(index) / 1024
+    def column_size_kb(self, sample, row):
+        return os.path.getsize(sample) / 1024
 
 df = Music(dataset=enb.Dataset("music")).get_df()
 #--plot--
@@ -66,9 +66,9 @@ analysis.plot(enb.Boxplot("size_kb", group_by="artist", sort_by_average=True))
 '''),
     ("ports", "A port scan of this computer, one row per port", None, "open_ports[['index', 'open']].reset_index(drop=True)", '''\
 class PortScan(enb.atable.ATable):
-    def column_open(self, index, row):
+    def column_open(self, sample, row):
         with socket.socket() as connection:
-            return connection.connect_ex(("127.0.0.1", index)) == 0
+            return connection.connect_ex(("127.0.0.1", sample)) == 0
 
 df = PortScan().get_df(target_indices=range(40000, 60000))
 # The result is a regular pandas DataFrame
@@ -76,11 +76,11 @@ open_ports = df[df.open]
 '''),
     ("birthday", "A probability experiment: the birthday paradox", "*line*", "df[df.group_size.isin([10, 23, 40, 60])].reset_index(drop=True)[['group_size', 'shared_probability']]", '''\
 class Birthdays(enb.atable.ATable):
-    def column_group_size(self, index, row):
-        return index
+    def column_group_size(self, sample, row):
+        return sample
 
-    def column_shared_probability(self, index, row):
-        days = np.random.randint(365, size=(200000, index))
+    def column_shared_probability(self, sample, row):
+        days = np.random.randint(365, size=(200000, sample))
         days.sort(axis=1)
         return np.mean((np.diff(days, axis=1) == 0).any(axis=1))
 
@@ -91,12 +91,12 @@ analysis.plot(enb.Line("group_size", "shared_probability"))
 '''),
     ("pi", "Not only files: an experiment can be anything computable", "*line*", "df.reset_index(drop=True)[['index', 'estimate']].tail(3)", '''\
 class MonteCarloPi(enb.atable.ATable):
-    def column_estimate(self, index, row):
-        points = np.random.rand(index, 2)
+    def column_estimate(self, sample, row):
+        points = np.random.rand(sample, 2)
         return 4 * np.mean(np.hypot(*points.T) < 1)
 
-    def column_samples(self, index, row):
-        return index
+    def column_samples(self, sample, row):
+        return sample
 
 df = MonteCarloPi().get_df(target_indices=range(10**4, 4 * 10**6, 10**4))
 #--plot--
@@ -105,14 +105,14 @@ analysis.plot(enb.Line("samples", "estimate"))
 '''),
     ("texts", "A table whose rows are files and whose columns are Python methods", "*scatter*", "table.get_df().reset_index(drop=True)[['index', 'lines', 'words', 'unique_words']].head(4)", '''\
 class TextStats(enb.atable.ATable):
-    def column_lines(self, index, row):
-        return len(open(index).read().splitlines())
+    def column_lines(self, sample, row):
+        return len(open(sample).read().splitlines())
 
-    def column_words(self, index, row):
-        return len(open(index).read().split())
+    def column_words(self, sample, row):
+        return len(open(sample).read().split())
 
-    def column_unique_words(self, index, row):
-        return len(set(open(index).read().split()))
+    def column_unique_words(self, sample, row):
+        return len(set(open(sample).read().split()))
 
 table = TextStats(dataset=enb.Dataset("texts"))
 #--plot--
@@ -142,9 +142,9 @@ analysis.plot(enb.Line("bpppc", "psnr_dr",
 '''),
     ("rows", "Rows in parallel, without parallel code", None, "df.nlargest(3, 'longest_chain')[['index', 'longest_chain']].to_string(index=False)", '''\
 class Collatz(enb.atable.ATable):
-    def column_longest_chain(self, index, row):
+    def column_longest_chain(self, sample, row):
         longest = 0
-        for n in range(100 * index + 1, 100 * index + 101):
+        for n in range(100 * sample + 1, 100 * sample + 101):
             steps = 0
             while n != 1:
                 n = 3 * n + 1 if n % 2 else n // 2
@@ -220,10 +220,10 @@ analysis.plot(enb.Table("task_label", "type_name", "compression_ratio"))
 class PixelValues(enb.atable.ATable):
     @enb.atable.column_function(
         enb.atable.ColumnProperties("pixel_values", label="Pixel value", has_dict_values=True), "kind")
-    def set_pixel_values(self, index, row):
-        counts = np.bincount(np.fromfile(index, dtype="u1") // 16, minlength=16)
+    def set_pixel_values(self, sample, row):
+        counts = np.bincount(np.fromfile(sample, dtype="u1") // 16, minlength=16)
         row["pixel_values"] = {16 * k: 100 * count / counts.sum() for k, count in enumerate(counts)}
-        row["kind"] = os.path.basename(index).split("-")[0].rstrip("0123456789")
+        row["kind"] = os.path.basename(sample).split("-")[0].rstrip("0123456789")
 
 images = enb.Dataset("datasets", cohorts={"8bit": "*-u8be-*.raw"})["8bit"]
 analysis = enb.Analysis(PixelValues(dataset=images))
@@ -321,9 +321,9 @@ $ enb clean       # when you are done: free the disk
         code='''\
 # Rows larger than on one computer, so that sending them pays off
 class Collatz(enb.atable.ATable):
-    def column_longest_chain(self, index, row):
+    def column_longest_chain(self, sample, row):
         longest = 0
-        for n in range(20_000 * index + 1, 20_000 * (index + 1) + 1):
+        for n in range(20_000 * sample + 1, 20_000 * (sample + 1) + 1):
             steps = 0
             while n != 1:
                 n = 3 * n + 1 if n % 2 else n // 2
@@ -339,9 +339,9 @@ df = Collatz().get_df(target_indices=range(1_200))
         files=[("Command: at most 4 CPUs and half of the RAM", "$ enb run -vv --cpu_limit 4 --ram_fraction 0.5\n")],
         code='''\
 class Collatz(enb.atable.ATable):
-    def column_longest_chain(self, index, row):
+    def column_longest_chain(self, sample, row):
         longest = 0
-        for n in range(100 * index + 1, 100 * index + 101):
+        for n in range(100 * sample + 1, 100 * sample + 101):
             steps = 0
             while n != 1:
                 n = 3 * n + 1 if n % 2 else n // 2
@@ -477,7 +477,7 @@ SERVERS = "import socket, time\nservers = []\nfor port in (40123, 45678, 52000, 
 #: The lossless experiment that the plotting slides analyze
 HIDDEN = {"hbar": '''\
 class MyExperiment(enb.icompression.LosslessCompressionExperiment):
-    def column_space_saving_percent(self, index, row):
+    def column_space_saving_percent(self, sample, row):
         return 100 * (1 - 1 / row["compression_ratio_dr"])
 
 codecs = [LZ77Huffman(), BZIP2()] + [LZMA(compression_level=l) for l in (1, 5, 9)]
