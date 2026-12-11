@@ -6,7 +6,7 @@ import numpy as np, pandas as pd
 import enb
 from enb.config import options
 options.cpu_limit = 4
-A = enb.aanalysis
+A = enb.analysis
 case = sys.argv[1]
 mode = {"main": True, "workers": False, "auto": None}[sys.argv[2]] if len(sys.argv) > 2 else None
 out = os.path.expanduser(f"~/tmp/enb-work/plot_bench/share_out_{case}")
@@ -24,9 +24,9 @@ class HeavySummary(A.ScalarNumericSummary):
         super().__init__(analyzer, full_df, target_columns, reference_group, group_by, include_all_group)
         for c in target_columns:
             self.add_column_function(self, fun=functools.partial(self.set_boot, column_selection=c),
-                                     column_properties=enb.atable.ColumnProperties(name=f"{c}_boot_lo"))
+                                     column_properties=enb.tables.ColumnProperties(name=f"{c}_boot_lo"))
             self.add_column_function(self, fun=functools.partial(self.set_boot, column_selection=c),
-                                     column_properties=enb.atable.ColumnProperties(name=f"{c}_boot_hi"))
+                                     column_properties=enb.tables.ColumnProperties(name=f"{c}_boot_hi"))
         self.move_render_columns_back()
     def set_boot(self, *args, **kwargs):
         _self, group_label, row = args

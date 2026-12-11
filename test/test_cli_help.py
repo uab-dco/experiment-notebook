@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of the help screens of the main `enb` command (enb/cli_help.py) and of `enb install`."""
+"""Tests of the help screens of the main `enb` command (enb/_cli/cli_help.py) and of `enb install`."""
 import io
 import os
 import re
@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 import enb.__main__ as enb_main
-import enb.cli_help as cli_help
+import enb
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -24,22 +24,22 @@ def enb_cli(*args, cwd=None):
 
 def render(parser, width=80):
     buffer = io.StringIO()
-    cli_help.show_help(parser, buffer)
+    enb._cli.cli_help.show_help(parser, buffer)
     return buffer.getvalue()
 
 
 def all_parsers(parser):
     yield parser
-    for _, sub, _ in cli_help.subcommands(parser):
+    for _, sub, _ in enb._cli.cli_help.subcommands(parser):
         yield from all_parsers(sub)
 
 
 class TestFirstSentence(unittest.TestCase):
     def test_first_sentence(self):
-        self.assertEqual("Run the stages", cli_help.first_sentence("run the stages. Then more text."))
-        self.assertEqual("Use e.g. a name", cli_help.first_sentence("use e.g. a name. Next."))
-        self.assertEqual("No dot", cli_help.first_sentence("no dot"))
-        self.assertEqual("", cli_help.first_sentence(None))
+        self.assertEqual("Run the stages", enb._cli.cli_help.first_sentence("run the stages. Then more text."))
+        self.assertEqual("Use e.g. a name", enb._cli.cli_help.first_sentence("use e.g. a name. Next."))
+        self.assertEqual("No dot", enb._cli.cli_help.first_sentence("no dot"))
+        self.assertEqual("", enb._cli.cli_help.first_sentence(None))
 
 
 class TestHelpScreens(unittest.TestCase):
@@ -72,7 +72,7 @@ class TestHelpScreens(unittest.TestCase):
 
     def test_error_shows_a_box_and_the_card(self):
         buffer = io.StringIO()
-        cli_help.show_error(self.parser.run_parser, "something is wrong", buffer)
+        enb._cli.cli_help.show_error(self.parser.run_parser, "something is wrong", buffer)
         text = buffer.getvalue()
         self.assertIn("Error enb run", text)
         self.assertIn("something is wrong", text)

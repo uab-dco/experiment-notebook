@@ -9,14 +9,14 @@ import enb
 import time
 
 class TestRay(unittest.TestCase):
-    if enb.parallel_ray.is_ray_enabled():
+    if enb.parallel.is_ray_enabled():
         def test_ray_is_automatically_started(self):
             try:
                 import ray
             except ImportError:
                 print("ray not installed: skipping")
                 
-            enb.parallel_ray.init_ray()
+            enb.parallel.init()
             assert ray.is_initialized()
 
         def test_progress_run(self):

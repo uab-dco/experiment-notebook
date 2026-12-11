@@ -8,7 +8,7 @@ import os, sys, time, shutil
 import numpy as np, pandas as pd
 import enb
 from enb.config import options
-A = enb.aanalysis
+A = enb.analysis
 options.cpu_limit = 4
 
 def make_df(n_files=1673, n_codecs=16, seed=0):
@@ -28,7 +28,7 @@ def make_df(n_files=1673, n_codecs=16, seed=0):
             psnr=rng.normal(40 + c, 3, n_files))))
     return pd.concat(rows, ignore_index=True)
 def workload(df):
-    cp = {c: enb.atable.ColumnProperties(c, label=c) for c in df.columns}
+    cp = {c: enb.tables.ColumnProperties(c, label=c) for c in df.columns}
     S, T = "ScalarNumericAnalyzer", "TwoNumericAnalyzer"
     cols = ["bpppc", "compression_ratio", "compression_time_seconds"]
     w = []

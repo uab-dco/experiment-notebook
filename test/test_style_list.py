@@ -30,7 +30,7 @@ class TestStyleList(unittest.TestCase):
         for index, style in enumerate(("ggplot", ["ieee", "ggplot"], ("dark_background", "ieee"))):
             with self.subTest(style=style):
                 analysis = enb.Analysis(df=df, style=style)
-                analysis.plot(enb.Line("x", "y", group_by="g", name=f"style_{index}"))
+                analysis.plot(enb.analysis.Line("x", "y", group_by="g", name=f"style_{index}"))
                 analysis.run()
                 found = glob.glob(os.path.join(self.tmp, "plots", "**", f"style_{index}", "*.png"), recursive=True)
                 self.assertTrue(found, os.listdir(self.tmp))

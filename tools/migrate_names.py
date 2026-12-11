@@ -461,6 +461,18 @@ LOGGER_METHODS = frozenset(("get_level", "log", "core", "error", "warn", "messag
 #: Old modules whose names that are not listed in NAMES are still where they were
 UNCHANGED_PACKAGES = frozenset(("enb.compression", "enb.parallel"))
 
+#: The module that has the code of an old module, for the names that the latter imported (e.g. to patch them in a test)
+MAIN_MODULES = {
+    "enb.atable": "enb.tables.table", "enb.aanalysis": "enb.analysis.analyzers.base",
+    "enb.cluster": "enb.parallel._cluster", "enb.log": "enb._console.log", "enb.parallel_ray": "enb.parallel._ray",
+    "enb.persistence_store": "enb.tables._storage", "enb.plugin.installable": "enb.plugins.installable",
+    "enb.progress": "enb._console.progress", "enb.project": "enb._cli.project",
+    "enb.ram_budget": "enb.tables._ram_budget", "enb.reporting": "enb._console.reporting",
+    "enb.shared_frame": "enb.parallel._shared_frame", "enb.tcall": "enb.tools",
+}
+IMPORTED_BY_MODULES = frozenset(("enb", "options", "logger", "os", "sys", "time", "shutil", "subprocess", "socket",
+                                 "np", "pd", "pq", "psutil", "rich", "dill", "math", "re", "tempfile", "plt"))
+
 #: Names that `enb` exports itself
 SHORTCUTS = {"enb.tables.Table": "enb.Table", "enb.experiments.Experiment": "enb.Experiment",
              "enb.datasets.Dataset": "enb.Dataset", "enb.analysis.Analysis": "enb.Analysis",
@@ -543,6 +555,8 @@ def resolve(path: str, assigned: bool = False) -> tuple[str, str | None] | None:
         return finish(".".join(["enb", "parallel", "init"] + tail),
                       "init_ray() became enb.parallel.init(), which only starts ray if it is enabled")
     if name not in NEW_PLACES.get(module, {}):
+        if name in IMPORTED_BY_MODULES and module in MAIN_MODULES:
+            return finish(".".join([MAIN_MODULES[module]] + rest))
         if module in UNCHANGED_PACKAGES:
             return None
         return path, f"{path}: {name!r} is not a known name of the old module {module}; not rewritten"
@@ -877,7 +891,7 @@ class PythonRewriter:
                 continue
             old = ".".join([self.aliases.get(root, "enb")] + names[1:])
             assigned = isinstance(node.ctx, (ast.Store, ast.Del))
-            if old == "enb.Table" or old.startswith("enb.Table."):
+            if old == "enb.Table":
                 if _is_plot_call(self.parents.get(node), node):
                     self.replace_node(node, names, "enb.analysis.JointTable")
                 elif isinstance(self.parents.get(node), ast.Call) and self.parents[node].func is node \
@@ -914,7 +928,10 @@ class PythonRewriter:
             if token.type not in string_types:
                 continue
             start = offset(token.start)
-            line, column = token.start
+            if token.type != tokenize.COMMENT and re.search(r"from enb[. ].*import|\w\.ATable\b", token.string) \
+                    and not token.string.lstrip("rbuRBU").startswith(('"""', "'''")):
+                self.remarks.append((token.start[0], "this string seems to hold code, in which only the full "
+                                                    "`enb.` names are rewritten: check it"))
             # The token text is used to find the paths, so doubled braces of f-strings do not shift them
             for match in DOTTED.finditer(token.string):
                 new = rewrite_text(match.group(0))

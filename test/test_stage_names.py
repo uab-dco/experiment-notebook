@@ -6,7 +6,7 @@ import os
 import tempfile
 import unittest
 
-import enb.project
+import enb
 
 
 def touch(folder, *names):
@@ -26,37 +26,37 @@ class TestStageNames(unittest.TestCase):
     def test_s_names(self):
         touch(self.folder, "s2_b.py", "s0_a.py", "s10_c.py", "s1.5_d.py", "common.py", "stages.py")
         self.assertEqual(["s0_a.py", "s1.5_d.py", "s2_b.py", "s10_c.py"],
-                         [n for _, n in enb.project.list_stages(self.folder)])
+                         [n for _, n in enb._cli.project.list_stages(self.folder)])
 
     def test_stage_names(self):
         touch(self.folder, "stage2_b.py", "stage0_a.py", "stage1.5_d.py", "util.py")
-        stages = enb.project.list_stages(self.folder)
+        stages = enb._cli.project.list_stages(self.folder)
         self.assertEqual(["stage0_a.py", "stage1.5_d.py", "stage2_b.py"], [n for _, n in stages])
 
     def test_mixing_both_is_an_error(self):
         touch(self.folder, "s0_a.py", "stage1_b.py")
         with self.assertRaisesRegex(ValueError, "mix"):
-            enb.project.list_stages(self.folder)
+            enb._cli.project.list_stages(self.folder)
 
     def test_selectors_accept_both_prefixes(self):
         touch(self.folder, "stage0_a.py", "stage1_b.py", "stage1.5_c.py")
-        stages = enb.project.list_stages(self.folder)
+        stages = enb._cli.project.list_stages(self.folder)
         for selector in ("1", "s1", "stage1"):
-            self.assertEqual(["stage1_b.py", "stage1.5_c.py"], [n for _, n in enb.project.select_stages(stages, selector)])
+            self.assertEqual(["stage1_b.py", "stage1.5_c.py"], [n for _, n in enb._cli.project.select_stages(stages, selector)])
         self.assertEqual(["stage0_a.py", "stage1_b.py"],
-                         [n for _, n in enb.project.select_stages(stages, "stage0-1")][:2])
-        self.assertEqual(["stage1_b.py"], [n for _, n in enb.project.select_stages(stages, "stage1_b")])
+                         [n for _, n in enb._cli.project.select_stages(stages, "stage0-1")][:2])
+        self.assertEqual(["stage1_b.py"], [n for _, n in enb._cli.project.select_stages(stages, "stage1_b")])
 
     def test_a_stage_is_selected_by_its_name_without_the_number(self):
         touch(self.folder, "s0_prepare.py", "s1_search.py", "s2_plot_search.py", "s3_report.py", "s4_report.py")
-        stages = enb.project.list_stages(self.folder)
-        self.assertEqual(["s1_search.py"], [n for _, n in enb.project.select_stages(stages, "search")])
-        self.assertEqual(["s0_prepare.py"], [n for _, n in enb.project.select_stages(stages, "prepare")])
-        self.assertEqual(["s0_prepare.py"], [n for _, n in enb.project.select_stages(stages, "prep")])
+        stages = enb._cli.project.list_stages(self.folder)
+        self.assertEqual(["s1_search.py"], [n for _, n in enb._cli.project.select_stages(stages, "search")])
+        self.assertEqual(["s0_prepare.py"], [n for _, n in enb._cli.project.select_stages(stages, "prepare")])
+        self.assertEqual(["s0_prepare.py"], [n for _, n in enb._cli.project.select_stages(stages, "prep")])
         with self.assertRaisesRegex(ValueError, r"3: s3_report.py, 4: s4_report.py"):
-            enb.project.select_stages(stages, "report")
+            enb._cli.project.select_stages(stages, "report")
         with self.assertRaisesRegex(ValueError, "No stage matches"):
-            enb.project.select_stages(stages, "unknown")
+            enb._cli.project.select_stages(stages, "unknown")
 
     def test_a_stage_runs_from_the_project_root_and_imports_its_modules(self):
         import subprocess
@@ -79,7 +79,7 @@ class TestStageNames(unittest.TestCase):
 
     def test_run_reports_the_mix_instead_of_failing(self):
         touch(self.folder, "s0_a.py", "stage1_b.py")
-        self.assertEqual(1, enb.project.run_project(project_dir=self.folder, dry_run=True))
+        self.assertEqual(1, enb._cli.project.run_project(project_dir=self.folder, dry_run=True))
 
 
 if __name__ == '__main__':

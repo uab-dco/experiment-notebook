@@ -34,7 +34,7 @@ class TestTableEmptyCells(unittest.TestCase):
                 with self.subTest(**kwargs):
                     analysis = enb.Analysis(df=df)
                     analysis.done = True
-                    analysis.plot(enb.Table("Color", "Origin", "Price", x_header_list=["Green", "Blue"],
+                    analysis.plot(enb.analysis.JointTable("Color", "Origin", "Price", x_header_list=["Green", "Blue"],
                                             y_header_list=["Europe", "America", "Africa"], show_global_row=False,
                                             show_global_column=True, name=f"t_{list(kwargs)[0]}_{highlight}", **kwargs))
                     analysis.run()
@@ -50,7 +50,7 @@ class TestTableEmptyCells(unittest.TestCase):
                            "Price": [float(i) for i in range(18)]})
         analysis = enb.Analysis(df=df)
         analysis.done = True
-        analysis.plot(enb.Table("Color", "Origin", "Price", x_header_list=["Green", "Blue"],
+        analysis.plot(enb.analysis.JointTable("Color", "Origin", "Price", x_header_list=["Green", "Blue"],
                                 y_header_list=["Europe"], show_global_row=True, show_global_column=True,
                                 highlight_best_row="low", name="globals"))
         analysis.run()

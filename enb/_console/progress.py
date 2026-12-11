@@ -176,7 +176,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         # Display the caller information for info and higher verbose level
         if enb.logger.level_active(enb.logger.level_info.name):
             for record in inspect.stack():
-                if os.path.dirname(record.filename).startswith(os.path.dirname(__file__)):
+                if os.path.dirname(record.filename).startswith(enb.enb_installation_dir):
                     continue
                 title += (f"[not bold][{enb.logger.style_info}]"
                           f" < {os.path.basename(record.filename)}:{record.lineno}"

@@ -12,8 +12,6 @@ import numpy as np
 import pandas as pd
 
 import enb
-import enb.atable as atable
-import enb.persistence_store as ps
 from enb.config import options
 
 LOG = {"path": None}
@@ -24,19 +22,19 @@ def log_call(name, index):
         log_file.write(f"{name} {index}\n")
 
 
-class NanTable(atable.ATable):
+class NanTable(enb.Table):
     def column_plain(self, index, row):
         log_call("plain", index)
         return float("nan") if index % 2 else float(index)
 
-    @atable.column_function("valid", nan_is_valid=True)
+    @enb.tables.column_function("valid", nan_is_valid=True)
     def set_valid(self, index, row):
         log_call("valid", index)
         row["valid"] = float("nan") if index % 2 else float(index)
 
 
 class NanTableWithExtra(NanTable):
-    @atable.column_function("late", nan_is_valid=True)
+    @enb.tables.column_function("late", nan_is_valid=True)
     def set_late(self, index, row):
         log_call("late", index)
         row["late"] = float("nan")
@@ -142,7 +140,7 @@ class TestDefaultUnchanged(NanCase):
 class TestStoreLevel(unittest.TestCase):
     def test_nan_columns_in_store(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = ps.ParquetStore(os.path.join(tmp, "s"), "k")
+            store = enb.tables._storage.ParquetStore(os.path.join(tmp, "s"), "k")
             frame = pd.DataFrame(index=pd.Index(["w", "x", "y", "z"], name="k"))
             frame["a"] = pd.Series([1.0, np.nan, None, 4.0], index=frame.index, dtype=object)
             frame["b"] = pd.Series([np.nan, np.nan, None, None], index=frame.index, dtype=object)
@@ -156,7 +154,7 @@ class TestStoreLevel(unittest.TestCase):
             self.assertEqual(list(store.read_rows(["y", "x"], nan_columns=["a"])["a"].map(lambda v: v is None)), [True, False])
             # Without the flag, NaN and None are both empty cells
             frame2 = frame.copy()
-            store2 = ps.ParquetStore(os.path.join(tmp, "s2"), "k")
+            store2 = enb.tables._storage.ParquetStore(os.path.join(tmp, "s2"), "k")
             store2.commit(["a", "b"], appends=frame2)
             self.assertEqual(store2.read_all()["a"].isna().tolist(), [False, True, True, False])
 

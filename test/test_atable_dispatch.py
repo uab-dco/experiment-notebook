@@ -15,15 +15,13 @@ import numpy as np
 import pandas as pd
 
 import enb
-import enb.atable as atable
-import enb.experiment
 
 #: A module-level global modified in the main process between get_df calls.
 #: Workers must see its current value, as they did when each row was serialized separately.
 GLOBAL_OFFSET = 0
 
 
-class DispatchTable(atable.ATable):
+class DispatchTable(enb.Table):
     reuse_row_context = False
 
     def __init__(self, *args, **kwargs):
@@ -55,7 +53,7 @@ class SecondColumnTable(DispatchTable):
 class TestDispatch(unittest.TestCase):
     def test_serialized_context_flag(self):
         # ray is not enabled in the test battery, so the local engine path is used
-        self.assertEqual(atable._SERIALIZE_ROW_CONTEXT_ONCE, not enb.parallel_ray.is_ray_enabled())
+        self.assertEqual(enb.tables.table._SERIALIZE_ROW_CONTEXT_ONCE, not enb.parallel.is_ray_enabled())
 
     def test_rows_and_fresh_copies(self):
         global GLOBAL_OFFSET
@@ -112,7 +110,7 @@ class TestDispatch(unittest.TestCase):
                 self.assertEqual(set(df["mutations"]), {1})
 
     def test_failures_are_reported(self):
-        class FailingTable(atable.ATable):
+        class FailingTable(enb.Table):
             def column_fails(self, index, row):
                 if index == 3:
                     raise ValueError("expected failure")
@@ -121,13 +119,13 @@ class TestDispatch(unittest.TestCase):
         verbose = enb.config.options.verbose
         enb.config.options.verbose = -1
         try:
-            with self.assertRaises(atable.ColumnFailedError):
+            with self.assertRaises(enb.tables.ColumnFailedError):
                 FailingTable(index="i", persist=False).get_df(target_indices=list(range(6)))
         finally:
             enb.config.options.verbose = verbose
 
 
-class IsolationTable(atable.ATable):
+class IsolationTable(enb.Table):
     """Every column function reports what it saw in the table and then mutates it in all possible ways."""
 
     def __init__(self, *args, **kwargs):
@@ -135,7 +133,7 @@ class IsolationTable(atable.ATable):
         self.counter = 0
         self.items = []
         self.frame = pd.DataFrame({"v": [0, 0, 0]})
-        self.task = enb.experiment.ExperimentTask(param_dict=dict(q=0))
+        self.task = enb.experiments.ExperimentTask(param_dict=dict(q=0))
         self.nested = {"k": [0]}
 
     def column_seen(self, index, row):
@@ -182,18 +180,18 @@ class TestRowIsolation(unittest.TestCase):
         self.assertEqual(set(self.get_seen(LockTable, False)), {"(0, 0, 0, 0, 1)"})
 
     def test_fallback_warns_once_per_chunk(self):
-        from enb import _row_context
+        import enb
         table = LockTable(index="i", persist=False)
         with tempfile.TemporaryDirectory() as tmp_dir:
             path = os.path.join(tmp_dir, "ctx")
             with open(path, "wb") as f:
-                f.write(atable._serialize_row_context(atable_instance=table, column_fun_tuples=[],
+                f.write(enb.tables.table._serialize_row_context(atable_instance=table, column_fun_tuples=[],
                                                       empty_df=pd.DataFrame()))
             messages = []
             old_warn = enb.logger.warn
             enb.logger.warn = messages.append
             try:
-                first = [_row_context.get_context(path, "tok", False)[0] for _ in range(3)]
+                first = [enb.tables._row_context.get_context(path, "tok", False)[0] for _ in range(3)]
             finally:
                 enb.logger.warn = old_warn
             self.assertEqual(len([m for m in messages if "deep-copied" in str(m)]), 1)
@@ -201,16 +199,16 @@ class TestRowIsolation(unittest.TestCase):
             self.assertEqual(len({id(t.items) for t in first}), 3)
 
     def test_default_returns_independent_deep_copies(self):
-        from enb import _row_context
+        import enb
         with tempfile.TemporaryDirectory() as tmp_dir:
             path = os.path.join(tmp_dir, "ctx")
             with open(path, "wb") as f:
-                f.write(atable._serialize_row_context(atable_instance=IsolationTable(index="i", persist=False),
+                f.write(enb.tables.table._serialize_row_context(atable_instance=IsolationTable(index="i", persist=False),
                                                       column_fun_tuples=[], empty_df=pd.DataFrame()))
-            first = _row_context.get_context(path, "tok2", False)[0]
+            first = enb.tables._row_context.get_context(path, "tok2", False)[0]
             first.items.append(1)
             first.frame.loc[0, "v"] = 9
-            second = _row_context.get_context(path, "tok2", False)[0]
+            second = enb.tables._row_context.get_context(path, "tok2", False)[0]
             self.assertEqual(second.items, [])
             self.assertEqual(int(second.frame["v"].sum()), 0)
 
@@ -237,7 +235,7 @@ class TestSelectLoadedRows(unittest.TestCase):
                              (make(10), ["(3,)", "(1,)", "(99,)", "(0,)"]), (make(10), ["(99,)"]),
                              (empty, ["(1,)"]), (duplicated, ["(1,)", "(2,)"])]:
             expected = self.merge(locs, loaded)
-            got = atable._select_loaded_rows(loaded, locs, "__atable_index")
+            got = enb.tables.table._select_loaded_rows(loaded, locs, "__atable_index")
             # the dtype of an empty index (object or str, depending on the pandas version) is not relevant
             pd.testing.assert_frame_equal(expected, got, check_exact=True, check_index_type=False)
             self.assertEqual(expected.index.name, got.index.name)

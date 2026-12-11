@@ -16,7 +16,6 @@ import textwrap
 import unittest
 
 import enb
-import enb.declarative
 
 from test_compression_dataset import make_project as make_compression_project
 
@@ -30,7 +29,7 @@ import os
 import sys
 import enb
 
-class T(enb.atable.ATable):
+class T(enb.Table):
     def column_size(self, index, row):
         with open("counter.txt", "a") as file:
             file.write("x")
@@ -219,7 +218,7 @@ class TestCohortRedefinitions(CohortColumnCase):
         import sys
         import enb
 
-        class T(enb.atable.ATable):
+        class T(enb.Table):
             def column_size(self, index, row):
                 return os.path.getsize(index)
 
@@ -235,8 +234,8 @@ class TestCohortRedefinitions(CohortColumnCase):
         plot = """
 analysis = enb.Analysis(table)
 assert "cohort" in analysis.available_columns(), analysis.available_columns()
-analysis.plot(enb.Boxplot("size", group_by="cohort"))
-analysis.plot(enb.Histogram("size", facet_by="cohort", where="cohort != 'ignored'"))
+analysis.plot(enb.analysis.Boxplot("size", group_by="cohort"))
+analysis.plot(enb.analysis.Histogram("size", facet_by="cohort", where="cohort != 'ignored'"))
 """
         self.table_run(TWO, tail=plot)
         with open(os.path.join(self.folder, "result.json"), encoding="utf-8") as file:
@@ -311,7 +310,7 @@ class TestCohortColumnExperiments(CohortColumnCase):
 
     def test_a_properties_table_without_the_dataset_leaves_the_column_to_the_experiment(self):
         text = EXPERIMENT_SCRIPT.replace(
-            "dataset=data)", "dataset=data, dataset_info_table=enb.isets.ImagePropertiesTable())").replace(
+            "dataset=data)", "dataset=data, dataset_info_table=enb.datasets.ImagePropertiesTable())").replace(
             'zip(df["file_path"], df["cohort"])', 'zip(df["file_path"], df["cohort"])')
         self.run_script(text, json.dumps({"scenes": "scenes/*.raw", "masks": "masks/*.raw"}))
         with open(os.path.join(self.folder, "result.json"), encoding="utf-8") as file:
@@ -330,7 +329,7 @@ class TestCohortColumnInternals(unittest.TestCase):
                     file.write(b"1")
             data = enb.Dataset(folder, cohorts={"first": "x/*.raw", "all": "*/*.raw"})
             names = data.cohort_names()
-            self.assertEqual(["first", "all"], [names[enb.atable.get_canonical_path(os.path.join(folder, n))]
+            self.assertEqual(["first", "all"], [names[enb.tables.get_canonical_path(os.path.join(folder, n))]
                                                 for n in ("x/a.raw", "y/b.raw")])
             self.assertEqual({"all"}, set(data["all"].cohort_names().values()))
             self.assertTrue(data["all"].has_cohorts)

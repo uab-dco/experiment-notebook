@@ -14,12 +14,8 @@ import numpy as np
 import pandas as pd
 
 import enb
-import enb.atable as atable
-import enb.experiment
-import enb.sets
-from enb import icompression
 from enb.config import options
-from enb.isets import dump_array_bsq
+from enb.datasets import dump_array_bsq
 from codec_implementations import trivial_codecs
 
 #: Columns that legitimately differ between runs
@@ -65,8 +61,8 @@ class OptionContext(unittest.TestCase):
         pd.testing.assert_frame_equal(self.stable(df_off), self.stable(df_on))
 
 
-class PlainExperiment(enb.experiment.Experiment):
-    @atable.column_function("path_len", "task_param")
+class PlainExperiment(enb.Experiment):
+    @enb.tables.column_function("path_len", "task_param")
     def set_both(self, index, row):
         self.scratch = [index]  # reassigned in every call before being read
         row["path_len"] = len(self.scratch[0][0] if isinstance(self.scratch[0], tuple) else self.scratch[0])
@@ -86,7 +82,7 @@ class TestReuseGivesSameResults(OptionContext):
 
     def test_plain_experiment(self):
         paths = self.make_images()
-        tasks = [enb.experiment.ExperimentTask(param_dict=dict(p=p)) for p in (1, 2, 3)]
+        tasks = [enb.experiments.ExperimentTask(param_dict=dict(p=p)) for p in (1, 2, 3)]
 
         def make(reuse, persistence):
             os.makedirs(persistence)
@@ -102,7 +98,7 @@ class TestReuseGivesSameResults(OptionContext):
         def make(reuse, persistence):
             os.makedirs(persistence)
             codecs = [trivial_codecs.TrivialLosslessCodec(), trivial_codecs.TrivialCpWrapper()]
-            return experiment_class(icompression.LosslessCompressionExperiment, reuse)(
+            return experiment_class(enb.compression.LosslessCompressionExperiment, reuse)(
                 codecs=codecs, dataset_paths=paths,
                 csv_experiment_path=os.path.join(persistence, "e.csv"),
                 csv_dataset_path=os.path.join(persistence, "d.csv")).get_df()
@@ -114,16 +110,16 @@ class TestReuseGivesSameResults(OptionContext):
         def make(reuse, persistence):
             os.makedirs(persistence)
             codecs = [trivial_codecs.OffsetLossyCodec(c) for c in (0, 1, 5)]
-            return experiment_class(icompression.LossyCompressionExperiment, reuse)(
+            return experiment_class(enb.compression.LossyCompressionExperiment, reuse)(
                 codecs=codecs, dataset_paths=paths,
                 csv_experiment_path=os.path.join(persistence, "e.csv"),
                 csv_dataset_path=os.path.join(persistence, "d.csv")).get_df()
         self.run_both(make)
 
     def test_file_version_table(self):
-        paths = [enb.atable.get_canonical_path(p) for p in self.make_images()]
+        paths = [enb.tables.get_canonical_path(p) for p in self.make_images()]
 
-        class VersionTable(enb.sets.FileVersionTable):
+        class VersionTable(enb.datasets.FileVersionTable):
             def version(self, input_path, output_path, row):
                 with open(input_path, "rb") as input_file, open(output_path, "wb") as output_file:
                     output_file.write(input_file.read()[::-1])
@@ -138,7 +134,7 @@ class TestReuseGivesSameResults(OptionContext):
         self.run_both(make)
 
 
-class LeakyTable(atable.ATable):
+class LeakyTable(enb.Table):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.previous = []

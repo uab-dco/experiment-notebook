@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of the Parquet persistence store (enb.persistence_store), independent of ATable.
+"""Tests of the Parquet persistence store (enb.tables._storage), independent of Table.
 """
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/10/20"
@@ -16,7 +16,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from enb import persistence_store as ps
+import enb
 
 
 def frame(keys, **columns):
@@ -41,7 +41,7 @@ class StoreTestCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.folder = os.path.join(self.tmp, "t.parquet")
-        self.store = ps.ParquetStore(self.folder, "k", block_rows=self.block_rows)
+        self.store = enb.tables._storage.ParquetStore(self.folder, "k", block_rows=self.block_rows)
 
     def tearDown(self):
         self.store.release_writer()
@@ -59,7 +59,7 @@ class TestAppend(StoreTestCase):
         for count in (1, 3, 4, 5, 8, 9, 13):
             with self.subTest(count=count):
                 shutil.rmtree(self.folder, ignore_errors=True)
-                store = ps.ParquetStore(self.folder, "k", block_rows=4)
+                store = enb.tables._storage.ParquetStore(self.folder, "k", block_rows=4)
                 store.commit(["a", "b"], appends=rows(0, count))
                 expected = [4] * (count // 4) + ([count % 4] if count % 4 else [])
                 self.assertEqual([b["rows"] for b in store.blocks], expected)
@@ -128,11 +128,11 @@ class TestUpdate(StoreTestCase):
         import pyarrow as pa
         table = pa.table({"k": ["a", "b"], "s": ["x", "y"], "b": pa.array([b"1", b"2"], type=pa.binary()),
                           "i": [1, 2]})
-        large = ps.with_large_types(table)
+        large = enb.tables._storage.with_large_types(table)
         self.assertEqual([pa.large_string(), pa.large_string(), pa.large_binary(), pa.int64()],
                          [field.type for field in large.schema])
         self.assertEqual(table.to_pylist(), large.to_pylist())
-        self.assertIs(large, ps.with_large_types(large))
+        self.assertIs(large, enb.tables._storage.with_large_types(large))
         self.store.commit(["a", "b"], appends=rows(0, 12))
         df = self.store.read_rows(["r11", "r0", "r5"])
         self.assertEqual(["s11", "s0", "s5"], list(df["b"]))
@@ -140,7 +140,7 @@ class TestUpdate(StoreTestCase):
 
     def test_keys_after_reopening(self):
         self.store.commit(["a", "b"], appends=rows(0, 10))
-        other = ps.ParquetStore(self.folder, "k")
+        other = enb.tables._storage.ParquetStore(self.folder, "k")
         self.assertEqual(list(other.read_rows(["r9", "r1"])["a"]), [9, 1])
         self.assertEqual(other.keys(), [f"r{i}" for i in range(10)])
 
@@ -175,7 +175,7 @@ class TestSchemaChange(StoreTestCase):
         df = self.store.read_all()
         self.assertEqual(df["a"].dtype, np.float64)
         self.assertEqual(self.store.read_rows(["r1"])["a"].dtype, np.float64, "dtype of the whole table")
-        self.assertEqual(self.store.kinds["a"], ps.KIND_INT)
+        self.assertEqual(self.store.kinds["a"], enb.tables._storage.KIND_INT)
         # The empty cell is filled: integers again, as read_csv would infer
         self.store.commit(["a", "b"], updates=frame(["n"], a=[7], b=["x"]))
         self.assertEqual(self.store.read_all()["a"].dtype, np.int64)
@@ -183,10 +183,10 @@ class TestSchemaChange(StoreTestCase):
     def test_float_with_ints_and_strings_promotion(self):
         self.store.commit(["a"], appends=frame(["x", "y"], a=[1, 2]))
         self.store.commit(["a"], appends=frame(["z"], a=[2.5]))
-        self.assertEqual(self.store.kinds["a"], ps.KIND_FLOAT)
+        self.assertEqual(self.store.kinds["a"], enb.tables._storage.KIND_FLOAT)
         self.assertEqual(list(self.store.read_all()["a"]), [1.0, 2.0, 2.5])
         self.store.commit(["a"], appends=frame(["w"], a=["text"]))
-        self.assertEqual(self.store.kinds["a"], ps.KIND_STRING)
+        self.assertEqual(self.store.kinds["a"], enb.tables._storage.KIND_STRING)
         self.assertEqual(list(self.store.read_all()["a"]), ["1.0", "2.0", "2.5", "text"])
 
     def test_bool_columns(self):
@@ -211,15 +211,15 @@ class TestSchemaChange(StoreTestCase):
         """As in a CSV file, "" cannot be told from an empty cell; ints mixed with "" are ints with empty cells."""
         self.store.commit(["s", "m"], appends=frame(["x", "y", "z"], s=["", "a", "b"], m=["", 1, 2]))
         self.assertEqual(self.store.nulls, {"s": 1, "m": 1})
-        self.assertEqual(self.store.kinds, {"s": ps.KIND_STRING, "m": ps.KIND_INT})
+        self.assertEqual(self.store.kinds, {"s": enb.tables._storage.KIND_STRING, "m": enb.tables._storage.KIND_INT})
         df = self.store.read_all()
         self.assertTrue(pd.isna(df["s"].iloc[0]))
         self.assertEqual(df["m"].dtype, np.float64)
 
     def test_binary_column_round_trip(self):
         data = [b"\x00\x01abc", b"", b"\xff" * 100]
-        self.store.commit(["p"], appends=frame(["x", "y", "z"], p=data), forced_kinds={"p": ps.KIND_BINARY})
-        self.store.commit(["p"], appends=frame(["w"], p=[np.nan]), forced_kinds={"p": ps.KIND_BINARY})
+        self.store.commit(["p"], appends=frame(["x", "y", "z"], p=data), forced_kinds={"p": enb.tables._storage.KIND_BINARY})
+        self.store.commit(["p"], appends=frame(["w"], p=[np.nan]), forced_kinds={"p": enb.tables._storage.KIND_BINARY})
         df = self.store.read_all()
         self.assertEqual(list(df["p"][:3]), data)
         self.assertTrue(pd.isna(df["p"].iloc[3]))
@@ -251,14 +251,14 @@ class TestAtomicity(StoreTestCase):
         with self.assertRaises(KeyboardInterrupt):
             self.store.commit(["a", "b"], appends=rows(6, 9), updates=frame(["r0"], a=[100], b=["u"]))
         # A fresh reader sees the old state
-        other = ps.ParquetStore(self.folder, "k")
+        other = enb.tables._storage.ParquetStore(self.folder, "k")
         self.assertEqual(other.row_count, 6)
         self.assertEqual(other.read_all()["a"].iloc[0], 0)
         self.assertEqual(self.store.row_count, 6)
 
     def test_crash_after_blocks_written_leaves_files_that_the_next_writer_removes(self):
-        self.addCleanup(setattr, ps, "LEFTOVER_AGE_SECONDS", ps.LEFTOVER_AGE_SECONDS)
-        ps.LEFTOVER_AGE_SECONDS = 0
+        self.addCleanup(setattr, enb.tables._storage, "LEFTOVER_AGE_SECONDS", enb.tables._storage.LEFTOVER_AGE_SECONDS)
+        enb.tables._storage.LEFTOVER_AGE_SECONDS = 0
         self.store.commit(["a", "b"], appends=rows(0, 6))
         # Simulate a kill: the new block files stay on disk
         shutil.copy(os.path.join(self.folder, self.block_files()[0]),
@@ -266,7 +266,7 @@ class TestAtomicity(StoreTestCase):
         open(os.path.join(self.folder, "something.tmp"), "w").close()
         open(os.path.join(self.folder, "_manifest.json.abc.tmp"), "w").close()
         self.store.release_writer()
-        new_store = ps.ParquetStore(self.folder, "k", block_rows=4)
+        new_store = enb.tables._storage.ParquetStore(self.folder, "k", block_rows=4)
         self.assertEqual(new_store.read_all().shape, (6, 2))
         self.assertIn("block_orphan.parquet", os.listdir(self.folder), "readers do not delete anything")
         new_store.commit(["a", "b"], appends=rows(6, 7))
@@ -284,22 +284,22 @@ class TestAtomicity(StoreTestCase):
         shutil.copy(os.path.join(self.folder, self.block_files()[0]), arriving)
         os.utime(arriving, (0, 0))  # an old modification time, as kept by a sync tool
         self.store.release_writer()
-        new_store = ps.ParquetStore(self.folder, "k", block_rows=4)
+        new_store = enb.tables._storage.ParquetStore(self.folder, "k", block_rows=4)
         new_store.commit(["a", "b"], appends=rows(6, 7))
         self.assertTrue(os.path.exists(arriving))
         self.assertEqual(new_store.row_count, 7)
         new_store.release_writer()
 
     def test_crash_between_manifest_swap_and_cleanup(self):
-        self.addCleanup(setattr, ps, "LEFTOVER_AGE_SECONDS", ps.LEFTOVER_AGE_SECONDS)
-        ps.LEFTOVER_AGE_SECONDS = 0
+        self.addCleanup(setattr, enb.tables._storage, "LEFTOVER_AGE_SECONDS", enb.tables._storage.LEFTOVER_AGE_SECONDS)
+        enb.tables._storage.LEFTOVER_AGE_SECONDS = 0
         self.store.commit(["a", "b"], appends=rows(0, 6))
         self.crash_at("manifest_swapped")
         with self.assertRaises(KeyboardInterrupt):
             self.store.commit(["a", "b"], appends=rows(6, 9))
         self.store.release_writer()
         # The new state is visible; the superseded block is still there until the next writer
-        other = ps.ParquetStore(self.folder, "k", block_rows=4)
+        other = enb.tables._storage.ParquetStore(self.folder, "k", block_rows=4)
         self.assertEqual(other.row_count, 9)
         self.assertEqual(list(other.read_all()["a"]), list(range(9)))
         self.assertGreater(len(self.block_files()), len(other.blocks))
@@ -313,11 +313,11 @@ class TestAtomicity(StoreTestCase):
         self.crash_at("blocks_written")
         with self.assertRaises(KeyboardInterrupt):
             self.store.commit(["a", "b"], appends=rows(6, 9))
-        self.assertEqual(set(os.listdir(self.folder)) - {ps.LOCK_NAME}, files - {ps.LOCK_NAME})
+        self.assertEqual(set(os.listdir(self.folder)) - {enb.tables._storage.LOCK_NAME}, files - {enb.tables._storage.LOCK_NAME})
 
     def test_manifest_lists_live_blocks_only(self):
         self.store.commit(["a", "b"], appends=rows(0, 9))
-        with open(os.path.join(self.folder, ps.MANIFEST_NAME)) as manifest_file:
+        with open(os.path.join(self.folder, enb.tables._storage.MANIFEST_NAME)) as manifest_file:
             manifest = json.load(manifest_file)
         self.assertEqual(sorted(b["file"] for b in manifest["blocks"]), self.block_files())
         self.assertEqual(manifest["columns"], ["a", "b"])
@@ -335,12 +335,12 @@ class TestSync(StoreTestCase):
         self.store.sync()   # nothing to do
 
     def test_strict_mode_syncs_every_checkpoint(self):
-        ps.FSYNC = True
+        enb.tables._storage.FSYNC = True
         try:
             self.store.commit(["a", "b"], appends=rows(0, 6))
             self.assertFalse(self.store._unsynced)  # pylint: disable=protected-access
         finally:
-            ps.FSYNC = False
+            enb.tables._storage.FSYNC = False
 
     def test_superseded_files_are_not_synced(self):
         self.store.commit(["a", "b"], appends=rows(0, 6))
@@ -352,37 +352,37 @@ class TestSync(StoreTestCase):
 class TestBlockCache(StoreTestCase):
     def test_blocks_are_decoded_once(self):
         self.store.commit(["a", "b"], appends=rows(0, 12))
-        other = ps.ParquetStore(self.folder, "k")
+        other = enb.tables._storage.ParquetStore(self.folder, "k")
         reads = []
-        original = ps.pq.read_table
+        original = enb.tables._storage.pq.read_table
 
         def counting(path, *args, **kwargs):
             if kwargs.get("columns") is None:
                 reads.append(path)
             return original(path, *args, **kwargs)
 
-        ps.pq.read_table = counting
+        enb.tables._storage.pq.read_table = counting
         try:
             for _ in range(5):
                 self.assertEqual(list(other.read_rows(["r5", "r6"])["a"]), [5, 6])
         finally:
-            ps.pq.read_table = original
+            enb.tables._storage.pq.read_table = original
         self.assertEqual(len(reads), 1)
 
 
 class TestLock(StoreTestCase):
     def test_lock_file_holds_pid_and_host(self):
         self.store.commit(["a"], appends=frame(["x"], a=[1]))
-        with open(os.path.join(self.folder, ps.LOCK_NAME)) as lock_file:
+        with open(os.path.join(self.folder, enb.tables._storage.LOCK_NAME)) as lock_file:
             info = json.load(lock_file)
         self.assertEqual(info["pid"], os.getpid())
         self.assertEqual(info["hostname"], socket.gethostname())
         self.store.release_writer()
-        self.assertFalse(os.path.exists(os.path.join(self.folder, ps.LOCK_NAME)))
+        self.assertFalse(os.path.exists(os.path.join(self.folder, enb.tables._storage.LOCK_NAME)))
 
     def test_second_live_writer_is_refused(self):
         self.store.commit(["a"], appends=frame(["x"], a=[1]))
-        code = ("import sys, pandas as pd\nfrom enb import persistence_store as ps\n"
+        code = ("import sys, pandas as pd\nimport enb.tables._storage as ps\n"
                 f"s = ps.ParquetStore({self.folder!r}, 'k')\n"
                 "try:\n"
                 "    s.commit(['a'], appends=pd.DataFrame({'a': [2]}, index=pd.Index(['y'], name='k')))\n"
@@ -399,14 +399,14 @@ class TestLock(StoreTestCase):
         process = subprocess.Popen([sys.executable, "-c", "pass"])
         process.wait()
         os.makedirs(self.folder)
-        with open(os.path.join(self.folder, ps.LOCK_NAME), "w") as lock_file:
+        with open(os.path.join(self.folder, enb.tables._storage.LOCK_NAME), "w") as lock_file:
             json.dump(dict(pid=process.pid, hostname=socket.gethostname()), lock_file)
         self.store.commit(["a"], appends=frame(["x"], a=[1]))
         self.assertEqual(self.store.row_count, 1)
 
     def test_lock_of_other_host_or_garbage_is_ignored(self):
         os.makedirs(self.folder)
-        lock_path = os.path.join(self.folder, ps.LOCK_NAME)
+        lock_path = os.path.join(self.folder, enb.tables._storage.LOCK_NAME)
         with open(lock_path, "w") as lock_file:
             json.dump(dict(pid=os.getppid(), hostname="some-other-host"), lock_file)
         self.store.commit(["a"], appends=frame(["x"], a=[1]))
@@ -427,7 +427,7 @@ class TestBlockSize(StoreTestCase):
             self.store.commit(["v"], appends=frame([f"r{i}" for i in range(start, start + 4)],
                                                    v=big[start:start + 4]))
         sizes = [b["bytes"] for b in self.store.blocks]
-        self.assertLessEqual(max(sizes), 1.3 * ps.MAX_BLOCK_BYTES)
+        self.assertLessEqual(max(sizes), 1.3 * enb.tables._storage.MAX_BLOCK_BYTES)
         self.assertGreater(len(sizes), 3)
         self.assertLess(max(b["rows"] for b in self.store.blocks), self.block_rows)
         self.assertEqual(list(self.store.read_all()["v"]), big)
@@ -470,9 +470,9 @@ class TestCsvImportAndExport(StoreTestCase):
         self.assertEqual(got["ibig"].dtype, np.int64)
         self.assertEqual(got["nan_late_int"].dtype, np.float64)
         self.assertTrue(is_text_dtype(got["mixed"].dtype), got["mixed"].dtype)
-        self.assertEqual(self.store.kinds["nan_late_int"], ps.KIND_INT)
-        self.assertEqual(self.store.kinds["intnan_floatlike"], ps.KIND_FLOAT)
-        self.assertEqual(self.store.kinds["empty"], ps.KIND_NULL)
+        self.assertEqual(self.store.kinds["nan_late_int"], enb.tables._storage.KIND_INT)
+        self.assertEqual(self.store.kinds["intnan_floatlike"], enb.tables._storage.KIND_FLOAT)
+        self.assertEqual(self.store.kinds["empty"], enb.tables._storage.KIND_NULL)
         self.assertEqual(got["mixed"].iloc[0], "0")
 
     def test_duplicated_keys_keep_the_last(self):
@@ -522,7 +522,7 @@ class TestCsvImportAndExport(StoreTestCase):
         pd.testing.assert_frame_equal(pd.read_csv(out, index_col="k"), rows(0, 11))
         with open(out) as csv_file:
             self.assertEqual(csv_file.read().count("\n"), 12, "one header only")
-        empty = ps.ParquetStore(os.path.join(self.tmp, "e.parquet"), "k")
+        empty = enb.tables._storage.ParquetStore(os.path.join(self.tmp, "e.parquet"), "k")
         empty.commit(["a"])
         empty.export_csv(os.path.join(self.tmp, "e.csv"))
         with open(os.path.join(self.tmp, "e.csv")) as csv_file:

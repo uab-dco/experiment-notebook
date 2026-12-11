@@ -19,7 +19,6 @@ import unittest
 import pandas as pd
 
 import enb
-import enb.declarative
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -50,7 +49,7 @@ class WithDataset(unittest.TestCase):
 TABLE = """
 import os, pickle, enb
 
-class T(enb.atable.ATable):
+class T(enb.Table):
     def column_size(self, index, row):
         return os.path.getsize(index)
 
@@ -104,7 +103,7 @@ class TestExitHooks(WithDataset):
                 class Fixture(unittest.TestCase):
                     def test_declares_a_plot(self):
                         analysis = enb.Analysis(df=pd.DataFrame({"a": [1, 2, 3], "b": [1, 4, 9]}))
-                        analysis.plot(enb.Scatter("a", "b"))
+                        analysis.plot(enb.analysis.Scatter("a", "b"))
                         self.assertEqual(1, len(analysis.plots))
                 """))
         result = run_python(self.folder, "-m", "unittest", "test_fixture")
@@ -114,7 +113,7 @@ class TestExitHooks(WithDataset):
     def test_a_table_computed_at_exit_leaves_no_lock_behind(self):
         result = run_python(self.folder, "script.py", text=TABLE + """
 analysis = enb.Analysis(table)
-analysis.plot(enb.Histogram("size"))
+analysis.plot(enb.analysis.Histogram("size"))
 """)
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
         self.assertTrue(glob.glob(os.path.join(self.folder, "plots", "**", "*.png"), recursive=True))
@@ -128,11 +127,11 @@ class TestDeclaration(unittest.TestCase):
         analysis.done = True
         for option, value in (("selected_render_modes", ["hbar"]), ("column_to_properties", {})):
             with self.assertRaises(ValueError) as context:
-                analysis.plot(enb.Boxplot("a", group_by="g", **{option: value}))
+                analysis.plot(enb.analysis.Boxplot("a", group_by="g", **{option: value}))
             self.assertIn(option, str(context.exception))
             self.assertIn("cannot be given", str(context.exception))
         with self.assertRaises(ValueError):
-            analysis.plot(enb.Boxplot("a", output_plot_path="x.pdf"))
+            analysis.plot(enb.analysis.Boxplot("a", output_plot_path="x.pdf"))
         self.assertEqual([], analysis.plots)
 
     def test_an_analysis_is_not_copied_and_what_workers_get_says_so(self):
@@ -199,7 +198,7 @@ class TestSystemExitInAColumn(WithDataset):
         result = run_python(self.folder, "script.py", timeout=180, text="""
             import os, sys, enb
 
-            class T(enb.atable.ATable):
+            class T(enb.Table):
                 def column_size(self, index, row):
                     sys.exit(3)
 

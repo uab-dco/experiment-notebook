@@ -36,11 +36,11 @@ SCRIPT = textwrap.dedent(r'''
     MODE = os.environ["STAGE"]
     OUTSIDE = os.environ["OUTSIDE"]
     HERE = os.getcwd()
-    NEW = hasattr(enb.atable, "Sample")
+    NEW = hasattr(enb.tables, "Sample")
 
     # Every row that is computed goes through compute_target_rows, in this process
     computed = []
-    original_compute = enb.atable.ATable.compute_target_rows
+    original_compute = enb.Table.compute_target_rows
 
 
     def counting_compute(self, *args, **kwargs):
@@ -48,18 +48,18 @@ SCRIPT = textwrap.dedent(r'''
         return original_compute(self, *args, **kwargs)
 
 
-    enb.atable.ATable.compute_target_rows = counting_compute
+    enb.Table.compute_target_rows = counting_compute
 
     inside = os.path.join(HERE, "datasets", "a.raw")
     outside = os.path.join(OUTSIDE, "o.raw")
 
 
-    class Plain(enb.atable.ATable):
+    class Plain(enb.Table):
         def column_text(self, sample, row):
             return str(sample)
 
 
-    class Added(enb.atable.ATable):
+    class Added(enb.Table):
         """Gets a column in the second run of the old code, which then rewrote the key columns of those rows."""
 
         def column_text(self, sample, row):
@@ -70,22 +70,22 @@ SCRIPT = textwrap.dedent(r'''
                 return "more"
 
 
-    class WithDataset(enb.atable.ATable):
+    class WithDataset(enb.Table):
         def column_size(self, sample, row):
             return os.path.getsize(sample)
 
 
-    class Pair(enb.atable.ATable):
+    class Pair(enb.Table):
         def column_text(self, sample, row):
             return "|".join(str(v) for v in sample)
 
 
-    class Exp(enb.experiment.Experiment):
+    class Exp(enb.Experiment):
         def column_size(self, sample, row):
             return os.path.getsize(sample[0])
 
 
-    class Copy(enb.sets.FileVersionTable):
+    class Copy(enb.datasets.FileVersionTable):
         def version(self, input_path, output_path, row):
             with open(input_path, "rb") as input_file, open(output_path, "wb") as output_file:
                 output_file.write(input_file.read())
@@ -97,7 +97,7 @@ SCRIPT = textwrap.dedent(r'''
     def run(name, table, targets, **kwargs):
         df = table.get_df(target_indices=targets, **kwargs) if targets is not None else table.get_df(**kwargs)
         value_columns = [c for c in df.columns if c in ("text", "size", "size_bytes", "row_created")]
-        if isinstance(table, enb.experiment.Experiment):
+        if isinstance(table, enb.Experiment):
             # Joined from the file table. The old code left it empty for files named e.g. "./x"
             value_columns.remove("size_bytes")
         results[name] = df[value_columns].astype(str).values.tolist()
@@ -139,11 +139,11 @@ SCRIPT = textwrap.dedent(r'''
     run("declared_later", WithDataset(dataset=dataset, csv_support_path=csv("declared_later")),
         [inside, "datasets/b.raw"])
 
-    run("files", enb.sets.FilePropertiesTable(base_dir="datasets"), None)
-    run("files_spellings", enb.sets.FilePropertiesTable(csv_support_path=csv("files_spellings")),
+    run("files", enb.datasets.FilePropertiesTable(base_dir="datasets"), None)
+    run("files_spellings", enb.datasets.FilePropertiesTable(csv_support_path=csv("files_spellings")),
         [inside, "./datasets/b.raw", outside])
 
-    tasks = [enb.experiment.ExperimentTask(dict(q=1)), enb.experiment.ExperimentTask(dict(q=2))]
+    tasks = [enb.experiments.ExperimentTask(dict(q=1)), enb.experiments.ExperimentTask(dict(q=2))]
     run("experiment", Exp(tasks=tasks, dataset_paths=["datasets/a.raw", inside.replace("a.raw", "b.raw")]), None)
     run("experiment_outside", Exp(tasks=tasks, dataset_paths=[outside], csv_experiment_path=csv("exp_outside"),
                                   csv_dataset_path=csv("exp_outside_files")), None)
@@ -165,7 +165,7 @@ SCRIPT = textwrap.dedent(r'''
         stored = {}
         for folder in sorted(os.listdir("persistence")):
             if folder.endswith(".parquet"):
-                store = enb.persistence_store.ParquetStore(os.path.join("persistence", folder), "__atable_index")
+                store = enb.tables._storage.ParquetStore(os.path.join("persistence", folder), "__atable_index")
                 stored[folder] = sorted(store.keys())
         assert stored == pickle.load(open("keys.pickle", "rb")), "stored keys changed"
         # The complete tables load, with one index entry per stored row
@@ -181,7 +181,7 @@ SCRIPT = textwrap.dedent(r'''
         stored = {}
         for folder in sorted(os.listdir("persistence")):
             if folder.endswith(".parquet"):
-                store = enb.persistence_store.ParquetStore(os.path.join("persistence", folder), "__atable_index")
+                store = enb.tables._storage.ParquetStore(os.path.join("persistence", folder), "__atable_index")
                 stored[folder] = sorted(store.keys())
         pickle.dump(stored, open("keys.pickle", "wb"))
         assert computed

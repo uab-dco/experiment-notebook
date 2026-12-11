@@ -18,8 +18,8 @@ def make_df(n_files=40, n_codecs=4):
 
 
 def column_to_properties(df):
-    cp = {c: enb.atable.ColumnProperties(c, label=c) for c in df.columns}
-    cp["d"] = enb.atable.ColumnProperties("d", label="d", has_dict_values=True)
+    cp = {c: enb.tables.ColumnProperties(c, label=c) for c in df.columns}
+    cp["d"] = enb.tables.ColumnProperties("d", label="d", has_dict_values=True)
     return cp
 
 

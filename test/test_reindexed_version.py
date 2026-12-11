@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of the path of the files produced by enb.isets.ReindexedVersion."""
+"""Tests of the path of the files produced by enb.datasets.ReindexedVersion."""
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/10/20"
 
@@ -10,14 +10,12 @@ import unittest
 import numpy as np
 
 import enb
-import enb.isets
-from enb import isets
 
 
 def old_reindex_path(input_path, original_base_dir, version_base_dir, width_bytes):
     """The code that ReindexedVersion.version used to run."""
     reindex_path = input_path.replace(original_base_dir, version_base_dir)
-    for tag in enb.isets.dtype_tags:
+    for tag in enb.datasets.dtype_tags:
         reindex_path = os.path.join(
             os.path.dirname(reindex_path),
             os.path.basename(reindex_path).replace(tag, f"u{8 * width_bytes}be"))
@@ -27,7 +25,7 @@ def old_reindex_path(input_path, original_base_dir, version_base_dir, width_byte
 class TestReindexPath(unittest.TestCase):
     def table(self, original="/data/orig", version="/data/ver", width_bytes=2):
         tmp = tempfile.mkdtemp()
-        table = isets.ReindexedVersion(
+        table = enb.datasets.ReindexedVersion(
             version_base_dir=version, original_base_dir=original, width_bytes=width_bytes,
             csv_support_path=os.path.join(tmp, "persistence_ReindexedVersion.csv"))
         self.addCleanup(lambda: None)
@@ -95,16 +93,16 @@ class TestReindexEndToEnd(unittest.TestCase):
                      os.path.join(original, "sub", "other_1x4x3_s16le.raw")]
             for path, dtype in zip(paths, (">u2", "<i2")):
                 os.makedirs(os.path.dirname(path), exist_ok=True)
-                isets.dump_array_bsq(np.arange(12, dtype=dtype).reshape(3, 4, 1) * 7, path)
+                enb.datasets.dump_array_bsq(np.arange(12, dtype=dtype).reshape(3, 4, 1) * 7, path)
             version_dir = os.path.join(tmp, "ver")
             old_persistence_dir = enb.config.options.persistence_dir
             enb.config.options.persistence_dir = os.path.join(tmp, "persistence")
             self.addCleanup(setattr, enb.config.options, "persistence_dir", old_persistence_dir)
-            table = isets.ReindexedVersion(
+            table = enb.datasets.ReindexedVersion(
                 version_base_dir=version_dir, original_base_dir=original, width_bytes=1,
                 csv_support_path=os.path.join(tmp, "persistence_ReindexedVersion.csv"))
             # Canonical (relative to the project root) indices, as get_df uses them
-            table.get_df(target_indices=[enb.atable.get_canonical_path(p) for p in paths])
+            table.get_df(target_indices=[enb.tables.get_canonical_path(p) for p in paths])
             expected = [os.path.join(version_dir, "img-u8be-1x4x3.raw"),
                         os.path.join(version_dir, "sub", "other_1x4x3_u8be.raw")]
             for path in expected:

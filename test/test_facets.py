@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of the facets (`facet_by`: a grid of panels, one per value of a column) of enb.aanalysis analyzers and of the
+"""Tests of the facets (`facet_by`: a grid of panels, one per value of a column) of enb.analysis analyzers and of the
 declarative plot specs. The figures are inspected through the matplotlib axes (no image is opened), by drawing the
 jobs in the test process with a function that collects the axes.
 Run with `cd test && python -m unittest test_facets`.
@@ -27,7 +27,7 @@ from enb.config import options
 import aanalysis_reference_cases as cases
 
 options.cpu_limit = 4
-A = enb.aanalysis
+A = enb.analysis
 
 
 def pdf_body(path):
@@ -181,7 +181,7 @@ class TestLineFacets(Env):
         self.assertTrue(all(axis.xaxis.get_tick_params()["labelbottom"] for axis in axes))
 
     def test_modify_is_called_once_per_panel_and_extra_is_drawn_in_each(self):
-        extra = enb.plotdata.HorizontalLine(41.0)
+        extra = enb.analysis.HorizontalLine(41.0)
         _, _, axes = self.line(extra_plds=[extra])
         self.assertEqual(3, len(axes))
         for axis in axes:
@@ -257,7 +257,7 @@ class TestBoxplotAndOtherKinds(Env):
         _, jobs, axes = self.boxplot(df=df)
         self.assertEqual(4, len(axes[0].get_yticks()))
         positions = {name: {tuple(pld.y_values) for panel in jobs[0].pds_by_panel.values()
-                            for pld in panel.get(name, []) if not isinstance(pld, enb.plotdata.VerticalLine)}
+                            for pld in panel.get(name, []) if not isinstance(pld, enb.analysis.VerticalLine)}
                      for name in jobs[0].group_name_order}
         self.assertTrue(all(len(p) == 1 for p in positions.values()), positions)
 
@@ -294,7 +294,7 @@ class TestBoxplotAndOtherKinds(Env):
         for panel in jobs[0].pds_by_panel.values():
             for plds in panel.values():
                 for pld in plds:
-                    if isinstance(pld, enb.plotdata.BarData):
+                    if isinstance(pld, enb.analysis.BarData):
                         edges.add(round(float(pld.extra_kwargs["width"]), 9))
         self.assertEqual(1, len(edges))
 
@@ -400,7 +400,7 @@ class TestDeclarativeFacets(unittest.TestCase):
 
     def test_line_with_facets(self):
         analysis = self.run_analysis(
-            enb.Line("rate", "psnr", group_by="codec", facet_by="corpus", facet_columns=3, modify=self.modify),
+            enb.analysis.Line("rate", "psnr", group_by="codec", facet_by="corpus", facet_columns=3, modify=self.modify),
             style="ieee")
         calls = sorted(self.calls(), key=lambda c: c["title"])
         self.assertEqual(["(a) corpus = corp0", "(b) corpus = corp1", "(c) corpus = corp2"],
@@ -410,7 +410,7 @@ class TestDeclarativeFacets(unittest.TestCase):
         self.assertTrue(os.path.isfile(analysis.requests[0].output_paths[0]))
 
     def test_boxplot_where_and_baseline(self):
-        spec = enb.Boxplot("rate", group_by="codec", facet_by="corpus", where="corpus != 'corp1'",
+        spec = enb.analysis.Boxplot("rate", group_by="codec", facet_by="corpus", where="corpus != 'corp1'",
                            baseline="codec0", modify=self.modify, fig_width=3.5, facet_columns=1)
         self.run_analysis(spec, style="ieee")
         calls = sorted(self.calls(), key=lambda c: c["title"])
@@ -420,17 +420,17 @@ class TestDeclarativeFacets(unittest.TestCase):
 
     def test_other_specs_accept_facet_by(self):
         self.df["rate_dict"] = [dict(a=1.0, b=2.0)] * len(self.df)
-        for spec in (enb.Scatter("rate", "psnr", group_by="codec", facet_by="corpus"),
-                     enb.Histogram("rate", group_by="codec", facet_by="corpus"),
-                     enb.DictLine("d", group_by="codec", facet_by="corpus", key_to_x=dict(a=1, b=2, c=3))):
+        for spec in (enb.analysis.Scatter("rate", "psnr", group_by="codec", facet_by="corpus"),
+                     enb.analysis.Histogram("rate", group_by="codec", facet_by="corpus"),
+                     enb.analysis.DictLine("d", group_by="codec", facet_by="corpus", key_to_x=dict(a=1, b=2, c=3))):
             self.assertEqual("corpus", spec.facet_by)
-        self.assertIsNone(enb.Line("rate", "psnr").facet_by)
+        self.assertIsNone(enb.analysis.Line("rate", "psnr").facet_by)
 
     def test_a_missing_facet_column_fails_the_analysis_with_the_columns(self):
         analysis = enb.Analysis(df=self.df)
         # The mistake is found when the plot is declared, before anything is computed
         with self.assertRaisesRegex(ValueError, "'corpusx' is not a column.*Did you mean 'corpus'"):
-            analysis.plot(enb.Line("rate", "psnr", group_by="codec", facet_by="corpusx"))
+            analysis.plot(enb.analysis.Line("rate", "psnr", group_by="codec", facet_by="corpusx"))
         # Through the analyzer (no declarative check), the renderer names the columns
         analyzer = A.TwoNumericAnalyzer()
         with self.assertRaisesRegex((ValueError, A.PlotBatchError), "corpus"):

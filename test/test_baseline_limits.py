@@ -6,17 +6,15 @@ import unittest
 import pandas as pd
 
 from test_all import options
-import enb.aanalysis
-import enb.atable
-import enb.render
+import enb
 
 
 class TestBaselineAxisLimits(unittest.TestCase):
     def limits(self, **kwargs):
-        properties = {"rate": enb.atable.ColumnProperties("rate", plot_min=0, plot_max=8)}
+        properties = {"rate": enb.tables.ColumnProperties("rate", plot_min=0, plot_max=8)}
         summary_df = pd.DataFrame({"rate_min": [-0.5], "rate_max": [2.0]})
         column_kwargs = {}
-        enb.aanalysis._set_default_axis_limits(column_kwargs, summary_df, properties, "rate", "y", **kwargs)
+        enb.analysis.analyzers.base._set_default_axis_limits(column_kwargs, summary_df, properties, "rate", "y", **kwargs)
         return column_kwargs["y_min"], column_kwargs["y_max"]
 
     def test_column_limits_apply_to_values(self):
@@ -28,9 +26,9 @@ class TestBaselineAxisLimits(unittest.TestCase):
 
 class TestStyleGrid(unittest.TestCase):
     def test_ieee_has_grid_and_subgrid_unless_refused(self):
-        self.assertEqual((True, True), enb.render._style_grid_defaults(["ieee"], None, None))
-        self.assertEqual((False, True), enb.render._style_grid_defaults(["ieee"], False, None))
-        self.assertEqual((None, None), enb.render._style_grid_defaults(["default"], None, None))
+        self.assertEqual((True, True), enb.analysis.draw._style_grid_defaults(["ieee"], None, None))
+        self.assertEqual((False, True), enb.analysis.draw._style_grid_defaults(["ieee"], False, None))
+        self.assertEqual((None, None), enb.analysis.draw._style_grid_defaults(["default"], None, None))
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of the queue model of enb.aanalysis analyzers (`plan`, `render`, `render_all`, `get_df`), of its plot
+"""Tests of the queue model of enb.analysis analyzers (`plan`, `render`, `render_all`, `get_df`), of its plot
 jobs, for every Analyzer subclass.
 Fast (small data, Agg backend, at most 4 workers). Run by test_all.py; alone:
 run `cd test && ./test_plot_batch.py`, or `python -m unittest test_plot_batch` from test/.
@@ -30,7 +30,7 @@ from enb.config import options
 import aanalysis_reference_cases as cases
 
 options.cpu_limit = 4
-A = enb.aanalysis
+A = enb.analysis
 
 
 def read_png(path):
@@ -401,7 +401,7 @@ class TestAutomaticRule(Env):
         big["group"] = np.repeat(["g0", "g1", "g2", "g3"], rows // 4)
         frame_bytes = int(big.memory_usage(deep=True).sum())
         shared_shapes, payload_sizes = [], []
-        saved_share, saved_serialize = enb.parallel.share, enb._plotjob.serialize
+        saved_share, saved_serialize = enb.parallel.share, enb.analysis._plotjob.serialize
 
         def counting_share(df, *args, **kwargs):
             shared_shapes.append(df.shape)
@@ -412,7 +412,7 @@ class TestAutomaticRule(Env):
             payload_sizes.append(len(data))
             return data
 
-        enb.parallel.share, enb._plotjob.serialize = counting_share, measuring_serialize
+        enb.parallel.share, enb.analysis._plotjob.serialize = counting_share, measuring_serialize
         try:
             analyzer = A.ScalarNumericAnalyzer()
             analyzer.serial_summary = False
@@ -421,7 +421,7 @@ class TestAutomaticRule(Env):
                         for i in range(6)]
             summaries = analyzer.render()
         finally:
-            enb.parallel.share, enb._plotjob.serialize = saved_share, saved_serialize
+            enb.parallel.share, enb.analysis._plotjob.serialize = saved_share, saved_serialize
         self.assertEqual(len(summaries), 6)
         self.assertTrue(all("worker_read" in r.timings for r in requests))
         self.assertEqual(shared_shapes, [(rows, 7)], "one shared copy with the 6 target columns and the grouping one")
@@ -493,10 +493,10 @@ class TestQueueApi(Env):
         self.assertTrue(any("only the last one" in w for w in self.warnings))
 
     def test_dill_fallback_for_unpicklable_options(self):
-        pld = enb.plotdata.LineData(x_values=[1, 2], y_values=[3, 4])
+        pld = enb.analysis.LineData(x_values=[1, 2], y_values=[3, 4])
         pld.callback = lambda value: value + 1
         job = A.PlotJob(output_path=os.path.join(self.tmp, "x.pdf"), pds_by_group_name={"g": [pld]},
-                        column_properties=enb.atable.ColumnProperties("c"), global_x_label="x", global_y_label="y")
+                        column_properties=enb.tables.ColumnProperties("c"), global_x_label="x", global_y_label="y")
         job_bytes = job.to_bytes()
         self.assertEqual(job_bytes[:1], b"D")
         self.assertEqual(A.PlotJob.from_bytes(job_bytes).pds_by_group_name["g"][0].callback(1), 2)
@@ -506,12 +506,12 @@ class TestQueueApi(Env):
 
     def test_config_covers_the_renderer_options(self):
         # **removed_options only swallows the options that no longer exist: it is not an option
-        renderer = {name for name, parameter in inspect.signature(enb.render.render_plds_by_group).parameters.items()
+        renderer = {name for name, parameter in inspect.signature(enb.analysis.render_plds_by_group).parameters.items()
                     if parameter.kind != inspect.Parameter.VAR_KEYWORD}
         job_fields = {"pds_by_group_name", "output_plot_path", "column_properties", "global_x_label",
                       "global_y_label"}
         config = {f.name for f in dataclasses.fields(A.PlotConfig)}
-        data_side = set(enb._plotjob.DATA_SIDE_OPTIONS)
+        data_side = set(enb.analysis._plotjob.DATA_SIDE_OPTIONS)
         self.assertEqual(renderer - job_fields - data_side, config)
         self.assertFalse(config & data_side)
         self.assertTrue(data_side <= {f.name for f in dataclasses.fields(A.PlotJob)})
@@ -539,7 +539,7 @@ class TestQueueApi(Env):
     def test_old_keywords_are_routed_to_the_right_object(self):
         plots = self.out("routing")
         order, colors = ["corp2", "corp0", "corp1"], {"corp0": "red", "corp1": "green", "corp2": "blue"}
-        extra = enb.plotdata.HorizontalLine(y_position=2.5)
+        extra = enb.analysis.HorizontalLine(y_position=2.5)
         analyzer = A.ScalarNumericAnalyzer()
         request = analyzer.plan(
             full_df=self.df, target_columns=["rate"], group_by="corpus", selected_render_modes=["boxplot"],

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for bugs found in enb.atable.
+"""Regression tests for bugs found in enb.tables.
 """
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/10/20"
@@ -14,7 +14,6 @@ import numpy as np
 import pandas as pd
 
 import enb
-import enb.atable as atable
 from enb.config import options
 
 
@@ -31,9 +30,9 @@ class QuietErrors:
 
 class TestColumnFunctionClassmethod(unittest.TestCase):
     def test_classmethod_decorator_adds_columns(self):
-        """ATable.column_function used to raise TypeError for any argument."""
+        """Table.column_function used to raise TypeError for any argument."""
 
-        class T(atable.ATable):
+        class T(enb.Table):
             def column_a(self, index, row):
                 return 1
 
@@ -41,7 +40,7 @@ class TestColumnFunctionClassmethod(unittest.TestCase):
         def set_b(self, index, row):
             row["b"] = row["a"] + 1
 
-        @T.column_function(atable.ColumnProperties("c"), "d")
+        @T.column_function(enb.tables.ColumnProperties("c"), "d")
         def set_cd(self, index, row):
             row["c"] = 3
             return None
@@ -54,7 +53,7 @@ class TestColumnFunctionClassmethod(unittest.TestCase):
         self.assertIs(set_b.__name__, "set_b")
         self.assertEqual(T.column_to_properties["b"].label, "B label")
         with QuietErrors():
-            with self.assertRaises(atable.ColumnFailedError):
+            with self.assertRaises(enb.tables.ColumnFailedError):
                 # d is never set
                 T(index="i").get_df(target_indices=["x"])
         del T.column_to_properties["d"]
@@ -64,7 +63,7 @@ class TestColumnFunctionClassmethod(unittest.TestCase):
         self.assertEqual(list(df["e"]), [5, 5])
 
 
-class IgnoredTable(atable.ATable):
+class IgnoredTable(enb.Table):
     ignored_columns = ["b"]
 
     def column_a(self, index, row):
@@ -96,12 +95,12 @@ class TestColumnFailedErrorMessage(unittest.TestCase):
     def test_column_failed_error_message(self):
         """The message used to be stored as the error's atable attribute."""
 
-        class T(atable.ATable):
+        class T(enb.Table):
             def column_a(self, index, row):
                 raise RuntimeError("boom")
 
         with QuietErrors():
-            with self.assertRaises(atable.ColumnFailedError) as cm:
+            with self.assertRaises(enb.tables.ColumnFailedError) as cm:
                 T(index="i", persist=False).get_df(target_indices=["x"])
         self.assertIn("Error setting 1/1 indices", cm.exception.msg)
         self.assertIsInstance(cm.exception.atable, T)
@@ -112,10 +111,10 @@ class TestColumnFailedErrorMessage(unittest.TestCase):
 class TestCheckUniqueIndices(unittest.TestCase):
     def test_check_unique_indices(self):
         """Duplicated indices used to raise AttributeError instead of CorruptedTableError."""
-        atable.check_unique_indices(pd.DataFrame({"a": [1, 2]}, index=["('x',)", "('y',)"]))
+        enb.tables.check_unique_indices(pd.DataFrame({"a": [1, 2]}, index=["('x',)", "('y',)"]))
         df = pd.DataFrame({"a": [1, 2, 3]}, index=["('x',)", "('y',)", "('x',)"])
-        with self.assertRaises(atable.CorruptedTableError) as cm:
-            atable.check_unique_indices(df)
+        with self.assertRaises(enb.tables.CorruptedTableError) as cm:
+            enb.tables.check_unique_indices(df)
         self.assertIn("('x',)", cm.exception.msg)
 
 
@@ -124,8 +123,8 @@ class TestUnfilledColumnError(unittest.TestCase):
         """A column function already called that left its column empty used to
         raise AttributeError (typo in the error message code)."""
 
-        class T(atable.ATable):
-            @atable.column_function("a", "b")
+        class T(enb.Table):
+            @enb.tables.column_function("a", "b")
             def set_ab(self, index, row):
                 row["a"] = 1
 
@@ -134,11 +133,11 @@ class TestUnfilledColumnError(unittest.TestCase):
         fun = T.column_to_properties["a"].fun
         with self.assertRaises(ValueError):
             table.compute_one_row(
-                filtered_df=pd.DataFrame(), index="x", loc=atable.indices_to_internal_loc("x"),
+                filtered_df=pd.DataFrame(), index="x", loc=enb.tables.indices_to_internal_loc("x"),
                 column_fun_tuples=[("a", fun), ("b", fun)], overwrite=False)
 
 
-class NumpyIndexTable(atable.ATable):
+class NumpyIndexTable(enb.Table):
     def column_a(self, index, row):
         return int(index) * 2
 
@@ -178,8 +177,8 @@ class TestNumpyIndices(unittest.TestCase):
 GLOBAL_COUNTER = 0
 
 
-class GlobalsTable(atable.ATable):
-    @atable.column_function("x")
+class GlobalsTable(enb.Table):
+    @enb.tables.column_function("x")
     def set_x(self, index, row):
         global GLOBAL_COUNTER
         GLOBAL_COUNTER += 1
@@ -205,7 +204,7 @@ class TestColumnFunctionGlobals(unittest.TestCase):
         self.assertNotIn("_column_properties", globals())
 
 
-class StampTable(atable.ATable):
+class StampTable(enb.Table):
     def column_stamp(self, index, row):
         import time
         return time.time_ns()
@@ -213,11 +212,11 @@ class StampTable(atable.ATable):
 
 class TestNumpyScalarLocs(unittest.TestCase):
     def test_numpy_and_python_scalars_share_the_loc(self):
-        self.assertEqual(atable.indices_to_internal_loc(np.int64(3)), atable.indices_to_internal_loc(3))
-        self.assertEqual(atable.indices_to_internal_loc((np.int32(1), np.float64(2.5), "a")),
-                         atable.indices_to_internal_loc((1, 2.5, "a")))
-        self.assertEqual(atable.indices_to_internal_loc(np.float64("nan")),
-                         atable.indices_to_internal_loc(float("nan")))
+        self.assertEqual(enb.tables.indices_to_internal_loc(np.int64(3)), enb.tables.indices_to_internal_loc(3))
+        self.assertEqual(enb.tables.indices_to_internal_loc((np.int32(1), np.float64(2.5), "a")),
+                         enb.tables.indices_to_internal_loc((1, 2.5, "a")))
+        self.assertEqual(enb.tables.indices_to_internal_loc(np.float64("nan")),
+                         enb.tables.indices_to_internal_loc(float("nan")))
 
     def test_numpy_indices_are_the_same_rows_as_python_indices(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -239,8 +238,8 @@ class TestNumpyScalarLocs(unittest.TestCase):
             old = pd.read_csv(csv_path)
             old["__atable_index"] = [f"(np.int64({v}),)" for v in range(3)]
             old.to_csv(csv_path, index=False)
-            shutil.rmtree(atable.persistence_folder_of(csv_path))   # the old CSV is imported
-            enb.persistence_store._open_stores.clear()  # pylint: disable=protected-access
+            shutil.rmtree(enb.tables.persistence_folder_of(csv_path))   # the old CSV is imported
+            enb.tables._storage._open_stores.clear()  # pylint: disable=protected-access
             for indices in ([0, 1, 2], list(np.arange(3))):
                 again = StampTable(index="i", csv_support_path=csv_path).get_df(target_indices=indices)
                 self.assertEqual(list(first["stamp"]), list(again["stamp"]))
@@ -258,24 +257,24 @@ class ObjectCell:
     b: tuple
 
 
-class NonScalarTable(atable.ATable):
+class NonScalarTable(enb.Table):
     def column_a(self, index, row):
         return 1
 
-    @atable.column_function(atable.ColumnProperties("d", has_dict_values=True))
+    @enb.tables.column_function(enb.tables.ColumnProperties("d", has_dict_values=True))
     def set_d(self, index, row):
         row["d"] = {"k": len(index)}
 
-    @atable.column_function(atable.ColumnProperties("l", has_iterable_values=True))
+    @enb.tables.column_function(enb.tables.ColumnProperties("l", has_iterable_values=True))
     def set_l(self, index, row):
         row["l"] = [1, 2]
 
-    @atable.column_function(atable.ColumnProperties("o", object_class=ObjectCell))
+    @enb.tables.column_function(enb.tables.ColumnProperties("o", object_class=ObjectCell))
     def set_o(self, index, row):
         row["o"] = ObjectCell(a=1, b=(2, 3))
 
 
-class ScalarOnlyTable(atable.ATable):
+class ScalarOnlyTable(enb.Table):
     def column_a(self, index, row):
         return 1
 

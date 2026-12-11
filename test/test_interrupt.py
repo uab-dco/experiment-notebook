@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests for the behavior of enb when it receives Ctrl-C (SIGINT): a single one stops a running table computation
-cleanly (see enb/_interrupt.py). They run small scripts in subprocesses, bounded by timeouts.
+cleanly (see enb/parallel/_interrupt.py). They run small scripts in subprocesses, bounded by timeouts.
 """
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/10/20"
@@ -23,14 +23,14 @@ ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(enb.__file__)))
 SLOW_TABLE_SCRIPT = textwrap.dedent('''
     import os, sys, time
     import enb
-    from enb import atable
-    from enb.tcall import get_status_output_time
+    from enb import tables
+    from enb.tools import get_status_output_time
 
     WORK_DIR = {work_dir!r}
     MARKER = {marker!r}
 
-    class SlowTable(atable.ATable):
-        @atable.column_function("value", label="value")
+    class SlowTable(tables.Table):
+        @tables.column_function("value", label="value")
         def set_value(self, index, row):
             if {use_tcall!r}:
                 get_status_output_time(f"sleep 120 # {{MARKER}}")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for enb.declarative: Dataset and cohorts, plot specs, Analysis with transforms, the automatic run at exit, the
+"""Tests for enb.analysis: Dataset and cohorts, plot specs, Analysis with transforms, the automatic run at exit, the
 tables that were computed by hand are not computed again, and `enb check`."""
 __author__ = "Miguel Hernández-Cabronero"
 
@@ -12,12 +12,11 @@ import textwrap
 import unittest
 
 import enb
-import enb.declarative
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-class Sizes(enb.atable.ATable):
+class Sizes(enb.Table):
     def column_size(self, index, row):
         return os.path.getsize(os.path.join(enb.config.options.project_root, index))
 
@@ -50,7 +49,7 @@ class TestDataset(unittest.TestCase):
         self.assertEqual(["mask1/m.raw", "mask2/n.raw"], self.names(data.cohort("masks").abspaths()))
         self.assertEqual(["mask2/n.raw"], self.names(data.select("mask2/*").abspaths()))
         self.assertEqual("masks", data.cohort_of(os.path.join(self.root, "mask1", "m.raw")))
-        with self.assertRaises(enb.declarative.DatasetError):
+        with self.assertRaises(enb.datasets.DatasetError):
             data.cohort("missing")
 
     def test_cohorts_from_iterables_and_functions(self):
@@ -82,9 +81,9 @@ class TestDataset(unittest.TestCase):
         data = enb.Dataset(self.root, cohorts={"scenes": "raw/*.raw"})
         self.assertEqual({"scenes": 2}, data.check()["counts"])
         bad = enb.Dataset(self.root, cohorts={"ok": "raw/*.raw", "none": "nothing/*"})
-        with self.assertRaisesRegex(enb.declarative.DatasetError, "none"):
+        with self.assertRaisesRegex(enb.datasets.DatasetError, "none"):
             bad.check()
-        with self.assertRaises(enb.declarative.DatasetError):
+        with self.assertRaises(enb.datasets.DatasetError):
             enb.Dataset(os.path.join(self.root, "absent")).check()
 
     def test_the_cohort_option_restricts_the_dataset_as_a_whole(self):
@@ -99,7 +98,7 @@ class TestDataset(unittest.TestCase):
             enb.config.options.cohort = "scenes, masks"
             self.assertEqual(5, len(data))
             enb.config.options.cohort = "nothing"
-            with self.assertRaisesRegex(enb.declarative.DatasetError, "no cohort 'nothing'.*'scenes', 'masks'"):
+            with self.assertRaisesRegex(enb.datasets.DatasetError, "no cohort 'nothing'.*'scenes', 'masks'"):
                 data.files()
         finally:
             enb.config.options.cohort = previous
@@ -117,10 +116,10 @@ class TestDataset(unittest.TestCase):
     def test_experiments_accept_a_dataset_or_a_cohort(self):
         data = enb.Dataset(self.root, cohorts={"scenes": "raw/*.raw"})
 
-        class Task(enb.experiment.ExperimentTask):
+        class Task(enb.experiments.ExperimentTask):
             pass
 
-        experiment = enb.experiment.Experiment(tasks=[Task()], dataset_paths=data["scenes"])
+        experiment = enb.Experiment(tasks=[Task()], dataset_paths=data["scenes"])
         self.assertEqual(2, len(experiment.target_file_paths))
 
     def test_a_table_with_a_dataset_computes_its_files_by_default(self):
@@ -132,25 +131,25 @@ class TestDataset(unittest.TestCase):
 class TestPlotSpecs(unittest.TestCase):
     def test_columns_are_validated(self):
         with self.assertRaises(ValueError):
-            enb.Scatter("x")
+            enb.analysis.Scatter("x")
         with self.assertRaises(ValueError):
-            enb.Colormap("x", "y")
+            enb.analysis.Colormap("x", "y")
         with self.assertRaises(ValueError):
-            enb.Boxplot()
-        self.assertEqual([("x", "y")], enb.Scatter("x", "y").target_columns)
-        self.assertEqual(["a", "b"], enb.Boxplot("a", "b").target_columns)
+            enb.analysis.Boxplot()
+        self.assertEqual([("x", "y")], enb.analysis.Scatter("x", "y").target_columns)
+        self.assertEqual(["a", "b"], enb.analysis.Boxplot("a", "b").target_columns)
 
     def test_a_transform_can_be_a_function(self):
         import pandas as pd
         analysis = enb.Analysis(df=pd.DataFrame({"a": [1, 2, 3, 4], "b": [1, 4, 9, 16]}))
         analysis.transform("big", lambda df: df[df.a > 1])
-        analysis.plot(enb.Scatter("a", "b"), transform=lambda df: df[df.a > 2])
-        analysis.plot(enb.Scatter("a", "b"), transform=["big", lambda df: df[df.a < 4]])
+        analysis.plot(enb.analysis.Scatter("a", "b"), transform=lambda df: df[df.a > 2])
+        analysis.plot(enb.analysis.Scatter("a", "b"), transform=["big", lambda df: df[df.a < 4]])
         analysis.done = True  # not to be run at exit
         self.assertEqual([3, 4], list(analysis.get_df(analysis.plots[0][1]).a))
         self.assertEqual([2, 3], list(analysis.get_df(analysis.plots[1][1]).a))
         with self.assertRaisesRegex(KeyError, "or pass a function"):
-            analysis.plot(enb.Scatter("a", "b"), transform="nothing")
+            analysis.plot(enb.analysis.Scatter("a", "b"), transform="nothing")
 
     def test_analysis_needs_data_and_known_transforms(self):
         with self.assertRaises(ValueError):
@@ -162,7 +161,7 @@ class TestPlotSpecs(unittest.TestCase):
         self.assertEqual([2, 3], list(analysis.get_df("big").a))
         self.assertEqual([3], list(analysis.transform("bigger", lambda df: df[df.a > 2]).get_df(["big", "bigger"]).a))
         with self.assertRaises(KeyError):
-            analysis.plot(enb.Histogram("a"), transform="unknown")
+            analysis.plot(enb.analysis.Histogram("a"), transform="unknown")
         with self.assertRaises(TypeError):
             analysis.plot("not a spec")
 
@@ -178,7 +177,7 @@ def run_script(folder, text, *args, env=None):
 SCRIPT = """
 import enb
 
-class T(enb.atable.ATable):
+class T(enb.Table):
     def column_size(self, index, row):
         with open("counter.txt", "a") as file:
             file.write("x")
@@ -195,9 +194,9 @@ table = T()
 %s
 analysis = enb.Analysis(table)
 analysis.transform("big", lambda df: df[df["size"] > 2000])
-analysis.plot(enb.Scatter("size", "half", group_by="kind"), transform="big")
-analysis.plot(enb.Boxplot("size", group_by="kind", baseline="scene"))
-analysis.plot(enb.Histogram("half", where="size < 5000"))
+analysis.plot(enb.analysis.Scatter("size", "half", group_by="kind"), transform="big")
+analysis.plot(enb.analysis.Boxplot("size", group_by="kind", baseline="scene"))
+analysis.plot(enb.analysis.Histogram("half", where="size < 5000"))
 %s
 """
 
@@ -248,8 +247,8 @@ class TestRunningScripts(unittest.TestCase):
         text = """
 import enb
 
-class T(enb.atable.ATable):
-    @enb.atable.column_function(enb.atable.ColumnProperties("profile", has_dict_values=True), "kind")
+class T(enb.Table):
+    @enb.tables.column_function(enb.tables.ColumnProperties("profile", has_dict_values=True), "kind")
     def set_profile(self, index, row):
         data = open(index, "rb").read()
         row["profile"] = {1: len(data) / 1000, 2: len(data) / 2000, 3: len(data) / 4000}
@@ -262,9 +261,9 @@ def modify(ax):  # runs in a worker process, one call per subplot
         file.write("x")
     ax.annotate("note", xy=(1, 3), xytext=(2, 4), arrowprops=dict(arrowstyle="->"))
     ax.figure.savefig("modified.png")
-analysis.plot(enb.DictLine("profile", group_by="kind",
-                           extra=[enb.plotdata.HorizontalLine(2.0),
-                                  enb.plotdata.ScatterData(x_values=[1, 2], y_values=[3, 1], label="marks")],
+analysis.plot(enb.analysis.DictLine("profile", group_by="kind",
+                           extra=[enb.analysis.HorizontalLine(2.0),
+                                  enb.analysis.ScatterData(x_values=[1, 2], y_values=[3, 1], label="marks")],
                            modify=modify))
 enb.run_stage()
 """
@@ -278,13 +277,13 @@ enb.run_stage()
     def test_plain_tables_persist_automatically(self):
         text = """
 import enb
-class T(enb.atable.ATable):
+class T(enb.Table):
     def column_size(self, index, row):
         open("counter.txt", "a").write("x")
         return len(open(index, "rb").read())
 data = enb.Dataset("datasets", cohorts={"scenes": "raw/*.raw"})
 print(T(dataset=data).get_df().shape)
-class Never(enb.atable.ATable):
+class Never(enb.Table):
     def column_size(self, index, row):
         open("never.txt", "a").write("x")
         return 1
@@ -302,16 +301,16 @@ Never(dataset=data, persist=False).get_df()
     def test_experiment_and_file_properties_take_the_dataset(self):
         text = """
 import enb
-class Task(enb.experiment.ExperimentTask):
+class Task(enb.experiments.ExperimentTask):
     def __init__(self, k):
         super().__init__(param_dict=dict(k=k))
-class E(enb.experiment.Experiment):
-    @enb.atable.column_function("double")
+class E(enb.Experiment):
+    @enb.tables.column_function("double")
     def set_double(self, index, row):
-        row["double"] = 2 * enb.atable.get_canonical_path(index[0]).count("a")
+        row["double"] = 2 * enb.tables.get_canonical_path(index[0]).count("a")
 data = enb.Dataset("datasets", cohorts={"scenes": "raw/*.raw", "masks": "mask1/*.raw"})
 print("EXPERIMENT", E([Task(1)], dataset=data["masks"]).get_df().shape)
-print("PROPERTIES", enb.sets.FilePropertiesTable(dataset=data["scenes"]).get_df().shape)
+print("PROPERTIES", enb.datasets.FilePropertiesTable(dataset=data["scenes"]).get_df().shape)
 try:
     E([Task(1)], dataset=data, dataset_paths=["x"])
 except ValueError as ex:
@@ -353,7 +352,7 @@ open("count.txt", "w").write(str(len(data)))
             self.assertEqual("4", file.read())
 
     def test_a_failing_analysis_at_exit_makes_the_script_fail(self):
-        text = (SCRIPT % ("", "")).replace('enb.Histogram("half", where="size < 5000")', 'enb.Histogram("missing")')
+        text = (SCRIPT % ("", "")).replace('enb.analysis.Histogram("half", where="size < 5000")', 'enb.analysis.Histogram("missing")')
         result = run_script(self.folder, text)
         self.assertNotEqual(0, result.returncode)
 
@@ -364,7 +363,7 @@ open("count.txt", "w").write(str(len(data)))
 
     def test_check_mode_stops_before_computing_and_reports_the_datasets(self):
         result = run_script(self.folder, SCRIPT % ("df = table.get_df(target_indices=data.files())", ""),
-                            env={enb.declarative.CHECK_ENV: "1"})
+                            env={enb._stages.CHECK_ENV: "1"})
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
         self.assertIn("scenes: 2 files", result.stdout)
         self.assertIn("masks: 2 files", result.stdout)
@@ -373,7 +372,7 @@ open("count.txt", "w").write(str(len(data)))
 
     def test_check_mode_fails_on_an_empty_cohort(self):
         text = SCRIPT.replace('"raw/*.raw"', '"nothing/*.raw"') % ("df = table.get_df()", "")
-        result = run_script(self.folder, text, env={enb.declarative.CHECK_ENV: "1"})
+        result = run_script(self.folder, text, env={enb._stages.CHECK_ENV: "1"})
         self.assertNotEqual(0, result.returncode)
         self.assertIn("ERROR", result.stdout)
 
@@ -388,7 +387,7 @@ open("count.txt", "w").write(str(len(data)))
         self.assertIn("1 of 1 scripts checked fine", output)
 
     def test_check_reports_what_the_tables_have_stored(self):
-        env = {enb.declarative.CHECK_ENV: "1"}
+        env = {enb._stages.CHECK_ENV: "1"}
         result = run_script(self.folder, SCRIPT % ("", ""), env=env)
         self.assertIn("Table T: nothing stored yet", result.stdout)
         run_script(self.folder, SCRIPT % ("df = table.get_df(target_indices=data.files())", ""))
@@ -404,7 +403,7 @@ open("count.txt", "w").write(str(len(data)))
         self.assertFalse(os.path.exists(os.path.join(self.folder, "counter.txt")) and self.counter() > 4)
 
     def test_the_checklist_follows_the_work_done(self):
-        env = {enb.declarative.CHECK_ENV: "1"}
+        env = {enb._stages.CHECK_ENV: "1"}
         script = SCRIPT % ("", "")
         result = run_script(self.folder, script, env=env)
         self.assertIn("[ ] table T computed (nothing stored yet)", result.stdout)
@@ -426,30 +425,30 @@ open("count.txt", "w").write(str(len(data)))
         self.assertIn("[x] slides/talk.tex built (up to date)", result.stdout)
 
     def test_facet_and_layout_options_are_known(self):
-        known = enb.declarative.known_plot_options("TwoNumericAnalyzer")
+        known = enb.analysis.known_plot_options("TwoNumericAnalyzer")
         for name in ("facet_by", "facet_columns", "share_x", "panel_labels", "facet_order", "facet_legend",
                      "group_layout", "group_label_separator", "vary_line_styles", "fig_width", "legend_column_count"):
             self.assertIn(name, known)
 
     def test_unknown_options_and_columns_fail_when_the_plot_is_declared(self):
-        for plot, expected in (('enb.Scatter("size", "half", legend_colum_count=2)', "Did you mean 'legend_column_count'"),
-                               ('enb.Boxplot("size", group_by="kidn")', "Did you mean 'kind'"),
-                               ('enb.Boxplot("sise")', "Did you mean 'size'")):
+        for plot, expected in (('enb.analysis.Scatter("size", "half", legend_colum_count=2)', "Did you mean 'legend_column_count'"),
+                               ('enb.analysis.Boxplot("size", group_by="kidn")', "Did you mean 'kind'"),
+                               ('enb.analysis.Boxplot("sise")', "Did you mean 'size'")):
             with self.subTest(plot=plot):
                 result = run_script(self.folder, SCRIPT % ("", f"analysis.plot({plot})"))
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(expected, " ".join(re.sub(r"\x1b\[[0-9;]*m", "", result.stderr).split()))
                 self.assertEqual([], self.figures())
         # `enb check` reports them as well, without stopping the script
-        text = SCRIPT % ("", "") + "\nanalysis.plots.append((enb.Boxplot('sise'), None))\n"
-        result = run_script(self.folder, text, env={enb.declarative.CHECK_ENV: "1"})
+        text = SCRIPT % ("", "") + "\nanalysis.plots.append((enb.analysis.Boxplot('sise'), None))\n"
+        result = run_script(self.folder, text, env={enb._stages.CHECK_ENV: "1"})
         self.assertNotEqual(0, result.returncode)
         self.assertIn("ERROR Boxplot: 'sise' is not a column", result.stdout)
 
     def test_plots_that_would_overwrite_each_other_get_their_own_folders(self):
-        extra = ('analysis.plot(enb.Boxplot("size", group_by="kind", where="size < 5000"))\n'
-                 'analysis.plot(enb.Boxplot("size", group_by="kind", where="size < 3500"))\n'
-                 'analysis.plot(enb.Boxplot("size", group_by="kind", where="size < 3500", name="small"))')
+        extra = ('analysis.plot(enb.analysis.Boxplot("size", group_by="kind", where="size < 5000"))\n'
+                 'analysis.plot(enb.analysis.Boxplot("size", group_by="kind", where="size < 3500"))\n'
+                 'analysis.plot(enb.analysis.Boxplot("size", group_by="kind", where="size < 3500", name="small"))')
         result = run_script(self.folder, SCRIPT % ("", extra))
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
         folders = sorted({os.path.relpath(base, os.path.join(self.folder, "plots", "script"))
@@ -461,7 +460,7 @@ open("count.txt", "w").write(str(len(data)))
         self.assertEqual(["2", "small"], analysis_folders)
 
     def test_plots_declared_after_run_stage_are_drawn_at_exit(self):
-        later = 'enb.run_stage()\nanalysis.plot(enb.Boxplot("half", name="late"))'
+        later = 'enb.run_stage()\nanalysis.plot(enb.analysis.Boxplot("half", name="late"))'
         result = run_script(self.folder, SCRIPT % ("", later))
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
         self.assertEqual(4, len(self.figures()), self.figures())

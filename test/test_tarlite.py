@@ -14,7 +14,6 @@ __file__ = os.path.abspath(__file__)
 import test_all
 
 import enb
-from enb import tarlite
 
 
 class TestTarlite(unittest.TestCase):
@@ -22,10 +21,10 @@ class TestTarlite(unittest.TestCase):
         with tempfile.NamedTemporaryFile() as tmp_tarlite_file:
             input_paths = [p for p in glob.glob(os.path.join(os.path.abspath(os.path.dirname(__file__)), "*.py"))
                            if os.path.isfile(p)]
-            tw = tarlite.TarliteWriter(initial_input_paths=input_paths)
+            tw = enb.compression.TarliteWriter(initial_input_paths=input_paths)
             tw.write(output_path=tmp_tarlite_file.name)
 
-            tr = tarlite.TarliteReader(tarlite_path=tmp_tarlite_file.name)
+            tr = enb.compression.TarliteReader(tarlite_path=tmp_tarlite_file.name)
             with tempfile.TemporaryDirectory() as tmp_extract_dir:
                 tr.extract_all(output_dir_path=tmp_extract_dir)
 

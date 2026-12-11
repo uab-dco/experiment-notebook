@@ -19,14 +19,13 @@ import unittest
 import numpy as np
 
 import enb
-import enb.declarative
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEST_DIR = os.path.dirname(os.path.abspath(__file__))
 
 EXPERIMENT_CLASSES = ["enb.compression.LosslessCompressionExperiment",
                       "enb.compression.GeneralLosslessExperiment",
-                      "enb.icompression.LossyCompressionExperiment"]
+                      "enb.compression.experiments.LossyCompressionExperiment"]
 
 # The script is parametrized with the class, how the files are given, and where to store the table (JSON)
 SCRIPT = """
@@ -70,7 +69,7 @@ def make_project(folder, scenes=3, masks=2):
         for i in range(count):
             array = rng.integers(0, 256, size=(4 + i, 5, 2), dtype=np.uint8)  # (x, y, z) as dump_array_bsq expects
             name = f"{subdir[:2]}{i}-2x5x{4 + i}_u8be.raw"
-            enb.isets.dump_array_bsq(array=array, file_or_path=os.path.join(folder, "datasets", subdir, name))
+            enb.datasets.dump_array_bsq(array=array, file_or_path=os.path.join(folder, "datasets", subdir, name))
 
 
 def run_script(folder, text, *args, env=None):
@@ -175,13 +174,13 @@ class TestCompressionDataset(unittest.TestCase):
         print("TABLE", type(table).__name__, table.dataset is not None, len(table.dataset.files()))
         """
         for experiment_class in ("enb.compression.LosslessCompressionExperiment",
-                                 "enb.icompression.LossyCompressionExperiment"):
+                                 "enb.compression.experiments.LossyCompressionExperiment"):
             result = self.run_ok(self.script(experiment_class, textwrap.dedent(body)))
             self.assertIn("TABLE ImagePropertiesTable True 2", result.stdout)
 
     def test_a_custom_properties_table_without_dataset_still_works(self):
         body = """
-        class Old(enb.isets.ImagePropertiesTable):
+        class Old(enb.datasets.ImagePropertiesTable):
             def __init__(self, csv_support_path=None):  # written before dataset= existed
                 super().__init__(csv_support_path=csv_support_path)
         experiment = experiment_class(codecs=codecs, dataset=data["masks"], dataset_info_table=Old())
@@ -200,7 +199,7 @@ class TestCompressionDataset(unittest.TestCase):
         for experiment_class in EXPERIMENT_CLASSES:
             with self.subTest(experiment_class=experiment_class):
                 result = self.run_ok(self.script(experiment_class, textwrap.dedent(body)),
-                                     env={enb.declarative.CHECK_ENV: "1"})
+                                     env={enb._stages.CHECK_ENV: "1"})
                 self.assertIn("scenes: 3 files", result.stdout)
                 self.assertIn("masks: 2 files", result.stdout)
                 self.assertFalse(os.path.exists(os.path.join(self.folder, "computed.txt")))
@@ -211,14 +210,14 @@ class TestCompressionDataset(unittest.TestCase):
         experiment = experiment_class(codecs=codecs, dataset=data["scenes"])
         df = experiment.get_df()
         analysis = enb.Analysis(experiment)
-        analysis.plot(enb.Histogram("compressed_size_bytes"))
+        analysis.plot(enb.analysis.Histogram("compressed_size_bytes"))
         print("ANALYSIS_ROWS", len(analysis.get_df()))
         """
         result = self.run_ok(self.script("enb.compression.LosslessCompressionExperiment", textwrap.dedent(body)))
         self.assertIn("ANALYSIS_ROWS 3", result.stdout)
         # Under check mode, the script stops at the first computation and the dataset is reported
         result = self.run_ok(self.script("enb.compression.LosslessCompressionExperiment", textwrap.dedent(body)),
-                             env={enb.declarative.CHECK_ENV: "1"})
+                             env={enb._stages.CHECK_ENV: "1"})
         self.assertIn("scenes: 3 files", result.stdout)
 
 

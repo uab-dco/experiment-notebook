@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the contract between the tables, the logger and what reports them (enb/reporting.py).
+"""Tests for the contract between the tables, the logger and what reports them (enb/_console/reporting.py).
 """
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/25"
@@ -15,12 +15,10 @@ from unittest import mock
 import dill
 
 import enb
-import enb.atable as atable
-import enb.reporting as reporting
 from enb.config import options
 
 
-class Recorder(reporting.Reporter):
+class Recorder(enb._console.reporting.Reporter):
     """Records what it is told. It holds a lock, so it cannot be serialized, as an interface might not."""
 
     def __init__(self, log_level=None):
@@ -42,7 +40,7 @@ class Recorder(reporting.Reporter):
         self.messages.append(message)
 
 
-class SquareTable(atable.ATable):
+class SquareTable(enb.Table):
     recorder = None
 
     def column_square(self, index, row):
@@ -54,11 +52,11 @@ class SquareTable(atable.ATable):
 
 class ReportingCase(unittest.TestCase):
     def setUp(self):
-        factories, log = list(reporting.Reporters.progress_factories), list(reporting.Reporters.log)
+        factories, log = list(enb._console.reporting.Reporters.progress_factories), list(enb._console.reporting.Reporters.log)
 
         def restore():
-            reporting.Reporters.progress_factories[:] = factories
-            reporting.Reporters.log[:] = log
+            enb._console.reporting.Reporters.progress_factories[:] = factories
+            enb._console.reporting.Reporters.log[:] = log
 
         self.addCleanup(restore)
 
@@ -68,7 +66,7 @@ class TestTableReporters(ReportingCase):
         super().setUp()
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        reporting.Reporters.progress_factories.clear()  # no console box
+        enb._console.reporting.Reporters.progress_factories.clear()  # no console box
 
     def compute(self, table_class=SquareTable, **kwargs):
         table = table_class(index="i", csv_support_path=os.path.join(self._tmp.name, "t.csv"), **kwargs)
@@ -77,10 +75,10 @@ class TestTableReporters(ReportingCase):
     def check_recorder(self, recorder, ram_fraction):
         self.assertEqual(["start", "stop"], recorder.events)
         statuses = [status for status, _, _ in recorder.snapshots]
-        self.assertIn(reporting.Status.PREPARING, statuses)
-        self.assertIn(reporting.Status.LOADING, statuses)
-        self.assertIn(reporting.Status.SAVING, statuses)
-        self.assertEqual(ram_fraction == 0, reporting.Status.SUBMITTING in statuses)
+        self.assertIn(enb._console.reporting.Status.PREPARING, statuses)
+        self.assertIn(enb._console.reporting.Status.LOADING, statuses)
+        self.assertIn(enb._console.reporting.Status.SAVING, statuses)
+        self.assertEqual(ram_fraction == 0, enb._console.reporting.Status.SUBMITTING in statuses)
         self.assertEqual(6, recorder.last.completed_rows)
         self.assertTrue(recorder.last.finished)
         self.assertIsNone(recorder.last.status)
@@ -94,10 +92,10 @@ class TestTableReporters(ReportingCase):
 
     def test_reporters_for_all_the_tables_need_not_be_serializable(self):
         recorder = Recorder(log_level="debug")
-        reporting.Reporters.progress_factories.append(lambda progress: recorder)
-        reporting.Reporters.log.append(recorder)
-        reporting.cpu_usage()  # keeps process objects, which cannot be serialized either
-        for module in (enb.reporting, enb.log, enb.progress):
+        enb._console.reporting.Reporters.progress_factories.append(lambda progress: recorder)
+        enb._console.reporting.Reporters.log.append(recorder)
+        enb._console.reporting.cpu_usage()  # keeps process objects, which cannot be serialized either
+        for module in (enb._console.reporting, enb.logger, enb._console.progress):
             dill.dumps(module)  # dill may copy whole modules into what the workers get
         _, df = self.compute()
         self.assertEqual(6, len(df))
@@ -120,7 +118,7 @@ class TestTableReporters(ReportingCase):
             table.get_df(target_indices=[0, 2, 4, 6, 8, 10], chunk_size=-1)  # scattered among those computed next
             recorder.snapshots.clear()
             table.get_df(target_indices=list(range(12)), chunk_size=-1)
-            counts = [completed for status, completed in recorder.snapshots if status != reporting.Status.LOADING]
+            counts = [completed for status, completed in recorder.snapshots if status != enb._console.reporting.Status.LOADING]
             first = next(count for count in counts if count)
             self.assertEqual(6, first, counts)  # the stored ones, before any of the others is computed
             self.assertEqual(sorted(counts[counts.index(6):]), counts[counts.index(6):])  # never back
@@ -138,22 +136,22 @@ class TestTableReporters(ReportingCase):
         # computed in two chunks, and then all stored
         for chunk_size in (3, -1):
             watcher = Watcher(log_level="debug")
-            reporting.Reporters.log.append(watcher)
+            enb._console.reporting.Reporters.log.append(watcher)
             table_class = type("T", (SquareTable,), {"recorder": watcher})
             table = table_class(index="i", csv_support_path=os.path.join(self._tmp.name, "loaded.csv"))
             df = table.get_df(target_indices=list(range(6)), chunk_size=chunk_size)
-            reporting.Reporters.log.remove(watcher)
+            enb._console.reporting.Reporters.log.remove(watcher)
             self.assertEqual(6, len(df))
             events = watcher.events[:watcher.events.index("stop")]
             self.assertIn("complete table loaded", events, watcher.events)
             before = events[:len(events) - events[::-1].index("complete table loaded") - 1]
-            self.assertEqual((reporting.Status.LOADING, 6), [e for e in before if isinstance(e, tuple)][-1])
+            self.assertEqual((enb._console.reporting.Status.LOADING, 6), [e for e in before if isinstance(e, tuple)][-1])
             self.assertEqual(1, watcher.events.count("complete table loaded"))  # loaded once, inside the box
 
     def test_each_load_of_the_stored_table_logs_a_single_debug_message(self):
         table, _ = self.compute()
         recorder = Recorder(log_level="debug")
-        reporting.Reporters.log.append(recorder)
+        enb._console.reporting.Reporters.log.append(recorder)
 
         def loading_messages():
             return [m for m in recorder.messages if "df" in m.text.split() or "persistence at" in m.text
@@ -172,34 +170,34 @@ class TestTableReporters(ReportingCase):
         self.assertEqual(["debug"], [m.level for m in messages], [m.text for m in messages])
 
     def test_without_reporters_nothing_is_reported(self):
-        self.assertIsNone(reporting.create_progress(SquareTable(index="i"), 3, None))
+        self.assertIsNone(enb._console.reporting.create_progress(SquareTable(index="i"), 3, None))
         _, df = self.compute()
         self.assertEqual(6, len(df))
 
     def test_a_reporter_that_fails_is_dropped_and_the_table_is_computed(self):
-        class Broken(reporting.Reporter):
+        class Broken(enb._console.reporting.Reporter):
             def on_change(self, progress):
                 raise RuntimeError("broken interface")
 
-        reporting.Reporters.progress_factories.append(lambda progress: Broken())
+        enb._console.reporting.Reporters.progress_factories.append(lambda progress: Broken())
         recorder = Recorder()  # not a mock of the logger: the workers get a copy of what the table refers to
-        reporting.Reporters.log.append(recorder)
+        enb._console.reporting.Reporters.log.append(recorder)
         _, df = self.compute()
         self.assertEqual(6, len(df))
         warnings = [m.text for m in recorder.messages if "broken interface" in m.text]
         self.assertEqual(1, len(warnings), warnings)
 
     def test_the_console_is_the_default_reporter(self):
-        reporting.Reporters.progress_factories.append(enb.progress.console_reporter)
+        enb._console.reporting.Reporters.progress_factories.append(enb._console.progress.console_reporter)
         for verbose, disabled, expected in ((1, False, 1), (2, False, 1), (0, False, 0), (1, True, 0)):
-            with mock.patch.object(enb.progress, "options", mock.Mock(verbose=verbose, disable_progress_bar=disabled)):
-                progress = reporting.create_progress(SquareTable(index="i"), 3, None)
+            with mock.patch.object(enb._console.progress, "options", mock.Mock(verbose=verbose, disable_progress_bar=disabled)):
+                progress = enb._console.reporting.create_progress(SquareTable(index="i"), 3, None)
             self.assertEqual(expected, 0 if progress is None else len(progress.reporters))
 
 
 class TestModel(ReportingCase):
     def model(self, rows=100):
-        return reporting.TableProgress(SquareTable(index="i"), rows, None)
+        return enb._console.reporting.TableProgress(SquareTable(index="i"), rows, None)
 
     def test_the_snapshot_has_plain_values_only(self):
         model = self.model()
@@ -213,16 +211,16 @@ class TestModel(ReportingCase):
 
     def test_activities_nest_and_only_known_statuses_are_accepted(self):
         model = self.model()
-        model.update_calibration(dict(hold=reporting.Status.RAM_FULL))
+        model.update_calibration(dict(hold=enb._console.reporting.Status.RAM_FULL))
         model.running_jobs = 1
-        self.assertEqual(reporting.Status.RAM_FULL, model.status)
-        with model.activity(reporting.Status.SUBMITTING, "0/9"):
+        self.assertEqual(enb._console.reporting.Status.RAM_FULL, model.status)
+        with model.activity(enb._console.reporting.Status.SUBMITTING, "0/9"):
             model.update_status_detail("5/9")
             self.assertEqual(("submitting", "5/9"), (model.status, model.status_detail))
             with model.activity("saving"):
                 self.assertEqual(("saving", None), (model.status, model.status_detail))
             self.assertEqual("5/9", model.status_detail)
-        self.assertEqual(reporting.Status.RAM_FULL, model.status)  # what the dispatcher said
+        self.assertEqual(enb._console.reporting.Status.RAM_FULL, model.status)  # what the dispatcher said
         model.update_running_jobs(0)
         self.assertIsNone(model.status)
         with self.assertRaises(ValueError):
@@ -235,7 +233,7 @@ class TestModel(ReportingCase):
 
     def test_stored_rows_are_not_part_of_the_speed(self):
         clock = [100.0]
-        with mock.patch.object(reporting.time, "monotonic", lambda: clock[0]):
+        with mock.patch.object(enb._console.reporting.time, "monotonic", lambda: clock[0]):
             model = self.model(rows=1000)
             model.update_chunk_stored_rows(500)  # chunk of 600 rows, 500 of them stored
             self.assertEqual(500, model.completed_rows)
@@ -255,7 +253,7 @@ class TestModel(ReportingCase):
 
     def test_speed_and_time_remaining(self):
         clock = [100.0]
-        with mock.patch.object(reporting.time, "monotonic", lambda: clock[0]):
+        with mock.patch.object(enb._console.reporting.time, "monotonic", lambda: clock[0]):
             model = self.model()
             self.assertIsNone(model.speed)
             self.assertIsNone(model.time_remaining)
@@ -276,12 +274,12 @@ class TestLogReporters(ReportingCase):
         super().setUp()
         previous = enb.logger.selected_log_level
         self.addCleanup(lambda: setattr(enb.logger, "selected_log_level", previous))
-        enb.logger.selected_log_level = enb.log.logger.level_message
+        enb.logger.selected_log_level = enb.logger.level_message
 
     def test_a_reporter_gets_the_messages_of_the_levels_it_asks_for(self):
-        reporting.Reporters.log.clear()  # no console output
+        enb._console.reporting.Reporters.log.clear()  # no console output
         as_console, everything = Recorder(), Recorder(log_level="debug")
-        reporting.Reporters.log.extend([as_console, everything])
+        enb._console.reporting.Reporters.log.extend([as_console, everything])
         enb.logger.warn("a warning")
         enb.logger.debug("a detail", end="")
         enb.logger.print_to_log("printed", 5)  # what print is replaced with
@@ -293,43 +291,43 @@ class TestLogReporters(ReportingCase):
         self.assertGreater(warning.time, 0)
 
     def test_the_console_is_one_of_them_and_can_be_removed(self):
-        self.assertIn(reporting.Reporters.console_log, reporting.Reporters.log)
-        with mock.patch.object(enb.log.rich.console.Console, "print") as console_print:
+        self.assertIn(enb._console.reporting.Reporters.console_log, enb._console.reporting.Reporters.log)
+        with mock.patch.object(enb._console.log.rich.console.Console, "print") as console_print:
             enb.logger.message("shown")
             self.assertEqual(1, console_print.call_count)
-            reporting.Reporters.log.remove(reporting.Reporters.console_log)
+            enb._console.reporting.Reporters.log.remove(enb._console.reporting.Reporters.console_log)
             enb.logger.message("not shown")
             self.assertEqual(1, console_print.call_count)
 
     def test_blocks_are_worded_the_same_without_the_console(self):
-        reporting.Reporters.log.clear()
+        enb._console.reporting.Reporters.log.clear()
         recorder = Recorder()
-        reporting.Reporters.log.append(recorder)
+        enb._console.reporting.Reporters.log.append(recorder)
         with enb.logger.message_context("Working", show_duration=False):
             pass
         self.assertEqual("Working... done.", "".join(m.text + m.end for m in recorder.messages).strip())
 
     def test_what_a_reporter_logs_is_not_given_back_to_it_and_one_that_fails_is_dropped(self):
-        reporting.Reporters.log.clear()
+        enb._console.reporting.Reporters.log.clear()
 
         class Chatty(Recorder):
             def on_log(self, message):
                 super().on_log(message)
                 enb.logger.print_to_log("echo " + message.text)
 
-        class Broken(reporting.Reporter):
+        class Broken(enb._console.reporting.Reporter):
             def on_log(self, message):
                 raise RuntimeError("broken")
 
         chatty, other = Chatty(), Recorder()
-        reporting.Reporters.log.extend([chatty, Broken(), other])
+        enb._console.reporting.Reporters.log.extend([chatty, Broken(), other])
         enb.logger.message("hello")
         # it got the message, not what it printed itself (nor what came from that: here, the failure of the other one)
         self.assertEqual(["hello"], [m.text for m in chatty.messages])
         texts = [m.text for m in other.messages]
         self.assertIn("echo hello", texts)
         self.assertEqual(1, sum(t.startswith("The log reporter Broken failed") for t in texts), texts)
-        self.assertEqual([chatty, other], reporting.Reporters.log)
+        self.assertEqual([chatty, other], enb._console.reporting.Reporters.log)
 
 
 if __name__ == '__main__':

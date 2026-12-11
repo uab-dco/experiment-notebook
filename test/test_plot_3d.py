@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of the 3D surfaces (`enb.Surface`) and contour lines (`enb.Contour`): a numeric z over two continuous
+"""Tests of the 3D surfaces (`enb.analysis.Surface`) and contour lines (`enb.analysis.Contour`): a numeric z over two continuous
 numeric columns x and y, gridded or scattered, with and without groups. The figures are inspected through the
 matplotlib axes (no image is opened), by drawing the jobs in the test process with a function that collects the axes.
 Run with `cd test && python -m unittest test_plot_3d`.
@@ -22,8 +22,8 @@ import enb
 from enb.config import options
 
 options.cpu_limit = 2
-A = enb.aanalysis
-P = enb.plotdata
+A = enb.analysis
+P = enb.analysis
 
 
 def profile(x, y):
@@ -140,7 +140,7 @@ class TestSurface(Env):
                     self.assertEqual("Eff", axes[0].get_zlabel())
 
     def test_view_and_z_limits(self):
-        cp = {"eff": enb.atable.ColumnProperties("eff", label="Efficiency", plot_min=-0.5, plot_max=1.5)}
+        cp = {"eff": enb.tables.ColumnProperties("eff", label="Efficiency", plot_min=-0.5, plot_max=1.5)}
         _, axes = self.draw(scattered_df(), "surface", column_to_properties=cp, elev=60, azim=45)
         self.assertEqual("Efficiency", axes[0].get_zlabel())
         self.assertEqual((-0.5, 1.5), tuple(round(v, 6) for v in axes[0].get_zlim()))
@@ -203,7 +203,7 @@ class TestSurface(Env):
 
     def test_job_is_picklable(self):
         jobs, _ = self.draw(scattered_df(), "surface", group_by="codec")
-        job = enb.aanalysis.PlotJob.from_bytes(jobs[0].to_bytes())
+        job = enb.analysis.PlotJob.from_bytes(jobs[0].to_bytes())
         self.assertEqual(jobs[0].output_path, job.output_path)
         self.assertTrue(job.render().ok)
 
@@ -255,7 +255,7 @@ class TestContour(Env):
         self.assertEqual(4, len(jobs[0].pds_by_group_name))
 
     def test_z_limits_set_the_levels(self):
-        cp = {"eff": enb.atable.ColumnProperties("eff", plot_min=0, plot_max=2)}
+        cp = {"eff": enb.tables.ColumnProperties("eff", plot_min=0, plot_max=2)}
         jobs, _ = self.draw(grid_df(), "contour", column_to_properties=cp, filled=True)
         pld = next(iter(jobs[0].pds_by_group_name.values()))[0]
         self.assertEqual((0, 2), pld.z_range())
@@ -273,39 +273,39 @@ class TestContour(Env):
 
 class TestDeclarative(Env):
     def test_specs(self):
-        spec = enb.Surface("x", "y", "eff", group_by="codec", kind="wireframe")
+        spec = enb.analysis.Surface("x", "y", "eff", group_by="codec", kind="wireframe")
         self.assertEqual(("ScalarNumeric3DAnalyzer", "surface"), (spec.analyzer_name, spec.render_mode))
         self.assertEqual([("x", "y", "eff")], spec.target_columns)
-        spec = enb.Contour("x", "y", "eff", filled=True, levels=6)
+        spec = enb.analysis.Contour("x", "y", "eff", filled=True, levels=6)
         self.assertEqual(("ScalarNumeric3DAnalyzer", "contour"), (spec.analyzer_name, spec.render_mode))
         self.assertEqual([], spec.unknown_options())
         with self.assertRaises(ValueError):
-            enb.Surface("x", "y")
+            enb.analysis.Surface("x", "y")
         with self.assertRaises(ValueError):
-            enb.Contour("x", "y", "eff", "other")
+            enb.analysis.Contour("x", "y", "eff", "other")
 
     def test_options_are_known_and_typos_suggest_a_name(self):
         for option in ("kind", "elev", "azim", "z_min", "z_max", "alpha", "levels", "filled", "label_levels",
                        "label_format", "show_points", "color_map", "combine_groups", "plot_title", "fig_width"):
-            self.assertIn(option, enb.declarative.known_plot_options("ScalarNumeric3DAnalyzer"))
+            self.assertIn(option, enb.analysis.known_plot_options("ScalarNumeric3DAnalyzer"))
         analysis = enb.Analysis(df=scattered_df())
         analysis.done = True
         with self.assertRaisesRegex(ValueError, "Did you mean 'filled'"):
-            analysis.plot(enb.Contour("x", "y", "eff", fillled=True))
+            analysis.plot(enb.analysis.Contour("x", "y", "eff", fillled=True))
         with self.assertRaisesRegex(ValueError, "Did you mean 'elev'"):
-            analysis.plot(enb.Surface("x", "y", "eff", elevv=30))
+            analysis.plot(enb.analysis.Surface("x", "y", "eff", elevv=30))
         with self.assertRaisesRegex(ValueError, "not a column"):
-            analysis.plot(enb.Surface("x", "y", "efficiency"))
+            analysis.plot(enb.analysis.Surface("x", "y", "efficiency"))
 
     def test_analysis_draws_both_kinds_and_other_plots(self):
         df = scattered_df()
         analysis = enb.Analysis(df=df)
-        analysis.plot(enb.Surface("x", "y", "eff", group_by="codec", elev=20, azim=-30))
-        analysis.plot(enb.Contour("x", "y", "eff", levels=5))
-        analysis.plot(enb.Contour("x", "y", "eff", filled=True, show_points=True, name="filled"))
-        analysis.plot(enb.Surface("x", "y", "eff", kind="wireframe", name="wire"))
-        analysis.plot(enb.Colormap("x", "y", "eff", name="colormap"))
-        analysis.plot(enb.Scatter("x", "eff", group_by="codec"))
+        analysis.plot(enb.analysis.Surface("x", "y", "eff", group_by="codec", elev=20, azim=-30))
+        analysis.plot(enb.analysis.Contour("x", "y", "eff", levels=5))
+        analysis.plot(enb.analysis.Contour("x", "y", "eff", filled=True, show_points=True, name="filled"))
+        analysis.plot(enb.analysis.Surface("x", "y", "eff", kind="wireframe", name="wire"))
+        analysis.plot(enb.analysis.Colormap("x", "y", "eff", name="colormap"))
+        analysis.plot(enb.analysis.Scatter("x", "eff", group_by="codec"))
         paths = analysis.figure_paths()
         analysis.run()
         self.assertEqual(6, len(paths))

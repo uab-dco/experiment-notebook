@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Tests of the plot additions: the `cdf` render mode of ScalarNumericAnalyzer (and `enb.CDF`), the opt-in
-`vary_line_styles` rendering option, `enb.plotdata.ParetoFront`, and the global extrema of the renderer (the
+"""Tests of the plot additions: the `cdf` render mode of ScalarNumericAnalyzer (and `enb.analysis.CDF`), the opt-in
+`vary_line_styles` rendering option, `enb.analysis.ParetoFront`, and the global extrema of the renderer (the
 largest value of any plottable data, not of the last one).
 Run by test_all.py; alone: `cd test && ./test_plot_additions.py`.
 """
@@ -20,8 +20,8 @@ import enb
 from enb.config import options
 
 options.cpu_limit = 2
-A = enb.aanalysis
-P = enb.plotdata
+A = enb.analysis
+P = enb.analysis
 
 
 def small_df():
@@ -72,7 +72,7 @@ class TestCdfMode(unittest.TestCase):
             self.assertTrue(all(b > a for a, b in zip(y_values, y_values[1:])))
 
     def test_declarative_cdf_spec(self):
-        spec = enb.CDF("value", group_by="group")
+        spec = enb.analysis.CDF("value", group_by="group")
         self.assertEqual(("ScalarNumericAnalyzer", "cdf"), (spec.analyzer_name, spec.render_mode))
         self.assertEqual(["value"], spec.target_columns)
 
@@ -94,8 +94,8 @@ class TestVaryLineStyles(unittest.TestCase):
         def modify(axes):
             found.extend(line.get_linestyle() for line in axes.get_lines())
 
-        enb.render.render_plds_by_group(
-            pds, os.path.join(self.tmp, "lines.pdf"), column_properties=enb.atable.ColumnProperties("y"),
+        enb.analysis.render_plds_by_group(
+            pds, os.path.join(self.tmp, "lines.pdf"), column_properties=enb.tables.ColumnProperties("y"),
             global_x_label="x", global_y_label="y", combine_groups=True, vary_line_styles=vary,
             modify_axes=modify, output_formats=("pdf",))
         return found
@@ -128,8 +128,8 @@ class TestModifyAxesOncePerAxes(unittest.TestCase):
             for combine in (True, False):
                 calls.clear()
                 pds = {f"g{i}": [P.LineData(x_values=[0, 1], y_values=[i, i + 1])] for i in range(3)}
-                enb.render.render_plds_by_group(
-                    pds, os.path.join(tmp, "lines.pdf"), column_properties=enb.atable.ColumnProperties("y"),
+                enb.analysis.render_plds_by_group(
+                    pds, os.path.join(tmp, "lines.pdf"), column_properties=enb.tables.ColumnProperties("y"),
                     global_x_label="x", global_y_label="y", combine_groups=combine, modify_axes=calls.append,
                     output_formats=("pdf",))
                 self.assertEqual(1 if combine else 3, len(calls))
@@ -174,7 +174,7 @@ class TestGlobalExtrema(unittest.TestCase):
     def test_the_largest_value_of_any_plottable_data(self):
         pds = {"g": [P.LineData(x_values=[0, 10], y_values=[0, 100]),
                      P.LineData(x_values=[2, 3], y_values=[5, 7])]}
-        x_max, x_min, y_max, y_min = enb.render._get_global_extrema(None, pds)
+        x_max, x_min, y_max, y_min = enb.analysis.draw._get_global_extrema(None, pds)
         self.assertEqual((0, 10, 0, 100), (x_min, x_max, y_min, y_max))
 
 

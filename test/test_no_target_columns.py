@@ -13,14 +13,10 @@ import unittest
 import pandas as pd
 
 import enb
-import enb.aanalysis
-import enb.atable as atable
-import enb.experiment
-import enb.sets
 from test_experiment_sets_bugs import TmpDatasetCase
 
 
-class OneColumn(atable.ATable):
+class OneColumn(enb.Table):
     def column_a(self, index, row):
         return 1
 
@@ -46,23 +42,23 @@ class TestTargetColumnsRemovedFromTables(TmpDatasetCase):
 
     def test_experiment_rejects_target_columns(self):
         path = self.make_file("a.raw")
-        exp = enb.experiment.Experiment(
-            tasks=[enb.experiment.ExperimentTask()], dataset_paths=[path],
+        exp = enb.Experiment(
+            tasks=[enb.experiments.ExperimentTask()], dataset_paths=[path],
             csv_experiment_path=os.path.join(self.persistence_dir, "e.csv"),
             csv_dataset_path=os.path.join(self.persistence_dir, "d.csv"))
         with self.assertRaises(TypeError):
             exp.get_df(target_columns=["a"])
 
     def test_file_properties_table_rejects_target_columns(self):
-        path = enb.atable.get_canonical_path(self.make_file("a.raw"))
-        table = enb.sets.FilePropertiesTable(csv_support_path=os.path.join(self.persistence_dir, "p.csv"))
+        path = enb.tables.get_canonical_path(self.make_file("a.raw"))
+        table = enb.datasets.FilePropertiesTable(csv_support_path=os.path.join(self.persistence_dir, "p.csv"))
         with self.assertRaises(TypeError):
             table.get_df(target_indices=[path], target_columns=["size_bytes"])
         self.assertEqual(len(table.get_df(target_indices=[path])), 1)
 
     def test_file_version_table_rejects_target_columns(self):
-        path = enb.atable.get_canonical_path(self.make_file("a.raw"))
-        table = enb.sets.FileVersionTable(
+        path = enb.tables.get_canonical_path(self.make_file("a.raw"))
+        table = enb.datasets.FileVersionTable(
             version_base_dir=os.path.join(self.tmp, "versioned"), original_base_dir=self.dataset_dir,
             csv_support_path=os.path.join(self.persistence_dir, "v.csv"))
         with self.assertRaises(TypeError):
@@ -108,9 +104,9 @@ class TestAnalyzersKeepTargetColumns(unittest.TestCase):
     def test_scalar_analyzer_accepts_target_columns(self):
         df = pd.DataFrame(dict(a=[1., 2., 3.], b=[4., 5., 6.]))
         with tempfile.TemporaryDirectory() as tmp_dir:
-            analyzer_df = enb.aanalysis.ScalarNumericAnalyzer().get_df(
+            analyzer_df = enb.analysis.ScalarNumericAnalyzer().get_df(
                 full_df=df, target_columns=["a"],
-                column_to_properties={c: atable.ColumnProperties(c) for c in df.columns},
+                column_to_properties={c: enb.tables.ColumnProperties(c) for c in df.columns},
                 output_plot_dir=tmp_dir)
             self.assertTrue(glob.glob(os.path.join(tmp_dir, "**", "*.pdf"), recursive=True))
             self.assertTrue(any("a" in str(c) for c in analyzer_df.columns))

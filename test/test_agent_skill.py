@@ -10,10 +10,10 @@ import sys
 import tempfile
 import unittest
 
-import enb.plugin
+import enb
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SKILL_PATH = os.path.join(ENB_ROOT, "enb", "plugin", "template_agent_skill", "enb_skill.md")
+SKILL_PATH = os.path.join(ENB_ROOT, "enb", "plugins", "template_agent_skill", "enb_skill.md")
 DOCS_COPY_PATH = os.path.join(ENB_ROOT, "doc", "source", "_static", "enb_skill.md")
 
 
@@ -37,7 +37,7 @@ class TestAgentSkill(unittest.TestCase):
             status, output = enb_cli("install", "--list", "agent-skill", cwd=tmp)
         self.assertEqual(0, status, output)
         self.assertIn("agent-skill :: ", output)
-        installable = enb.plugin.get_installable_by_name("agent-skill")
+        installable = enb.plugins.get_installable_by_name("agent-skill")
         self.assertIn("documentation", installable.tags)
 
     def test_install_copies_the_skill_file(self):

@@ -7,15 +7,15 @@ import sys
 import unittest
 from unittest import mock
 
-import enb.compression.fits as enb_fits
+import enb
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLUGINS = os.path.join(ENB_ROOT, "enb", "plugin")
+PLUGINS = os.path.join(ENB_ROOT, "enb", "plugins")
 
 
 class TestCoreDependencies(unittest.TestCase):
     def test_import_enb_does_not_import_the_optional_libraries(self):
-        code = ("import sys; sys.argv = ['x']; import enb, enb.compression.fits; "
+        code = ("import sys; sys.argv = ['x']; import enb, enb.datasets.formats.fits; "
                 "print(sorted(m for m in ('h5py', 'sortedcontainers', 'astropy') if m in sys.modules))")
         env = dict(os.environ, PYTHONPATH=ENB_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
         result = subprocess.run([sys.executable, "-c", code], cwd=ENB_ROOT, env=env, stdout=subprocess.PIPE,
@@ -52,7 +52,7 @@ class TestCoreDependencies(unittest.TestCase):
     def test_fits_without_astropy_says_how_to_install_it(self):
         with mock.patch.dict(sys.modules, {"astropy": None, "astropy.io": None}):
             with self.assertRaisesRegex(ImportError, "enb install fits"):
-                enb_fits.astropy_fits()
+                enb.datasets.astropy_fits()
 
 
 if __name__ == "__main__":

@@ -7,8 +7,7 @@ import subprocess
 import sys
 import unittest
 
-import enb.plugin
-import enb.plugin.installable
+import enb
 
 
 def listing(*args):
@@ -39,8 +38,8 @@ class TestInstallList(unittest.TestCase):
             self.assertEqual(sorted(names, key=str.lower), names)
 
     def test_old_tags_are_replaced_by_compression_and_template(self):
-        tags = enb.plugin.installable.InstallableMeta.tag_to_installable
-        enb.plugin.list_all_installables()
+        tags = enb.plugins.installable.InstallableMeta.tag_to_installable
+        enb.plugins.list_all_installables()
         for old in ("codec", "data compression", "image", "project"):
             self.assertNotIn(old, tags)
         self.assertIn("compression", tags)

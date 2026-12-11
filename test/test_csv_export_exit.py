@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """SIGTERM ends a process that used tables normally (exit status 128 + SIGTERM), and the CSV files are built on demand
 with `enb csv`."""
+import enb
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/10/20"
 
@@ -18,7 +19,7 @@ import pandas as pd
 
 PRELUDE = """
 import os, sys, signal, time
-import enb, enb.atable as atable, enb.persistence_store as ps
+import enb, enb.tables as tables, enb.tables._storage as ps
 CSV = {csv!r}
 MARK = CSV + ".exports"
 _original = ps.ParquetStore.export_csv
@@ -27,7 +28,7 @@ def counting(self, *a, **k):
         f.write("x")
     return _original(self, *a, **k)
 ps.ParquetStore.export_csv = counting
-class T(atable.ATable):
+class T(tables.Table):
     def column_square(self, index, row):
         return index * index
 def run(rows, **kw):
@@ -78,12 +79,12 @@ class TestSigtermAndCsv(unittest.TestCase):
     def test_sigterm_in_the_middle_of_fill_and_get_df(self):
         """SIGTERM while rows are being computed ends the process with 128 + SIGTERM and leaves the stored chunks
         complete."""
-        import enb.persistence_store as ps  # pylint: disable=import-outside-toplevel
+        import enb  # pylint: disable=import-outside-toplevel
         for method in ("fill", "get_df"):
             with self.subTest(method=method):
                 marker = os.path.join(self.tmp.name, f"started_{method}")
                 process = self.popen(f"""
-                    class S(atable.ATable):
+                    class S(tables.Table):
                         def column_slow(self, index, row):
                             open({marker!r}, "a").write("x")
                             time.sleep(0.2)
@@ -98,7 +99,7 @@ class TestSigtermAndCsv(unittest.TestCase):
                 process.send_signal(signal.SIGTERM)
                 process.communicate(timeout=60)
                 self.assertEqual(process.returncode, 128 + signal.SIGTERM)
-                store = ps.ParquetStore(os.path.join(self.tmp.name, "T.parquet"), "__atable_index")
+                store = enb.tables._storage.ParquetStore(os.path.join(self.tmp.name, "T.parquet"), "__atable_index")
                 self.assertLess(store.row_count, 60)
                 self.assertEqual(store.row_count % 2, 0, "only complete chunks are stored")
 
@@ -134,11 +135,11 @@ class TestSigtermAndCsv(unittest.TestCase):
         """`enb csv` does not know the column properties, but its CSV text is that of export_csv(): the NaN values
         of nan_is_valid columns are `nan` (not empty cells), and dict columns are their repr."""
         code, _, err = self.run_script("""
-            class N(atable.ATable):
-                @atable.column_function("v", nan_is_valid=True)
+            class N(tables.Table):
+                @tables.column_function("v", nan_is_valid=True)
                 def set_v(self, index, row):
                     row[_column_name] = float("nan") if index % 2 else index / 3
-                @atable.column_function("d", has_dict_values=True)
+                @tables.column_function("d", has_dict_values=True)
                 def set_d(self, index, row):
                     row[_column_name] = {index: float("nan") if index % 2 else 0.5}
             table = N(index="i", csv_support_path=CSV)

@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""Tests of enb.aanalysis.write_latex_table (run by test_all.py)."""
+"""Tests of enb.analysis.write_latex_table (run by test_all.py)."""
 import os
 import tempfile
 import unittest
 
 import pandas as pd
 
-import enb.atable
-import enb.aanalysis
-from enb.aanalysis import LatexColumn, write_latex_table
+import enb
+from enb.analysis import LatexColumn, write_latex_table
 
 
 class TestLatexTable(unittest.TestCase):
@@ -41,7 +40,7 @@ class TestLatexTable(unittest.TestCase):
         self.assertEqual(r"\end{tabular}", lines[7])
 
     def test_headers_group_order_and_labels(self):
-        props = {"entropy": enb.atable.ColumnProperties("entropy", label="Entropy (bps)")}
+        props = {"entropy": enb.tables.ColumnProperties("entropy", label="Entropy (bps)")}
         lines = self.write([LatexColumn("entropy", "min", ".1f", header="Min. entropy"),
                             LatexColumn("entropy", "max", ".1f")],
                            column_to_properties=props, group_name_order=["b_set", "A", "missing"],

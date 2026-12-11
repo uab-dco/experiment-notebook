@@ -17,9 +17,6 @@ import numpy as np
 import pandas as pd
 
 import enb
-import enb.atable
-import enb.experiment
-import enb.sets
 from enb.config import options
 
 
@@ -45,12 +42,12 @@ class ProjectCase(unittest.TestCase):
         self._tmp.cleanup()
 
 
-class Length(enb.atable.ATable):
+class Length(enb.Table):
     def column_length(self, sample, row):
         return len(str(sample))
 
 
-class Pair(enb.atable.ATable):
+class Pair(enb.Table):
     def column_description(self, sample, row):
         a, b = sample
         assert sample == (a, b) and hash(sample) == hash((a, b)) and sample[0] == a and isinstance(sample, tuple)
@@ -59,7 +56,7 @@ class Pair(enb.atable.ATable):
         assert copy == sample and copy.image == a and pickle.loads(pickle.dumps(sample)).index == b
         return f"{a}|{b}"
 
-    @enb.atable.column_function(enb.atable.ColumnProperties("key", has_iterable_values=True))
+    @enb.tables.column_function(enb.tables.ColumnProperties("key", has_iterable_values=True))
     def set_key(self, sample, row):
         row["key"] = sample
 
@@ -104,18 +101,18 @@ class TestPathFields(ProjectCase):
         self.assertEqual(Length().path_fields, ())
         self.assertEqual(Length(dataset=enb.Dataset("datasets")).path_fields, ("index",))
         self.assertEqual(Declared(path_fields=False).path_fields, ())
-        self.assertEqual(enb.sets.FilePropertiesTable().path_fields, ("file_path",))
+        self.assertEqual(enb.datasets.FilePropertiesTable().path_fields, ("file_path",))
         with self.assertRaises(ValueError):
             Length(path_fields="other")
 
     def test_experiment_file_field_is_a_path(self):
-        exp = enb.experiment.Experiment(tasks=[enb.experiment.ExperimentTask()])
+        exp = enb.Experiment(tasks=[enb.experiments.ExperimentTask()])
         self.assertEqual(exp.path_fields, ("file_path",))
 
     def test_canonical_key_path_can_be_applied_again(self):
         for path in (os.path.join(self.root, "x", "y"), "/outside/z", "../outside", "./a//b/", "."):
-            once = enb.atable.get_canonical_key_path(path)
-            self.assertEqual(enb.atable.get_canonical_key_path(once), once)
+            once = enb.tables.get_canonical_key_path(path)
+            self.assertEqual(enb.tables.get_canonical_key_path(once), once)
             self.assertFalse(os.path.isabs(once))
 
 
@@ -151,11 +148,11 @@ class TestReturnedIndex(ProjectCase):
 
     def test_summaries_are_indexed_by_the_group_label(self):
         df = pd.DataFrame(dict(group=["a", "a", "b"]))
-        summary = enb.atable.SummaryTable(full_df=df, group_by="group").get_df()
+        summary = enb.tables.SummaryTable(full_df=df, group_by="group").get_df()
         self.assertEqual(summary.loc["a", "group_size"], 2)
 
 
-class Sizes(enb.experiment.Experiment):
+class Sizes(enb.Experiment):
     def column_check(self, sample, row):
         path, task = self.index_to_path_task(sample)
         assert (sample.file_path, sample.task_name) == (path, task.name) == tuple(sample)
@@ -165,13 +162,13 @@ class Sizes(enb.experiment.Experiment):
         return int(sample.file["size_bytes"])
 
 
-class RecordingTask(enb.experiment.ExperimentTask):
+class RecordingTask(enb.experiments.ExperimentTask):
     def apply(self, experiment, sample, row):
         row["applied_to"] = f"{sample.file_path}:{sample.task.param_dict['q']}"
 
 
-class Applied(enb.experiment.Experiment):
-    @enb.atable.column_function("applied_to")
+class Applied(enb.Experiment):
+    @enb.tables.column_function("applied_to")
     def set_applied_to(self, sample, row):
         assert row["applied_to"] is not None  # set by task.apply
 
@@ -179,7 +176,7 @@ class Applied(enb.experiment.Experiment):
 class TestExperiment(ProjectCase):
     def setUp(self):
         super().setUp()
-        self.tasks = [enb.experiment.ExperimentTask(dict(q=1)), enb.experiment.ExperimentTask(dict(q=2))]
+        self.tasks = [enb.experiments.ExperimentTask(dict(q=1)), enb.experiments.ExperimentTask(dict(q=2))]
         self.names = [t.name for t in self.tasks]
 
     def test_sample_and_index(self):
@@ -210,7 +207,7 @@ class TestExperiment(ProjectCase):
         exp = Sizes(tasks=self.tasks)
         messages = []
         # Plain functions (not mocks): the logger is sent to the workers
-        with mock.patch.object(enb.experiment, "_target_indices_deprecation_warned", False), \
+        with mock.patch.object(enb.experiments, "_target_indices_deprecation_warned", False), \
                 mock.patch.object(enb.logger, "warn", new=messages.append):
             for _ in range(2):
                 self.assertEqual(len(exp.get_df(target_indices=["datasets/a.raw"])), 2)
@@ -247,11 +244,11 @@ class TestFileTableArguments(ProjectCase):
         old = options.no_new_results
         options.no_new_results = True
         try:
-            self.assertEqual(len(enb.sets.FilePropertiesTable().get_df()), 0)
+            self.assertEqual(len(enb.datasets.FilePropertiesTable().get_df()), 0)
         finally:
             options.no_new_results = old
-        self.assertEqual(len(enb.sets.FilePropertiesTable().get_df()), 2)
-        self.assertEqual(len(enb.sets.FilePropertiesTable().get_df(fill=False, all=True)), 2)
+        self.assertEqual(len(enb.datasets.FilePropertiesTable().get_df()), 2)
+        self.assertEqual(len(enb.datasets.FilePropertiesTable().get_df(fill=False, all=True)), 2)
 
 
 if __name__ == '__main__':

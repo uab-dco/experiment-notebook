@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the layout of the progress box of the console (enb/progress.py), and for the readings it shows.
+"""Tests for the layout of the progress box of the console (enb/_console/progress.py), and for the readings it shows.
 """
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/09"
@@ -11,10 +11,7 @@ import rich.console
 import rich.text
 
 import enb
-import enb.atable
 import enb.parallel
-import enb.progress as progress
-import enb.reporting as reporting
 
 
 def plain(markup):
@@ -24,8 +21,8 @@ def plain(markup):
 def new_box(rows=10, info=None):
     """The console box of a new TableProgress, optionally with the info level active or not."""
     def make():
-        model = reporting.TableProgress(enb.atable.ATable(index="i"), row_count=rows, chunk_size=None)
-        return progress.ConsoleReporter(model)
+        model = enb._console.reporting.TableProgress(enb.tables.Table(index="i"), row_count=rows, chunk_size=None)
+        return enb._console.progress.ConsoleReporter(model)
 
     if info is None:
         return make()
@@ -75,11 +72,11 @@ class TestPanelColumns(unittest.TestCase):
         return tracker
 
     def lines(self, tracker, width=None):
-        return (plain(progress._RowProgressColumn(tracker).get_render_str()),
-                plain(progress._JobsProgressColumn(tracker).get_render_str(width)))
+        return (plain(enb._console.progress._RowProgressColumn(tracker).get_render_str()),
+                plain(enb._console.progress._JobsProgressColumn(tracker).get_render_str(width)))
 
     def bar(self, tracker, width=60):
-        return plain(progress._RowProgressBar(tracker).get_render_str(width))
+        return plain(enb._console.progress._RowProgressBar(tracker).get_render_str(width))
 
     def test_only_the_count_is_outside_the_rows_bar(self):
         tracker = self.tracker(total=200, completed=50, speed=12.345)
@@ -106,10 +103,10 @@ class TestPanelColumns(unittest.TestCase):
         tracker = self.tracker(total=200, completed=50, speed=1234.5)
         tracker.row_task.time_remaining = 62.0
         bar = self.bar(tracker, 60)
-        self.assertIn(f" 1234.50 rows/s  +{progress.TIME_ICON} 01m 02s ", bar)
+        self.assertIn(f" 1234.50 rows/s  +{enb._console.progress.TIME_ICON} 01m 02s ", bar)
         self.assertEqual(60, len(bar))
         tracker.row_task.speed = None
-        self.assertIn(f" 25.0%  +{progress.TIME_ICON} 01m 02s ", self.bar(tracker, 60))
+        self.assertIn(f" 25.0%  +{enb._console.progress.TIME_ICON} 01m 02s ", self.bar(tracker, 60))
         tracker.row_task.time_remaining = None
         self.assertEqual(" 25.0% ", self.bar(tracker, 60).strip("━─"))  # only the percentage is known
 
@@ -122,49 +119,49 @@ class TestPanelColumns(unittest.TestCase):
             console.print(tracker.panel)
             top = console.export_text().splitlines()[0]
             self.assertEqual(width, len(top))
-            self.assertTrue(top.startswith("╭─ ") and top.endswith(f" {progress.TIME_ICON} 0.0s ─╮") or
-                            f" {progress.TIME_ICON} " in top[-14:] and top.endswith("s ─╮"), top)
-            self.assertIn("─ ATable", top[:12] + "─ ATable")
+            self.assertTrue(top.startswith("╭─ ") and top.endswith(f" {enb._console.progress.TIME_ICON} 0.0s ─╮") or
+                            f" {enb._console.progress.TIME_ICON} " in top[-14:] and top.endswith("s ─╮"), top)
+            self.assertIn("─ Table", top[:12] + "─ Table")
         # too narrow for both: only the title
         console = rich.console.Console(width=12, color_system=None, force_terminal=False, record=True,
                                        file=io.StringIO())
         console.print(tracker.panel)
-        self.assertNotIn(progress.TIME_ICON, console.export_text().splitlines()[0])
+        self.assertNotIn(enb._console.progress.TIME_ICON, console.export_text().splitlines()[0])
 
     def test_bars_have_a_dim_outline_and_a_color_that_grows_in_it(self):
         tracker = self.tracker(total=200, completed=50, speed=1.0)
-        markup = progress.labeled_bar(tracker, 10, 3, " 5% ", progress.heat_style(0.3))
+        markup = enb._console.progress.labeled_bar(tracker, 10, 3, " 5% ", enb._console.progress.heat_style(0.3))
         text = plain(markup)
         self.assertEqual(10, len(text))
         self.assertEqual("━" * 3, text[:3])
         self.assertEqual(" 5% ", text[3:7])  # centered, over the fill and then the outline
         self.assertEqual({"─"}, set(text[7:]))
         self.assertIn(f"[{tracker.style_bar_track}]─", markup)
-        self.assertIn(f"[{progress.heat_style(0.3)}]━", markup)
+        self.assertIn(f"[{enb._console.progress.heat_style(0.3)}]━", markup)
         # an empty bar is only the outline
-        self.assertEqual("─" * 10, plain(progress.labeled_bar(tracker, 10, 0, "")))
+        self.assertEqual("─" * 10, plain(enb._console.progress.labeled_bar(tracker, 10, 0, "")))
 
     def test_the_letters_of_a_bar_follow_its_color(self):
         tracker = self.tracker(total=200, completed=50, speed=1.0)
-        fill = progress.heat_style(0.9)
-        markup = progress.labeled_bar(tracker, 10, 5, " 90% ", fill)  # the label spans the end of the fill
+        fill = enb._console.progress.heat_style(0.9)
+        markup = enb._console.progress.labeled_bar(tracker, 10, 5, " 90% ", fill)  # the label spans the end of the fill
         # " 90% " is at columns 2-6 and the fill covers 5 columns: " 90" over the fill, "% " over the outline
         self.assertIn(f"[{fill}]9[/{fill}]", markup)
         self.assertIn(f"[{fill}]0[/{fill}]", markup)
         self.assertIn(f"[{tracker.style_text_label}]%[/{tracker.style_text_label}]", markup)
         # the rows bar too: progress bar with the outline and the color of the fill
-        rows = progress._RowProgressBar(tracker).get_render_str(40)
+        rows = enb._console.progress._RowProgressBar(tracker).get_render_str(40)
         self.assertEqual(10, rows.count(f"[{tracker.style_bar_complete}]━"))
         self.assertIn(f"[{tracker.style_bar_track}]─", rows)
 
     def test_rows_bar_is_filled_in_proportion_and_has_the_finished_color(self):
         tracker = self.tracker(total=200, completed=50, speed=None)
-        column = progress._RowProgressBar(tracker)
+        column = enb._console.progress._RowProgressBar(tracker)
         markup = column.get_render_str(40)
         self.assertEqual(10, markup.count(f"[{tracker.style_bar_complete}]━"))
         self.assertNotIn(tracker.style_bar_finished, markup)
         tracker = self.tracker(total=10, completed=10, speed=3.0, finished=True)
-        self.assertIn(tracker.style_bar_finished, progress._RowProgressBar(tracker).get_render_str(40))
+        self.assertIn(tracker.style_bar_finished, enb._console.progress._RowProgressBar(tracker).get_render_str(40))
         self.assertIn("3.00 rows/s", self.bar(tracker))
         self.assertNotIn("rows/s", self.bar(self.tracker(total=10, completed=0, speed=None)))
 
@@ -199,7 +196,7 @@ class TestPanelColumns(unittest.TestCase):
         usage = dict(ram_total=100, ram_used=20, swap_total=100, swap_used=1, disk_total=100, disk_used=10,
                      disk_free=90, cpu=0.1, jobs=(1, 2))
         for width in (100, 180):
-            line = plain(progress.usage_bars(tracker, usage, width))
+            line = plain(enb._console.progress.usage_bars(tracker, usage, width))
             self.assertEqual(width, len(line))
             fitted = [tracker.jobs_bar_width(), len(" Swap: 99% ") + 2, len(" Disk: 99% ") + 2]
             shared = width - 4 - sum(fitted)
@@ -215,7 +212,7 @@ class TestPanelColumns(unittest.TestCase):
         for swap, disk, swap_total in ((1, 79, 100), (0, 100, 100), (45, 7, 100), (0, 5, 0)):
             usage = dict(ram_total=100, ram_used=20, swap_total=swap_total, swap_used=swap, disk_total=100,
                          disk_used=disk, disk_free=100 - disk, cpu=0.1, jobs=(1, 2))
-            line = plain(progress.usage_bars(tracker, usage, 140))
+            line = plain(enb._console.progress.usage_bars(tracker, usage, 140))
             self.assertEqual(140, len(line))
             lines.append(line)
             figure = "-" if not swap_total else f"{swap}%"
@@ -241,8 +238,8 @@ class TestPanelColumns(unittest.TestCase):
         tracker.progress.update_calibration(dict(scale=4.4))
         usage = dict(ram_total=100, ram_used=60, swap_total=100, swap_used=1, disk_total=100, disk_used=10,
                      disk_free=90)
-        with mock.patch.object(reporting, "cpu_usage", return_value=0.5), \
-                mock.patch.object(reporting, "system_usage", return_value=usage):
+        with mock.patch.object(enb._console.reporting, "cpu_usage", return_value=0.5), \
+                mock.patch.object(enb._console.reporting, "system_usage", return_value=usage):
             _, line = self.lines(tracker, 130)
             self.assertIn(" RAM (x4.4): 60% ", line)
             self.assertNotIn("MScale", line)
@@ -251,69 +248,69 @@ class TestPanelColumns(unittest.TestCase):
 
     def test_the_ram_that_may_not_be_used_is_tinted_at_the_right_with_a_mark(self):
         tracker = self.tracker(total=200, completed=50, speed=1.0)
-        markup = progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", progress.heat_style(0.25), reserved=4)
+        markup = enb._console.progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", enb._console.progress.heat_style(0.25), reserved=4)
         text = plain(markup)
         self.assertEqual(40, len(text))
         self.assertEqual("|───", text[36:])  # the last 4 characters, marked where they begin
         self.assertEqual(3, markup.count(f"[{tracker.style_bar_reserved}]─"))
         self.assertIn(f"[{tracker.style_bar_reserved_mark}]|", markup)
-        self.assertNotIn("|", plain(progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=0)))
+        self.assertNotIn("|", plain(enb._console.progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=0)))
         # no mark over the label or its padding (the label is at columns 15-24): the part is still tinted
         for reserved in (16, 20, 25):
-            markup = progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=reserved)
+            markup = enb._console.progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=reserved)
             self.assertNotIn("|", plain(markup))
             self.assertIn(" RAM: 25% ", plain(markup))
             self.assertIn(f"[{tracker.style_bar_reserved}]", markup)
         # right after the label's padding there is room for the mark
-        self.assertEqual("|", plain(progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=15))[25])
+        self.assertEqual("|", plain(enb._console.progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=15))[25])
         # a use above the limit keeps the color of the fill
-        markup = progress.labeled_bar(tracker, 40, 39, " RAM: 97% ", progress.heat_style(0.97), reserved=4)
-        self.assertEqual(2, markup[markup.index("|"):].count(f"[{progress.heat_style(0.97)}]━"))
+        markup = enb._console.progress.labeled_bar(tracker, 40, 39, " RAM: 97% ", enb._console.progress.heat_style(0.97), reserved=4)
+        self.assertEqual(2, markup[markup.index("|"):].count(f"[{enb._console.progress.heat_style(0.97)}]━"))
 
     def test_only_the_ram_bar_of_this_machine_has_the_reserved_part(self):
         from unittest import mock
         tracker = self.tracker(total=200, completed=50, speed=1.0)
         usage = dict(ram_total=100, ram_used=20, swap_total=100, swap_used=1, disk_total=100, disk_used=10,
                      disk_free=90, cpu=0.1, jobs=(1, 2))
-        line = progress.usage_bars(tracker, usage, 150, reserved={"ram": 0.1})
+        line = enb._console.progress.usage_bars(tracker, usage, 150, reserved={"ram": 0.1})
         parts = plain(line)
         self.assertEqual(1, parts.count("|"))
         self.assertGreater(parts.index("|"), parts.index("RAM"))
         self.assertLess(parts.index("|"), parts.index("Swap"))
         meter = mock.Mock(host_total=100, cgroup_limit=None)
         meter.target = lambda fraction: fraction * 100
-        with mock.patch.object(reporting.enb.ram_budget, "MemoryMeter", return_value=meter):
-            self.assertAlmostEqual(0.1, reporting.ram_reserved_fraction(mock.Mock(ram_fraction=0.9)))
-            self.assertIsNone(reporting.ram_reserved_fraction(mock.Mock(ram_fraction=0)))  # no limit
+        with mock.patch.object(enb._console.reporting.enb.ram_budget, "MemoryMeter", return_value=meter):
+            self.assertAlmostEqual(0.1, enb._console.reporting.ram_reserved_fraction(mock.Mock(ram_fraction=0.9)))
+            self.assertIsNone(enb._console.reporting.ram_reserved_fraction(mock.Mock(ram_fraction=0)))  # no limit
             meter.cgroup_limit = 95  # in a container with a limit, even if the rows have none
-            self.assertAlmostEqual(0.05, reporting.ram_reserved_fraction(mock.Mock(ram_fraction=0)))
+            self.assertAlmostEqual(0.05, enb._console.reporting.ram_reserved_fraction(mock.Mock(ram_fraction=0)))
 
     def test_all_the_bars_of_a_host_are_on_its_line_with_the_heat_of_their_fills(self):
         from unittest import mock
         tracker = self.tracker(total=200, completed=50, speed=1.0)
         tracker.progress.max_jobs, tracker.progress.running_jobs = 12, 7
-        column = progress._JobsProgressColumn(tracker)
+        column = enb._console.progress._JobsProgressColumn(tracker)
         width = 130
         usage = dict(ram_total=100, ram_used=50, swap_total=100, swap_used=95, disk_total=100, disk_used=10,
                      disk_free=90)
-        with mock.patch.object(reporting, "cpu_usage", return_value=0.5), \
-                mock.patch.object(reporting, "system_usage", return_value=usage):
+        with mock.patch.object(enb._console.reporting, "cpu_usage", return_value=0.5), \
+                mock.patch.object(enb._console.reporting, "system_usage", return_value=usage):
             markup = column.get_render_str(width)
         text = plain(markup)
         self.assertEqual(width, len(text))
         for label in (" Jobs: 7/12 ", " CPU: 50% ", " RAM (x1): 50% ", " Swap: 95% ", " Disk: 10% "):
             self.assertIn(label, text)
-        self.assertIn(progress.heat_style(0.5), markup)
-        self.assertIn(progress.heat_style(0.95), markup)
+        self.assertIn(enb._console.progress.heat_style(0.5), markup)
+        self.assertIn(enb._console.progress.heat_style(0.95), markup)
         self.assertIn(f"[{tracker.style_bar_complete}]━", markup)  # the jobs bar has the color of the rows bar
-        with mock.patch.object(reporting, "cpu_usage", return_value=None), \
-                mock.patch.object(reporting, "system_usage", return_value=usage):
+        with mock.patch.object(enb._console.reporting, "cpu_usage", return_value=None), \
+                mock.patch.object(enb._console.reporting, "system_usage", return_value=usage):
             self.assertIn(" CPU: - ", plain(column.get_render_str(width)))
         # narrow lines drop the last bars (disk, then swap, RAM and CPU), never the jobs
         jobs_width = tracker.jobs_bar_width()
-        with mock.patch.object(reporting, "cpu_usage", return_value=0.5), \
-                mock.patch.object(reporting, "system_usage", return_value=usage):
-            narrower = plain(column.get_render_str(jobs_width + 2 * (progress.MIN_BAR_WIDTH + 1)))
+        with mock.patch.object(enb._console.reporting, "cpu_usage", return_value=0.5), \
+                mock.patch.object(enb._console.reporting, "system_usage", return_value=usage):
+            narrower = plain(column.get_render_str(jobs_width + 2 * (enb._console.progress.MIN_BAR_WIDTH + 1)))
             self.assertIn("RAM", narrower)
             self.assertNotIn("Swap", narrower)
             self.assertNotIn("Disk", narrower)
@@ -322,20 +319,20 @@ class TestPanelColumns(unittest.TestCase):
             self.assertNotIn("CPU", narrowest)
 
     def test_heat_goes_from_blue_to_green_at_half_then_orange_and_red(self):
-        self.assertEqual("#3f7fff bold", progress.heat_style(0))
-        self.assertEqual("#2fd04f bold", progress.heat_style(0.5))
-        self.assertEqual("#ff9f1c bold", progress.heat_style(0.75))
-        self.assertEqual("#ff3b30 bold", progress.heat_style(1))
-        self.assertEqual(progress.heat_style(0), progress.heat_style(-3))
-        self.assertEqual(progress.heat_style(1), progress.heat_style(7))
-        self.assertNotIn(progress.heat_style(0.25), (progress.heat_style(0), progress.heat_style(0.5)))
+        self.assertEqual("#3f7fff bold", enb._console.progress.heat_style(0))
+        self.assertEqual("#2fd04f bold", enb._console.progress.heat_style(0.5))
+        self.assertEqual("#ff9f1c bold", enb._console.progress.heat_style(0.75))
+        self.assertEqual("#ff3b30 bold", enb._console.progress.heat_style(1))
+        self.assertEqual(enb._console.progress.heat_style(0), enb._console.progress.heat_style(-3))
+        self.assertEqual(enb._console.progress.heat_style(1), enb._console.progress.heat_style(7))
+        self.assertNotIn(enb._console.progress.heat_style(0.25), (enb._console.progress.heat_style(0), enb._console.progress.heat_style(0.5)))
 
     def test_a_status_takes_the_place_of_the_jobs_count_and_its_detail_is_next_to_the_cpu(self):
         from unittest import mock
         tracker = self.tracker(total=200, completed=50, speed=1.0)
         model = tracker.progress
         model.max_jobs = 12
-        with model.activity(reporting.Status.PREPARING):
+        with model.activity(enb._console.reporting.Status.PREPARING):
             _, line = self.lines(tracker, 130)
             bar = self.jobs_bar(tracker, line)
             self.assertIn(" preparing ", bar)
@@ -343,8 +340,8 @@ class TestPanelColumns(unittest.TestCase):
             self.assertEqual(set(bar.replace(" preparing ", "")), {"─"})  # nothing runs: only the outline
         # with jobs running, the bar stays filled by them
         model.running_jobs = 6
-        with model.activity(reporting.Status.SAVING, "1000 rows to persistence"):
-            with mock.patch.object(reporting, "cpu_usage", return_value=0.25):
+        with model.activity(enb._console.reporting.Status.SAVING, "1000 rows to persistence"):
+            with mock.patch.object(enb._console.reporting, "cpu_usage", return_value=0.25):
                 _, line = self.lines(tracker, 300)
             bar = self.jobs_bar(tracker, line)
             self.assertIn(" saving ", bar)
@@ -352,15 +349,15 @@ class TestPanelColumns(unittest.TestCase):
             self.assertNotIn("/12", line)
             self.assertIn(" CPU: 25% | saving 1000 rows to persistence ", line)
             # too narrow for the detail: only the CPU
-            with mock.patch.object(reporting, "cpu_usage", return_value=0.25):
+            with mock.patch.object(enb._console.reporting, "cpu_usage", return_value=0.25):
                 _, line = self.lines(tracker, 80)
             self.assertNotIn("1000 rows", line)
         # while the first rows of a kind or size are measured, the count is not the final one
-        model.update_calibration(dict(scale=None, hold=reporting.Status.MEASURING))
+        model.update_calibration(dict(scale=None, hold=enb._console.reporting.Status.MEASURING))
         _, line = self.lines(tracker, 130)
-        self.assertIn(f" {reporting.Status.MEASURING.value} ", self.jobs_bar(tracker, line))
+        self.assertIn(f" {enb._console.reporting.Status.MEASURING.value} ", self.jobs_bar(tracker, line))
         # with no RAM for more rows, the number of running jobs is what is shown
-        for status in (reporting.Status.RAM_FULL, reporting.Status.RAM_LOW):
+        for status in (enb._console.reporting.Status.RAM_FULL, enb._console.reporting.Status.RAM_LOW):
             model.update_calibration(dict(scale=None, hold=status))
             _, line = self.lines(tracker, 130)
             self.assertIn(" Jobs: 6/12 ", self.jobs_bar(tracker, line))
@@ -370,17 +367,17 @@ class TestPanelColumns(unittest.TestCase):
         self.assertIn(" Jobs: 6/12 ", line)
 
     def test_cpu_usage_is_a_cached_fraction(self):
-        reporting._Readings.cpu.update(time=0.0, value=None)
-        first = reporting.cpu_usage(now=100.0)
+        enb._console.reporting._Readings.cpu.update(time=0.0, value=None)
+        first = enb._console.reporting.cpu_usage(now=100.0)
         self.assertTrue(first is None or 0.0 <= first <= 1.0)
-        self.assertEqual(first, reporting.cpu_usage(now=100.2))
-        reporting._Readings.cpu.update(time=0.0, value=None)
+        self.assertEqual(first, enb._console.reporting.cpu_usage(now=100.2))
+        enb._console.reporting._Readings.cpu.update(time=0.0, value=None)
 
 
 class TestLiveConsole(unittest.TestCase):
     def test_class_console_is_the_console_of_the_newest_tracker(self):
         tracker = new_box(3)
-        console = progress.ConsoleReporter.console
+        console = enb._console.progress.ConsoleReporter.console
         self.assertIsInstance(console, rich.console.Console)  # a value, not a bound method (Python 3.13)
         self.assertIs(console, tracker.console)
 
@@ -401,12 +398,12 @@ class TestJobsBarWithRay(unittest.TestCase):
         from unittest import mock
         model = new_box(100).progress
         local_cpus = model.max_jobs
-        with mock.patch.object(enb.parallel_ray, "cluster_cpu_count", return_value=local_cpus + 12):
+        with mock.patch.object(enb.parallel._ray, "cluster_cpu_count", return_value=local_cpus + 12):
             model._max_jobs_checked_at = 0
             model.update_running_jobs(10 ** 6)
             self.assertEqual(local_cpus + 12, model.max_jobs)
             self.assertEqual(local_cpus + 12, model.running_jobs)
-        with mock.patch.object(enb.parallel_ray, "cluster_cpu_count", return_value=None):
+        with mock.patch.object(enb.parallel._ray, "cluster_cpu_count", return_value=None):
             model.update_running_jobs(3)
             self.assertEqual(3, model.running_jobs)
 
@@ -415,28 +412,28 @@ class TestSystemReadings(unittest.TestCase):
     """The readings of the memory and the disk, and what the dispatcher reports."""
 
     def test_segmented_bar_two_consecutive_segments(self):
-        bar = progress.segmented_bar(10, [0.3, 0.2], ["a", "b", "c"])
+        bar = enb._console.progress.segmented_bar(10, [0.3, 0.2], ["a", "b", "c"])
         self.assertEqual("[a]━[/a]" * 3 + "[b]━[/b]" * 2 + "[c]─[/c]" * 5, bar)
-        self.assertEqual("[a]━[/a]" + "[b]━[/b]" + "[c]─[/c]" * 8, progress.segmented_bar(10, [0.001, 0.001], ["a", "b", "c"]))
-        self.assertEqual("[c]─[/c]" * 4, progress.segmented_bar(4, [0, 0], ["a", "b", "c"]))
+        self.assertEqual("[a]━[/a]" + "[b]━[/b]" + "[c]─[/c]" * 8, enb._console.progress.segmented_bar(10, [0.001, 0.001], ["a", "b", "c"]))
+        self.assertEqual("[c]─[/c]" * 4, enb._console.progress.segmented_bar(4, [0, 0], ["a", "b", "c"]))
 
     def test_format_bytes(self):
-        self.assertEqual(["512B", "1.5K", "22G", "3.5T"], [progress.format_bytes(n) for n in (
+        self.assertEqual(["512B", "1.5K", "22G", "3.5T"], [enb._console.progress.format_bytes(n) for n in (
             512, 1536, 22 * 2 ** 30, 3.5 * 2 ** 40)])
 
     def test_readings_are_cached(self):
         from unittest import mock
-        reporting._Readings.usage.update(time=0.0, value=None)
+        enb._console.reporting._Readings.usage.update(time=0.0, value=None)
         with mock.patch("psutil.virtual_memory", return_value=mock.Mock(total=10, available=4)) as memory, \
                 mock.patch("psutil.swap_memory", return_value=mock.Mock(total=20, used=1)):
-            first = reporting.system_usage(now=100.0)
+            first = enb._console.reporting.system_usage(now=100.0)
             self.assertEqual((10, 6, 20, 1), (first["ram_total"], first["ram_used"], first["swap_total"],
                                               first["swap_used"]))
-            reporting.system_usage(now=100.5)
+            enb._console.reporting.system_usage(now=100.5)
             self.assertEqual(1, memory.call_count)
-            reporting.system_usage(now=101.5)
+            enb._console.reporting.system_usage(now=101.5)
             self.assertEqual(2, memory.call_count)
-        reporting._Readings.usage.update(time=0.0, value=None)
+        enb._console.reporting._Readings.usage.update(time=0.0, value=None)
 
 
 class TestNodeBlocks(unittest.TestCase):
@@ -461,7 +458,7 @@ class TestNodeBlocks(unittest.TestCase):
         return tracker
 
     def lines(self, tracker, width=120):
-        return [plain(line) for line in progress._NodeBlocks(tracker).lines(width)]
+        return [plain(line) for line in enb._console.progress._NodeBlocks(tracker).lines(width)]
 
     def test_one_line_per_remote_node_with_all_its_bars_and_none_without_remote_nodes(self):
         tracker = self.tracker()
@@ -471,8 +468,8 @@ class TestNodeBlocks(unittest.TestCase):
         for label in (" Jobs: 5/8 ", " CPU: 50% ", " RAM: 55% ", " Swap: 0% ", " Disk: 20% "):
             self.assertIn(label, lines[0])
         # the name of the host comes first, then the jobs bar
-        start = 2 + progress.HOST_NAME_WIDTH + 1
-        self.assertEqual("  " + "node-c".ljust(progress.HOST_NAME_WIDTH) + " ", lines[0][:start])
+        start = 2 + enb._console.progress.HOST_NAME_WIDTH + 1
+        self.assertEqual("  " + "node-c".ljust(enb._console.progress.HOST_NAME_WIDTH) + " ", lines[0][:start])
         self.assertIn(" Jobs: 5/8 ", lines[0][start:start + tracker.jobs_bar_width()])
         self.assertIn("host-b", lines[1])
         self.assertIn("12/12", lines[1])
@@ -486,9 +483,9 @@ class TestNodeBlocks(unittest.TestCase):
         tracker = self.tracker()
         model = tracker.progress
         model.max_jobs, model.running_jobs = 20, 13
-        column = progress._JobsProgressColumn(tracker)
+        column = enb._console.progress._JobsProgressColumn(tracker)
         row = plain(column.get_render_str(120))
-        self.assertTrue(row.startswith("host-a".ljust(progress.HOST_NAME_WIDTH) + " "), row)
+        self.assertTrue(row.startswith("host-a".ljust(enb._console.progress.HOST_NAME_WIDTH) + " "), row)
         self.assertNotIn("RAM (x", row)  # the RAM scale is only shown without a cluster
         self.assertIn(" Jobs: 0/0 ", row)  # the head has no CPUs: no 13/20 of the cluster
         model.nodes[0].update(cpus=4, running=3)
@@ -509,7 +506,7 @@ class TestNodeBlocks(unittest.TestCase):
         self.assertEqual(1, text.count("host-a "))
         self.assertNotIn("head ", text)
         self.assertEqual(0, text.count("MScale"))
-        self.assertFalse(any(isinstance(row, progress._NodeBlocks) for row in self.verbose_tracker().group.renderables))
+        self.assertFalse(any(isinstance(row, enb._console.progress._NodeBlocks) for row in self.verbose_tracker().group.renderables))
 
     def verbose_tracker(self):
         return new_box(10, info=False)
@@ -528,10 +525,10 @@ class TestSummary(unittest.TestCase):
         from unittest import mock
         clock = [1000.0]
         reading = dict(cpu=None, usage=self.usage(0, 0))
-        with mock.patch.object(reporting.time, "monotonic", side_effect=lambda: clock[0]), \
-                mock.patch.object(reporting, "cpu_usage", side_effect=lambda *a, **k: reading["cpu"]), \
-                mock.patch.object(reporting, "system_usage", side_effect=lambda *a, **k: reading["usage"]), \
-                mock.patch.object(reporting.socket, "gethostname", return_value="host-a"):
+        with mock.patch.object(enb._console.reporting.time, "monotonic", side_effect=lambda: clock[0]), \
+                mock.patch.object(enb._console.reporting, "cpu_usage", side_effect=lambda *a, **k: reading["cpu"]), \
+                mock.patch.object(enb._console.reporting, "system_usage", side_effect=lambda *a, **k: reading["usage"]), \
+                mock.patch.object(enb._console.reporting.socket, "gethostname", return_value="host-a"):
             tracker = new_box(100, info=True)
             model = tracker.progress
             model.max_jobs = 24
@@ -548,8 +545,8 @@ class TestSummary(unittest.TestCase):
             model.__exit__(None, None, None)
             summary = model.summary
             self.assertEqual(summary, model.snapshot().summary)
-            lines = [plain(progress._JobsProgressColumn(tracker).get_render_str(130))] \
-                + [plain(line) for line in progress._NodeBlocks(tracker).lines(130)]
+            lines = [plain(enb._console.progress._JobsProgressColumn(tracker).get_render_str(130))] \
+                + [plain(line) for line in enb._console.progress._NodeBlocks(tracker).lines(130)]
             self.assertEqual(summary, model.summary)  # nothing is added once stopped
         return summary, lines
 
@@ -596,7 +593,7 @@ class TestSummary(unittest.TestCase):
         self.assertIn(" Avg. CPU: - ", lines[0])
 
     def test_there_is_no_summary_unless_watched(self):
-        model = reporting.TableProgress(enb.atable.ATable(index="i"), row_count=3, chunk_size=None)
+        model = enb._console.reporting.TableProgress(enb.tables.Table(index="i"), row_count=3, chunk_size=None)
         model.update_running_jobs(2)
         model.__exit__(None, None, None)
         self.assertEqual([], model.summary)
@@ -611,12 +608,12 @@ class TestNodesThread(unittest.TestCase):
 
     def test_poll_merges_the_nodes_and_what_they_report(self):
         from unittest import mock
-        thread = reporting._NodesThread(self.tracker())
+        thread = enb._console.reporting._NodesThread(self.tracker())
         usage = dict(ram_total=10, ram_used=5, swap_total=0, swap_used=0, disk_total=10, disk_used=1, disk_free=9)
         snapshot = [dict(node) for node in self.SNAPSHOT]
-        with mock.patch.object(enb.parallel_ray, "nodes_snapshot", return_value=snapshot), \
-                mock.patch.object(reporting, "cpu_usage", return_value=0.1), \
-                mock.patch.object(reporting, "system_usage", return_value=usage), \
+        with mock.patch.object(enb.parallel._ray, "nodes_snapshot", return_value=snapshot), \
+                mock.patch.object(enb._console.reporting, "cpu_usage", return_value=0.1), \
+                mock.patch.object(enb._console.reporting, "system_usage", return_value=usage), \
                 mock.patch.object(thread, "remote_stats", return_value={"10.0.0.2": dict(cpu=0.7, usage=usage)}) as remote:
             nodes = thread.poll()
         self.assertEqual([self.SNAPSHOT[1]["ip"]], [node["ip"] for node in remote.call_args[0][0]])
@@ -624,7 +621,7 @@ class TestNodesThread(unittest.TestCase):
         self.assertEqual([0.1, 0.7], [node["cpu"] for node in nodes])
         self.assertEqual(usage, nodes[1]["usage"])
         # a node that did not answer in time
-        with mock.patch.object(enb.parallel_ray, "nodes_snapshot", return_value=[dict(n) for n in self.SNAPSHOT]), \
+        with mock.patch.object(enb.parallel._ray, "nodes_snapshot", return_value=[dict(n) for n in self.SNAPSHOT]), \
                 mock.patch.object(thread, "remote_stats", return_value={}):
             nodes = thread.poll()
         self.assertIsNone(nodes[1]["cpu"])
@@ -632,11 +629,11 @@ class TestNodesThread(unittest.TestCase):
 
     def test_no_remote_nodes_or_no_ray_means_no_nodes(self):
         from unittest import mock
-        thread = reporting._NodesThread(self.tracker())
+        thread = enb._console.reporting._NodesThread(self.tracker())
         for snapshot in (None, [], [dict(self.SNAPSHOT[0])]):
-            with mock.patch.object(enb.parallel_ray, "nodes_snapshot", return_value=snapshot):
+            with mock.patch.object(enb.parallel._ray, "nodes_snapshot", return_value=snapshot):
                 self.assertEqual([], thread.poll())
-        self.assertIsNone(enb.parallel_ray.nodes_snapshot())  # ray is not started here
+        self.assertIsNone(enb.parallel._ray.nodes_snapshot())  # ray is not started here
 
     def test_the_thread_sets_the_nodes_of_the_tracker_and_does_not_keep_it_alive(self):
         import gc
@@ -650,7 +647,7 @@ class TestNodesThread(unittest.TestCase):
                 self.nodes = nodes
 
         holder = Holder()
-        thread = reporting._NodesThread(holder)
+        thread = enb._console.reporting._NodesThread(holder)
         thread.PERIOD = 0.01
         sentinel = [dict(self.SNAPSHOT[0], cpu=None, usage=None)]
         with mock.patch.object(thread, "poll", return_value=sentinel):
@@ -669,7 +666,7 @@ class TestNodesThread(unittest.TestCase):
 
     def test_the_thread_stops_with_the_computation(self):
         model = self.tracker()
-        thread = reporting._NodesThread(model)
+        thread = enb._console.reporting._NodesThread(model)
         model._nodes_thread = thread
         thread.start()
         with model:
@@ -678,7 +675,7 @@ class TestNodesThread(unittest.TestCase):
         self.assertFalse(thread.is_alive())
 
     def test_node_sample_reports_the_cpu_and_the_usage(self):
-        sample = reporting.node_sample()
+        sample = enb._console.reporting.node_sample()
         self.assertEqual({"cpu", "usage"}, set(sample))
         self.assertIn("ram_total", sample["usage"])
 

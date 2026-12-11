@@ -23,7 +23,7 @@ import enb
 from enb.config import options
 
 options.cpu_limit = 4
-A = enb.aanalysis
+A = enb.analysis
 
 CODECS = ["BZIP2 level 5", "LZMA level 1", "LZMA level 9"]
 TYPES = ["u8be", "u16le", "s16be"]
@@ -265,8 +265,8 @@ class TestCompatibility(Env):
 
     def test_the_declarative_specs_accept_the_options(self):
         analysis = enb.Analysis(df=self.df, style="ieee")
-        analysis.plot(enb.Boxplot("bpppc", group_by=GROUP_BY, fig_width=3.5))
-        analysis.plot(enb.Scatter("size", "bpppc", group_by=GROUP_BY, group_layout="flat",
+        analysis.plot(enb.analysis.Boxplot("bpppc", group_by=GROUP_BY, fig_width=3.5))
+        analysis.plot(enb.analysis.Scatter("size", "bpppc", group_by=GROUP_BY, group_layout="flat",
                                   group_label_separator=" | "))
         analysis.run()
         self.assertEqual(2, len(glob.glob(os.path.join(options.plot_dir, "*.png"))))

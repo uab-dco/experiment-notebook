@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for `enb run` (enb/project.py). No container engine is needed: `run` is tested with --dry-run.
+"""Tests for `enb run` (enb/_cli/project.py). No container engine is needed: `run` is tested with --dry-run.
 """
 import json
 import os
@@ -11,7 +11,6 @@ import unittest
 import unittest.mock
 
 import enb
-import enb.project as project
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _CONFIG_HOME = None
@@ -44,7 +43,7 @@ def setUpModule():
     os.environ["XDG_CONFIG_HOME"] = _CONFIG_HOME
     # The build contexts (a copy of enb each) of the temporary projects of the tests go to a temporary cache too
     os.environ["XDG_CACHE_HOME"] = os.path.join(_CONFIG_HOME, "cache")
-    project.LOCAL_BUILD_CACHE_ROOT = os.path.join(_CONFIG_HOME, "cache", "enb", "run_build")
+    enb._cli.project.LOCAL_BUILD_CACHE_ROOT = os.path.join(_CONFIG_HOME, "cache", "enb", "run_build")
     enb.user_config_dir = os.path.join(_CONFIG_HOME, "enb")
     os.makedirs(enb.user_config_dir, exist_ok=True)
 
@@ -72,14 +71,14 @@ class TestFirstRun(unittest.TestCase):
             result = enb_cli("-v", "run", "--dry-run", cwd=d)
             self.assertEqual(result.returncode, 0, result.stdout)
             for name in ("Containerfile", "dependencies.txt"):
-                self.assertTrue(os.path.exists(os.path.join(project.project_run_dir(d), name)), name)
+                self.assertTrue(os.path.exists(os.path.join(enb._cli.project.project_run_dir(d), name)), name)
             self.assertFalse(os.path.exists(os.path.join(d, "run")))
             self.assertFalse(os.path.exists(os.path.join(d, "datasets", "dummy-u16be-1x64x64.raw")))
             self.assertFalse(os.path.exists(os.path.join(d, "s0_analyze.py")))
             text = plain(result.stdout)
-            self.assertIn(project.project_run_dir(d), text)
+            self.assertIn(enb._cli.project.project_run_dir(d), text)
             self.assertIn("add them", text)
-            with open(os.path.join(project.project_run_dir(d), "Containerfile")) as f:
+            with open(os.path.join(enb._cli.project.project_run_dir(d), "Containerfile")) as f:
                 container = f.read()
             self.assertIn("dependencies.txt", container)
             self.assertIn("pip install", container)
@@ -88,22 +87,22 @@ class TestFirstRun(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "s0_a.py"), "w").close()
             enb_cli("run", "--dry-run", cwd=d)
-            run_dir = project.project_run_dir(d)
-            copy = os.path.join(run_dir, project.ENB_SOURCE_DIR_NAME, "enb", "misc.py")
-            if not os.path.isdir(os.path.join(run_dir, project.ENB_SOURCE_DIR_NAME)):
+            run_dir = enb._cli.project.project_run_dir(d)
+            copy = os.path.join(run_dir, enb._cli.project.ENB_SOURCE_DIR_NAME, "enb", "_misc.py")
+            if not os.path.isdir(os.path.join(run_dir, enb._cli.project.ENB_SOURCE_DIR_NAME)):
                 self.skipTest("enb is not installed from source here")
             self.assertTrue(os.path.isfile(copy))
             # The copy is old: the source has changed since it was made (recorded in the marker), so it is replaced
             with open(copy, "a") as old:
                 old.write("# old\n")
-            with open(os.path.join(run_dir, project.ENB_SOURCE_MARKER_NAME), "w") as marker:
+            with open(os.path.join(run_dir, enb._cli.project.ENB_SOURCE_MARKER_NAME), "w") as marker:
                 marker.write("0\n1\n")
-            hash_before = project.build_inputs_hash(d)
-            self.assertTrue(project.refresh_enb_source(d))
+            hash_before = enb._cli.project.build_inputs_hash(d)
+            self.assertTrue(enb._cli.project.refresh_enb_source(d))
             self.assertTrue(os.path.isfile(copy))
-            self.assertNotEqual(hash_before, project.build_inputs_hash(d))
+            self.assertNotEqual(hash_before, enb._cli.project.build_inputs_hash(d))
             # Nothing changed: not copied again
-            self.assertFalse(project.refresh_enb_source(d))
+            self.assertFalse(enb._cli.project.refresh_enb_source(d))
 
     def test_failed_first_build_explains_requirements_instead_of_crashing(self):
         """The first `enb run` of a project (container definition just created) whose image build fails (here, a
@@ -124,7 +123,7 @@ class TestFirstRun(unittest.TestCase):
             self.assertNotIn("Traceback", text)
             self.assertIn("building the container failed (status 3)", text)
             self.assertIn("no container definition found", text)
-            self.assertIn(project.project_run_dir(project_dir), text)
+            self.assertIn(enb._cli.project.project_run_dir(project_dir), text)
 
     def test_replaced_image_is_removed_after_a_build(self):
         from unittest import mock
@@ -134,44 +133,44 @@ class TestFirstRun(unittest.TestCase):
             calls.append(command)
             return mock.Mock(returncode=0, stdout="sha256:new\n")
 
-        with mock.patch.object(project.subprocess, "run", fake_run), \
-                mock.patch.object(project.subprocess, "call", lambda command, **kw: calls.append(command) or 0):
-            self.assertTrue(project.remove_replaced_image("podman", "sha256:old", "enb-run-x"))
+        with mock.patch.object(enb._cli.project.subprocess, "run", fake_run), \
+                mock.patch.object(enb._cli.project.subprocess, "call", lambda command, **kw: calls.append(command) or 0):
+            self.assertTrue(enb._cli.project.remove_replaced_image("podman", "sha256:old", "enb-run-x"))
             self.assertEqual(["podman", "rmi", "sha256:old"], calls[-1])
             calls.clear()
-            self.assertFalse(project.remove_replaced_image("podman", "sha256:new", "enb-run-x"))
-            self.assertFalse(project.remove_replaced_image("podman", None, "enb-run-x"))
+            self.assertFalse(enb._cli.project.remove_replaced_image("podman", "sha256:new", "enb-run-x"))
+            self.assertFalse(enb._cli.project.remove_replaced_image("podman", None, "enb-run-x"))
             self.assertFalse(any(c[1] == "rmi" for c in calls))
 
     def test_the_swap_of_the_host_is_read(self):
         with open("/proc/meminfo") as meminfo:
             expected = [int(l.split()[1]) * 1024 for l in meminfo if l.startswith("SwapTotal:")][0]
-        self.assertEqual(expected, project.host_swap_bytes())
+        self.assertEqual(expected, enb._cli.project.host_swap_bytes())
 
     def test_memory_args_protect_the_host(self):
         from unittest import mock
-        patcher = mock.patch.object(project, "host_swap_bytes", return_value=2 ** 33)
+        patcher = mock.patch.object(enb._cli.project, "host_swap_bytes", return_value=2 ** 33)
         patcher.start()
         self.addCleanup(patcher.stop)
-        with mock.patch.object(project, "host_ram_bytes", return_value=100 * 2 ** 30), \
-                mock.patch.object(project, "memory_limit_unavailable_reason", return_value=None):
-            args, message = project.memory_args("podman")
+        with mock.patch.object(enb._cli.project, "host_ram_bytes", return_value=100 * 2 ** 30), \
+                mock.patch.object(enb._cli.project, "memory_limit_unavailable_reason", return_value=None):
+            args, message = enb._cli.project.memory_args("podman")
             self.assertIsNone(message)
-            self.assertEqual(0.95, project.CONTAINER_MEMORY_FRACTION)
-            limit = int(100 * 2 ** 30 * project.CONTAINER_MEMORY_FRACTION)
-            self.assertEqual([f"--oom-score-adj={project.CONTAINER_OOM_SCORE_ADJ}", f"--memory={limit}",
+            self.assertEqual(0.95, enb._cli.project.CONTAINER_MEMORY_FRACTION)
+            limit = int(100 * 2 ** 30 * enb._cli.project.CONTAINER_MEMORY_FRACTION)
+            self.assertEqual([f"--oom-score-adj={enb._cli.project.CONTAINER_OOM_SCORE_ADJ}", f"--memory={limit}",
                               f"--memory-swap={limit + 2 ** 33}"], args)  # plus the swap of the host
             # the options of the user win
-            self.assertEqual([], project.memory_args("podman", ["--oom-score-adj=0", "--memory=5g"])[0])
-            self.assertEqual(["--oom-score-adj=1000"], project.memory_args("podman", ["-m", "5g"])[0])
-            self.assertEqual(["--oom-score-adj=1000"], project.memory_args("podman", ["--memory-swap=5g"])[0])
-        with mock.patch.object(project, "host_ram_bytes", return_value=100 * 2 ** 30), \
-                mock.patch.object(project, "memory_limit_unavailable_reason", return_value="no memory controller"):
-            args, message = project.memory_args("podman")
+            self.assertEqual([], enb._cli.project.memory_args("podman", ["--oom-score-adj=0", "--memory=5g"])[0])
+            self.assertEqual(["--oom-score-adj=1000"], enb._cli.project.memory_args("podman", ["-m", "5g"])[0])
+            self.assertEqual(["--oom-score-adj=1000"], enb._cli.project.memory_args("podman", ["--memory-swap=5g"])[0])
+        with mock.patch.object(enb._cli.project, "host_ram_bytes", return_value=100 * 2 ** 30), \
+                mock.patch.object(enb._cli.project, "memory_limit_unavailable_reason", return_value="no memory controller"):
+            args, message = enb._cli.project.memory_args("podman")
             self.assertEqual(["--oom-score-adj=1000"], args)
             self.assertIn("no memory controller", message)
             self.assertIn("cannot set a memory limit", message)
-            self.assertIsNone(project.memory_args("podman", ["--memory=5g"])[1])
+            self.assertIsNone(enb._cli.project.memory_args("podman", ["--memory=5g"])[1])
 
     def test_dry_run_has_the_memory_options(self):
         with tempfile.TemporaryDirectory() as d:
@@ -184,30 +183,30 @@ class TestFirstRun(unittest.TestCase):
             self.assertNotIn("--oom-score-adj=1000", text)
 
     def test_release_free_memory(self):
-        import enb.misc
-        self.assertTrue(enb.misc.release_free_memory(force=True))
-        self.assertFalse(enb.misc.release_free_memory())  # not grown since the last release
+        import enb
+        self.assertTrue(enb._misc.release_free_memory(force=True))
+        self.assertFalse(enb._misc.release_free_memory())  # not grown since the last release
 
     def test_old_build_contexts_are_pruned(self):
         import time
         with tempfile.TemporaryDirectory() as cache:
             from unittest import mock
-            with mock.patch.object(project, "LOCAL_BUILD_CACHE_ROOT", cache):
+            with mock.patch.object(enb._cli.project, "LOCAL_BUILD_CACHE_ROOT", cache):
                 old, recent, kept = (os.path.join(cache, n) for n in ("old", "recent", "kept"))
                 for path in (old, recent, kept):
                     os.makedirs(path)
                     open(os.path.join(path, "f"), "w").close()
-                long_ago = time.time() - (project.BUILD_CACHE_MAX_AGE_DAYS + 1) * 24 * 3600
+                long_ago = time.time() - (enb._cli.project.BUILD_CACHE_MAX_AGE_DAYS + 1) * 24 * 3600
                 os.utime(old, (long_ago, long_ago))
                 os.utime(kept, (long_ago, long_ago))
-                self.assertEqual(1, project.prune_old_build_contexts(keep=kept))
+                self.assertEqual(1, enb._cli.project.prune_old_build_contexts(keep=kept))
                 self.assertEqual({"recent", "kept"}, set(os.listdir(cache)))
 
     def test_second_run_keeps_files_and_does_not_repeat_message(self):
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "s0_a.py"), "w").close()
             enb_cli("run", "--dry-run", cwd=d)
-            path = os.path.join(project.project_run_dir(d), "dependencies.txt")
+            path = os.path.join(enb._cli.project.project_run_dir(d), "dependencies.txt")
             with open(path, "a") as f:
                 f.write("tifffile==1.0\n")
             result = enb_cli("-v", "run", "--dry-run", cwd=d)
@@ -223,7 +222,7 @@ class TestFirstRun(unittest.TestCase):
                 f.write("# mine\ntifffile==2026.10.15\nNumPy==2.0.0  # conflicts with enb's pin\nenb==1.0\n-e ./pkg\n")
             result = enb_cli("-v", "run", "--dry-run", cwd=d)
             self.assertEqual(result.returncode, 0, result.stdout)
-            with open(os.path.join(project.project_run_dir(d), "dependencies.txt")) as f:
+            with open(os.path.join(enb._cli.project.project_run_dir(d), "dependencies.txt")) as f:
                 lines = [l.strip() for l in f]
             self.assertIn("tifffile==2026.10.15", lines)
             self.assertIn("NumPy==2.0.0  # conflicts with enb's pin", lines)
@@ -237,121 +236,121 @@ class TestFirstRun(unittest.TestCase):
     def test_project_dependencies_changes_are_picked_up(self):
         with tempfile.TemporaryDirectory() as d:
             project_file = os.path.join(d, "dependencies.txt")
-            run_file = os.path.join(project.project_run_dir(d), "dependencies.txt")
+            run_file = os.path.join(enb._cli.project.project_run_dir(d), "dependencies.txt")
             with open(project_file, "w") as f:
                 f.write("tifffile==2026.10.15\n")
-            project.create_container_definition(d)
-            self.assertFalse(project.sync_project_dependencies(d))          # nothing changed
+            enb._cli.project.create_container_definition(d)
+            self.assertFalse(enb._cli.project.sync_project_dependencies(d))          # nothing changed
             with open(project_file, "w") as f:
                 f.write("tifffile==2026.10.15\ntorch==2.0.0\n")
-            self.assertTrue(project.sync_project_dependencies(d))
+            self.assertTrue(enb._cli.project.sync_project_dependencies(d))
             with open(run_file) as f:
                 self.assertIn("torch==2.0.0", f.read())
             with open(run_file + ".bak") as f:
                 self.assertNotIn("torch==2.0.0", f.read())
-            self.assertFalse(project.sync_project_dependencies(d))          # now in sync
+            self.assertFalse(enb._cli.project.sync_project_dependencies(d))          # now in sync
             # Without a project file, the file of run/ is the user's
             os.remove(project_file)
             with open(run_file, "a") as f:
                 f.write("mine==1\n")
-            self.assertFalse(project.sync_project_dependencies(d))
+            self.assertFalse(enb._cli.project.sync_project_dependencies(d))
             with open(run_file) as f:
                 self.assertIn("mine==1", f.read())
 
     def test_add_project_pip_modules(self):
         with tempfile.TemporaryDirectory() as d:
             # No dependencies.txt yet: nothing is created, nothing changes
-            self.assertEqual(project.add_project_pip_modules(["torch"], "some-plugin", d), [])
+            self.assertEqual(enb._cli.project.add_project_pip_modules(["torch"], "some-plugin", d), [])
             self.assertFalse(os.path.isfile(os.path.join(d, "dependencies.txt")))
 
             with open(os.path.join(d, "dependencies.txt"), "w") as f:
                 f.write("tifffile==2026.10.15\n")
-            added = project.add_project_pip_modules(["h5py", "tifffile"], "hdf5", d)
+            added = enb._cli.project.add_project_pip_modules(["h5py", "tifffile"], "hdf5", d)
             self.assertEqual(added, ["h5py"])          # tifffile is already there
             with open(os.path.join(d, "dependencies.txt")) as f:
                 text = f.read()
             self.assertIn("h5py", text)
             self.assertIn("enb install hdf5", text)
             # Idempotent: a second install does not add it again
-            self.assertEqual(project.add_project_pip_modules(["h5py"], "hdf5", d), [])
+            self.assertEqual(enb._cli.project.add_project_pip_modules(["h5py"], "hdf5", d), [])
 
             # With run/ already created, it is kept in sync too
             open(os.path.join(d, "s0_a.py"), "w").close()
-            project.create_container_definition(d)
-            added = project.add_project_pip_modules(["sortedcontainers"], "lcnl", d)
+            enb._cli.project.create_container_definition(d)
+            added = enb._cli.project.add_project_pip_modules(["sortedcontainers"], "lcnl", d)
             self.assertEqual(added, ["sortedcontainers"])
-            with open(os.path.join(project.project_run_dir(d), "dependencies.txt")) as f:
+            with open(os.path.join(enb._cli.project.project_run_dir(d), "dependencies.txt")) as f:
                 self.assertIn("sortedcontainers", f.read())
 
     def test_build_is_skipped_if_nothing_changed(self):
         import unittest.mock
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "s0_a.py"), "w").close()
-            project.create_container_definition(d)
-            with unittest.mock.patch.object(project, "image_exists", lambda engine, image: True):
-                self.assertFalse(project.build_is_up_to_date("podman", d))     # never built
-                with open(os.path.join(project.project_run_dir(d), project.BUILD_HASH_NAME), "w") as f:
-                    f.write(project.build_inputs_hash(d) + "\n")
-                self.assertTrue(project.build_is_up_to_date("podman", d))
-                with open(os.path.join(project.project_run_dir(d), "dependencies.txt"), "a") as f:
+            enb._cli.project.create_container_definition(d)
+            with unittest.mock.patch.object(enb._cli.project, "image_exists", lambda engine, image: True):
+                self.assertFalse(enb._cli.project.build_is_up_to_date("podman", d))     # never built
+                with open(os.path.join(enb._cli.project.project_run_dir(d), enb._cli.project.BUILD_HASH_NAME), "w") as f:
+                    f.write(enb._cli.project.build_inputs_hash(d) + "\n")
+                self.assertTrue(enb._cli.project.build_is_up_to_date("podman", d))
+                with open(os.path.join(enb._cli.project.project_run_dir(d), "dependencies.txt"), "a") as f:
                     f.write("torch\n")
-                self.assertFalse(project.build_is_up_to_date("podman", d))    # changed
-            with open(os.path.join(project.project_run_dir(d), project.BUILD_HASH_NAME), "w") as f:
-                f.write(project.build_inputs_hash(d) + "\n")
-            with unittest.mock.patch.object(project, "image_exists", lambda engine, image: False):
-                self.assertFalse(project.build_is_up_to_date("podman", d))    # image removed
+                self.assertFalse(enb._cli.project.build_is_up_to_date("podman", d))    # changed
+            with open(os.path.join(enb._cli.project.project_run_dir(d), enb._cli.project.BUILD_HASH_NAME), "w") as f:
+                f.write(enb._cli.project.build_inputs_hash(d) + "\n")
+            with unittest.mock.patch.object(enb._cli.project, "image_exists", lambda engine, image: False):
+                self.assertFalse(enb._cli.project.build_is_up_to_date("podman", d))    # image removed
 
     def test_write_build_hash_is_atomic_and_matches_build_is_up_to_date(self):
         import unittest.mock
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "s0_a.py"), "w").close()
-            project.create_container_definition(d)
-            hash_path = os.path.join(project.project_run_dir(d), project.BUILD_HASH_NAME)
-            with unittest.mock.patch.object(project, "image_exists", lambda engine, image: True):
-                self.assertFalse(project.build_is_up_to_date("podman", d))
-                project.write_build_hash(d)
+            enb._cli.project.create_container_definition(d)
+            hash_path = os.path.join(enb._cli.project.project_run_dir(d), enb._cli.project.BUILD_HASH_NAME)
+            with unittest.mock.patch.object(enb._cli.project, "image_exists", lambda engine, image: True):
+                self.assertFalse(enb._cli.project.build_is_up_to_date("podman", d))
+                enb._cli.project.write_build_hash(d)
                 self.assertFalse(os.path.isfile(hash_path + ".tmp"))          # no leftover temp file
-                self.assertTrue(project.build_is_up_to_date("podman", d))
+                self.assertTrue(enb._cli.project.build_is_up_to_date("podman", d))
                 with open(hash_path) as f:
-                    self.assertEqual(f.read(), project.build_inputs_hash(d) + "\n")
+                    self.assertEqual(f.read(), enb._cli.project.build_inputs_hash(d) + "\n")
 
     def test_write_build_hash_defers_sigint_to_after_the_write(self):
         import signal
         import unittest.mock
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "s0_a.py"), "w").close()
-            project.create_container_definition(d)
+            enb._cli.project.create_container_definition(d)
             original_open = open
             def open_and_self_interrupt(path, *a, **kw):
                 file = original_open(path, *a, **kw)
-                if str(path).endswith(project.BUILD_HASH_NAME + ".tmp"):
+                if str(path).endswith(enb._cli.project.BUILD_HASH_NAME + ".tmp"):
                     os.kill(os.getpid(), signal.SIGINT)        # arrives while the write is shielded
                 return file
             with unittest.mock.patch("builtins.open", open_and_self_interrupt):
                 with self.assertRaises(KeyboardInterrupt):
-                    project.write_build_hash(d)
+                    enb._cli.project.write_build_hash(d)
             # The write (and the atomic rename) completed before the deferred signal was raised
-            with open(os.path.join(project.project_run_dir(d), project.BUILD_HASH_NAME)) as f:
-                self.assertEqual(f.read(), project.build_inputs_hash(d) + "\n")
+            with open(os.path.join(enb._cli.project.project_run_dir(d), enb._cli.project.BUILD_HASH_NAME)) as f:
+                self.assertEqual(f.read(), enb._cli.project.build_inputs_hash(d) + "\n")
             self.assertEqual(signal.getsignal(signal.SIGINT), signal.default_int_handler)
 
     def test_local_build_context_mirrors_run_dir_and_is_incremental(self):
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "s0_a.py"), "w").close()
-            project.create_container_definition(d)
-            local_dir = project.local_build_context(d)
-            self.assertNotEqual(os.path.realpath(local_dir), os.path.realpath(project.project_run_dir(d)))
+            enb._cli.project.create_container_definition(d)
+            local_dir = enb._cli.project.local_build_context(d)
+            self.assertNotEqual(os.path.realpath(local_dir), os.path.realpath(enb._cli.project.project_run_dir(d)))
             with open(os.path.join(local_dir, "Containerfile")) as a, \
-                    open(os.path.join(project.project_run_dir(d), "Containerfile")) as b:
+                    open(os.path.join(enb._cli.project.project_run_dir(d), "Containerfile")) as b:
                 self.assertEqual(a.read(), b.read())
             # Calling it again with nothing changed does not touch the already-staged Containerfile
             staged_mtime = os.stat(os.path.join(local_dir, "Containerfile")).st_mtime_ns
-            self.assertEqual(project.local_build_context(d), local_dir)
+            self.assertEqual(enb._cli.project.local_build_context(d), local_dir)
             self.assertEqual(os.stat(os.path.join(local_dir, "Containerfile")).st_mtime_ns, staged_mtime)
             # A change in run/dependencies.txt is picked up
-            with open(os.path.join(project.project_run_dir(d), "dependencies.txt"), "a") as f:
+            with open(os.path.join(enb._cli.project.project_run_dir(d), "dependencies.txt"), "a") as f:
                 f.write("torch\n")
-            project.local_build_context(d)
+            enb._cli.project.local_build_context(d)
             with open(os.path.join(local_dir, "dependencies.txt")) as f:
                 self.assertIn("torch", f.read())
 
@@ -359,36 +358,36 @@ class TestFirstRun(unittest.TestCase):
         import unittest.mock
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "s0_a.py"), "w").close()
-            project.create_container_definition(d)
-            enb_src = os.path.join(project.project_run_dir(d), "enb_src")
+            enb._cli.project.create_container_definition(d)
+            enb_src = os.path.join(enb._cli.project.project_run_dir(d), "enb_src")
             os.makedirs(enb_src, exist_ok=True)
             with open(os.path.join(enb_src, "x.py"), "w") as f:
                 f.write("old")
-            first_hash = project.build_inputs_hash(d)
-            local_dir = project.local_build_context(d)
+            first_hash = enb._cli.project.build_inputs_hash(d)
+            local_dir = enb._cli.project.local_build_context(d)
             with open(os.path.join(local_dir, "enb_src", "x.py")) as f:
                 self.assertEqual(f.read(), "old")
             # A different enb_src changes the build hash and refreshes the local copy
             with open(os.path.join(enb_src, "x.py"), "w") as f:
                 f.write("newer")
-            self.assertNotEqual(project.build_inputs_hash(d), first_hash)
-            project.local_build_context(d)
+            self.assertNotEqual(enb._cli.project.build_inputs_hash(d), first_hash)
+            enb._cli.project.local_build_context(d)
             with open(os.path.join(local_dir, "enb_src", "x.py")) as f:
                 self.assertEqual(f.read(), "newer")
             # Creating run/ again removes the local copy and the image
             calls = []
-            with unittest.mock.patch.object(project, "image_exists", lambda engine, image: True), \
-                    unittest.mock.patch.object(project.subprocess, "call", lambda command, **kw: calls.append(command) or 0):
-                project.discard_previous_build("podman", d)
+            with unittest.mock.patch.object(enb._cli.project, "image_exists", lambda engine, image: True), \
+                    unittest.mock.patch.object(enb._cli.project.subprocess, "call", lambda command, **kw: calls.append(command) or 0):
+                enb._cli.project.discard_previous_build("podman", d)
             self.assertFalse(os.path.exists(local_dir))
-            self.assertEqual(calls, [["podman", "rmi", "-f", project.image_name(d)]])
-            project.discard_previous_build(None, d)           # no engine: only the local copy
+            self.assertEqual(calls, [["podman", "rmi", "-f", enb._cli.project.image_name(d)]])
+            enb._cli.project.discard_previous_build(None, d)           # no engine: only the local copy
 
     def test_local_build_context_does_not_crash_without_a_run_dir(self):
         # run_commands is also called with paths that have no run/ (e.g. in command-construction tests)
-        local_dir = project.local_build_context("/tmp/x")
-        self.assertTrue(local_dir.startswith(project.LOCAL_BUILD_CACHE_ROOT))
-        self.assertEqual(project.local_build_context("/tmp/x"), local_dir)    # stable across calls
+        local_dir = enb._cli.project.local_build_context("/tmp/x")
+        self.assertTrue(local_dir.startswith(enb._cli.project.LOCAL_BUILD_CACHE_ROOT))
+        self.assertEqual(enb._cli.project.local_build_context("/tmp/x"), local_dir)    # stable across calls
 
     def test_symlink_scan_skips_directories_with_many_entries(self):
         import unittest.mock
@@ -402,19 +401,19 @@ class TestFirstRun(unittest.TestCase):
                 open(os.path.join(proj, "datasets", f"f{i}"), "w").close()
             os.symlink(data, os.path.join(proj, "datasets", "deep", "hidden"))   # not searched: big parent
             os.symlink(data, os.path.join(proj, "datasets", "link"))              # entry of the big dir: found
-            with unittest.mock.patch.object(project, "MAX_SCAN_DIR_ENTRIES", 5):
-                self.assertEqual(project.symlink_mounts(proj), [(data, data)])
+            with unittest.mock.patch.object(enb._cli.project, "MAX_SCAN_DIR_ENTRIES", 5):
+                self.assertEqual(enb._cli.project.symlink_mounts(proj), [(data, data)])
                 os.remove(os.path.join(proj, "datasets", "link"))
-                self.assertEqual(project.symlink_mounts(proj), [])
-            self.assertEqual(project.symlink_mounts(proj), [(data, data)])        # with the default limit
+                self.assertEqual(enb._cli.project.symlink_mounts(proj), [])
+            self.assertEqual(enb._cli.project.symlink_mounts(proj), [(data, data)])        # with the default limit
 
     def test_symlink_scan_announces_when_slow(self):
         import unittest.mock
         with tempfile.TemporaryDirectory() as d:
             os.makedirs(os.path.join(d, "a", "b"))
-            with unittest.mock.patch.object(project, "SCAN_NOTICE_SECONDS", -1), \
-                    unittest.mock.patch.object(project.enb.logger, "verbose") as verbose:
-                project.symlink_mounts(d)
+            with unittest.mock.patch.object(enb._cli.project, "SCAN_NOTICE_SECONDS", -1), \
+                    unittest.mock.patch.object(enb._cli.project.enb.logger, "verbose") as verbose:
+                enb._cli.project.symlink_mounts(d)
             self.assertTrue(any("scanning for symlinks" in str(c) for c in verbose.call_args_list))
 
     def test_symlink_scan_depth_limit(self):
@@ -426,12 +425,12 @@ class TestFirstRun(unittest.TestCase):
             os.makedirs(deep_dir)
             os.makedirs(data)
             os.symlink(data, os.path.join(deep_dir, "link"))  # proj/a/b/c/link: 3 levels below proj
-            self.assertEqual(project.symlink_mounts(proj), [])  # default depth (2) does not reach it
-            self.assertEqual(project.symlink_mounts(proj, max_depth=3), [(data, data)])
-            self.assertEqual(project.symlink_mounts(proj, max_depth=0), [])
-            with unittest.mock.patch.object(project.enb.logger, "debug") as debug, \
-                    unittest.mock.patch.object(project.enb.logger, "verbose") as verbose:
-                project.symlink_mounts(proj)
+            self.assertEqual(enb._cli.project.symlink_mounts(proj), [])  # default depth (2) does not reach it
+            self.assertEqual(enb._cli.project.symlink_mounts(proj, max_depth=3), [(data, data)])
+            self.assertEqual(enb._cli.project.symlink_mounts(proj, max_depth=0), [])
+            with unittest.mock.patch.object(enb._cli.project.enb.logger, "debug") as debug, \
+                    unittest.mock.patch.object(enb._cli.project.enb.logger, "verbose") as verbose:
+                enb._cli.project.symlink_mounts(proj)
             self.assertTrue(any("were not scanned for symlinks" in str(c) for c in debug.call_args_list))
             self.assertFalse(any("were not scanned for symlinks" in str(c) for c in verbose.call_args_list))
 
@@ -443,7 +442,7 @@ class TestFirstRun(unittest.TestCase):
             for skipped in ("node_modules", ".venv", "venv", ".tox", ".pytest_cache", ".mypy_cache"):
                 os.makedirs(os.path.join(proj, skipped))
                 os.symlink(data, os.path.join(proj, skipped, "link"))
-            self.assertEqual(project.symlink_mounts(proj, max_depth=5), [])
+            self.assertEqual(enb._cli.project.symlink_mounts(proj, max_depth=5), [])
 
     def test_init_command_is_gone(self):
         with tempfile.TemporaryDirectory() as d:
@@ -453,18 +452,18 @@ class TestFirstRun(unittest.TestCase):
 class TestEnbSourceCopy(unittest.TestCase):
     def test_dangling_symlinks_are_skipped_and_valid_ones_are_copied(self):
         with tempfile.TemporaryDirectory() as root:
-            plugin = os.path.join(root, "enb", "plugin", "plugin_x")
+            plugin = os.path.join(root, "enb", "plugins", "plugin_x")
             os.makedirs(plugin)
             with open(os.path.join(plugin, "code.py"), "w") as code:
                 code.write("x = 1\n")
             os.symlink(os.path.join(root, "gone", "binary"), os.path.join(plugin, "dangling"))
             os.symlink(os.path.join(plugin, "code.py"), os.path.join(plugin, "valid"))
             destination = os.path.join(root, "copy")
-            project._copy_enb_source(root, destination)
-            copied = os.path.join(destination, "enb", "plugin", "plugin_x")
+            enb._cli.project._copy_enb_source(root, destination)
+            copied = os.path.join(destination, "enb", "plugins", "plugin_x")
             self.assertEqual(["code.py", "valid"], sorted(os.listdir(copied)))
             self.assertTrue(os.path.isfile(os.path.join(copied, "valid")))
-            self.assertEqual(project._enb_source_fingerprints(root), project._enb_source_fingerprints(root))
+            self.assertEqual(enb._cli.project._enb_source_fingerprints(root), enb._cli.project._enb_source_fingerprints(root))
 
 
 class TestCliCommandsDoNotCrash(unittest.TestCase):
@@ -481,25 +480,25 @@ class TestCliCommandsDoNotCrash(unittest.TestCase):
 
 class TestRun(unittest.TestCase):
     def test_run_command_is_unbuffered(self):
-        commands = project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman", ["--opt"])
+        commands = enb._cli.project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman", ["--opt"])
         self.assertIn("PYTHONUNBUFFERED=1", commands[1])
         self.assertEqual(commands[1][-2:], ["s0_a.py", "--opt"])
 
     def test_run_command_shm_size_default_and_opts(self):
-        ram = project.host_ram_bytes()
+        ram = enb._cli.project.host_ram_bytes()
         self.assertGreater(ram, 0)
-        command = project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman")[1]
+        command = enb._cli.project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman")[1]
         self.assertIn(f"--shm-size={int(ram * 0.9)}", command)
-        command = project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman", engine_opts=["--cpus", "2"])[1]
+        command = enb._cli.project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman", engine_opts=["--cpus", "2"])[1]
         self.assertIn(f"--shm-size={int(ram * 0.9)}", command)
         self.assertEqual(command[command.index("--cpus") + 1], "2")
         self.assertLess(command.index("--cpus"), command.index("-w"))
         for user_opts in (["--shm-size=1g"], ["--shm-size", "1g"]):
-            command = project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman", engine_opts=user_opts)[1]
+            command = enb._cli.project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman", engine_opts=user_opts)[1]
             self.assertEqual([a for a in command if a.startswith("--shm-size")], user_opts[:1])
             self.assertEqual(sum("shm" in a for a in command), 1)
         # The build command is not affected
-        self.assertFalse(any("shm" in a or a == "--cpus" for a in project.run_commands(
+        self.assertFalse(any("shm" in a or a == "--cpus" for a in enb._cli.project.run_commands(
             "/tmp/x", [(0.0, "s0_a.py")], "podman", engine_opts=["--cpus", "2"])[0]))
 
     def test_gpu_args(self):
@@ -507,32 +506,32 @@ class TestRun(unittest.TestCase):
         cdi_ok = lambda path, mode: True
         with unittest.mock.patch("os.path.exists", lambda p: True):
             with unittest.mock.patch("os.access", cdi_ok):
-                self.assertEqual(project.gpu_args("podman"), (["--device", "nvidia.com/gpu=all"], None))
-                self.assertEqual(project.gpu_args("/usr/bin/podman", ["--cpus", "2"])[0],
+                self.assertEqual(enb._cli.project.gpu_args("podman"), (["--device", "nvidia.com/gpu=all"], None))
+                self.assertEqual(enb._cli.project.gpu_args("/usr/bin/podman", ["--cpus", "2"])[0],
                                  ["--device", "nvidia.com/gpu=all"])
                 # The user's choice wins
-                self.assertEqual(project.gpu_args("podman", ["--device", "nvidia.com/gpu=0"]), ([], None))
-                self.assertEqual(project.gpu_args("podman", ["--device=nvidia.com/gpu=0"]), ([], None))
-                self.assertEqual(project.gpu_args("docker", ["--gpus", "device=1"]), ([], None))
+                self.assertEqual(enb._cli.project.gpu_args("podman", ["--device", "nvidia.com/gpu=0"]), ([], None))
+                self.assertEqual(enb._cli.project.gpu_args("podman", ["--device=nvidia.com/gpu=0"]), ([], None))
+                self.assertEqual(enb._cli.project.gpu_args("docker", ["--gpus", "device=1"]), ([], None))
                 # An unrelated --device does not disable the GPU
-                self.assertEqual(project.gpu_args("podman", ["--device", "/dev/fuse"])[0],
+                self.assertEqual(enb._cli.project.gpu_args("podman", ["--device", "/dev/fuse"])[0],
                                  ["--device", "nvidia.com/gpu=all"])
             with unittest.mock.patch("shutil.which", lambda name: "/usr/bin/" + name):
-                self.assertEqual(project.gpu_args("docker"), (["--gpus", "all"], None))
+                self.assertEqual(enb._cli.project.gpu_args("docker"), (["--gpus", "all"], None))
             # GPU but no toolkit
             with unittest.mock.patch("os.access", lambda path, mode: False), \
                     unittest.mock.patch("shutil.which", lambda name: None):
                 for engine in ("podman", "docker"):
-                    args, message = project.gpu_args(engine)
+                    args, message = enb._cli.project.gpu_args(engine)
                     self.assertEqual(args, [])
                     self.assertIn("nvidia-container-toolkit", message)
         # No GPU in the host
         with unittest.mock.patch("os.path.exists", lambda p: False):
-            self.assertEqual(project.gpu_args("podman"), ([], None))
-            command = project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman")[1]
+            self.assertEqual(enb._cli.project.gpu_args("podman"), ([], None))
+            command = enb._cli.project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman")[1]
             self.assertNotIn("nvidia.com/gpu=all", command)
         with unittest.mock.patch("os.path.exists", lambda p: True), unittest.mock.patch("os.access", cdi_ok):
-            command = project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman")[1]
+            command = enb._cli.project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman")[1]
             self.assertIn("nvidia.com/gpu=all", command)
             self.assertLess(command.index("nvidia.com/gpu=all"), command.index("-w"))
 
@@ -549,13 +548,13 @@ class TestRun(unittest.TestCase):
             os.symlink("../../inner", os.path.join(proj, "sub", "deeper", "i"))    # relative, inside the project
             os.symlink("../data", os.path.join(proj, "rel"))                       # relative, escapes the project
             os.symlink(os.path.join(base, "missing"), os.path.join(proj, "dangling"))
-            mounts = project.symlink_mounts(proj)
+            mounts = enb._cli.project.symlink_mounts(proj)
             self.assertIn((data, data), mounts)
             self.assertIn((other, other), mounts)
             self.assertNotIn((os.path.join(data, "nested"), os.path.join(data, "nested")), mounts)
             self.assertIn((data, os.path.normpath("/data")), mounts)                # "../data" from /work is /data
             self.assertEqual(len(mounts), 3, mounts)
-            command = project.run_commands(proj, [(0.0, "s0_a.py")], "podman")[1]
+            command = enb._cli.project.run_commands(proj, [(0.0, "s0_a.py")], "podman")[1]
             self.assertIn(f"{data}:{data}", command)
 
     def test_symlink_mounts_follows_links_inside_an_external_mount(self):
@@ -575,21 +574,21 @@ class TestRun(unittest.TestCase):
             os.symlink(other, os.path.join(repo, "sub", "deeper"))            # within the default depth: followed
             os.symlink(other, os.path.join(repo, "a", "b", "c", "too_deep"))  # beyond the default depth: not
             os.symlink(repo, os.path.join(proj, "datasets"))                  # the project's own link into the repo
-            mounts = project.symlink_mounts(proj)
+            mounts = enb._cli.project.symlink_mounts(proj)
             self.assertIn((repo, repo), mounts)
             self.assertIn((real, real), mounts)
             self.assertIn((other, other), mounts)
             # max_depth=0 still finds a symlink right at the top of each newly mounted root (repo, then real),
             # since the root's own direct entries are always scanned; it just does not enqueue any subdirectory.
-            mounts = project.symlink_mounts(proj, max_depth=0)
+            mounts = enb._cli.project.symlink_mounts(proj, max_depth=0)
             self.assertIn((repo, repo), mounts)
             self.assertIn((real, real), mounts)
             self.assertNotIn((other, other), mounts)
-            mounts = project.symlink_mounts(proj, max_depth=3)
+            mounts = enb._cli.project.symlink_mounts(proj, max_depth=3)
             self.assertIn((other, other), mounts)
             os.remove(os.path.join(repo, "sub", "deeper"))
-            self.assertEqual(project.symlink_mounts(proj, max_depth=2).count((other, other)), 0)
-            self.assertEqual(project.symlink_mounts(proj, max_depth=3).count((other, other)), 1)
+            self.assertEqual(enb._cli.project.symlink_mounts(proj, max_depth=2).count((other, other)), 0)
+            self.assertEqual(enb._cli.project.symlink_mounts(proj, max_depth=3).count((other, other)), 1)
 
     def test_symlink_mounts_tolerates_unreadable_links(self):
         # e.g. a symlink inside an sshfs mount without its "follow_symlinks" option: readlink raises EPERM
@@ -610,8 +609,8 @@ class TestRun(unittest.TestCase):
                 return real_readlink(path, *args, **kwargs)
 
             with unittest.mock.patch("os.readlink", flaky_readlink), \
-                    unittest.mock.patch.object(project.enb.logger, "warn") as warn:
-                mounts = project.symlink_mounts(proj)
+                    unittest.mock.patch.object(enb._cli.project.enb.logger, "warn") as warn:
+                mounts = enb._cli.project.symlink_mounts(proj)
             self.assertEqual(mounts, [(data, data)])
             self.assertTrue(any("could not be read" in str(c) for c in warn.call_args_list))
 
@@ -620,17 +619,17 @@ class TestRun(unittest.TestCase):
             base = os.path.realpath(base)
             proj = os.path.join(base, "proj")
             os.makedirs(proj)
-            for i in range(project.MAX_SYMLINK_MOUNTS + 1):
+            for i in range(enb._cli.project.MAX_SYMLINK_MOUNTS + 1):
                 os.makedirs(os.path.join(base, f"d{i}"))
                 os.symlink(os.path.join(base, f"d{i}"), os.path.join(proj, f"l{i}"))
             with self.assertRaises(ValueError):
-                project.symlink_mounts(proj)
+                enb._cli.project.symlink_mounts(proj)
         with tempfile.TemporaryDirectory() as base:
             proj = os.path.join(os.path.realpath(base), "proj")
             os.makedirs(proj)
             os.symlink("/usr/share", os.path.join(proj, "bad"))
             with self.assertRaises(ValueError):
-                project.symlink_mounts(proj)
+                enb._cli.project.symlink_mounts(proj)
 
     def test_no_engine_message_lists_requirements(self):
         with tempfile.TemporaryDirectory() as d:
@@ -660,7 +659,7 @@ class TestRun(unittest.TestCase):
         logger.selected_log_level = logger.name_to_level[level]
         try:
             with contextlib.redirect_stdout(buffer):
-                status = project.run_build([sys.executable, "-c", script], ".")
+                status = enb._cli.project.run_build([sys.executable, "-c", script], ".")
         finally:
             logger.selected_log_level = original
         return status, re.sub(r"\x1b\[[0-9;]*m", "", buffer.getvalue())
@@ -690,7 +689,7 @@ class TestRun(unittest.TestCase):
         self.assertNotIn("step 1/2", text)
 
     def test_split_run_args(self):
-        split = project.split_run_args
+        split = enb._cli.project.split_run_args
         self.assertEqual(split([]), (None, False, None, [], [], None))
         self.assertEqual(split(["--opt", "3", "-v"]), (None, False, None, ["--opt", "3", "-v"], [], None))
         self.assertEqual(split(["1.5", "--opt", "3"]), (None, False, "1.5", ["--opt", "3"], [], None))
@@ -740,7 +739,7 @@ class TestRun(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             for name in ("s10_c.py", "s2_b.py", "s1.5_x.py", "s0_a.py", "notastage.py", "s3.py"):
                 open(os.path.join(d, name), "w").close()
-            self.assertEqual([n for _, n in project.list_stages(d)], ["s0_a.py", "s1.5_x.py", "s2_b.py", "s10_c.py"])
+            self.assertEqual([n for _, n in enb._cli.project.list_stages(d)], ["s0_a.py", "s1.5_x.py", "s2_b.py", "s10_c.py"])
 
     def test_touch_stages_orders_modification_times(self):
         with tempfile.TemporaryDirectory() as d:
@@ -748,7 +747,7 @@ class TestRun(unittest.TestCase):
             for name in names:
                 open(os.path.join(d, name), "w").close()
                 os.utime(os.path.join(d, name), (1000, 1000))
-            touched = project.touch_stages(d)
+            touched = enb._cli.project.touch_stages(d)
             order = [n for _, n in touched]
             self.assertEqual(order, ["s0_a.py", "s1.5_x.py", "s2_b.py", "s10_c.py"])
             times = [os.stat(os.path.join(d, n)).st_mtime_ns for n in order]
@@ -762,24 +761,24 @@ class TestRun(unittest.TestCase):
     def test_select_stages(self):
         stages = [(0.0, "s0_a.py"), (0.5, "s0.5_b.py"), (1.0, "s1_c.py"), (1.5, "s1.5_d.py"), (2.0, "s2_e.py")]
         # An exact decimal selector, with or without the leading "s", matches only that substage
-        self.assertEqual(project.select_stages(stages, "1.5"), [(1.5, "s1.5_d.py")])
-        self.assertEqual(project.select_stages(stages, "s1.5"), [(1.5, "s1.5_d.py")])
+        self.assertEqual(enb._cli.project.select_stages(stages, "1.5"), [(1.5, "s1.5_d.py")])
+        self.assertEqual(enb._cli.project.select_stages(stages, "s1.5"), [(1.5, "s1.5_d.py")])
         # A bare integer, with or without the leading "s", matches every substage of that group
-        self.assertEqual(project.select_stages(stages, "0"), [(0.0, "s0_a.py"), (0.5, "s0.5_b.py")])
-        self.assertEqual(project.select_stages(stages, "s0"), [(0.0, "s0_a.py"), (0.5, "s0.5_b.py")])
-        self.assertEqual(project.select_stages(stages, "s0.0"), [(0.0, "s0_a.py")])
+        self.assertEqual(enb._cli.project.select_stages(stages, "0"), [(0.0, "s0_a.py"), (0.5, "s0.5_b.py")])
+        self.assertEqual(enb._cli.project.select_stages(stages, "s0"), [(0.0, "s0_a.py"), (0.5, "s0.5_b.py")])
+        self.assertEqual(enb._cli.project.select_stages(stages, "s0.0"), [(0.0, "s0_a.py")])
         # A bare integer range selects every substage of every group in it, inclusive
-        self.assertEqual(project.select_stages(stages, "0-1"), stages[:4])
-        self.assertEqual(project.select_stages(stages, "s0-1"), stages[:4])
-        self.assertEqual(project.select_stages(stages, "1-2"), stages[2:])
-        self.assertEqual(project.select_stages(stages, "some/dir/s0_a.py"), [(0.0, "s0_a.py")])
-        self.assertEqual(project.select_stages(stages, "s0_a"), [(0.0, "s0_a.py")])
-        self.assertEqual(project.select_stages(stages), stages)
+        self.assertEqual(enb._cli.project.select_stages(stages, "0-1"), stages[:4])
+        self.assertEqual(enb._cli.project.select_stages(stages, "s0-1"), stages[:4])
+        self.assertEqual(enb._cli.project.select_stages(stages, "1-2"), stages[2:])
+        self.assertEqual(enb._cli.project.select_stages(stages, "some/dir/s0_a.py"), [(0.0, "s0_a.py")])
+        self.assertEqual(enb._cli.project.select_stages(stages, "s0_a"), [(0.0, "s0_a.py")])
+        self.assertEqual(enb._cli.project.select_stages(stages), stages)
         with self.assertRaises(ValueError):
-            project.select_stages(stages, "7")
+            enb._cli.project.select_stages(stages, "7")
 
     def test_run_dir_is_in_the_config_dir_named_after_the_project_path(self):
-        run_dir = project.project_run_dir("/some/where/my project")
+        run_dir = enb._cli.project.project_run_dir("/some/where/my project")
         self.assertEqual(os.path.dirname(os.path.dirname(run_dir)), enb.user_config_dir)
         self.assertEqual(os.path.basename(run_dir), "-some-where-my project")
 
@@ -787,12 +786,12 @@ class TestRun(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "s0_a.py"), "w").close()
             self.assertEqual(enb_cli("run", "--dry-run", cwd=d).returncode, 0)
-            self.assertTrue(os.path.isdir(project.project_run_dir(d)))
-            os.makedirs(project.local_build_dir(d), exist_ok=True)
+            self.assertTrue(os.path.isdir(enb._cli.project.project_run_dir(d)))
+            os.makedirs(enb._cli.project.local_build_dir(d), exist_ok=True)
             result = enb_cli("clean", cwd=d)
             self.assertEqual(result.returncode, 0, result.stdout)
-            self.assertFalse(os.path.exists(project.project_run_dir(d)))
-            self.assertFalse(os.path.exists(project.local_build_dir(d)))
+            self.assertFalse(os.path.exists(enb._cli.project.project_run_dir(d)))
+            self.assertFalse(os.path.exists(enb._cli.project.local_build_dir(d)))
             self.assertTrue(os.path.isfile(os.path.join(d, "s0_a.py")))
             self.assertIn("Nothing to remove", plain(enb_cli("clean", cwd=d).stdout))
 
@@ -817,8 +816,8 @@ class TestRun(unittest.TestCase):
             with open(engine, "w") as f:
                 f.write(f"#!{sys.executable}\nimport json, sys\nstate = {state!r}\n" + FAKE_ENGINE)
             os.chmod(engine, 0o755)
-            definitions = [project.project_run_dir(os.path.join(d, name)) for name in ("a", "b")]
-            context = project.local_build_dir(os.path.join(d, "a"))
+            definitions = [enb._cli.project.project_run_dir(os.path.join(d, name)) for name in ("a", "b")]
+            context = enb._cli.project.local_build_dir(os.path.join(d, "a"))
             for path in definitions + [context]:
                 os.makedirs(path)
 
@@ -839,7 +838,7 @@ class TestRun(unittest.TestCase):
             open(os.path.join(d, "s1_b.py"), "w").close()
             result = enb_cli("run", "--dry-run", cwd=d)
             self.assertEqual(result.returncode, 0, result.stdout)
-            self.assertTrue(os.path.isfile(os.path.join(project.project_run_dir(d), "Containerfile")))
+            self.assertTrue(os.path.isfile(os.path.join(enb._cli.project.project_run_dir(d), "Containerfile")))
             self.assertLess(result.stdout.index("s0_a.py"), result.stdout.index("s1_b.py"))
             single = enb_cli("run", "--dry-run", "1", cwd=d)
             self.assertIn("s1_b.py", single.stdout)

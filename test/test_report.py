@@ -14,7 +14,6 @@ import textwrap
 import unittest
 
 import enb
-import enb.declarative
 import enb.reports
 from test_cli_help import enb_cli
 
@@ -25,7 +24,7 @@ STAGE = """
 import os
 import enb
 
-class T(enb.atable.ATable):
+class T(enb.Table):
     def column_size(self, index, row):
         return os.path.getsize(index)
 
@@ -37,8 +36,8 @@ class T(enb.atable.ATable):
 
 data = enb.Dataset("datasets", cohorts={"scenes": "raw/*.raw", "masks": "mask*/*.raw"})
 analysis = enb.Analysis(T())
-analysis.plot(enb.Scatter("size", "half", group_by="kind"))
-analysis.plot(enb.Histogram("half", name="halves"))
+analysis.plot(enb.analysis.Scatter("size", "half", group_by="kind"))
+analysis.plot(enb.analysis.Histogram("half", name="halves"))
 """
 
 
@@ -158,7 +157,7 @@ class TestDefaultDocuments(ProjectTestCase):
         self.assertIn("% my class", read(cls_path))
 
     def test_the_default_documents_are_the_checklist_items_to_build(self):
-        env = {enb.declarative.CHECK_ENV: "1"}
+        env = {enb._stages.CHECK_ENV: "1"}
         result = run_python(self.folder, self.stage_name, env=env)
         self.assertIn("[?] no report or slides", result.stdout)
         self.assertIn("enb report", result.stdout)
@@ -280,7 +279,7 @@ class TestUserDocuments(ProjectTestCase):
                      self.path("talk", "notes.tex")):
             with open(path, "w", encoding="utf-8") as file:
                 file.write("\\documentclass{article}\n" if "notes" not in path else "\\section{x}\n")
-        result = run_python(self.folder, self.stage_name, env={enb.declarative.CHECK_ENV: "1"})
+        result = run_python(self.folder, self.stage_name, env={enb._stages.CHECK_ENV: "1"})
         for label in ("report/talk/talk.tex", "report/flat.tex", "slides/old.tex"):
             self.assertIn(f"[ ] {label} built (no PDF yet)", result.stdout)
         self.assertNotIn("notes.tex", result.stdout)  # no \documentclass: it is not a document
@@ -328,11 +327,11 @@ class TestScriptsAndTemplate(unittest.TestCase):
             self.assertIn(r"\maketitle", read(tmp, "report", "default_report", "report.tex"))
 
     def test_the_template_is_listed(self):
-        installable = enb.plugin.get_installable_by_name("default-report")
+        installable = enb.plugins.get_installable_by_name("default-report")
         self.assertIn("template", installable.tags)
 
     def test_the_bundled_files_have_no_personal_data(self):
-        folder = os.path.join(ENB_ROOT, "enb", "plugin", "template_default_report")
+        folder = os.path.join(ENB_ROOT, "enb", "plugins", "template_default_report")
         for base, _, names in os.walk(folder):
             for name in names:
                 if name.endswith((".tex", ".cls")):

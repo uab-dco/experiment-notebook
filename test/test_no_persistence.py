@@ -9,15 +9,12 @@ import tempfile
 import unittest
 
 import enb
-import enb.atable as atable
-import enb.experiment
-import enb.sets
 from enb.config import options
 from test_atable_persistence import SquareTask, SizeExperiment, make_raw_images
 from test_experiment_sets_bugs import WriteXVersionTable
 
 
-class Squares(atable.ATable):
+class Squares(enb.Table):
     def column_square(self, index, row):
         return index * index
 
@@ -56,7 +53,7 @@ class TestNoPersistence(unittest.TestCase):
                 df = Squares(index="i", csv_support_path=path).get_df(target_indices=list(range(12)), chunk_size=4)
                 self.assertEqual(len(df), 12)
                 Squares(index="i", csv_support_path=path).export_csv()
-                self.assertEqual(len(enb.atable.pd.read_csv(path)), 12)
+                self.assertEqual(len(enb.tables.table.pd.read_csv(path)), 12)
 
     def test_experiment_with_devnull(self):
         original = options.persistence_dir, options.reuse_row_context
@@ -86,7 +83,7 @@ class TestNoPersistence(unittest.TestCase):
                 paths = make_raw_images(data_dir, 5)
                 table = WriteXVersionTable(version_base_dir=os.path.join(tmp, "versioned"),
                                            original_base_dir=data_dir, csv_support_path=os.devnull)
-                df = table.get_df(target_indices=[enb.atable.get_canonical_path(p) for p in paths])
+                df = table.get_df(target_indices=[enb.tables.get_canonical_path(p) for p in paths])
                 self.assertEqual(len(df), 5)
                 self.assertEqual(sorted(os.listdir(os.path.join(tmp, "versioned"))), sorted(os.path.basename(p) for p in paths))
         finally:

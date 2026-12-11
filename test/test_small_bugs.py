@@ -19,13 +19,7 @@ import numpy as np
 import pandas as pd
 
 import enb
-import enb.atable
-import enb.compression.png
 import enb.config.singleton_cli as singleton_cli
-import enb.isets
-import enb.plotdata
-import enb.plugin.plugin
-import enb.sets
 from enb.config import options
 
 
@@ -38,14 +32,14 @@ class TestReportConfiguration(unittest.TestCase):
 
 class TestMakeOnDarwin(unittest.TestCase):
     def test_linux_makefile_is_used_on_darwin_without_a_specific_one(self):
-        class Probe(enb.plugin.plugin.PluginMake):
+        class Probe(enb.plugins.PluginMake):
             name = "probe"
 
         with tempfile.TemporaryDirectory() as directory:
             with open(os.path.join(directory, "Makefile.linux"), "w", encoding="utf-8") as makefile:
                 makefile.write("all:\n\ttouch built\n")
             with mock.patch("platform.system", return_value="Darwin"), \
-                    mock.patch.object(enb.plugin.plugin.Plugin, "build"), \
+                    mock.patch.object(enb.plugins.plugin.Plugin, "build"), \
                     mock.patch.object(enb.logger, "warn"):
                 Probe.build(installation_dir=directory)
             self.assertTrue(os.path.exists(os.path.join(directory, "built")))
@@ -92,7 +86,7 @@ class TestReturningSetFunction(unittest.TestCase):
     def test_returned_value_is_warned_about_and_the_row_is_kept(self):
         """enb.logger.info.name raised AttributeError, so the column failed."""
 
-        class T(enb.atable.ATable):
+        class T(enb.Table):
             def column_a(self, index, row):
                 return 1
 
@@ -115,7 +109,7 @@ class TestReturningSetFunction(unittest.TestCase):
         warn.assert_called_once()
 
 
-class CopyVersionTable(enb.sets.FileVersionTable):
+class CopyVersionTable(enb.datasets.FileVersionTable):
     def version(self, input_path, output_path, row):
         with open(input_path, "rb") as input_file, open(output_path, "wb") as output_file:
             output_file.write(input_file.read())
@@ -160,24 +154,24 @@ class TestPlotData(unittest.TestCase):
         plt.close("all")
 
     def test_shift_x_moves_the_x_values(self):
-        data = enb.plotdata.LineData(x_values=[1, 2], y_values=[10, 20])
+        data = enb.analysis.LineData(x_values=[1, 2], y_values=[10, 20])
         data.shift_x(5)
         self.assertEqual(list(data.x_values), [6, 7])
         self.assertEqual(list(data.y_values), [10, 20])
 
     def test_line_renders_without_axes(self):
         plt.figure()
-        enb.plotdata.LineData(x_values=[1, 2], y_values=[3, 4]).render()
+        enb.analysis.LineData(x_values=[1, 2], y_values=[3, 4]).render()
         self.assertEqual(len(plt.gca().lines), 1)
 
     def test_horizontal_band_renders_without_axes(self):
         plt.figure()
-        enb.plotdata.HorizontalBand(x_values=[1, 2], y_values=[3, 4], pos_height_values=[1, 1],
+        enb.analysis.HorizontalBand(x_values=[1, 2], y_values=[3, 4], pos_height_values=[1, 1],
                                     neg_height_values=[1, 1]).render()
         self.assertGreater(len(plt.gca().collections), 0)
 
     def test_error_lines_accept_none_sizes(self):
-        data = enb.plotdata.ErrorLines(x_values=[1], y_values=[2], err_neg_values=[1], err_pos_values=[1],
+        data = enb.analysis.ErrorLines(x_values=[1], y_values=[2], err_neg_values=[1], err_pos_values=[1],
                                        cap_size=None, line_width=None)
         plt.figure()
         data.render()
@@ -188,14 +182,14 @@ class TestPngDataType(unittest.TestCase):
         """A string was raised, which is a TypeError."""
         with mock.patch("imageio.v2.imread", return_value=np.zeros((2, 2), dtype=np.float32)):
             with self.assertRaisesRegex(ValueError, "Invalid data type"):
-                enb.compression.png.png_to_raw("in.png", "out.raw")
+                enb.datasets.png_to_raw("in.png", "out.raw")
 
 
 class TestDumpArrayPathLike(unittest.TestCase):
     def test_parent_folders_are_created_for_path_objects(self):
         with tempfile.TemporaryDirectory() as directory:
             path = pathlib.Path(directory) / "a" / "b" / "x.raw"
-            enb.isets.dump_array_bsq(np.zeros((2, 3, 1), dtype=np.uint8), path)
+            enb.datasets.dump_array_bsq(np.zeros((2, 3, 1), dtype=np.uint8), path)
             self.assertEqual(path.stat().st_size, 6)
 
 

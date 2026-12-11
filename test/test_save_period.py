@@ -13,9 +13,6 @@ import pandas as pd
 import rich.text
 
 import enb
-import enb.atable as atable
-import enb.experiment
-import enb.progress
 from enb.config import options
 
 
@@ -44,7 +41,7 @@ def simulate(chunker, clock, total_rows, cost_of_row, checkpoint=0.0):
 class TestAdaptiveChunker(unittest.TestCase):
     def make(self, save_period=1.0, workers=4):
         clock = FakeClock()
-        return atable.AdaptiveChunker(save_period=save_period, workers=workers, clock=clock), clock
+        return enb.tables._chunks.AdaptiveChunker(save_period=save_period, workers=workers, clock=clock), clock
 
     def test_probe_size(self):
         for workers, expected in ((1, 16), (2, 16), (4, 16), (5, 20), (8, 32)):
@@ -94,8 +91,8 @@ class TestAdaptiveChunker(unittest.TestCase):
         self.assertEqual(chunker.min_chunk, 16)
         chunker, clock = self.make(save_period=10 ** 9, workers=1)
         sizes = simulate(chunker, clock, 10 ** 7, lambda i: 1e-6)
-        self.assertLessEqual(max(sizes), atable.MAX_ADAPTIVE_CHUNK_SIZE)
-        self.assertEqual(max(sizes), atable.MAX_ADAPTIVE_CHUNK_SIZE)
+        self.assertLessEqual(max(sizes), enb.tables._chunks.MAX_ADAPTIVE_CHUNK_SIZE)
+        self.assertEqual(max(sizes), enb.tables._chunks.MAX_ADAPTIVE_CHUNK_SIZE)
 
     def test_growth_is_limited_to_four(self):
         chunker, clock = self.make(save_period=100.0)
@@ -117,43 +114,43 @@ class TestAdaptiveChunker(unittest.TestCase):
             sizes.append(size)
             chunker.chunk_done(size)  # the clock does not advance
         self.assertEqual(sizes[:4], [16, 64, 256, 1024])
-        self.assertEqual(sizes[-1], atable.MAX_ADAPTIVE_CHUNK_SIZE)
+        self.assertEqual(sizes[-1], enb.tables._chunks.MAX_ADAPTIVE_CHUNK_SIZE)
 
     def test_invalid_period(self):
         with self.assertRaises(ValueError):
-            atable.AdaptiveChunker(save_period=0, workers=2)
+            enb.tables._chunks.AdaptiveChunker(save_period=0, workers=2)
 
 
 class TestIterChunks(unittest.TestCase):
     def test_fixed_adaptive_and_single(self):
         items = list(range(100))
-        self.assertEqual([len(c) for c in atable.iter_chunks(items, 30, False)], [30, 30, 30, 10])
-        self.assertEqual([len(c) for c in atable.iter_chunks(items, None, False)], [100])
+        self.assertEqual([len(c) for c in enb.tables._chunks.iter_chunks(items, 30, False)], [30, 30, 30, 10])
+        self.assertEqual([len(c) for c in enb.tables._chunks.iter_chunks(items, None, False)], [100])
         clock = FakeClock()
-        chunker = atable.AdaptiveChunker(save_period=1, workers=1, clock=clock)
-        chunks = list(atable.iter_chunks(items, None, True, chunker))
+        chunker = enb.tables._chunks.AdaptiveChunker(save_period=1, workers=1, clock=clock)
+        chunks = list(enb.tables._chunks.iter_chunks(items, None, True, chunker))
         self.assertEqual([x for c in chunks for x in c], items)
         self.assertEqual([len(c) for c in chunks], [16, 64, 20])
-        self.assertEqual(list(atable.iter_chunks([], None, True)), [])
+        self.assertEqual(list(enb.tables._chunks.iter_chunks([], None, True)), [])
 
     def test_resolve(self):
-        old = options.chunk_size, atable._chunk_size_deprecation_warned
-        atable._chunk_size_deprecation_warned = True
+        old = options.chunk_size, enb.tables._chunks._chunk_size_deprecation_warned
+        enb.tables._chunks._chunk_size_deprecation_warned = True
         try:
             options.chunk_size = None
-            self.assertEqual(atable.resolve_chunking(None), (None, True))
-            self.assertEqual(atable.resolve_chunking(-1), (None, False))
-            self.assertEqual(atable.resolve_chunking(5), (5, False))
+            self.assertEqual(enb.tables._chunks.resolve_chunking(None), (None, True))
+            self.assertEqual(enb.tables._chunks.resolve_chunking(-1), (None, False))
+            self.assertEqual(enb.tables._chunks.resolve_chunking(5), (5, False))
             options.chunk_size = 7
-            self.assertEqual(atable.resolve_chunking(None), (7, False))
-            self.assertEqual(atable.resolve_chunking(5), (5, False))
+            self.assertEqual(enb.tables._chunks.resolve_chunking(None), (7, False))
+            self.assertEqual(enb.tables._chunks.resolve_chunking(5), (5, False))
             with self.assertRaises(SyntaxError):
-                atable.resolve_chunking(0)
+                enb.tables._chunks.resolve_chunking(0)
         finally:
-            options.chunk_size, atable._chunk_size_deprecation_warned = old
+            options.chunk_size, enb.tables._chunks._chunk_size_deprecation_warned = old
 
 
-class SleepingTable(atable.ATable):
+class SleepingTable(enb.Table):
     chunk_sizes = None
 
     def get_df_one_chunk(self, target_indices, *args, **kwargs):
@@ -166,7 +163,7 @@ class SleepingTable(atable.ATable):
         return index * index
 
 
-class SleepingExperiment(enb.experiment.Experiment):
+class SleepingExperiment(enb.Experiment):
     chunk_sizes = None
 
     def get_df_one_chunk(self, target_indices, *args, **kwargs):
@@ -184,8 +181,8 @@ class SavePeriodCase(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = os.path.realpath(self._tmp.name)
         self._old = (options.cpu_limit, options.save_period, options.chunk_size, options.base_tmp_dir,
-                     options.persistence_dir, options.base_dataset_dir, atable._chunk_size_deprecation_warned)
-        atable._chunk_size_deprecation_warned = False
+                     options.persistence_dir, options.base_dataset_dir, enb.tables._chunks._chunk_size_deprecation_warned)
+        enb.tables._chunks._chunk_size_deprecation_warned = False
         options.cpu_limit = 2
         options.save_period = 0.3
         options.chunk_size = None
@@ -199,7 +196,7 @@ class SavePeriodCase(unittest.TestCase):
     def tearDown(self):
         enb.logger.warn = self._old_warn
         (options.cpu_limit, options.save_period, options.chunk_size, options.base_tmp_dir,
-         options.persistence_dir, options.base_dataset_dir, atable._chunk_size_deprecation_warned) = self._old
+         options.persistence_dir, options.base_dataset_dir, enb.tables._chunks._chunk_size_deprecation_warned) = self._old
         self._tmp.cleanup()
 
     def deprecation_messages(self):
@@ -215,7 +212,7 @@ class SavePeriodCase(unittest.TestCase):
         return sizes[:-1] if len(sizes) > 1 and sizes[-1] == total else sizes
 
 
-class SlowLastRowTable(atable.ATable):
+class SlowLastRowTable(enb.Table):
     """The last row takes long, and records how many rows are stored by the time it ends."""
     slow_index = 7
 
@@ -223,7 +220,7 @@ class SlowLastRowTable(atable.ATable):
         if index != self.slow_index:
             return -1
         time.sleep(3.0)
-        return enb.persistence_store.ParquetStore(self.persistence_folder, self.private_index_column).row_count
+        return enb.tables._storage.ParquetStore(self.persistence_folder, self.private_index_column).row_count
 
 
 class TestFinishedRowsAreStoredWhileTheChunkRuns(SavePeriodCase):
@@ -233,7 +230,7 @@ class TestFinishedRowsAreStoredWhileTheChunkRuns(SavePeriodCase):
         table = SlowLastRowTable(index="i", ram_fraction=ram_fraction, progress_report_period=0.1,
                                  csv_support_path=os.path.join(self.tmp, "slow.csv"))
         df = table.get_df(target_indices=list(range(8)), chunk_size=-1, **kwargs)  # a single chunk
-        store = enb.persistence_store.ParquetStore(table.persistence_folder, table.private_index_column)
+        store = enb.tables._storage.ParquetStore(table.persistence_folder, table.private_index_column)
         return table, df, store
 
     def check(self, ram_fraction):
@@ -257,7 +254,7 @@ class TestFinishedRowsAreStoredWhileTheChunkRuns(SavePeriodCase):
         from unittest import mock
         clock = [0.0]
         stored = []
-        saver = atable._FinishedRowSaver(10, stored.append, clock=lambda: clock[0])
+        saver = enb.tables._chunks._FinishedRowSaver(10, stored.append, clock=lambda: clock[0])
         first, second = object(), object()
         with mock.patch.object(enb.parallel, "get", lambda futures: [f"result {id(f)}" for f in futures]):
             saver.add([first])
@@ -350,7 +347,7 @@ class TestAdaptiveTable(SavePeriodCase):
         self.assertEqual(list(df_adaptive.index), list(df_fixed.index))
 
     def test_chunk_size_overrides_save_period_and_warns_once(self):
-        atable._chunk_size_deprecation_warned = False
+        enb.tables._chunks._chunk_size_deprecation_warned = False
         table = self.table("fixed")
         table.get_df(target_indices=list(range(40)), chunk_size=10)
         self.assertEqual(self.chunks_only(table.chunk_sizes, 40), [10, 10, 10, 10])
@@ -361,7 +358,7 @@ class TestAdaptiveTable(SavePeriodCase):
         self.assertEqual(len(self.deprecation_messages()), 1)
 
     def test_option_chunk_size_overrides_save_period(self):
-        atable._chunk_size_deprecation_warned = False
+        enb.tables._chunks._chunk_size_deprecation_warned = False
         options.chunk_size = 15
         table = self.table("opt")
         table.get_df(target_indices=list(range(45)))
@@ -373,7 +370,7 @@ class TestAdaptiveTable(SavePeriodCase):
         self.assertEqual(self.chunks_only(table.chunk_sizes, 40), [20, 20])
 
     def test_negative_chunk_size_is_a_single_chunk(self):
-        atable._chunk_size_deprecation_warned = False
+        enb.tables._chunks._chunk_size_deprecation_warned = False
         table = self.table("single")
         table.get_df(target_indices=list(range(100)), chunk_size=-1)
         self.assertEqual(table.chunk_sizes, [100])
@@ -403,7 +400,7 @@ class TestAdaptiveExperiment(SavePeriodCase):
         for i in range(30):
             with open(os.path.join(self.tmp, f"file{i:02d}.raw"), "wb") as f:
                 f.write(b"x" * (i + 1))
-        tasks = [enb.experiment.ExperimentTask(param_dict=dict(t=t)) for t in range(3)]
+        tasks = [enb.experiments.ExperimentTask(param_dict=dict(t=t)) for t in range(3)]
         exp = SleepingExperiment(
             tasks=tasks, dataset_paths=[os.path.join(self.tmp, f"file{i:02d}.raw") for i in range(30)],
             csv_experiment_path=os.path.join(self.tmp, f"{name}.csv"),
@@ -414,7 +411,7 @@ class TestAdaptiveExperiment(SavePeriodCase):
     def test_the_progress_stays_open_while_the_results_are_loaded(self):
         events = []
 
-        class Watcher(enb.reporting.Reporter):
+        class Watcher(enb._console.reporting.Reporter):
             def on_change(self, progress):
                 events.append(progress.status)
 
@@ -423,7 +420,7 @@ class TestAdaptiveExperiment(SavePeriodCase):
 
         exp = self.experiment("watched", record=False)
         exp.progress_reporters = lambda progress: [Watcher()]
-        original = enb.atable.ATable.get_df
+        original = enb.Table.get_df
 
         def get_df(table, *args, **kwargs):
             if table is exp and kwargs.get("chunk_size") == 90:
@@ -431,11 +428,11 @@ class TestAdaptiveExperiment(SavePeriodCase):
             return original(table, *args, **kwargs)
 
         from unittest import mock
-        with mock.patch.object(enb.atable.ATable, "get_df", get_df):
+        with mock.patch.object(enb.tables.table.Table, "get_df", get_df):
             df = exp.get_df()
         self.assertEqual(90, len(df))
         position = events.index("loading the results")
-        self.assertEqual(enb.reporting.Status.LOADING, events[position - 1])
+        self.assertEqual(enb._console.reporting.Status.LOADING, events[position - 1])
         self.assertGreater(events.index("stop"), position)
 
     def test_adaptive_experiment_equals_fixed_chunking(self):
@@ -443,7 +440,7 @@ class TestAdaptiveExperiment(SavePeriodCase):
         df_adaptive = adaptive.get_df()
         total = 90
         sizes = adaptive.chunk_sizes
-        # Experiment calls ATable.get_df per chunk (a single chunk each) and finally reads the whole table
+        # Experiment calls Table.get_df per chunk (a single chunk each) and finally reads the whole table
         self.assertEqual(sum(sizes[:-1]) if len(sizes) > 1 else sum(sizes), total)
         self.assertEqual(sizes[0], 16)
         self.assertEqual(self.deprecation_messages(), [])
@@ -454,7 +451,7 @@ class TestAdaptiveExperiment(SavePeriodCase):
         self.assertEqual(len(self.deprecation_messages()), 1)
 
     def test_experiment_chunk_size_overrides(self):
-        atable._chunk_size_deprecation_warned = False
+        enb.tables._chunks._chunk_size_deprecation_warned = False
         exp = self.experiment("fixed")
         exp.get_df(chunk_size=30)
         self.assertEqual(exp.chunk_sizes[:3], [30, 30, 30])
@@ -464,7 +461,7 @@ class TestAdaptiveExperiment(SavePeriodCase):
 class TestProgressTrackerAdaptive(unittest.TestCase):
     def test_adaptive_and_fixed_trackers(self):
         table = SleepingTable(index="i")
-        tracker = enb.reporting.TableProgress(table, 100, None)
+        tracker = enb._console.reporting.TableProgress(table, 100, None)
         self.assertTrue(tracker.adaptive)
         self.assertIsNone(tracker.chunk_count)
         tracker.update_chunk_completed_rows(5)
@@ -475,8 +472,8 @@ class TestProgressTrackerAdaptive(unittest.TestCase):
         tracker.complete_chunk(rows=64)
         tracker.update_chunk_completed_rows(0)
         self.assertEqual(tracker.completed_rows, 80)
-        box = enb.progress.ConsoleReporter(tracker)
-        column = enb.progress._JobsProgressColumn(box)
+        box = enb._console.progress.ConsoleReporter(tracker)
+        column = enb._console.progress._JobsProgressColumn(box)
         rendered = column.get_render_str()
         self.assertIn("Jobs", rich.text.Text.from_markup(rendered).plain)
         self.assertNotIn("Chunks", rendered)
@@ -501,7 +498,7 @@ class TestProgressTrackerAdaptive(unittest.TestCase):
                 self.assertNotIn("─", jobs_text)  # the whole jobs bar is filled
         del box
 
-        fixed = enb.reporting.TableProgress(table, 100, 25)
+        fixed = enb._console.reporting.TableProgress(table, 100, 25)
         self.assertFalse(fixed.adaptive)
         self.assertEqual(fixed.chunk_count, 4)
         fixed.complete_chunk()

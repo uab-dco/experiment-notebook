@@ -13,8 +13,6 @@ import filecmp
 import numpy as np
 
 import enb
-import enb.atable
-import enb.sets as sets
 from enb.config import options
 
 
@@ -28,7 +26,7 @@ class TestSets(unittest.TestCase):
 
         # dataset_df = get_result_df()
         with tempfile.NamedTemporaryFile(suffix=".csv") as tmp_file:
-            dataset_properties_table = sets.FilePropertiesTable(
+            dataset_properties_table = enb.datasets.FilePropertiesTable(
                 csv_support_path=tmp_file.name)
 
             # Attempt loading from an empty file, verify it is empty because fill=False
@@ -71,7 +69,7 @@ class TestSets(unittest.TestCase):
         """Test versioning with a table that simply copies the original file.
         """
 
-        class TrivialVersionTable(sets.FileVersionTable):
+        class TrivialVersionTable(enb.datasets.FileVersionTable):
             """Trivial FileVersionTable that makes an identical copy of the original
             """
 
@@ -87,7 +85,7 @@ class TestSets(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             options.persistence_dir = tmp_dir
-            fpt = sets.FilePropertiesTable(base_dir=options.project_root)
+            fpt = enb.datasets.FilePropertiesTable(base_dir=options.project_root)
             fpt.dataset_files_extension = "py"
             fpt_df = fpt.get_df()
             fpt_df["original_file_path"] = fpt_df["file_path"]
@@ -125,7 +123,7 @@ class TestSets(unittest.TestCase):
         """A version table computes and stores the properties of the original files, both in its get_df and in its fill.
         """
 
-        class CopyVersionTable(sets.FileVersionTable):
+        class CopyVersionTable(enb.datasets.FileVersionTable):
             dataset_files_extension = "raw"
 
             def version(self, input_path, output_path, row):
@@ -139,7 +137,7 @@ class TestSets(unittest.TestCase):
                     with open(os.path.join(original_dir, "corpus", f"sample_{i}.raw"), "wb") as sample_file:
                         sample_file.write(bytes(range(i + 1)))
                 options.persistence_dir = os.path.join(tmp_dir, "persistence")
-                original_table = sets.FilePropertiesTable(base_dir=original_dir)
+                original_table = enb.datasets.FilePropertiesTable(base_dir=original_dir)
                 original_table.dataset_files_extension = "raw"
                 version_table = CopyVersionTable(
                     version_base_dir=os.path.join(tmp_dir, "version"), version_name="copy",

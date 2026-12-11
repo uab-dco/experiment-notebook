@@ -10,7 +10,6 @@ import unittest
 import matplotlib.pyplot as plt
 
 import enb
-import enb.render
 
 CONFIG_DIR = os.path.join(enb.enb_installation_dir, "config")
 
@@ -36,7 +35,7 @@ class TestIniTemplates(unittest.TestCase):
     def test_install_short_and_full(self):
         for name, shorter in (("enb.ini", True), ("enb.full.ini", False)):
             with tempfile.TemporaryDirectory() as tmp:
-                enb.plugin.install(name, tmp, overwrite=True, automatic_import=False)
+                enb.plugins.install(name, tmp, overwrite=True, automatic_import=False)
                 with open(os.path.join(tmp, "enb.ini")) as installed:
                     text = installed.read()
                 self.assertTrue(all(not line.strip() or line.startswith("#") for line in text.splitlines()))
@@ -47,7 +46,7 @@ class TestIniTemplates(unittest.TestCase):
 class TestIeeeStyle(unittest.TestCase):
     def test_ieee_style_sets_the_inner_text(self):
         with plt.style.context([]):
-            enb.render._apply_styles(["ieee"])  # pylint: disable=protected-access
+            enb.analysis.draw._apply_styles(["ieee"])  # pylint: disable=protected-access
             self.assertEqual(plt.rcParams["font.size"], 8)
             self.assertEqual(plt.rcParams["legend.fontsize"], 8)
             self.assertEqual(plt.rcParams["xtick.labelsize"], 8)

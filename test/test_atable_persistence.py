@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the persistence of ATable in its Parquet store: every chunk is one atomic checkpoint
+"""Tests for the persistence of Table in its Parquet store: every chunk is one atomic checkpoint
 (new rows are appended, updated rows are replaced), the CSV file is only an export, and in all cases the
 results must not depend on the chunk size.
 """
@@ -18,11 +18,6 @@ import numpy as np
 import pandas as pd
 
 import enb
-import enb.atable as atable
-import enb.experiment
-import enb.persistence_store as ps
-import enb.sets
-from enb import isets
 from enb.compression import LosslessCompressionExperiment
 from codec_implementations import trivial_codecs
 from test_atable import CustomType, TypesTable
@@ -33,7 +28,7 @@ def volatile_column(column):
 
 
 class CountingMixin:
-    """Count the calls to the persistence-related methods of an ATable instance."""
+    """Count the calls to the persistence-related methods of a Table instance."""
 
     def start_counting(self):
         self.counts = dict(checkpoint=0, load=0, export=0)
@@ -51,7 +46,7 @@ class CountingMixin:
         setattr(self, method_name, wrapper)
 
 
-class BaseTable(atable.ATable, CountingMixin):
+class BaseTable(enb.Table, CountingMixin):
     def column_square(self, index, row):
         return index * index
 
@@ -66,14 +61,14 @@ class BaseTable(atable.ATable, CountingMixin):
         return time.time_ns()
 
 
-class SquareOnlyTable(atable.ATable, CountingMixin):
+class SquareOnlyTable(enb.Table, CountingMixin):
     """Subset of the columns of BaseTable: stored rows are incomplete for BaseTable."""
 
     def column_square(self, index, row):
         return index * index
 
 
-class DeterministicTable(atable.ATable, CountingMixin):
+class DeterministicTable(enb.Table, CountingMixin):
     def column_square(self, index, row):
         return index * index
 
@@ -105,7 +100,7 @@ def stable_df(df):
 
 
 def persistence_store(csv_path):
-    return ps.ParquetStore(atable.persistence_folder_of(csv_path), "__atable_index")
+    return enb.tables._storage.ParquetStore(enb.tables.persistence_folder_of(csv_path), "__atable_index")
 
 
 def read_persistence(csv_path):
@@ -138,12 +133,12 @@ class TestPersistenceStore(unittest.TestCase):
             return f.read()
 
     def test_folder_name(self):
-        assert atable.persistence_folder_of("/a/b/persistence_Table.csv") == "/a/b/Table.parquet"
-        assert atable.persistence_folder_of("/a/b/other.csv") == "/a/b/other.parquet"
-        assert atable.persistence_folder_of("/a/b/noext") == "/a/b/noext.parquet"
-        assert atable.persistence_folder_of(None) is None
-        assert atable.persistence_folder_of("") is None
-        assert atable.persistence_folder_of(os.devnull) is None
+        assert enb.tables.persistence_folder_of("/a/b/persistence_Table.csv") == "/a/b/Table.parquet"
+        assert enb.tables.persistence_folder_of("/a/b/other.csv") == "/a/b/other.parquet"
+        assert enb.tables.persistence_folder_of("/a/b/noext") == "/a/b/noext.parquet"
+        assert enb.tables.persistence_folder_of(None) is None
+        assert enb.tables.persistence_folder_of("") is None
+        assert enb.tables.persistence_folder_of(os.devnull) is None
 
     def test_no_persistence_without_csv_path(self):
         table = BaseTable(index="i")
@@ -228,7 +223,7 @@ class TestPersistenceStore(unittest.TestCase):
     def test_export_is_what_the_previous_implementation_wrote(self):
         """The previous implementation wrote DataFrame.to_csv(index=True) of the whole table: same bytes now,
         for tables with scalar columns of every kind and with empty cells."""
-        class Kinds(atable.ATable):
+        class Kinds(enb.Table):
             def column_i(self, index, row):
                 return index
 
@@ -299,8 +294,8 @@ class TestPersistenceStore(unittest.TestCase):
         assert table.counts["load"] == 1, table.counts
         # Incomplete tables still use the chunks
         T = type("T", (BaseTable,), {})
-        atable.ATable.add_column_function(
-            T, lambda self, index, row: 2 * row["square"], atable.ColumnProperties("double"))
+        enb.Table.add_column_function(
+            T, lambda self, index, row: 2 * row["square"], enb.tables.ColumnProperties("double"))
         table = self.new_table(T)
         table.get_df(target_indices=list(range(40)), chunk_size=10)
         assert table.counts["checkpoint"] == 4 and table.counts["load"] == 5, table.counts
@@ -318,9 +313,9 @@ class TestPersistenceStore(unittest.TestCase):
 
     def test_adaptive_chunks_are_one_checkpoint_each(self):
         """Without chunk_size (adaptive chunks of variable size) every chunk is one checkpoint, whatever its size."""
-        original = atable.options.chunk_size
+        original = enb.tables.table.options.chunk_size
         try:
-            atable.options.chunk_size = None
+            enb.tables.table.options.chunk_size = None
             table = self.new_table()
             df = table.get_df(target_indices=list(range(200)))
             assert len(df) == 200 and 1 <= table.counts["checkpoint"] <= 200
@@ -328,7 +323,7 @@ class TestPersistenceStore(unittest.TestCase):
             assert sorted(persisted["i"]) == list(range(200))
             assert persistence_store(self.csv_path).version == table.counts["checkpoint"]
         finally:
-            atable.options.chunk_size = original
+            enb.tables.table.options.chunk_size = original
 
     def test_mixed_new_and_existing_rows(self):
         table = self.new_table()
@@ -382,8 +377,8 @@ class TestPersistenceStore(unittest.TestCase):
             T = type("T", (BaseTable,), {})
             table = self.new_table(T)
             table.get_df(target_indices=list(range(6)), chunk_size=chunk_size)
-            atable.ATable.add_column_function(
-                T, lambda self, index, row: 2 * row["square"], atable.ColumnProperties("double"))
+            enb.Table.add_column_function(
+                T, lambda self, index, row: 2 * row["square"], enb.tables.ColumnProperties("double"))
             table = self.new_table(T)
             df = table.get_df(target_indices=list(range(10)), chunk_size=chunk_size)
             assert (df["double"] == 2 * df["square"]).all()
@@ -402,8 +397,8 @@ class TestPersistenceStore(unittest.TestCase):
         T = type("T", (BaseTable,), {})
         table = self.new_table(T)
         table.get_df(target_indices=list(range(10)), chunk_size=4)
-        atable.ATable.add_column_function(
-            T, lambda self, index, row: 2 * row["square"], atable.ColumnProperties("double"))
+        enb.Table.add_column_function(
+            T, lambda self, index, row: 2 * row["square"], enb.tables.ColumnProperties("double"))
         table = self.new_table(T)
         table.get_df(target_indices=[2, 3])
         persisted = read_persistence(self.csv_path).set_index("i")
@@ -420,7 +415,7 @@ class TestPersistenceStore(unittest.TestCase):
         table = self.new_table()
         table.get_df(target_indices=list(range(6)), chunk_size=2)
 
-        class Fewer(atable.ATable, CountingMixin):
+        class Fewer(enb.Table, CountingMixin):
             def column_square(self, index, row):
                 return index * index
 
@@ -441,7 +436,7 @@ class TestPersistenceStore(unittest.TestCase):
         table = self.new_table()
         table.get_df(target_indices=list(range(6)), chunk_size=2)
 
-        class Fewer(atable.ATable, CountingMixin):
+        class Fewer(enb.Table, CountingMixin):
             def column_square(self, index, row):
                 return index * index
 
@@ -520,9 +515,9 @@ class TestPersistenceStore(unittest.TestCase):
 
     def test_resume_after_interruption(self):
         """A run killed between two checkpoints keeps all the completed chunks and never a partial one."""
-        self.addCleanup(setattr, ps, "LEFTOVER_AGE_SECONDS", ps.LEFTOVER_AGE_SECONDS)
-        ps.LEFTOVER_AGE_SECONDS = 0  # the killed run left old files, as far as the next writer cares
-        stores = ps._open_stores  # pylint: disable=protected-access
+        self.addCleanup(setattr, enb.tables._storage, "LEFTOVER_AGE_SECONDS", enb.tables._storage.LEFTOVER_AGE_SECONDS)
+        enb.tables._storage.LEFTOVER_AGE_SECONDS = 0  # the killed run left old files, as far as the next writer cares
+        stores = enb.tables._storage._open_stores  # pylint: disable=protected-access
 
         class Killed(BaseException):
             pass
@@ -533,7 +528,7 @@ class TestPersistenceStore(unittest.TestCase):
             table.get_df(target_indices=list(range(4)), chunk_size=2)
             table.export_csv()
             content = self.csv_bytes()
-            store = ps.get_store(self.folder, "__atable_index")
+            store = enb.tables._storage.get_store(self.folder, "__atable_index")
             calls = []
 
             def hook(name, calls=calls, stage=stage):
@@ -604,9 +599,9 @@ class TestPersistenceStore(unittest.TestCase):
         table = self.new_table(BaseTable)
         table.get_df(target_indices=list(range(4)))
         code = (
-            "import enb, enb.atable as atable\n"
-            "from enb.persistence_store import StoreLockedError\n"
-            "class T(atable.ATable):\n"
+            "import enb, enb.tables as tables\n"
+            "from enb.tables._storage import StoreLockedError\n"
+            "class T(tables.Table):\n"
             "    def column_square(self, index, row):\n"
             "        return index * index\n"
             f"t = T(index='i', csv_support_path={self.csv_path!r})\n"
@@ -629,7 +624,7 @@ class TestPersistenceStore(unittest.TestCase):
         old_csv = self.csv_bytes()
         expected = pd.read_csv(self.csv_path, low_memory=False)
         shutil.rmtree(self.folder)
-        ps._open_stores.clear()  # pylint: disable=protected-access
+        enb.tables._storage._open_stores.clear()  # pylint: disable=protected-access
         table = self.new_table()
         df = table.get_df(target_indices=list(range(4)))
         assert table.counts["checkpoint"] == 0, "complete rows: nothing computed"
@@ -652,7 +647,7 @@ class TestPersistenceStore(unittest.TestCase):
         with open(self.csv_path, "wb") as f:
             f.write(b"\n".join(lines + lines[2:4]))  # rows 1 and 2 duplicated
         shutil.rmtree(self.folder)
-        ps._open_stores.clear()  # pylint: disable=protected-access
+        enb.tables._storage._open_stores.clear()  # pylint: disable=protected-access
         table = self.new_table(BaseTable)
         df = table.get_df(target_indices=list(range(9)), chunk_size=3)
         assert len(df) == 9
@@ -681,15 +676,15 @@ class TestPersistenceStore(unittest.TestCase):
         """Tables and their methods are sent to parallel workers: the store must not travel with them."""
         table = self.new_table(BaseTable)
         table.get_df(target_indices=list(range(300)))
-        store = ps.get_store(self.folder, "__atable_index")
+        store = enb.tables._storage.get_store(self.folder, "__atable_index")
         assert len(store.keys()) == 300
         assert len(pickle.dumps(store)) < 2000
-        assert len(pickle.dumps(ps._open_stores)) < 4000  # pylint: disable=protected-access
+        assert len(pickle.dumps(enb.tables._storage._open_stores)) < 4000  # pylint: disable=protected-access
 
     def test_scope_not_kept_after_get_df(self):
         table = self.new_table()
         table.get_df(target_indices=list(range(4)), chunk_size=2)
-        assert id(table) not in atable._persistence_scope_depths  # pylint: disable=protected-access
+        assert id(table) not in enb.tables.table._persistence_scope_depths  # pylint: disable=protected-access
 
     def test_remove_persistence(self):
         table = self.new_table()
@@ -703,7 +698,7 @@ class TestPersistenceStore(unittest.TestCase):
 
 class TestSummaryTablePersistence(unittest.TestCase):
     def test_summary_table_chunks(self):
-        class Summary(atable.SummaryTable):
+        class Summary(enb.tables.SummaryTable):
             def column_mean_square(self, group_label, row):
                 return float(self.label_to_df[group_label]["square"].mean())
 
@@ -726,13 +721,13 @@ class TestSummaryTablePersistence(unittest.TestCase):
                 pd.testing.assert_frame_equal(results[chunk_size][1], results[None][1])
 
 
-class SquareTask(enb.experiment.ExperimentTask):
+class SquareTask(enb.experiments.ExperimentTask):
     def __init__(self, k):
         super().__init__(param_dict=dict(k=k))
 
 
-class SizeExperiment(enb.experiment.Experiment):
-    @atable.column_function("scaled_size")
+class SizeExperiment(enb.Experiment):
+    @enb.tables.column_function("scaled_size")
     def set_scaled_size(self, index, row):
         path, task = self.index_to_path_task(index)
         row[_column_name] = os.path.getsize(path) * task.param_dict["k"]
@@ -743,7 +738,7 @@ def make_raw_images(dir_path, count):
     paths = []
     for i in range(count):
         path = os.path.join(dir_path, f"img{i}-2x{4 + i}x{5 + i}_u8be.raw")
-        isets.dump_array_bsq(
+        enb.datasets.dump_array_bsq(
             array=random_state.randint(0, 255, size=(5 + i, 4 + i, 2)).astype(">u1"), file_or_path=path)
         paths.append(path)
     return paths
@@ -830,8 +825,8 @@ class RecordingTable(BaseTable, DispatchCountMixin):
     pass
 
 
-class AllNanTable(atable.ATable, DispatchCountMixin):
-    @atable.column_function("valid", nan_is_valid=True)
+class AllNanTable(enb.Table, DispatchCountMixin):
+    @enb.tables.column_function("valid", nan_is_valid=True)
     def set_valid(self, index, row):
         row["valid"] = float("nan")
 
@@ -855,7 +850,7 @@ class TestRowsAreNotDispatchedAgain(unittest.TestCase):
 
     def test_complete_rows_are_not_dispatched(self):
         for chunk_size in (None, 4):
-            shutil.rmtree(atable.persistence_folder_of(self.csv_path), ignore_errors=True)
+            shutil.rmtree(enb.tables.persistence_folder_of(self.csv_path), ignore_errors=True)
             df, dispatched = self.get_df(RecordingTable, list(range(10)), chunk_size=chunk_size)
             assert dispatched == list(range(10)), dispatched
             for _ in range(2):
@@ -876,8 +871,8 @@ class TestRowsAreNotDispatchedAgain(unittest.TestCase):
     def test_only_the_rows_with_missing_cells_are_dispatched(self):
         T = type("T", (RecordingTable,), {})
         self.get_df(T, list(range(10)))
-        atable.ATable.add_column_function(
-            T, lambda self, index, row: 2 * row["square"], atable.ColumnProperties("double"))
+        enb.Table.add_column_function(
+            T, lambda self, index, row: 2 * row["square"], enb.tables.ColumnProperties("double"))
         # The column added later is computed for the requested rows only
         _, dispatched = self.get_df(T, [2, 3])
         assert dispatched == [2, 3], dispatched
@@ -944,10 +939,10 @@ class TestGetDfAll(unittest.TestCase):
                 with open(os.path.join(data, name), "wb") as f:
                     f.write(b"abc")
             path = os.path.join(d, "persistence_FilePropertiesTable.csv")
-            table = enb.sets.FilePropertiesTable(base_dir=data, csv_support_path=path)
+            table = enb.datasets.FilePropertiesTable(base_dir=data, csv_support_path=path)
             self.assertEqual(len(table.get_df()), 2)
             os.remove(os.path.join(data, "y.raw"))        # no longer in the dataset, still stored
-            table = enb.sets.FilePropertiesTable(base_dir=data, csv_support_path=path)
+            table = enb.datasets.FilePropertiesTable(base_dir=data, csv_support_path=path)
             self.assertEqual(len(table.get_df(all=True, fill=False)), 2)
             with self.assertRaises(ValueError):
                 table.get_df(all=True)                      # fill defaults to True here
@@ -961,9 +956,9 @@ class TestSlowStepMessage(unittest.TestCase):
         import unittest.mock
         with unittest.mock.patch.object(enb.logger, "info") as info, \
                 unittest.mock.patch("builtins.print") as printed:
-            with atable.ATable._slow_step_message(atable.SLOW_STEP_MIN_ROWS - 1, "small"):
+            with enb.Table._slow_step_message(enb.tables.table.SLOW_STEP_MIN_ROWS - 1, "small"):
                 pass
-            with atable.ATable._slow_step_message(atable.SLOW_STEP_MIN_ROWS, "big"):
+            with enb.Table._slow_step_message(enb.tables.table.SLOW_STEP_MIN_ROWS, "big"):
                 pass
         info.assert_called_once_with("big...")
         printed.assert_not_called()

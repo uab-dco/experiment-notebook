@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the RAM-aware dispatching of rows (enb.ram_budget) and Experiment.dispatch_order.
+"""Tests for the RAM-aware dispatching of rows (enb.tables._ram_budget) and Experiment.dispatch_order.
 """
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/06"
@@ -14,11 +14,7 @@ from unittest import mock
 import pandas as pd
 
 import enb
-import enb.atable as atable
 from enb.config import options
-import enb.experiment
-import enb.ram_budget as ram_budget
-from enb import icompression
 from test_reuse_row_context import OptionContext
 from codec_implementations import trivial_codecs
 
@@ -71,7 +67,7 @@ class FakeMeter:
 
 def measured_model(footprint):
     """A model that already knows what the rows need."""
-    model = ram_budget.MemoryModel()
+    model = enb.tables._ram_budget.MemoryModel()
     model.observe(None, 0, footprint)
     return model
 
@@ -84,7 +80,7 @@ class DispatcherCase(unittest.TestCase):
         starters = [(lambda i=i, f=f: FakeFuture(i, f, polls)) for i, f in enumerate(footprints)]
         kwargs.setdefault("footprint_of", lambda future: future.footprint)
         with mock.patch.object(enb.parallel, "get_completed_pending_ids", fake_get_completed_pending_ids):
-            return ram_budget.dispatch_within_budget(starters, sizes or [0] * len(footprints), target,
+            return enb.tables._ram_budget.dispatch_within_budget(starters, sizes or [0] * len(footprints), target,
                                                      meter=meter or FakeMeter(), **kwargs)
 
 
@@ -112,7 +108,7 @@ class TestDispatch(DispatcherCase):
 
     def test_the_average_use_is_that_of_the_rows_that_are_computing(self):
         """Queued rows use no RAM: they must not make the running ones look smaller."""
-        with mock.patch.object(ram_budget, "RAMP_SECONDS", 1e-9):
+        with mock.patch.object(enb.tables._ram_budget, "RAMP_SECONDS", 1e-9):
             self.dispatch([20 * GB] * 12, 100 * GB, polls=5, workers=2)
         self.assertLessEqual(max(FakeFuture.concurrency), 3)
 
@@ -129,17 +125,17 @@ class TestDispatch(DispatcherCase):
             clock[0] += 1
             return clock[0]
 
-        with mock.patch.object(ram_budget, "RAMP_SECONDS", 5), mock.patch.object(ram_budget.time, "time", tick):
+        with mock.patch.object(enb.tables._ram_budget, "RAMP_SECONDS", 5), mock.patch.object(enb.tables._ram_budget.time, "time", tick):
             self.dispatch([GB] * 30, 1000 * GB, polls=40)
         self.assertGreater(max(FakeFuture.concurrency), 8)  # long rows do not keep the rest waiting
 
     def test_the_ram_used_by_the_running_rows_limits_the_unmeasured_ones(self):
-        with mock.patch.object(ram_budget, "RAMP_SECONDS", 1e-9):  # no limit from the number of unmeasured rows
+        with mock.patch.object(enb.tables._ram_budget, "RAMP_SECONDS", 1e-9):  # no limit from the number of unmeasured rows
             self.dispatch([40 * GB] * 8, 100 * GB, polls=5)
         self.assertLessEqual(FakeFuture.peak, 80 * GB)
 
     def test_ram_expected_but_not_used_yet_is_counted(self):
-        state = {"model": ram_budget.MemoryModel()}
+        state = {"model": enb.tables._ram_budget.MemoryModel()}
         state["model"].observe(None, 0, 30 * GB)
         self.dispatch([30 * GB] * 9, 100 * GB, state=state, meter=FakeMeter(visible=False))
         self.assertEqual(2, max(FakeFuture.concurrency))  # 3 rows of 33 GiB fit, although nothing is used yet
@@ -186,7 +182,7 @@ class TestDispatch(DispatcherCase):
                 return True
 
         with mock.patch.object(enb.parallel, "get_completed_pending_ids", lambda ids, timeout=0: (list(ids), [])):
-            ram_budget.dispatch_within_budget([Quick] * 20000, [3000] * 20000, 100 * GB, meter=FakeMeter(),
+            enb.tables._ram_budget.dispatch_within_budget([Quick] * 20000, [3000] * 20000, 100 * GB, meter=FakeMeter(),
                                               footprint_of=lambda future: 0, on_calibration=reports.append)
         self.assertTrue(0 < len(reports) < 50)
         for report in reports:
@@ -206,7 +202,7 @@ class TestSharedPeaks(DispatcherCase):
 
     def concurrency(self, typical, swap):
         FakeFuture.running, FakeFuture.concurrency = {}, []  # several dispatches per test
-        model = ram_budget.MemoryModel()
+        model = enb.tables._ram_budget.MemoryModel()
         for _ in range(200):
             model.observe(None, 0, 8 * GB, typical)
         self.dispatch([8 * GB] * 40, 80 * GB, state=dict(model=model), meter=self.SwapMeter(swap, visible=False),
@@ -223,9 +219,9 @@ class TestSharedPeaks(DispatcherCase):
         self.assertEqual(sum_of_peaks + 1, self.concurrency(typical=4 * GB, swap=2 * 9 * GB))
 
     def test_the_discount(self):
-        self.assertEqual(0, ram_budget._unshared_ram(4 * GB, 16 * GB ** 2, 100 * GB))  # one row: its peak
-        self.assertAlmostEqual(3 * 4 * GB, ram_budget._unshared_ram(9 * 4 * GB, 9 * (4 * GB) ** 2, 100 * GB), delta=1)
-        self.assertEqual(GB, ram_budget._unshared_ram(9 * 4 * GB, 9 * (4 * GB) ** 2, GB))
+        self.assertEqual(0, enb.tables._ram_budget._unshared_ram(4 * GB, 16 * GB ** 2, 100 * GB))  # one row: its peak
+        self.assertAlmostEqual(3 * 4 * GB, enb.tables._ram_budget._unshared_ram(9 * 4 * GB, 9 * (4 * GB) ** 2, 100 * GB), delta=1)
+        self.assertEqual(GB, enb.tables._ram_budget._unshared_ram(9 * 4 * GB, 9 * (4 * GB) ** 2, GB))
 
     def test_what_the_workers_keep_adds_to_the_ram_in_use_with_no_rows(self):
         # the workers keep 4 GB more after their first row, which the next ones do not need again
@@ -243,7 +239,7 @@ class TestSharedPeaks(DispatcherCase):
 
                 starters = [(lambda i=i: FakeFuture(i, 8 * GB, 2 + i % 7)) for i in range(80)]
                 with mock.patch.object(enb.parallel, "get_completed_pending_ids", fake_get_completed_pending_ids):
-                    ram_budget.dispatch_within_budget(
+                    enb.tables._ram_budget.dispatch_within_budget(
                         starters, [0] * 80, 100 * GB, state=dict(model=measured_model(8 * GB)), meter=meter,
                         footprint_of=lambda future: 8 * GB, details_of=details)
                 # 11 rows of 8.8 GB fit in 100 GB, and only 6 once the workers keep 40 GB
@@ -253,12 +249,12 @@ class TestSharedPeaks(DispatcherCase):
 class TestWhyRowsAreHeld(DispatcherCase):
     def reasons(self, footprints, **kwargs):
         reports = []
-        with mock.patch.object(ram_budget, "REPORT_PERIOD", 0):
+        with mock.patch.object(enb.tables._ram_budget, "REPORT_PERIOD", 0):
             self.dispatch(footprints, kwargs.pop("target", 100 * GB), on_calibration=reports.append, **kwargs)
         return {report["hold"] for report in reports}
 
     def test_each_reason_is_told(self):
-        Status = enb.reporting.Status
+        Status = enb._console.reporting.Status
         self.assertEqual({None, Status.MEASURING}, self.reasons([GB] * 4))
         FakeFuture.running = {}
         self.assertEqual({None, Status.RAM_FULL},
@@ -282,9 +278,9 @@ class TestDispatchSpeed(unittest.TestCase):
         rows = 100000
         start = time.time()
         with mock.patch.object(enb.parallel, "get_completed_pending_ids", lambda ids, timeout=0: (list(ids), [])):
-            futures = ram_budget.dispatch_within_budget(
+            futures = enb.tables._ram_budget.dispatch_within_budget(
                 [Quick] * rows, [3000 + i % 7000 for i in range(rows)], 100 * GB,
-                meter=ram_budget.MemoryMeter(), footprint_of=lambda future: 0)
+                meter=enb.tables._ram_budget.MemoryMeter(), footprint_of=lambda future: 0)
         self.assertEqual(rows, len(futures))
         self.assertLess(time.time() - start, 5)
 
@@ -293,7 +289,7 @@ class TestMemoryModel(unittest.TestCase):
     def test_a_fixed_cost_on_small_inputs_is_not_taken_as_a_ratio(self):
         """A codec needs about the same 4 GiB for any small input: that must not be read as a huge expansion factor
         and applied to larger inputs."""
-        model = ram_budget.MemoryModel()
+        model = enb.tables._ram_budget.MemoryModel()
         for size in (MB, 2 * MB, 3 * MB):
             model.observe("codec", size, 4 * GB)
         self.assertAlmostEqual(4.4 * GB, model.estimate("codec", 2 * MB), delta=0.1 * GB)
@@ -301,7 +297,7 @@ class TestMemoryModel(unittest.TestCase):
         self.assertGreaterEqual(model.estimate("codec", GB), 4.4 * GB)
 
     def test_a_fixed_part_plus_a_proportional_part_is_learned(self):
-        model = ram_budget.MemoryModel()
+        model = enb.tables._ram_budget.MemoryModel()
         for size in (10 * MB, 100 * MB, 400 * MB, GB):
             model.observe("k", size, 4 * GB + 10 * size)
         for size in (10 * MB, 200 * MB, GB, 2 * GB):
@@ -311,19 +307,19 @@ class TestMemoryModel(unittest.TestCase):
             self.assertLessEqual(estimate, 1.4 * needed)
 
     def test_what_was_needed_for_smaller_inputs_is_expected_again(self):
-        model = ram_budget.MemoryModel()
+        model = enb.tables._ram_budget.MemoryModel()
         model.observe("k", MB, 9 * GB)
         model.observe("k", 100 * MB, 2 * GB)
         self.assertGreaterEqual(model.estimate("k", 50 * MB), 9 * GB)
 
     def test_extrapolation_is_at_most_proportional(self):
-        model = ram_budget.MemoryModel()
+        model = enb.tables._ram_budget.MemoryModel()
         model.observe("k", 100 * MB, GB)
         model.observe("k", 200 * MB, 4 * GB)  # a steep line between close sizes
         self.assertLessEqual(model.estimate("k", 2000 * MB), 1.1 * 40 * GB + 1)
 
     def test_sizes_not_measured_yet(self):
-        model = ram_budget.MemoryModel()
+        model = enb.tables._ram_budget.MemoryModel()
         self.assertEqual(MB, model.estimate("k", MB))  # small inputs: their size
         self.assertEqual(4 * 200 * MB, model.estimate("k", 200 * MB))  # big inputs are assumed to expand
         model.observe("k", 10 * MB, GB)
@@ -332,7 +328,7 @@ class TestMemoryModel(unittest.TestCase):
         self.assertFalse(model.is_measured("other", MB))
 
     def test_min_ram_scale_is_a_lower_bound(self):
-        model = ram_budget.MemoryModel()
+        model = enb.tables._ram_budget.MemoryModel()
         self.assertEqual(8 * GB, model.estimate("k", GB, min_scale=8))
         model.observe("k", GB, 2 * GB)
         self.assertEqual(8 * GB, model.estimate("k", GB, min_scale=8))
@@ -340,7 +336,7 @@ class TestMemoryModel(unittest.TestCase):
 
 class TestFirstRows(unittest.TestCase):
     def test_the_first_row_of_a_worker_only_counts_while_there_is_nothing_else(self):
-        model = ram_budget.MemoryModel()
+        model = enb.tables._ram_budget.MemoryModel()
         model.observe("k", GB, 9 * GB, first=True)
         self.assertTrue(model.is_measured("k", GB))
         self.assertAlmostEqual(1.1 * 9 * GB, model.estimate("k", GB), delta=1)
@@ -352,13 +348,13 @@ class TestFirstRows(unittest.TestCase):
         self.assertAlmostEqual(1.1 * 5 * GB, model.estimate("k", GB), delta=1)
 
     def test_a_first_row_counts_if_the_others_needed_nothing(self):
-        model = ram_budget.MemoryModel()
+        model = enb.tables._ram_budget.MemoryModel()
         model.observe("k", GB, 0)
         self.assertTrue(model.observe("k", GB, 9 * GB, first=True))
         self.assertAlmostEqual(1.1 * 9 * GB, model.estimate("k", GB), delta=1)
 
     def test_typical_ratio(self):
-        model = ram_budget.MemoryModel()
+        model = enb.tables._ram_budget.MemoryModel()
         self.assertEqual(1.0, model.typical_ratio("k", GB))
         for _ in range(100):
             model.observe("k", GB, 8 * GB, 4 * GB)
@@ -373,18 +369,18 @@ class TestMeasuringRows(unittest.TestCase):
     """What a worker measures for each row (in this process here)."""
 
     def setUp(self):
-        patcher = mock.patch.object(ram_budget, "SAMPLE_PERIOD", 0.05)
+        patcher = mock.patch.object(enb.tables._ram_budget, "SAMPLE_PERIOD", 0.05)
         patcher.start()
         self.addCleanup(patcher.stop)
-        sys.__dict__.pop(ram_budget.SAMPLER_ATTRIBUTE, None)
-        self.addCleanup(sys.__dict__.pop, ram_budget.SAMPLER_ATTRIBUTE, None)
+        sys.__dict__.pop(enb.tables._ram_budget.SAMPLER_ATTRIBUTE, None)
+        self.addCleanup(sys.__dict__.pop, enb.tables._ram_budget.SAMPLER_ATTRIBUTE, None)
 
     def footprint(self, compute):
         def row():
             compute()
             return pd.Series({"a": 1})
 
-        return ram_budget.run_measured(row).attrs[ram_budget.FOOTPRINT_ATTRIBUTE]
+        return enb.tables._ram_budget.run_measured(row).attrs[enb.tables._ram_budget.FOOTPRINT_ATTRIBUTE]
 
     def test_the_peak_of_the_row_is_measured(self):
         def compute():
@@ -406,7 +402,7 @@ class TestMeasuringRows(unittest.TestCase):
             compute()
             return pd.Series({"a": 1})
 
-        return ram_budget.run_measured(row).attrs
+        return enb.tables._ram_budget.run_measured(row).attrs
 
     def test_what_the_worker_already_held_is_not_part_of_the_next_rows(self):
         kept = []
@@ -416,18 +412,18 @@ class TestMeasuringRows(unittest.TestCase):
             time.sleep(0.7)
 
         first = self.attributes(keeps)
-        self.assertTrue(first[ram_budget.FIRST_ROW_ATTRIBUTE])
-        self.assertGreater(first[ram_budget.RETAINED_ATTRIBUTE], 200 * MB)
+        self.assertTrue(first[enb.tables._ram_budget.FIRST_ROW_ATTRIBUTE])
+        self.assertGreater(first[enb.tables._ram_budget.RETAINED_ATTRIBUTE], 200 * MB)
         second = self.attributes(lambda: time.sleep(0.7))
-        self.assertFalse(second[ram_budget.FIRST_ROW_ATTRIBUTE])
-        self.assertLess(second[ram_budget.FOOTPRINT_ATTRIBUTE], 100 * MB)
-        self.assertLess(abs(second[ram_budget.RETAINED_ATTRIBUTE]), 100 * MB)
+        self.assertFalse(second[enb.tables._ram_budget.FIRST_ROW_ATTRIBUTE])
+        self.assertLess(second[enb.tables._ram_budget.FOOTPRINT_ATTRIBUTE], 100 * MB)
+        self.assertLess(abs(second[enb.tables._ram_budget.RETAINED_ATTRIBUTE]), 100 * MB)
 
         def releases():
             kept.clear()
             time.sleep(0.7)
 
-        self.assertLess(self.attributes(releases)[ram_budget.RETAINED_ATTRIBUTE], -200 * MB)
+        self.assertLess(self.attributes(releases)[enb.tables._ram_budget.RETAINED_ATTRIBUTE], -200 * MB)
 
     def test_the_typical_ram_of_a_row_is_its_average(self):
         def short_peak():
@@ -438,30 +434,30 @@ class TestMeasuringRows(unittest.TestCase):
             time.sleep(1.5)
 
         attributes = self.attributes(short_peak)
-        self.assertGreater(attributes[ram_budget.FOOTPRINT_ATTRIBUTE], 200 * MB)
-        self.assertLess(attributes[ram_budget.TYPICAL_ATTRIBUTE], 150 * MB)
+        self.assertGreater(attributes[enb.tables._ram_budget.FOOTPRINT_ATTRIBUTE], 200 * MB)
+        self.assertLess(attributes[enb.tables._ram_budget.TYPICAL_ATTRIBUTE], 150 * MB)
         # with too few samples, the peak
-        with mock.patch.object(ram_budget, "MIN_TYPICAL_SAMPLES", 10 ** 6):
+        with mock.patch.object(enb.tables._ram_budget, "MIN_TYPICAL_SAMPLES", 10 ** 6):
             attributes = self.attributes(short_peak)
-        self.assertEqual(attributes[ram_budget.FOOTPRINT_ATTRIBUTE], attributes[ram_budget.TYPICAL_ATTRIBUTE])
+        self.assertEqual(attributes[enb.tables._ram_budget.FOOTPRINT_ATTRIBUTE], attributes[enb.tables._ram_budget.TYPICAL_ATTRIBUTE])
 
     def test_short_rows_are_not_sampled(self):
         self.assertEqual(0, self.footprint(lambda: None))
 
     def test_results_without_attributes_are_returned_unchanged(self):
         error = ValueError("x")
-        self.assertIs(error, ram_budget.run_measured(lambda: error))
+        self.assertIs(error, enb.tables._ram_budget.run_measured(lambda: error))
 
         class Failed:
             def get(self):
                 raise error
 
-        self.assertIsNone(ram_budget.result_footprint(Failed()))
+        self.assertIsNone(enb.tables._ram_budget.result_footprint(Failed()))
 
 
 class TestMemoryMeter(unittest.TestCase):
     def test_readings(self):
-        meter = ram_budget.MemoryMeter()
+        meter = enb.tables._ram_budget.MemoryMeter()
         self.assertGreater(meter.used(), 0)
         self.assertGreater(meter.host_available(), 0)
         self.assertLessEqual(meter.used(), meter.host_total)
@@ -475,14 +471,14 @@ class TestMemoryMeter(unittest.TestCase):
                 with open(os.path.join(directory, name), "w") as f:
                     f.write(text)
             with mock.patch("psutil.swap_memory", lambda: mock.Mock(used=7 * GB, free=100 * GB)):
-                meter = ram_budget.MemoryMeter()
+                meter = enb.tables._ram_budget.MemoryMeter()
                 meter._cgroup_dir, meter._read_at = directory, 0
                 self.assertEqual(49 * GB, meter.used())
                 self.assertEqual(3 * GB, meter.swap_free())  # what the cgroup may still use
         # without a cgroup limit
         with mock.patch("psutil.swap_memory", lambda: mock.Mock(used=11 * GB, free=5 * GB)), \
                 mock.patch("psutil.virtual_memory", lambda: mock.Mock(total=100 * GB, available=40 * GB)):
-            meter = ram_budget.MemoryMeter()
+            meter = enb.tables._ram_budget.MemoryMeter()
             meter._cgroup_dir = None
             self.assertEqual(60 * GB, meter.used())
             self.assertEqual(5 * GB, meter.swap_free())
@@ -490,10 +486,10 @@ class TestMemoryMeter(unittest.TestCase):
     def test_the_memory_of_a_process_includes_what_is_swapped_out(self):
         rollup = "Rss: 300 kB\nPss: 200 kB\nSwap: 150 kB\nSwapPss: 100 kB\n"
         with mock.patch("builtins.open", mock.mock_open(read_data=rollup)):
-            self.assertEqual(300 * 1024, ram_budget._process_memory(1))
+            self.assertEqual(300 * 1024, enb.tables._ram_budget._process_memory(1))
 
     def test_the_target_is_a_fraction_of_the_ram_within_the_cgroup_limit(self):
-        meter = ram_budget.MemoryMeter()
+        meter = enb.tables._ram_budget.MemoryMeter()
         meter.host_total, meter.cgroup_limit = 100 * GB, None
         self.assertEqual(90 * GB, meter.target(0.9))
         meter.cgroup_limit = 95 * GB
@@ -503,66 +499,66 @@ class TestMemoryMeter(unittest.TestCase):
 
 class TestMinRamScaleParameter(unittest.TestCase):
     def setUp(self):
-        ram_budget._deprecation_issued[0] = False
+        enb.tables._ram_budget._deprecation_issued[0] = False
 
     def test_defaults_and_new_name(self):
-        self.assertEqual((options.ram_fraction, options.min_ram_scale), ram_budget.validate_parameters(None, None))
-        self.assertEqual((0.5, 7.0), ram_budget.validate_parameters(0.5, 7))
-        self.assertFalse(ram_budget._deprecation_issued[0])
+        self.assertEqual((options.ram_fraction, options.min_ram_scale), enb.tables._ram_budget.validate_parameters(None, None))
+        self.assertEqual((0.5, 7.0), enb.tables._ram_budget.validate_parameters(0.5, 7))
+        self.assertFalse(enb.tables._ram_budget._deprecation_issued[0])
         with self.assertRaises(ValueError):
-            ram_budget.validate_parameters(0.5, -1)
+            enb.tables._ram_budget.validate_parameters(0.5, -1)
 
     def test_old_name_works_with_one_warning(self):
         with mock.patch.object(enb.logger, "warn") as warn:
-            self.assertEqual((0.5, 3.0), ram_budget.validate_parameters(0.5, input_ram_scale=3))
-            self.assertEqual((0.5, 4.0), ram_budget.validate_parameters(0.5, input_ram_scale=4))
+            self.assertEqual((0.5, 3.0), enb.tables._ram_budget.validate_parameters(0.5, input_ram_scale=3))
+            self.assertEqual((0.5, 4.0), enb.tables._ram_budget.validate_parameters(0.5, input_ram_scale=4))
         self.assertEqual(1, warn.call_count)
         self.assertIn("min_ram_scale", warn.call_args[0][0])
         with mock.patch.object(enb.logger, "warn"):
-            self.assertEqual((0.5, 2.0), ram_budget.validate_parameters(0.5, 2, 2))
+            self.assertEqual((0.5, 2.0), enb.tables._ram_budget.validate_parameters(0.5, 2, 2))
             with self.assertRaisesRegex(ValueError, "different values"):
-                ram_budget.validate_parameters(0.5, 2, 3)
+                enb.tables._ram_budget.validate_parameters(0.5, 2, 3)
 
     def test_tables_accept_both_names(self):
-        table = atable.ATable(index="i", min_ram_scale=6)
+        table = enb.tables.Table(index="i", min_ram_scale=6)
         self.assertEqual(6.0, table.min_ram_scale)
         self.assertEqual(6.0, table.input_ram_scale)
         with mock.patch.object(enb.logger, "warn"):
-            self.assertEqual(5.0, atable.ATable(index="i", input_ram_scale=5).min_ram_scale)
+            self.assertEqual(5.0, enb.tables.Table(index="i", input_ram_scale=5).min_ram_scale)
 
 
 class TestParameters(unittest.TestCase):
     def test_defaults_and_validation(self):
-        self.assertEqual(ram_budget.validate_parameters(None, None), (0.9, 1.0))
-        self.assertEqual(ram_budget.validate_parameters(0.5, 2), (0.5, 2.0))
+        self.assertEqual(enb.tables._ram_budget.validate_parameters(None, None), (0.9, 1.0))
+        self.assertEqual(enb.tables._ram_budget.validate_parameters(0.5, 2), (0.5, 2.0))
         with self.assertRaises(ValueError):
-            ram_budget.validate_parameters(-0.1, 1)
+            enb.tables._ram_budget.validate_parameters(-0.1, 1)
         with self.assertRaises(ValueError):
-            ram_budget.validate_parameters(0.8, -1)
+            enb.tables._ram_budget.validate_parameters(0.8, -1)
 
     def test_options_give_the_defaults(self):
         old = (options.ram_fraction, options.input_ram_scale)
         try:
             options.ram_fraction, options.input_ram_scale = 0.3, 4
-            self.assertEqual(ram_budget.validate_parameters(None, None), (0.3, 4.0))
-            self.assertEqual(ram_budget.validate_parameters(0.5, None), (0.5, 4.0))
+            self.assertEqual(enb.tables._ram_budget.validate_parameters(None, None), (0.3, 4.0))
+            self.assertEqual(enb.tables._ram_budget.validate_parameters(0.5, None), (0.5, 4.0))
         finally:
             options.ram_fraction, options.input_ram_scale = old
 
     def test_available_ram_is_positive(self):
-        self.assertGreater(ram_budget.available_ram_bytes(), 0)
+        self.assertGreater(enb.tables._ram_budget.available_ram_bytes(), 0)
 
     def test_in_target_order(self):
         indices = [("a", "t1"), ("a", "t2"), ("b", "t1"), ("b", "t2")]
-        locs = [atable.indices_to_internal_loc(i) for i in indices]
+        locs = [enb.tables.indices_to_internal_loc(i) for i in indices]
         needed = {locs[2], locs[1]}
-        self.assertEqual(atable.ATable._in_target_order(indices, locs, needed), [("a", "t2"), ("b", "t1")])
+        self.assertEqual(enb.Table._in_target_order(indices, locs, needed), [("a", "t2"), ("b", "t1")])
 
 
-class PlainExperiment(enb.experiment.Experiment):
+class PlainExperiment(enb.Experiment):
     fake_target = None
 
-    @atable.column_function("path_len")
+    @enb.tables.column_function("path_len")
     def set_path_len(self, index, row):
         row[_column_name] = len(index[0])
 
@@ -572,7 +568,7 @@ class PlainExperiment(enb.experiment.Experiment):
 
 class TestExperiments(OptionContext):
     def tasks(self):
-        return [enb.experiment.ExperimentTask(param_dict=dict(p=p)) for p in (1, 2, 3)]
+        return [enb.experiments.ExperimentTask(param_dict=dict(p=p)) for p in (1, 2, 3)]
 
     def make_experiment(self, name, **kwargs):
         persistence = os.path.join(self.tmp, name)
@@ -591,14 +587,14 @@ class TestExperiments(OptionContext):
 
     def test_target_and_kind_of_row(self):
         exp = self.make_experiment("budget", ram_fraction=0.5, min_ram_scale=0.5)
-        meter = ram_budget.MemoryMeter()
+        meter = enb.tables._ram_budget.MemoryMeter()
         self.assertAlmostEqual(meter.target(0.5), exp._ram_target_bytes(), delta=1)
         path = exp.target_file_paths[0]
         self.assertEqual(exp.row_input_bytes((path, "task")), os.path.getsize(os.path.join(options.project_root, path)))
         keys = {exp.row_ram_key((path, task.name)) for task in exp.tasks}
         self.assertEqual({"PlainExperiment:ExperimentTask"}, keys)  # the class of the task, whatever its parameters
         self.assertEqual("PlainExperiment:None", exp.row_ram_key((path, "unknown")))
-        self.assertEqual("DispatcherCase", type("DispatcherCase", (atable.ATable,), {})(index="i").row_ram_key(3))
+        self.assertEqual("DispatcherCase", type("DispatcherCase", (enb.Table,), {})(index="i").row_ram_key(3))
         exp.ram_fraction = 0
         self.assertIsNone(exp._ram_target_bytes())
 
@@ -621,7 +617,7 @@ class TestExperiments(OptionContext):
         self.assertEqual(exp.row_input_bytes(("not a path", 1)), 0)
 
     def test_rows_are_measured_and_learned_in_a_real_run(self):
-        class PathTable(atable.ATable):
+        class PathTable(enb.Table):
             def column_size(self, index, row):
                 return os.path.getsize(index)
 
@@ -647,7 +643,7 @@ class TestExperiments(OptionContext):
     def test_compression_experiment_accepts_parameters(self):
         persistence = os.path.join(self.tmp, "comp")
         os.makedirs(persistence)
-        exp = icompression.LosslessCompressionExperiment(
+        exp = enb.compression.LosslessCompressionExperiment(
             codecs=[trivial_codecs.TrivialLosslessCodec()], dataset_paths=self.make_images(),
             csv_experiment_path=os.path.join(persistence, "e.csv"),
             csv_dataset_path=os.path.join(persistence, "d.csv"),

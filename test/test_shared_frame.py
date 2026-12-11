@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of enb.shared_frame: sharing a DataFrame with workers through an Arrow file (pool) or the object store (ray)."""
+"""Tests of enb.parallel: sharing a DataFrame with workers through an Arrow file (pool) or the object store (ray)."""
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/10/21"
 
@@ -19,7 +19,8 @@ import pandas as pd
 
 import enb
 import enb.parallel
-from enb.shared_frame import SharedFrame, SharedHandle, remove_orphaned_files
+from enb.parallel import SharedFrame, SharedHandle
+from enb.parallel._shared_frame import remove_orphaned_files
 
 
 def mixed_frame():
@@ -151,7 +152,7 @@ class TestSharedFrame(unittest.TestCase):
         script = textwrap.dedent('''
             import sys, time
             import pandas as pd
-            from enb.shared_frame import SharedFrame
+            from enb.parallel import SharedFrame
             with SharedFrame(pd.DataFrame({"a": range(100)}), use_ray=False) as shared:
                 sys.stdout.write(shared.handle().path + "\\n"); sys.stdout.flush()
                 if sys.argv[1] == "wait":

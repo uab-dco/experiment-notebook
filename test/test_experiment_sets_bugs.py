@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for bugs found in enb.experiment and enb.sets.
+"""Regression tests for bugs found in enb.experiments and enb.datasets.
 """
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/10/20"
@@ -9,9 +9,6 @@ import tempfile
 import unittest
 
 import enb
-import enb.atable
-import enb.sets
-import enb.experiment
 from enb.config import options
 
 
@@ -45,11 +42,11 @@ class TestSharedDatasetInfoTable(TmpDatasetCase):
         """The first Experiment turned ignored_columns into a set and the second one
         raised TypeError (set + list)."""
         path = self.make_file("a.raw")
-        table = enb.sets.FilePropertiesTable(
+        table = enb.datasets.FilePropertiesTable(
             csv_support_path=os.path.join(self.persistence_dir, "shared.csv"))
         for name in ("e1", "e2"):
-            exp = enb.experiment.Experiment(
-                tasks=[enb.experiment.ExperimentTask()], dataset_paths=[path],
+            exp = enb.Experiment(
+                tasks=[enb.experiments.ExperimentTask()], dataset_paths=[path],
                 csv_experiment_path=os.path.join(self.persistence_dir, f"{name}.csv"),
                 dataset_info_table=table)
             df = exp.get_df()
@@ -57,7 +54,7 @@ class TestSharedDatasetInfoTable(TmpDatasetCase):
             self.assertEqual(df["size_bytes"].iloc[0], 3)
 
 
-class WriteXVersionTable(enb.sets.FileVersionTable):
+class WriteXVersionTable(enb.datasets.FileVersionTable):
     def version(self, input_path, output_path, row):
         with open(output_path, "wb") as output_file:
             output_file.write(b"x")
@@ -72,14 +69,14 @@ class TestVersionSubdirs(TmpDatasetCase):
         table = WriteXVersionTable(
             version_base_dir=version_dir, original_base_dir=self.dataset_dir,
             csv_support_path=os.path.join(self.persistence_dir, "v.csv"))
-        df = table.get_df(target_indices=[enb.atable.get_canonical_path(p) for p in paths])
+        df = table.get_df(target_indices=[enb.tables.get_canonical_path(p) for p in paths])
         self.assertEqual(len(df), 2)
         for relative_path in ("a.raw", os.path.join("sub", "b.raw")):
             with open(os.path.join(version_dir, relative_path), "rb") as versioned_file:
                 self.assertEqual(versioned_file.read(), b"x")
 
 
-class NoOutputVersionTable(enb.sets.FileVersionTable):
+class NoOutputVersionTable(enb.datasets.FileVersionTable):
     def version(self, input_path, output_path, row):
         pass
 
@@ -91,22 +88,22 @@ class TestCheckGeneratedFiles(TmpDatasetCase):
 
     def test_missing_output_fails_by_default(self):
         """check_generated_files (True by default) was stored but never checked."""
-        path = enb.atable.get_canonical_path(self.make_file("a.raw"))
+        path = enb.tables.get_canonical_path(self.make_file("a.raw"))
         old_verbose = options.verbose
         options.verbose = -1
         try:
-            with self.assertRaises(enb.atable.ColumnFailedError):
+            with self.assertRaises(enb.tables.ColumnFailedError):
                 self.table(NoOutputVersionTable).get_df(target_indices=[path])
         finally:
             options.verbose = old_verbose
 
     def test_missing_output_is_accepted_when_not_checking(self):
-        path = enb.atable.get_canonical_path(self.make_file("a.raw"))
+        path = enb.tables.get_canonical_path(self.make_file("a.raw"))
         df = self.table(NoOutputVersionTable, check_generated_files=False).get_df(target_indices=[path])
         self.assertEqual(len(df), 1)
 
     def test_produced_output_passes_the_check(self):
-        path = enb.atable.get_canonical_path(self.make_file("a.raw"))
+        path = enb.tables.get_canonical_path(self.make_file("a.raw"))
         df = self.table(WriteXVersionTable).get_df(target_indices=[path])
         self.assertEqual(len(df), 1)
 
@@ -157,41 +154,41 @@ class TestVersionedPaths(TmpDatasetCase):
         # A sibling dir sharing the prefix used to fail an assertion
         sibling = os.path.join(self.tmp, "ver2", "f.raw")
         self.assertEqual(table.get_relative_path(sibling), sibling[1:])
-        self.assertEqual(enb.sets._replace_base_dir(inside, version, original),
+        self.assertEqual(enb.datasets.files._replace_base_dir(inside, version, original),
                          os.path.join(original, "c1", "f.raw"))
-        self.assertEqual(enb.sets._replace_base_dir(sibling, version, original), sibling)
-        self.assertEqual(enb.sets._replace_base_dir(version, version, original), original)
+        self.assertEqual(enb.datasets.files._replace_base_dir(sibling, version, original), sibling)
+        self.assertEqual(enb.datasets.files._replace_base_dir(version, version, original), original)
 
 
 class TestTaskNameCollisions(TmpDatasetCase):
     def experiment(self, tasks):
-        return enb.experiment.Experiment(
+        return enb.Experiment(
             tasks=tasks, dataset_paths=[self.make_file("a.raw")],
             csv_experiment_path=os.path.join(self.persistence_dir, "e.csv"),
             csv_dataset_path=os.path.join(self.persistence_dir, "d.csv"))
 
     def test_different_tasks_with_the_same_name_are_rejected(self):
         """dict(a="1_b=2") and dict(a="1", b="2") have the same name: one of them used to be dropped silently."""
-        first = enb.experiment.ExperimentTask(param_dict=dict(a="1_b=2"))
-        second = enb.experiment.ExperimentTask(param_dict=dict(a="1", b="2"))
+        first = enb.experiments.ExperimentTask(param_dict=dict(a="1_b=2"))
+        second = enb.experiments.ExperimentTask(param_dict=dict(a="1", b="2"))
         self.assertEqual(first.name, second.name)
         with self.assertRaises(ValueError) as context:
             self.experiment([first, second])
         self.assertIn(first.name, str(context.exception))
 
     def test_equal_tasks_and_different_names_are_accepted(self):
-        equal = [enb.experiment.ExperimentTask(param_dict=dict(a=1)),
-                 enb.experiment.ExperimentTask(param_dict=dict(a=1))]
+        equal = [enb.experiments.ExperimentTask(param_dict=dict(a=1)),
+                 enb.experiments.ExperimentTask(param_dict=dict(a=1))]
         self.assertEqual(list(self.experiment(equal).tasks_by_name), [equal[0].name])
-        different = [enb.experiment.ExperimentTask(param_dict=dict(a=1)),
-                     enb.experiment.ExperimentTask(param_dict=dict(a=2))]
+        different = [enb.experiments.ExperimentTask(param_dict=dict(a=1)),
+                     enb.experiments.ExperimentTask(param_dict=dict(a=2))]
         self.assertEqual(len(self.experiment(different).tasks_by_name), 2)
 
 
 class TestTaskFamilies(TmpDatasetCase):
     def experiment(self, task_families):
-        return enb.experiment.Experiment(
-            tasks=[enb.experiment.ExperimentTask(param_dict=dict(a=1))],
+        return enb.Experiment(
+            tasks=[enb.experiments.ExperimentTask(param_dict=dict(a=1))],
             dataset_paths=[self.make_file("a.raw")],
             task_families=task_families,
             csv_experiment_path=os.path.join(self.persistence_dir, "e.csv"),
@@ -202,12 +199,12 @@ class TestTaskFamilies(TmpDatasetCase):
         self.assertEqual(self.experiment([]).task_name_to_family_label, {})
 
     def test_valid_family_sets_labels(self):
-        family = enb.experiment.TaskFamily(label="fam", task_names=["x", "y"])
+        family = enb.experiments.TaskFamily(label="fam", task_names=["x", "y"])
         self.assertEqual(self.experiment([family]).task_name_to_family_label,
                          {"x": "fam", "y": "fam"})
 
     def test_malformed_family_raises_its_error(self):
-        family = enb.experiment.TaskFamily(label="bad")
+        family = enb.experiments.TaskFamily(label="bad")
         family.task_names = 5
         with self.assertRaises(TypeError):
             self.experiment([family])
@@ -215,8 +212,8 @@ class TestTaskFamilies(TmpDatasetCase):
 
 class TestAbsoluteTargetIndices(TmpDatasetCase):
     def experiment(self, name, paths):
-        return enb.experiment.Experiment(
-            tasks=[enb.experiment.ExperimentTask(param_dict=dict(a=1))],
+        return enb.Experiment(
+            tasks=[enb.experiments.ExperimentTask(param_dict=dict(a=1))],
             dataset_paths=paths,
             csv_experiment_path=os.path.join(self.persistence_dir, f"{name}.csv"),
             csv_dataset_path=os.path.join(self.persistence_dir, f"{name}_d.csv"))
@@ -224,7 +221,7 @@ class TestAbsoluteTargetIndices(TmpDatasetCase):
     def setUp(self):
         super().setUp()
         self.paths = [self.make_file("a.raw", b"abc"), self.make_file("b.raw", b"abcde")]
-        self.canonical = [enb.atable.get_canonical_path(p) for p in self.paths]
+        self.canonical = [enb.tables.get_canonical_path(p) for p in self.paths]
 
     def test_absolute_paths_give_the_same_df_as_canonical_ones(self):
         by_canonical = self.experiment("c", self.paths).get_df(target_indices=self.canonical)

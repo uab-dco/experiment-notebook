@@ -19,8 +19,8 @@ import enb
 from enb.config import options
 
 options.cpu_limit = 2
-A = enb.aanalysis
-P = enb.plotdata
+A = enb.analysis
+P = enb.analysis
 
 
 def axes_of_size(ylim=(0, 10), xlim=(0, 100)):
@@ -128,12 +128,12 @@ class TestMarkers(unittest.TestCase):
     def test_combined_groups_keep_no_marker(self):
         groups = {name: [P.LineData(x_values=[0, 1], y_values=[0, 1], marker=marker)]
                   for name, marker in (("a", "None"), ("b", "o"), ("c", None))}
-        enb.render._combine_groups(
+        enb.analysis.draw._combine_groups(
             combine_groups=True, legend_position="best", pds_by_group_name=groups, show_legend=False,
             sorted_group_names=["a", "b", "c"], y_labels_by_group_name=None)
         self.assertEqual(groups["a"][0].marker, "None")
-        self.assertEqual(groups["b"][0].marker, enb.render.marker_cycle[1])
-        self.assertEqual(groups["c"][0].marker, enb.render.marker_cycle[2])
+        self.assertEqual(groups["b"][0].marker, enb.analysis.draw.marker_cycle[1])
+        self.assertEqual(groups["c"][0].marker, enb.analysis.draw.marker_cycle[2])
 
 
 class TestThroughTheAnalyzer(unittest.TestCase):
@@ -147,9 +147,9 @@ class TestThroughTheAnalyzer(unittest.TestCase):
                  redundancy={i: float(factor * np.exp(-((v + 2) ** 2) / 20)) for i, v in enumerate(self.x)})
             for model, factor in (("geometric", 0.2), ("laplacian", 0.15))])
         self.properties = {
-            "model": enb.atable.ColumnProperties("model"),
-            "log2_mean": enb.atable.ColumnProperties("log2_mean", has_dict_values=True),
-            "redundancy": enb.atable.ColumnProperties("redundancy", label="Redundancy", has_dict_values=True)}
+            "model": enb.tables.ColumnProperties("model"),
+            "log2_mean": enb.tables.ColumnProperties("log2_mean", has_dict_values=True),
+            "redundancy": enb.tables.ColumnProperties("redundancy", label="Redundancy", has_dict_values=True)}
         self.saved = (options.plot_dir, options.analysis_dir)
         options.plot_dir = os.path.join(self.tmp, "plots")
         options.analysis_dir = os.path.join(self.tmp, "analysis")
@@ -268,9 +268,9 @@ class TestGlobalYLabelPlacement(unittest.TestCase):
     The former global_y_label_margin option is ignored (with a warning), not an error."""
 
     def gap_in_points(self, y_scale, groups=1, **render_options):
-        import enb.render
+        import enb
         gaps = []
-        original_save = enb.render._save_figure
+        original_save = enb.analysis.draw._save_figure
 
         def measure(path, **kwargs):
             figure = plt.gcf()
@@ -283,12 +283,12 @@ class TestGlobalYLabelPlacement(unittest.TestCase):
 
         x = np.arange(10)
         pds = {f"g{i}": [P.LineData(x_values=x, y_values=x * y_scale, label="a")] for i in range(groups)}
-        enb.render._save_figure = measure
+        enb.analysis.draw._save_figure = measure
         try:
-            enb.render.render_plds_by_group(
-                pds, "unused.pdf", enb.atable.ColumnProperties(name="c"), "x", "Label", **render_options)
+            enb.analysis.render_plds_by_group(
+                pds, "unused.pdf", enb.tables.ColumnProperties(name="c"), "x", "Label", **render_options)
         finally:
-            enb.render._save_figure = original_save
+            enb.analysis.draw._save_figure = original_save
         return gaps[0]
 
     def test_distance_does_not_depend_on_the_tick_labels(self):

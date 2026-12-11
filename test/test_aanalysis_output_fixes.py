@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for the fixes of the output of enb.aanalysis."""
+"""Regression tests for the fixes of the output of enb.analysis."""
 import glob
 import os
 import tempfile
@@ -9,7 +9,6 @@ import numpy as np
 import pandas as pd
 
 import enb
-import enb.aanalysis
 from enb.config import options
 
 
@@ -38,7 +37,7 @@ class Env(unittest.TestCase):
         return sorted(os.path.basename(p) for p in glob.glob(os.path.join(self.plot_dir, "*.pdf")))
 
 
-class RecordingScalar(enb.aanalysis.ScalarNumericAnalyzer):
+class RecordingScalar(enb.analysis.ScalarNumericAnalyzer):
     """Records the kwargs passed to the renderer."""
     def update_render_kwargs_one_case(self, **kwargs):
         r = super().update_render_kwargs_one_case(**kwargs)
@@ -52,14 +51,14 @@ class TestRenderModeSelection(Env):
     def test_empty_selected_render_modes_renders_nothing(self):
         """Docstring: 'a potentially empty list of mode names'. An empty list
         is treated as 'all modes'."""
-        an = enb.aanalysis.ScalarNumericAnalyzer()
+        an = enb.analysis.ScalarNumericAnalyzer()
         an.get_df(full_df=make_df(), target_columns=["v"], group_by="group",
                   selected_render_modes=[], output_plot_dir=self.plot_dir)
         self.assertEqual([], self.pdfs())
 
     def test_instance_selected_render_modes_is_honoured(self):
         """The class docs say rendering uses self.selected_render_modes."""
-        an = enb.aanalysis.ScalarNumericAnalyzer()
+        an = enb.analysis.ScalarNumericAnalyzer()
         an.selected_render_modes = {"hbar"}
         an.get_df(full_df=make_df(), target_columns=["v"], group_by="group",
                   output_plot_dir=self.plot_dir)
@@ -75,7 +74,7 @@ class TestOptionPrecedence(Env):
         self.assertEqual("My title", an.recorded[0][1]["plot_title"])
 
     def test_show_reference_group_kwarg_does_not_leak(self):
-        an = enb.aanalysis.ScalarNumericAnalyzer()
+        an = enb.analysis.ScalarNumericAnalyzer()
         self.assertTrue(an.show_reference_group)
         an.get_df(full_df=make_df(), target_columns=["v"], group_by="group",
                   reference_group="a", show_reference_group=False,
@@ -84,7 +83,7 @@ class TestOptionPrecedence(Env):
 
     def test_joint_class_attribute_show_global_row(self):
         df = pd.DataFrame(dict(x=list("aabb"), y=list("pqpq"), d=[1., 2., 3., 4.]))
-        an = enb.aanalysis.ScalarNumericJointAnalyzer()
+        an = enb.analysis.ScalarNumericJointAnalyzer()
         an.show_global_row = True
         out = an.get_df(full_df=df, target_columns=[("x", "y", "d")],
                         output_plot_dir=self.plot_dir)
@@ -93,7 +92,7 @@ class TestOptionPrecedence(Env):
 
     def test_joint_class_attribute_highlight(self):
         df = pd.DataFrame(dict(x=list("aabb"), y=list("pqpq"), d=[1., 2., 3., 4.]))
-        an = enb.aanalysis.ScalarNumericJointAnalyzer()
+        an = enb.analysis.ScalarNumericJointAnalyzer()
         an.highlight_best_row = "low"
         an.get_df(full_df=df, target_columns=[("x", "y", "d")], output_plot_dir=self.plot_dir)
         tex = open(glob.glob(os.path.join(self.analysis_dir, "*.tex"))[0]).read()
@@ -104,7 +103,7 @@ class TestJoint(Env):
     def test_nan_in_unrelated_column_does_not_change_stats(self):
         df = pd.DataFrame(dict(x=list("aabb"), y=list("pqpq"), d=[1., 2., 3., 4.],
                                other=[np.nan, 0., 0., 0.]))
-        an = enb.aanalysis.ScalarNumericJointAnalyzer()
+        an = enb.analysis.ScalarNumericJointAnalyzer()
         out = an.get_df(full_df=df, target_columns=[("x", "y", "d")],
                         output_plot_dir=self.plot_dir)
         count = out["x_y_d_count"].iloc[0]
@@ -113,7 +112,7 @@ class TestJoint(Env):
     def test_global_group_name_used_for_all_column(self):
         df = pd.DataFrame(dict(x=list("aabb"), y=list("pqpq"), d=[1., 2., 3., 4.]))
 
-        class A(enb.aanalysis.ScalarNumericJointAnalyzer):
+        class A(enb.analysis.ScalarNumericJointAnalyzer):
             def update_render_kwargs_one_case(self, **kw):
                 r = super().update_render_kwargs_one_case(**kw)
                 self.table = [p for pl in r["pds_by_group_name"].values() for p in pl][0]
@@ -128,7 +127,7 @@ class TestJoint(Env):
 
 class TestBinner(unittest.TestCase):
     def test_keys_below_min_are_ignored(self):
-        b = enb.aanalysis.HistogramKeyBinner(min_value=0, max_value=10, bin_count=10)
+        b = enb.analysis.HistogramKeyBinner(min_value=0, max_value=10, bin_count=10)
         out = b({-0.5: 100, 5.5: 1})
         self.assertEqual(101 - 100, sum(out.values()), out)
 
@@ -141,7 +140,7 @@ class TestDict(Env):
     def test_x_ticks_are_element_positions(self):
         """The x axis of the dict analyzer shows the 1st, 2nd, 3rd... element, not positions to scale:
         the default ticks are the first, the middle and the last element position."""
-        class A(enb.aanalysis.DictNumericAnalyzer):
+        class A(enb.analysis.DictNumericAnalyzer):
             def update_render_kwargs_one_case(self, **kw):
                 r = super().update_render_kwargs_one_case(**kw)
                 self.kw = r
@@ -149,13 +148,13 @@ class TestDict(Env):
         an = A()
         vals = [{k: float(k) for k in range(100, 111)}] * 3
         an.get_df(full_df=self._df(vals), target_columns=["d"], group_by="g",
-                  column_to_properties={"d": enb.atable.ColumnProperties("d", has_dict_values=True)},
+                  column_to_properties={"d": enb.tables.ColumnProperties("d", has_dict_values=True)},
                   output_plot_dir=self.plot_dir)
         self.assertEqual(an.kw["x_tick_list"], [0, 5, 10])
         self.assertEqual(an.kw["x_tick_label_list"], ["100", "105", "110"])
 
     def test_keys_are_next_to_each_other_unless_placed_by_value(self):
-        analyzer = enb.aanalysis.DictNumericAnalyzer()
+        analyzer = enb.analysis.DictNumericAnalyzer()
         analyzer.key_to_x = None
         analyzer.column_name_to_keys = {"d": [1, 2, 10]}
         self.assertEqual([0, 1, 2], analyzer.key_positions("d", [1, 2, 10]))
@@ -171,7 +170,7 @@ class TestTwoNumeric(Env):
             y1=[10., 10., 20., 20., 11., 11., 21., 21.],
             y2=[1., 1., 2., 2., 5., 5., 6., 6.]))
 
-        class A(enb.aanalysis.TwoNumericAnalyzer):
+        class A(enb.analysis.TwoNumericAnalyzer):
             def update_render_kwargs_one_case(self, **kw):
                 r = super().update_render_kwargs_one_case(**kw)
                 if kw["column_selection"] == ("x", "y1"):
@@ -182,7 +181,7 @@ class TestTwoNumeric(Env):
                   reference_group="r", selected_render_modes=["line"],
                   output_plot_dir=self.plot_dir)
         # With reference "r", the reference group's y1 must be 0 everywhere.
-        ref_line = [p for p in an.pds1["r"] if isinstance(p, enb.plotdata.LineData)][0]
+        ref_line = [p for p in an.pds1["r"] if isinstance(p, enb.analysis.LineData)][0]
         self.assertTrue(all(abs(v) < 1e-9 for v in ref_line.y_values), ref_line.y_values)
 
 
@@ -194,7 +193,7 @@ class TestScalarReference(Env):
         old_warn = enb.logger.warn
         enb.logger.warn = lambda message, *args, **kwargs: warnings.append(str(message))
         try:
-            an = enb.aanalysis.ScalarNumericAnalyzer()
+            an = enb.analysis.ScalarNumericAnalyzer()
             df = pd.DataFrame(dict(g=list("aabb"), v=[1., np.inf, 3., 4.]))
             an.get_df(full_df=df, target_columns=["v"], group_by="g", reference_group="a",
                       selected_render_modes=["histogram"], output_plot_dir=self.plot_dir)
@@ -213,7 +212,7 @@ class TestScalarReference(Env):
         self.assertEqual(ticks["hbar"], ticks["boxplot"] - 1, ticks)
 
     def test_2d_x_tick_format_str_is_applied(self):
-        class A(enb.aanalysis.ScalarNumeric2DAnalyzer):
+        class A(enb.analysis.ScalarNumeric2DAnalyzer):
             def update_render_kwargs_one_case(self, **kw):
                 r = super().update_render_kwargs_one_case(**kw)
                 self.kw = r

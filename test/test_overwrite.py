@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of the overwrite parameter (-f / --force) of ATable.get_df and Experiment.get_df:
+"""Tests of the overwrite parameter (-f / --force) of Table.get_df and Experiment.get_df:
 it forces the recomputation of all target rows, while partial completion (new columns, empty cells)
 works without it.
 """
@@ -12,9 +12,6 @@ import time
 import unittest
 
 import enb
-import enb.atable as atable
-import enb.experiment
-import enb.sets
 from enb.config import options
 
 # Every computation appends a line to the file named in this environment variable
@@ -29,7 +26,7 @@ def computation_count(path):
         return len(count_file.read().splitlines())
 
 
-class TimeTable(atable.ATable):
+class TimeTable(enb.Table):
     """Each cell holds the (unique) time at which it was computed."""
 
     def column_a(self, index, row):
@@ -112,7 +109,7 @@ class TestOverwriteATable(unittest.TestCase):
         self.assertEqual(computation_count(self.count_path), 5)
 
 
-class CountingExperiment(enb.experiment.Experiment):
+class CountingExperiment(enb.Experiment):
     def column_stamp(self, index, row):
         with open(os.environ[COUNT_ENV], "a") as count_file:
             count_file.write("x\n")
@@ -141,7 +138,7 @@ class TestOverwriteExperiment(unittest.TestCase):
         self._tmp.cleanup()
 
     def experiment(self):
-        tasks = [enb.experiment.ExperimentTask(param_dict=dict(p=p)) for p in (1, 2)]
+        tasks = [enb.experiments.ExperimentTask(param_dict=dict(p=p)) for p in (1, 2)]
         return CountingExperiment(
             tasks=tasks, dataset_paths=self.paths,
             csv_experiment_path=os.path.join(self.tmp, "persistence", "exp.csv"),
