@@ -520,6 +520,8 @@ class TestPersistenceStore(unittest.TestCase):
 
     def test_resume_after_interruption(self):
         """A run killed between two checkpoints keeps all the completed chunks and never a partial one."""
+        self.addCleanup(setattr, ps, "LEFTOVER_AGE_SECONDS", ps.LEFTOVER_AGE_SECONDS)
+        ps.LEFTOVER_AGE_SECONDS = 0  # the killed run left old files, as far as the next writer cares
         stores = ps._open_stores  # pylint: disable=protected-access
 
         class Killed(BaseException):
