@@ -22,14 +22,14 @@ import numpy as np
 from scipy import signal
 from scipy.ndimage.filters import convolve
 
-from enb.atable import ColumnProperties, column_function
-from enb.isets import load_array_bsq, dump_array_bsq
+from enb.tables.table import ColumnProperties, column_function
+from enb.datasets.images import load_array_bsq, dump_array_bsq
 
 # These * imports provide backwards import compatibility for versions < v1.1.0,
 # but enb.compression.* is preferred since v1.1.0.
 from enb.compression import * 
-from enb.compression.codec import *
-from enb.compression.wrapper import *
+from enb.compression.codecs import *
+from enb.compression.wrappers import *
 
 if TYPE_CHECKING:
     from typing import TypeAlias

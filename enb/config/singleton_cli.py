@@ -25,7 +25,7 @@ import inspect
 import difflib
 
 import enb
-from ..misc import split_camel_case, Singleton, get_defining_class_name, remove_argparse_action
+from .._misc import split_camel_case, Singleton, get_defining_class_name, remove_argparse_action
 from .aini import ini
 
 if TYPE_CHECKING:

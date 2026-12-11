@@ -94,25 +94,24 @@ if _os.path.basename(_sys.argv[0]) == "sphinx-build":
 
 # pylint: disable=wrong-import-position
 # Basic tools among core modules
-from . import misc
+from . import _misc
 # Global configuration modules
 from . import config
 # Logging tools
-from . import log
-from .log import logger
+from ._console import log as _log
+from ._console.log import logger
 # Paralellization modules
-from . import _interrupt
 from . import parallel
-from . import parallel_ray
+from .parallel import _ray as _parallel_ray
 # Live progress display
-from . import reporting
-from . import progress
+from ._console import reporting as _reporting
+from ._console import progress as _progress
 
 # Temporary fix until the dill library is fixed
 parallel.parallel_fix_dill_crash()
 
 # Setup logging so that it is used from here on. Done here to avoid circular dependencies.
-logger.selected_log_level = log.get_level(
+logger.selected_log_level = _log.get_level(
     name=config.options.selected_log_level,
     lower_priority=config.options.verbose)
 logger.show_prefixes = config.options.log_level_prefix
@@ -123,56 +122,29 @@ logger.show_prefix_level = logger.get_level(
 _builtins.print = logger.print_to_log
 
 # Remaining core modules
-## Keystone ATable features
-from . import atable
-## Basic Experiment features
-from . import sets
-from . import experiment
-from . import isets
+from . import tables
+from . import datasets
+from . import experiments
 ## Data analysis (e.g., plotting) modules
-from . import plotdata
-from . import render
-from . import aanalysis
+from . import analysis
 ## Compression modules
 from . import compression
-# Imports for backwards compatibility
-from .compression import icompression
-from .compression import fits
-from .compression import png
-from .compression import jpg
-from .compression import pgm
-from .compression import tarlite
 
 # Plugin and template support
-from . import plugin
-from . import _plugins_alias
+from . import plugins
 
-_plugins_alias.install(plugin)
-plugins = plugin  # the former name of enb.plugin, still working
-from . import declarative
-from . import settings as _settings_module
-from .settings import Settings, settings
-from .declarative import (Dataset, Analysis, Scatter, Line, DictLine, Boxplot, Histogram, CDF, Bars, Colormap,
-                          Surface, Contour, Table, run_stage)
+from .analysis import plots as _plots
+from ._console import settings as _settings
+from ._console.settings import Settings, settings
+from .analysis.plots import (Dataset, Analysis, Scatter, Line, DictLine, Boxplot, Histogram, CDF, Bars, Colormap,
+                             Surface, Contour, Table, run_stage)
 from . import reports
 from .reports import build_report
 
-# For backwards compatibility
-isets.FITSVersionTable = fits.FITSVersionTable
-isets.PNGCurationTable = png.PNGCurationTable
-isets.raw_path_to_png = png.raw_path_to_png
-isets.render_array_png = png.render_array_png
-
-# Kept for backwards compatibility
-icompression.FITSVersionTable = fits.FITSVersionTable
-icompression.FitsWrapperCodec = fits.FITSWrapperCodec
-icompression.PNGWrapperCodec = png.PNGWrapperCodec
-icompression.PGMWrapperCodec = pgm.PGMWrapperCodec
-
 # Setup to be run only when enb is imported in the main process
-if not parallel_ray.is_parallel_process():
+if not _parallel_ray.is_parallel_process():
     if config.ini.all_ini_paths:
-        log.info(f"Additional .ini files employed: {', '.join(repr(p) for p in config.ini.all_ini_paths)}.")
+        _log.info(f"Additional .ini files employed: {', '.join(repr(p) for p in config.ini.all_ini_paths)}.")
 
     __file__ = _os.path.abspath(__file__)
     if not is_enb_cli:
@@ -180,9 +152,9 @@ if not parallel_ray.is_parallel_process():
         _project_root = config.aoptions.resolve_project_root(config.options.project_root)
         _os.chdir(_project_root if _os.path.isdir(_project_root) else calling_script_dir)
 
-    if parallel_ray.is_ray_enabled():
+    if _parallel_ray.is_ray_enabled():
         logger.info(f"Using ray for parallelization (CPU limit: {config.options.cpu_limit})\n")
-        _atexit.register(parallel_ray.stop_ray)
+        _atexit.register(_parallel_ray.stop_ray)
         # The list of modules loaded so far passed to any possible ray remote
         # nodes so that they don't attempt to load them again.
         # pylint: disable=protected-access
@@ -192,12 +164,12 @@ if not parallel_ray.is_parallel_process():
     else:
         logger.info(f"Using pathos for parallelization (CPU limit: {config.options.cpu_limit})\n")
 
-    misc.capture_usr1()
-    _interrupt.install_excepthook()
-    declarative.install()
+    _misc.capture_usr1()
+    parallel._interrupt.install_excepthook()
+    _plots.install()
 
 # Run the setter functions on the default values too, allowing validation and normalization
 config.options.run_setters()
 
 # Remote process invoked with ray need to have some imports added
-parallel_ray.fix_imports()
+_parallel_ray.fix_imports()

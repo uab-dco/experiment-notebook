@@ -20,7 +20,7 @@
 ## Cluster
 # ssh_cluster_csv_path = None       # cluster definition, see `enb run --ssh_csv` (cluster_setup in the manual)
 
-# [enb.aanalysis.Analyzer]
+# [enb.analysis.Analyzer]
 ## Plots: style, size, grid
 # style_list = None                 # matplotlib styles, e.g., ["ieee"], ["two_columns"], ["slides"] (`enb show styles`)
 # fig_width = 5.0                   # inches

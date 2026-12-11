@@ -14,13 +14,13 @@ import rich
 import argparse
 import textwrap
 import enb
-import enb.cli_help
-import enb.project
+import enb._cli.cli_help
+import enb._cli.project
 from enb.config import options
 
 
 #: Sections of `enb run -h`: the options of `enb run` (before the stage) are not argparse arguments, since the
-#: stage and the options of the scripts follow them (see `enb.project.split_run_args`).
+#: stage and the options of the scripts follow them (see `enb._cli.project.split_run_args`).
 RUN_HELP_SECTIONS = [
     ("Options of enb run (they go first)", [
         ("--engine E", "container engine: podman, then docker, by default", "#1990ff"),
@@ -44,10 +44,10 @@ RUN_HELP_SECTIONS = [
 ]
 
 
-def _get_cli_parser() -> enb.cli_help.HelpArgumentParser:
+def _get_cli_parser() -> enb._cli.cli_help.HelpArgumentParser:
     """Produce and return the main argument parser for enb.
     """
-    cli_parser = enb.cli_help.HelpArgumentParser(
+    cli_parser = enb._cli.cli_help.HelpArgumentParser(
         prog="enb",
         description="Command line of the experiment notebook (enb) framework: run experiments in containers, "
                     "manage plugins and inspect persisted results. See "
@@ -227,7 +227,7 @@ def _get_cli_parser() -> enb.cli_help.HelpArgumentParser:
     cli_parser.help_parser = cli_parser.subparsers.add_parser(
         "help", help="Show this help.")
 
-    # How the help screens group and describe the commands (see enb.cli_help)
+    # How the help screens group and describe the commands (see enb._cli.cli_help)
     for category, parsers in (("Experiments", (cli_parser.run_parser, cli_parser.check_parser, cli_parser.report_parser,
                                                cli_parser.touch_parser, cli_parser.clean_parser)),
                               ("Data and plugins", (cli_parser.install_parser, cli_parser.csv_parser,
@@ -273,7 +273,7 @@ class PluginInstall(argparse.Action):
         assert " " not in plugin_name, \
             f"Plugin names cannot have spaces: {repr(plugin_name)}"
         try:
-            plugin = [p for p in enb.plugin.list_all_installables() if
+            plugin = [p for p in enb.plugins.list_all_installables() if
                       p.name == plugin_name][0]
         except IndexError:
             enb.logger.error(
@@ -288,7 +288,7 @@ class PluginInstall(argparse.Action):
             with open(os.path.join("plugins", "__init__.py"), "w"):
                 pass
         destination_dir = namespace.destination_dir or os.path.join("plugins", plugin_name)
-        if os.path.exists(destination_dir) and not issubclass(plugin, enb.plugin.Template):
+        if os.path.exists(destination_dir) and not issubclass(plugin, enb.plugins.Template):
             enb.logger.error(f"Error installing {repr(plugin.name)}.\n"
                              f"The destination dir {repr(destination_dir)} "
                              "already exists. Remove and try again.")
@@ -297,7 +297,7 @@ class PluginInstall(argparse.Action):
         # Install
         try:
             plugin.install(installation_dir=destination_dir)
-        except (SyntaxError, ValueError, enb.plugin.installable.PipInstallError) as ex:
+        except (SyntaxError, ValueError, enb.plugins.installable.PipInstallError) as ex:
             enb.logger.error(
                 f"Error installing plugin {repr(plugin_name)} into {repr(os.path.abspath(destination_dir))}. "
                 f"The following exception was raised:\n{ex}")
@@ -311,12 +311,12 @@ class PluginList(argparse.Action):
     """Action for listing available plugins.
     """
 
-    def installable_matches_querys(self, installable: type[enb.plugin.Installable], query_list: list[str]) -> bool:
+    def installable_matches_querys(self, installable: type[enb.plugins.Installable], query_list: list[str]) -> bool:
         """Return true if and only if the installable matches any of the
         provided queries.
         """
         # pylint: disable=no-self-use
-        query_list = [enb.plugin.installable.TAG_ALIASES.get(q.lower().strip(), q) for q in query_list]
+        query_list = [enb.plugins.installable.TAG_ALIASES.get(q.lower().strip(), q) for q in query_list]
         return any(query.lower() in installable.name.lower() or
                    (installable.label.lower()
                     and query in installable.label.lower()) or
@@ -334,7 +334,7 @@ class PluginList(argparse.Action):
             print("Note: `enb plugin list` is deprecated, use `enb install --list`.", file=sys.stderr)
         # Process input and obtain the list of installables (plugins)
         # that match the query (all if no query was presented)
-        all_installables = enb.plugin.list_all_installables()
+        all_installables = enb.plugins.list_all_installables()
         filtered_installables = [
             i for i in all_installables
             if self.installable_matches_querys(
@@ -370,8 +370,8 @@ class PluginList(argparse.Action):
         """Show the categories (tags) of the plugins, with how many there are in each one."""
         # pylint: disable=no-self-use
         print(f"There are {plugin_count} plugins and templates, in these categories (a plugin may be in several):\n")
-        tags = enb.plugin.installable.InstallableMeta.tag_to_installable
-        descriptions = enb.plugin.installable.tag_to_description
+        tags = enb.plugins.installable.InstallableMeta.tag_to_installable
+        descriptions = enb.plugins.installable.tag_to_description
         shown = [t for t in descriptions if t in tags] + sorted(t for t in tags if t not in descriptions)
         width = max(len(t) for t in shown)
         for tag in shown:
@@ -380,7 +380,7 @@ class PluginList(argparse.Action):
                        f"{descriptions.get(tag, '')}".rstrip())
 
     @staticmethod
-    def installable_label(installable: type[enb.plugin.Installable]) -> str:
+    def installable_label(installable: type[enb.plugins.Installable]) -> str:
         """The label of an installable, as shown in the lists."""
         label = installable.label if installable.label else ''
         label = f"{label} (privative)" if "privative" in installable.tags else label
@@ -391,15 +391,15 @@ class PluginList(argparse.Action):
             label = label.replace("  ", " ")
         return label[0].upper() + label[1:] if label else label
 
-    def print_plugin_line(self, installable: type[enb.plugin.Installable]) -> None:
+    def print_plugin_line(self, installable: type[enb.plugins.Installable]) -> None:
         """One line (or more, if the label is long) with the name and the label of an installable."""
         label = "\n".join(textwrap.wrap(self.installable_label(installable), 100,
                                         subsequent_indent=" " * 31))
         print(f"{installable.name:>25s} :: {label}.")
 
-    def print_plugins_by_category(self, installables: list[type[enb.plugin.Installable]]) -> None:
+    def print_plugins_by_category(self, installables: list[type[enb.plugins.Installable]]) -> None:
         """Print the `installables` in sections, one per category (tag), each one in alphabetical order."""
-        descriptions = enb.plugin.installable.tag_to_description
+        descriptions = enb.plugins.installable.tag_to_description
         tags = [t for t in descriptions if any(t in i.tags for i in installables)]
         for tag in tags:
             members = sorted((i for i in installables if tag in i.tags), key=lambda i: i.name.lower())
@@ -408,8 +408,8 @@ class PluginList(argparse.Action):
                 self.print_plugin_line(installable)
             print()
 
-    def print_matching_plugins(self, all_installables: list[type[enb.plugin.Installable]],
-                               filtered_installables: list[type[enb.plugin.Installable]],
+    def print_matching_plugins(self, all_installables: list[type[enb.plugins.Installable]],
+                               filtered_installables: list[type[enb.plugins.Installable]],
                                namespace: argparse.Namespace) -> None:
         """Print the list of matching plugins, alphabetically.
         """
@@ -439,7 +439,7 @@ class ShowStyles(argparse.Action):
         print("The following styles are available for plotting:\n\n\t- ",
               end="")
         print("\n\t- ".join(
-            repr(s) for s in enb.plotdata.get_available_styles()))
+            repr(s) for s in enb.analysis.draw.get_available_styles()))
         
 class ShowVersion(argparse.Action):
     def __call__(self, parser: argparse.ArgumentParser, namespace: argparse.Namespace, values: object,
@@ -449,7 +449,7 @@ class ShowVersion(argparse.Action):
 
 def _find_persistence_folders(path: str) -> list[tuple[str, str]] | None:
     """Return the list of (folder, csv_path) selected by a path of `enb csv`, or None if there is none."""
-    import enb.atable  # pylint: disable=import-outside-toplevel
+    import enb.tables.table  # pylint: disable=import-outside-toplevel
     path = os.path.abspath(path)
     if os.path.isdir(path) and path.endswith(".parquet"):
         name = os.path.basename(path)[:-len(".parquet")]
@@ -463,16 +463,16 @@ def _find_persistence_folders(path: str) -> list[tuple[str, str]] | None:
                                   os.path.join(root, f"persistence_{d[:-len('.parquet')]}.csv")))
             dirs[:] = [d for d in dirs if not d.endswith(".parquet")]
         return found or None
-    folder = enb.atable.persistence_folder_of(path)
+    folder = enb.tables.table.persistence_folder_of(path)
     return [(folder, path)] if folder is not None and os.path.isdir(folder) else None
 
 
 def check_command(scripts: list[str]) -> int:
-    """Run each script with `ENB_CHECK=1` (see :mod:`enb.declarative`) and show what they declared. Return the exit code."""
+    """Run each script with `ENB_CHECK=1` (see :mod:`enb.analysis.plots`) and show what they declared. Return the exit code."""
     import subprocess
     if not scripts:
         try:
-            scripts = [name for _, name in enb.project.list_stages(".")]
+            scripts = [name for _, name in enb._cli.project.list_stages(".")]
         except ValueError as error:
             print(error)
             return 1
@@ -482,7 +482,7 @@ def check_command(scripts: list[str]) -> int:
     failed = []
     for script in scripts:
         print(f"{script}:")
-        result = subprocess.run([sys.executable, script], env=dict(os.environ, **{enb.declarative.CHECK_ENV: "1"}),
+        result = subprocess.run([sys.executable, script], env=dict(os.environ, **{enb.analysis.plots.CHECK_ENV: "1"}),
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
         lines = [line for line in result.stdout.splitlines() if line.strip()]
         for line in lines:
@@ -500,7 +500,7 @@ def csv_command(paths: list[str]) -> int:
     reporting the parquet blocks, the CSV and the row count of each table. Each CSV is always created again.
     Return the exit status."""
     import time  # pylint: disable=import-outside-toplevel
-    import enb.persistence_store  # pylint: disable=import-outside-toplevel
+    import enb.tables._storage  # pylint: disable=import-outside-toplevel
     status = 0
     selected = []
     for path in (paths or [enb.config.options.persistence_dir]):
@@ -512,7 +512,7 @@ def csv_command(paths: list[str]) -> int:
             selected.extend(tables)
     built, total_rows = 0, 0
     for folder, csv_path in selected:
-        store = enb.persistence_store.ParquetStore(folder, key_column="__atable_index")
+        store = enb.tables._storage.ParquetStore(folder, key_column="__atable_index")
         if not store.exists():
             print(f"enb csv: no persisted table found in {folder!r} (no manifest)")
             status = 1
@@ -587,15 +587,15 @@ def main() -> None:
         return
     elif cli_options.command == "run":
         try:
-            engine, dry_run, stage, script_args, engine_opts, symlink_depth = enb.project.split_run_args(
+            engine, dry_run, stage, script_args, engine_opts, symlink_depth = enb._cli.project.split_run_args(
                 sys.argv[sys.argv.index("run") + 1:])
-            sys.exit(enb.project.run_project(stage, engine=engine, dry_run=dry_run, script_args=script_args,
+            sys.exit(enb._cli.project.run_project(stage, engine=engine, dry_run=dry_run, script_args=script_args,
                                              engine_opts=engine_opts, symlink_depth=symlink_depth))
         except (ValueError, RuntimeError) as ex:
             print(f"Error: {ex}")
             sys.exit(1)
     elif cli_options.command == "clean" and cli_options.clean_all:
-        result = enb.project.clean_all_projects()
+        result = enb._cli.project.clean_all_projects()
         print(f"Removed {len(result['images'])} images, {len(result['definitions'])} container definitions "
               f"and {len(result['build_contexts'])} build contexts")
         if result["kept_images"]:
@@ -604,10 +604,10 @@ def main() -> None:
             print(f"Error: {error}")
         sys.exit(1 if result["errors"] else 0)
     elif cli_options.command == "clean":
-        removed = enb.project.clean_project(".")
+        removed = enb._cli.project.clean_project(".")
         print(f"Removed {removed}" if removed else "Nothing to remove")
     elif cli_options.command == "touch":
-        for _, name in enb.project.touch_stages("."):
+        for _, name in enb._cli.project.touch_stages("."):
             print(name)
     elif cli_options.command == "csv":
         sys.exit(csv_command(cli_options.paths))

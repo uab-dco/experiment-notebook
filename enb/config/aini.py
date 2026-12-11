@@ -39,12 +39,26 @@ import difflib
 
 from .. import calling_script_dir, is_enb_cli, enb_installation_dir, user_config_dir
 from .. import default_persistence_dir, default_base_dataset_dir, default_analysis_dir, default_output_plots_dir
-from ..misc import Singleton as _Singleton, class_to_fqn, BootstrapLogger
+from .._misc import Singleton as _Singleton, class_to_fqn, BootstrapLogger
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from typing import Any, TypeVar
     C = TypeVar("C", bound=type)
+
+
+#: Sections that were renamed: old name -> new name
+RENAMED_SECTIONS = {
+    "enb.log.Logger": "enb.logger",
+    "enb.progress.ConsoleReporter": "enb.progress",
+}
+
+
+def new_section_name(section: str) -> str | None:
+    """The current name of an ini section that has an old name, or None if the name of the section is not old."""
+    if section.startswith("enb.aanalysis."):
+        return "enb.analysis." + section[len("enb.aanalysis."):]
+    return RENAMED_SECTIONS.get(section)
 
 
 class AdditionalIniParser(argparse.ArgumentParser):
@@ -258,6 +272,18 @@ class Ini(metaclass=_Singleton):
                 sys.stderr.write(f"Warning: unknown option {key!r} in section [{self.options_section}] of "
                                  f"{ini_path}; it has no effect.{hint}\n")
 
+    def warn_old_section_names(self) -> None:
+        """Print a warning for each section of the user, project and extra ini files that has the name that it had
+        before enb reorganized its modules (it has no effect now), naming the section that replaces it."""
+        for ini_path in self.used_config_paths:
+            if ini_path == self.global_ini_path:
+                continue
+            for section in self.file_keys.get(ini_path, {}):
+                new_name = new_section_name(section)
+                if new_name is not None:
+                    sys.stderr.write(f"Warning: section [{section}] of {ini_path} has no effect: it is now called "
+                                     f"[{new_name}]. Rename it (see tools/migrate_names.py in the enb sources).\n")
+
     @property
     def sections_by_name(self) -> dict[str, configparser.SectionProxy]:
         """Get a list of all configparser.Section instances, including the default section.
@@ -283,24 +309,31 @@ ini = Ini()
 assert ini is Ini(), "Singleton not working for enb.config.ini"
 
 
+def ini_section_of(cls: type) -> str:
+    """The name of the section of the `.ini` files with the managed attributes of cls: its fully qualified name, or,
+    for the classes of enb, the public name that they declare (e.g., `enb.analysis.Analyzer`, `enb.logger`)."""
+    return cls.__dict__.get("_ini_section") or class_to_fqn(cls)
+
+
 def managed_attributes(cls: C) -> C:
     """Decorator for classes so that their (class) attributes are set
     based on the `.ini` files found. Attributes starting with `_` are not considered.
 
     Values are read from the section titled as the classes fully qualified name
-    (e.g., using the `[enb.aanalysis.ScalarValueAnalyzer]` header in one of the .ini files).
+    (the classes of enb use their public name instead, see :func:`ini_section_of`, e.g., the
+    `[enb.analysis.ScalarNumericAnalyzer]` header in one of the .ini files).
 
     Note that adding keys to that section corresponding to attributes not present
     in the definition of cls are ignored, i.e., new attributes are not added to cls.
     """
     try:
         # This import will work once the config submodule is finished loading
-        from ..log import logger
+        from .._console.log import logger
     except ImportError:
         # Allow displaying messages conditionally while the config submodule is loading
         logger = BootstrapLogger()
 
-    cls_fqn = class_to_fqn(cls)
+    cls_fqn = ini_section_of(cls)
 
     for attribute, old_value in ((k, v) for k, v in cls.__dict__.items()
                                  if not k.startswith("_")
@@ -349,7 +382,7 @@ def _add_base_attributes_recursively(attribute: str, base_cls: type, current_cls
     found_in_bases = False
 
     try:
-        setattr(base_cls, attribute, ini.get_key(section=class_to_fqn(current_cls), name=attribute))
+        setattr(base_cls, attribute, ini.get_key(section=ini_section_of(current_cls), name=attribute))
         found_in_bases = True
     except KeyError:
         for base in current_cls.__bases__:

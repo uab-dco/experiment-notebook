@@ -26,7 +26,7 @@ An important note should be made about the interaction between enb.config.option
 When ray spawns new (local or remote) processes to serve as workers, the Options singleton
 is initialized for each of those process, with the catch that ray does **not** pass the user's CLI parameters.
 Therefore, different enb.config.option values would be present in the parent script and the ray workers.
-To mitigate this problem, the @`enb.parallel_ray.remote` decorator is provided in substitution of :meth:`ray.remote`
+To mitigate this problem, the @`enb.parallel._ray.remote` decorator is provided in substitution of :meth:`ray.remote`
 so that options at the time of calling the remote method are available to that method at
 its regular location (enb.config.options).
 """
@@ -127,7 +127,7 @@ class GeneralOptions:
         """Be verbose? Repeat for more. Change at any time to increase the logger's verbosity.
         Each repetition shows one more level of messages than selected_log_level.
         """
-        from .. import log
+        from .._console import log
 
         log.logger.selected_log_level = log.get_level(
             name=self.selected_log_level, lower_priority=float(value))
@@ -580,7 +580,7 @@ class LoggingOptions(OptionsBase):
         """Maximum log level / minimum priority required when printing messages (before applying `verbose`, which
         shows one more level per repetition).
         """
-        from .. import log
+        from .._console import log
 
         value = str(value)
         log.logger.selected_log_level = log.get_level(name=value, lower_priority=float(self.verbose or 0))
@@ -597,7 +597,7 @@ class LoggingOptions(OptionsBase):
     def log_level_prefix(self, value) -> bool:
         """If True, logged messages include a prefix, e.g., based on their priority.
         """
-        from .. import log
+        from .._console import log
 
         log.logger.show_prefixes = _parse_bool(value)
         return log.logger.show_prefixes
@@ -607,7 +607,7 @@ class LoggingOptions(OptionsBase):
         """If True, a prefix indicating the priority level of each message is shown 
         preceding those messages.
         """
-        from .. import log
+        from .._console import log
 
         log.logger.show_prefix_level = log.logger.get_level(value)
         

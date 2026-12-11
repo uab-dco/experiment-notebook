@@ -190,13 +190,13 @@ def _is_single_tabular(path: str) -> bool:
 
 def _persisted_tables(project_root: str) -> list[dict[str, Any]]:
     """The tables stored in the persistence folders of the project, as dicts with `name`, `rows` and `columns`."""
-    import enb.persistence_store  # pylint: disable=import-outside-toplevel
+    import enb.tables._storage  # pylint: disable=import-outside-toplevel
     found = []
     folders = [f for base in _scan_dirs(project_root, "persistence", options.persistence_dir)
                for f in sorted(glob.glob(os.path.join(base, "**", "*.parquet"), recursive=True)) if os.path.isdir(f)]
     for folder in folders:
         try:
-            store = enb.persistence_store.ParquetStore(folder, key_column="__atable_index")
+            store = enb.tables._storage.ParquetStore(folder, key_column="__atable_index")
             if store.exists():
                 found.append(dict(name=os.path.basename(folder)[:-len(".parquet")], rows=store.row_count,
                                   columns=[c for c in store.columns if not c.startswith("__")
@@ -217,7 +217,7 @@ def _scan_dirs(project_root: str, conventional: str, configured: str | None) -> 
 
 
 def scan_manifest(project_root: str) -> dict[str, Any]:
-    """The manifest (see :func:`enb.declarative.report_manifest`) of what is on disk: every PDF of the plots folder
+    """The manifest (see :func:`enb.analysis.plots.report_manifest`) of what is on disk: every PDF of the plots folder
     is a plot of its own, with the `.tex` of the same name in the analysis folder; the stored tables are those of the
     persistence folder. It is what `enb report` uses when no script declares any plot."""
     by_folder = {}
@@ -262,7 +262,7 @@ def collect_manifest(project_root: str, scripts: Iterable[str] | None = None,
     messages = messages if messages is not None else []
     if scripts is None:
         try:
-            scripts = [name for _, name in enb.project.list_stages(project_root)]
+            scripts = [name for _, name in enb._cli.project.list_stages(project_root)]
         except ValueError as error:
             messages.append(str(error))
             scripts = []
@@ -272,7 +272,7 @@ def collect_manifest(project_root: str, scripts: Iterable[str] | None = None,
             path = os.path.join(tmp, f"manifest_{number}.json")
             result = subprocess.run(
                 [sys.executable, script], cwd=project_root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                env=dict(os.environ, **{enb.declarative.CHECK_ENV: "1", enb.declarative.REPORT_MANIFEST_ENV: path}),
+                env=dict(os.environ, **{enb.analysis.plots.CHECK_ENV: "1", enb.analysis.plots.REPORT_MANIFEST_ENV: path}),
                 check=False)
             if os.path.isfile(path):
                 with open(path, encoding="utf-8") as file:
@@ -366,7 +366,7 @@ _GENERATORS = {DEFAULT_REPORT: default_report_tex, DEFAULT_SLIDES: default_slide
 
 def bundled_folder(name: str) -> str:
     """The folder of the skeleton of a default document that ships with enb (the files of `enb install default-report`)."""
-    return os.path.join(os.path.dirname(os.path.abspath(enb.plugin.__file__)), "template_default_report",
+    return os.path.join(os.path.dirname(os.path.abspath(enb.plugins.__file__)), "template_default_report",
                         REPORT_FOLDER, name)
 
 
@@ -529,14 +529,14 @@ def build_report(*names: str, manifest: Mapping[str, Any] | None = None, project
       `enb report` writes, or not to exist). Another folder is never written by enb: if it has a `build.py`, its
       ``build(context)`` is run (see :class:`ReportContext`).
     - Then the `.tex` documents of the folder are compiled to PDF, if `compile_pdf` and LaTeX is installed.
-    - `manifest`: what the project produced (see :func:`enb.declarative.report_manifest`). If None, it is what the
+    - `manifest`: what the project produced (see :func:`enb.analysis.plots.report_manifest`). If None, it is what the
       current script declared (call :func:`enb.run_stage` first so that the figures exist) or, if it declared no
       plot, what is found in the plots and analysis folders.
     - `project_root`: the project folder (by default, that of the script).
     """
-    project_root = os.path.abspath(project_root or enb.declarative._project_folder())  # pylint: disable=protected-access
+    project_root = os.path.abspath(project_root or enb.analysis.plots._project_folder())  # pylint: disable=protected-access
     if manifest is None:
-        manifest = enb.declarative.report_manifest()
+        manifest = enb.analysis.plots.report_manifest()
         if not manifest["plots"]:
             manifest = scan_manifest(project_root)
     names = [_normalize_name(n) for n in names] or [DEFAULT_REPORT, DEFAULT_SLIDES]

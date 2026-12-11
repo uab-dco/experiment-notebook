@@ -93,12 +93,13 @@ assert options is aoptions.Options(), "Singleton not working"
 # Ini keys of the options section that are not options (typos) are reported once, only by the main process
 if os.path.basename(sys.argv[0]) != options.worker_script_name:
     ini.warn_unknown_option_keys(options._alias_to_name)
+    ini.warn_old_section_names()
 
 
 def report_configuration() -> str:
     """Return a string describing the current configuration status.
     """
-    from enb.log import logger  # pylint: disable=import-outside-toplevel  (enb.log imports this module)
+    from enb._console.log import logger  # pylint: disable=import-outside-toplevel  (enb._console.log imports this module)
 
     return "\n".join((
         "Combined ini file configurations:",
