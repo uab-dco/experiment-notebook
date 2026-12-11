@@ -153,7 +153,7 @@ class Collatz(enb.atable.ATable):
         return longest
 
 # The inputs: one row per block of 100 integers
-df = Collatz().get_df(target_indices=range(100_000))
+df = Collatz().get_df(target_indices=range(30_000))
 '''),
     ("hbar", "Bars: the mean of a column for each group", "*hbar*", None, '''\
 analysis = enb.Analysis(experiment)
@@ -268,8 +268,9 @@ GOALS = {
     "layout": "Anyone can run it again, in the same container",
     "resume": "New datasets or new stages: only what is new is computed",
     "sessions": "Run, add data, run again: only what is new is computed",
-    "rows": "100,000 rows on every core, without a line of parallel code",
-    "parallel": "Same code: this computer with limits, or a cluster",
+    "rows": "30,000 rows on every core, without a line of parallel code",
+    "cluster": "Several computers: add a file with their addresses",
+    "limits": "CPU and memory limits",
     "dispatcher": "A dispatcher that learns its memory use, within the limits you set",
     "interrupted": "Interrupted? Run it again: it continues from what was saved",
 }
@@ -312,13 +313,16 @@ $ enb clean       # when you are done: free the disk
   <li><strong>New datasets or new stages:</strong> only what is new is computed.</li>
   <li><strong>New column:</strong> only that column is computed.</li>
 </ul>'''),
-    "parallel": dict(
-        title="The same code, on this computer or on a cluster",
+    "cluster": dict(
+        title="Several computers: add a file with their addresses",
         lexer=None, code=None,
-        side='''<p class="enb-session-line">This computer, limited to 8 CPUs and half of its RAM: <code>enb run --cpu_limit 8 --ram_fraction 0.5</code></p>
-<img class="enb-execution" src="_static/frontpage/parallel_local.gif" alt="enb run on one computer with 8 CPUs">
-<p class="enb-session-line">The same code on a cluster of three computers, 68 CPUs: <code>enb run --ssh_csv cluster.csv</code></p>
-<img class="enb-execution" src="_static/frontpage/parallel_cluster.gif" alt="enb run on a cluster of three computers">'''),
+        side='''<p class="enb-session-line">List the computers in a CSV file and add it to the command: <code>enb run --ssh_csv cluster.csv</code>. Here two computers, with larger rows (blocks of 20,000 integers), so that sending them around pays off.</p>
+<img class="enb-execution" src="_static/frontpage/parallel_cluster.gif" alt="enb run on a cluster of two computers, one line of the progress box for each">'''),
+    "limits": dict(
+        title="CPU and memory limits",
+        lexer=None, code=None,
+        side='''<p class="enb-session-line">At most 4 CPUs and half of the RAM: <code>enb run --cpu_limit 4 --ram_fraction 0.5</code></p>
+<img class="enb-execution" src="_static/frontpage/parallel_local.gif" alt="enb run limited to 4 CPUs and half of the RAM">'''),
     "dispatcher": dict(
         title="An automatic job dispatcher that calibrates itself",
         lexer=None, code=None,
@@ -349,7 +353,7 @@ PANELS = [
     ("flexible", ["birthday", "compression", "texts", "music", "ports", "pi", "surface", "contour", "facets"]),
     ("reproducible", ["layout", "store_blocks", "store_copy", "csv", "table"]),
     ("plotting", ["boxplot", "scatter", "table", "baseline", "hbar", "histogram", "cdf", "facets", "line", "colormap", "surface", "contour", "dict", "ieee"]),
-    ("fast", ["rows", "parallel", "dispatcher"]),
+    ("fast", ["rows", "cluster", "limits", "dispatcher"]),
     ("multisession", ["sessions", "interrupted", "resume"]),
 ]
 
@@ -439,8 +443,6 @@ ENB_GIF = os.environ.get("ENB_GIF", os.path.expanduser("~/tmp/enb/gif_tool/enb_g
 #: Examples whose execution is captured as a terminal GIF: name -> size of the terminal (columns x rows)
 #: (rows to spare, so that nothing scrolls away: the GIF is cropped to what is used)
 EXECUTIONS = {"music": "92x34", "ports": "92x34", "birthday": "92x34", "pi": "92x34", "texts": "92x38", "compression": "68x40", "rows": "92x34"}
-#: Long runs played faster than real time (said in the title bar of the capture): name -> factor
-SPEEDUPS = {"rows": 5}
 #: Code that the page does not show, before an example (the dummy servers that the port scan finds)
 #: Helper process that listens on a few ports, which the port scan example finds
 SERVERS = "import socket, time\nservers = []\nfor port in (40123, 45678, 52000, 58008):\n    server = socket.socket()\n    server.bind(('127.0.0.1', port))\n    server.listen()\n    servers.append(server)\ntime.sleep(36000)\n"
@@ -474,10 +476,9 @@ def record_gif(name, code, show, folder, hidden):
     command = f"printf '\\033[1m$ enb run -vv\\033[0m\\n'; {sys.executable} {script} 2>/dev/null"
     subprocess.run([sys.executable, ENB_GIF, "record", "--size", EXECUTIONS[name], "--out", cast, "--cwd", folder,
                     "--", "bash", "-c", command], check=True, env=environment, stdout=subprocess.DEVNULL)
-    speed = SPEEDUPS.get(name, 1)
-    subprocess.run([sys.executable, ENB_GIF, "render", cast, "--out", gif,
-                    "--title", "enb run" if speed == 1 else f"enb run ({speed}x speed)", "--speed", str(speed),
-                    "--fps", "6" if speed == 1 else "12", "--font-size", "16", "--max-kb", "2000", "--hold", "3.5"], check=True, stdout=subprocess.DEVNULL)
+    # real time (no speed-up, pauses not shortened): the time counters of the box are true
+    subprocess.run([sys.executable, ENB_GIF, "render", cast, "--out", gif, "--title", "enb run", "--speed", "1",
+                    "--max-gap", "3600", "--fps", "6", "--font-size", "16", "--max-kb", "2000", "--hold", "3.5"], check=True, stdout=subprocess.DEVNULL)
     return f"{name}.gif"
 
 
@@ -605,7 +606,7 @@ PANEL_TITLES = {
 BIG_PLOT = {"compression"}
 
 #: Slides whose output reads better below the code than next to it
-STACKED = {"scatter", "boxplot", "hbar", "histogram", "ieee", "cdf", "facets", "surface", "contour", "line", "baseline", "dict", "colormap", "layout", "store_blocks", "store_copy", "table", "csv", "sessions", "interrupted", "parallel"}
+STACKED = {"scatter", "boxplot", "hbar", "histogram", "ieee", "cdf", "facets", "surface", "contour", "line", "baseline", "dict", "colormap", "layout", "store_blocks", "store_copy", "table", "csv", "sessions", "interrupted", "cluster", "limits"}
 
 
 def number_examples(slides):
