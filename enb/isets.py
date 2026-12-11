@@ -472,6 +472,7 @@ class HistogramFullnessTable1Byte(atable.ATable):
     """Compute an histogram of usage assuming 1-byte samples.
     """
     dataset_files_extension = "raw"
+    path_fields = True
 
     @atable.column_function(
         "histogram_fullness_1byte", label="Histogram usage fraction (1 byte)",
@@ -490,6 +491,7 @@ class HistogramFullnessTable2Bytes(atable.ATable):
     """Compute an histogram of usage assuming 2-byte samples.
     """
     dataset_files_extension = "raw"
+    path_fields = True
 
     @atable.column_function(
         "histogram_fullness_2bytes", label="Histogram usage fraction (2 bytes)",
@@ -508,6 +510,7 @@ class HistogramFullnessTable4Bytes(atable.ATable):
     """Compute an histogram of usage assuming 4-byte samples.
     """
     dataset_files_extension = "raw"
+    path_fields = True
 
     @atable.column_function(
         "histogram_fullness_4bytes", label="Histogram usage fraction (4 bytes)",

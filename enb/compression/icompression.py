@@ -22,7 +22,7 @@ import numpy as np
 from scipy import signal
 from scipy.ndimage.filters import convolve
 
-from enb.atable import ColumnProperties, column_function, indices_to_internal_loc
+from enb.atable import ColumnProperties, column_function
 from enb.isets import load_array_bsq, dump_array_bsq
 
 # These * imports provide backwards import compatibility for versions < v1.1.0,
@@ -78,7 +78,7 @@ class LossyCompressionExperiment(CompressionExperiment):
         bytes_per_sample.
         """
         file_path, codec_name = self.index_to_path_task(index)
-        row.image_info_row = self.dataset_table_df.loc[indices_to_internal_loc(file_path)]
+        row.image_info_row = self.dataset_table_df.loc[file_path]
         if row.image_info_row["float"]:
             row[_column_name] = float("inf")
         else:
@@ -92,8 +92,7 @@ class LossyCompressionExperiment(CompressionExperiment):
         """Set the PSNR assuming dynamic range given by dynamic_range_bits.
         """
         file_path, codec_name = self.index_to_path_task(index)
-        row.image_info_row = self.dataset_table_df.loc[
-            indices_to_internal_loc(file_path)]
+        row.image_info_row = self.dataset_table_df.loc[file_path]
         max_error = (2 ** row.image_info_row["dynamic_range_bits"]) - 1
         row[_column_name] = 20 * math.log10(max_error / math.sqrt(row["mse"])) \
             if row["mse"] > 0 else float("inf")
@@ -114,8 +113,7 @@ class StructuralSimilarity(CompressionExperiment):
                          plot_max=1)])
     def set_StructuralSimilarity(self, index: tuple[str, str], row: pd.Series) -> None:
         file_path, codec_name = self.index_to_path_task(index)
-        row.image_info_row = self.dataset_table_df.loc[
-            indices_to_internal_loc(file_path)]
+        row.image_info_row = self.dataset_table_df.loc[file_path]
         original_array = np.fromfile(
             self.codec_results.compression_results.original_path,
             dtype=self.codec_results.numpy_dtype)

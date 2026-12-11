@@ -1146,12 +1146,16 @@ def install() -> None:
             arguments = bound.arguments
             if arguments.get("all"):
                 return original(self, *args, **kwargs)  # the stored table as is: no dataset, nothing to remember
-            explicit = arguments.get("target_indices")
+            # Experiments call it `files` (and still accept `target_indices`)
+            name = "files" if "files" in signature.parameters else "target_indices"
+            explicit = arguments.get(name)
+            if explicit is None:
+                explicit = arguments.get("target_indices")
             dataset = getattr(self, "dataset", None)
             if explicit is None and dataset is not None and hasattr(dataset, "files"):
-                arguments["target_indices"] = dataset.files()
+                arguments[name] = dataset.files()
             df = original(*bound.args, **bound.kwargs)
-            if explicit is None and arguments.get("fill") is not False:
+            if explicit is None and arguments.get("tasks") is None and arguments.get("fill") is not False:
                 # What a later enb.Analysis(table) plots: the whole table, as the last (also overwriting) call left it
                 self._enb_last_df = df
             return df

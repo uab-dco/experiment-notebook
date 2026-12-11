@@ -28,6 +28,9 @@ if TYPE_CHECKING:
     from enb.declarative import Cohort, Dataset
 
 
+_target_indices_deprecation_warned = False
+
+
 def _new_file_properties_table(table_class: type[enb.sets.FilePropertiesTable], csv_support_path: str,
                                dataset: Dataset | Cohort | None = None) -> enb.sets.FilePropertiesTable:
     """Instantiate a file properties table class with the given persistence path. The dataset (an enb.Dataset or
@@ -59,7 +62,9 @@ class ExperimentTask:
         before computing any additional column.
 
         :param experiment: experiment invoking this method
-        :param index: index being processed by the experiment. Consider
+        :param index: the `sample` being processed by the experiment, a :class:`enb.atable.Sample`: the tuple
+          (file path, task name), with the attributes named after those fields (e.g., `file_path` and `task_name`),
+          `task` (the task object) and `file` (the file's row of the dataset table). Consider also
           experiment.index_to_path_task(index).
         :param row: row being currently processed by the experiment
         """
@@ -276,7 +281,9 @@ class Experiment(enb.atable.ATable):
                          index=self.dataset_info_table.indices + [
                              self.task_name_column],
                          ram_fraction=ram_fraction, input_ram_scale=input_ram_scale,
-                         min_ram_scale=min_ram_scale, dataset=self._dataset_given)
+                         min_ram_scale=min_ram_scale, dataset=self._dataset_given,
+                         # The file field is a path, unless the class declares something else
+                         path_fields=self.dataset_info_table.indices[:1] if self.path_fields is None else None)
 
     def _wants_cohort_column(self) -> bool:
         """The `cohort` column comes with the file properties table (one value per file), unless that table does not
@@ -291,13 +298,17 @@ class Experiment(enb.atable.ATable):
                                       sorted(set(str(t.name) for t in self.tasks))))
 
     @enb.atable.with_persistence_scope
-    def get_df(self, target_indices: Iterable[str] | None = None, fill: bool | None = None,
-               overwrite: bool | int | None = None, chunk_size: int | None = None) -> pd.DataFrame:
+    def get_df(self, files: Iterable[str] | None = None, fill: bool | None = None,
+               overwrite: bool | int | None = None, chunk_size: int | None = None, all: bool = False,
+               *, tasks: Iterable[ExperimentTask | str] | None = None,
+               target_indices: Iterable[str] | None = None) -> pd.DataFrame:
         """Get a DataFrame with the results of the experiment. The produced
         DataFrame contains the columns from the dataset info table (but they
-        are not stored in the experiment's persistence file).
+        are not stored in the experiment's persistence file). It is indexed by
+        (file path, task name), a MultiIndex with unnamed levels:
+        `df.loc[(path, task_name)]` is one row, `df.loc[path]` the rows of a file.
 
-        :param target_indices: list of file paths to be processed. If None,
+        :param files: list of file paths to be processed. If None,
           self.target_file_paths is used instead.
         :param chunk_size: deprecated, see `enb.config.options.save_period` and
           :meth:`enb.atable.ATable.get_df`. If not None, a positive integer that determines
@@ -307,24 +318,37 @@ class Experiment(enb.atable.ATable):
           the missing values are computed unless `no_new_results` is set (`--render_only`).
         :param overwrite: if not None, a flag determining whether existing
           values should be calculated again. If none, options
+        :param all: if True, all the stored rows are returned (also of other files and tasks), with the stored file
+          properties, computing nothing. It requires an explicit `fill=False` and no `files` nor `tasks`.
+        :param tasks: if not None, only these tasks (task objects or names) of the experiment are processed.
+        :param target_indices: deprecated name of `files`.
         """
         # pylint: disable=too-many-arguments,too-many-locals
-        target_indices = self.target_file_paths \
-            if target_indices is None else target_indices
+        files = self._files_argument(files, target_indices)
+
+        if all:
+            if files is not None or tasks is not None:
+                raise ValueError(f"{self.__class__.__name__}.get_df(all=True) does not accept files nor tasks.")
+            df = super().get_df(fill=fill, all=True)
+            file_column = self.dataset_info_table.index
+            properties_df = self.dataset_info_table.load_saved_df(run_sanity_checks=False)
+            properties_df = properties_df[~properties_df.index.duplicated(keep="last")]
+            return self._join_dataset_columns(df, properties_df, file_column)
+
+        if files is None:
+            files = self.target_file_paths
+        elif isinstance(files, (str, os.PathLike)):
+            files = [files]
         overwrite = overwrite if overwrite is not None else options.force
 
         if not self.tasks:
             raise ValueError(
                 f"No tasks were defined for {self.__class__.__name__}.")
 
-        # Indices are canonical paths. Only absolute paths are converted: canonical
-        # paths are relative and get_canonical_path is not idempotent on them.
-        target_indices = [enb.atable.get_canonical_path(p) if os.path.isabs(p) else p
-                          for p in target_indices]
-
-        target_task_names = [str(t.name) for t in self.tasks]
-        target_indices = self.order_for_dispatch(itertools.product(
-            sorted(set(target_indices)), sorted(set(target_task_names))))
+        target_task_names = [str(t.name) for t in self.tasks] if tasks is None else self._selected_task_names(tasks)
+        # Different ways of naming a file give the same (canonical) index
+        target_indices = self.order_for_dispatch(sorted(set(self._canonicalize_indices(
+            [(path, task_name) for path in files for task_name in target_task_names]))))
 
         enb.logger.info(f"Computing {self.__class__.__name__} ({len(self.column_to_properties)} columns)...")
         enb.logger.debug(f"({len(self.tasks)} tasks, {len(target_indices)} indices)")
@@ -388,15 +412,22 @@ class Experiment(enb.atable.ATable):
                 progress_tracker.__exit__(None, None, None)
 
         if self._fill_only:
-            return None
+            return None  # type: ignore[return-value]  # only fill() gets this, and it returns nothing
 
-        # Add dataset columns
+        df = self._join_dataset_columns(df, self.dataset_table_df, self.dataset_info_table.index)
+
+        enb.logger.info("")
+
+        return df
+
+    def _join_dataset_columns(self, df: pd.DataFrame, dataset_df: pd.DataFrame, file_column: str) -> pd.DataFrame:
+        """df (the experiment table) with the columns of the dataset table added."""
         with enb.logger.debug_context(
                 "Merging dataset and experiment results"):
             rsuffix = "__redundant__index"
             df = df.join(
-                self.dataset_table_df.set_index(self.dataset_info_table.index),
-                on=self.dataset_info_table.index, rsuffix=rsuffix)
+                dataset_df.set_index(file_column),
+                on=file_column, rsuffix=rsuffix)
             redundant_columns = [c.replace(rsuffix, "")
                                  for c in df.columns
                                  if c.endswith(rsuffix)
@@ -409,9 +440,59 @@ class Experiment(enb.atable.ATable):
                     f"Found redundant dataset/experiment column(s): "
                     f"{', '.join(redundant_columns)}.")
 
-        enb.logger.info("")
-
         return df[(c for c in df.columns if not c.endswith(rsuffix))]
+
+    @enb.atable.with_persistence_scope
+    def fill(self, files: Iterable[str] | None = None, overwrite: bool | int | None = None,
+             chunk_size: int | None = None, *, tasks: Iterable[ExperimentTask | str] | None = None,
+             target_indices: Iterable[str] | None = None) -> None:
+        """Compute and store the missing rows like :meth:`get_df`, with the same arguments, without loading the
+        table afterwards (see :meth:`enb.atable.ATable.fill`)."""
+        # pylint: disable=too-many-arguments,arguments-renamed
+        files = self._files_argument(files, target_indices)
+        arguments = dict(fill=True, overwrite=overwrite)
+        if chunk_size is not None:
+            arguments["chunk_size"] = chunk_size
+        if tasks is not None:
+            arguments["tasks"] = tasks
+        self._fill_only = True
+        try:
+            self.get_df(files, **arguments)  # positional: subclasses may still call it target_indices
+        finally:
+            self._fill_only = False
+
+    def _files_argument(self, files: Iterable[str] | None, target_indices: Iterable[str] | None):
+        """The files given as `files` or as its deprecated name `target_indices`."""
+        global _target_indices_deprecation_warned  # pylint: disable=global-statement
+        if target_indices is None:
+            return files
+        if files is not None:
+            raise ValueError("Give the input files as files or as target_indices (deprecated), not both.")
+        if not _target_indices_deprecation_warned:
+            _target_indices_deprecation_warned = True
+            enb.logger.warn(f"{self.__class__.__name__}: the target_indices argument of experiments is deprecated, "
+                            f"use files= instead.")
+        return target_indices
+
+    def _selected_task_names(self, tasks: Iterable[ExperimentTask | str]) -> list[str]:
+        """The names of the given tasks (objects or names), which must be tasks of this experiment."""
+        if isinstance(tasks, (str, ExperimentTask)):
+            tasks = [tasks]
+        names = [task if isinstance(task, str) else str(task.name) for task in tasks]
+        unknown = [name for name in names if name not in self.tasks_by_name]
+        if unknown:
+            raise ValueError(f"Not tasks of {self.__class__.__name__}: {', '.join(repr(n) for n in unknown)}. "
+                             f"Its tasks are: {', '.join(repr(n) for n in self.tasks_by_name)}.")
+        return names
+
+    def _sample_of(self, index: object) -> object:
+        sample = super()._sample_of(index)
+        if isinstance(sample, enb.atable.Sample):
+            sample.task = self.tasks_by_name.get(sample[1])
+            dataset_df = getattr(self, "dataset_table_df", None)
+            sample.file = dataset_df.loc[sample[0]] \
+                if dataset_df is not None and sample[0] in dataset_df.index else None
+        return sample
 
     def order_for_dispatch(self, path_task_indices: Iterable[tuple[str, str]]) -> tuple[tuple[str, str], ...]:
         """Return a tuple with the (path, task_name) indices given as input (which are file-major),
@@ -444,8 +525,7 @@ class Experiment(enb.atable.ATable):
     def get_dataset_info_row(self, file_path: str) -> pd.Series:
         """Get the dataset info table row for the file path given as argument.
         """
-        return self.get_dataset_df().loc[
-            enb.atable.indices_to_internal_loc(file_path)]
+        return self.get_dataset_df().loc[enb.atable.get_canonical_key_path(file_path)]
 
     def get_dataset_df(self) -> pd.DataFrame:
         """Get the DataFrame of the employed dataset.

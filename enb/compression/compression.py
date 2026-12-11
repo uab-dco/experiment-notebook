@@ -546,8 +546,7 @@ class CompressionExperiment(enb.experiment.Experiment):
         # results.
         file_path, codec_name = index
         codec = self.codecs_by_name[codec_name]
-        image_info_row = self.dataset_table_df.loc[
-            enb.atable.indices_to_internal_loc(file_path)]
+        image_info_row = self.dataset_table_df.loc[file_path]
 
         # A temporary attribute is created with a
         # self.CompressionDecompressionWrapper instance, which allows lazy,
@@ -618,8 +617,7 @@ class CompressionExperiment(enb.experiment.Experiment):
         results
         """
         file_path, codec_name = self.index_to_path_task(index)
-        row.image_info_row = self.dataset_table_df.loc[
-            enb.atable.indices_to_internal_loc(file_path)]
+        row.image_info_row = self.dataset_table_df.loc[file_path]
         assert self.codec_results.compression_results.compressed_path \
                == self.codec_results.decompression_results.compressed_path
         try:
@@ -658,8 +656,7 @@ class CompressionExperiment(enb.experiment.Experiment):
                                 plot_min=0)
     def set_bpppc(self, index: tuple[str, str], row: pd.Series) -> None:
         file_path, codec_name = self.index_to_path_task(index)
-        row.image_info_row = self.dataset_table_df.loc[
-            enb.atable.indices_to_internal_loc(file_path)]
+        row.image_info_row = self.dataset_table_df.loc[file_path]
         try:
             row[_column_name] = 8 * row["compressed_size_bytes"] / \
                                 row.image_info_row["samples"]
@@ -675,8 +672,7 @@ class CompressionExperiment(enb.experiment.Experiment):
         the input samples, as opposed to 8*bytes_per_sample.
         """
         file_path, codec_name = self.index_to_path_task(index)
-        row.image_info_row = self.dataset_table_df.loc[
-            enb.atable.indices_to_internal_loc(file_path)]
+        row.image_info_row = self.dataset_table_df.loc[file_path]
         row[_column_name] = (row.image_info_row["dynamic_range_bits"] *
                              row.image_info_row["samples"]) \
                             / (8 * row["compressed_size_bytes"])
@@ -688,8 +684,7 @@ class CompressionExperiment(enb.experiment.Experiment):
             plot_min=0, plot_max=B) for B in (1, 2, 4)])
     def set_efficiency(self, index: tuple[str, str], row: pd.Series) -> None:
         file_path, codec_name = self.index_to_path_task(index)
-        row.image_info_row = self.dataset_table_df.loc[
-            enb.atable.indices_to_internal_loc(file_path)]
+        row.image_info_row = self.dataset_table_df.loc[file_path]
         for B in (1, 2, 4):
             column_name = f"compression_efficiency_{B}byte_entropy"
             try:

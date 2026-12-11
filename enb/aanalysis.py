@@ -1608,7 +1608,7 @@ class AnalyzerSummary(enb.atable.SummaryTable):
         computed_series = [
             self.compute_one_row(
                 filtered_df=target_df, index=index,
-                loc=enb.atable.indices_to_internal_loc(index),
+                loc=self._loc_of(index),
                 column_fun_tuples=column_fun_tuples, overwrite=overwrite)
             for index in target_indices]
         found_exceptions = [e for e in computed_series if isinstance(e, Exception)]
@@ -2950,9 +2950,8 @@ class TwoNumericAnalyzer(Analyzer):
                                 exist_ok=True)
                     with open(analysis_output_path, "w", encoding="utf-8") \
                             as analysis_file:
-                        for index, row in summary_df.iterrows():
-                            match = re.match(r"\('(.+)',\)", index)
-                            group_name = match.group(1) if match else row["group_label"]
+                        for _, row in summary_df.iterrows():
+                            group_name = row["group_label"]
                             x_values = row[f"{repr(column_pair)}" \
                                            f"_render-{render_mode}"][0].x_values
                             y_values = row[f"{repr(column_pair)}" \
@@ -4407,10 +4406,10 @@ class ScalarNumericJointAnalyzer(Analyzer):
                     for stat in ["avg", "count", "min", "max", "std", "median"]:
                         csv_file.write(f"\n## Statistic: {stat}\n")
 
-                        for group_name, group_df in summary_df.iterrows():
+                        for _, group_df in summary_df.iterrows():
                             summary_dict = group_df[f"{x_column}_{y_column}_{data_column}_{stat}"]
 
-                            group_label = " ".join(repr(s) for s in ast.literal_eval(group_name))
+                            group_label = repr(str(group_df["group_label"]))
                             csv_file.write(f"### Group: {group_label}\n")
 
                             x_categories, y_categories = self.get_filtered_x_y_categories(
@@ -4469,7 +4468,7 @@ class ScalarNumericJointAnalyzer(Analyzer):
                             r"\begin{tabular}{l" + "c" * column_header_count + r"}" + "\n")
                         latex_file.write(r"\toprule" + "\n")
 
-                        for group_name, group_df in summary_df.iterrows():
+                        for _, group_df in summary_df.iterrows():
                             x_categories, y_categories = self.get_filtered_x_y_categories(
                                 x_categories=summary_table.category_to_values[x_column],
                                 y_categories=summary_table.category_to_values[y_column],
@@ -4486,9 +4485,7 @@ class ScalarNumericJointAnalyzer(Analyzer):
 
                             # Write group separator if there is more than one group
                             if len(summary_df) > 1:
-                                group_label = " ".join(
-                                    repr(s) for s in ast.literal_eval(group_name))
-                                group_label = " ".join(ast.literal_eval(group_label))
+                                group_label = str(group_df["group_label"])
                                 latex_file.write("\\midrule\n")
                                 latex_file.write(f"\\multicolumn{{{column_header_count + 1}}}{{c}}"
                                                  f"{{{enb.misc.escape_latex(group_label)}}} \\\\\n")

@@ -622,6 +622,11 @@ class ParquetStore:
             _log_warning(f"Duplicated keys found in {self.folder!r}: the last rows are used")
         self._pos, self._starts = pos, starts
 
+    def key_positions(self) -> Mapping[str, int]:
+        """The stored keys, as a mapping from key to row position (to look up many keys at once). Do not modify it."""
+        self._ensure_index()
+        return self._pos or {}
+
     def keys(self) -> list[str]:
         """All the keys, in table order."""
         self._ensure_index()

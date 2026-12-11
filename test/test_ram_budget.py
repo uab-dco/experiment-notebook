@@ -555,7 +555,7 @@ class TestParameters(unittest.TestCase):
     def test_in_target_order(self):
         indices = [("a", "t1"), ("a", "t2"), ("b", "t1"), ("b", "t2")]
         locs = [atable.indices_to_internal_loc(i) for i in indices]
-        needed = [("b", "t1"), ("a", "t2")]
+        needed = {locs[2], locs[1]}
         self.assertEqual(atable.ATable._in_target_order(indices, locs, needed), [("a", "t2"), ("b", "t1")])
 
 

@@ -246,7 +246,7 @@ class TestPersistenceStore(unittest.TestCase):
 
         table = Kinds(index="idx", csv_support_path=self.csv_path)
         table.get_df(target_indices=list(range(25)), chunk_size=4)
-        expected = table.load_saved_df().to_csv(index=True)
+        expected = table._load_rows(target_locs=None).to_csv(index=True)  # indexed by the stored key
         table.export_csv()
         with open(self.csv_path, "rb") as f:
             assert f.read() == expected.encode()
@@ -571,7 +571,7 @@ class TestPersistenceStore(unittest.TestCase):
         table = self.new_table(BaseTable)
         table.get_df(target_indices=list(range(4)))
         other = persistence_store(self.csv_path)
-        other.commit(table.indices_and_columns, updates=table.load_saved_df().loc[["(0,)"]].assign(
+        other.commit(table.indices_and_columns, updates=table._load_rows(target_locs=["(0,)"]).assign(
             name="modified"))
         df = table.get_df(target_indices=[0, 1])
         assert list(df["name"]) == ["modified", "name_1"]
@@ -585,7 +585,7 @@ class TestPersistenceStore(unittest.TestCase):
         def other_writer(call):
             if call == 1:
                 other = persistence_store(self.csv_path)
-                current = table.load_saved_df().loc[["(0,)"]]
+                current = table._load_rows(target_locs=["(0,)"])
                 other.commit(table.indices_and_columns, updates=current.assign(name="modified"))
                 other.release_writer()
 
@@ -663,7 +663,7 @@ class TestPersistenceStore(unittest.TestCase):
         # Make the stored rows incomplete by emptying a column
         store = persistence_store(self.csv_path)
         table = self.new_table(BaseTable)
-        stored = table.load_saved_df()
+        stored = table._load_rows(target_locs=None)
         stored["name"] = np.nan
         store.commit(table.indices_and_columns, updates=stored)
         store.release_writer()

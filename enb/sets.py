@@ -27,8 +27,10 @@ from enb.atable import get_canonical_path
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+    from typing import Literal
     import pandas as pd
     from enb.declarative import Cohort, Dataset
+    from enb.reporting import TableProgress
 
 options = enb.config.options
 
@@ -57,6 +59,7 @@ class FilePropertiesTable(atable.ATable):
     """Table describing basic file properties (see decorated methods below).
     """
     version_name = "original"
+    path_fields = True  # the key (file_path) is a path
     hash_field_name = f"{HASH_ALGORITHM}"
     index_name = "file_path"
     base_dir = None
@@ -84,9 +87,11 @@ class FilePropertiesTable(atable.ATable):
         self.base_dir = base_dir if base_dir is not None \
             else options.base_dataset_dir
 
-    def get_df(self, target_indices: Iterable[str] | None = None, fill: bool | None = True,
+    def get_df(self, target_indices: Iterable[str] | None = None, fill: bool | None = None,
                overwrite: bool | int | None = None, chunk_size: int | None = None,
-               all: bool = False) -> pd.DataFrame:
+               all: bool = False, progress_tracker: TableProgress | Literal[False] | None = None) -> pd.DataFrame:
+        """Like :meth:`enb.atable.ATable.get_df`, but if `target_indices` is None the files of the table's dataset
+        are used or, without a dataset, those with `dataset_file_extension` in `base_dir`."""
         # pylint: disable=too-many-arguments
         if all:
             return super().get_df(target_indices=target_indices, fill=fill, all=True)
@@ -96,13 +101,10 @@ class FilePropertiesTable(atable.ATable):
             target_indices = enb.atable.get_all_input_files(
                 ext=self.dataset_files_extension,
                 base_dataset_dir=self.base_dir)
-        else:
-            target_indices = [enb.atable.get_canonical_path(p)
-                              for p in target_indices]
 
         return super().get_df(target_indices=target_indices,
                               fill=fill, overwrite=overwrite,
-                              chunk_size=chunk_size)
+                              chunk_size=chunk_size, progress_tracker=progress_tracker)
 
     def get_relative_path(self, file_path: str) -> str:
         """Get the relative path. Overwritten to handle the versioned path.
@@ -262,8 +264,9 @@ class FileVersionTable(FilePropertiesTable):
 
         return versioned_path
 
-    def get_df(self, target_indices: Iterable[str] | None = None, fill: bool | None = True,
-               overwrite: bool | int | None = None, chunk_size: int | None = None) -> pd.DataFrame:
+    def get_df(self, target_indices: Iterable[str] | None = None, fill: bool | None = None,
+               overwrite: bool | int | None = None, chunk_size: int | None = None,
+               all: bool = False, progress_tracker: TableProgress | Literal[False] | None = None) -> pd.DataFrame:
         """Create a version of target_indices (which must all be contained in
         self.original_base_dir) into self.version_base_dir. Then return a
         pandas DataFrame containing all given indices and defined columns. If
@@ -271,28 +274,33 @@ class FileVersionTable(FilePropertiesTable):
         are True, all values will be computed, regardless of whether they are
         previously present in the table.
 
+        :param fill: if True, the missing files are versioned and described; if False, only what is stored is
+          returned. If None (default), True unless `no_new_results` is set (`--render_only`).
         :param overwrite: if True, version files are written even if they exist
         :param target_indices: list of indices that are to be contained in
           the table, or None to use the list of files returned by
           enb.atable.get_all_test_files()
+        :param chunk_size: see :meth:`enb.atable.ATable.get_df`.
+        :param all: see :meth:`enb.atable.ATable.get_df`.
         """
         # pylint: disable=too-many-arguments,arguments-differ
+        if all:
+            return FilePropertiesTable.get_df(self, target_indices=target_indices, fill=fill, all=True)
+
         target_indices = target_indices if target_indices is not None \
             else self.get_default_target_indices()
+        target_indices = [atable.get_canonical_key_path(path) for path in target_indices]
         overwrite = overwrite if overwrite is not None else options.force
-
-        assert all(index == enb.atable.get_canonical_path(index) for index in
-                   target_indices)
+        fill = fill if fill is not None else not options.no_new_results
 
         # The original properties are computed and stored, but that table does not need to be loaded here
-        if fill is None:
-            fill = not options.no_new_results
         if fill or overwrite:
             self.original_properties_table.fill(target_indices=target_indices)
 
         return FilePropertiesTable.get_df(
             self,
-            target_indices=target_indices, fill=fill, overwrite=overwrite, chunk_size=chunk_size)
+            target_indices=target_indices, fill=fill, overwrite=overwrite, chunk_size=chunk_size,
+            progress_tracker=progress_tracker)
 
     @atable.column_function("original_file_path")
     def set_original_file_path(self, file_path: str, row: pd.Series) -> None:

@@ -92,22 +92,22 @@ One can then use the `get_df` method to obtain a |DataFrame| instance as follows
         print(df.head())
 
 The previous code should produce the following output
-(automatic timestamping columns now shown)::
+(automatic timestamping columns not shown)::
 
-                                  my_index_name index_length
-        __atable_index
-        ('',)                                              0
-        ('ab c',)                          ab c            4
-        ('ab cab c',)                  ab cab c            8
-        ('ab cab cab c',)          ab cab cab c           12
-        ('ab cab cab cab c',)  ab cab cab cab c           16
+                                 my_index_name  index_length
+                                                           0
+        ab c                              ab c             4
+        ab cab c                      ab cab c             8
+        ab cab cab c              ab cab cab c            12
+        ab cab cab cab c      ab cab cab cab c            16
 
 
-Note that the `__atable_index` is the dataframe's index, which is set and
-used by ATable subclasses internally. This internal index is not included in
-the persistence data (i.e., it is not part of the CSV tables output to disk).
-Notwithstanding, the column values needed to build back this index are stored
-in the CSV
+The dataframe is indexed by the key values themselves: `df.loc["ab cab c"]` is
+a row. With several key fields (e.g., `index=["file_path", "quality"]`) the
+index is a MultiIndex with unnamed levels, and the column functions receive a
+:class:`Sample` (the tuple of the values, with an attribute per field). Key
+fields that are file paths are declared with :attr:`ATable.path_fields`; their
+values are made relative to the project root, and no other value is rewritten.
 
 New columns: defining and composing |ATable| subclasses
 =======================================================
@@ -706,6 +706,51 @@ def _set_cohort_column(self: ATable, index: object, row: pd.Series) -> str:
                                      if isinstance(path, str) and os.path.isabs(path) else path, NO_COHORT))
 
 
+class Sample(tuple):
+    """What the column functions of a table with several key fields receive as `sample`: the tuple of the key values
+    (so `a, b = sample`, `sample[0]`, equality and hashing work as with any tuple), with one attribute per key field,
+    e.g., `sample.file_path` and `sample.task_name` in an experiment. Experiments also set `sample.task` (the task
+    object) and `sample.file` (the row of the file in the dataset table, or None if it is not there).
+
+    Tables with a single key field receive the key value itself, not a Sample.
+    """
+
+    def __new__(cls, values: Iterable = (), fields: Iterable[str] = ()) -> Sample:
+        sample = super().__new__(cls, values)
+        sample.__dict__.update(zip(fields, sample))  # instance attributes: they win over e.g. tuple.count
+        return sample
+
+    def __reduce__(self):
+        return type(self), (tuple(self),), self.__dict__ or None
+
+
+def get_canonical_key_path(path: str | os.PathLike) -> str:
+    """The key of a path in a path field (see :attr:`ATable.path_fields`): relative to the project root, whether or not
+    the file exists. Absolute paths are made relative to it; relative paths are taken as relative to it already, so
+    this function can be applied again to its result."""
+    path = os.fspath(path)
+    if not isinstance(path, str) or not path:
+        return path
+    if not os.path.isabs(path) and os.path.normpath(path) == path and not path.startswith(".."):
+        return path
+    root = enb.parallel_ray.remote_project_path() if enb.parallel_ray.is_remote_node() else options.project_root
+    return os.path.relpath(os.path.join(root, path), root)
+
+
+def _plain_key_value(value: object) -> object:
+    """numpy scalars (e.g., np.int64(1) or np.str_("a")) get the same key as the equivalent python value."""
+    if isinstance(value, np.generic) and isinstance(value, (numbers.Number, np.str_, np.bool_)):
+        return value.item()
+    return value
+
+
+def _key_elements(index: object) -> list:
+    """The list of values of a row index (the index itself if it is a single value)."""
+    if isinstance(index, (str, numbers.Number, os.PathLike, np.generic)):
+        return [index]
+    return list(index)
+
+
 def with_persistence_scope(fun: F) -> F:
     """Decorator for the get_df and fill methods of ATable subclasses. The outermost call of a table makes
     SIGTERM end the process normally (unless a handler is already set) from the start, and makes the stored data
@@ -719,6 +764,7 @@ def with_persistence_scope(fun: F) -> F:
         try:
             if _persistence_scope_depths[key] == 1:
                 self.__dict__.pop("_cohort_cache", None)  # the cohorts are read again in every run
+                self._forget_key_lookups()
                 enb.persistence_store.install_sigterm_exit()
                 enb._settings_module.show_once()
             result = fun(self, *args, **kwargs)
@@ -731,6 +777,7 @@ def with_persistence_scope(fun: F) -> F:
             if _persistence_scope_depths[key] <= 0:
                 _persistence_scope_depths.pop(key, None)
                 self.__dict__.pop("_cohort_cache", None)
+                self._forget_key_lookups()
 
     return wrapper
 
@@ -772,6 +819,15 @@ class ATable(metaclass=MetaTable):
     #: for every row instead, which is slower).
     reuse_row_context = None
 
+    #: The key fields (names of `index`) that hold file paths. The key of such a field is the path relative to the
+    #: project root, whether or not the file exists (see :func:`get_canonical_key_path`), so that all the ways of
+    #: naming a file give the same row; column functions receive that form. Other fields are never rewritten.
+    #: It can be a name, a list of names, True (the first field) or False (none). If None (default), the first field
+    #: is a path in tables created with `dataset=`, and no field is in the rest. File tables (FilePropertiesTable and
+    #: its subclasses) and experiments (their file field) already declare it. The `path_fields` argument of the
+    #: constructor takes precedence.
+    path_fields: bool | str | Iterable[str] | None = None
+
     #: If True (the default), a table that is not given a `csv_support_path` stores its rows automatically in
     #: `<persistence_dir>/<ClassName>.parquet`, so that rerunning only computes what is missing. Internal tables
     #: that are derived from other data on the fly (summaries, analyzers) set it to False.
@@ -790,8 +846,10 @@ class ATable(metaclass=MetaTable):
                  progress_report_period: float | None = None, ram_fraction: float | None = None,
                  input_ram_scale: float | None = None, min_ram_scale: float | None = None,
                  dataset: Dataset | Cohort | None = None,
-                 persist: bool = True) -> None:
+                 persist: bool = True,
+                 path_fields: bool | str | Iterable[str] | None = None) -> None:
         """
+        :param path_fields: which key fields are file paths, see :attr:`path_fields`. If None, the class attribute.
         :param persist: if False, the table is not stored (it is computed again in every run), unless a
           `csv_support_path` is given. By default, the rows are stored in the persistence folder of the project
           (`enb.config.options.persistence_dir`, `persistence/` by default), in `<ClassName>.parquet`.
@@ -824,6 +882,7 @@ class ATable(metaclass=MetaTable):
         # Set up the index, column properties and persistence CSV file for this table
         self.dataset = dataset
         self.index = index
+        self.path_fields = self._resolve_path_fields(path_fields if path_fields is not None else self.path_fields)
         if csv_support_path is None and persist and self.persists_by_default and options.persistence_dir:
             csv_support_path = default_csv_support_path(self.__class__.__name__)
         self.csv_support_path = csv_support_path
@@ -882,7 +941,216 @@ class ATable(metaclass=MetaTable):
         state = self.__dict__.copy()
         state.pop("_enb_last_df", None)
         state.pop("_cohort_cache", None)
+        state.pop("_raw_keys", None)
+        state.pop("_resolved_locs", None)
         return state
+
+    # Row keys. A row is identified by the values of its key fields (self.indices). In the persistence, they are
+    # stored as the string given by indices_to_internal_loc ("loc"), which is also the index of the DataFrames that
+    # the internal methods use. get_df and load_saved_df return the DataFrame indexed by the values themselves.
+
+    def _resolve_path_fields(self, declared: bool | str | Iterable[str] | None) -> tuple[str, ...]:
+        """The tuple of the names of the path fields, given any of the forms of :attr:`path_fields`."""
+        names = unpack_index_value(self.index)
+        if declared is None:
+            declared = self.dataset is not None
+        if declared is True or declared is False:
+            return tuple(names[:1]) if declared else ()
+        declared = (declared,) if isinstance(declared, str) else tuple(declared)
+        unknown = [name for name in declared if name not in names]
+        if unknown:
+            raise ValueError(f"{self.__class__.__name__}: path_fields {unknown} are not key fields (index={names}).")
+        return declared
+
+    def _canonicalize_indices(self, indices: Iterable) -> list:
+        """The indices with the values of the path fields in their canonical form. How each one was given is
+        remembered during the current get_df call, to find rows stored by previous versions of enb."""
+        names = self.indices
+        positions = [i for i, name in enumerate(names) if name in self.path_fields]
+        indices = [tuple(index) if isinstance(index, Sample) else index for index in indices]
+        if not positions:
+            return indices
+        cache = {}
+
+        def canonical(value: object) -> object:
+            if not isinstance(value, (str, os.PathLike)):
+                return value
+            if value not in cache:
+                cache[value] = get_canonical_key_path(value)
+            return cache[value]
+
+        raw_keys = self.__dict__.setdefault("_raw_keys", {})
+        result = []
+        for index in indices:
+            new_index = index
+            if len(names) == 1:
+                if isinstance(index, tuple) and len(index) == 1:
+                    new_index = canonical(index[0])
+                else:
+                    new_index = canonical(index)
+            elif isinstance(index, (tuple, list)) and len(index) == len(names):
+                new_index = tuple(canonical(v) if i in positions else v for i, v in enumerate(index))
+            if new_index is not index and (type(new_index) is not type(index) or new_index != index):
+                raw_keys[new_index] = index
+            result.append(new_index)
+        return result
+
+    def _forget_key_lookups(self) -> None:
+        """Forget what is only valid during a get_df call (see _canonicalize_indices and _stored_locs)."""
+        self.__dict__.pop("_raw_keys", None)
+        self.__dict__.pop("_resolved_locs", None)
+
+    def _legacy_locs(self, index: object, raw_index: object, cache: dict) -> Iterator[tuple[str, list]]:
+        """The other locs under which enb before 2.0.0 may have stored the row of `index` (given as `raw_index`).
+        Those versions rewrote any string that was an existing path (in any field) relative to the project root, and
+        did not rewrite it if it was not, so the stored form depended on the files present at that moment.
+
+        :return: tuples (loc, unsure), where unsure lists the (position, value) of the fields that are not paths and
+          have been rewritten in that loc: _is_row_of tells whether the stored row is really the requested one.
+        """
+        names = self.indices
+        elements, raw_elements = _key_elements(index), _key_elements(raw_index)
+        if len(elements) != len(raw_elements):
+            raw_elements = elements
+        field_forms = []
+        for position, (value, raw) in enumerate(zip(elements, raw_elements)):
+            name = names[position] if len(names) > 1 and position < len(names) else names[0]
+            plain = _plain_key_value(value)
+            as_given = raw.item() if isinstance(raw, np.generic) and isinstance(raw, numbers.Number) else raw
+            try:
+                forms = cache[(name, plain, type(raw), raw)]
+            except (KeyError, TypeError):
+                rewritten = get_canonical_path(raw) if isinstance(raw, (str, os.PathLike)) and raw else None
+                is_path = name in self.path_fields and isinstance(plain, str) and plain \
+                    and (len(names) > 1 or len(elements) == 1)
+                if is_path:
+                    candidates = [(plain, False), (rewritten, False), (as_given, False),
+                                  (os.path.join(options.project_root, plain), False)]
+                else:
+                    candidates = [(plain, False), (as_given, False),
+                                  (rewritten, True) if isinstance(raw, str) else (None, False)]
+                forms, seen = [], set()
+                for form, unsure in candidates:
+                    if form is not None and repr(form) not in seen:
+                        seen.add(repr(form))
+                        forms.append((form, (position, raw) if unsure else None))
+                try:
+                    cache[(name, plain, type(raw), raw)] = forms
+                except TypeError:  # unhashable value
+                    pass
+            field_forms.append(forms)
+        if all(len(forms) == 1 for forms in field_forms):
+            return
+        primary = indices_to_internal_loc(index)
+        for combination in itertools.product(*field_forms):
+            loc = str(tuple(form for form, _ in combination))
+            if loc != primary:
+                yield loc, [unsure for _, unsure in combination if unsure is not None]
+
+    def _is_row_of(self, store: ParquetStore, loc: str, unsure: list) -> bool:
+        """True if the stored row `loc` is the one of the requested values of the fields listed in `unsure` (see
+        _legacy_locs): the old versions of enb identified them because they are existing (or absolute) paths, or the
+        row has stored exactly that value."""
+        names = self.indices
+        for position, raw in unsure:
+            if os.path.isabs(raw) or os.path.exists(raw):
+                continue
+            if position >= len(names) or names[position] not in store.columns:
+                return False
+            if store.read_rows([loc], [names[position]], as_python=True)[names[position]].iloc[0] != raw:
+                return False
+        return True
+
+    def _stored_locs(self, indices: Sequence, store: ParquetStore | None = None) -> list[str]:
+        """The loc of each index: the one under which its row is stored (which may be one of those used by previous
+        versions of enb, so that those results are not computed again), or the one that a new row gets."""
+        locs = [indices_to_internal_loc(index) for index in indices]
+        store = store if store is not None else self._get_store()
+        if store is None:
+            return locs
+        stored = store.key_positions()
+        missing = [n for n, loc in enumerate(locs) if loc not in stored]
+        if not missing or not stored:
+            return locs
+        claimed = set(locs)  # one stored row is never given to two indices
+        raw_keys = self.__dict__.get("_raw_keys", {})
+        cache = {}
+        for n in missing:
+            index = indices[n]
+            raw_index = raw_keys.get(index, index) if raw_keys else index
+            for loc, unsure in self._legacy_locs(index, raw_index, cache):
+                if loc in stored and loc not in claimed and self._is_row_of(store, loc, unsure):
+                    claimed.add(loc)
+                    locs[n] = loc
+                    self.__dict__.setdefault("_resolved_locs", {})[index] = loc
+                    break
+        return locs
+
+    def _loc_of(self, index: object) -> str:
+        """The loc of one index, after _stored_locs has been called for it."""
+        resolved = self.__dict__.get("_resolved_locs")
+        if resolved and index in resolved:
+            return resolved[index]
+        return indices_to_internal_loc(index)
+
+    def _sample_of(self, index: object) -> object:
+        """What the column functions receive as `sample` for a row index: the value itself if the table has one key
+        field, else a :class:`Sample`."""
+        names = self.indices
+        if len(names) > 1 and isinstance(index, (tuple, list)) and len(index) == len(names):
+            return Sample(index, names)
+        return index
+
+    def _stored_keys(self, df: pd.DataFrame) -> list:
+        """The key values of the rows of a DataFrame indexed by loc, as loaded from the persistence."""
+        names = self.indices
+        positions = [i for i, name in enumerate(names) if name in self.path_fields]
+        cache = {}
+        keys = []
+        for loc, *values in zip(df.index, *[df[name].tolist() for name in names]):
+            if str(tuple(values)) != loc:
+                # The columns do not hold the key as it is (e.g., tuples are stored as text): read it from the loc
+                try:
+                    parsed = ast.literal_eval(loc)
+                    assert isinstance(parsed, tuple)
+                except (ValueError, SyntaxError, TypeError, AssertionError):
+                    parsed = None
+                if parsed is not None and len(names) == 1 and len(parsed) != 1:
+                    values = [parsed]
+                elif parsed is not None and len(parsed) == len(names):
+                    values = [v if isinstance(v, str) and isinstance(p, str) else p for v, p in zip(values, parsed)]
+            for position in positions:
+                value = values[position]
+                if isinstance(value, str):
+                    if value not in cache:
+                        cache[value] = get_canonical_key_path(value)
+                    values[position] = cache[value]
+            keys.append(values[0] if len(names) == 1 else tuple(values))
+        return keys
+
+    def _with_key_index(self, df: pd.DataFrame, keys: list) -> pd.DataFrame:
+        """df (indexed by loc) indexed by the key values `keys` (one per row): a flat index for one key field,
+        a MultiIndex with unnamed levels for several (unnamed, so that the key columns are never ambiguous)."""
+        names = self.indices
+        df = df.copy(deep=False)
+        if len(names) == 1:
+            keys = [_plain_key_value(k[0] if isinstance(k, tuple) and len(k) == 1 else k) for k in keys]
+            columns = [keys]
+            df.index = pd.Index(keys, tupleize_cols=False, dtype=None if keys else object)
+        else:
+            keys = [tuple(_plain_key_value(v) for v in _key_elements(k)) for k in keys]
+            if all(len(k) == len(names) for k in keys):
+                columns = [list(c) for c in zip(*keys)] if keys else [[] for _ in names]
+                df.index = pd.MultiIndex.from_arrays(columns, names=[None] * len(names))
+            else:
+                columns = []
+                df.index = pd.Index(keys, tupleize_cols=False)
+        # The key columns hold the same values as the index (rows of old versions may have stored another spelling)
+        for name, values in zip(names, columns):
+            if name in df.columns and all(isinstance(v, (str, tuple)) for v in values) \
+                    and df[name].tolist() != values:
+                df[name] = pd.Series(values, index=df.index, dtype=object)
+        return df
 
     def _wants_cohort_column(self) -> bool:
         """True if the table gets the automatic `cohort` column: its dataset (or the dataset of its cohort) was created
@@ -1144,7 +1412,11 @@ class ATable(metaclass=MetaTable):
         The following principles guide the way `get_df` works:
 
         - This method returns a |DataFrame| containing one row per element in
-          `target_indices`, and as many columns as there are defined in
+          `target_indices`, indexed by the key values themselves (a MultiIndex with
+          unnamed levels if the table has several key fields, so that e.g.
+          `df.loc["x"]` or `df.loc[("data/a.raw", "task name")]` work; the values of
+          the path fields are relative to the project root, see
+          :attr:`path_fields`), and as many columns as there are defined in
           self.column_to_properties. If `target_indices` is None, all files in
           enb.config.options.base_dataset_dir are used (after filtering by
           self.dataset_files_extension) by default.
@@ -1212,11 +1484,14 @@ class ATable(metaclass=MetaTable):
             if fill is not False:
                 raise ValueError(f"{self.__class__.__name__}.get_df(all=True) requires an explicit fill=False.")
             self._was_get_df_called = True
-            return self._load_rows(target_locs=None)
+            loaded_df = self._load_rows(target_locs=None)
+            return self._with_key_index(loaded_df, self._stored_keys(loaded_df))
 
-        if target_indices is not None and len(target_indices) != len(set(target_indices)):
-            raise ValueError(f"{self.__class__.__name__}.get_df() "
-                             f"invoked with duplicated parameters.")
+        if target_indices is not None:
+            target_indices = self._canonicalize_indices(target_indices)
+            if len(target_indices) != len(set(target_indices)):
+                raise ValueError(f"{self.__class__.__name__}.get_df() "
+                                 f"invoked with duplicated parameters.")
 
         # Avoid sending a false warning of not having invoked self.get_df
         self._was_get_df_called = True
@@ -1237,8 +1512,8 @@ class ATable(metaclass=MetaTable):
         fill = fill if fill is not None else not options.no_new_results
 
         # Use the provided target indices or discover automatically from the dataset folder
-        target_indices = list(target_indices) if target_indices is not None \
-            else list(self.get_all_input_indices(ext=self.dataset_files_extension))
+        if target_indices is None:
+            target_indices = self._canonicalize_indices(self.get_all_input_indices(ext=self.dataset_files_extension))
 
         if not target_indices:
             enb.logger.error(f"No target indices (data samples) "
@@ -1336,7 +1611,7 @@ class ATable(metaclass=MetaTable):
                         progress_tracker=progress_tracker or False)
 
         if self._fill_only:
-            return None
+            return None  # type: ignore[return-value]  # only fill() gets this, and it returns nothing
 
         # Get the target df again
         if not complete_table_loaded and (chunk_count > 1 or df is None):
@@ -1353,7 +1628,8 @@ class ATable(metaclass=MetaTable):
                 f"[{self.__class__.__name__}:get_df] "
                 f"Retrieved unfilled dataframe with {len(df)} rows.")
 
-        return df
+        key_of_loc = dict(zip(self._stored_locs(target_indices), target_indices))
+        return self._with_key_index(df, [key_of_loc[loc] for loc in df.index])
 
     @with_persistence_scope
     def fill(self, target_indices: Iterable | None = None, overwrite: bool | int | None = None,
@@ -1411,7 +1687,7 @@ class ATable(metaclass=MetaTable):
         # pylint: disable=too-many-arguments,too-many-locals
         # Target index values are marshalled into unique strings,
         # which are the actual index used in the dataframe.
-        target_locs = [indices_to_internal_loc(v) for v in target_indices]
+        target_locs = self._stored_locs(target_indices)
 
         # Load the stored rows of the target locs from the persistence (or get an empty dataframe).
         # Either way, all columns in self.indices_and_columns are defined in loaded_table, but
@@ -1454,38 +1730,22 @@ class ATable(metaclass=MetaTable):
             (f"Error: Duplicated target indices? "
              f"|target_df| = {len(target_df)}, |target_locs| = {len(target_locs)}")
 
-        # Find the positions that have a null value in any of the requested columns.
+        # Find the rows that have a null value in any of the requested columns.
         # All locs in target_df are in target_locs (inner join above).
-        null_target_indices = []
-        loc_to_target_index = None
-        for loc in target_df[self._rows_with_missing_values(target_df, target_columns)].index:
-            try:
-                null_target_indices.append(internal_loc_to_index(loc))
-            except (ValueError, SyntaxError):
-                # Some index values (e.g., numpy scalars) are not python literals
-                # once converted to locs: use the target index itself
-                if loc_to_target_index is None:
-                    loc_to_target_index = dict(zip(target_locs, target_indices))
-                null_target_indices.append(loc_to_target_index[loc])
+        null_locs = set(target_df[self._rows_with_missing_values(target_df, target_columns)].index)
 
         # The df needs filling if is missing any row or column, or overwrite is forced
-        fill_needed_now = fill_needed and (
+        fill_needed = fill_needed and (
                 (len(target_df) < len(target_indices))
                 or len(missing_column_list) > 0
-                or len(null_target_indices) > 0)
-
-        # Find the indices not present in the persistence
-        missing_target_indices = [
-            index for index, loc in zip(target_indices, target_locs)
-            if loc not in target_df.index]
-        fill_needed = fill_needed_now
+                or len(null_locs) > 0)
 
         computed_count = 0  # rows of this chunk that are computed; the rest are stored
         if fill_needed or overwrite:
             # With overwrite, all target rows are computed again, not only the incomplete ones
             indices_to_compute = list(target_indices) if overwrite \
                 else self._in_target_order(target_indices, target_locs,
-                                           null_target_indices + missing_target_indices)
+                                           null_locs.union(loc for loc in target_locs if loc not in target_df.index))
             computed_count = len(indices_to_compute)
         if progress_tracker:
             progress_tracker.update_chunk_stored_rows(len(target_indices) - computed_count)
@@ -1558,12 +1818,13 @@ class ATable(metaclass=MetaTable):
         :param missing_column_list: if not None, it must be a list-like object that will be emptied
           and then set of columns that are missing in the persistence with respect to this table's column definition.
 
-        :return: the loaded table_df, which may be empty
+        :return: the loaded table_df, which may be empty, indexed by the key values like the result of get_df
         :raise CorruptedTableError: if run_run_sanity_checks is True and
           a problem is detected.
         """
-        return self._load_rows(target_locs=None, csv_support_path=csv_support_path,
-                               run_sanity_checks=run_sanity_checks, missing_column_list=missing_column_list)
+        loaded_df = self._load_rows(target_locs=None, csv_support_path=csv_support_path,
+                                    run_sanity_checks=run_sanity_checks, missing_column_list=missing_column_list)
+        return self._with_key_index(loaded_df, self._stored_keys(loaded_df))
 
     def _load_rows(self, target_locs: list[str] | None, csv_support_path: str | None = None,
                    run_sanity_checks: bool = False, missing_column_list: list[str] | None = None,
@@ -1651,10 +1912,9 @@ class ATable(metaclass=MetaTable):
         return loaded_df
 
     @staticmethod
-    def _in_target_order(target_indices: Iterable, target_locs: list[str], needed_indices: Collection) -> list:
-        """Return the needed indices in the order in which they appear in target_indices, so that the
+    def _in_target_order(target_indices: Iterable, target_locs: list[str], needed_locs: Collection[str]) -> list:
+        """Return the indices whose loc is needed, in the order in which they appear in target_indices, so that the
         order of dispatch (e.g., all rows of a file together) does not depend on what is already stored."""
-        needed_locs = set(indices_to_internal_loc(i) for i in needed_indices)
         return [index for index, loc in zip(target_indices, target_locs) if loc in needed_locs]
 
     @property
@@ -1786,7 +2046,7 @@ class ATable(metaclass=MetaTable):
                 context_path, context_token = _write_row_context_file(serialized_context)
                 target_df_positions = {loc: i for i, loc in enumerate(target_df.index)}
                 def make_starter(index: object) -> Callable:
-                    loc = indices_to_internal_loc(index)
+                    loc = self._loc_of(index)
                     position = target_df_positions.get(loc)
                     # The row's slice is pickled here with the standard (C) pickler: the local engine would
                     # pickle the DataFrame with dill (pure Python), about 10x slower, for every stored row
@@ -1808,7 +2068,7 @@ class ATable(metaclass=MetaTable):
                 starters = [(lambda index=index: parallel_compute_one_row.start(
                     atable_instance=self,
                     filtered_df=target_df,
-                    index=index, loc=indices_to_internal_loc(index),
+                    index=index, loc=self._loc_of(index),
                     column_fun_tuples=column_fun_tuples,
                     overwrite=overwrite, **row_scheduling(index),
                     # The same objects for all the rows: put in the object store once, not once per row
@@ -1984,6 +2244,7 @@ class ATable(metaclass=MetaTable):
         except KeyError:
             row = pd.Series({k: None for k in self.column_to_properties.keys()})
 
+        sample = self._sample_of(index)
         with enb.logger.debug_context(
                 f"Computing {self.__class__.__name__}'s row for index {index}"):
             called_functions = set()
@@ -2025,7 +2286,7 @@ class ATable(metaclass=MetaTable):
                                  f"index={repr(index)}, fun={fun}, "
                                  f"<{self.__class__.__name__}>")
                 try:
-                    result = fun(self, index, row)
+                    result = fun(self, sample, row)
                     called_functions.add(fun)
 
                     if row[column] is None:
@@ -2203,7 +2464,7 @@ class ATable(metaclass=MetaTable):
         nulls = store.nulls
         if any(c not in stored_columns or nulls.get(c, 0) > 0 for c in target_columns):
             return False
-        locs = [indices_to_internal_loc(v) for v in target_indices]
+        locs = self._stored_locs(target_indices, store)
         if not store.contains_all(locs):
             return False
         expected_cohorts = self._expected_cohorts(target_indices)
@@ -2358,8 +2619,9 @@ class ATable(metaclass=MetaTable):
         status["removed_columns"] = [c for c in stored if c not in defined]
         status["empty_cells"] = {c: n for c, n in store.nulls.items() if n and c in defined}
         if expected is not None:
-            keys = [indices_to_internal_loc(index) for index in expected]
+            keys = self._stored_locs(self._canonicalize_indices(expected), store)
             status["expected_stored"] = sum(1 for key in keys if store.contains(key))
+            self._forget_key_lookups()
         return status
 
     def remove_persistence(self) -> None:
@@ -2639,26 +2901,18 @@ def check_unique_indices(df: pd.DataFrame) -> None:
 
 
 def indices_to_internal_loc(values) -> str:
-    """Given an index string or list of strings, return a single index string
-    that uniquely identifies those strings and can be used as an internal index.
+    """Given an index value or a tuple of values, return the string that identifies that row in the persistence.
 
-    This is used internally to set the actual |DataFrame|'s index value to a unique
-    value that represents the row's index. Note that |DataFrame|'s subindexing is
-    intentionally not used to maintain a simple, flat structure of tables without nesting.
+    This is only used internally: the DataFrames returned by get_df and load_saved_df are indexed by the values
+    themselves. The values are not rewritten (paths of path fields are made canonical before, see
+    :attr:`ATable.path_fields`), only numpy scalars are written as the equivalent python ones.
 
     :return: a unique string for indexing given the input values
     """
-    if isinstance(values, (str, numbers.Number)):
+    if isinstance(values, (str, numbers.Number, np.str_, np.bool_)):
         values = [values]
 
-    values = [
-        get_canonical_path(v) if isinstance(v, str) and os.path.exists(v)
-        # numpy scalars (e.g., np.int64(1)) get the same loc as the equivalent python scalar
-        else v.item() if isinstance(v, numbers.Number) and type(v).__module__ == "numpy"
-        else v
-        for v in values]
-
-    return str(tuple(values))
+    return str(tuple(_plain_key_value(v) for v in values))
 
 
 _NUMPY_NUMBER_IN_LOC = re.compile(r"np\.(?:u?int|float)\d*\(([^()]*)\)")

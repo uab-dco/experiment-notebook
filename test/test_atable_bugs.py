@@ -172,7 +172,7 @@ class TestNumpyIndices(unittest.TestCase):
             df = NumpyIndexTableExtended(index="i", csv_support_path=csv_path).get_df(
                 target_indices=indices)
             self.assertEqual(list(df["b"]), [100, 101, 102])
-            self.assertEqual(list(df.index), ["(0,)", "(1,)", "(2,)"])
+            self.assertEqual(list(df.index), [0, 1, 2])
 
 
 GLOBAL_COUNTER = 0

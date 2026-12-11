@@ -162,7 +162,9 @@ def _numpy_scalars_to_python(value):
         return value.item()
     if isinstance(value, dict):
         return {_numpy_scalars_to_python(k): _numpy_scalars_to_python(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple, set, frozenset)):
+    if isinstance(value, tuple):  # also tuple subclasses (e.g., enb.atable.Sample) are stored as tuples
+        return tuple(_numpy_scalars_to_python(v) for v in value)
+    if isinstance(value, (list, set, frozenset)):
         return type(value)(_numpy_scalars_to_python(v) for v in value)
     return value
 

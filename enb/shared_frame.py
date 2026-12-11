@@ -108,6 +108,7 @@ class SharedHandle:
     ref: Any = None  # ray.ObjectRef of the Arrow bytes
     data: Optional[bytes] = None  # the Arrow bytes themselves (kind "bytes")
     columns_dtype: Any = None  # dtype of the original column index (pandas >= 3 infers str for string labels)
+    pickled_index: Optional[bytes] = None  # the pickled index, if Arrow cannot hold its values
 
     def _open_table(self) -> pa.Table:
         if self.kind == "file":
@@ -138,7 +139,10 @@ class SharedHandle:
         table = self._open_table()
         selected = table.select([self.internal_names[position[c]] for c in arrow_wanted] + list(self.index_columns))
         frame = selected.to_pandas()
-        frame.index.names = self.index_names
+        if self.pickled_index is None:
+            frame.index.names = self.index_names
+        else:
+            frame.index = pickle.loads(self.pickled_index)
         frame = frame.rename(columns={self.internal_names[position[c]]: c for c in arrow_wanted})
         for label in arrow_wanted:
             original = self.dtypes[position[label]]
@@ -189,7 +193,13 @@ class SharedFrame:
                 list_columns.append(label)
         index_names = list(df.index.names)
         token = uuid.uuid4().hex
-        table = pa.Table.from_pandas(df.iloc[:, :0], preserve_index=True)
+        # Indexes of tables with tuple or mixed-type keys cannot be stored in Arrow columns: they are pickled
+        levels = df.index.levels if isinstance(df.index, pd.MultiIndex) else [df.index]
+        pickled_index = pickle.dumps(df.index) if any(
+            level.dtype == object and pd.api.types.infer_dtype(level, skipna=True) not in ("string", "empty")
+            for level in levels) else None
+        empty = df.iloc[:, :0] if pickled_index is None else df.iloc[:, :0].reset_index(drop=True)
+        table = pa.Table.from_pandas(empty, preserve_index=True)
         index_columns = list(table.column_names)
         for name, array in arrays:
             table = table.append_column(name, array)
@@ -198,7 +208,7 @@ class SharedFrame:
         self._handle = SharedHandle(
             kind="ray" if use_ray else "file", labels=labels, internal_names=internal, list_columns=list_columns,
             pickled=pickled, dtypes=list(df.dtypes), index_names=index_names, index_columns=index_columns, token=token,
-            columns_dtype=df.columns.dtype)
+            columns_dtype=df.columns.dtype, pickled_index=pickled_index)
         if use_ray:
             import ray  # pylint: disable=import-outside-toplevel
             sink = pa.BufferOutputStream()
