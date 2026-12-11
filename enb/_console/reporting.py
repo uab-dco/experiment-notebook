@@ -41,7 +41,7 @@ For instance, an interface that shows both::
 
 and for the progress of just one kind of table::
 
-    class MyTable(enb.tables.table.ATable):
+    class MyTable(enb.tables.ATable):
         def progress_reporters(self, progress):
             return super().progress_reporters(progress) + [MyInterface()]
 """

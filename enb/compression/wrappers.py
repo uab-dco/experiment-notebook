@@ -11,18 +11,25 @@ import ast
 import os
 import functools
 import shutil
+import subprocess
 import tempfile
 import time
 import json
+import imageio
+import numpngw
 import numpy as np
 
 import enb
 from enb import logger, tools
 from enb.datasets import images
+from enb.datasets.images import load_array_bsq, dump_array_bsq
+from enb.datasets.formats.fits import astropy_fits
+from enb.datasets.formats.pgm import read_pam, write_pam
+from enb.datasets.formats.png import raw_path_to_png, png_to_raw
 from enb.config import options
-from enb.tables.table import get_canonical_path
+from enb.tables import get_canonical_path
 from enb.compression import CompressionResults, DecompressionResults, CompressionException, DecompressionException
-from enb.compression.codecs import AbstractCodec, NearLosslessCodec
+from enb.compression.codecs import AbstractCodec, LosslessCodec, NearLosslessCodec
 from enb.compression import tarlite
 
 if TYPE_CHECKING:
@@ -531,3 +538,284 @@ class ReindexWrapper(AbstractCodec):
         """Return the original codec label and the quantization parameter.
         """
         return f"Reindex {self.param_dict['width_bytes']}B + {self.codec.label}"
+
+
+class PNGCodec(LosslessCodec):
+    def compress(self, original_path: str, compressed_path: str,
+                 original_file_info: _Row | None = None) -> CompressionResults | None:
+        raw_path_to_png(raw_path=original_path, png_path=compressed_path, image_properties_row=original_file_info)
+
+    def decompress(self, compressed_path: str, reconstructed_path: str,
+                   original_file_info: _Row | None = None) -> DecompressionResults | None:
+        png_to_raw(input_path=compressed_path, output_path=reconstructed_path, adjust_output_path=False)
+
+
+class PNGWrapperCodec(WrapperCodec):
+    """Raw images are coded into PNG before compression with the wrapper,
+    and PNG is decoded to raw after decompression.
+    """
+
+    # pylint: disable=abstract-method
+
+    def compress(self, original_path: str, compressed_path: str,
+                 original_file_info: _Row | None = None) -> CompressionResults | None:
+        img = load_array_bsq(
+            file_or_path=original_path, image_properties_row=original_file_info)
+
+        with tempfile.NamedTemporaryFile(suffix=".png") as tmp_file:
+            numpngw.write_png(tmp_file.name, img)
+            compression_results = super().compress(
+                original_path=tmp_file.name,
+                compressed_path=compressed_path,
+                original_file_info=original_file_info)
+            crs = self.compression_results_from_paths(
+                original_path=original_path, compressed_path=compressed_path)
+            crs.compression_time_seconds = max(
+                0, compression_results.compression_time_seconds)
+            crs.maximum_memory_kb = compression_results.maximum_memory_kb
+            return crs
+
+    def decompress(self, compressed_path: str, reconstructed_path: str,
+                   original_file_info: _Row | None = None) -> DecompressionResults | None:
+        with tempfile.NamedTemporaryFile(suffix=".png") as tmp_file:
+            decompression_results = super().decompress(
+                compressed_path=compressed_path,
+                reconstructed_path=tmp_file.name)
+
+            invocation = f"file {tmp_file.name}"
+            status, output = subprocess.getstatusoutput(invocation)
+            if status != 0:
+                raise Exception(f"Status = {status} != 0.\n"
+                                f"Input=[{invocation}].\n"
+                                f"Output=[{output}]")
+            img = imageio.imread(tmp_file.name, "png")
+            img.swapaxes(0, 1)
+            assert len(img.shape) in [2, 3, 4]
+            if len(img.shape) == 2:
+                img = np.expand_dims(img, axis=2)
+
+            dtype = ">"
+            dtype += "i" if original_file_info["signed"] else "u"
+            dtype += f"{original_file_info['bytes_per_sample']}"
+
+            enb.datasets.images.dump_array_bsq(img, file_or_path=reconstructed_path,
+                                     dtype=dtype)
+
+            drs = self.decompression_results_from_paths(
+                compressed_path=compressed_path,
+                reconstructed_path=reconstructed_path)
+            drs.decompression_time_seconds = decompression_results.decompression_time_seconds
+            drs.maximum_memory_kb = decompression_results.maximum_memory_kb
+
+
+class PGMWrapperCodec(WrapperCodec):
+    """Raw images are coded into PNG before compression with the wrapper,
+    and PNG is decoded to raw after decompression.
+    """
+
+    # pylint: disable=abstract-method
+
+    def compress(self, original_path: str, compressed_path: str,
+                 original_file_info: _Row | None = None) -> CompressionResults | None:
+        assert original_file_info["component_count"] == 1, \
+            "PGM only supported for 1-component images"
+        assert original_file_info["bytes_per_sample"] in [1, 2], \
+            "PGM only supported for 8 or 16 bit images"
+        img = enb.datasets.images.load_array_bsq(
+            file_or_path=original_path, image_properties_row=original_file_info)
+
+        with tempfile.NamedTemporaryFile(suffix=".pgm", mode="wb") as tmp_file:
+            numpngw.imwrite(tmp_file.name, img)  # pylint: disable=no-member
+            with open(tmp_file, "rb") as raw_file:
+                contents = raw_file.read()
+            os.remove(tmp_file)
+            with open(tmp_file.name, "wb") as pgm_file:
+                pgm_file.write(bytes(
+                    f"P6\n"
+                    f"{original_file_info['width']} "
+                    f"{original_file_info['height']}\n"
+                    f"{255 if original_file_info['bytes_per_sample'] == 1 else 65535}\n"))
+                pgm_file.write(contents)
+
+            compression_results = super().compress(
+                original_path=tmp_file.name,
+                compressed_path=compressed_path,
+                original_file_info=original_file_info)
+            crs = self.compression_results_from_paths(
+                original_path=original_path, compressed_path=compressed_path)
+            crs.compression_time_seconds = max(
+                0, compression_results.compression_time_seconds)
+            crs.maximum_memory_kb = compression_results.maximum_memory_kb
+            return crs
+
+    def decompress(self, compressed_path: str, reconstructed_path: str,
+                   original_file_info: _Row | None = None) -> DecompressionResults | None:
+        with tempfile.NamedTemporaryFile(suffix=".pgm") as tmp_file:
+            decompression_results = super().decompress(
+                compressed_path=compressed_path,
+                reconstructed_path=tmp_file.name)
+            img = imageio.imread(tmp_file.name, "pgm")
+            img.swapaxes(0, 1)
+            assert len(img.shape) in [2, 3, 4]
+            if len(img.shape) == 2:
+                img = np.expand_dims(img, axis=2)
+            enb.datasets.images.dump_array_bsq(img, file_or_path=reconstructed_path)
+
+            drs = self.decompression_results_from_paths(
+                compressed_path=compressed_path,
+                reconstructed_path=reconstructed_path)
+            drs.decompression_time_seconds = \
+                decompression_results.decompression_time_seconds
+
+
+class PAMWrapperCodec(WrapperCodec):
+    """During compression, raw images are stored in PAM before compression with the wrapped codec.
+    During decompression, the decompressed PAM file is read and stored back in raw format.
+    """
+
+    def compress(self, original_path: str, compressed_path: str,
+                 original_file_info: _Row | None = None) -> CompressionResults | None:
+        assert original_file_info["bytes_per_sample"] in [1, 2], \
+            "PAM only supported for 8 or 16 bit images"
+        assert original_file_info["big_endian"], \
+            f"Only big-endian samples are supported by {self.__class__.__name__}"
+        img = enb.datasets.images.load_array_bsq(
+            file_or_path=original_path, image_properties_row=original_file_info)
+
+        with tempfile.NamedTemporaryFile(suffix=".pam", mode="wb+", dir=enb.config.options.base_tmp_dir) as tmp_file:
+            write_pam(img, original_file_info["bytes_per_sample"], tmp_file.name)
+
+            compression_results = super().compress(
+                original_path=tmp_file.name,
+                compressed_path=compressed_path,
+                original_file_info=original_file_info)
+            crs = self.compression_results_from_paths(
+                original_path=original_path, compressed_path=compressed_path)
+            crs.compression_time_seconds = max(
+                0, compression_results.compression_time_seconds)
+            crs.maximum_memory_kb = compression_results.maximum_memory_kb
+            return crs
+
+    def decompress(self, compressed_path: str, reconstructed_path: str,
+                   original_file_info: _Row | None = None) -> DecompressionResults | None:
+        with tempfile.NamedTemporaryFile(suffix=".pam", mode="wb+", dir=enb.config.options.base_tmp_dir) as tmp_file:
+            decompression_results = super().decompress(
+                compressed_path=compressed_path,
+                reconstructed_path=tmp_file.name)
+
+            img = read_pam(tmp_file.name)
+            enb.datasets.images.dump_array_bsq(img, file_or_path=reconstructed_path)
+
+            drs = self.decompression_results_from_paths(
+                compressed_path=compressed_path,
+                reconstructed_path=reconstructed_path)
+            drs.decompression_time_seconds = \
+                decompression_results.decompression_time_seconds
+
+
+class FITSWrapperCodec(WrapperCodec):
+    """Raw images are coded into FITS before compression with the wrapper,
+    and FITS is decoded to raw after decompression.
+    """
+
+    # pylint: disable=abstract-method
+
+    def compress(self, original_path: str, compressed_path: str,
+                 original_file_info: _Row | None = None) -> CompressionResults | None:
+        img = load_array_bsq(
+            file_or_path=original_path, image_properties_row=original_file_info)
+        with tempfile.NamedTemporaryFile(suffix=".fits") as tmp_file:
+            os.remove(tmp_file.name)
+            array = img.swapaxes(0, 2)
+            hdu = astropy_fits().PrimaryHDU(array)
+            hdu.writeto(tmp_file.name)
+
+            if os.path.exists(compressed_path):
+                os.remove(compressed_path)
+            compression_results = super().compress(original_path=tmp_file.name,
+                                                   compressed_path=compressed_path,
+                                                   original_file_info=original_file_info)
+            crs = self.compression_results_from_paths(
+                original_path=original_path, compressed_path=compressed_path)
+            crs.compression_time_seconds = max(0,
+                                               compression_results.compression_time_seconds)
+            crs.maximum_memory_kb = compression_results.maximum_memory_kb
+            return crs
+
+    def decompress(self, compressed_path: str, reconstructed_path: str,
+                   original_file_info: _Row | None = None) -> DecompressionResults | None:
+
+        with tempfile.NamedTemporaryFile(suffix=".fits") as tmp_file:
+            os.remove(tmp_file.name)
+            decompression_results = super().decompress(
+                compressed_path=compressed_path,
+                reconstructed_path=tmp_file.name)
+
+            hdul = astropy_fits().open(tmp_file.name)
+            assert len(hdul) == 1
+            data = hdul[0].data.transpose()
+            header = hdul[0].header
+
+            if header['NAXIS'] == 2:
+                if header['BITPIX'] < 0:
+                    dtype_name = f'float{-header["BITPIX"]}'
+                elif header['BITPIX'] > 0:
+                    dtype_name = f'>u{header["BITPIX"] // 8}'
+                else:
+                    raise ValueError(f"Invalid bitpix {header['BITPIX']}")
+            elif header['NAXIS'] == 3:
+                if header['BITPIX'] < 0:
+                    dtype_name = f'float{-header["BITPIX"]}'
+                elif header['BITPIX'] > 0:
+                    dtype_name = f'>u{header["BITPIX"] // 8}'
+                else:
+                    raise ValueError(f"Invalid bitpix {header['BITPIX']}")
+            else:
+                raise Exception(f"Invalid header['NAXIS'] = {header['NAXIS']}")
+
+            dump_array_bsq(array=data,
+                           file_or_path=reconstructed_path,
+                           dtype=dtype_name)
+            decompression_results.compressed_path = compressed_path
+            decompression_results.reconstructed_path = reconstructed_path
+            return decompression_results
+
+
+class GiciLibHelper:
+    """Definition of helper methods that can be used with software based on
+    the GiciLibs (see gici.uab.cat/GiciWebPage/downloads.php).
+    """
+
+    def file_info_to_data_str(self, original_file_info: _Row) -> str:
+        if original_file_info["bytes_per_sample"] == 1:
+            data_type_str = "1"
+        elif original_file_info["bytes_per_sample"] == 2:
+            if original_file_info["signed"]:
+                data_type_str = "3"
+            else:
+                data_type_str = "2"
+        elif original_file_info["bytes_per_sample"] == 4:
+            if original_file_info["signed"]:
+                return "4"
+            else:
+                raise ValueError(
+                    "32-bit samples are supported, but they must be signed.")
+        else:
+            raise ValueError(
+                f"Invalid data type, not supported by "
+                f"{self.__class__.__name__}: {original_file_info}")
+        return data_type_str
+
+    def file_info_to_endianness_str(self, original_file_info: _Row) -> str:
+        return "0" if original_file_info["big_endian"] else "1"
+
+    def get_gici_geometry_str(self, original_file_info: _Row) -> str:
+        """Get a string to be passed to the -ig or -og parameters. The '-ig'
+        or '-og' part is not included in the returned string.
+        """
+        return f"{original_file_info['component_count']} " \
+               f"{original_file_info['height']} " \
+               f"{original_file_info['width']} " \
+               f"{self.file_info_to_data_str(original_file_info=original_file_info)} " \
+               f"{self.file_info_to_endianness_str(original_file_info=original_file_info)} " \
+               f"0 "

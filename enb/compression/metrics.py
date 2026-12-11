@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Image compression experiment module.
+"""Distortion metrics of lossy compression that are not part of every lossy experiment: structural similarity (SSIM,
+MS-SSIM) and spectral angle.
 """
 
 from __future__ import annotations
@@ -8,94 +9,16 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2020/04/01"
 
 from typing import TYPE_CHECKING
-import os
-import re
-import filecmp
-import hashlib
-import tempfile
-import time
-import collections
-import functools
-import shutil
-import math
 import numpy as np
 from scipy import signal
 from scipy.ndimage.filters import convolve
-
-from enb.tables.table import ColumnProperties, column_function
-from enb.datasets.images import load_array_bsq, dump_array_bsq
-
-# These * imports provide backwards import compatibility for versions < v1.1.0,
-# but enb.compression.* is preferred since v1.1.0.
-from enb.compression import * 
-from enb.compression.codecs import *
-from enb.compression.wrappers import *
+from enb.tables.columns import ColumnProperties, column_function
+from enb.datasets.images import load_array_bsq
+from enb.compression.experiments import CompressionExperiment, LossyCompressionExperiment
 
 if TYPE_CHECKING:
-    from typing import TypeAlias
-    from collections.abc import Mapping
-    from typing import Any
-    import pandas as pd
-    _Row: TypeAlias = pd.Series | Mapping[str, Any]
     from collections.abc import Sequence
-
-
-class LossyCompressionExperiment(CompressionExperiment):
-    """Lossy compression of raw image files.
-    """
-
-    @column_function("mse", label="MSE", plot_min=0)
-    def set_MSE(self, index: tuple[str, str], row: pd.Series) -> None:
-        """Set the mean squared error of the reconstructed image.
-        """
-        original_array = np.fromfile(
-            self.codec_results.compression_results.original_path,
-            dtype=self.codec_results.numpy_dtype).astype(np.int64)
-
-        reconstructed_array = np.fromfile(
-            self.codec_results.decompression_results.reconstructed_path,
-            dtype=self.codec_results.numpy_dtype).astype(np.int64)
-        row[_column_name] = np.average(
-            ((original_array - reconstructed_array) ** 2))
-
-    @column_function("pae", label="PAE", plot_min=0)
-    def set_PAE(self, index: tuple[str, str], row: pd.Series) -> None:
-        """Set the peak absolute error (maximum absolute pixelwise
-        difference) of the reconstructed image.
-        """
-        original_array = np.fromfile(
-            self.codec_results.compression_results.original_path,
-            dtype=self.codec_results.numpy_dtype).astype(np.int64)
-
-        reconstructed_array = np.fromfile(
-            self.codec_results.decompression_results.reconstructed_path,
-            dtype=self.codec_results.numpy_dtype).astype(np.int64)
-        row[_column_name] = np.max(np.abs(original_array - reconstructed_array))
-
-    @column_function("psnr_bps", label="PSNR (dB)", plot_min=0)
-    def set_PSNR_nominal(self, index: tuple[str, str], row: pd.Series) -> None:
-        """Set the PSNR assuming nominal dynamic range given by
-        bytes_per_sample.
-        """
-        file_path, codec_name = self.index_to_path_task(index)
-        row.image_info_row = self.dataset_table_df.loc[file_path]
-        if row.image_info_row["float"]:
-            row[_column_name] = float("inf")
-        else:
-            max_error = (2 ** (8 * row.image_info_row["bytes_per_sample"])) - 1
-            row[_column_name] = (
-                    20 * math.log10((max_error) / math.sqrt(row["mse"]))) \
-                if row["mse"] > 0 else float("inf")
-
-    @column_function("psnr_dr", label="PSNR (dB)", plot_min=0)
-    def set_PSNR_dynamic_range(self, index: tuple[str, str], row: pd.Series) -> None:
-        """Set the PSNR assuming dynamic range given by dynamic_range_bits.
-        """
-        file_path, codec_name = self.index_to_path_task(index)
-        row.image_info_row = self.dataset_table_df.loc[file_path]
-        max_error = (2 ** row.image_info_row["dynamic_range_bits"]) - 1
-        row[_column_name] = 20 * math.log10(max_error / math.sqrt(row["mse"])) \
-            if row["mse"] > 0 else float("inf")
+    import pandas as pd
 
 
 class StructuralSimilarity(CompressionExperiment):
@@ -353,43 +276,3 @@ class SpectralAngleTable(LossyCompressionExperiment):
         row["mean_spectral_angle_deg"] = sum(spectral_angles) / len(
             spectral_angles)
         row["max_spectral_angle_deg"] = max(spectral_angles)
-
-
-class GiciLibHelper:
-    """Definition of helper methods that can be used with software based on
-    the GiciLibs (see gici.uab.cat/GiciWebPage/downloads.php).
-    """
-
-    def file_info_to_data_str(self, original_file_info: _Row) -> str:
-        if original_file_info["bytes_per_sample"] == 1:
-            data_type_str = "1"
-        elif original_file_info["bytes_per_sample"] == 2:
-            if original_file_info["signed"]:
-                data_type_str = "3"
-            else:
-                data_type_str = "2"
-        elif original_file_info["bytes_per_sample"] == 4:
-            if original_file_info["signed"]:
-                return "4"
-            else:
-                raise ValueError(
-                    "32-bit samples are supported, but they must be signed.")
-        else:
-            raise ValueError(
-                f"Invalid data type, not supported by "
-                f"{self.__class__.__name__}: {original_file_info}")
-        return data_type_str
-
-    def file_info_to_endianness_str(self, original_file_info: _Row) -> str:
-        return "0" if original_file_info["big_endian"] else "1"
-
-    def get_gici_geometry_str(self, original_file_info: _Row) -> str:
-        """Get a string to be passed to the -ig or -og parameters. The '-ig'
-        or '-og' part is not included in the returned string.
-        """
-        return f"{original_file_info['component_count']} " \
-               f"{original_file_info['height']} " \
-               f"{original_file_info['width']} " \
-               f"{self.file_info_to_data_str(original_file_info=original_file_info)} " \
-               f"{self.file_info_to_endianness_str(original_file_info=original_file_info)} " \
-               f"0 "

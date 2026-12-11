@@ -14,5 +14,5 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2021/08/01"
 
 from .installable import install, Installable, PipInstallError, import_all_installables, list_all_installables, get_installable_by_name
-from .plugin import Plugin, PluginMake
+from .plugin import Plugin, PluginMake, PluginJava
 from .template import Template

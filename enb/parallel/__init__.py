@@ -67,7 +67,7 @@ def shutdown_pool() -> None:
 
 
 # Registered when enb is imported: it runs before the multiprocess hooks, which cannot stop a pool that is busy, and
-# after the hook of enb.analysis.plots (which draws the plots of a script when it ends, and needs the pool).
+# after the hook of enb._stages (which draws the plots of a script when it ends, and needs the pool).
 atexit.register(shutdown_pool)
 
 
@@ -351,3 +351,7 @@ def parallel_fix_dill_crash() -> None:
             raise ex
 
     dill._dill._is_builtin_module = robust_dill_builtin_check
+
+
+from ._ray import is_ray_enabled, is_parallel_process, is_remote_node, remote_project_path, chdir_project_root
+from ._shared_frame import SharedFrame, SharedHandle

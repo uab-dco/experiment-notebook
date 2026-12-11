@@ -25,7 +25,7 @@ from enb.config import options
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
     from typing import Any
-    from enb.analysis.plots import Cohort, Dataset
+    from enb.datasets.dataset import Cohort, Dataset
 
 
 _target_indices_deprecation_warned = False
@@ -62,7 +62,7 @@ class ExperimentTask:
         before computing any additional column.
 
         :param experiment: experiment invoking this method
-        :param index: the `sample` being processed by the experiment, a :class:`enb.tables.table.Sample`: the tuple
+        :param index: the `sample` being processed by the experiment, a :class:`enb.tables.Sample`: the tuple
           (file path, task name), with the attributes named after those fields (e.g., `file_path` and `task_name`),
           `task` (the task object) and `file` (the file's row of the dataset table). Consider also
           experiment.index_to_path_task(index).
@@ -109,7 +109,7 @@ class ExperimentTask:
             + ")>"
 
 
-class Experiment(enb.tables.table.ATable):
+class Experiment(enb.tables.ATable):
     """An Experiment allows seamless execution of one or more tasks upon a
     corpus of test files. Tasks are identified by a file index and a
     :py:class:`ExperimentTask`'s (unique) name.
@@ -183,7 +183,7 @@ class Experiment(enb.tables.table.ATable):
           If the codec is not found within the families, a default label is set
           indicating so.
         :param ram_fraction: fraction of the RAM that may be in use while rows are computed (default 0.9; 0 disables
-          the limit). See :meth:`enb.tables.table.ATable.__init__`.
+          the limit). See :meth:`enb.tables.ATable.__init__`.
         :param min_ram_scale: lower bound of the RAM that a row is expected to need, as a factor of the size of its
           input file (1 by default).
         :param input_ram_scale: deprecated name of `min_ram_scale`.
@@ -229,10 +229,10 @@ class Experiment(enb.tables.table.ATable):
         if dataset_paths is not None:
             if hasattr(dataset_paths, "files"):  # an enb.Dataset or one of its cohorts
                 dataset_paths = dataset_paths.files()
-            dataset_paths = [enb.tables.table.get_canonical_path(p) for p in
+            dataset_paths = [enb.tables.get_canonical_path(p) for p in
                              dataset_paths]
         else:
-            dataset_paths = enb.tables.table.get_all_input_files(
+            dataset_paths = enb.tables.get_all_input_files(
                 ext=self.dataset_files_extension)
 
         if csv_dataset_path is None:
@@ -259,7 +259,7 @@ class Experiment(enb.tables.table.ATable):
 
         enb.logger.debug(f"[{self.__class__.__name__}] ", end="")
         enb.logger.info(f"Obtaining dataset properties table for {self.__class__.__name__}...")
-        if enb.analysis.plots.is_check_mode():
+        if enb._stages.is_check_mode():
             # `enb check` computes nothing: the file properties are not needed to see what the script declares
             self.dataset_table_df = pd.DataFrame(columns=list(self.dataset_info_table.column_to_properties))
         else:
@@ -290,7 +290,7 @@ class Experiment(enb.tables.table.ATable):
         have it (e.g., it was given without the dataset): then the experiment table has it itself."""
         return super()._wants_cohort_column() \
             and not getattr(self.dataset_info_table, "_auto_cohort_column", False) \
-            and enb.tables.table.COHORT_COLUMN not in self.dataset_info_table.column_to_properties
+            and enb.tables.COHORT_COLUMN not in self.dataset_info_table.column_to_properties
 
     def expected_indices(self) -> list[tuple[str, str]]:
         """The (file, task name) pairs that `get_df()` computes by default."""
@@ -311,7 +311,7 @@ class Experiment(enb.tables.table.ATable):
         :param files: list of file paths to be processed. If None,
           self.target_file_paths is used instead.
         :param chunk_size: deprecated, see `enb.config.options.save_period` and
-          :meth:`enb.tables.table.ATable.get_df`. If not None, a positive integer that determines
+          :meth:`enb.tables.ATable.get_df`. If not None, a positive integer that determines
           the number of table rows (the size of a chunk, the unit of task computation and checkpointing)
           that are processed before made persistent. If None, chunks are adaptive.
         :param fill: if True, the missing values are computed; if False, only the stored ones are returned. If None,
@@ -354,8 +354,8 @@ class Experiment(enb.tables.table.ATable):
         enb.logger.debug(f"({len(self.tasks)} tasks, {len(target_indices)} indices)")
 
         # A chunk is the unit of task computation and checkpointing
-        fixed_size, adaptive = enb.tables.table.resolve_chunking(chunk_size)
-        chunks = enb.tables.table.iter_chunks(target_indices, fixed_size, adaptive)
+        fixed_size, adaptive = enb.tables._chunks.resolve_chunking(chunk_size)
+        chunks = enb.tables._chunks.iter_chunks(target_indices, fixed_size, adaptive)
 
         progress_tracker = enb._console.reporting.create_progress(
             self, len(target_indices),
@@ -433,7 +433,7 @@ class Experiment(enb.tables.table.ATable):
                                  if c.endswith(rsuffix)
                                  and not c.startswith("row_created")
                                  and not c.startswith("row_updated")
-                                 and not (c == enb.tables.table.COHORT_COLUMN
+                                 and not (c == enb.tables.COHORT_COLUMN
                                           and getattr(self.dataset_info_table, "_auto_cohort_column", False))]
             if redundant_columns:
                 enb.logger.warn(
@@ -447,7 +447,7 @@ class Experiment(enb.tables.table.ATable):
              chunk_size: int | None = None, *, tasks: Iterable[ExperimentTask | str] | None = None,
              target_indices: Iterable[str] | None = None) -> None:
         """Compute and store the missing rows like :meth:`get_df`, with the same arguments, without loading the
-        table afterwards (see :meth:`enb.tables.table.ATable.fill`)."""
+        table afterwards (see :meth:`enb.tables.ATable.fill`)."""
         # pylint: disable=too-many-arguments,arguments-renamed
         files = self._files_argument(files, target_indices)
         arguments = dict(fill=True, overwrite=overwrite)
@@ -487,7 +487,7 @@ class Experiment(enb.tables.table.ATable):
 
     def _sample_of(self, index: object) -> object:
         sample = super()._sample_of(index)
-        if isinstance(sample, enb.tables.table.Sample):
+        if isinstance(sample, enb.tables.Sample):
             sample.task = self.tasks_by_name.get(sample[1])
             dataset_df = getattr(self, "dataset_table_df", None)
             sample.file = dataset_df.loc[sample[0]] \
@@ -525,7 +525,7 @@ class Experiment(enb.tables.table.ATable):
     def get_dataset_info_row(self, file_path: str) -> pd.Series:
         """Get the dataset info table row for the file path given as argument.
         """
-        return self.get_dataset_df().loc[enb.tables.table.get_canonical_key_path(file_path)]
+        return self.get_dataset_df().loc[enb.tables.get_canonical_key_path(file_path)]
 
     def get_dataset_df(self) -> pd.DataFrame:
         """Get the DataFrame of the employed dataset.
@@ -533,8 +533,8 @@ class Experiment(enb.tables.table.ATable):
         return self.dataset_table_df
 
     @property
-    def joined_column_to_properties(self) -> dict[str, enb.tables.table.ColumnProperties]:
-        """Get the combined dictionary of :class:`enb.tables.table.ColumnProperties`
+    def joined_column_to_properties(self) -> dict[str, enb.tables.ColumnProperties]:
+        """Get the combined dictionary of :class:`enb.tables.ColumnProperties`
         indexed by column name. This dictionary contains the dataset
         properties columns and the experiment columns.
 
@@ -545,7 +545,7 @@ class Experiment(enb.tables.table.ATable):
         property_dict.update(self.column_to_properties)
         return property_dict
 
-    @enb.tables.table.column_function(task_apply_time_column)
+    @enb.tables.column_function(task_apply_time_column)
     def set_task_apply_time(self, index: tuple[str, str], row: pd.Series) -> None:
         """Run the `task.apply()` method and store its process time.
         """
@@ -554,22 +554,22 @@ class Experiment(enb.tables.table.ATable):
         task.apply(self, index, row)
         row[_column_name] = max(0.0, time.process_time() - time_before)
 
-    @enb.tables.table.column_function(task_name_column)
+    @enb.tables.column_function(task_name_column)
     def set_task_name(self, index: tuple[str, str], row: pd.Series) -> None:
         """Set the name of the task for this row.
         """
         _, task = self.index_to_path_task(index)
         row[_column_name] = task.name
 
-    @enb.tables.table.column_function(task_label_column)
+    @enb.tables.column_function(task_label_column)
     def set_task_label(self, index: tuple[str, str], row: pd.Series) -> None:
         """Set the label of the task for this row.
         """
         _, task = self.index_to_path_task(index)
         row[_column_name] = task.label
 
-    @enb.tables.table.column_function(
-        enb.tables.table.ColumnProperties("param_dict", has_dict_values=True))
+    @enb.tables.column_function(
+        enb.tables.ColumnProperties("param_dict", has_dict_values=True))
     def set_param_dict(self, index: tuple[str, str], row: pd.Series) -> None:
         """Store the task's param dict for easy reference and access to the
         param values.
@@ -577,7 +577,7 @@ class Experiment(enb.tables.table.ATable):
         _, task = self.index_to_path_task(index)
         row[_column_name] = task.param_dict
 
-    @enb.tables.table.column_function("family_label")
+    @enb.tables.column_function("family_label")
     def set_family_label(self, index: tuple[str, str], row: pd.Series) -> None:
         """Set the label of the family to which this row's task belong,
         or set it to self.no_family_label

@@ -21,13 +21,12 @@ from typing import Optional
 
 import numpy as np
 
-from scipy import signal
-from scipy.ndimage.filters import convolve
 
 import enb
 import enb.datasets.images
 import enb.tools
 from enb.config import options
+from enb.tables.columns import column_function
 
 if TYPE_CHECKING:
     from typing import TypeAlias
@@ -35,7 +34,7 @@ if TYPE_CHECKING:
     from typing import Any
     import pandas as pd
     from enb.compression.codecs import AbstractCodec
-    from enb.analysis.plots import Cohort, Dataset
+    from enb.datasets.dataset import Cohort, Dataset
     from enb.experiments import TaskFamily
     _Row: TypeAlias = pd.Series | Mapping[str, Any]
 
@@ -539,7 +538,7 @@ class CompressionExperiment(enb.experiments.Experiment):
 
     def compute_one_row(self, filtered_df: pd.DataFrame, index, loc: str,
                         column_fun_tuples: list[tuple[str, Callable]],
-                        overwrite: bool | int | None) -> pd.Series | enb.tables.table.ColumnFailedError:
+                        overwrite: bool | int | None) -> pd.Series | enb.tables.ColumnFailedError:
         # pylint: disable=too-many-arguments
         # Prepare a new column with a self.CodecRowWrapper instance that
         # allows automatic, lazy computation of compression and decompression
@@ -583,32 +582,32 @@ class CompressionExperiment(enb.experiments.Experiment):
 
         return processed_row
 
-    @enb.tables.table.column_function("compressed_size_bytes",
+    @enb.tables.column_function("compressed_size_bytes",
                                 label="Compressed data size (Bytes)",
                                 plot_min=0)
     def set_compressed_data_size(self, index: tuple[str, str], row: pd.Series) -> None:
         row[_column_name] = os.path.getsize(
             self.codec_results.compression_results.compressed_path)
 
-    @enb.tables.table.column_function([
-        enb.tables.table.ColumnProperties(name="compression_ratio",
+    @enb.tables.column_function([
+        enb.tables.ColumnProperties(name="compression_ratio",
                                     label="Compression ratio", plot_min=0),
-        enb.tables.table.ColumnProperties(name="lossless_reconstruction",
+        enb.tables.ColumnProperties(name="lossless_reconstruction",
                                     label="Lossless?"),
-        enb.tables.table.ColumnProperties(name="compression_time_seconds",
+        enb.tables.ColumnProperties(name="compression_time_seconds",
                                     label="Compression time (s)", plot_min=0),
-        enb.tables.table.ColumnProperties(name="decompression_time_seconds",
+        enb.tables.ColumnProperties(name="decompression_time_seconds",
                                     label="Decompression time (s)", plot_min=0),
-        enb.tables.table.ColumnProperties(name="repetitions",
+        enb.tables.ColumnProperties(name="repetitions",
                                     label="Number of compression/decompression "
                                           "repetitions",
                                     plot_min=0),
-        enb.tables.table.ColumnProperties(name="compressed_file_sha256",
+        enb.tables.ColumnProperties(name="compressed_file_sha256",
                                     label="Compressed file's SHA256"),
-        enb.tables.table.ColumnProperties(name="compression_memory_kb",
+        enb.tables.ColumnProperties(name="compression_memory_kb",
                                     label="Compression memory usage (KB)",
                                     plot_min=0),
-        enb.tables.table.ColumnProperties(name="decompression_memory_kb",
+        enb.tables.ColumnProperties(name="decompression_memory_kb",
                                     label="Decompression memory usage (KB)",
                                     plot_min=0),
     ])
@@ -652,7 +651,7 @@ class CompressionExperiment(enb.experiments.Experiment):
         row["decompression_memory_kb"] = \
             self.codec_results.decompression_results.maximum_memory_kb
 
-    @enb.tables.table.column_function("bpppc", label="Compressed data rate (bpppc)",
+    @enb.tables.column_function("bpppc", label="Compressed data rate (bpppc)",
                                 plot_min=0)
     def set_bpppc(self, index: tuple[str, str], row: pd.Series) -> None:
         file_path, codec_name = self.index_to_path_task(index)
@@ -664,7 +663,7 @@ class CompressionExperiment(enb.experiments.Experiment):
             enb.logger.debug(f"Cannot determine bpppc: {repr(ex)}")
             assert "compressed_size_bytes" in row
 
-    @enb.tables.table.column_function("compression_ratio_dr",
+    @enb.tables.column_function("compression_ratio_dr",
                                 label="Compression ratio",
                                 plot_min=0)
     def set_compression_ratio_dr(self, index: tuple[str, str], row: pd.Series) -> None:
@@ -677,8 +676,8 @@ class CompressionExperiment(enb.experiments.Experiment):
                              row.image_info_row["samples"]) \
                             / (8 * row["compressed_size_bytes"])
 
-    @enb.tables.table.column_function([
-        enb.tables.table.ColumnProperties(
+    @enb.tables.column_function([
+        enb.tables.ColumnProperties(
             name=f"compression_efficiency_{B}byte_entropy",
             labytesel=f"Compression efficiency ({B}bytes entropy)",
             plot_min=0, plot_max=B) for B in (1, 2, 4)])
@@ -711,7 +710,7 @@ class LosslessCompressionExperiment(CompressionExperiment):
     """Lossless data compression experiment. It fails if lossless reconstruction is not achieved.
     """
 
-    @enb.tables.table.redefines_column
+    @enb.tables.redefines_column
     def set_comparison_results(self, index: tuple[str, str], row: pd.Series) -> None:
         path, task = self.index_to_path_task(index)
         super().set_comparison_results(index=index, row=row)
@@ -728,12 +727,12 @@ class GenericFilePropertiesTable(enb.datasets.images.ImagePropertiesTable):
     """
     verify_file_size = False
 
-    @enb.tables.table.column_function([
-        enb.tables.table.ColumnProperties(name="unique_sample_count",
+    @enb.tables.column_function([
+        enb.tables.ColumnProperties(name="unique_sample_count",
                                     label="Number of different sample values"),
-        enb.tables.table.ColumnProperties(name="sample_min",
+        enb.tables.ColumnProperties(name="sample_min",
                                     label="Min sample value (byte samples)"),
-        enb.tables.table.ColumnProperties(name="sample_max",
+        enb.tables.ColumnProperties(name="sample_max",
                                     label="Max sample value (byte samples)")])
     def set_sample_stats(self, file_path: str, row: pd.Series) -> None:
         """Set basic file statistics (unique count, min, max)
@@ -744,22 +743,22 @@ class GenericFilePropertiesTable(enb.datasets.images.ImagePropertiesTable):
             row["sample_min"] = min(contents)
             row["sample_max"] = max(contents)
 
-    @enb.tables.table.column_function("bytes_per_sample",
+    @enb.tables.column_function("bytes_per_sample",
                                 label="Bytes per sample",
                                 plot_min=0)
     def set_bytes_per_sample(self, file_path: str, row: pd.Series) -> None:
         row[_column_name] = 1
 
-    @enb.tables.table.column_function([
-        enb.tables.table.ColumnProperties(name="width", label="Width",
+    @enb.tables.column_function([
+        enb.tables.ColumnProperties(name="width", label="Width",
                                     plot_min=1),
-        enb.tables.table.ColumnProperties(name="height", label="Height",
+        enb.tables.ColumnProperties(name="height", label="Height",
                                     plot_min=1),
-        enb.tables.table.ColumnProperties(name="component_count",
+        enb.tables.ColumnProperties(name="component_count",
                                     label="Components",
                                     plot_min=1),
-        enb.tables.table.ColumnProperties(name="big_endian"),
-        enb.tables.table.ColumnProperties(name="float"),
+        enb.tables.ColumnProperties(name="big_endian"),
+        enb.tables.ColumnProperties(name="float"),
     ])
     def set_image_geometry(self, file_path: str, row: pd.Series) -> None:
         """Obtain the image's geometry (width, height and number of
@@ -777,3 +776,61 @@ class GeneralLosslessExperiment(LosslessCompressionExperiment):
     """
     default_file_properties_table_class = GenericFilePropertiesTable
     dataset_files_extension = ""
+
+
+class LossyCompressionExperiment(CompressionExperiment):
+    """Lossy compression of raw image files.
+    """
+
+    @column_function("mse", label="MSE", plot_min=0)
+    def set_MSE(self, index: tuple[str, str], row: pd.Series) -> None:
+        """Set the mean squared error of the reconstructed image.
+        """
+        original_array = np.fromfile(
+            self.codec_results.compression_results.original_path,
+            dtype=self.codec_results.numpy_dtype).astype(np.int64)
+
+        reconstructed_array = np.fromfile(
+            self.codec_results.decompression_results.reconstructed_path,
+            dtype=self.codec_results.numpy_dtype).astype(np.int64)
+        row[_column_name] = np.average(
+            ((original_array - reconstructed_array) ** 2))
+
+    @column_function("pae", label="PAE", plot_min=0)
+    def set_PAE(self, index: tuple[str, str], row: pd.Series) -> None:
+        """Set the peak absolute error (maximum absolute pixelwise
+        difference) of the reconstructed image.
+        """
+        original_array = np.fromfile(
+            self.codec_results.compression_results.original_path,
+            dtype=self.codec_results.numpy_dtype).astype(np.int64)
+
+        reconstructed_array = np.fromfile(
+            self.codec_results.decompression_results.reconstructed_path,
+            dtype=self.codec_results.numpy_dtype).astype(np.int64)
+        row[_column_name] = np.max(np.abs(original_array - reconstructed_array))
+
+    @column_function("psnr_bps", label="PSNR (dB)", plot_min=0)
+    def set_PSNR_nominal(self, index: tuple[str, str], row: pd.Series) -> None:
+        """Set the PSNR assuming nominal dynamic range given by
+        bytes_per_sample.
+        """
+        file_path, codec_name = self.index_to_path_task(index)
+        row.image_info_row = self.dataset_table_df.loc[file_path]
+        if row.image_info_row["float"]:
+            row[_column_name] = float("inf")
+        else:
+            max_error = (2 ** (8 * row.image_info_row["bytes_per_sample"])) - 1
+            row[_column_name] = (
+                    20 * math.log10((max_error) / math.sqrt(row["mse"]))) \
+                if row["mse"] > 0 else float("inf")
+
+    @column_function("psnr_dr", label="PSNR (dB)", plot_min=0)
+    def set_PSNR_dynamic_range(self, index: tuple[str, str], row: pd.Series) -> None:
+        """Set the PSNR assuming dynamic range given by dynamic_range_bits.
+        """
+        file_path, codec_name = self.index_to_path_task(index)
+        row.image_info_row = self.dataset_table_df.loc[file_path]
+        max_error = (2 ** row.image_info_row["dynamic_range_bits"]) - 1
+        row[_column_name] = 20 * math.log10(max_error / math.sqrt(row["mse"])) \
+            if row["mse"] > 0 else float("inf")

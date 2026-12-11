@@ -97,13 +97,13 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
     style_title_dataset = "#45e193"
     # Style for the panel title when the instance being tracked is an enb.experiments.Experiment subclass
     style_title_experiment = "#13bf00"
-    # Style for the panel title when the instance being tracked is an enb.analysis.analyzers.base.Analyzer subclass
+    # Style for the panel title when the instance being tracked is an enb.analysis.Analyzer subclass
     style_title_analyzer = "#1990ff"
-    # Style for the panel title when the instance being tracked is an enb.analysis.analyzers.base.AnalyzerSummary subclass
+    # Style for the panel title when the instance being tracked is an enb.analysis.AnalyzerSummary subclass
     style_title_summary = "#23cfff"
-    # Style for the panel title when the instance being tracked is any other type of enb.tables.table.ATable instance
+    # Style for the panel title when the instance being tracked is any other type of enb.tables.ATable instance
     style_title_atable = "#9b59ff"
-    # Style for the panel title when the instance being tracked is not an enb.tables.table.ATable subclass
+    # Style for the panel title when the instance being tracked is not an enb.tables.ATable subclass
     style_title_other = "#cdabff"
 
     # Style for the text labels (e.g., "Rows", "Jobs")
@@ -252,11 +252,11 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
             return self.style_title_experiment
         if isinstance(instance, enb.datasets.files.FilePropertiesTable):
             return self.style_title_dataset
-        if isinstance(instance, enb.analysis.analyzers.base.Analyzer):
+        if isinstance(instance, enb.analysis.Analyzer):
             return self.style_title_analyzer
-        if isinstance(instance, enb.analysis.analyzers.base.AnalyzerSummary):
+        if isinstance(instance, enb.analysis.AnalyzerSummary):
             return self.style_title_summary
-        if isinstance(instance, enb.tables.table.ATable):
+        if isinstance(instance, enb.tables.ATable):
             return self.style_title_atable
         return self.style_title_other
 

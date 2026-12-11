@@ -76,7 +76,7 @@ Consider the following toy example::
 
         import enb
 
-        class TableA(enb.tables.table.ATable):
+        class TableA(enb.tables.ATable):
             def column_index_length(self, index, row):
                 return len(index)
 
@@ -130,7 +130,7 @@ An example of this approach is copied from `TableA` above::
 
         import enb
 
-        class TableA(enb.tables.table.ATable):
+        class TableA(enb.tables.ATable):
             def column_index_length(self, index, row):
                 return len(index)
 
@@ -145,7 +145,7 @@ To further customize your new columns, you can use the |column_function| decorat
     default, e.g., labels, ranges, logarithmic axes, etc. An example column with
     descriptive label can be defined as follows::
 
-        @enb.tables.table.column_function("uppercase", label="Uppercase version of the index")
+        @enb.tables.column_function("uppercase", label="Uppercase version of the index")
         def set_character_sum(self, index, row):
             row["uppercase"] = index.upper()
 
@@ -166,19 +166,19 @@ To further customize your new columns, you can use the |column_function| decorat
 The following snippet illustrates points 2 onwards::
 
         class TableB(TableA):
-            @enb.tables.table.column_function("uppercase", label="Uppercase version of the index")
+            @enb.tables.column_function("uppercase", label="Uppercase version of the index")
             def set_character_sum(self, index, row):
                 row["uppercase"] = index.upper()
 
-            @enb.tables.table.column_function(
-                enb.tables.table.ColumnProperties(
+            @enb.tables.column_function(
+                enb.tables.ColumnProperties(
                     "first_and_last",
                     label="First and last characters of the index",
                     has_dict_values=True),
 
                 "constant_zero",
 
-                enb.tables.table.ColumnProperties(
+                enb.tables.ColumnProperties(
                     "space_count",
                     label="Number of spaces in the string",
                     plot_min=0),
@@ -211,7 +211,6 @@ __since__ = "2019/09/19"
 from typing import TYPE_CHECKING
 import numbers
 import numpy as np
-import re
 from builtins import hasattr
 import ast
 import collections
@@ -242,14 +241,17 @@ import enb.tables._storage
 import enb.tables._ram_budget
 from enb.config import options
 from enb._misc import get_defining_class_name
+from enb.tables.columns import ColumnProperties, clean_column_name, get_class_that_defined_method
+from enb.tables.keys import (Sample, _key_elements, _plain_key_value, get_canonical_key_path, get_canonical_path,
+    indices_to_internal_loc, normalize_numpy_locs, unpack_index_value)
+from enb.tables._chunks import _FinishedRowSaver, _progress_activity, iter_chunks, resolve_chunking
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
-    from contextlib import AbstractContextManager
     from typing import Any, Literal, TypeVar
-    from enb.analysis.plots import Cohort, Dataset
+    from enb.datasets.dataset import Cohort, Dataset
     from enb.tables._storage import ParquetStore
-    from enb._console.reporting import Reporter, Status, TableProgress
+    from enb._console.reporting import Reporter, TableProgress
     F = TypeVar("F", bound=Callable[..., Any])
 
 
@@ -323,158 +325,6 @@ class ColumnFailedError(CorruptedTableError):
 
         return f"{self.__class__.__name__}({', '.join(parts)})" \
                f"{': ' + repr(self.ex) if self.ex else ''}"
-
-
-class ColumnProperties:
-    """All columns defined in an |ATable| subclass have a corresponding
-    |ColumnProperties| instance, which provides metainformation about it. Its
-    main uses are providing plotting cues and to allow non-scalar data (
-    tuples, lists and dicts). Once an |ATable| subclass c is defined,
-    `c.column_to_properties` contains a mapping from a column's name to its
-    ColumnProperties instance. It is possible to change attributes of column
-    properties instances, and to replace the ColumnProperties instances in
-    `column_to_properties`. For instance, one may want to plot a column with
-    its original cues first, and then create a second version with
-    semi-logarithmic axes. Then it would suffice to use |aanalysis| tools
-    with the |ATable| subclass default `column_to_properties` first,
-    then modify one or more ColumnProperties instances, and finally apply the
-    same tools again.
-    """
-
-    # pylint: disable=too-many-instance-attributes
-
-    def __init__(self, name: str, fun: Callable | None = None, label: str | None = None,
-                 plot_min: float | None = None, plot_max: float | None = None,
-                 semilog_x: bool = False, semilog_y: bool = False,
-                 semilog_x_base: float = 10, semilog_y_base: float = 10,
-                 hist_label: str | None = None, hist_min: float | None = None, hist_max: float | None = None,
-                 hist_bin_width: float | None = None,
-                 has_dict_values: bool = False,
-                 has_iterable_values: bool = False,
-                 has_object_values: bool = False,
-                 object_class: type | None = None,
-                 persistent: bool = True,
-                 nan_is_valid: bool = False,
-                 hist_label_dict: dict | None = None,
-                 **extra_attributes) -> None:
-        """
-        Column-function linking:
-
-        :param name: unique name that identifies a column.
-        :param fun: function to be invoked to fill a column value.
-          If None, |enb| will set this for you
-          when you define columns with `column_` or |column_function|.
-
-        Type specification (mutually exclusive).
-
-        :param has_dict_values: set to True if and only if the column cells
-          contain value mappings (i.e., dicts),
-          as opposed to scalar values. Both keys and values should be valid scalar values
-          (numeric, string or boolean).
-          It cannot be True if any other type is specified.
-        :param has_iterable_values: set to True if and only if the column cells contain iterables,
-          i.e., tuples or lists. It cannot be True if any other type is specified.
-        :param object_class: if not None, the column cells contain instances of this class, which must be a
-          dataclass, or define an instance method `to_dict(self) -> dict` and a classmethod
-          `from_dict(cls, d) -> instance`. The dict form may only contain literal values (see
-          :mod:`enb.tables._encoding`). It is how the objects are made persistent, and it is
-          never unpickled with a plain pickle loader.
-        :param has_object_values: no longer supported (arbitrary pickled objects are unsafe to load):
-          if True, a ValueError tells to use `object_class` instead.
-        :param persistent: if False, the column is computed but never stored in persistence, so it is computed again in
-          every `get_df` call (e.g., intermediate data that cannot be made persistent).
-        :param nan_is_valid: if True, a NaN (float) value in this numeric column is a computed value, not a missing
-          one: it is not computed again, the column function may set it, and it is kept as NaN in the
-          persistence, the CSV export (as `nan`) and the CSV import. Empty cells in the stored table (e.g.,
-          rows or columns that were never computed) are still missing. If False (default), NaN cells are
-          considered missing and computed again.
-
-        .. note:: The `has_ast_values` property of the ColumnProperties instance
-          will return true if and only if iterable or dict values are used.
-
-        Plot rendering hints:
-
-        :param label: descriptive label of the column,
-          intended to be displayed in plot (e.g., axes) labels
-        :param plot_min: minimum value to be plotted for the column. For histograms,
-          this refers to the range of key (X-axis) values.
-        :param plot_max: minimum value to be plotted for the column. For histograms,
-          this refers to the range of key (X-axis) values.
-        :param semilog_x: True if a log scale should be used in the X axis.
-        :param semilog_y: True if a log scale should be used in the Y axis.
-        :param semilog_x_base: log base to use if semilog_x is true.
-        :param semilog_y_base: log base to use if semilog_y is true.
-
-        Parameters specific to histograms, only applicable when has_dict_values is True.
-
-        :param hist_bin_width: histogram bin used when calculating distributions
-        :param hist_label_dict: None, or a dictionary with x-value to label dict
-        :param secondary_label: secondary label for the column, i.e., the Y axis
-          of an histogram column.
-        :param hist_min: if not None, the minimum value to be plotted in histograms.
-          If None, the Analyzer instance decides the range (typically (0,1)).
-        :param hist_max: if not None, the maximum value to be plotted in histograms.
-          If None, the Analyzer instance decides the range (typically (0,1)).
-        :param hist_label: if not None, the label to be shown globally in the Y axis.
-
-        User-defined attributes:
-
-        :param extra_attributes: any parameters passed are set as attributes of the created
-          instance (with __setattr__). These attributes are not directly used by |enb|'s core,
-          but can be safely used by client code.
-        """
-        # pylint: disable=too-many-arguments,too-many-locals
-        self.name = name
-        self.fun = fun
-        self.label = label if label is not None else clean_column_name(name)
-        self.plot_min = plot_min
-        self.plot_max = plot_max
-        self.semilog_x = semilog_x
-        self.semilog_y = semilog_y
-        self.semilog_x_base = semilog_x_base
-        self.semilog_y_base = semilog_y_base
-        self.hist_bin_width = hist_bin_width
-        self.has_dict_values = has_dict_values or self.hist_bin_width is not None
-        self.has_iterable_values = has_iterable_values
-        if has_object_values:
-            raise ValueError(
-                f"Column {name!r}: has_object_values is no longer supported, because arbitrary pickled objects "
-                f"are unsafe to load. Declare the class of the objects with object_class=<class>: it must be a "
-                f"dataclass, or define to_dict(self) -> dict and a classmethod from_dict(cls, d).")
-        self.object_class = object_class
-        self.persistent = persistent
-        self.nan_is_valid = nan_is_valid
-        if sum(1 for flag in (self.has_iterable_values,
-                              self.has_dict_values,
-                              self.object_class is not None) if flag) > 1:
-            raise ValueError(
-                "At most one of iterable, dict or object types can be specified.")
-        if object_class is not None and not (
-                dataclasses.is_dataclass(object_class)
-                or (callable(getattr(object_class, "to_dict", None))
-                    and callable(getattr(object_class, "from_dict", None)))):
-            raise ValueError(
-                f"Column {name!r}: object_class={object_class!r} must be a dataclass, or define "
-                f"to_dict(self) -> dict and a classmethod from_dict(cls, d).")
-        self.hist_label_dict = hist_label_dict
-        self.hist_label = hist_label
-        self.hist_min = hist_min
-        self.hist_max = hist_max
-        for k, v in extra_attributes.items():
-            self.__setattr__(k, v)
-
-    @property
-    def has_ast_values(self) -> bool:
-        """Determine whether this column requires ast for literal parsing,
-        e.g., for supported non-scalar data: dicts and iterables.
-        """
-        return self.has_dict_values or self.has_iterable_values
-
-    def __repr__(self) -> str:
-        args = ", ".join(
-            f"{repr(k)}={repr(v)}" for k, v in self.__dict__.items() if
-            v is not None)
-        return f"{self.__class__.__name__}({args})"
 
 
 class MetaTable(type):
@@ -658,14 +508,6 @@ class MetaTable(type):
         return wrapper
 
 
-def clean_column_name(column_name: object) -> str:
-    """Return a cleaned version of the column name, more indicated for display.
-    """
-    column_name = str(column_name).replace("_", " ").strip()
-    column_name = column_name[:1].upper() + column_name[1:]
-    return column_name
-
-
 def _select_loaded_rows(loaded_table: pd.DataFrame, target_locs: list[str], private_index_column: str) -> pd.DataFrame:
     """Return the rows of loaded_table whose loc is in target_locs, in the order of target_locs,
     i.e., the inner join of target_locs with loaded_table on the index.
@@ -704,51 +546,6 @@ def _set_cohort_column(self: ATable, index: object, row: pd.Series) -> str:
         names = self.dataset.cohort_names()
     return names.get(path, names.get(get_canonical_path(path)
                                      if isinstance(path, str) and os.path.isabs(path) else path, NO_COHORT))
-
-
-class Sample(tuple):
-    """What the column functions of a table with several key fields receive as `sample`: the tuple of the key values
-    (so `a, b = sample`, `sample[0]`, equality and hashing work as with any tuple), with one attribute per key field,
-    e.g., `sample.file_path` and `sample.task_name` in an experiment. Experiments also set `sample.task` (the task
-    object) and `sample.file` (the row of the file in the dataset table, or None if it is not there).
-
-    Tables with a single key field receive the key value itself, not a Sample.
-    """
-
-    def __new__(cls, values: Iterable = (), fields: Iterable[str] = ()) -> Sample:
-        sample = super().__new__(cls, values)
-        sample.__dict__.update(zip(fields, sample))  # instance attributes: they win over e.g. tuple.count
-        return sample
-
-    def __reduce__(self):
-        return type(self), (tuple(self),), self.__dict__ or None
-
-
-def get_canonical_key_path(path: str | os.PathLike) -> str:
-    """The key of a path in a path field (see :attr:`ATable.path_fields`): relative to the project root, whether or not
-    the file exists. Absolute paths are made relative to it; relative paths are taken as relative to it already, so
-    this function can be applied again to its result."""
-    path = os.fspath(path)
-    if not isinstance(path, str) or not path:
-        return path
-    if not os.path.isabs(path) and os.path.normpath(path) == path and not path.startswith(".."):
-        return path
-    root = enb.parallel._ray.remote_project_path() if enb.parallel._ray.is_remote_node() else options.project_root
-    return os.path.relpath(os.path.join(root, path), root)
-
-
-def _plain_key_value(value: object) -> object:
-    """numpy scalars (e.g., np.int64(1) or np.str_("a")) get the same key as the equivalent python value."""
-    if isinstance(value, np.generic) and isinstance(value, (numbers.Number, np.str_, np.bool_)):
-        return value.item()
-    return value
-
-
-def _key_elements(index: object) -> list:
-    """The list of values of a row index (the index itself if it is a single value)."""
-    if isinstance(index, (str, numbers.Number, os.PathLike, np.generic)):
-        return [index]
-    return list(index)
 
 
 def with_persistence_scope(fun: F) -> F:
@@ -790,7 +587,7 @@ class ATable(metaclass=MetaTable):
     using one or more ATable subclasses to combine the columns of those
     subclasses into the newly defined one. You can then define methods with
     names that begin with `column_`, or using the
-    `@enb.tables.table.column_function` decorator on them.
+    `@enb.tables.column_function` decorator on them.
 
     See |atable| for more detailed help and examples.
     """
@@ -936,7 +733,7 @@ class ATable(metaclass=MetaTable):
         self._fill_only = False
 
     def __getstate__(self) -> dict[str, Any]:
-        # The table that get_df() last returned is remembered (see enb.analysis.plots) so that enb.Analysis(table) can
+        # The table that get_df() last returned is remembered (see enb._stages) so that enb.Analysis(table) can
         # use it, but it must not travel with the table to the worker processes, nor be copied.
         state = self.__dict__.copy()
         state.pop("_enb_last_df", None)
@@ -1655,7 +1452,7 @@ class ATable(metaclass=MetaTable):
 
     def get_all_input_indices(self, ext: str | None = None, base_dataset_dir: str | None = None) -> list:
         """Get a list of all input indices (recursively) contained in base_dataset_dir.
-        By default, the global function enb.tables.table.get_all_input_files is called.
+        By default, the global function enb.tables.get_all_input_files is called.
         """
         # pylint: disable=no-self-use
         return get_all_input_files(ext=ext, base_dataset_dir=base_dataset_dir)
@@ -1665,7 +1462,7 @@ class ATable(metaclass=MetaTable):
                          progress_tracker: TableProgress | Literal[False] | None = None) -> pd.DataFrame:
         """Internal implementation of the :meth:`get_df` functionality,
         to be applied to a single chunk of indices. It is essentially a
-        self-contained call to meth:`enb.tables.table.ATable.get_df` as described
+        self-contained call to meth:`enb.tables.ATable.get_df` as described
         in its documentation, where data are stored in memory until all
         computations are done, and then the persistent storage is updated if
         needed.
@@ -2715,7 +2512,7 @@ class SummaryTable(ATable):
 
     SummaryTable can be particularly useful as an intermediate step between a
     complex table's (or enb.Experiment's) get_df and the analyze_df method of
-    analyzers en :mod:`enb.analysis.analyzers.base`.
+    analyzers en :mod:`enb.analysis`.
     """
 
     persists_by_default = False  # derived from the given dataframe, which may change between runs
@@ -2900,61 +2697,6 @@ def check_unique_indices(df: pd.DataFrame) -> None:
         raise CorruptedTableError(atable=None, msg=msg)
 
 
-def indices_to_internal_loc(values) -> str:
-    """Given an index value or a tuple of values, return the string that identifies that row in the persistence.
-
-    This is only used internally: the DataFrames returned by get_df and load_saved_df are indexed by the values
-    themselves. The values are not rewritten (paths of path fields are made canonical before, see
-    :attr:`ATable.path_fields`), only numpy scalars are written as the equivalent python ones.
-
-    :return: a unique string for indexing given the input values
-    """
-    if isinstance(values, (str, numbers.Number, np.str_, np.bool_)):
-        values = [values]
-
-    return str(tuple(_plain_key_value(v) for v in values))
-
-
-_NUMPY_NUMBER_IN_LOC = re.compile(r"np\.(?:u?int|float)\d*\(([^()]*)\)")
-
-
-def normalize_numpy_locs(locs: pd.Index) -> pd.Index:
-    """Return the given pandas Index of internal locs with the numpy number reprs found in them replaced
-    by the plain python ones, e.g., "(np.int64(3),)" -> "(3,)" (the locs written by numpy>=2 before numpy
-    scalars were converted to python scalars in indices_to_internal_loc). The same Index is returned
-    if there is nothing to replace."""
-    if not locs.str.contains("np.", regex=False).any():
-        return locs
-    return locs.map(lambda loc: _NUMPY_NUMBER_IN_LOC.sub(r"\1", loc))
-
-
-def internal_loc_to_index(internal_loc: str) -> Any:
-    """Transform an enb-generated location (index VALUE) and return the corresponding index value.
-    This value can be a single string-like object, or a tuple of string-like objects."""
-    index = ast.literal_eval(internal_loc)
-
-    if len(index) == 1:
-        return index[0]
-
-    return index
-
-
-def unpack_index_value(index: object) -> list:
-    """Unpack an enb-created |DataFrame| index NAME and return its elements.
-    IMPORTANT: This method deals with index NAMEs, because enb currently supports; 
-    this is NOT the inverse of indices_to_internal_loc (see internal_loc_to_index instead)
-    
-    This can be useful to iterate homogeneously regardless of whether single-element
-    or multiple-element (tuple) indices are used.  
-
-    :return: If input is a string, it returns a list with that string as its only element.
-      If input is a list, it returns a copy of that list. 
-    """
-    if isinstance(index, (str, numbers.Number)):
-        return [index]
-    return list(index)
-
-
 @enb.parallel.parallel()
 def parallel_compute_one_row(atable_instance: ATable, filtered_df: pd.DataFrame, index: object, loc: str,
                              column_fun_tuples: list[tuple[str, Callable]], overwrite: bool | int | None):
@@ -3029,114 +2771,6 @@ def parallel_compute_one_row_serialized(serialized_context: bytes | None, row_df
     return enb.tables._ram_budget.run_measured(compute)
 
 
-def column_function(*column_property_list, **kwargs) -> Callable[[F], F]:
-    """New columns can be added to |ATable| subclasses by decorating them with
-    @enb.tables.table.column_function,
-    e.g., with code similar to the following::
-
-        class TableA(enb.tables.table.ATable):
-        @enb.tables.table.column_function("uppercase", label="Uppercase version of the index")
-        def set_character_sum(self, index, row):
-            row["uppercase"] = index.upper()
-
-    The `column_property_list` argument can be one of the following options:
-
-    - one or more strings, which are interpreted as the new column(s)' name(s).
-      For example::
-
-        class TableC(enb.tables.table.ATable):
-        @enb.tables.table.column_function("uppercase", "lowercase")
-        def set_character_sum(self, index, row):
-            row["uppercase"] = index.upper()
-            row["lowercase"] = index.lower()
-
-
-    - one or more |ColumnProperties| instances, one for each defined column.
-    - a list of |ColumnProperties| instances, e.g., by invoking
-      `@column_function([cp1,cp2])`,
-      where `cp1` and `cp2` are |ColumnProperties| instances.
-      This option is deprecated and provided for backwards compatibility only.
-      If `properties=[cp1,cp2]`, then `@column_function(l)` (deprecated)
-      and `@column_function(*l)`
-      should result in identical column definitions.
-
-
-    Decorator to allow definition of table columns for still undefined
-    classes. To do so, MetaTable keeps track of |column_function|-decorated
-    methods while the class is being defined. Then, when the class is
-    created, MetaTable adds the columns defined by the decorated functions.
-
-    :param column_property_list: list of column property definitions, as described above.
-    :return: the wrapper that actually decorates the function using the
-      column_property_list and kwargs parameters.
-    """
-    kwargs = dict(kwargs)
-
-    column_property_list = list(column_property_list)
-
-    def inner_wrapper(decorated_method: F) -> F:
-        try:
-            cls_name = get_defining_class_name(decorated_method)
-        except IndexError as ex:
-            raise SyntaxError(
-                "Detected a non-class method decorated with @enb.tables.table.column_function, "
-                "which is not supported.") from ex
-
-        # Normalize arguments and add to the list of functions pending to be registered.
-        normalized_list = ATable.normalize_column_function_arguments(
-            column_property_list=column_property_list, fun=decorated_method,
-            **kwargs)
-
-        MetaTable.pendingdefs_classname_fun_columnpropertylist.append(
-            (cls_name, decorated_method, normalized_list))
-
-        return decorated_method
-
-    return inner_wrapper
-
-
-def redefines_column(fun: F) -> F:
-    """When an |ATable| subclass defines a method with the same name as any of the
-    parent classes, and when that method defines a column, it must be decorated with this.
-
-    Otherwise, a SyntaxError is raised. This is to prevent hard-to-find bugs
-    where a parent class' definition of the method is used when filling a
-    row's column, but calling that method on the child's instance runs the
-    child's code.
-
-    Functions decorated with this method acquire a _redefines_column attribute,
-    that is then identified by
-    :meth:`enb.tables.table.ATable.add_column_function`, i.e., the method responsible
-    for creating columns.
-
-    Note that _redefines_column attributes for non-column and non-overwritting
-    methods are not employed by |enb| thereafter.
-
-    :param fun: rewriting function being decorated
-    """
-    # pylint: disable=protected-access
-    fun._redefines_column = True
-    return fun
-
-
-def get_class_that_defined_method(meth: Callable) -> type | None:
-    """From the great answer at
-    https://stackoverflow.com/questions/3589311/get-defining-class-of-unbound-method-object-in-python-3/25959545#25959545
-    """
-    if inspect.ismethod(meth):
-        for cls in inspect.getmro(meth.__self__.__class__):
-            if cls.__dict__.get(meth.__name__) is meth:
-                return cls
-        meth = meth.__func__  # fallback to __qualname__ parsing
-    if inspect.isfunction(meth):
-        cls = getattr(
-            inspect.getmodule(meth),
-            meth.__qualname__.split('.<locals>', 1)[0].rsplit('.', 1)[0])
-        if isinstance(cls, type):
-            return cls
-    return getattr(meth, '__objclass__', None)
-
-
 def get_all_input_files(ext: str | None = None, base_dataset_dir: str | None = None) -> list[str]:
     """Get a list of all input files (recursively) contained in base_dataset_dir.
 
@@ -3148,7 +2782,7 @@ def get_all_input_files(ext: str | None = None, base_dataset_dir: str | None = N
     # Set the input dataset dir
     base_dataset_dir = base_dataset_dir or options.base_dataset_dir
     if base_dataset_dir is None or not os.path.isdir(base_dataset_dir):
-        raise enb.analysis.plots.DatasetError(
+        raise enb.datasets.dataset.DatasetError(
             f"Cannot get the input files: the dataset folder {base_dataset_dir!r} does not exist (or is not a "
             f"folder). Create it with the input files, or choose another one with --base_dataset_dir, with an "
             f"enb.ini file or with enb.Dataset(root).")
@@ -3166,179 +2800,3 @@ def get_all_input_files(ext: str | None = None, base_dataset_dir: str | None = N
     
 
     return all_input_files
-
-
-
-#: Maximum number of rows of a chunk when the chunk size is adaptive (see :class:`AdaptiveChunker`).
-MAX_ADAPTIVE_CHUNK_SIZE = 2 ** 17
-
-_chunk_size_deprecation_warned = False
-
-
-def _progress_activity(progress_tracker: TableProgress | Literal[False] | None, status: Status,
-                       detail: str) -> AbstractContextManager:
-    """The context of an activity of `progress_tracker` (see :meth:`enb._console.reporting.TableProgress.activity`), which may
-    be None or False if progress is not reported."""
-    return progress_tracker.activity(status, detail) if progress_tracker else contextlib.nullcontext()
-
-
-class _FinishedRowSaver:
-    """While the rows of a chunk are computed, stores every `period` seconds the ones that finished, so that a run
-    that is stopped or killed loses at most the rows being computed and those that finished in the last period,
-    however long the chunk takes."""
-
-    def __init__(self, period: float, store_results: Callable[[list], object],
-                 clock: Callable[[], float] = time.monotonic) -> None:
-        """
-        :param period: seconds between two stores
-        :param store_results: function that stores a list of row results
-        :param clock: function returning the current time in seconds (monotonic)
-        """
-        self.period = period
-        self.store_results = store_results
-        self.clock = clock
-        self.last_store = clock()
-        self.waiting = []  # completed futures whose results are not stored yet
-        self._seen = set()
-
-    def add(self, completed: Iterable) -> None:
-        """Take note of completed futures (those already given are ignored) and store the waiting results if `period`
-        seconds passed since the last time."""
-        for future in completed:
-            if id(future) not in self._seen:
-                self._seen.add(id(future))
-                self.waiting.append(future)
-        if self.waiting and self.clock() - self.last_store >= self.period:
-            results = enb.parallel.get(self.waiting)
-            self.waiting = []
-            # Failed rows are reported when all the rows of the chunk are done
-            self.store_results([r for r in results if not isinstance(r, Exception)])
-            self.last_store = self.clock()
-
-
-class AdaptiveChunker:
-    """Decide how many rows each chunk of a get_df call has, so that each chunk (computation plus saving
-    its results) takes about `save_period` seconds. A chunk is the unit of task computation and checkpointing.
-
-    Usage: for each chunk, call :meth:`next_chunk_size`, process that many rows, and call
-    :meth:`chunk_done` with the number of rows actually processed.
-
-    - The first chunk is a probe of max(4 * workers, 16) rows.
-    - After each chunk, the rate (rows per second over the whole wall time of the chunk, including its
-      checkpoint) is averaged with an exponential moving average (alpha 0.5), and the next size is
-      round(rate * save_period), clamped to [4 * workers, MAX_ADAPTIVE_CHUNK_SIZE].
-    - A chunk is never more than 4 times larger than the previous one (a lucky fast chunk cannot create
-      a huge one), but it can shrink freely. Chunks that take no time (e.g., rows that are already
-      stored) make the size grow by 4 at each step up to the maximum.
-    """
-
-    probe_min_rows = 16
-    growth_limit = 4
-    smoothing_alpha = 0.5
-
-    def __init__(self, save_period: float, workers: int, clock: Callable[[], float] = time.monotonic) -> None:
-        """
-        :param save_period: target seconds per chunk
-        :param workers: number of parallel workers
-        :param clock: function returning the current time in seconds (monotonic)
-        """
-        if save_period <= 0:
-            raise ValueError(f"save_period must be positive, not {save_period}")
-        self.save_period = float(save_period)
-        self.workers = max(1, int(workers))
-        self.clock = clock
-        self.min_chunk = 4 * self.workers
-        self.max_chunk = MAX_ADAPTIVE_CHUNK_SIZE
-        self.rate = None  # smoothed rows per second
-        self.last_size = None
-        self._start = None
-
-    def next_chunk_size(self) -> int:
-        """Return the number of rows of the next chunk and start timing it."""
-        if self.last_size is None:
-            size = max(4 * self.workers, self.probe_min_rows)
-        else:
-            if self.rate is None:
-                target = self.last_size * self.growth_limit
-            else:
-                target = round(self.rate * self.save_period)
-            size = max(self.min_chunk, min(target, self.max_chunk, self.last_size * self.growth_limit))
-        size = min(size, self.max_chunk)
-        self.last_size = size
-        self._start = self.clock()
-        return size
-
-    def chunk_done(self, rows: int) -> None:
-        """Report that the chunk started by the last call to next_chunk_size, now with `rows` rows
-        processed and saved, is complete."""
-        elapsed = self.clock() - self._start
-        if rows <= 0 or elapsed <= 0:
-            return
-        rate = rows / elapsed
-        self.rate = rate if self.rate is None \
-            else self.smoothing_alpha * rate + (1 - self.smoothing_alpha) * self.rate
-
-
-def get_default_workers() -> int:
-    """Number of parallel workers assumed by the adaptive chunk size."""
-    return enb.parallel._ray.cluster_cpu_count() or options.cpu_limit or os.cpu_count() or 1
-
-
-def resolve_chunking(chunk_size: int | None, warn: bool = True) -> tuple[int | None, bool]:
-    """Decide how the rows of a get_df call are split in chunks.
-
-    :param chunk_size: the chunk_size argument of get_df. Positive: fixed number of rows. Negative: a single
-      chunk (unless options.chunk_size is set). None: options.chunk_size, if not None, or else adaptive.
-    :param warn: if True and a fixed chunk size is going to be used because the user requested it, log
-      once per process that chunk_size is deprecated.
-    :return: (fixed_size, adaptive): fixed_size is a positive integer or None for a single chunk;
-      adaptive is True if the chunk size is adaptive (and then fixed_size is None).
-    """
-    global _chunk_size_deprecation_warned  # pylint: disable=global-statement
-    negative = chunk_size is not None and chunk_size < 0
-    if negative:
-        chunk_size = None
-    requested = chunk_size if chunk_size is not None else options.chunk_size
-    if requested is not None:
-        if requested <= 0:
-            raise SyntaxError(f"Invalid chunk_size {requested}. Re-run with -h for syntax help.")
-        if warn and not negative and not _chunk_size_deprecation_warned:
-            _chunk_size_deprecation_warned = True
-            enb.logger.warn(
-                "chunk_size is deprecated: enb now saves every `save_period` seconds "
-                f"(currently {options.save_period} s); chunk_size still overrides it.")
-        return requested, False
-    if negative:
-        return None, False
-    return None, True
-
-
-def iter_chunks(items: Sequence, fixed_size: int | None, adaptive: bool,
-                adaptive_chunker: AdaptiveChunker | None = None) -> Iterator[Sequence]:
-    """Yield consecutive slices (chunks) of items, preserving their order. The chunk size is fixed_size
-    (or all items if None) unless adaptive is True, in which case an AdaptiveChunker decides it. In the
-    adaptive case, the time spent by the caller between receiving a chunk and asking for the next one
-    is the chunk's time. Nothing is yielded for an empty `items`."""
-    if not adaptive:
-        size = fixed_size if fixed_size is not None else max(1, len(items))
-        for start in range(0, len(items), size):
-            yield items[start:start + size]
-        return
-    chunker = adaptive_chunker if adaptive_chunker is not None else AdaptiveChunker(
-        save_period=options.save_period, workers=get_default_workers())
-    position = 0
-    while position < len(items):
-        chunk = items[position:position + chunker.next_chunk_size()]
-        position += len(chunk)
-        yield chunk
-        chunker.chunk_done(len(chunk))
-
-
-def get_canonical_path(file_path: str) -> str:
-    """
-    :return: the canonical version of a path to be stored in the database, to make sure
-      indexing is consistent across code using |ATable| and its subclasses.
-    """
-    if enb.parallel._ray.is_remote_node():
-        return os.path.relpath(file_path, enb.parallel._ray.remote_project_path())
-    return os.path.relpath(file_path, options.project_root)

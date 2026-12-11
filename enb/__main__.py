@@ -463,12 +463,12 @@ def _find_persistence_folders(path: str) -> list[tuple[str, str]] | None:
                                   os.path.join(root, f"persistence_{d[:-len('.parquet')]}.csv")))
             dirs[:] = [d for d in dirs if not d.endswith(".parquet")]
         return found or None
-    folder = enb.tables.table.persistence_folder_of(path)
+    folder = enb.tables.persistence_folder_of(path)
     return [(folder, path)] if folder is not None and os.path.isdir(folder) else None
 
 
 def check_command(scripts: list[str]) -> int:
-    """Run each script with `ENB_CHECK=1` (see :mod:`enb.analysis.plots`) and show what they declared. Return the exit code."""
+    """Run each script with `ENB_CHECK=1` (see :mod:`enb._stages`) and show what they declared. Return the exit code."""
     import subprocess
     if not scripts:
         try:
@@ -482,7 +482,7 @@ def check_command(scripts: list[str]) -> int:
     failed = []
     for script in scripts:
         print(f"{script}:")
-        result = subprocess.run([sys.executable, script], env=dict(os.environ, **{enb.analysis.plots.CHECK_ENV: "1"}),
+        result = subprocess.run([sys.executable, script], env=dict(os.environ, **{enb._stages.CHECK_ENV: "1"}),
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
         lines = [line for line in result.stdout.splitlines() if line.strip()]
         for line in lines:

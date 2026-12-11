@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Plot jobs of :mod:`enb.analysis.analyzers.base`: light, picklable descriptions of one figure, and the runner that draws many of
-them in the enb parallel pool. Users reach these classes through :class:`enb.analysis.analyzers.base.Analyzer`
-(`plan`/`render`), as `enb.analysis.analyzers.base.PlotJob`, `PlotConfig`, `PlotResult` and `PlotBatchError`.
+"""Plot jobs of :mod:`enb.analysis`: light, picklable descriptions of one figure, and the runner that draws many of
+them in the enb parallel pool. Users reach these classes through :class:`enb.analysis.Analyzer`
+(`plan`/`render`), as `enb.analysis.PlotJob`, `PlotConfig`, `PlotResult` and `PlotBatchError`.
 
 A :class:`PlotJob` holds the already reduced data of one figure (the :class:`enb.analysis.draw.PlottableData` instances
 of each group), its :class:`PlotConfig` and the output path. It holds no reference to the analyzer nor to the
@@ -114,7 +114,7 @@ class PlotConfig:
 
 @dataclasses.dataclass
 class FacetConfig:
-    """Options of the figures that are a grid of panels (`facet_by`), see :func:`enb.analysis.render.render_plds_by_panel`.
+    """Options of the figures that are a grid of panels (`facet_by`), see :func:`enb.analysis.draw.render_plds_by_panel`.
     They are not part of :class:`PlotConfig`, whose options all belong to the one-column figures as well."""
     # Panels per row (None: min(number of panels, 3))
     facet_columns: int | None = None
@@ -189,11 +189,11 @@ class PlotJob:
     # Additional plottable data drawn in every subplot
     extra_plds: typing.Sequence = ()
     # Groups defined by several columns: markers of the groups, legend of the two levels, and labels of the clusters of
-    # rows, see enb.analysis.render.render_plds_by_group
+    # rows, see enb.analysis.draw.render_plds_by_group
     marker_by_group_name: dict | None = None
     grouped_legend: dict | None = None
     row_clusters: list | None = None
-    # -- facets: if pds_by_panel is not None, the job draws a grid of panels (see enb.analysis.render.render_plds_by_panel)
+    # -- facets: if pds_by_panel is not None, the job draws a grid of panels (see enb.analysis.draw.render_plds_by_panel)
     # and pds_by_group_name is empty. Panel value -> {group name -> list of PlottableData}, in display order
     pds_by_panel: dict | None = None
     # Name of the column that defines the panels, and the options of the grid
@@ -207,7 +207,7 @@ class PlotJob:
     @classmethod
     def from_render_kwargs(cls, render_kwargs: Mapping[str, Any], label: str = "") -> PlotJob:
         """Build a job from the kwargs that `Analyzer.update_render_kwargs_one_case` returns (the arguments of
-        :func:`enb.analysis.render.render_plds_by_group`). Unknown keys raise TypeError."""
+        :func:`enb.analysis.draw.render_plds_by_group`). Unknown keys raise TypeError."""
         render_kwargs = dict(render_kwargs)
         config_names = {f.name for f in dataclasses.fields(PlotConfig)}
         data_side_names = DATA_SIDE_OPTIONS
@@ -225,8 +225,8 @@ class PlotJob:
                    label=label or os.path.basename(job_kwargs["output_path"]), **job_kwargs)
 
     def render_kwargs(self) -> dict[str, Any]:
-        """The keyword arguments of :func:`enb.analysis.render.render_plds_by_group` that draw this job (those of
-        :func:`enb.analysis.render.render_plds_by_panel` if the job has panels)."""
+        """The keyword arguments of :func:`enb.analysis.draw.render_plds_by_group` that draw this job (those of
+        :func:`enb.analysis.draw.render_plds_by_panel` if the job has panels)."""
         kwargs = {f.name: getattr(self.config, f.name) for f in dataclasses.fields(self.config)}
         kwargs.update({name: getattr(self, name) for name in DATA_SIDE_OPTIONS})
         kwargs.update(
@@ -276,9 +276,9 @@ class PlotJob:
             else:
                 os.chdir(options.project_root)
             if self.pds_by_panel is None:
-                enb.analysis.render.render_plds_by_group(**self.render_kwargs())
+                enb.analysis.draw.render_plds_by_group(**self.render_kwargs())
             else:
-                enb.analysis.render.render_plds_by_panel(**self.render_kwargs())
+                enb.analysis.draw.render_plds_by_panel(**self.render_kwargs())
             return PlotResult(self.label, self.output_path, True, time.perf_counter() - started, os.getpid(),
                               started=started_epoch, finished=time.time())
         except Exception as ex:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Parquet-based persistence store of :class:`enb.tables.table.ATable` instances.
+"""Parquet-based persistence store of :class:`enb.tables.ATable` instances.
 
 The persistence of a table is a folder that contains immutable *block files* (Apache Parquet, zstd) and a small
 *manifest* (`_manifest.json`) that lists the live block files. Rows are stored in the order in which they were added,
@@ -35,7 +35,7 @@ string     string            object (NaN for the empty cells)
 binary     binary            object (NaN for the empty cells)
 =========  ================  =========================================================
 
-Columns declared with `nan_is_valid` (see :class:`enb.tables.table.ColumnProperties`) keep a NaN float as a stored value
+Columns declared with `nan_is_valid` (see :class:`enb.tables.ColumnProperties`) keep a NaN float as a stored value
 (an Arrow NaN), different from an empty cell (an Arrow null, i.e., a value that is still to be computed). When such
 a column is read, it is returned with object dtype: None for the empty cells and NaN for the stored NaN values.
 """

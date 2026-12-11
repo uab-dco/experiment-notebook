@@ -6,7 +6,7 @@ Column types
 
 - Dict/list/tuple columns (``has_dict_values``, ``has_iterable_values``): the values are restricted to Python
   literals (dict, list, tuple, set, frozenset, str, bytes, int, float, bool, None and complex, nested).
-- Object columns, declared with ``enb.tables.table.ColumnProperties(name, object_class=MyClass)``: the cells hold instances
+- Object columns, declared with ``enb.tables.ColumnProperties(name, object_class=MyClass)``: the cells hold instances
   of MyClass, which is either a dataclass (its fields are stored, shallow: ``{f.name: getattr(obj, f.name)}``)
   or a class with an instance method ``to_dict(self) -> dict`` and a classmethod ``from_dict(cls, d) -> MyClass``.
   The dict must only contain the literals above (nested objects are the business of the class: its
@@ -50,7 +50,7 @@ import pandas as pd
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from typing import IO, Any
-    from enb.tables.table import ColumnProperties
+    from enb.tables.columns import ColumnProperties
 
 #: Pickle protocol of the stored cells
 PROTOCOL = 4
@@ -163,7 +163,7 @@ def _numpy_scalars_to_python(value):
         return value.item()
     if isinstance(value, dict):
         return {_numpy_scalars_to_python(k): _numpy_scalars_to_python(v) for k, v in value.items()}
-    if isinstance(value, tuple):  # also tuple subclasses (e.g., enb.tables.table.Sample) are stored as tuples
+    if isinstance(value, tuple):  # also tuple subclasses (e.g., enb.tables.Sample) are stored as tuples
         return tuple(_numpy_scalars_to_python(v) for v in value)
     if isinstance(value, (list, set, frozenset)):
         return type(value)(_numpy_scalars_to_python(v) for v in value)

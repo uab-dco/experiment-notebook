@@ -236,7 +236,7 @@ _cohort_files = {}
 
 def cohort_files(name: str) -> set[str]:
     """The real paths of the files of the cohort `name` of the datasets that the script declared (enb.Dataset)."""
-    datasets = enb.analysis.plots.declared_datasets()
+    datasets = enb.datasets.dataset.declared_datasets()
     key = (name, len(datasets))
     if key not in _cohort_files:
         found = [dataset.cohorts[name] for dataset in datasets if name in dataset.cohorts]

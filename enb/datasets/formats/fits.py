@@ -12,21 +12,18 @@ __since__ = "2020/04/01"
 
 from typing import TYPE_CHECKING
 import os
-import tempfile
 
 import numpy as np
 
-from enb.tables.table import get_all_input_files, redefines_column
+from enb.tables import get_all_input_files, redefines_column
 from enb.datasets.files import FileVersionTable, FilePropertiesTable
-from enb.datasets.images import load_array_bsq, dump_array_bsq
-from enb.compression.wrappers import WrapperCodec
+from enb.datasets.images import dump_array_bsq
 
 if TYPE_CHECKING:
     from typing import TypeAlias
     from collections.abc import Mapping
     from typing import Any
     import pandas as pd
-    from enb.compression import CompressionResults, DecompressionResults
     _Row: TypeAlias = pd.Series | Mapping[str, Any]
 
 
@@ -217,71 +214,3 @@ class FITSVersionTable(FileVersionTable, FilePropertiesTable):
                     header.totextfile(fits_header_path)
 
             saved_images += 1
-
-
-class FITSWrapperCodec(WrapperCodec):
-    """Raw images are coded into FITS before compression with the wrapper,
-    and FITS is decoded to raw after decompression.
-    """
-
-    # pylint: disable=abstract-method
-
-    def compress(self, original_path: str, compressed_path: str,
-                 original_file_info: _Row | None = None) -> CompressionResults | None:
-        img = load_array_bsq(
-            file_or_path=original_path, image_properties_row=original_file_info)
-        with tempfile.NamedTemporaryFile(suffix=".fits") as tmp_file:
-            os.remove(tmp_file.name)
-            array = img.swapaxes(0, 2)
-            hdu = astropy_fits().PrimaryHDU(array)
-            hdu.writeto(tmp_file.name)
-
-            if os.path.exists(compressed_path):
-                os.remove(compressed_path)
-            compression_results = super().compress(original_path=tmp_file.name,
-                                                   compressed_path=compressed_path,
-                                                   original_file_info=original_file_info)
-            crs = self.compression_results_from_paths(
-                original_path=original_path, compressed_path=compressed_path)
-            crs.compression_time_seconds = max(0,
-                                               compression_results.compression_time_seconds)
-            crs.maximum_memory_kb = compression_results.maximum_memory_kb
-            return crs
-
-    def decompress(self, compressed_path: str, reconstructed_path: str,
-                   original_file_info: _Row | None = None) -> DecompressionResults | None:
-
-        with tempfile.NamedTemporaryFile(suffix=".fits") as tmp_file:
-            os.remove(tmp_file.name)
-            decompression_results = super().decompress(
-                compressed_path=compressed_path,
-                reconstructed_path=tmp_file.name)
-
-            hdul = astropy_fits().open(tmp_file.name)
-            assert len(hdul) == 1
-            data = hdul[0].data.transpose()
-            header = hdul[0].header
-
-            if header['NAXIS'] == 2:
-                if header['BITPIX'] < 0:
-                    dtype_name = f'float{-header["BITPIX"]}'
-                elif header['BITPIX'] > 0:
-                    dtype_name = f'>u{header["BITPIX"] // 8}'
-                else:
-                    raise ValueError(f"Invalid bitpix {header['BITPIX']}")
-            elif header['NAXIS'] == 3:
-                if header['BITPIX'] < 0:
-                    dtype_name = f'float{-header["BITPIX"]}'
-                elif header['BITPIX'] > 0:
-                    dtype_name = f'>u{header["BITPIX"] // 8}'
-                else:
-                    raise ValueError(f"Invalid bitpix {header['BITPIX']}")
-            else:
-                raise Exception(f"Invalid header['NAXIS'] = {header['NAXIS']}")
-
-            dump_array_bsq(array=data,
-                           file_or_path=reconstructed_path,
-                           dtype=dtype_name)
-            decompression_results.compressed_path = compressed_path
-            decompression_results.reconstructed_path = reconstructed_path
-            return decompression_results

@@ -129,15 +129,17 @@ from . import experiments
 from . import analysis
 ## Compression modules
 from . import compression
-
+from . import tools
 # Plugin and template support
 from . import plugins
 
-from .analysis import plots as _plots
+from . import _stages
 from ._console import settings as _settings
 from ._console.settings import Settings, settings
-from .analysis.plots import (Dataset, Analysis, Scatter, Line, DictLine, Boxplot, Histogram, CDF, Bars, Colormap,
-                             Surface, Contour, Table, run_stage)
+from .datasets import Dataset
+from .experiments import Experiment
+from .analysis import Analysis
+from ._stages import run_stage
 from . import reports
 from .reports import build_report
 
@@ -166,7 +168,7 @@ if not _parallel_ray.is_parallel_process():
 
     _misc.capture_usr1()
     parallel._interrupt.install_excepthook()
-    _plots.install()
+    _stages.install()
 
 # Run the setter functions on the default values too, allowing validation and normalization
 config.options.run_setters()

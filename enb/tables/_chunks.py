@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Private: how the rows of a get_df call are split in chunks, and saved while they are computed.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+import contextlib
+import os
+import time
+import enb
+from enb.config import options
+
+if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
+    from collections.abc import Callable, Iterable, Iterator, Sequence
+    from typing import Literal
+    from enb._console.reporting import Status, TableProgress
+
+
+#: Maximum number of rows of a chunk when the chunk size is adaptive (see :class:`AdaptiveChunker`).
+MAX_ADAPTIVE_CHUNK_SIZE = 2 ** 17
+
+_chunk_size_deprecation_warned = False
+
+
+def _progress_activity(progress_tracker: TableProgress | Literal[False] | None, status: Status,
+                       detail: str) -> AbstractContextManager:
+    """The context of an activity of `progress_tracker` (see :meth:`enb._console.reporting.TableProgress.activity`), which may
+    be None or False if progress is not reported."""
+    return progress_tracker.activity(status, detail) if progress_tracker else contextlib.nullcontext()
+
+
+class _FinishedRowSaver:
+    """While the rows of a chunk are computed, stores every `period` seconds the ones that finished, so that a run
+    that is stopped or killed loses at most the rows being computed and those that finished in the last period,
+    however long the chunk takes."""
+
+    def __init__(self, period: float, store_results: Callable[[list], object],
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        """
+        :param period: seconds between two stores
+        :param store_results: function that stores a list of row results
+        :param clock: function returning the current time in seconds (monotonic)
+        """
+        self.period = period
+        self.store_results = store_results
+        self.clock = clock
+        self.last_store = clock()
+        self.waiting = []  # completed futures whose results are not stored yet
+        self._seen = set()
+
+    def add(self, completed: Iterable) -> None:
+        """Take note of completed futures (those already given are ignored) and store the waiting results if `period`
+        seconds passed since the last time."""
+        for future in completed:
+            if id(future) not in self._seen:
+                self._seen.add(id(future))
+                self.waiting.append(future)
+        if self.waiting and self.clock() - self.last_store >= self.period:
+            results = enb.parallel.get(self.waiting)
+            self.waiting = []
+            # Failed rows are reported when all the rows of the chunk are done
+            self.store_results([r for r in results if not isinstance(r, Exception)])
+            self.last_store = self.clock()
+
+
+class AdaptiveChunker:
+    """Decide how many rows each chunk of a get_df call has, so that each chunk (computation plus saving
+    its results) takes about `save_period` seconds. A chunk is the unit of task computation and checkpointing.
+
+    Usage: for each chunk, call :meth:`next_chunk_size`, process that many rows, and call
+    :meth:`chunk_done` with the number of rows actually processed.
+
+    - The first chunk is a probe of max(4 * workers, 16) rows.
+    - After each chunk, the rate (rows per second over the whole wall time of the chunk, including its
+      checkpoint) is averaged with an exponential moving average (alpha 0.5), and the next size is
+      round(rate * save_period), clamped to [4 * workers, MAX_ADAPTIVE_CHUNK_SIZE].
+    - A chunk is never more than 4 times larger than the previous one (a lucky fast chunk cannot create
+      a huge one), but it can shrink freely. Chunks that take no time (e.g., rows that are already
+      stored) make the size grow by 4 at each step up to the maximum.
+    """
+
+    probe_min_rows = 16
+    growth_limit = 4
+    smoothing_alpha = 0.5
+
+    def __init__(self, save_period: float, workers: int, clock: Callable[[], float] = time.monotonic) -> None:
+        """
+        :param save_period: target seconds per chunk
+        :param workers: number of parallel workers
+        :param clock: function returning the current time in seconds (monotonic)
+        """
+        if save_period <= 0:
+            raise ValueError(f"save_period must be positive, not {save_period}")
+        self.save_period = float(save_period)
+        self.workers = max(1, int(workers))
+        self.clock = clock
+        self.min_chunk = 4 * self.workers
+        self.max_chunk = MAX_ADAPTIVE_CHUNK_SIZE
+        self.rate = None  # smoothed rows per second
+        self.last_size = None
+        self._start = None
+
+    def next_chunk_size(self) -> int:
+        """Return the number of rows of the next chunk and start timing it."""
+        if self.last_size is None:
+            size = max(4 * self.workers, self.probe_min_rows)
+        else:
+            if self.rate is None:
+                target = self.last_size * self.growth_limit
+            else:
+                target = round(self.rate * self.save_period)
+            size = max(self.min_chunk, min(target, self.max_chunk, self.last_size * self.growth_limit))
+        size = min(size, self.max_chunk)
+        self.last_size = size
+        self._start = self.clock()
+        return size
+
+    def chunk_done(self, rows: int) -> None:
+        """Report that the chunk started by the last call to next_chunk_size, now with `rows` rows
+        processed and saved, is complete."""
+        elapsed = self.clock() - self._start
+        if rows <= 0 or elapsed <= 0:
+            return
+        rate = rows / elapsed
+        self.rate = rate if self.rate is None \
+            else self.smoothing_alpha * rate + (1 - self.smoothing_alpha) * self.rate
+
+
+def get_default_workers() -> int:
+    """Number of parallel workers assumed by the adaptive chunk size."""
+    return enb.parallel._ray.cluster_cpu_count() or options.cpu_limit or os.cpu_count() or 1
+
+
+def resolve_chunking(chunk_size: int | None, warn: bool = True) -> tuple[int | None, bool]:
+    """Decide how the rows of a get_df call are split in chunks.
+
+    :param chunk_size: the chunk_size argument of get_df. Positive: fixed number of rows. Negative: a single
+      chunk (unless options.chunk_size is set). None: options.chunk_size, if not None, or else adaptive.
+    :param warn: if True and a fixed chunk size is going to be used because the user requested it, log
+      once per process that chunk_size is deprecated.
+    :return: (fixed_size, adaptive): fixed_size is a positive integer or None for a single chunk;
+      adaptive is True if the chunk size is adaptive (and then fixed_size is None).
+    """
+    global _chunk_size_deprecation_warned  # pylint: disable=global-statement
+    negative = chunk_size is not None and chunk_size < 0
+    if negative:
+        chunk_size = None
+    requested = chunk_size if chunk_size is not None else options.chunk_size
+    if requested is not None:
+        if requested <= 0:
+            raise SyntaxError(f"Invalid chunk_size {requested}. Re-run with -h for syntax help.")
+        if warn and not negative and not _chunk_size_deprecation_warned:
+            _chunk_size_deprecation_warned = True
+            enb.logger.warn(
+                "chunk_size is deprecated: enb now saves every `save_period` seconds "
+                f"(currently {options.save_period} s); chunk_size still overrides it.")
+        return requested, False
+    if negative:
+        return None, False
+    return None, True
+
+
+def iter_chunks(items: Sequence, fixed_size: int | None, adaptive: bool,
+                adaptive_chunker: AdaptiveChunker | None = None) -> Iterator[Sequence]:
+    """Yield consecutive slices (chunks) of items, preserving their order. The chunk size is fixed_size
+    (or all items if None) unless adaptive is True, in which case an AdaptiveChunker decides it. In the
+    adaptive case, the time spent by the caller between receiving a chunk and asking for the next one
+    is the chunk's time. Nothing is yielded for an empty `items`."""
+    if not adaptive:
+        size = fixed_size if fixed_size is not None else max(1, len(items))
+        for start in range(0, len(items), size):
+            yield items[start:start + size]
+        return
+    chunker = adaptive_chunker if adaptive_chunker is not None else AdaptiveChunker(
+        save_period=options.save_period, workers=get_default_workers())
+    position = 0
+    while position < len(items):
+        chunk = items[position:position + chunker.next_chunk_size()]
+        position += len(chunk)
+        yield chunk
+        chunker.chunk_done(len(chunk))

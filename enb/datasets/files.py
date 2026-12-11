@@ -22,14 +22,14 @@ import hashlib
 import time
 
 import enb
-from enb.tables import table as atable
-from enb.tables.table import get_canonical_path
+from enb import tables
+from enb.tables import get_canonical_path
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from typing import Literal
     import pandas as pd
-    from enb.analysis.plots import Cohort, Dataset
+    from enb.datasets.dataset import Cohort, Dataset
     from enb._console.reporting import TableProgress
 
 options = enb.config.options
@@ -55,7 +55,7 @@ def _replace_base_dir(path: str, old_base: str, new_base: str) -> str:
     return new_base.rstrip(os.sep) + path[len(old_base.rstrip(os.sep)):]
 
 
-class FilePropertiesTable(atable.ATable):
+class FilePropertiesTable(tables.ATable):
     """Table describing basic file properties (see decorated methods below).
     """
     version_name = "original"
@@ -90,7 +90,7 @@ class FilePropertiesTable(atable.ATable):
     def get_df(self, target_indices: Iterable[str] | None = None, fill: bool | None = None,
                overwrite: bool | int | None = None, chunk_size: int | None = None,
                all: bool = False, progress_tracker: TableProgress | Literal[False] | None = None) -> pd.DataFrame:
-        """Like :meth:`enb.tables.table.ATable.get_df`, but if `target_indices` is None the files of the table's dataset
+        """Like :meth:`enb.tables.ATable.get_df`, but if `target_indices` is None the files of the table's dataset
         are used or, without a dataset, those with `dataset_file_extension` in `base_dir`."""
         # pylint: disable=too-many-arguments
         if all:
@@ -98,7 +98,7 @@ class FilePropertiesTable(atable.ATable):
         if target_indices is None and self.dataset is not None:
             target_indices = self.dataset.files()
         elif target_indices is None:
-            target_indices = enb.tables.table.get_all_input_files(
+            target_indices = enb.tables.get_all_input_files(
                 ext=self.dataset_files_extension,
                 base_dataset_dir=self.base_dir)
 
@@ -116,7 +116,7 @@ class FilePropertiesTable(atable.ATable):
         file_path = file_path[1:]
         return file_path
 
-    @atable.column_function("corpus", label="Corpus name")
+    @tables.column_function("corpus", label="Corpus name")
     def set_corpus(self, file_path: str, row: pd.Series) -> None:
         """Store the corpus name of a data sample.
         By default, it is the name of the folder in which the sample is stored.
@@ -128,7 +128,7 @@ class FilePropertiesTable(atable.ATable):
             if os.path.dirname(file_path) \
             else os.path.basename(os.path.dirname(os.path.abspath(file_path)))
 
-    @atable.column_function("size_bytes", label="File size (bytes)")
+    @tables.column_function("size_bytes", label="File size (bytes)")
     def set_file_size(self, file_path: str, row: pd.Series) -> None:
         """Store the original file size in row.
         :param file_path: path to the file to analyze
@@ -137,7 +137,7 @@ class FilePropertiesTable(atable.ATable):
         """
         row[_column_name] = os.path.getsize(file_path)
 
-    @atable.column_function(hash_field_name,
+    @tables.column_function(hash_field_name,
                             label=f"{hash_field_name} hex digest")
     def set_hash_digest(self, file_path: str, row: pd.Series) -> None:
         """Store the hexdigest of file_path's contents, using hash_algorithm as configured.
@@ -229,7 +229,7 @@ class FileVersionTable(FilePropertiesTable):
         """Get the list of samples in self.original_base_dir and its
         subdirs that have extension `self.dataset_files_extension`.
         """
-        return enb.tables.table.get_all_input_files(
+        return enb.tables.get_all_input_files(
             base_dataset_dir=self.original_base_dir,
             ext=self.dataset_files_extension)
 
@@ -280,8 +280,8 @@ class FileVersionTable(FilePropertiesTable):
         :param target_indices: list of indices that are to be contained in
           the table, or None to use the list of files returned by
           enb.tables.table.get_all_test_files()
-        :param chunk_size: see :meth:`enb.tables.table.ATable.get_df`.
-        :param all: see :meth:`enb.tables.table.ATable.get_df`.
+        :param chunk_size: see :meth:`enb.tables.ATable.get_df`.
+        :param all: see :meth:`enb.tables.ATable.get_df`.
         """
         # pylint: disable=too-many-arguments,arguments-differ
         if all:
@@ -289,7 +289,7 @@ class FileVersionTable(FilePropertiesTable):
 
         target_indices = target_indices if target_indices is not None \
             else self.get_default_target_indices()
-        target_indices = [atable.get_canonical_key_path(path) for path in target_indices]
+        target_indices = [tables.get_canonical_key_path(path) for path in target_indices]
         overwrite = overwrite if overwrite is not None else options.force
         fill = fill if fill is not None else not options.no_new_results
 
@@ -302,14 +302,14 @@ class FileVersionTable(FilePropertiesTable):
             target_indices=target_indices, fill=fill, overwrite=overwrite, chunk_size=chunk_size,
             progress_tracker=progress_tracker)
 
-    @atable.column_function("original_file_path")
+    @tables.column_function("original_file_path")
     def set_original_file_path(self, file_path: str, row: pd.Series) -> None:
         """Store the path of the original path being versioned.
         """
         row[_column_name] = get_canonical_path(
             _replace_base_dir(file_path, self.version_base_dir, self.original_base_dir))
 
-    @atable.column_function("version_time", label="Versioning time (s)")
+    @tables.column_function("version_time", label="Versioning time (s)")
     def set_version_time(self, file_path: str, row: pd.Series) -> None:
         """Run `self.version()` and store the wall version time.
         """
@@ -332,7 +332,7 @@ class FileVersionTable(FilePropertiesTable):
         # pylint: disable=unused-argument
         return self.version_name
 
-    @atable.redefines_column
+    @tables.redefines_column
     def set_corpus(self, file_path: str, row: pd.Series) -> None:
         file_path = os.path.abspath(os.path.realpath(file_path))
         if options.base_dataset_dir is not None:

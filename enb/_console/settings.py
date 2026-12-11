@@ -68,7 +68,7 @@ class Settings:
     def _datasets() -> list[tuple[str, dict[str, int]]]:
         """One `(root, {cohort: files})` item per dataset declared so far; unreadable ones are reported as such."""
         found = []
-        for dataset in list(enb.analysis.plots._registry["datasets"]):  # pylint: disable=protected-access
+        for dataset in list(enb._stages._registry["datasets"]):  # pylint: disable=protected-access
             try:
                 counts = {cohort.name: len(cohort.abspaths()) for cohort in dataset.active_cohorts()}
             except Exception as ex:  # pylint: disable=broad-except
