@@ -10,9 +10,13 @@ Basic usage:
 Properties are added by decorating functions. Multiple inheritance is possible with classes that decorate
 CLI properties, just make sure to subclass from GlobalOptions.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2021/02/06"
 
+from typing import TYPE_CHECKING
 import os
 import sys
 import argparse
@@ -24,8 +28,14 @@ import enb
 from ..misc import split_camel_case, Singleton, get_defining_class_name, remove_argparse_action
 from .aini import ini
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, ItemsView, Iterator, Mapping
+    from typing import Any, NoReturn, TypeVar
+    F = TypeVar("F", bound=Callable)
+    C = TypeVar("C", bound=type)
 
-def _write_stderr(message):
+
+def _write_stderr(message: str) -> None:
     """Write a line to the standard error as it is (enb's print would wrap it, and it may not exist yet)."""
     sys.stderr.write(message + "\n")
     sys.stderr.flush()
@@ -36,11 +46,11 @@ class ValidationAction(argparse.Action):
     """
 
     @classmethod
-    def assert_valid_value(cls, value):
+    def assert_valid_value(cls, value) -> None:
         raise NotImplementedError()
 
     @classmethod
-    def check_valid_value(cls, value):
+    def check_valid_value(cls, value) -> bool:
         try:
             cls.assert_valid_value(value)
             return True
@@ -51,7 +61,8 @@ class ValidationAction(argparse.Action):
     def modify_value(cls, value):
         return value
 
-    def __call__(self, parser, namespace, value, option_string=None):
+    def __call__(self, parser: argparse.ArgumentParser, namespace: argparse.Namespace, value,
+                 option_string: str | None = None) -> None:
         try:
             value = self.modify_value(value=value)
             self.assert_valid_value(value)
@@ -66,7 +77,7 @@ class ValidationAction(argparse.Action):
 
 class PathAction(ValidationAction):
     @classmethod
-    def modify_value(cls, value):
+    def modify_value(cls, value: str) -> str:
         return os.path.abspath(os.path.realpath(os.path.expanduser(value)))
 
 
@@ -75,7 +86,7 @@ class ExistingDirAction(PathAction):
     """
 
     @classmethod
-    def assert_valid_value(cls, target_dir):
+    def assert_valid_value(cls, target_dir: str) -> None:
         """Assert that target_dir is a readable dir
         """
         assert os.path.isdir(target_dir), f"{target_dir} should be an existing directory"
@@ -87,7 +98,7 @@ class ReadableDirAction(ExistingDirAction):
     """
 
     @classmethod
-    def assert_valid_value(cls, target_dir):
+    def assert_valid_value(cls, target_dir: str) -> None:
         """Assert that target_dir is a readable dir
         """
         super().assert_valid_value(target_dir)
@@ -100,14 +111,14 @@ class WritableDirAction(ExistingDirAction):
     """
 
     @classmethod
-    def assert_valid_value(cls, target_dir):
+    def assert_valid_value(cls, target_dir: str) -> None:
         """Assert that target_dir is a readable dir
         """
         super().assert_valid_value(target_dir)
         assert os.access(target_dir, os.W_OK), f"Cannot write into directory {target_dir}"
 
 
-def _assert_creable_dir(target_dir):
+def _assert_creable_dir(target_dir: str) -> None:
     """Raise ValueError if the missing directory target_dir cannot be created, without creating anything:
     the closest of its parents that exists must be a directory where new entries can be made.
     """
@@ -124,7 +135,7 @@ class WritableOrCreableDirAction(ExistingDirAction):
     """
 
     @classmethod
-    def assert_valid_value(cls, target_dir):
+    def assert_valid_value(cls, target_dir: str) -> None:
         """Assert that target_dir is a writable dir, or its parent exists
         and is writable.
         """
@@ -140,7 +151,7 @@ class WritableOrCreableDirAction(ExistingDirAction):
 
 class ReadableOrCreableDirAction(ExistingDirAction):
     @classmethod
-    def assert_valid_value(cls, target_dir):
+    def assert_valid_value(cls, target_dir: str) -> None:
         """Assert that target_dir is a readable dir, or its parent exists
         and is writable.
         """
@@ -159,7 +170,7 @@ class PositiveFloatAction(ValidationAction):
     """
 
     @classmethod
-    def assert_valid_value(cls, value):
+    def assert_valid_value(cls, value: float | str) -> None:
         assert float(value) > 0
 
 
@@ -168,7 +179,7 @@ class PositiveIntegerAction(PositiveFloatAction):
     """
 
     @classmethod
-    def assert_valid_value(cls, value):
+    def assert_valid_value(cls, value: float | str) -> None:
         assert float(value) == int(value)
         super().assert_valid_value(value)
 
@@ -217,7 +228,7 @@ class SingletonCLI(metaclass=Singleton):
     # Set to True after initialization
     _custom_attribute_handler_active = False
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initializer guaranteed to be called once thanks to the Singleton metaclass.
         """
         # The _parsed_properties is the live dictionary of stored properties
@@ -254,7 +265,7 @@ class SingletonCLI(metaclass=Singleton):
         finally:
             self._argparser._option_string_actions = original_option_string_actions
 
-    def _default_value(self, action, name):
+    def _default_value(self, action: argparse.Action, name: str):
         """The default value of an option, as the command line parser would have obtained it: the strings of the
         .ini files go through the type of the argument. Errors are reported naming the .ini file and the key.
         """
@@ -269,7 +280,7 @@ class SingletonCLI(metaclass=Singleton):
                 name, value, f"it must be one of {', '.join(str(c) for c in action.choices)}")
         return value
 
-    def _exit_with_invalid_value(self, name, value, ex):
+    def _exit_with_invalid_value(self, name: str, value: object, ex: Exception | str) -> NoReturn:
         """Exit with a one-line message (no usage and no traceback) that names the option, its value and where
         the value comes from (the command line or an .ini file).
         """
@@ -282,7 +293,7 @@ class SingletonCLI(metaclass=Singleton):
         _write_stderr(f"enb: invalid value {value!r} for option {name!r} in {origin}: {message}")
         sys.exit(2)
 
-    def _report_unrecognized(self, unknown_args):
+    def _report_unrecognized(self, unknown_args: list[str]) -> None:
         """Warn about the arguments that enb did not recognize: always if they look like a typo of an enb option
         (the script may also have its own arguments, which are left alone), and with -v for the rest.
         """
@@ -302,7 +313,7 @@ class SingletonCLI(metaclass=Singleton):
             elif self._name_to_property.get("verbose"):
                 print(f"Warning: unrecognized parameter {repr(arg)}")
 
-    def run_setters(self):
+    def run_setters(self) -> None:
         """Run the setter function of every option that is not None, which validates and normalizes its value.
         This is done once, at the end of the import of enb. An invalid value stops the execution with a short message
         that names the option, its value and where it comes from (the command line or an .ini file).
@@ -316,7 +327,7 @@ class SingletonCLI(metaclass=Singleton):
                 self._exit_with_invalid_value(name, value, ex)
 
     @classmethod
-    def assert_setter_signature(cls, f):
+    def assert_setter_signature(cls, f: Callable) -> None:
         """Assert that f has a valid setter signature, or raise a SyntaxError.
         """
         if not callable(f):
@@ -329,7 +340,8 @@ class SingletonCLI(metaclass=Singleton):
                               f"Please see the {cls.property} decorator for more information.")
 
     @classmethod
-    def property(cls, *aliases, group_name=None, group_description=None, **kwargs):
+    def property(cls, *aliases: str, group_name: str | None = None, group_description: str | None = None,
+                 **kwargs) -> Callable[[F], F]:
         """Decorator for (optional) properties that can be automatically parsed
         using argparse, and also programmatically (the setter is
         created by default when the getter is defined).
@@ -394,7 +406,7 @@ class SingletonCLI(metaclass=Singleton):
             closure_group_description = group_description
             closure_cls = cls
 
-            def __call__(self, decorated_method):
+            def __call__(self, decorated_method: F) -> F:
                 try:
                     kwargs["default"] = ini.get_key("enb.config.options", decorated_method.__name__) \
                         if default is None else default
@@ -473,7 +485,7 @@ class SingletonCLI(metaclass=Singleton):
 
         return PropertySetterWrapper()
 
-    def update(self, other, trigger_events=False):
+    def update(self, other: Mapping[str, Any], trigger_events: bool = False) -> None:
         """Update self with other, using None value items from other's `items()` method.
 
         :param other: dict-like object with key-value pairs to be used to update self.
@@ -490,13 +502,13 @@ class SingletonCLI(metaclass=Singleton):
                 if v is not None:
                     self._name_to_property[k] = v
 
-    def print_help(self):
+    def print_help(self) -> None:
         return self._argparser.print_help()
 
-    def items(self):
+    def items(self) -> ItemsView[str, Any]:
         return self._name_to_property.items()
 
-    def __getattribute__(self, item):
+    def __getattribute__(self, item: str) -> Any:
         """After initialization, attributes are handled as properties.
         """
         if object.__getattribute__(self, "_custom_attribute_handler_active") is False:
@@ -510,7 +522,7 @@ class SingletonCLI(metaclass=Singleton):
             except KeyError:
                 return object.__getattribute__(self, item)
 
-    def __setattr__(self, key, value):
+    def __setattr__(self, key: str, value: Any) -> None:
         """After initialization, attributes are handled as properties.
         """
         if not object.__getattribute__(self, "_custom_attribute_handler_active"):
@@ -536,17 +548,17 @@ class SingletonCLI(metaclass=Singleton):
                 name_to_property[key] = value
                 name_to_setter[key] = lambda a, b: b
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[str]:
         return self._name_to_property.__iter__()
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"Options({str(self._name_to_property)})"
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"Options({repr(self._name_to_property)})"
 
 
-def property_class(base_option_cls: SingletonCLI):
+def property_class(base_option_cls: type[SingletonCLI]) -> Callable[[C], C]:
     """Decorator for classes solely intended to define new properties to base_option_cls.
 
     Decorated classes can still make use of @base_option_cls.property normally. Properties defined like that
@@ -558,7 +570,7 @@ def property_class(base_option_cls: SingletonCLI):
       definition of this class
     """
 
-    def property_assigner_wrapper(decorated_cls):
+    def property_assigner_wrapper(decorated_cls: C) -> C:
         # Process all defined methods and update base_option_cls' parsers and setters as necessary.
         for method_name, method in decorated_cls.__dict__.items():
             # Silently ignore any method not intended to be a property

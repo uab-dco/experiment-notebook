@@ -12,9 +12,13 @@ sum of their peaks is planned for them (see :func:`_unshared_ram`).
 A row is always started if no other row is running, so the computation always progresses. Rows are weighed with at
 least their input size times `min_ram_scale`.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/06"
 
+from typing import TYPE_CHECKING
 import bisect
 import math
 import os
@@ -28,9 +32,15 @@ import enb
 import enb.parallel
 from enb.config import options
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Hashable, Sequence
+    from typing import Any, TypeVar
+    from enb.parallel import FallbackFuture
+    T = TypeVar("T")
 
 
-def _read_int(path):
+
+def _read_int(path: str) -> int | None:
     try:
         with open(path) as f:
             text = f.read().strip()
@@ -39,7 +49,7 @@ def _read_int(path):
         return None
 
 
-def available_ram_bytes():
+def available_ram_bytes() -> int:
     """Return the RAM (in bytes) that can be used right now by new processes: the available memory
     reported by the OS, further limited by the cgroup (v2) memory limit of this process, if any."""
     import psutil  # pylint: disable=import-outside-toplevel
@@ -69,7 +79,8 @@ _deprecation_issued = [False]
 ray_note_issued = [False]
 
 
-def validate_parameters(ram_fraction, min_ram_scale=None, input_ram_scale=None):
+def validate_parameters(ram_fraction: float | None, min_ram_scale: float | None = None,
+                        input_ram_scale: float | None = None) -> tuple[float, float]:
     """Return (ram_fraction, min_ram_scale) with the values of the `ram_fraction` and `min_ram_scale` options (0.8 and
     1 by default) applied for None values. ram_fraction == 0 disables the limit.
 
@@ -143,7 +154,7 @@ SWAP_HEADROOM_FRACTION = 0.5
 # In the workers: how much RAM each row needs
 
 
-def _process_memory(pid):
+def _process_memory(pid: int) -> int:
     """Memory of one process in bytes, in RAM and swapped out: its proportional set size (shared pages, e.g., those
     that forked workers share with their parent, are divided among the processes that share them, so that adding
     processes up is right) in both places, or its resident size if that cannot be read. 0 if the process is gone."""
@@ -164,7 +175,7 @@ def _process_memory(pid):
         return 0
 
 
-def _child_pids(pid):
+def _child_pids(pid: int) -> list[int]:
     """The pids of the children of a process (cheap on Linux: the whole process table is not read)."""
     try:
         children = []
@@ -180,7 +191,7 @@ def _child_pids(pid):
             return []
 
 
-def process_tree_memory(pid):
+def process_tree_memory(pid: int) -> int:
     """Memory in bytes of a process and all its descendants, e.g., a worker and the programs it runs."""
     total, pending = 0, [pid]
     while pending:
@@ -195,7 +206,7 @@ class _RowMemorySampler:
     know the peak that each row needs. Rows shorter than SAMPLE_AFTER_SECONDS are not sampled (starting and ending a
     row costs nothing then)."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.pid = os.getpid()
         self.idle = None  # memory of the worker and its descendants between rows, when last measured
         self.first = True  # no row of this worker has been sampled yet
@@ -206,14 +217,14 @@ class _RowMemorySampler:
         self._lock = threading.Lock()
         threading.Thread(target=self._run, daemon=True, name="enb-row-memory").start()
 
-    def _run(self):
+    def _run(self) -> None:
         while True:
             time.sleep(SAMPLE_PERIOD)
             started = self.started
             if started is not None and time.time() - started >= SAMPLE_AFTER_SECONDS:
                 self._sample(started, periodic=True)
 
-    def _sample(self, started, periodic=False):
+    def _sample(self, started: float, periodic: bool = False) -> int:
         size = process_tree_memory(self.pid)
         with self._lock:
             if self.started == started:
@@ -223,7 +234,7 @@ class _RowMemorySampler:
                     self.samples += 1
         return size
 
-    def row_started(self):
+    def row_started(self) -> None:
         """Call right before computing a row."""
         if self.idle is None:
             self.idle = process_tree_memory(self.pid)
@@ -231,7 +242,7 @@ class _RowMemorySampler:
             self.peak, self.total, self.samples = None, 0, 0
             self.started = time.time()
 
-    def row_finished(self, release=None):
+    def row_finished(self, release: Callable[[], bool] | None = None) -> dict[str, float]:
         """Call right after computing a row, when what it does not keep is already unused. `release` is a function
         that returns free memory to the operating system, True if it did. Return a dict with the attributes of the
         row: the RAM it needed in bytes (FOOTPRINT_ATTRIBUTE: the peak above what the worker held before it, or 0 if
@@ -262,7 +273,7 @@ class _RowMemorySampler:
 SAMPLER_ATTRIBUTE = "_enb_row_memory_sampler"
 
 
-def run_measured(compute):
+def run_measured(compute: Callable[[], T]) -> T:
     """Return `compute()`, the result of a row, with the RAM that computing it needed in its attributes (see
     `_RowMemorySampler.row_finished`), which are read by `dispatch_within_budget`. What the row needs and does not
     keep, e.g., its own copy of the table, should be created within `compute`. After the row, the memory that the
@@ -281,7 +292,7 @@ def run_measured(compute):
     return result
 
 
-def result_footprint(future):
+def result_footprint(future: FallbackFuture) -> float | None:
     """The RAM that the row of a completed future needed (see `run_measured`), or None if unknown."""
     try:
         return future.get().attrs.get(FOOTPRINT_ATTRIBUTE)
@@ -289,7 +300,7 @@ def result_footprint(future):
         return None  # e.g., the row failed: the error is raised when its result is collected
 
 
-def result_details(future):
+def result_details(future: FallbackFuture) -> tuple[float | None, float, bool]:
     """Return (typical, retained, first) of the row of a completed future (see `run_measured`): the RAM it used on
     average (None if unknown), how much more its worker holds after it, and whether it was the first of its worker."""
     try:
@@ -308,7 +319,7 @@ class MemoryModel:
     """Estimates the RAM that a row needs from the rows that finished: roughly a fixed amount plus a part proportional
     to the size of its input, learned separately for each key (kind of row, e.g., the task of an experiment)."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         #: key -> {power-of-two size class: (largest input size, largest footprint)}
         self.keys = {}
         self._fits = {}  # key -> what `_fit` computes, until a new measurement of that key
@@ -316,10 +327,11 @@ class MemoryModel:
         self._typical_ratios = {}  # (key, size class) -> average ratio of typical to peak RAM of its rows
 
     @staticmethod
-    def _size_class(size):
+    def _size_class(size: float) -> int:
         return int(math.log2(size)) if size >= 1 else -1
 
-    def observe(self, key, size, footprint, typical=None, first=False):
+    def observe(self, key: Hashable, size: float, footprint: float, typical: float | None = None,
+                first: bool = False) -> bool:
         """Record that a row of the given key and input size needed `footprint` bytes, and `typical` on average while
         it ran (None if unknown). `first` is True for the first row of a worker: its footprint includes what the
         worker keeps from then on, so it only counts while no other row of its kind and size needed memory.
@@ -351,11 +363,11 @@ class MemoryModel:
             return new[1] != replaced[1]
         return previous is None or new[1] != previous[1]
 
-    def typical_ratio(self, key, size):
+    def typical_ratio(self, key: Hashable, size: float) -> float:
         """The RAM that rows of this kind and size use on average, as a fraction of their peak (1 if unknown)."""
         return self._typical_ratios.get((key, self._size_class(size)), 1.0)
 
-    def _fit(self, key):
+    def _fit(self, key: Hashable) -> tuple[list[float], list[float], tuple[float, float] | None] | None:
         """Return (sizes, largest footprint up to each size, line), where sizes is the sorted list of the largest input of
         each size class and line is (intercept, slope) of a line above every measurement, or None if all the inputs
         measured have similar sizes. Return None if nothing of this key was measured."""
@@ -381,12 +393,12 @@ class MemoryModel:
         self._fits[key] = fit
         return fit
 
-    def is_measured(self, key, size):
+    def is_measured(self, key: Hashable, size: float) -> bool:
         """True if a row of this kind with an input at least half as big already finished."""
         fit = self._fit(key)
         return fit is not None and fit[0][-1] >= size / 2
 
-    def estimate(self, key, size, min_scale=1.0):
+    def estimate(self, key: Hashable, size: float, min_scale: float = 1.0) -> float:
         """RAM in bytes that a row of the given key and input size is expected to need, at least `min_scale * size`."""
         floor = size * min_scale
         fit = self._fit(key)
@@ -413,7 +425,7 @@ class MemoryModel:
 class MemoryMeter:
     """The memory of the machine, or of the cgroup (e.g., container) of this process if it has a lower limit."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         import psutil  # pylint: disable=import-outside-toplevel
         self._psutil = psutil
         self.host_total = psutil.virtual_memory().total
@@ -432,7 +444,7 @@ class MemoryMeter:
         self._host_available = 0
         self._swap_free = 0
 
-    def _read(self):
+    def _read(self) -> None:
         now = time.time()
         if now - self._read_at < METER_CACHE_SECONDS:
             return
@@ -462,24 +474,24 @@ class MemoryMeter:
             swapped = _read_int(os.path.join(self._cgroup_dir, "memory.swap.current")) or 0
             self._swap_free = min(self._swap_free, max(0, swap_limit - swapped))
 
-    def used(self):
+    def used(self) -> int:
         """Bytes of RAM in use: by the cgroup if it has a limit, else by the whole machine. What is swapped out does
         not count: pages that are not used again stay there long after the RAM is free. While running rows do not fit
         in RAM, it stays full (the system only swaps out what does not fit), so no new rows start."""
         self._read()
         return self._used
 
-    def swap_free(self):
+    def swap_free(self) -> int:
         """Bytes of swap that can still be used (within the limit of the cgroup, if any)."""
         self._read()
         return self._swap_free
 
-    def host_available(self):
+    def host_available(self) -> int:
         """Bytes available in the machine."""
         self._read()
         return self._host_available
 
-    def target(self, ram_fraction):
+    def target(self, ram_fraction: float) -> float:
         """Bytes that may be in use while rows run: `ram_fraction` of the RAM of the machine, and not more than
         CGROUP_TARGET_FRACTION of the limit of the cgroup."""
         target = ram_fraction * self.host_total
@@ -488,7 +500,7 @@ class MemoryMeter:
         return target
 
 
-def _unshared_ram(excess, excess_squares, headroom):
+def _unshared_ram(excess: float, excess_squares: float, headroom: float) -> float:
     """How much less than the sum of their peaks is planned for some rows. `excess` and `excess_squares` are the sums
     over the rows of how much their peak is above their typical use, and of its square. Taking the rows as independent,
     all but PEAKS_MARGIN deviations of that excess is not needed at once; the discount is at most `headroom`, the free
@@ -496,10 +508,15 @@ def _unshared_ram(excess, excess_squares, headroom):
     return max(0.0, min(excess - PEAKS_MARGIN * math.sqrt(max(0.0, excess_squares)), headroom))
 
 
-def dispatch_within_budget(starters, sizes, target, keys=None, min_scale=1.0, on_completed=None, poll_period=0.05,
-                           on_running=None, meter=None, state=None, on_calibration=None,
-                           footprint_of=result_footprint, on_finished=None, workers=None,
-                           details_of=result_details):
+def dispatch_within_budget(starters: Sequence[Callable[[], Any]], sizes: Sequence[float], target: float,
+                           keys: Sequence[Hashable] | None = None, min_scale: float = 1.0,
+                           on_completed: Callable[[int], object] | None = None, poll_period: float = 0.05,
+                           on_running: Callable[[int], object] | None = None, meter=None,
+                           state: dict[str, Any] | None = None,
+                           on_calibration: Callable[[dict[str, Any]], object] | None = None,
+                           footprint_of: Callable[[Any], float | None] = result_footprint,
+                           on_finished: Callable[[list], object] | None = None, workers: int | None = None,
+                           details_of: Callable[[Any], tuple[float | None, float, bool]] = result_details) -> list:
     """Start the rows `starters[i]()` (each returns a future usable with enb.parallel) in order, as many at once as
     fit in the memory, and wait until all are complete.
 

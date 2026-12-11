@@ -10,6 +10,9 @@ are in the home folder outside of it), and no host or user names are included, s
 in a report or a bug report as it is.
 """
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 import os
 import sys
 import threading
@@ -17,11 +20,14 @@ import threading
 import enb
 from enb.config import options
 
+if TYPE_CHECKING:
+    from typing import Any
+
 _lock = threading.Lock()
 _shown = False
 
 
-def _display(path):
+def _display(path: object) -> str:
     """The path as it will really be used, in a form that is safe to paste in a report: relative to the project root
     if it is inside it; `~/...` if it is outside it but inside the home folder (so the user name is never shown);
     otherwise absolute (the home of any other user is shown as `/home/<user>`).
@@ -55,11 +61,11 @@ _relative = _display
 class Settings:
     """A snapshot of the settings of the run (see the module documentation)."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.sections = self._collect()
 
     @staticmethod
-    def _datasets():
+    def _datasets() -> list[tuple[str, dict[str, int]]]:
         """One `(root, {cohort: files})` item per dataset declared so far; unreadable ones are reported as such."""
         found = []
         for dataset in list(enb.declarative._registry["datasets"]):  # pylint: disable=protected-access
@@ -70,7 +76,7 @@ class Settings:
             found.append((_relative(dataset.root), counts))
         return found
 
-    def _collect(self):
+    def _collect(self) -> dict[str, Any]:
         sections = {}
         stage = os.path.basename(sys.argv[0]) if sys.argv and sys.argv[0] else ""
         sections["stage"] = stage or "interactive"
@@ -95,16 +101,16 @@ class Settings:
             cohort=",".join(options.cohort) if options.cohort else "all")
         return sections
 
-    def as_dict(self):
+    def as_dict(self) -> dict[str, Any]:
         """The settings as a dictionary of sections (a copy)."""
         return {name: (dict(value) if isinstance(value, dict) else value) for name, value in self.sections.items()}
 
-    def lines(self):
+    def lines(self) -> list[str]:
         """The summary, as a list of lines."""
         s = self.sections
         lines = ["enb settings"]
 
-        def row(label, text):
+        def row(label: str, text: str) -> None:
             lines.append(f"  {label:<13}{text}")
 
         row("stage", s["stage"])
@@ -123,19 +129,19 @@ class Settings:
                    f"render only {'yes' if r['render_only'] else 'no'}, cohort {r['cohort']}")
         return lines
 
-    def __str__(self):
+    def __str__(self) -> str:
         return "\n".join(self.lines())
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"Settings({self.as_dict()!r})"
 
 
-def settings():
+def settings() -> Settings:
     """The :class:`Settings` of the run right now."""
     return Settings()
 
 
-def show_once():
+def show_once() -> None:
     """With `-vv` or more, log the settings the first time that this is called in the process."""
     global _shown  # pylint: disable=global-statement
     with _lock:

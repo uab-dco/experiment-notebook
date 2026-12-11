@@ -20,9 +20,13 @@ Order is important because read properties overwrite any previously set values.
 3. All `*.ini` files defined in the same folder as the called script, in lexicographical,
    case ignorant, order. No recursive folder search is performed.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2019/09/18"
 
+from typing import TYPE_CHECKING
 import argparse
 import os
 import sys
@@ -37,14 +41,19 @@ from .. import calling_script_dir, is_enb_cli, enb_installation_dir, user_config
 from .. import default_persistence_dir, default_base_dataset_dir, default_analysis_dir, default_output_plots_dir
 from ..misc import Singleton as _Singleton, class_to_fqn, BootstrapLogger
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from typing import Any, TypeVar
+    C = TypeVar("C", bound=type)
+
 
 class AdditionalIniParser(argparse.ArgumentParser):
-    def __init__(self):
+    def __init__(self) -> None:
         # No abbreviations: `--in` or `--ini_x` of a script's own parser must not be taken as enb's `--ini`
         super().__init__(add_help=False, allow_abbrev=False)
         self.add_argument("--extra_ini_paths", "--ini", nargs="+", required=False, default=[])
 
-    def get_extra_ini_paths(self):
+    def get_extra_ini_paths(self) -> list[str]:
         extra_ini_paths = []
         parsed_options, remaining_options = self.parse_known_args()
 
@@ -75,7 +84,7 @@ class Ini(metaclass=_Singleton):
     #: Section of the ini files with the values of the enb.config.options
     options_section = "enb.config.options"
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         # Keep track of what config files have been used to get the final result
         self.used_config_paths = []
@@ -104,7 +113,7 @@ class Ini(metaclass=_Singleton):
         self._read_listed_extra_ini_paths()
         self._apply_computed_defaults()
 
-    def set_computed_default(self, name, value):
+    def set_computed_default(self, name: str, value: str | os.PathLike | None) -> None:
         """Register `value` as the default of the option `name` of the `enb.config.options` section, to be used
         when no ini file (nor the command line) defines it, or an ini file sets it to None.
         Values are plain strings (paths); a None value registers nothing.
@@ -114,7 +123,7 @@ class Ini(metaclass=_Singleton):
         self.computed_defaults[name] = str(value)
         self._apply_computed_defaults()
 
-    def _apply_computed_defaults(self):
+    def _apply_computed_defaults(self) -> None:
         """Fill the keys that are missing or None with their computed default."""
         for name, value in self.computed_defaults.items():
             try:
@@ -124,7 +133,7 @@ class Ini(metaclass=_Singleton):
             if current is None or current == "":
                 self.set_key(self.options_section, name, value)
 
-    def _read_listed_extra_ini_paths(self):
+    def _read_listed_extra_ini_paths(self) -> None:
         """The `extra_ini_paths` option can also be given in an ini file, as a list of paths (relative paths are
         relative to the folder of the file that lists them). Those files are read after all the others, and may
         list further ones.
@@ -161,12 +170,12 @@ class Ini(metaclass=_Singleton):
                 self.update_from_path(path)
 
     @property
-    def all_ini_paths(self):
+    def all_ini_paths(self) -> tuple[str, ...]:
         """Get a list of all used ini paths.
         """
         return tuple(itertools.chain(self.local_ini_paths, self.extra_ini_paths))
 
-    def update_from_path(self, ini_path):
+    def update_from_path(self, ini_path: str) -> None:
         """Update the current configuration by reading the contents of ini_path.
 
         This never raises because of the contents of the file: if it is invalid in any way (no section headers,
@@ -194,13 +203,13 @@ class Ini(metaclass=_Singleton):
                 self.key_sources[(name, key)] = ini_path
 
     @staticmethod
-    def _warn_ignored(ini_path, ex):
+    def _warn_ignored(ini_path: str, ex: Exception | str) -> None:
         if isinstance(ex, configparser.InterpolationError):
             ex = f"{ex.message} (write a literal % as %%)"
         sys.stderr.write(f"Warning: found invalid ini path {ini_path} ({repr(ex).strip()}). "
                          f"Any configuration in this file will be ignored.\n")
 
-    def get_key(self, section, name):
+    def get_key(self, section: str, name: str) -> Any:
         """Return a read key value in the given section (if existing),
         after applying ast.literal_eval on the value to recognize any
         valid python literals (essentially numbers, lists, dicts, tuples, booleans and None).
@@ -218,7 +227,7 @@ class Ini(metaclass=_Singleton):
             # (this is configparser's default)
             return raw
 
-    def set_key(self, section, name, value):
+    def set_key(self, section: str, name: str, value: str) -> None:
         """Set the value of a key in a section.
         :param section: .ini section, e.g., "enb.config.options"
         :param name: key of the parameter to modify.
@@ -226,13 +235,13 @@ class Ini(metaclass=_Singleton):
         """
         self.config_parser[section][name] = value.replace("%", "%%") if isinstance(value, str) else value
 
-    def source_of(self, name, section=None):
+    def source_of(self, name: str, section: str | None = None) -> str | None:
         """Return the path of the last ini file that defines the key `name` of `section` (by default, that of
         the enb.config.options), or None if no file defines it (i.e., it is a computed default).
         """
         return self.key_sources.get((section or self.options_section, name))
 
-    def warn_unknown_option_keys(self, known_names):
+    def warn_unknown_option_keys(self, known_names: Iterable[str]) -> None:
         """Print a warning for each key of the `enb.config.options` section of the user, project and extra ini
         files that is not the name of an option, suggesting the closest option name if there is a similar one.
         The ini file that comes with enb is not checked.
@@ -250,12 +259,12 @@ class Ini(metaclass=_Singleton):
                                  f"{ini_path}; it has no effect.{hint}\n")
 
     @property
-    def sections_by_name(self):
+    def sections_by_name(self) -> dict[str, configparser.SectionProxy]:
         """Get a list of all configparser.Section instances, including the default section.
         """
         return dict(self.config_parser.items())
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         s = "File-based configuration for enb, originally read in this order:\n  - "
         s += "\n  - ".join(self.used_config_paths)
         s = textwrap.indent(s, "# ")
@@ -274,7 +283,7 @@ ini = Ini()
 assert ini is Ini(), "Singleton not working for enb.config.ini"
 
 
-def managed_attributes(cls):
+def managed_attributes(cls: C) -> C:
     """Decorator for classes so that their (class) attributes are set
     based on the `.ini` files found. Attributes starting with `_` are not considered.
 
@@ -326,7 +335,7 @@ def managed_attributes(cls):
     return cls
 
 
-def _add_base_attributes_recursively(attribute, base_cls, current_cls=None):
+def _add_base_attributes_recursively(attribute: str, base_cls: type, current_cls: type | None = None) -> bool:
     """Given a class base_cls, attempt to get the value of attribute defined for any of its base classes,
     recursively.
 

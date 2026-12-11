@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Entry point for the main enb CLI.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2021/08/01"
 
@@ -41,7 +44,7 @@ RUN_HELP_SECTIONS = [
 ]
 
 
-def _get_cli_parser():
+def _get_cli_parser() -> enb.cli_help.HelpArgumentParser:
     """Produce and return the main argument parser for enb.
     """
     cli_parser = enb.cli_help.HelpArgumentParser(
@@ -261,7 +264,8 @@ class PluginInstall(argparse.Action):
     """Action for installing an installable (Plugin, Template, etc).
     """
 
-    def __call__(self, parser, namespace, values, option_string=None):
+    def __call__(self, parser: argparse.ArgumentParser, namespace: argparse.Namespace, values: object,
+                 option_string: str | None = None) -> None:
         if sys.argv[1:2] == ["plugin"]:
             print("Note: `enb plugin install` is deprecated, use `enb install <name> [dir]`.", file=sys.stderr)
         # Get plugin name and instance
@@ -307,7 +311,7 @@ class PluginList(argparse.Action):
     """Action for listing available plugins.
     """
 
-    def installable_matches_querys(self, installable, query_list):
+    def installable_matches_querys(self, installable: type[enb.plugin.Installable], query_list: list[str]) -> bool:
         """Return true if and only if the installable matches any of the
         provided queries.
         """
@@ -324,7 +328,8 @@ class PluginList(argparse.Action):
                           for t in installable.tested_on)
                    for query in query_list)
 
-    def __call__(self, parser, namespace, values, option_string=None):
+    def __call__(self, parser: argparse.ArgumentParser, namespace: argparse.Namespace, values: object,
+                 option_string: str | None = None) -> None:
         if sys.argv[1:2] == ["plugin"]:
             print("Note: `enb plugin list` is deprecated, use `enb install --list`.", file=sys.stderr)
         # Process input and obtain the list of installables (plugins)
@@ -361,7 +366,7 @@ class PluginList(argparse.Action):
                       "only those of one,", end=" ")
             print("-vv for authorship and additional information, -h for full help.")
 
-    def print_available_tags(self, plugin_count):
+    def print_available_tags(self, plugin_count: int) -> None:
         """Show the categories (tags) of the plugins, with how many there are in each one."""
         # pylint: disable=no-self-use
         print(f"There are {plugin_count} plugins and templates, in these categories (a plugin may be in several):\n")
@@ -375,7 +380,7 @@ class PluginList(argparse.Action):
                        f"{descriptions.get(tag, '')}".rstrip())
 
     @staticmethod
-    def installable_label(installable):
+    def installable_label(installable: type[enb.plugin.Installable]) -> str:
         """The label of an installable, as shown in the lists."""
         label = installable.label if installable.label else ''
         label = f"{label} (privative)" if "privative" in installable.tags else label
@@ -386,13 +391,13 @@ class PluginList(argparse.Action):
             label = label.replace("  ", " ")
         return label[0].upper() + label[1:] if label else label
 
-    def print_plugin_line(self, installable):
+    def print_plugin_line(self, installable: type[enb.plugin.Installable]) -> None:
         """One line (or more, if the label is long) with the name and the label of an installable."""
         label = "\n".join(textwrap.wrap(self.installable_label(installable), 100,
                                         subsequent_indent=" " * 31))
         print(f"{installable.name:>25s} :: {label}.")
 
-    def print_plugins_by_category(self, installables):
+    def print_plugins_by_category(self, installables: list[type[enb.plugin.Installable]]) -> None:
         """Print the `installables` in sections, one per category (tag), each one in alphabetical order."""
         descriptions = enb.plugin.installable.tag_to_description
         tags = [t for t in descriptions if any(t in i.tags for i in installables)]
@@ -403,8 +408,9 @@ class PluginList(argparse.Action):
                 self.print_plugin_line(installable)
             print()
 
-    def print_matching_plugins(
-            self, all_installables, filtered_installables, namespace):
+    def print_matching_plugins(self, all_installables: list[type[enb.plugin.Installable]],
+                               filtered_installables: list[type[enb.plugin.Installable]],
+                               namespace: argparse.Namespace) -> None:
         """Print the list of matching plugins, alphabetically.
         """
         # pylint: disable=no-self-use
@@ -428,18 +434,20 @@ class ShowStyles(argparse.Action):
     """Show the list of available styles for plotting.
     """
 
-    def __call__(self, parser, namespace, values, option_string=None):
+    def __call__(self, parser: argparse.ArgumentParser, namespace: argparse.Namespace, values: object,
+                 option_string: str | None = None) -> None:
         print("The following styles are available for plotting:\n\n\t- ",
               end="")
         print("\n\t- ".join(
             repr(s) for s in enb.plotdata.get_available_styles()))
         
 class ShowVersion(argparse.Action):
-    def __call__(self, parser, namespace, values, option_string=None):
+    def __call__(self, parser: argparse.ArgumentParser, namespace: argparse.Namespace, values: object,
+                 option_string: str | None = None) -> None:
         print(f"{enb.config.ini.get_key('enb', 'version')}")
 
 
-def _find_persistence_folders(path):
+def _find_persistence_folders(path: str) -> list[tuple[str, str]] | None:
     """Return the list of (folder, csv_path) selected by a path of `enb csv`, or None if there is none."""
     import enb.atable  # pylint: disable=import-outside-toplevel
     path = os.path.abspath(path)
@@ -459,7 +467,7 @@ def _find_persistence_folders(path):
     return [(folder, path)] if folder is not None and os.path.isdir(folder) else None
 
 
-def check_command(scripts):
+def check_command(scripts: list[str]) -> int:
     """Run each script with `ENB_CHECK=1` (see :mod:`enb.declarative`) and show what they declared. Return the exit code."""
     import subprocess
     if not scripts:
@@ -487,7 +495,7 @@ def check_command(scripts):
     return 1 if failed else 0
 
 
-def csv_command(paths):
+def csv_command(paths: list[str]) -> int:
     """Build the CSV files of the persisted tables selected by paths (the persistence dir if empty),
     reporting the parquet blocks, the CSV and the row count of each table. Each CSV is always created again.
     Return the exit status."""
@@ -521,14 +529,14 @@ def csv_command(paths):
     return status
 
 
-def report_command(names, compile_pdf=True):
+def report_command(names: list[str], compile_pdf: bool = True) -> int:
     """Run `enb report`: run the stage scripts in check mode to learn what they declared, build the reports `names`
     (the default ones if empty) and say what was done. Return the exit status."""
     import enb.reports  # pylint: disable=import-outside-toplevel
     project_root = os.getcwd()
     messages = []
 
-    def say(text):
+    def say(text: str) -> None:
         sys.stdout.write(f"enb report: {text}\n")  # not print: the logger would wrap long lines and split the paths
         sys.stdout.flush()
 
@@ -551,7 +559,7 @@ def report_command(names, compile_pdf=True):
     return 0 if all(result.ok for result in results) else 1
 
 
-def install_command(parser, options):
+def install_command(parser: argparse.ArgumentParser, options: argparse.Namespace) -> int:
     """Run `enb install`: list the available plugins and templates with --list, else install the one named."""
     if options.list_installables:
         options.filter = [word for word in (options.plugin_name, options.destination_dir) if word]
@@ -563,7 +571,7 @@ def install_command(parser, options):
     return getattr(options, "status", 0)
 
 
-def main():
+def main() -> None:
     """Entry point for the enb CLI (not just importing enb from a script).
     """
     cli_parser = _get_cli_parser()

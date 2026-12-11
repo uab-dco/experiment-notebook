@@ -45,9 +45,13 @@ and for the progress of just one kind of table::
         def progress_reporters(self, progress):
             return super().progress_reporters(progress) + [MyInterface()]
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/25"
 
+from typing import TYPE_CHECKING
 import collections
 import contextlib
 import dataclasses
@@ -62,6 +66,11 @@ import weakref
 from typing import Optional
 
 import enb
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Iterator, Mapping
+    from types import ModuleType, TracebackType
+    from typing import Any
 
 
 class Status(str, enum.Enum):
@@ -85,10 +94,10 @@ class Status(str, enum.Enum):
     #: Gathering the results of the computed rows
     COLLECTING = "collecting"
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.value
 
-    def __format__(self, format_spec):
+    def __format__(self, format_spec: str) -> str:
         return format(self.value, format_spec)
 
 
@@ -132,18 +141,18 @@ class Reporter:
     #: "info" or "debug"), or None for the same ones as the console (those of the selected verbosity)
     log_level = None
 
-    def on_start(self, progress):
+    def on_start(self, progress: TableProgress) -> None:
         """Called once before the rows are computed. `progress` is the :class:`TableProgress` to read."""
 
-    def on_change(self, progress):
+    def on_change(self, progress: TableProgress) -> None:
         """Called after each change that the table reports. It may be called very often (e.g., once per row handed to
         the pool): be quick, or throttle. The use of the machine (:meth:`TableProgress.host_usage`) and the passing of
         time do not cause calls: reporters that show them must read them periodically."""
 
-    def on_stop(self, progress):
+    def on_stop(self, progress: TableProgress) -> None:
         """Called once at the end, also if the computation failed."""
 
-    def on_log(self, message):
+    def on_log(self, message: LogMessage) -> None:
         """Called for each log message (a :class:`LogMessage`) of the levels given by `log_level`. What this method logs
         or prints is not given back to it."""
 
@@ -173,7 +182,8 @@ class LogMessage:
     file: object = None
 
 
-def emit_log(message_factory, priority, level_priorities, console_priority):
+def emit_log(message_factory: Callable[[], LogMessage], priority: int, level_priorities: dict[str, int],
+             console_priority: int) -> None:
     """Give a message of the given priority to the reporters of `Reporters.log` that want it. `message_factory` makes the
     LogMessage, and is only called if someone wants it. `level_priorities` maps level names to priorities, and
     `console_priority` is that of the verbosity selected for the console."""
@@ -212,13 +222,13 @@ class Reporters:
     handling = threading.local()
 
 
-def default_reporters(progress):
+def default_reporters(progress: TableProgress) -> list[Reporter]:
     """The reporters made by `Reporters.progress_factories` for `progress`."""
     reporters = (factory(progress) for factory in Reporters.progress_factories)
     return [reporter for reporter in reporters if reporter is not None]
 
 
-def create_progress(table, row_count, chunk_size):
+def create_progress(table: object, row_count: int, chunk_size: int | None) -> TableProgress | None:
     """Return a new TableProgress for a computation of `table` (see :class:`TableProgress` for the other parameters),
     with the reporters of the table, to be used as a context manager. Return None if nobody is going to report it."""
     progress = TableProgress(table, row_count, chunk_size)
@@ -230,7 +240,7 @@ def create_progress(table, row_count, chunk_size):
 class _HostUse:
     """What a host did while a progress was reported: the jobs and CPU over time, and the peaks of RAM and swap."""
 
-    def __init__(self, name, head):
+    def __init__(self, name: str, head: bool) -> None:
         self.name, self.head = name, head
         self.cpus = 0
         self.job_seconds = self.jobs_time = 0.0
@@ -238,7 +248,8 @@ class _HostUse:
         self.totals = {"ram": None, "swap": None}
         self.peaks = {"ram": None, "swap": None}
 
-    def add(self, seconds, job_seconds, cpus, cpu, usage):
+    def add(self, seconds: float, job_seconds: float, cpus: float | None, cpu: float | None,
+            usage: Mapping[str, Any] | None) -> None:
         """Add `seconds` during which `job_seconds` of jobs ran on a host with `cpus`, with the CPU fraction `cpu` and
         the `usage` (see :func:`system_usage`) read at their end; `cpu`, `usage` and its values may be None."""
         self.cpus = cpus or self.cpus
@@ -253,10 +264,10 @@ class _HostUse:
                 self.peaks[kind] = used if self.peaks[kind] is None else max(self.peaks[kind], used)
                 self.totals[kind] = usage.get(f"{kind}_total")
 
-    def forget_jobs(self):
+    def forget_jobs(self) -> None:
         self.job_seconds = self.jobs_time = 0.0
 
-    def as_dict(self):
+    def as_dict(self) -> dict[str, Any]:
         return dict(name=self.name, head=self.head, cpus=self.cpus,
                     jobs=self.job_seconds / self.jobs_time if self.jobs_time else 0.0,
                     cpu=self.cpu_seconds / self.cpu_time if self.cpu_time else None,
@@ -274,7 +285,8 @@ class TableProgress:
     #: Seconds between two readings for the summary of the use of the hosts (see `watch_summary`)
     SUMMARY_PERIOD = 2.0
 
-    def __init__(self, table, row_count: int, chunk_size: int, reporters=()):
+    def __init__(self, table: object, row_count: int, chunk_size: int | None,
+                 reporters: Iterable[Reporter] = ()) -> None:
         """
         :param table: ATable subclass instance whose progress is tracked
         :param row_count: total number of rows that need to be computed
@@ -312,18 +324,19 @@ class TableProgress:
         self._host_use = None  # {None for this machine, or the name of a remote node: _HostUse}, if watched
         self._samples = collections.deque(maxlen=1000)  # (time, rows completed since the previous sample)
 
-    def __enter__(self):
+    def __enter__(self) -> TableProgress:
         self._notify("on_start")
         return self
 
-    def __exit__(self, exc_type, exc_value, traceback):
+    def __exit__(self, exc_type: type[BaseException] | None, exc_value: BaseException | None,
+                 traceback: TracebackType | None) -> None:
         self._stopped_at = time.monotonic()
         if self._nodes_thread is not None:
             self._nodes_thread.stopped.set()
         self.sample_summary(last=True)
         self._notify("on_stop")
 
-    def _notify(self, method_name):
+    def _notify(self, method_name: str) -> None:
         if method_name == "on_change":
             self.sample_summary()
         for reporter in list(self.reporters):
@@ -339,7 +352,7 @@ class TableProgress:
     # What the table reports
 
     @contextlib.contextmanager
-    def activity(self, status, detail=None):
+    def activity(self, status: Status | str, detail: str | None = None) -> Iterator[TableProgress]:
         """Context manager: while the block runs, the status is `status` (a :class:`Status` or its text), with `detail`
         (e.g. "1000 rows"). Use it around the steps that keep the main process busy. The previous status is restored on
         exit, also if the block raises."""
@@ -352,13 +365,13 @@ class TableProgress:
             self._activity = previous
             self._notify("on_change")
 
-    def update_status_detail(self, detail):
+    def update_status_detail(self, detail: str | None) -> None:
         """Change the detail of the current activity (see :meth:`activity`)."""
         if self._activity is not None:
             self._activity = (self._activity[0], detail)
             self._notify("on_change")
 
-    def update_running_jobs(self, running_jobs):
+    def update_running_jobs(self, running_jobs: int) -> None:
         """Set the number of jobs (rows being computed) that are running at this moment. It is capped to the number of
         jobs that can run at the same time."""
         self._refresh_max_jobs()
@@ -369,10 +382,10 @@ class TableProgress:
             self.calibration.pop("hold", None)  # nothing is held back if nothing runs
         self._notify("on_change")
 
-    def _total_job_seconds(self, now):
+    def _total_job_seconds(self, now: float) -> float:
         return self._job_seconds + self.running_jobs * (now - self._jobs_changed_at)
 
-    def _refresh_max_jobs(self):
+    def _refresh_max_jobs(self) -> None:
         """With ray, the number of jobs that can run at the same time is the number of CPUs of the whole cluster
         (the head and the remote nodes, which may join after the table started), not those of this host."""
         now = time.time()
@@ -383,23 +396,23 @@ class TableProgress:
         if cluster_cpus:
             self.max_jobs = cluster_cpus
 
-    def update_calibration(self, calibration):
+    def update_calibration(self, calibration: Mapping[str, Any]) -> None:
         """Set what the RAM dispatcher knows (a dict, see `enb.ram_budget.dispatch_within_budget`). Called by the
         dispatcher, a couple of times per second at most."""
         self.calibration = dict(calibration)
         self._notify("on_change")
 
-    def _rows_before_chunk(self):
+    def _rows_before_chunk(self) -> int:
         return self._rows_in_completed_chunks if self.adaptive else self.completed_chunks * self.chunk_size
 
-    def update_chunk_stored_rows(self, chunk_stored_rows):
+    def update_chunk_stored_rows(self, chunk_stored_rows: int) -> None:
         """Set the number of rows of the current chunk that need no computation, because they are stored. They count as
         completed at once, but not for the speed."""
         self._chunk_stored_rows = chunk_stored_rows
         self.completed_rows = self._rows_before_chunk() + chunk_stored_rows
         self._notify("on_change")
 
-    def update_chunk_completed_rows(self, chunk_computed_rows):
+    def update_chunk_completed_rows(self, chunk_computed_rows: int) -> None:
         """Set the number of rows of the current chunk computed so far (apart from the stored ones, see
         :meth:`update_chunk_stored_rows`)."""
         completed = self._rows_before_chunk() + self._chunk_stored_rows + chunk_computed_rows
@@ -411,7 +424,7 @@ class TableProgress:
         self.completed_rows = completed
         self._notify("on_change")
 
-    def complete_chunk(self, rows=None):
+    def complete_chunk(self, rows: int | None = None) -> None:
         """Add 1 to the number of completed chunks.
 
         :param rows: number of rows of the completed chunk (needed if the chunk size is adaptive).
@@ -422,7 +435,7 @@ class TableProgress:
         self._chunk_stored_rows = 0
         self._notify("on_change")
 
-    def update_nodes(self, nodes):
+    def update_nodes(self, nodes: list[dict[str, Any]]) -> None:
         """Set what the nodes of the cluster are doing."""
         self.nodes = nodes
         self._notify("on_change")
@@ -430,31 +443,31 @@ class TableProgress:
     # What the reporters read
 
     @property
-    def status(self):
+    def status(self) -> Status | None:
         """The :class:`Status`, or None while rows are computed as usual."""
         if self._activity is not None:
             return self._activity[0]
         return self.calibration.get("hold")
 
     @property
-    def status_detail(self):
+    def status_detail(self) -> str | None:
         """A short text about the current activity, or None."""
         return None if self._activity is None else self._activity[1]
 
     @property
-    def chunk_count(self):
+    def chunk_count(self) -> int | None:
         """The number of chunks, or None if the chunk size is adaptive (it is not known in advance)."""
         if self.adaptive:
             return None
         return math.ceil(self.row_count / self.chunk_size) if self.chunk_size else 0
 
     @property
-    def finished(self):
+    def finished(self) -> bool:
         """True once all the rows are completed."""
         return self.completed_rows >= self.row_count
 
     @property
-    def speed(self):
+    def speed(self) -> float | None:
         """Rows per second computed lately, or None if not known."""
         if not self._samples:
             return None
@@ -464,7 +477,7 @@ class TableProgress:
         return sum(rows for _, rows in list(self._samples)[1:]) / total_time
 
     @property
-    def time_remaining(self):
+    def time_remaining(self) -> float | None:
         """Expected seconds until all rows are completed, or None if not known."""
         if self.finished:
             return 0.0
@@ -472,36 +485,36 @@ class TableProgress:
         return math.ceil((self.row_count - self.completed_rows) / speed) if speed else None
 
     @property
-    def elapsed(self):
+    def elapsed(self) -> float:
         """Seconds since the computation started (until it stopped)."""
         return (self._stopped_at or time.monotonic()) - self._started_at
 
     @property
-    def ram_scale(self):
+    def ram_scale(self) -> float:
         """The RAM scale of the dispatcher: the RAM expected for the running rows over the size of their inputs, at
         least min_ram_scale."""
         minimum = getattr(self.table, "min_ram_scale", 1.0) or 0.0
         return max(minimum, self.calibration.get("scale") or 0.0)
 
     @property
-    def ram_reserved(self):
+    def ram_reserved(self) -> float | None:
         """Fraction of the RAM of this machine that the rows may not use, or None (see `ram_reserved_fraction`)."""
         if self._ram_reserved is False:
             self._ram_reserved = ram_reserved_fraction(self.table)
         return self._ram_reserved
 
-    def host_usage(self):
+    def host_usage(self) -> dict[str, Any]:
         """The use of this machine now: the keys of :func:`system_usage` and `cpu` (see :func:`cpu_usage`)."""
         return dict(system_usage(), cpu=cpu_usage())
 
-    def watch_nodes(self):
+    def watch_nodes(self) -> None:
         """With ray, start reading in the background what the nodes of the cluster do, into `nodes`. Reporters that show
         the nodes call this in on_start."""
         if self._nodes_thread is None and enb.parallel_ray.is_ray_enabled():
             self._nodes_thread = _NodesThread(self)
             self._nodes_thread.start()
 
-    def watch_summary(self):
+    def watch_summary(self) -> None:
         """Start keeping the summary of what each host does (see `summary`). Reporters that show it call this in
         on_start. It is read when the table reports changes and whenever `sample_summary` is called."""
         if self._host_use is None:
@@ -511,7 +524,7 @@ class TableProgress:
             self._sampled_job_seconds = self._total_job_seconds(now)
             self._host_use = {}
 
-    def sample_summary(self, last=False):
+    def sample_summary(self, last: bool = False) -> None:
         """Add the current use of the hosts to the summary, at most once per SUMMARY_PERIOD (or now, if it is the `last`
         reading, made when the computation stops). Reporters that show the summary call this when they refresh what they
         show, as a table may report no change for a long time. It does nothing unless `watch_summary` was called."""
@@ -539,12 +552,12 @@ class TableProgress:
                     cpu_usage() if now - self._watched_at >= 1.0 else None, system_usage())
 
     @property
-    def stopped(self):
+    def stopped(self) -> bool:
         """True once the computation ended."""
         return self._stopped_at is not None
 
     @property
-    def summary(self):
+    def summary(self) -> list[dict[str, Any]]:
         """What each host did since `watch_summary` was called (an empty list if it was not), this machine first: dicts
         with `name`, `head` (True for this machine), `cpus`, `jobs` (average of the running ones), `cpu` (average
         fraction, or None), `ram_peak`, `ram_total`, `swap_peak` and `swap_total` (bytes, or None). The averages are
@@ -552,7 +565,7 @@ class TableProgress:
         uses = list((self._host_use or {}).values())
         return [use.as_dict() for use in sorted(uses, key=lambda use: (not use.head, use.name))]
 
-    def snapshot(self):
+    def snapshot(self) -> ProgressSnapshot:
         """Return a :class:`ProgressSnapshot` of this moment."""
         status = self.status
         return ProgressSnapshot(
@@ -580,7 +593,7 @@ class _Readings:
     node_monitor_class = []
 
 
-def system_usage(project_root=None, now=None):
+def system_usage(project_root: str | None = None, now: float | None = None) -> dict[str, int | None]:
     """Return a dict with the use of the memory and the disk, read at most once per _USAGE_CACHE_SECONDS: ram_total,
     ram_used (total minus available), swap_total, swap_used (bytes) of the machine (inside a container, the
     host's: /proc/meminfo is not virtualized) and disk_total, disk_used, disk_free (bytes) of the file system of the
@@ -606,7 +619,7 @@ def system_usage(project_root=None, now=None):
     return usage
 
 
-def _ray_node_root(psutil):
+def _ray_node_root(psutil: ModuleType):
     """The raylet process above this one (the root of the workers of this ray node), or this process."""
     process = psutil.Process()
     try:
@@ -620,7 +633,7 @@ def _ray_node_root(psutil):
     return process
 
 
-def cpu_usage(now=None, on_ray_node=False):
+def cpu_usage(now: float | None = None, on_ray_node: bool = False) -> float | None:
     """Return the fraction (0 to 1) of the CPU capacity of this machine that this process and all of its descendants
     (the workers) are using, measured since the previous call (read at most once per _USAGE_CACHE_SECONDS), or None
     if it cannot be read. Remote nodes of a cluster are not included here (see `node_sample`). With `on_ray_node`
@@ -650,7 +663,7 @@ def cpu_usage(now=None, on_ray_node=False):
     return value
 
 
-def node_sample(disk_path="/tmp"):
+def node_sample(disk_path: str = "/tmp") -> dict[str, Any]:
     """What a ray node reports to the head for the progress panel: the CPU used by the workers (a fraction of the
     capacity of the machine) and the usage of the memory and of the disk of `disk_path` (see `system_usage`)."""
     return dict(cpu=cpu_usage(on_ray_node=True), usage=system_usage(disk_path))
@@ -665,7 +678,7 @@ def _get_node_monitor_class():
         class NodeMonitor:
             """Lives in a ray node and tells how busy it is."""
 
-            def sample(self):
+            def sample(self) -> dict[str, Any]:
                 import enb.reporting  # pylint: disable=import-outside-toplevel,redefined-outer-name,reimported
                 return enb.reporting.node_sample()
 
@@ -684,13 +697,13 @@ class _NodesThread(threading.Thread):
     #: Seconds to wait for the answers of the nodes
     TIMEOUT = 1.5
 
-    def __init__(self, tracker):
+    def __init__(self, tracker: TableProgress) -> None:
         super().__init__(daemon=True, name="enb-progress-nodes")
         self.tracker = weakref.ref(tracker)
         self.stopped = threading.Event()
         self.actors = {}
 
-    def run(self):
+    def run(self) -> None:
         try:
             while not self.stopped.wait(self.PERIOD):
                 tracker = self.tracker()
@@ -704,7 +717,7 @@ class _NodesThread(threading.Thread):
         finally:
             self.kill_actors()
 
-    def poll(self):
+    def poll(self) -> list[dict[str, Any]]:
         """Return the list of nodes (dicts, see `enb.parallel_ray.nodes_snapshot`) with their `cpu` and `usage`."""
         snapshot = enb.parallel_ray.nodes_snapshot()
         if not snapshot or len(snapshot) < 2:
@@ -718,7 +731,7 @@ class _NodesThread(threading.Thread):
                 node.update(cpu=sample.get("cpu"), usage=sample.get("usage"))
         return snapshot
 
-    def remote_stats(self, remote_nodes):
+    def remote_stats(self, remote_nodes: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
         """Return a dict ip -> `node_sample` of the nodes that answered in time."""
         import ray  # pylint: disable=import-outside-toplevel
         references = {}
@@ -740,7 +753,7 @@ class _NodesThread(threading.Thread):
                     pass
         return stats
 
-    def kill_actors(self):
+    def kill_actors(self) -> None:
         """Terminate the actors that sample the nodes."""
         try:
             import ray  # pylint: disable=import-outside-toplevel
@@ -751,7 +764,7 @@ class _NodesThread(threading.Thread):
         self.actors = {}
 
 
-def ram_reserved_fraction(atable):
+def ram_reserved_fraction(atable: object) -> float | None:
     """Return the fraction of the RAM of this machine that the rows of `atable` may not use: above `ram_fraction`, or
     above the memory limit of the cgroup (e.g., the container) of this process; None if there is no limit."""
     try:

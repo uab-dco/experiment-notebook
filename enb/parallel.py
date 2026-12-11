@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Abstraction layer to provide parallel processing both locally and on ray clusters.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2022/01/02"
 
+from typing import TYPE_CHECKING
 import atexit
 import os
 import time
@@ -16,8 +20,16 @@ from .config import options
 from . import parallel_ray
 from . import _interrupt
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Sequence
+    from types import ModuleType
+    from typing import Any, TypeVar
+    import pandas as pd
+    from .shared_frame import SharedFrame
+    F = TypeVar("F", bound=Callable)
 
-def share(df, **kwargs):
+
+def share(df: pd.DataFrame, **kwargs) -> SharedFrame:
     """Share a DataFrame with the workers without sending it with every task (see :class:`enb.shared_frame.SharedFrame`).
     Use as a context manager, pass `.handle()` to the tasks and call `handle.read(columns)` in them."""
     # pylint: disable=import-outside-toplevel
@@ -25,7 +37,7 @@ def share(df, **kwargs):
     return SharedFrame(df, **kwargs)
 
 
-def init():
+def init() -> None:
     """If ray is present, this method initializes it.
     If the fallback engine is used, it is ensured that all globals
     are correctly shared with the pool.
@@ -36,7 +48,7 @@ def init():
         fallback_init()
 
 
-def fallback_init():
+def fallback_init() -> None:
     """Initialization of the fallback engine. This needs to be called before
     each parallelization, or globals used in the pool might be updated.
     """
@@ -45,7 +57,7 @@ def fallback_init():
         FallbackFuture.pathos_pool = None
 
 
-def shutdown_pool():
+def shutdown_pool() -> None:
     """Stop the local pool right away, discarding pending tasks (used when interrupted with Ctrl-C).
     It does nothing if there is no local pool. The pool is created again when needed.
     """
@@ -59,7 +71,7 @@ def shutdown_pool():
 atexit.register(shutdown_pool)
 
 
-def parallel(*args, **kwargs):
+def parallel(*args, **kwargs) -> Callable[[Callable], Any]:
     """Decorator for methods intended to run in parallel.
 
     When ray is available, the .remote() call is performed on the ray
@@ -79,7 +91,7 @@ def parallel(*args, **kwargs):
     return fallback_parallel_decorator(*args, **kwargs)
 
 
-def get(ids, **kwargs):
+def get(ids: Sequence, **kwargs) -> list:
     """Get results for the started ids passed as arguments.
 
     If timeout is part of kwargs, at most those many seconds are waited.
@@ -90,7 +102,7 @@ def get(ids, **kwargs):
     return fallback_get(ids, **kwargs)
 
 
-def get_completed_pending_ids(ids, timeout=0):
+def get_completed_pending_ids(ids: Sequence, timeout: float = 0) -> tuple[list, list]:
     """Given a list of ids returned by start calls, return two lists: the
     first one with the input ids that are ready, and the second one with the
     input ids that are not.
@@ -107,7 +119,7 @@ class FallbackFuture:
     pathos_pool = None
     atexit_registered = False
 
-    def __init__(self, fun, args, kwargs):
+    def __init__(self, fun: Callable, args: tuple, kwargs: dict[str, Any]) -> None:
         if self.__class__.pathos_pool is None:
             self.__class__.pathos_pool = pathos.pools.ProcessPool(
                 nodes=options.cpu_limit
@@ -125,23 +137,23 @@ class FallbackFuture:
         """
         return self.pathos_result.get(**kwargs)
 
-    def ready(self):
+    def ready(self) -> bool:
         """Return True if the result has been received from the parallelized
         function.
         """
         return self.pathos_result.ready()
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return hash(self.current_id)
 
 
-def fallback_parallel_decorator(*decorator_args, **decorator_kwargs):
+def fallback_parallel_decorator(*decorator_args, **decorator_kwargs) -> Callable[[Callable], Any]:
     """Decorator for methods intended to run in parallel in the local machine.
     """
 
     # pylint: disable=unused-argument
 
-    def wrapper(fun):
+    def wrapper(fun: F) -> F:
         fun.start = lambda *_args, **_kwargs: FallbackFuture(
             fun=fun, args=_args, kwargs=_kwargs)
         return fun
@@ -149,13 +161,14 @@ def fallback_parallel_decorator(*decorator_args, **decorator_kwargs):
     return wrapper
 
 
-def fallback_get(ids, **kwargs):
+def fallback_get(ids: Iterable[FallbackFuture], **kwargs) -> list:
     """Fallback get method when ray is not available.
     """
     return [fallback_future.get(**kwargs) for fallback_future in ids]
 
 
-def fallback_get_completed_pending_ids(ids, timeout=0):
+def fallback_get_completed_pending_ids(ids: Iterable[FallbackFuture],
+                                       timeout: float = 0) -> tuple[list[FallbackFuture], list[FallbackFuture]]:
     """Get two lists, one for completed and one for pending fallback ids.
 
     If there are pending ids, this call waits until all of them are completed
@@ -221,8 +234,8 @@ class ProgressiveGetter:
 
     # pylint: disable=too-many-instance-attributes
 
-    def __init__(self, id_list, weight_list=None, iteration_period=1,
-                 alive_bar=None):
+    def __init__(self, id_list: Iterable, weight_list: Sequence[float] | None = None, iteration_period: float = 1,
+                 alive_bar: Callable[[float], object] | None = None) -> None:
         """Start the background computation of ids returned by start calls of
         methods decorated with enb.paralell.parallel. After this call,
         the object is ready to receive next() requests.
@@ -259,7 +272,7 @@ class ProgressiveGetter:
         self.start_time = time.time_ns()
         self.end_time = None
 
-    def update_finished_tasks(self, timeout=None):
+    def update_finished_tasks(self, timeout: float | None = None) -> None:
         """Wait for up to timeout seconds or until ray completes computation
         of all pending tasks. Update the list of completed and pending tasks.
         """
@@ -279,7 +292,7 @@ class ProgressiveGetter:
         if self.alive_bar is not None:
             self.alive_bar(len(self.completed_ids) / len(self.full_id_list))
 
-    def report(self):
+    def report(self) -> str:
         """Return a string that represents the current state of this
         progressive run.
         """
@@ -307,12 +320,12 @@ class ProgressiveGetter:
                f"{len(self.full_id_list)} tasks in " \
                f"{time_str} {now_str}."
 
-    def __iter__(self):
+    def __iter__(self) -> ProgressiveGetter:
         """This instance is itself iterable.
         """
         return self
 
-    def __next__(self):
+    def __next__(self) -> ProgressiveGetter:
         """When next(self) is invoked (directly or using for x in self),
         the lists of complete and pending elements are updated. If there are
         no pending tasks, StopIteration is raised.
@@ -323,13 +336,13 @@ class ProgressiveGetter:
         return self
 
 
-def parallel_fix_dill_crash():
+def parallel_fix_dill_crash() -> None:
     """Temporary fix of a crash in dill when a module's __file__ attribute is
     defined but is None.
     """
     original_dill_builtin_check = dill._dill._is_builtin_module
 
-    def robust_dill_builtin_check(module):
+    def robust_dill_builtin_check(module: ModuleType) -> bool:
         try:
             return original_dill_builtin_check(module)
         except TypeError as ex:

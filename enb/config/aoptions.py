@@ -30,9 +30,13 @@ To mitigate this problem, the @`enb.parallel_ray.remote` decorator is provided i
 so that options at the time of calling the remote method are available to that method at
 its regular location (enb.config.options).
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2019/08/04"
 
+from typing import TYPE_CHECKING
 import argparse
 import os
 import tempfile
@@ -46,12 +50,15 @@ from .. import is_enb_cli
 from . import ini
 from . import singleton_cli as _singleton_cli
 
+if TYPE_CHECKING:
+    from typing import Any
+
 # Allowed message types
 # ("warn" and "info" are the names of the logger's levels, "warning" and "informative" their longer aliases)
 _logging_level_names = ["core", "error", "warning", "warn", "message", "verbose", "informative", "info", "debug"]
 
 
-def _parse_bool(value):
+def _parse_bool(value: object) -> bool:
     """Interpret booleans and the strings accepted from the command line or .ini files:
     true/false, yes/no, on/off and 1/0, in any case. Anything else raises an argparse.ArgumentTypeError
     (a ValueError for argparse is not enough to print the accepted values).
@@ -67,7 +74,7 @@ def _parse_bool(value):
     return bool(value)
 
 
-def resolve_project_root(value):
+def resolve_project_root(value: object) -> str:
     """Absolute path of the project root given its value in the options: a leading ~ is expanded, and a relative path
     is relative to the folder of the calling script.
     """
@@ -79,7 +86,7 @@ class OptionsBase(_singleton_cli.SingletonCLI):
     """
 
     @property
-    def non_default_properties(self):
+    def non_default_properties(self) -> dict[str, Any]:
         non_default_properties = dict()
         for k, v in self._name_to_property.items():
             try:
@@ -91,7 +98,7 @@ class OptionsBase(_singleton_cli.SingletonCLI):
         non_default_properties["verbose"] = self.verbose
         return non_default_properties
 
-    def normalize_dir_value(self, value):
+    def normalize_dir_value(self, value: str | os.PathLike) -> str:
         """Absolute paths are stored relative to the project root, which is the working dir of the scripts that
         import enb. The enb command line tool has no project root (it would be the folder where it is installed)
         and does not change its working dir, so it keeps them as they are.
@@ -102,7 +109,7 @@ class OptionsBase(_singleton_cli.SingletonCLI):
             value = os.path.relpath(value, resolve_project_root(self.project_root))
         return value
 
-    def __str__(self):
+    def __str__(self) -> str:
         s = "Summary of enb.config.options:\n\t- "
         s += "\n\t- ".join(f"{k:30s} = {repr(v)}"
                            for k, v in sorted(self.non_default_properties.items())
@@ -128,7 +135,7 @@ class GeneralOptions:
         return value
 
     @OptionsBase.property("ini", nargs="*", type=str)
-    def extra_ini_paths(self, value):
+    def extra_ini_paths(self, value) -> None:
         """Additional .ini files to be used to attain file-based configurations,
         in addition to the default ones (system, user and project).
         If defined more than once, the last definition sets the list instead of appending
@@ -144,7 +151,7 @@ class ExecutionOptions:
     """
 
     @OptionsBase.property(type=int)
-    def cpu_limit(self, value):
+    def cpu_limit(self, value) -> int | None:
         """Maximum number of CPUs to use for computation in this machine
         See https://miguelinux314.github.io/experiment-notebook/cluster_setup.html for
         details on how to set the resources employed in remote computation nodes.
@@ -157,7 +164,7 @@ class ExecutionOptions:
         return value
 
     @OptionsBase.property("f", "overwrite", action="count")
-    def force(self, value):
+    def force(self, value) -> int:
         """Force calculation of pre-existing results, if available?
 
         Note that should an error occur while re-computing a given index,
@@ -166,7 +173,7 @@ class ExecutionOptions:
         return int(value)
 
     @OptionsBase.property("q", action="count")
-    def quick(self, value):
+    def quick(self, value) -> int:
         """Perform a quick test with a subset of the input samples?
 
         If specified q>0 times, a subset of the first q target indices is employed
@@ -175,7 +182,7 @@ class ExecutionOptions:
         return int(value)
 
     @OptionsBase.property("cohort", type=str, default=None)
-    def cohort(self, value):
+    def cohort(self, value) -> list[str] | None:
         """Names (separated by commas) of the cohorts of an `enb.Dataset` to use, e.g. `--cohort scenes,masks`;
         None (the default) uses all of them. A dataset that has none of these cohorts is an error. A cohort chosen
         in the code (`data["scenes"]`) is always that cohort.
@@ -188,7 +195,7 @@ class ExecutionOptions:
         return names or None
 
     @OptionsBase.property("render_only", action="store_true")
-    def no_new_results(self, value):
+    def no_new_results(self, value) -> bool:
         """If True, ATable's get_df method relies entirely on the loaded persistence data, no new rows are computed.
         This can be useful to speed up the rendering process, for instance to try different
         aesthetic plotting options. Use this option only if you know you need it.
@@ -196,7 +203,7 @@ class ExecutionOptions:
         return _parse_bool(value)
 
     @OptionsBase.property("keep_removed_columns", action="store_true")
-    def keep_removed_columns(self, value):
+    def keep_removed_columns(self, value) -> bool:
         """By default, the stored columns that a table no longer defines are dropped from its persistence the next time
         rows are stored (the columns you add are always computed). With this option they are kept: the rows that
         are stored later leave them empty, and the rows that were already stored keep their values.
@@ -204,7 +211,7 @@ class ExecutionOptions:
         return _parse_bool(value)
 
     @OptionsBase.property(type=int)
-    def chunk_size(self, value):
+    def chunk_size(self, value) -> int | None:
         """Deprecated: use save_period instead.
         If not None, a fixed number of rows per chunk used when running ATable's get_df(), which overrides
         save_period. A chunk is the unit of task computation and checkpointing: each processed chunk is
@@ -214,7 +221,7 @@ class ExecutionOptions:
         return int(value) if value is not None else None
 
     @OptionsBase.property(action=_singleton_cli.PositiveIntegerAction)
-    def repetitions(self, value):
+    def repetitions(self, value) -> int:
         """Number of repetitions when calculating execution times.
 
         This value allows computation of more reliable execution times in some experiments, but
@@ -224,21 +231,21 @@ class ExecutionOptions:
         return int(value)
 
     @OptionsBase.property(action="store_true")
-    def report_wall_time(self, value):
+    def report_wall_time(self, value) -> bool:
         """If this flag is activated, the wall time instead of the CPU time is reported by default by
         tcall.get_status_output_time.
         """
         return _parse_bool(value)
 
     @OptionsBase.property(action="store_true")
-    def force_sanity_checks(self, value):
+    def force_sanity_checks(self, value) -> bool:
         """If this flag is used, extra sanity checks are performed by enb during the execution of this script.
         The trade-off for rare error condition detection is a slower execution time.
         """
         return _parse_bool(value)
 
     @OptionsBase.property(type=float)
-    def save_period(self, value):
+    def save_period(self, value) -> float:
         """Target number of seconds between two saves of the results to persistent storage (default 900, i.e.
         15 minutes).
         The tables' get_df() process the rows in chunks (the unit of task computation and checkpointing)
@@ -253,7 +260,7 @@ class ExecutionOptions:
         return value
 
     @OptionsBase.property(type=int)
-    def persistence_block_rows(self, value):
+    def persistence_block_rows(self, value) -> int:
         """Maximum number of rows per block file of the Parquet persistence of the tables (default 2**15; 2**16 is
         also reasonable). Blocks are rewritten when rows are appended, so smaller blocks mean cheaper checkpoints
         and smaller files to synchronize (e.g., with Dropbox). If the rows are very wide, fewer rows are used so that
@@ -265,7 +272,7 @@ class ExecutionOptions:
         return value
 
     @OptionsBase.property(type=_parse_bool, choices=[True, False])
-    def reuse_row_context(self, value):
+    def reuse_row_context(self, value) -> bool:
         """If True (default), each parallel worker keeps one unpickled copy of the table, its column functions
         and its tasks (e.g., codecs) for all the rows it processes in a chunk, so rows computed by the same worker
         share one table object. This is faster (e.g., 1.2-2.5x for compression experiments) but requires that
@@ -276,7 +283,7 @@ class ExecutionOptions:
         return _parse_bool(value)
 
     @OptionsBase.property(type=float)
-    def ram_fraction(self, value):
+    def ram_fraction(self, value) -> float:
         """Default of the `ram_fraction` parameter of the tables (default 0.9): fraction of the RAM of the machine that
         may be in use while rows are computed (never more than 97%% of the memory limit of the container, if any). A row
         starts while the memory in use plus what it is expected to need, learned from the rows that finish, fits (a row
@@ -288,7 +295,7 @@ class ExecutionOptions:
         return value
 
     @OptionsBase.property(type=float)
-    def min_ram_scale(self, value):
+    def min_ram_scale(self, value) -> float:
         """Default of the `min_ram_scale` parameter of the tables (default 1): lower bound of the RAM that a row is
         expected to need, as a factor of the size of its input: 1 means at least one full copy of the input, 2 two copies.
         What the rows need is measured while they run, so this only matters if it is larger than that. See
@@ -300,7 +307,7 @@ class ExecutionOptions:
         return value
 
     @OptionsBase.property(type=float)
-    def input_ram_scale(self, value):
+    def input_ram_scale(self, value) -> float | None:
         """Deprecated name of `min_ram_scale` (not set by default); it is used, with a warning, if `min_ram_scale` is
         not given.
         """
@@ -312,7 +319,7 @@ class ExecutionOptions:
         return value
 
     @OptionsBase.property(nargs="+", type=str)
-    def selected_columns(self, value):
+    def selected_columns(self, value) -> None:
         """List of selected column names for computation.
 
         If one or more column names are provided,
@@ -322,14 +329,14 @@ class ExecutionOptions:
         assert value, f"If provided, at least one column must be defined"
 
     @OptionsBase.property(type=float)
-    def progress_report_period(self, value):
+    def progress_report_period(self, value) -> float:
         """Default minimum time in seconds between progress report updates,
          when get_df() is invoked and computation is being processed in parallel.
          """
         return float(value)
 
     @OptionsBase.property(action="store_true")
-    def disable_progress_bar(self, value):
+    def disable_progress_bar(self, value) -> bool:
         """If this flag is enabled, no progress bar is employed
         (useful to minimize the stdout volume of long-running experiments).
         """
@@ -342,7 +349,7 @@ class DirOptions:
     """
 
     @OptionsBase.property(action=_singleton_cli.ReadableDirAction)
-    def project_root(self, value):
+    def project_root(self, value) -> str:
         """Project root path. It should not normally be modified.
         By default, it is the folder of the script. The relative paths of the other options (e.g., from an .ini
         file) are relative to it, and it is the working dir of the script. If it is relative, it is relative to
@@ -354,7 +361,7 @@ class DirOptions:
 
     @OptionsBase.property(action=_singleton_cli.ReadableOrCreableDirAction, 
                           default=None)
-    def base_dataset_dir(self, value):
+    def base_dataset_dir(self, value) -> str:
         """Directory to be used as source of input files for indices in the get_df method
         of tables and experiments.
 
@@ -367,7 +374,7 @@ class DirOptions:
 
     @OptionsBase.property(action=_singleton_cli.WritableOrCreableDirAction,
                           default=None)
-    def persistence_dir(self, value):
+    def persistence_dir(self, value) -> str:
         """Directory where persistence files are to be stored.
         """
         value = value or ini.get_key("enb.config.options", "persistence_dir")
@@ -377,7 +384,7 @@ class DirOptions:
 
     # Reconstructed version dir
     @OptionsBase.property(action=_singleton_cli.WritableOrCreableDirAction)
-    def reconstructed_dir(self, value):
+    def reconstructed_dir(self, value) -> str:
         """Base directory where a copy of the reconstructed versions of data are to be stored.
         """
         value = value or ini.get_key("enb.config.options", "reconstructed_dir")
@@ -386,7 +393,7 @@ class DirOptions:
         return value
     
     @OptionsBase.property(action=_singleton_cli.WritableOrCreableDirAction)
-    def compressed_copy_dir(self, value):
+    def compressed_copy_dir(self, value) -> str:
         """Base directory where a copy of the compressed versions of data are to be stored.
         """
         value = value or ini.get_key("enb.config.options", "compressed_copy_dir")
@@ -397,7 +404,7 @@ class DirOptions:
     # Versioned data dir
     @OptionsBase.property(action=_singleton_cli.WritableOrCreableDirAction,
                           default=None)
-    def base_version_dataset_dir(self, value):
+    def base_version_dataset_dir(self, value) -> str:
         """Base dir for versioned folders.
         """
         value = value or ini.get_key("enb.config.options", "version_dataset_dir")
@@ -417,7 +424,7 @@ class DirOptions:
     ini.set_computed_default("base_tmp_dir", default_tmp_dir)
 
     @OptionsBase.property(action=_singleton_cli.WritableOrCreableDirAction)
-    def base_tmp_dir(self, value):
+    def base_tmp_dir(self, value) -> str:
         """Temporary dir used for intermediate data storage.
 
         This can be useful when experiments make heavy use of tmp and memory is limited,
@@ -437,7 +444,7 @@ class DirOptions:
     ini.set_computed_default("external_bin_base_dir", default_external_binary_dir)
 
     @OptionsBase.property(action=_singleton_cli.ReadableDirAction, required=False)
-    def external_bin_base_dir(self, value):
+    def external_bin_base_dir(self, value) -> str:
         """External binary base dir.
 
         In case a centralized repository is defined at the project or system level.
@@ -448,7 +455,7 @@ class DirOptions:
 
     # Output plots dir
     @OptionsBase.property(action=_singleton_cli.WritableOrCreableDirAction)
-    def plot_dir(self, value):
+    def plot_dir(self, value) -> str:
         """Directory to store produced plots.
         """
         value = self.normalize_dir_value(value=value)
@@ -457,7 +464,7 @@ class DirOptions:
 
     # Output analysis dir
     @OptionsBase.property(action=_singleton_cli.WritableOrCreableDirAction)
-    def analysis_dir(self, value):
+    def analysis_dir(self, value) -> str:
         """Directory to store analysis results.
         """
         value = self.normalize_dir_value(value=value)
@@ -472,7 +479,7 @@ class RayOptions:
     """
 
     @OptionsBase.property("ssh_csv", type=str, default=None)
-    def ssh_cluster_csv_path(self, value):
+    def ssh_cluster_csv_path(self, value) -> str | None:
         """Path to the CSV file containing a enb ssh cluster configuration.
         See https://miguelinux314.github.io/experiment-notebook/cluster_setup.html.
         None means no cluster, also when an `enb.ini` file selects one.
@@ -486,7 +493,7 @@ class RayOptions:
         return value
 
     @OptionsBase.property(type=int)
-    def ray_head_cpus(self, value):
+    def ray_head_cpus(self, value) -> int | None:
         """Number of CPUs that the head of a ray cluster started by `enb run` offers for computation (it defaults to
         cpu_limit, or all of them if that is not set). 0 is allowed: the head then only coordinates, and the rows are
         computed by the remote nodes of the cluster. With 0, every dataset entry must be allowed to some node (see the
@@ -500,7 +507,7 @@ class RayOptions:
         return value
 
     @OptionsBase.property(type=str)
-    def ray_temp_dir(self, value):
+    def ray_temp_dir(self, value) -> str | None:
         """Folder where the head of ray keeps its temporary files, including the objects that do not fit in the
         object store and are spilled to disk (`<dir>/session_*/ray_spilled_objects`). Ray's default is /tmp/ray (in
         a container, the container's own storage: mount a big disk there, e.g., with
@@ -509,7 +516,7 @@ class RayOptions:
         return value if value else None
 
     @OptionsBase.property(type=float)
-    def ray_object_store_gb(self, value):
+    def ray_object_store_gb(self, value) -> float | None:
         """Size in GB of the ray object store of the head and the nodes started by `enb run` (ray's default, a
         fraction of the RAM, if not set). What does not fit is spilled to disk, see ray_temp_dir.
         """
@@ -521,14 +528,14 @@ class RayOptions:
         return value
 
     @OptionsBase.property(action="store_true")
-    def disable_swap(self, value):
+    def disable_swap(self, value) -> bool:
         """If this flag is used, then swap memory will not be allowed by ray. By default, swap memory is enabled.
         Note that your system may become unstable if swap memory is used (specially a big portion thereof).
         """
         return _parse_bool(value)
 
     @OptionsBase.property(type=str)
-    def worker_script_name(self, value):
+    def worker_script_name(self, value: str) -> str:
         """Base name of ray's worker scripts, invoked to run tasks in parallel processes.
         You don't need to change this unless you want to use custom ray workers.
         """
@@ -538,14 +545,14 @@ class RayOptions:
         return str(value)
 
     @OptionsBase.property(type=float)
-    def preshutdown_wait_seconds(self, value):
+    def preshutdown_wait_seconds(self, value) -> float:
         """A wait period (seconds) can be held before shutting down ray. This allows displaying messages produced by
         child processes (e.g., stack traces) in case of abrupt termination of enb client code.
         """
         return max(float(value), 0.0)
 
     @OptionsBase.property(action=_singleton_cli.PositiveIntegerAction)
-    def ray_port(self, value):
+    def ray_port(self, value) -> int:
         """Ray port and first port that need to be open in case a cluster
         is to be set up. Refer to https://miguelinux314.github.io/experiment-notebook/cluster_setup.html
         for further information on this.
@@ -554,7 +561,7 @@ class RayOptions:
         return int(value)
 
     @OptionsBase.property(action=_singleton_cli.PositiveIntegerAction)
-    def ray_port_count(self, value):
+    def ray_port_count(self, value) -> int:
         """Total number of consecutive ports that can be assumed to be open after `ray_port`.
         For instance, if `ray_port` is 11000 and `ray_port_count` is 1000, then
         ports 11000-11999 will be used for parallelization and (if so-configured) enb clusters.
@@ -569,7 +576,7 @@ class LoggingOptions(OptionsBase):
     """
 
     @OptionsBase.property(type=str, choices=_logging_level_names)
-    def selected_log_level(self, value):
+    def selected_log_level(self, value) -> str:
         """Maximum log level / minimum priority required when printing messages (before applying `verbose`, which
         shows one more level per repetition).
         """
@@ -580,14 +587,14 @@ class LoggingOptions(OptionsBase):
         return value
 
     @OptionsBase.property(type=str, choices=_logging_level_names)
-    def default_print_level(self, value):
+    def default_print_level(self, value) -> str:
         """Selects the default log level equivalent to a regular print-like message. It is most effective
         when combined with log_print set to True.
         """
         return str(value)
 
     @OptionsBase.property(type=_parse_bool, choices=[True, False])
-    def log_level_prefix(self, value):
+    def log_level_prefix(self, value) -> bool:
         """If True, logged messages include a prefix, e.g., based on their priority.
         """
         from .. import log
@@ -596,7 +603,7 @@ class LoggingOptions(OptionsBase):
         return log.logger.show_prefixes
 
     @OptionsBase.property(type=str, choices=_logging_level_names)
-    def show_prefix_level(self, value):
+    def show_prefix_level(self, value) -> None:
         """If True, a prefix indicating the priority level of each message is shown 
         preceding those messages.
         """
@@ -605,7 +612,7 @@ class LoggingOptions(OptionsBase):
         log.logger.show_prefix_level = log.logger.get_level(value)
         
     @OptionsBase.property(type=_parse_bool, choices=[True, False])
-    def force_live_progress(self, value):
+    def force_live_progress(self, value) -> bool:
         """If True, the progress panels shown by ATable are forced to be updated live
         even if the output is not an interactive terminal.
          
@@ -633,7 +640,7 @@ class Options(GeneralOptions, ExecutionOptions, DirOptions, RayOptions, LoggingO
     pass
 
 
-def set_options(new_option_dict):
+def set_options(new_option_dict: object) -> None:
     """Update global options with a dictionary of values
     """
     if Options() is not new_option_dict:

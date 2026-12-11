@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Timed calls to subprocess, so that real execution times can be obtained.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2020/05/23"
 
@@ -24,7 +27,7 @@ class InvocationError(Exception):
 _running_groups = set()
 
 
-def _check_output_group(invocation, timeout=None):
+def _check_output_group(invocation: str, timeout: float | None = None) -> bytes:
     """Same as subprocess.check_output(invocation, shell=True, timeout=timeout), but on POSIX the call
     runs in its own process group, which is killed as a whole when the call times out or is interrupted
     (e.g., by Ctrl-C or by kill_running_calls). Otherwise, only the shell would be killed and the actual
@@ -53,7 +56,7 @@ def _check_output_group(invocation, timeout=None):
     return output
 
 
-def _kill_group(process, sig):
+def _kill_group(process: subprocess.Popen, sig: int) -> None:
     try:
         if os.name == "posix":
             os.killpg(process.pid, sig)
@@ -63,7 +66,7 @@ def _kill_group(process, sig):
         pass
 
 
-def kill_running_calls():
+def kill_running_calls() -> None:
     """Kill (SIGKILL) all the process groups of the calls being run by this process. It is meant to be
     called from signal handlers and shutdown code, and it is safe to call at any time."""
     for pgid in list(_running_groups):
@@ -73,8 +76,8 @@ def kill_running_calls():
             pass
 
 
-def get_status_output_time_memory(
-        invocation, expected_status_value=0, wall=None, timeout=None):
+def get_status_output_time_memory(invocation: str, expected_status_value: int | None = 0, wall: bool | None = None,
+                                  timeout: float | None = None) -> tuple[int, str, float, int | None]:
     """Run invocation, and return its status, output, and total (wall or
     user+system) time in seconds.
 
@@ -151,8 +154,8 @@ def get_status_output_time_memory(
     return status, output, measured_time, measured_memory_kb
 
 
-def get_status_output_time(invocation, expected_status_value=0, wall=None,
-                           timeout=None):
+def get_status_output_time(invocation: str, expected_status_value: int | None = 0, wall: bool | None = None,
+                           timeout: float | None = None) -> tuple[int, str, float]:
     """Run invocation, and return its status, output, and total (wall or
     user+system) time in seconds.
 

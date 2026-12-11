@@ -2,9 +2,13 @@
 """The live box of the console that shows the progress of the get_df calls of the tables, based on the rich
 library. It is a reporter of :mod:`enb.reporting`, where what it shows comes from.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2024/01/01"
 
+from typing import TYPE_CHECKING
 import os
 import shutil
 import time
@@ -26,8 +30,12 @@ from . import reporting
 from .config import options
 from .config.aini import managed_attributes
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from typing import Any
 
-def is_progress_enabled():
+
+def is_progress_enabled() -> bool:
     """Return True if and only if all conditions for displaying progress are met:
     - verbose being level 1 (verbose) or 2 (info)
     - disable_progress_bar is set to False
@@ -42,18 +50,18 @@ class _ClassProperty:
     Instances are not affected: they define their own attribute of the same name.
     """
 
-    def __init__(self, fget):
+    def __init__(self, fget: Callable[[type], Any]) -> None:
         self.fget = fget
         self.__doc__ = fget.__doc__
 
-    def __get__(self, instance, owner=None):
+    def __get__(self, instance: object, owner: type | None = None):
         return self.fget(owner if owner is not None else type(instance))
 
 
 class _RowView:
     """The rows of a TableProgress, as read by the columns of the box."""
 
-    def __init__(self, progress):
+    def __init__(self, progress: reporting.TableProgress) -> None:
         self.progress = progress
 
     completed = property(lambda self: self.progress.completed_rows)
@@ -119,7 +127,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
     # Keep references to the current ConsoleReporter instances in a LIFO
     _current_instance_stack = collections.deque()
 
-    def __init__(self, progress):
+    def __init__(self, progress: reporting.TableProgress) -> None:
         """
         :param progress: the :class:`enb.reporting.TableProgress` to show
         """
@@ -193,7 +201,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         # Keep track of current instances so that the console of the most recent progress can be employed
         ConsoleReporter._current_instance_stack.append(self)
 
-    def on_start(self, progress):
+    def on_start(self, progress: reporting.TableProgress) -> None:
         """Show the box. With the info level, also what the nodes of a ray cluster do, and once it is done, the summary
         of what each host did."""
         if enb.logger.level_active(enb.logger.level_info.name):
@@ -201,31 +209,31 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
             progress.watch_summary()
         self.start()
 
-    def on_change(self, progress):
+    def on_change(self, progress: reporting.TableProgress) -> None:
         """The box reads the model when it is refreshed; rich only needs to know the rows (to stop the spinner)."""
         if progress.completed_rows != self._shown_rows:
             self._shown_rows = progress.completed_rows
             self.upper_progress.update(self.row_task_id, completed=progress.completed_rows)
 
-    def on_stop(self, progress):
+    def on_stop(self, progress: reporting.TableProgress) -> None:
         """Stop the live display."""
         self.stop()
 
-    def shows_host_names(self):
+    def shows_host_names(self) -> bool:
         """True if the lines of the hosts start with the name of the host (several hosts)."""
         progress = self.progress
         if progress.stopped and progress.summary:
             return len(progress.summary) > 1
         return len(progress.nodes) > 1
 
-    def jobs_bar_width(self):
+    def jobs_bar_width(self) -> int:
         """Width in characters of the jobs bar: it fits its label with up to 999/999 jobs (more digits if there can be
         more jobs)."""
         digits = max(3, len(str(self.progress.max_jobs)))
         return fitted_width(f" Jobs: {'9' * digits}/{'9' * digits} ")
 
     @_ClassProperty
-    def console(cls):
+    def console(cls) -> rich.console.Console | None:
         """Return the console instance for the current instance (the only live instance) of ConsoleReporter,
         or None if none are available. Instances have their own `console` attribute (set by rich.live.Live).
         """
@@ -234,7 +242,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         except IndexError:
             return None
 
-    def _instance_to_title_style(self, instance):
+    def _instance_to_title_style(self, instance: object) -> str:
         """Return the current configured title style for the
         type of the instance whose progress is being tracked.
         """
@@ -250,14 +258,14 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
             return self.style_title_atable
         return self.style_title_other
 
-    def __del__(self):
+    def __del__(self) -> None:
         last = ConsoleReporter._current_instance_stack.pop()
         if last is not self:
             enb.logger.warn(
                 "Warning! The ConsoleReporter instance stack seems not not be in the right order.")
 
 
-def format_bytes(size):
+def format_bytes(size: float) -> str:
     """Short text of a number of bytes, e.g. '512M', '22G', '3.6T' (binary units)."""
     size = float(size)
     for unit in "BKMGT":
@@ -266,7 +274,7 @@ def format_bytes(size):
         size /= 1024
 
 
-def segmented_bar(width, segments, styles):
+def segmented_bar(width: int, segments: Iterable[float], styles: Sequence[str]) -> str:
     """Return the markup of a bar `width` characters wide: consecutive segments, each filled in proportion to its
     fraction of the whole (a list of fractions in [0, 1] summing up to at most 1) with the style at the same position
     of `styles`, then the empty rest (style `styles[-1]`). A segment that is not zero gets at least one character."""
@@ -284,7 +292,7 @@ def segmented_bar(width, segments, styles):
 HEAT_STOPS = ((0.0, (63, 127, 255)), (0.5, (47, 208, 79)), (0.75, (255, 159, 28)), (1.0, (255, 59, 48)))
 
 
-def heat_style(fraction):
+def heat_style(fraction: float) -> str:
     """Return the style (color) of the filled part of a bar that is `fraction` (0 to 1) full: blue when empty,
     green at half, then orange and red when full, interpolated, so that the color tells how hot the resource is."""
     fraction = min(1.0, max(0.0, fraction))
@@ -296,7 +304,8 @@ def heat_style(fraction):
     return "#{:02x}{:02x}{:02x} bold".format(*HEAT_STOPS[-1][1])
 
 
-def labeled_bar(tracker, width, filled, label, fill_style=None, reserved=0):
+def labeled_bar(tracker: ConsoleReporter, width: int, filled: int, label: str, fill_style: str | None = None,
+                reserved: int = 0) -> str:
     """Return the markup of a bar `width` characters wide: a dim thin outline (the track) whose first `filled`
     characters are a thick line in the filled style (`fill_style`, by default that of the tracker), with `label`
     centered in it (e.g. ' 24/36 ' or ' 34% '). The letters of the label follow the bar: they have the color of the
@@ -323,7 +332,7 @@ def labeled_bar(tracker, width, filled, label, fill_style=None, reserved=0):
     return bar_str
 
 
-def _flex_column():
+def _flex_column() -> rich.table.Column:
     """Table column that takes all the width the other columns of the row leave."""
     return rich.table.Column(no_wrap=True, ratio=1)
 
@@ -335,12 +344,12 @@ TIME_ICON = "⏱"
 class _TimedPanel(rich.panel.Panel):
     """Panel with the time elapsed in the top right corner of its border, as `⏱ 43.0s`."""
 
-    def __init__(self, renderable, progress_tracker, **kwargs):
+    def __init__(self, renderable: rich.console.RenderableType, progress_tracker: ConsoleReporter, **kwargs) -> None:
         super().__init__(renderable, **kwargs)
         self.progress_tracker = progress_tracker
         self.left_title = self.title
 
-    def timed_title(self, width):
+    def timed_title(self, width: int) -> rich.text.Text:
         """The title for a panel `width` characters wide: the left title and the elapsed time, with a line between."""
         tracker = self.progress_tracker
         left = rich.text.Text.from_markup(self.left_title)
@@ -354,7 +363,8 @@ class _TimedPanel(rich.panel.Panel):
         line = rich.text.Text(f" {self.box.top * (gap - 2)} ", style=self.border_style)
         return rich.text.Text.assemble(left, line, right)
 
-    def __rich_console__(self, console, options):
+    def __rich_console__(self, console: rich.console.Console,
+                         options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
         width = options.max_width if self.width is None else min(options.max_width, self.width)
         self.title = self.timed_title(width)
         yield from super().__rich_console__(console, options)
@@ -363,16 +373,18 @@ class _TimedPanel(rich.panel.Panel):
 class _FlexRenderable:
     """Renderable that fills the width it is given: its markup is produced by `markup_for_width(width)`."""
 
-    def __init__(self, markup_for_width, minimum=4):
+    def __init__(self, markup_for_width: Callable[[int], str], minimum: int = 4) -> None:
         self.markup_for_width = markup_for_width
         self.minimum = minimum
 
-    def __rich_console__(self, console, options):
+    def __rich_console__(self, console: rich.console.Console,
+                         options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
         text = rich.text.Text.from_markup(self.markup_for_width(options.max_width))
         text.no_wrap, text.overflow = True, "crop"
         yield text
 
-    def __rich_measure__(self, console, options):
+    def __rich_measure__(self, console: rich.console.Console,
+                         options: rich.console.ConsoleOptions) -> rich.measure.Measurement:
         # The column takes the width that is left over, see FLEX_COLUMN
         return rich.measure.Measurement(self.minimum, self.minimum)
 
@@ -392,12 +404,14 @@ MIN_BAR_WIDTH = 10
 HOST_NAME_WIDTH = 16
 
 
-def fitted_width(label):
+def fitted_width(label: str) -> int:
     """Width of a bar that fits `label`, with a little of the bar visible at each side."""
     return len(label) + 2
 
 
-def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None, reserved=None, host=None):
+def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width: int,
+               bars: Sequence[tuple[str, str]] = HOST_BARS, labels: Mapping[str, str | list[str]] | None = None,
+               reserved: Mapping[str, float] | None = None, host: str | None = None) -> str:
     """Return the markup of bars that share `width` characters with one space between them, for the jobs and the CPU,
     RAM, swap and disk used in `usage` (see `enb.reporting.system_usage`, plus the keys `cpu`, a fraction, and `jobs`,
     a tuple (running, allowed); values may be None). The label (e.g. "RAM: 18%" or "Jobs: 7/24") is inside each bar,
@@ -408,7 +422,7 @@ def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None, reserved=None
     first one that fits is used. `reserved` maps keys to the fraction at the right end of that bar that may not be used
     (see `labeled_bar`), e.g. {"ram": 0.1}. `host` is markup of HOST_NAME_WIDTH characters (the name of a host)
     placed before the bars."""
-    def fraction(used, total):
+    def fraction(used: float | None, total: float | None) -> float | None:
         return None if used is None or not total else min(1.0, max(0.0, used / total))
     usage = usage or {}
     cpu = usage.get("cpu")
@@ -418,12 +432,12 @@ def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None, reserved=None
                      ram=fraction(usage.get("ram_used"), usage.get("ram_total")),
                      swap=fraction(usage.get("swap_used"), usage.get("swap_total")),
                      disk=fraction(usage.get("disk_used"), usage.get("disk_total")))
-    def figure_of(key):
+    def figure_of(key: str) -> str:
         if key == "jobs":
             return f"{running}/{allowed}"
         return "-" if fractions[key] is None else f"{100 * fractions[key]:.0f}%"
 
-    def preferred_labels(key):
+    def preferred_labels(key: str) -> list[str]:
         preferred = (labels or {}).get(key) or []
         return [preferred] if isinstance(preferred, str) else list(preferred)
 
@@ -436,7 +450,7 @@ def usage_bars(tracker, usage, width, bars=HOST_BARS, labels=None, reserved=None
         fitted["jobs"] = tracker.jobs_bar_width() + len(dict(bars)["jobs"]) - len("Jobs")
     name_width = 0 if host is None else HOST_NAME_WIDTH + 1
 
-    def needed(chosen):
+    def needed(chosen: Sequence[tuple[str, str]]) -> int:
         return sum(fitted.get(key, MIN_BAR_WIDTH) for key, _ in chosen) + len(chosen) - 1 + name_width
 
     bars = list(bars)
@@ -469,12 +483,12 @@ class _ProgressColumn:
     """Base class for progress columns that can consider both the row and the chunk progress.
     """
 
-    def __init__(self, progress_tracker: ConsoleReporter):
+    def __init__(self, progress_tracker: ConsoleReporter) -> None:
         super().__init__()
         self.progress_tracker = progress_tracker
 
     @property
-    def row_task(self):
+    def row_task(self) -> _RowView:
         return self.progress_tracker.row_task
 
 
@@ -482,18 +496,19 @@ class _ProgressTextColumn(_ProgressColumn, rich.progress.TextColumn):
     """Base class for progress columns that display text.
     """
 
-    def __init__(self, progress_tracker: ConsoleReporter, width: int = 0, table_column=None):
+    def __init__(self, progress_tracker: ConsoleReporter, width: int = 0,
+                 table_column: rich.table.Column | None = None) -> None:
         rich.progress.TextColumn.__init__(self, "", table_column=table_column)
         self.progress_tracker = progress_tracker
         self.width = width
 
-    def render(self, task):
+    def render(self, task: rich.progress.Task) -> rich.text.Text:
         return rich.progress.Text.from_markup(f"{{:{self.width}s}}".format(self.get_render_str()))
 
     def get_render_str(self) -> str:
         raise NotImplemented
 
-    def seconds_to_time_str(self, seconds: float, decimals=1, markup=True) -> str:
+    def seconds_to_time_str(self, seconds: float, decimals: int = 1, markup: bool = True) -> str:
         """Convert the passed number of seconds to an HH:MM:SS format.
         :param seconds: the number of seconds (can be fractional)
         :param decimals: the number of decimals to which the number of seconds
@@ -554,18 +569,19 @@ class _RowProgressColumn(_ProgressTextColumn):
                 f"[{tracker.style_text_separator}]/[/{tracker.style_text_separator}]"
                 f"[{tracker.style_text_total}]{total}[/{tracker.style_text_total}]{padding}")
 
-    def render(self, task):
+    def render(self, task: rich.progress.Task) -> rich.text.Text:
         return rich.progress.Text.from_markup(self.get_render_str())
 
 
-def host_name_markup(tracker, name):
+def host_name_markup(tracker: ConsoleReporter, name: str | None) -> str | None:
     """The name of a host as shown before its bars, or None if `name` is None."""
     if name is None:
         return None
     return f"[{tracker.style_text_label}]{name[:HOST_NAME_WIDTH]:<{HOST_NAME_WIDTH}}[/{tracker.style_text_label}]"
 
 
-def summary_line(tracker, name, entry, width, indent=0, ram_reserved=None):
+def summary_line(tracker: ConsoleReporter, name: str | None, entry: Mapping[str, Any], width: int, indent: int = 0,
+                 ram_reserved: float | None = None) -> str:
     """The line of a host once the computation is done: bars like those of `host_line` with the average jobs and CPU and
     the peak RAM of the `entry` of :attr:`enb.reporting.TableProgress.summary`. `name` as in `host_line`."""
     line = " " * indent
@@ -579,8 +595,9 @@ def summary_line(tracker, name, entry, width, indent=0, ram_reserved=None):
     return line
 
 
-def host_line(tracker, name, running, allowed, usage, width, indent=0, status=None, detail=None,
-              ram_reserved=None, ram_scale=None):
+def host_line(tracker: ConsoleReporter, name: str | None, running: int, allowed: int, usage: Mapping[str, Any] | None,
+              width: int, indent: int = 0, status: reporting.Status | None = None, detail: str | None = None,
+              ram_reserved: float | None = None, ram_scale: float | None = None) -> str:
     """The line of a host: the bars of its jobs (the CPUs in use over the CPUs it has), CPU, RAM, swap and disk (see
     `usage_bars`; the last ones are dropped if the line is narrow). With several hosts (`name` is not None), the line
     starts with the name of the host. With a `status` (see :class:`enb.reporting.Status`) its text takes the place of the
@@ -613,13 +630,13 @@ class _JobsProgressColumn(_ProgressTextColumn):
 
     DEFAULT_WIDTH = 80
 
-    def __init__(self, progress_tracker, width=0):
+    def __init__(self, progress_tracker: ConsoleReporter, width: int = 0) -> None:
         super().__init__(progress_tracker, width, table_column=_flex_column())
 
-    def render(self, task):
+    def render(self, task: rich.progress.Task):
         return _FlexRenderable(self.get_render_str)
 
-    def get_render_str(self, width=None) -> str:
+    def get_render_str(self, width: int | None = None) -> str:
         tracker = self.progress_tracker
         progress = tracker.progress
         width = width or self.DEFAULT_WIDTH
@@ -642,13 +659,13 @@ class _RowProgressBar(_ProgressTextColumn):
 
     DEFAULT_WIDTH = 60
 
-    def __init__(self, progress_tracker, width=0):
+    def __init__(self, progress_tracker: ConsoleReporter, width: int = 0) -> None:
         super().__init__(progress_tracker, width, table_column=_flex_column())
 
-    def render(self, task):
+    def render(self, task: rich.progress.Task):
         return _FlexRenderable(self.get_render_str)
 
-    def label(self):
+    def label(self) -> str:
         """The text in the center of the bar: completion percentage, speed (if known) and time expected to finish (if
         known)."""
         task = self.row_task
@@ -659,7 +676,7 @@ class _RowProgressBar(_ProgressTextColumn):
             parts.append(f"+{TIME_ICON} {self.seconds_to_time_str(self.row_task.time_remaining, markup=False)}")
         return " " + "  ".join(parts) + " "
 
-    def get_render_str(self, width=None) -> str:
+    def get_render_str(self, width: int | None = None) -> str:
         tracker = self.progress_tracker
         width = width or self.DEFAULT_WIDTH
         task = self.row_task
@@ -674,10 +691,10 @@ class _NodeBlocks:
     """The lines of the remote nodes of a ray cluster, below that of the head, one per node, with the same bars (see
     `host_line`). Nothing is shown until there are remote nodes."""
 
-    def __init__(self, progress_tracker):
+    def __init__(self, progress_tracker: ConsoleReporter) -> None:
         self.progress_tracker = progress_tracker
 
-    def lines(self, width):
+    def lines(self, width: int) -> list[str]:
         """The markup of the lines, for a panel `width` characters wide."""
         tracker = self.progress_tracker
         indent = 2  # the leading separator column and the padding, as in the line of the head
@@ -691,7 +708,8 @@ class _NodeBlocks:
                           dict(node.get("usage") or {}, cpu=node.get("cpu")), width, indent=indent)
                 for node in nodes if not node["head"]]
 
-    def __rich_console__(self, console, options):
+    def __rich_console__(self, console: rich.console.Console,
+                         options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
         for line in self.lines(options.max_width):
             text = rich.text.Text.from_markup(line)
             text.no_wrap, text.overflow = True, "crop"
@@ -706,7 +724,7 @@ class _SeparatorColumn(_ProgressTextColumn):
         return ""
 
 
-def console_reporter(progress):
+def console_reporter(progress: reporting.TableProgress) -> ConsoleReporter | None:
     """The reporter of the console for `progress` (an :class:`enb.reporting.TableProgress`), or None if the console is not
     to show progress (see `is_progress_enabled`)."""
     return ConsoleReporter(progress) if is_progress_enabled() else None

@@ -43,7 +43,7 @@ calling_script_dir = _os.path.realpath(
 
 # Are we currently running the main enb CLI or the CLI for a host script?
 # True means main enb CLI.
-def _is_python_m_enb():
+def _is_python_m_enb() -> bool:
     """True for `python -m enb ...`: while the package is imported, Python still gives "-m" as the script name."""
     if _sys.argv[0] != "-m":
         return False

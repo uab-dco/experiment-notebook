@@ -73,6 +73,9 @@ From there on, many enb functions adhere to the following principle:
 2. If a parameter with default value None is set to None or not specified,
    its value is set based on the properties in `enb.config.options`.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2021/08/01"
 
@@ -92,7 +95,7 @@ if os.path.basename(sys.argv[0]) != options.worker_script_name:
     ini.warn_unknown_option_keys(options._alias_to_name)
 
 
-def report_configuration():
+def report_configuration() -> str:
     """Return a string describing the current configuration status.
     """
     return "\n".join((

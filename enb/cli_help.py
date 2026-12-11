@@ -12,9 +12,13 @@ more structure in these attributes (all optional):
   arguments of the parser (e.g., for ``enb run``, whose options are not argparse arguments).
 - ``enb_examples``: a list of ``(command, description)`` shown in an "Examples" box.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/12/08"
 
+from typing import TYPE_CHECKING
 import argparse
 import re
 import sys
@@ -25,6 +29,10 @@ import rich.markup
 import rich.panel
 import rich.table
 import rich.text
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+    from typing import IO, NoReturn
 
 #: Maximum width of the boxes, so that they are readable in very wide terminals
 MAX_WIDTH = 110
@@ -43,7 +51,7 @@ STYLES_ARGUMENT = ("#9b5ccb bold", "#45e193 bold", "#1990ff bold", "#f3ac05 bold
 DEFAULT_CATEGORY = "Other"
 
 
-def first_sentence(text):
+def first_sentence(text: str | None) -> str:
     """Return the first sentence of `text` capitalized, without the final dot (e.g. `e.g.` does not end it)."""
     text = " ".join((text or "").split())
     match = re.search(r"(?<!\be\.g)(?<!\bi\.e)(?<!\betc)\.(?=\s|$)", text)
@@ -51,17 +59,18 @@ def first_sentence(text):
     return text[:1].upper() + text[1:]
 
 
-def make_console(file=None, width=None):
+def make_console(file: IO[str] | None = None, width: int | None = None) -> rich.console.Console:
     """Return the rich console used by the help screens. Colors are used only if the output is a terminal (and
     NO_COLOR is not set); the boxes are always drawn."""
     return rich.console.Console(file=file or sys.stdout, width=width, highlight=False, soft_wrap=False)
 
 
-def box_width(console):
+def box_width(console: rich.console.Console) -> int:
     return max(40, min(console.width, MAX_WIDTH))
 
 
-def rows_table(rows, label_style=STYLE_COMMAND, separator=":", justify="right"):
+def rows_table(rows: Iterable[Sequence[str] | str | None], label_style: str = STYLE_COMMAND, separator: str = ":",
+               justify: rich.console.JustifyMethod = "right") -> rich.table.Table:
     """Return a rich grid with the label right-aligned, the separator and the (wrapped) description of each row.
     A row that is None is a blank line; a row that is a plain string is a heading of the group of the next ones."""
     table = rich.table.Table.grid(padding=(0, 1))
@@ -82,13 +91,13 @@ def rows_table(rows, label_style=STYLE_COMMAND, separator=":", justify="right"):
     return table
 
 
-def print_box(console, title, renderable):
+def print_box(console: rich.console.Console, title: str, renderable: rich.console.RenderableType) -> None:
     """Draw `renderable` in a rounded box with the title (rich markup) on the top left."""
     console.print(rich.panel.Panel(renderable, title=title, title_align="left", box=rich.box.ROUNDED,
                                    border_style=STYLE_BORDER, width=box_width(console), padding=(0, 1)))
 
 
-def subcommands(parser):
+def subcommands(parser: argparse.ArgumentParser) -> list[tuple[str, argparse.ArgumentParser, str]]:
     """Return the list of (name, subparser, help) of the subcommands of the argparse parser."""
     found = []
     for action in parser._actions:  # pylint: disable=protected-access
@@ -99,7 +108,7 @@ def subcommands(parser):
     return found
 
 
-def syntax_title(prog, parser):
+def syntax_title(prog: str, parser: argparse.ArgumentParser) -> tuple[str, list[str]]:
     """Return (rich markup of the syntax line, [placeholders]) of a command, with the placeholders colored."""
     markup = f"[{STYLE_ACCENT}]Syntax:[/] {rich.markup.escape(prog)}"
     placeholders = []
@@ -119,7 +128,7 @@ def syntax_title(prog, parser):
     return markup.rstrip(), placeholders
 
 
-def action_label(action):
+def action_label(action: argparse.Action) -> str:
     """The text shown in the label column for an argparse action."""
     if action.option_strings:
         metavar = f" {action.metavar if isinstance(action.metavar, str) else action.dest.upper()}" \
@@ -130,7 +139,7 @@ def action_label(action):
     return action.metavar if isinstance(action.metavar, str) else action.dest
 
 
-def derived_sections(parser):
+def derived_sections(parser: argparse.ArgumentParser) -> list[tuple[str | None, list[tuple[str, str, str]]]]:
     """Return the (title, rows) of the arguments and options of the parser, from its argparse groups."""
     sections = []
     for group in parser._action_groups:  # pylint: disable=protected-access
@@ -153,7 +162,7 @@ def derived_sections(parser):
     return sections
 
 
-def main_screen(parser, console):
+def main_screen(parser: argparse.ArgumentParser, console: rich.console.Console) -> None:
     """Draw the screen of the bare command and ``-h``: the commands grouped in categories."""
     found = {}
     for name, sub, summary in subcommands(parser):
@@ -183,7 +192,7 @@ def main_screen(parser, console):
             justify="left"))
 
 
-def command_screen(parser, console):
+def command_screen(parser: argparse.ArgumentParser, console: rich.console.Console) -> None:
     """Draw the card of a command: its syntax, what it does, its arguments and options, and some examples."""
     if any(isinstance(action, argparse._SubParsersAction) for action in parser._actions):  # pylint: disable=protected-access
         subs = [(name, first_sentence(summary)) for name, _, summary in subcommands(parser)]
@@ -212,7 +221,7 @@ def command_screen(parser, console):
             justify="left"))
 
 
-def show_help(parser, file=None):
+def show_help(parser: argparse.ArgumentParser, file: IO[str] | None = None) -> None:
     """Draw the help of the parser: the main screen if it is the main one, else the card of the command."""
     console = make_console(file)
     if getattr(parser, "enb_is_main", False):
@@ -221,7 +230,7 @@ def show_help(parser, file=None):
         command_screen(parser, console)
 
 
-def show_error(parser, message, file=None):
+def show_error(parser: argparse.ArgumentParser, message: str, file: IO[str] | None = None) -> None:
     """Draw the message of a usage mistake in a box, followed by the help of the command that was used."""
     file = file or sys.stderr
     console = make_console(file)
@@ -236,15 +245,15 @@ class HelpArgumentParser(argparse.ArgumentParser):
 
     enb_is_main = False
 
-    def format_help(self):
+    def format_help(self) -> str:
         import io
         buffer = io.StringIO()
         show_help(self, buffer)
         return buffer.getvalue()
 
-    def print_help(self, file=None):
+    def print_help(self, file=None) -> None:
         show_help(self, file or sys.stdout)
 
-    def error(self, message):
+    def error(self, message: str) -> NoReturn:
         show_error(self, message)
         sys.exit(2)

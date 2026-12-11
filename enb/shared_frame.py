@@ -18,9 +18,13 @@ stored as Arrow lists and read back as lists of python numbers (numpy scalars in
 The bytes read back are only ever those written by this object: the file is checked for owner, size and a random
 token before it is opened, and pickled data never come from a file.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/10/21"
 
+from typing import TYPE_CHECKING
 import atexit
 import dataclasses
 import glob
@@ -34,11 +38,15 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 
+if TYPE_CHECKING:
+    from collections.abc import Hashable, Iterable
+    from typing import Literal
+
 _TOKEN_KEY = b"enb_share_token"
 _FILE_PREFIX = "enb_share_"
 
 
-def _is_list_of_numbers_column(series):
+def _is_list_of_numbers_column(series: pd.Series) -> bool:
     """True if all cells of an object column are python lists/tuples of python/numpy numbers (and at least one is not empty)."""
     if series.dtype != object or len(series) == 0:
         return False
@@ -54,14 +62,14 @@ def _is_list_of_numbers_column(series):
     return any_value
 
 
-def _arrow_column(series):
+def _arrow_column(series: pd.Series) -> tuple[pa.Array | pa.ChunkedArray, bool]:
     """Return (pyarrow array, is_list_of_numbers), or raise if Arrow cannot hold the column."""
     if _is_list_of_numbers_column(series):
         return pa.array([np.asarray(cell) for cell in series]), True
     return pa.Array.from_pandas(series), False
 
 
-def _pid_alive(pid):
+def _pid_alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -71,7 +79,7 @@ def _pid_alive(pid):
     return True
 
 
-def remove_orphaned_files(tmp_dir=None):
+def remove_orphaned_files(tmp_dir: str | None = None) -> None:
     """Delete shared files left by processes that no longer exist (killed without cleanup).
     Only files of this user whose name has the pattern of a SharedFrame file are considered."""
     for path in glob.glob(os.path.join(tmp_dir or tempfile.gettempdir(), f"{_FILE_PREFIX}*.arrow")):
@@ -101,7 +109,7 @@ class SharedHandle:
     data: Optional[bytes] = None  # the Arrow bytes themselves (kind "bytes")
     columns_dtype: Any = None  # dtype of the original column index (pandas >= 3 infers str for string labels)
 
-    def _open_table(self):
+    def _open_table(self) -> pa.Table:
         if self.kind == "file":
             stat = os.stat(self.path)
             if stat.st_uid != os.getuid() or stat.st_size != self.size:
@@ -118,7 +126,7 @@ class SharedHandle:
             raise RuntimeError("The shared data do not carry the token of this handle")
         return table
 
-    def read(self, columns=None):
+    def read(self, columns: Iterable[Hashable] | None = None) -> pd.DataFrame:
         """Return a DataFrame with the given columns (all by default, in the original order), the original
         index and dtypes. Only the buffers of those columns are read from the Arrow data."""
         columns = list(self.labels) if columns is None else list(columns)
@@ -160,7 +168,7 @@ class SharedFrame:
     :param tmp_dir: directory of the temp file (default: the system temp dir, outside the project)
     """
 
-    def __init__(self, df, use_ray=None, tmp_dir=None):
+    def __init__(self, df: pd.DataFrame, use_ray: bool | None = None, tmp_dir: str | None = None) -> None:
         if use_ray is None:
             import enb.parallel_ray  # pylint: disable=import-outside-toplevel
             use_ray = enb.parallel_ray.is_ray_enabled()
@@ -209,17 +217,17 @@ class SharedFrame:
             self._handle.path = path
             self._handle.size = os.path.getsize(path)
 
-    def handle(self):
+    def handle(self) -> SharedHandle:
         """Return the picklable :class:`SharedHandle` for the workers."""
         if self._closed:
             raise ValueError("The shared frame was closed")
         return self._handle
 
-    def read(self, columns=None):
+    def read(self, columns: Iterable[Hashable] | None = None) -> pd.DataFrame:
         """Read columns in this process (same as `handle().read`)."""
         return self.handle().read(columns)
 
-    def close(self):
+    def close(self) -> None:
         """Delete the temp file (if any). Safe to call several times."""
         self._closed = True
         path, self._path = self._path, None
@@ -231,14 +239,14 @@ class SharedFrame:
             atexit.unregister(self.close)
         self._handle.ref = None
 
-    def __enter__(self):
+    def __enter__(self) -> SharedFrame:
         return self
 
-    def __exit__(self, *exc_info):
+    def __exit__(self, *exc_info: object) -> Literal[False]:
         self.close()
         return False
 
-    def __del__(self):
+    def __del__(self) -> None:
         try:
             self.close()
         except Exception:  # pylint: disable=broad-except

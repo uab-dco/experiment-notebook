@@ -31,9 +31,13 @@ versions did) and `repr(dict)` of the dict form of the objects of object columns
 ``ast.literal_eval``. Old CSV files whose object cells are the `repr` of pickled bytes are never unpickled: those cells
 are treated as empty (the rows are recomputed when needed).
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/10/20"
 
+from typing import TYPE_CHECKING
 import ast
 import dataclasses
 import io
@@ -41,6 +45,11 @@ import pickle
 
 import numpy as np
 import pandas as pd
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from typing import IO, Any
+    from enb.atable import ColumnProperties
 
 #: Pickle protocol of the stored cells
 PROTOCOL = 4
@@ -62,22 +71,22 @@ class ColumnEncodingError(ValueError):
 class SafeUnpickler(pickle.Unpickler):
     """Unpickler that refuses to load any global that is not in its allow-list (a set of "module.qualname" strings)."""
 
-    def __init__(self, file, allowed_globals=()):
+    def __init__(self, file: IO[bytes], allowed_globals: Iterable[str] = ()) -> None:
         super().__init__(file)
         self.allowed_globals = frozenset(allowed_globals)
 
-    def find_class(self, module, name):
+    def find_class(self, module: str, name: str) -> Any:
         if f"{module}.{name}" in self.allowed_globals:
             return super().find_class(module, name)
         raise pickle.UnpicklingError(f"global {module}.{name} is forbidden")
 
 
-def safe_loads(data, allowed_globals=LITERAL_ALLOWED_GLOBALS):
+def safe_loads(data: bytes, allowed_globals: Iterable[str] = LITERAL_ALLOWED_GLOBALS) -> Any:
     """Like `pickle.loads`, but only the given globals ("module.qualname" strings) can be loaded."""
     return SafeUnpickler(io.BytesIO(data), allowed_globals=allowed_globals).load()
 
 
-def special_kind(properties):
+def special_kind(properties: ColumnProperties) -> str | None:
     """Return "ast" for columns with dict/iterable values, "object" for columns with an `object_class`,
     or None for the other columns."""
     if properties.has_ast_values:
@@ -87,11 +96,11 @@ def special_kind(properties):
     return None
 
 
-def _is_null(value):
+def _is_null(value: object) -> bool:
     return value is None or value is pd.NA or (isinstance(value, float) and value != value)
 
 
-def find_non_literal(value, path="value"):
+def find_non_literal(value: object, path: str = "value") -> tuple[str, object] | None:
     """Return (path, offending value) of the first part of value that is not a plain literal, or None."""
     if isinstance(value, _LITERAL_LEAVES):
         return None
@@ -110,7 +119,7 @@ def find_non_literal(value, path="value"):
     return path, value
 
 
-def _error(column, properties, ex, value=None):
+def _error(column: str, properties: ColumnProperties, ex: Exception | str, value: object = None) -> ColumnEncodingError:
     offending = find_non_literal(value) if value is not None else None
     detail = f" Offending part: {offending[0]} = {offending[1]!r} (type {type(offending[1]).__name__})." \
         if offending else ""
@@ -125,7 +134,7 @@ def _error(column, properties, ex, value=None):
         f"int, float, bool, None, complex), so it cannot be stored or loaded safely ({ex}).{detail}")
 
 
-def object_to_dict(value, column, properties):
+def object_to_dict(value: object, column: str, properties: ColumnProperties) -> dict:
     """Dict form of an object of an object column."""
     cls = properties.object_class
     if not isinstance(value, cls):
@@ -136,7 +145,7 @@ def object_to_dict(value, column, properties):
     return value.to_dict()
 
 
-def dict_to_object(data, column, properties):
+def dict_to_object(data: object, column: str, properties: ColumnProperties):
     """Rebuild an object of an object column from its dict form, with the declared class."""
     cls = properties.object_class
     if not isinstance(data, dict):
@@ -158,7 +167,7 @@ def _numpy_scalars_to_python(value):
     return value
 
 
-def encode_cell(value, column, properties):
+def encode_cell(value: object, column: str, properties: ColumnProperties) -> bytes:
     """Return the bytes stored for a (non-empty) cell value. Fail closed if the bytes could not be loaded back."""
     plain = object_to_dict(value, column, properties) if special_kind(properties) == "object" else value
     plain = _numpy_scalars_to_python(plain)
@@ -170,7 +179,7 @@ def encode_cell(value, column, properties):
     return data
 
 
-def decode_cell(data, column, properties):
+def decode_cell(data: bytes, column: str, properties: ColumnProperties) -> Any:
     """Return the value stored in a (non-empty) cell, loaded with the restricted loader."""
     try:
         plain = safe_loads(data)
@@ -183,7 +192,7 @@ def decode_cell(data, column, properties):
         raise _error(column, properties, ex) from ex
 
 
-def encode_special_column(series, column, properties):
+def encode_special_column(series: pd.Series, column: str, properties: ColumnProperties) -> pd.Series:
     """Series of values of a dict/list/object column -> Series of bytes (empty cells stay empty)."""
     result = series.map(lambda v: v if _is_null(v) else encode_cell(v, column, properties))
     if special_kind(properties) == "object":
@@ -202,20 +211,21 @@ def encode_special_column(series, column, properties):
     return result
 
 
-def decode_special_column(series, column, properties):
+def decode_special_column(series: pd.Series, column: str, properties: ColumnProperties) -> pd.Series:
     """Series of bytes (as stored) -> Series of values (empty cells stay NaN)."""
     return series.map(lambda b: np.nan if _is_null(b) else decode_cell(b, column, properties))
 
 
 # Text of the cells in CSV files
 
-def stored_to_csv_text(series, column, properties):
+def stored_to_csv_text(series: pd.Series, column: str, properties: ColumnProperties) -> pd.Series:
     """Series of stored bytes -> Series of the text of the CSV file: the repr of the value (dict/list columns) or of
     the dict form of the objects (object columns)."""
     return series.map(lambda b: np.nan if _is_null(b) else repr(safe_loads(b)))
 
 
-def csv_text_to_stored(series, column, properties, stats=None):
+def csv_text_to_stored(series: pd.Series, column: str, properties: ColumnProperties,
+                       stats: dict[str, int] | None = None) -> pd.Series:
     """Series of the text of the cells of a CSV file -> Series of the bytes to be stored (NaN for empty cells).
 
     :param stats: if not None, a dict where the number of cells ignored because they are in the legacy
@@ -223,7 +233,7 @@ def csv_text_to_stored(series, column, properties, stats=None):
     """
     kind = special_kind(properties)
 
-    def convert(text):
+    def convert(text) -> bytes | float:
         if _is_null(text):
             return np.nan
         try:

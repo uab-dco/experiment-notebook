@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Tools to execute functions in remote using the ray library
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2019/11/21"
 
+from typing import TYPE_CHECKING
 import os
 import sys
 import json
@@ -28,6 +32,10 @@ from . import config
 from .config import options
 from . import log
 from .log import logger
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+    from typing import Any
 
 # Ray is only expected to be available on linux nodes when clustering is desired.
 # pylint: disable=invalid-name
@@ -68,17 +76,17 @@ NODE_WAIT_SECONDS = 300
 MANAGED_PROJECT_DIR = "/work"
 
 
-def managed_head_ip():
+def managed_head_ip() -> str | None:
     """Return the address the head advertises if the remote nodes are started by `enb run` on the host, else None."""
     return os.environ.get(CLUSTER_HEAD_IP_VARIABLE) or None
 
 
-def remote_project_path():
+def remote_project_path() -> str:
     """Return the path of the project in the remote nodes (the same as in the head: they run the same image)."""
     return MANAGED_PROJECT_DIR
 
 
-def not_managed_message(csv_path):
+def not_managed_message(csv_path: str) -> str:
     """Return the error message for a script that selects a cluster CSV but was not started by `enb run`."""
     return (f"A cluster CSV is selected (ssh_cluster_csv_path={csv_path!r}, from --ssh_csv or --ssh_cluster_csv_path, "
             "or an .ini file), but this script was not started by `enb run`, which is the only way to use a cluster "
@@ -87,8 +95,10 @@ def not_managed_message(csv_path):
             "set ssh_cluster_csv_path = None) to run on this computer only.")
 
 
-def wait_until_nodes_joined(count_joined, count_failed, expected, timeout_seconds=NODE_WAIT_SECONDS,
-                            poll_seconds=2, sleep=time.sleep, now=time.time):
+def wait_until_nodes_joined(count_joined: Callable[[], int], count_failed: Callable[[], int], expected: int,
+                            timeout_seconds: float = NODE_WAIT_SECONDS, poll_seconds: float = 2,
+                            sleep: Callable[[float], object] = time.sleep,
+                            now: Callable[[], float] = time.time) -> tuple[int, int]:
     """Wait until `expected` nodes joined or failed to start (count_joined() + count_failed() >= expected), or the
     timeout expires. Return (joined, failed) at that moment."""
     deadline = now() + timeout_seconds
@@ -99,7 +109,7 @@ def wait_until_nodes_joined(count_joined, count_failed, expected, timeout_second
         sleep(poll_seconds)
 
 
-def is_ray_enabled():
+def is_ray_enabled() -> bool:
     """Return True if and only if ray is available and the current platform
     is one of the supported for ray clustering (currently only linux).
     """
@@ -147,14 +157,14 @@ def is_ray_enabled():
 COHORT_PREFIX = "cohort:"
 
 
-def filter_cohorts(pattern):
+def filter_cohorts(pattern: str) -> list[str] | None:
     """The names of the cohorts of a `cohort:` filter, or None if the filter is a regular expression."""
     if not pattern.startswith(COHORT_PREFIX):
         return None
     return [name.strip().removeprefix(COHORT_PREFIX).strip() for name in pattern.split("|")]
 
 
-def normalized_pattern(pattern):
+def normalized_pattern(pattern: str | None) -> str:
     """Return the node filter: empty or a lone `*` mean every dataset entry (`.*`); otherwise a `cohort:` filter or a
     regular expression. Raise ValueError if it is neither."""
     pattern = (pattern or "").strip()
@@ -177,12 +187,12 @@ def normalized_pattern(pattern):
     return pattern
 
 
-def default_pattern(pattern):
+def default_pattern(pattern: str | None) -> bool:
     """True if the filter allows every dataset entry."""
     return normalized_pattern(pattern) == ".*"
 
 
-def cluster_filters():
+def cluster_filters() -> list[dict[str, str]]:
     """Return the list of dicts (node_ip, pattern) of the remote nodes of the cluster, or [] if no node has a filter
     (or the cluster is not managed by `enb run`)."""
     try:
@@ -191,7 +201,7 @@ def cluster_filters():
         return []
 
 
-def group_resources(node_count, bit=None):
+def group_resources(node_count: int, bit: int | None = None) -> dict[str, int]:
     """Return the dict of custom ray resources of a node (bit is its position in the cluster CSV) or, if bit is
     None, of the head: one per subset of the remote nodes (the subsets that contain the node)."""
     if node_count > MAX_FILTERED_NODES:
@@ -201,7 +211,7 @@ def group_resources(node_count, bit=None):
             if bit is None or (mask >> bit) & 1}
 
 
-def dataset_relative_path(path):
+def dataset_relative_path(path: str) -> str:
     """Return `path` (a dataset entry) relative to the base dataset dir, with '/' as separator, trying also the real
     paths (the dataset dir is usually a symbolic link); `path` itself if it is not inside it."""
     base = options.base_dataset_dir
@@ -213,7 +223,7 @@ def dataset_relative_path(path):
     return path.replace(os.sep, "/")
 
 
-def path_matches(relative_path, pattern):
+def path_matches(relative_path: str, pattern: str | None) -> bool:
     """True if the regular expression (searched, not anchored) matches the path of the dataset entry relative to the
     base dataset dir, with '/' as separator, e.g. `raw/cohort2/landsat8_biome/scene.raw`. Alternatives can be joined with
     `|`, e.g. `mhdc|aviris_moffett`."""
@@ -224,7 +234,7 @@ def path_matches(relative_path, pattern):
 _cohort_files = {}
 
 
-def cohort_files(name):
+def cohort_files(name: str) -> set[str]:
     """The real paths of the files of the cohort `name` of the datasets that the script declared (enb.Dataset)."""
     datasets = enb.declarative.declared_datasets()
     key = (name, len(datasets))
@@ -238,7 +248,7 @@ def cohort_files(name):
     return _cohort_files[key]
 
 
-def entry_matches(path, pattern):
+def entry_matches(path: str, pattern: str) -> bool:
     """True if the node filter (see normalized_pattern) lets the node run the dataset entry `path`."""
     names = filter_cohorts(pattern)
     if names is None:
@@ -247,7 +257,7 @@ def entry_matches(path, pattern):
     return any(real in cohort_files(name) for name in names)
 
 
-def row_resources(index):
+def row_resources(index: object) -> dict[str, float] | None:
     """Return the custom ray resources that the row with the given index asks for, so that only the head and the
     nodes whose filter matches its dataset entry (the index, or its first element if it is a tuple or list) can run
     it; None if there is no restriction."""
@@ -285,7 +295,7 @@ LOW_SPACE_GB = 20
 STALE_SESSION_SECONDS = 3600
 
 
-def clean_stale_sessions(temp_dir=None):
+def clean_stale_sessions(temp_dir: str | None = None) -> int:
     """Remove the `session_*` folders of the ray temp dir that belong to ray instances that are not running anymore
     (they keep the objects they spilled to disk, and fill the disk if ray was killed). A folder is kept if it is the
     target of `session_latest`, was modified less than an hour ago, or any running process mentions it.
@@ -316,7 +326,7 @@ def clean_stale_sessions(temp_dir=None):
     return removed
 
 
-def warn_if_low_space(temp_dir=None):
+def warn_if_low_space(temp_dir: str | None = None) -> bool:
     """Warn, once, if the disk of the ray temp dir is almost full: ray spills objects there, and fails to create
     them when it is over 95% full. Return True if the warning was issued."""
     base = temp_dir or DEFAULT_RAY_TEMP_DIR
@@ -337,8 +347,9 @@ def warn_if_low_space(temp_dir=None):
     return True
 
 
-def head_start_command(ray_port, ray_port_count, node_ip=None, cpu_limit=None, resources=None, spread=False,
-                       temp_dir=None, object_store_gb=None):
+def head_start_command(ray_port: int, ray_port_count: int, node_ip: str | None = None, cpu_limit: int | None = None,
+                       resources: Mapping[str, float] | None = None, spread: bool = False, temp_dir: str | None = None,
+                       object_store_gb: float | None = None) -> str:
     """Return the `ray start --head` command line (a string) of the head node, with the options of the current
     ray command line: the port is the one of the head (GCS) and the rest of ports are consecutive, up to
     ray_port + ray_port_count - 1. node_ip is the address that the head advertises (ray decides if None). If spread
@@ -364,7 +375,7 @@ class HeadNode:
     remain active.
     """
 
-    def __init__(self, ray_port, ray_port_count):
+    def __init__(self, ray_port: int, ray_port_count: int) -> None:
         if not is_ray_enabled():
             raise RuntimeError(
                 "The ray module is not present or is not available. "
@@ -384,7 +395,7 @@ class HeadNode:
             random.choices(string.ascii_letters, k=128))
         self.address = managed_head_ip() or self.get_node_ip()
 
-    def start(self):
+    def start(self) -> None:
         """Start or restart a ray head node.
         """
         with logger.info_context("Stoping any previous instance of ray..."):
@@ -450,12 +461,12 @@ class HeadNode:
 
 
     @staticmethod
-    def _joined_nodes():
+    def _joined_nodes() -> int:
         """Number of nodes, besides the head, that are alive in the cluster."""
         return max(0, len([n for n in ray.nodes() if n.get("Alive")]) - 1)
 
     @staticmethod
-    def _failed_nodes():
+    def _failed_nodes() -> int:
         """Number of nodes that `enb run` could not start (it writes one address per line in a file)."""
         try:
             with open(os.environ[CLUSTER_FAILED_FILE_VARIABLE]) as failed_file:
@@ -463,7 +474,7 @@ class HeadNode:
         except (KeyError, OSError):
             return 0
 
-    def wait_for_managed_nodes(self, expected):
+    def wait_for_managed_nodes(self, expected: int) -> None:
         """Wait (up to NODE_WAIT_SECONDS) until the `expected` nodes that `enb run` starts joined the cluster, or
         were reported as failed, so that no chunk is dispatched before them. Warn about the nodes that are not
         there, and report the cluster."""
@@ -475,7 +486,7 @@ class HeadNode:
                         f"{NODE_WAIT_SECONDS} s). Going on without the rest.")
         logger.verbose(self.status_str)
 
-    def stop(self):
+    def stop(self) -> None:
         """Stop the ray head node. The remote nodes are stopped by `enb run`.
         """
         with logger.info_context("Disconnecting from ray"):
@@ -494,7 +505,7 @@ class HeadNode:
                     "Error stopping ray process. You might need to run `ray stop` manually.\n"
                     f"Command: {repr(invocation)}.\nOutput: {repr(output)}")
 
-    def get_node_ip(self):
+    def get_node_ip(self) -> str:
         """Adapted from https://stackoverflow.com/a/166589/992926.
         """
         assert not is_parallel_process()
@@ -506,7 +517,7 @@ class HeadNode:
             return self._head_node_address
 
     @property
-    def status_str(self):
+    def status_str(self) -> str:
         """Return a string reporting the status of the cluster"""
         cpu_str = f"{int(ray.cluster_resources()['CPU'])} virtual CPU cores"
         gpu_str = str(int(ray.cluster_resources()['GPU'])
@@ -515,7 +526,7 @@ class HeadNode:
         nodes = [n for n in ray.nodes() if n.get("Alive")]
         patterns = {f["node_ip"]: f["pattern"] for f in cluster_filters()}
 
-        def describe(node):
+        def describe(node: Mapping[str, Any]) -> str:
             restriction = patterns.get(node["NodeManagerAddress"])
             return (f"{node['NodeManagerAddress']} ({int(node['Resources'].get('CPU', 0))} CPUs"
                     + (f", only datasets matching {restriction}" if restriction
@@ -530,7 +541,7 @@ class HeadNode:
 _head_node = None
 
 
-def init_ray():
+def init_ray() -> None:
     """Initialize the ray cluster if it wasn't initialized before.
     """
     # pylint: disable=global-statement
@@ -555,14 +566,14 @@ def init_ray():
         options.head_address = _head_node.get_node_ip()
 
 
-def stop_ray():
+def stop_ray() -> None:
     """Stop the ray head node, if one is defined.
     """
     if _head_node is not None:
         _head_node.stop()
 
 
-def is_parallel_process():
+def is_parallel_process() -> bool:
     """Return True if and only if the call is made from a remote ray process,
     which can be running in the head node or any of the remote nodes (if any
     is present).
@@ -571,7 +582,7 @@ def is_parallel_process():
         options.worker_script_name)
 
 
-def is_remote_node():
+def is_remote_node() -> bool:
     """Return True if and only if the call is performed from a remote ray
     process running on a node different from the head.
     """
@@ -592,7 +603,7 @@ def is_remote_node():
 _shared_puts = {}
 
 
-def _put_shared(name, value):
+def _put_shared(name: str, value: object):
     """Return the reference to `value` in the object store, putting it only if the same object (or, for the options,
     an equal one) was not put under that name since the last :func:`clear_shared_puts`."""
     entry = _shared_puts.get(name)
@@ -603,13 +614,13 @@ def _put_shared(name, value):
     return reference
 
 
-def clear_shared_puts():
+def clear_shared_puts() -> None:
     """Forget the objects put once for many tasks (call it when a batch of tasks was submitted: the objects may
     change afterwards)."""
     _shared_puts.clear()
 
 
-def parallel_decorator(*args, **kwargs):
+def parallel_decorator(*args, **kwargs) -> Callable[[Callable], Any]:
     """Wrapper of the @`ray.remote` decorator that automatically updates
     enb.config.options for remote processes, so that they always access the
     intended configuration.
@@ -617,7 +628,7 @@ def parallel_decorator(*args, **kwargs):
     kwargs["num_cpus"] = kwargs["num_cpus"] if "num_cpus" in kwargs else 1
     kwargs["num_gpus"] = kwargs["num_gpus"] if "num_gpus" in kwargs else 0
 
-    def ray_remote_wrapper(f):
+    def ray_remote_wrapper(f: Callable):
         enb.logger.debug(f"Wrapping {f} with ray")
 
         def remote_method_wrapper(_opts, *a, **k):
@@ -639,7 +650,7 @@ def parallel_decorator(*args, **kwargs):
         class _WithOptions:
             """Calls `.ray_remote` of the function configured with the given ray options."""
 
-            def __init__(self, **options_kwargs):
+            def __init__(self, **options_kwargs) -> None:
                 self.ray_remote = method_proxy_options(**options_kwargs).remote
 
 
@@ -673,13 +684,13 @@ def parallel_decorator(*args, **kwargs):
     return ray_remote_wrapper
 
 
-def get(ids, **kwargs):
+def get(ids: Sequence, **kwargs) -> list:
     """Call ray's get method with the given arguments.
     """
     return ray.get(ids, **kwargs)
 
 
-def cluster_cpu_count():
+def cluster_cpu_count() -> int | None:
     """Return the total number of CPUs of the ray cluster (the head and all its nodes), or None if ray is not
     in use or not started yet."""
     if not _ray_present or not is_ray_enabled() or not ray.is_initialized():
@@ -690,7 +701,7 @@ def cluster_cpu_count():
         return None
 
 
-def nodes_snapshot():
+def nodes_snapshot() -> list[dict[str, Any]] | None:
     """Return a list with a dict per alive node of the ray cluster, the head first (then by name): `ip`, `hostname`,
     `name` (the address in the cluster CSV for the remote nodes, the host name for the head), `cpus`, `running` (CPUs in use
     now, i.e. the jobs) and `head`. Return None if ray is not in use, not started yet, or cannot be asked."""
@@ -724,12 +735,12 @@ def nodes_snapshot():
         return None
 
 
-def get_completed_pending_ids(ids, timeout=0):
+def get_completed_pending_ids(ids: Sequence, timeout: float = 0) -> tuple[list, list]:
     """Return the list of completed and pending ids.
     """
     return ray.wait(ids, num_returns=len(ids), timeout=timeout)
 
-def chdir_project_root():
+def chdir_project_root() -> None:
     """When invoked, it changes the current working dir to the project's root. It will be
     the remote mount point if the node is remote, otherwise the directory containing
     the invoking script.
@@ -739,7 +750,7 @@ def chdir_project_root():
     elif not enb.is_enb_cli:
         os.chdir(options.project_root)
 
-def fix_imports():
+def fix_imports() -> None:
     """An environment variable is passed to the children processes for them
     to be able to import all modules that were imported after loading enb.
     This prevents the remote functions to fail the deserialization process

@@ -3,9 +3,13 @@
 
 This module does not and should not import anything from enb, so that other
 modules may use misc tools at definition time."""
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2021/07/11"
 
+from typing import TYPE_CHECKING
 import re
 import gc
 import ctypes
@@ -15,8 +19,16 @@ import socket
 import time
 import rich
 
+if TYPE_CHECKING:
+    import argparse
+    from collections.abc import Callable
+    from types import FrameType
+    from typing import TypeVar
 
-def get_defining_class_name(method):
+    T = TypeVar("T")
+
+
+def get_defining_class_name(method: Callable) -> str | None:
     """Return the name of the class of which f is a method, or None if not
     bound to any class.
     """
@@ -26,7 +38,7 @@ def get_defining_class_name(method):
         return None
 
 
-def remove_argparse_action(parser, action):
+def remove_argparse_action(parser: argparse.ArgumentParser, action: argparse.Action) -> None:
     """Entirely remove an action from a parser, from its subparsers and
     groups if it exists. Adapted from https://stackoverflow.com/a/49753634.
     """
@@ -81,7 +93,7 @@ def remove_argparse_action(parser, action):
                 var_group_actions.remove(group_action)
 
 
-def split_camel_case(camel_string):
+def split_camel_case(camel_string: str) -> str:
     """Split a camel case string like ThisIsAClass into a string like "This
     Is A Class".
     """
@@ -89,7 +101,7 @@ def split_camel_case(camel_string):
         re.findall(r"[A-Z](?:[a-z]+|[A-Z]*(?=[A-Z]|$))", camel_string))
 
 
-def get_all_subclasses(*base_classes):
+def get_all_subclasses(*base_classes: type[T]) -> set[type[T]]:
     """Return a set of all subclasses of the classes in base_classes,
     which have been defined at this point.
 
@@ -98,7 +110,7 @@ def get_all_subclasses(*base_classes):
     :param base_classes: the list of classes for which subclasses are to be found
     """
 
-    def get_subclasses_recursive(cls):
+    def get_subclasses_recursive(cls: type[T]) -> set[type[T]]:
         direct_subclasses = set(cls.__subclasses__())
         recursive_subclasses = set()
         for subclass in direct_subclasses:
@@ -139,7 +151,7 @@ class ExposedProperty:
     """
 
     # pylint: disable=too-few-public-methods
-    def __init__(self, instance, property_name):
+    def __init__(self, instance: object, property_name: str) -> None:
         self.property_name = property_name
         self.instance = instance
 
@@ -157,20 +169,20 @@ class CircularList(list):
         return super().__getitem__(item % len(self))
 
 
-def class_to_fqn(cls):
+def class_to_fqn(cls: type) -> str:
     """Given a class (type instance), return its fully qualified name (FQN).
     """
     return f"{str(cls.__module__) + '.' if cls.__module__ is not None else ''}" \
            f"{cls.__name__}"
 
 
-def escape_latex(s):
+def escape_latex(s: str) -> str:
     """Return a latex-scaped version of string s.
     """
     return s.replace("\\", "\\\\").replace("_", r"\_").replace(r"%", r"\%").replace(r"&", r"\&")
 
 
-def get_node_ip():
+def get_node_ip() -> str:
     """Get the current IP address of this node.
     """
     soc = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -180,19 +192,19 @@ def get_node_ip():
     return address
 
 
-def get_node_name():
+def get_node_name() -> str:
     """Get the host name of this node. Alias for `socket.gethostname`.
     """
     return socket.gethostname()
 
 
-def capture_usr1():
+def capture_usr1() -> None:
     """Capture the reception of a USR1 signal into pdb.
 
     From http://blog.devork.be/2009/07/how-to-bring-running-python-program.html.
     """
 
-    def handle_pdb(sig, frame):
+    def handle_pdb(sig: int, frame: FrameType | None) -> None:
         # pylint: disable=unused-argument
         print("\n" * 2)
         print("Captured USR1 signal! Activating pdb...")
@@ -211,35 +223,35 @@ class BootstrapLogger:
     (within the config submodule).
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         from .config.aoptions import Options
         self.options = Options()
         self.console = rich.console.Console(highlight=False, markup=False)
 
-    def log(self, *args, style=None, **kwargs):
+    def log(self, *args: object, style: str | None = None, **kwargs) -> None:
         self.console.print(*args, **kwargs, style=style, highlight=False, markup=False)
 
-    def core(self, *args, **kwargs):
+    def core(self, *args: object, **kwargs) -> None:
         self.log(*args, **kwargs, style="#28c9ff on #000000")
 
-    def error(self, *args, **kwargs):
+    def error(self, *args: object, **kwargs) -> None:
         self.log(*args, **kwargs, style="#ff5255 on #000000")
 
-    def warn(self, *args, **kwargs):
+    def warn(self, *args: object, **kwargs) -> None:
         self.log(*args, **kwargs, style="#ffca4f on #000000")
 
-    def message(self, *args, **kwargs):
+    def message(self, *args: object, **kwargs) -> None:
         self.log(*args, **kwargs, style="#28c9ff on #000000")
 
-    def verbose(self, *args, **kwargs):
+    def verbose(self, *args: object, **kwargs) -> None:
         if self.options.verbose >= 1:
             self.log(*args, **kwargs, style="#c8ffc8 on #000000")
 
-    def info(self, *args, **kwargs):
+    def info(self, *args: object, **kwargs) -> None:
         if self.options.verbose >= 2:
             self.log(*args, **kwargs, style="#afffbe on #000000")
 
-    def debug(self, *args, **kwargs):
+    def debug(self, *args: object, **kwargs) -> None:
         if self.options.verbose >= 3:
             self.log(*args, **kwargs, style="#909090 on #000000")
 
@@ -251,7 +263,7 @@ RELEASE_GROWTH_FACTOR = 1.5
 _rss_after_last_release = [0]
 
 
-def release_free_memory(force=False):
+def release_free_memory(force: bool = False) -> bool:
     """Give back to the operating system the memory that this process has freed but its allocator keeps (glibc
     keeps the arenas of big numpy arrays): long-lived pool workers that processed a big row would otherwise keep
     its peak for the next ones. It is a no-op (and cheap) unless the resident memory of the process is at least

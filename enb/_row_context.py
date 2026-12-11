@@ -5,18 +5,26 @@ The cache is not kept in a module global: dill serializes the state of enb's mod
 the column functions, and unpickling a context (or an object returned by a worker) replaces those
 globals. It is kept as an attribute of the sys module, which is always serialized by reference.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2023/03/01"
 
+from typing import TYPE_CHECKING
 import copy
 import sys
 
 import dill
 
+if TYPE_CHECKING:
+    import pandas as pd
+    from enb.atable import ATable
+
 _CACHE_ATTRIBUTE = "_enb_row_context_cache"
 
 
-def get_context(context_path, context_token, reuse):
+def get_context(context_path: str, context_token: str, reuse: bool) -> tuple[ATable, list[tuple], pd.DataFrame]:
     """Return (atable_instance, column_fun_tuples, empty_df) for a chunk. The context file is read once
     per worker and chunk.
 

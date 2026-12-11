@@ -5,9 +5,13 @@
 It uses only symbols from .misc and .reporting, but no other module in enb. What is logged goes to the reporters of
 `enb.reporting.Reporters.log`, of which :class:`ConsoleLogReporter` prints to the console.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __date__ = "2021/08/13"
 
+from typing import TYPE_CHECKING
 import contextlib
 import sys
 import time
@@ -21,6 +25,10 @@ from .misc import Singleton
 from . import config
 from . import reporting
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+    from typing import IO, Any
+
 
 class LogLevel:
     """Each of the available logging levels is an instance of this class. A
@@ -30,7 +38,8 @@ class LogLevel:
 
     # pylint: disable=too-few-public-methods,too-many-instance-attributes
 
-    def __init__(self, name, priority=0, prefix=None, help_message=None, style=None):
+    def __init__(self, name: str, priority: int = 0, prefix: str | None = None, help_message: str | None = None,
+                 style: str | None = None) -> None:
         """
         :param priority: minimum priority level needed to show this level.
         :param name: unique name for the level.
@@ -51,7 +60,7 @@ class LogLevel:
             self.prefix = f"[{name[0].upper()}] "
         self.style = style
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{self.__class__.__name__}({self.name}:{self.priority})"
 
 
@@ -59,13 +68,13 @@ class ConsoleLogReporter(reporting.Reporter):
     """The reporter that prints the log messages to the console, through the console of the live progress box if one
     is shown."""
 
-    def __init__(self, logger_instance):
+    def __init__(self, logger_instance: Logger) -> None:
         self.logger = logger_instance
         # Level and end of the last message printed
         self.last_end = None
         self.last_level = None
 
-    def on_log(self, message):
+    def on_log(self, message: reporting.LogMessage) -> None:
         logger_instance = self.logger
         level = logger_instance.name_to_level[message.level]
         file = message.file or sys.stdout
@@ -150,7 +159,7 @@ class Logger(metaclass=Singleton):
     # Style for the version part in the banner
     banner_enb_version_style = "#9b5ccb bold"
 
-    def __init__(self):
+    def __init__(self) -> None:
         # Available logging levels and their intended usage
         self.levels = [
             LogLevel("core",
@@ -221,15 +230,16 @@ class Logger(metaclass=Singleton):
         self._is_parallel_process = None
         self._is_ray_enabled = None
 
-    def levels_by_priority(self):
+    def levels_by_priority(self) -> list[LogLevel]:
         """Return a list of the available levels, sorted from higher to lower
         priority.
         """
         return sorted(self.name_to_level.values(),
                       key=lambda level: level.priority)
 
-    def log(self, msg, level, end="\n", file=None, markup=False, highlight=False, style=None,
-            rule=False, rule_kwargs=None):
+    def log(self, msg: object, level: LogLevel, end: str = "\n", file: IO[str] | None = None, markup: bool = False,
+            highlight: bool = False, style: str | None = None, rule: bool = False,
+            rule_kwargs: dict[str, Any] | None = None) -> None:
         """Conditionally log a message given its level. It only shares "end"
         with builtins.print as keyword argument.
 
@@ -245,7 +255,7 @@ class Logger(metaclass=Singleton):
         :param rule_kwargs: if rule_kwargs is True, these parameters are passed to console.rule
         """
         # pylint: disable=too-many-arguments
-        def make_message():
+        def make_message() -> reporting.LogMessage:
             return reporting.LogMessage(
                 text=f"{msg}", level=level.name, priority=level.priority, end=end, time=time.time(), markup=markup,
                 highlight=highlight, style=style or level.style, rule=rule, rule_options=dict(rule_kwargs or {}),
@@ -260,7 +270,7 @@ class Logger(metaclass=Singleton):
             self._last_end = end
             self._last_level = level
 
-    def show_banner(self, level=None):
+    def show_banner(self, level: LogLevel | None = None) -> None:
         """Shows the enb banner, including the current version.
 
         :param level: the priority level with which the banner is shown. If None, verbose is used by default.
@@ -285,7 +295,7 @@ class Logger(metaclass=Singleton):
         self.log("", level=level)
 
     @property
-    def is_parallel_process(self):
+    def is_parallel_process(self) -> Callable[[], bool]:
         """Lazy property to determine whether this is currently a parallel process.
         """
         if self._is_parallel_process:
@@ -296,7 +306,7 @@ class Logger(metaclass=Singleton):
         return is_parallel_process
 
     @property
-    def is_ray_enabled(self):
+    def is_ray_enabled(self) -> Callable[[], bool]:
         """Lazy property to determine whether ray is available and enabled.
         """
         if self._is_ray_enabled:
@@ -306,7 +316,7 @@ class Logger(metaclass=Singleton):
             self._is_ray_enabled = is_ray_enabled
         return is_ray_enabled
 
-    def core(self, msg, **kwargs):
+    def core(self, msg: object, **kwargs) -> None:
         """A message of "core" level.
 
         :param kwargs: optional arguments passed to self.log (must be
@@ -314,7 +324,7 @@ class Logger(metaclass=Singleton):
         """
         self.log(msg=msg, level=self.level_core, **kwargs)
 
-    def error(self, msg, **kwargs):
+    def error(self, msg: object, **kwargs) -> None:
         """Log an error message.
 
         :param kwargs: optional arguments passed to self.log (must be
@@ -322,7 +332,7 @@ class Logger(metaclass=Singleton):
         """
         self.log(msg=msg, level=self.level_error, **kwargs)
 
-    def warn(self, msg, **kwargs):
+    def warn(self, msg: object, **kwargs) -> None:
         """Log a warning message.
 
         :param kwargs: optional arguments passed to self.log (must be
@@ -330,7 +340,7 @@ class Logger(metaclass=Singleton):
         """
         self.log(msg=msg, level=self.level_warn, **kwargs)
 
-    def message(self, msg, **kwargs):
+    def message(self, msg: object, **kwargs) -> None:
         """Log a regular console message.
 
         :param kwargs: optional arguments passed to self.log (must be
@@ -338,7 +348,7 @@ class Logger(metaclass=Singleton):
         """
         self.log(msg=msg, level=self.level_message, **kwargs)
 
-    def verbose(self, msg, **kwargs):
+    def verbose(self, msg: object, **kwargs) -> None:
         """Log a verbose console message.
 
         :param kwargs: optional arguments passed to self.log (must be
@@ -346,7 +356,7 @@ class Logger(metaclass=Singleton):
         """
         self.log(msg=msg, level=self.level_verbose, **kwargs)
 
-    def info(self, msg, **kwargs):
+    def info(self, msg: object, **kwargs) -> None:
         """Log an extra-informative console message.
 
         :param kwargs: optional arguments passed to self.log (must be
@@ -354,7 +364,7 @@ class Logger(metaclass=Singleton):
         """
         self.log(msg=msg, level=self.level_info, **kwargs)
 
-    def debug(self, msg, **kwargs):
+    def debug(self, msg: object, **kwargs) -> None:
         """Log a debug trace.
 
         :param kwargs: optional arguments passed to self.log (must be
@@ -363,8 +373,8 @@ class Logger(metaclass=Singleton):
         self.log(msg=msg, level=self.level_debug, **kwargs)
 
     @contextlib.contextmanager
-    def log_context(self, msg, level, sep="...", msg_after=None,
-                    show_duration=True):
+    def log_context(self, msg: str, level: LogLevel, sep: str = "...", msg_after: str | None = None,
+                    show_duration: bool = True) -> Iterator[None]:
         """Log a message before executing the `with` block code, run the
         block, and log another message when the block is completed. The
         message given the selected priority level, and is only displayed
@@ -403,7 +413,8 @@ class Logger(metaclass=Singleton):
         msg_after += "." if msg_after[-1] != "." else ""
         self.log(msg=msg_after, level=level)
 
-    def core_context(self, msg, sep="...", msg_after=None, show_duration=True):
+    def core_context(self, msg: str, sep: str = "...", msg_after: str | None = None,
+                     show_duration: bool = True) -> contextlib.AbstractContextManager[None]:
         """Logging context of core priority.
 
         :param msg: Message to show before starting the code block.
@@ -417,8 +428,8 @@ class Logger(metaclass=Singleton):
                                 sep=sep, msg_after=msg_after,
                                 show_duration=show_duration)
 
-    def message_context(self, msg, sep="...", msg_after=None,
-                        show_duration=True):
+    def message_context(self, msg: str, sep: str = "...", msg_after: str | None = None,
+                        show_duration: bool = True) -> contextlib.AbstractContextManager[None]:
         """Logging context of message priority.
 
         :param msg: Message to show before starting the code block.
@@ -432,8 +443,8 @@ class Logger(metaclass=Singleton):
                                 sep=sep, msg_after=msg_after,
                                 show_duration=show_duration)
 
-    def verbose_context(self, msg, sep="...", msg_after=None,
-                        show_duration=True):
+    def verbose_context(self, msg: str, sep: str = "...", msg_after: str | None = None,
+                        show_duration: bool = True) -> contextlib.AbstractContextManager[None]:
         """Logging context of verbose priority.
 
         :param msg: Message to show before starting the code block.
@@ -447,7 +458,8 @@ class Logger(metaclass=Singleton):
                                 sep=sep, msg_after=msg_after,
                                 show_duration=show_duration)
 
-    def info_context(self, msg, sep="...", msg_after=None, show_duration=True):
+    def info_context(self, msg: str, sep: str = "...", msg_after: str | None = None,
+                     show_duration: bool = True) -> contextlib.AbstractContextManager[None]:
         """Logging context of info priority.
 
         :param msg: Message to show before starting the code block.
@@ -461,7 +473,8 @@ class Logger(metaclass=Singleton):
                                 sep=sep, msg_after=msg_after,
                                 show_duration=show_duration)
 
-    def debug_context(self, msg, sep="...", msg_after=None, show_duration=True):
+    def debug_context(self, msg: str, sep: str = "...", msg_after: str | None = None,
+                      show_duration: bool = True) -> contextlib.AbstractContextManager[None]:
         """Logging context of debug priority.
 
         :param msg: Message to show before starting the code block.
@@ -475,7 +488,7 @@ class Logger(metaclass=Singleton):
                                 sep=sep, msg_after=msg_after,
                                 show_duration=show_duration)
 
-    def level_active(self, name, **kwargs):
+    def level_active(self, name: str | LogLevel, **kwargs) -> bool:
         """Return True if and only if the given name corresponds to a level
         with priority sufficient given self.min_priority_level.
         """
@@ -485,7 +498,7 @@ class Logger(metaclass=Singleton):
         return self.name_to_level[name].priority <= self.selected_log_level.priority
 
     @property
-    def core_active(self):
+    def core_active(self) -> bool:
         """Return True if and only if the core level is currently active,
         i.e., the current `self.min_priority_level` has a greater or equal
         priority value than the core level.
@@ -493,7 +506,7 @@ class Logger(metaclass=Singleton):
         return self.level_active("core")
 
     @property
-    def error_active(self):
+    def error_active(self) -> bool:
         """Return True if and only if the error level is currently active,
         i.e., the current `self.min_priority_level` has a greater or equal
         priority value than the error level.
@@ -501,7 +514,7 @@ class Logger(metaclass=Singleton):
         return self.level_active("error")
 
     @property
-    def warn_active(self):
+    def warn_active(self) -> bool:
         """Return True if and only if the warn level is currently active,
         i.e., the current `self.min_priority_level` has a greater or equal
         priority value than the warn level.
@@ -509,7 +522,7 @@ class Logger(metaclass=Singleton):
         return self.level_active("warn")
 
     @property
-    def message_active(self):
+    def message_active(self) -> bool:
         """Return True if and only if the message level is currently active,
         i.e., the current `self.min_priority_level` has a greater or equal
         priority value than the message level.
@@ -517,7 +530,7 @@ class Logger(metaclass=Singleton):
         return self.level_active("message")
 
     @property
-    def verbose_active(self):
+    def verbose_active(self) -> bool:
         """Return True if and only if the verbose level is currently active,
         i.e., the current `self.min_priority_level` has a greater or equal
         priority value than the verbose level.
@@ -525,7 +538,7 @@ class Logger(metaclass=Singleton):
         return self.level_active("verbose")
 
     @property
-    def info_active(self):
+    def info_active(self) -> bool:
         """Return True if and only if the info level is currently active,
         i.e., the current `self.min_priority_level` has a greater or equal
         priority value than the info level.
@@ -533,14 +546,14 @@ class Logger(metaclass=Singleton):
         return self.level_active("info")
 
     @property
-    def debug_active(self):
+    def debug_active(self) -> bool:
         """Return True if and only if the debug level is currently active,
         i.e., the current `self.min_priority_level` has a greater or equal
         priority value than the debug level.
         """
         return self.level_active("debug")
 
-    def report_level_status(self):
+    def report_level_status(self) -> str:
         """:return: a string reporting the present logging levels and whether
           or not they are active.
         """
@@ -553,7 +566,7 @@ class Logger(metaclass=Singleton):
 
     _level_aliases = {"warning": "warn", "informative": "info"}
 
-    def get_level(self, name, lower_priority=0):
+    def get_level(self, name: str, lower_priority: float = 0) -> LogLevel:
         """If lower_priority is 0, return the logging level associated with
         the name passed as argument. Otherwise, the aforementioned level's
         priority is lowered by that numeric amount (positive values means
@@ -578,13 +591,13 @@ class Logger(metaclass=Singleton):
 
         return base_level
 
-    def print_to_log(self, *args, sep=" ", end="\n", file=None):
+    def print_to_log(self, *args: object, sep: str = " ", end: str = "\n", file: IO[str] | None = None) -> None:
         """Method used to substitute print if configured to do so.
         If file is None, then sys.stdout is used by default.
         """
         self.message(f"{sep.join((str(a) for a in args))}", end=end, file=file)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{self.__class__.__name__}(selected={self.selected_log_level})"
 
 
