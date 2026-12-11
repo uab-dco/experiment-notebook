@@ -9,9 +9,13 @@ Subclasses of this table can be created adding extra columns.
 The `experiment.CompressionExperiment` class takes an instance of
 `FilePropertiesTable` to know what files the experiment should be run on.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2019/09/18"
 
+from typing import TYPE_CHECKING
 import collections
 import os
 import hashlib
@@ -21,6 +25,11 @@ import enb
 from enb import atable
 from enb.atable import get_canonical_path
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+    import pandas as pd
+    from enb.declarative import Cohort, Dataset
+
 options = enb.config.options
 
 # Hash algorithm used to verify file integrity
@@ -29,14 +38,14 @@ HASH_ALGORITHM = "sha256"
 
 # pylint: disable=no-self-use
 
-def _is_inside_dir(path, base):
+def _is_inside_dir(path: str, base: str) -> bool:
     """True if path is base itself or is inside it (the prefix must end at a directory boundary,
     e.g., /x/orig2/f is not inside /x/orig)."""
     base = base.rstrip(os.sep)
     return path == base or path.startswith(base + os.sep)
 
 
-def _replace_base_dir(path, old_base, new_base):
+def _replace_base_dir(path: str, old_base: str, new_base: str) -> str:
     """Replace the leading directory old_base of path with new_base (only if path is inside old_base,
     and only the leading occurrence). Otherwise path is returned unchanged."""
     if not _is_inside_dir(path, old_base):
@@ -54,16 +63,17 @@ class FilePropertiesTable(atable.ATable):
     dataset_file_extension = "raw"
 
     @property
-    def dataset_files_extension(self):
+    def dataset_files_extension(self) -> str:
         """Deprecated typo: will be removed in a future version."""
         return self.dataset_file_extension
 
     @dataset_files_extension.setter
-    def dataset_files_extension(self, value):
+    def dataset_files_extension(self, value: str) -> None:
         """Deprecated typo: will be removed in a future version."""
         self.dataset_file_extension = value
 
-    def __init__(self, csv_support_path=None, base_dir=None, dataset=None):
+    def __init__(self, csv_support_path: str | None = None, base_dir: str | None = None,
+                 dataset: Dataset | Cohort | None = None) -> None:
         """
         :param dataset: if not None, an :class:`enb.Dataset` or one of its cohorts: `get_df()` then describes
           its files (otherwise, the files with `dataset_file_extension` in `base_dir`).
@@ -74,8 +84,9 @@ class FilePropertiesTable(atable.ATable):
         self.base_dir = base_dir if base_dir is not None \
             else options.base_dataset_dir
 
-    def get_df(self, target_indices=None, fill=True,
-               overwrite=None, chunk_size=None, all=False):
+    def get_df(self, target_indices: Iterable[str] | None = None, fill: bool | None = True,
+               overwrite: bool | int | None = None, chunk_size: int | None = None,
+               all: bool = False) -> pd.DataFrame | None:
         # pylint: disable=too-many-arguments
         if all:
             return super().get_df(target_indices=target_indices, fill=fill, all=True)
@@ -93,7 +104,7 @@ class FilePropertiesTable(atable.ATable):
                               fill=fill, overwrite=overwrite,
                               chunk_size=chunk_size)
 
-    def get_relative_path(self, file_path):
+    def get_relative_path(self, file_path: str) -> str:
         """Get the relative path. Overwritten to handle the versioned path.
         """
         file_path = os.path.abspath(file_path)
@@ -104,7 +115,7 @@ class FilePropertiesTable(atable.ATable):
         return file_path
 
     @atable.column_function("corpus", label="Corpus name")
-    def set_corpus(self, file_path, row):
+    def set_corpus(self, file_path: str, row: pd.Series) -> None:
         """Store the corpus name of a data sample.
         By default, it is the name of the folder in which the sample is stored.
 
@@ -116,7 +127,7 @@ class FilePropertiesTable(atable.ATable):
             else os.path.basename(os.path.dirname(os.path.abspath(file_path)))
 
     @atable.column_function("size_bytes", label="File size (bytes)")
-    def set_file_size(self, file_path, row):
+    def set_file_size(self, file_path: str, row: pd.Series) -> None:
         """Store the original file size in row.
         :param file_path: path to the file to analyze
         :param row: dictionary of previously computed values for this file_path
@@ -126,7 +137,7 @@ class FilePropertiesTable(atable.ATable):
 
     @atable.column_function(hash_field_name,
                             label=f"{hash_field_name} hex digest")
-    def set_hash_digest(self, file_path, row):
+    def set_hash_digest(self, file_path: str, row: pd.Series) -> None:
         """Store the hexdigest of file_path's contents, using hash_algorithm as configured.
         :param file_path: path to the file to analyze.
         :param row: dictionary of previously computed values for this file_path (to speed up derived values).
@@ -144,11 +155,11 @@ class FileVersionTable(FilePropertiesTable):
     other classes and can apply more complex versioning.
     """
 
-    def __init__(self, version_base_dir, version_name="",
-                 original_properties_table=None,
-                 original_base_dir=None,
-                 csv_support_path=None,
-                 check_generated_files=True):
+    def __init__(self, version_base_dir: str, version_name: str = "",
+                 original_properties_table: FilePropertiesTable | None = None,
+                 original_base_dir: str | None = None,
+                 csv_support_path: str | None = None,
+                 check_generated_files: bool = True) -> None:
         """
         :param version_base_dir: path to the versioned base directory
           (versioned directories preserve names and structure within
@@ -199,7 +210,7 @@ class FileVersionTable(FilePropertiesTable):
             "version_time"]
         self.column_to_properties = column_to_properties
 
-    def version(self, input_path, output_path, row):
+    def version(self, input_path: str, output_path: str, row: pd.Series) -> float | None:
         """Create a version of input_path and write it into output_path.
 
         :param input_path: path to the file to be versioned
@@ -212,7 +223,7 @@ class FileVersionTable(FilePropertiesTable):
         """
         raise NotImplementedError
 
-    def get_default_target_indices(self):
+    def get_default_target_indices(self) -> list[str]:
         """Get the list of samples in self.original_base_dir and its
         subdirs that have extension `self.dataset_files_extension`.
         """
@@ -220,7 +231,7 @@ class FileVersionTable(FilePropertiesTable):
             base_dataset_dir=self.original_base_dir,
             ext=self.dataset_files_extension)
 
-    def original_to_versioned_path(self, original_path):
+    def original_to_versioned_path(self, original_path: str) -> str:
         """Get the path of the versioned file corresponding to original_path.
         This function will replicate the folder structure within
         self.original_base_dir.
@@ -251,7 +262,8 @@ class FileVersionTable(FilePropertiesTable):
 
         return versioned_path
 
-    def get_df(self, target_indices=None, fill=True, overwrite=None):
+    def get_df(self, target_indices: Iterable[str] | None = None, fill: bool | None = True,
+               overwrite: bool | int | None = None) -> pd.DataFrame | None:
         """Create a version of target_indices (which must all be contained in
         self.original_base_dir) into self.version_base_dir. Then return a
         pandas DataFrame containing all given indices and defined columns. If
@@ -280,14 +292,14 @@ class FileVersionTable(FilePropertiesTable):
             target_indices=target_indices, overwrite=overwrite)
 
     @atable.column_function("original_file_path")
-    def set_original_file_path(self, file_path, row):
+    def set_original_file_path(self, file_path: str, row: pd.Series) -> None:
         """Store the path of the original path being versioned.
         """
         row[_column_name] = get_canonical_path(
             _replace_base_dir(file_path, self.version_base_dir, self.original_base_dir))
 
     @atable.column_function("version_time", label="Versioning time (s)")
-    def set_version_time(self, file_path, row):
+    def set_version_time(self, file_path: str, row: pd.Series) -> None:
         """Run `self.version()` and store the wall version time.
         """
         output_path = self.original_to_versioned_path(original_path=file_path)
@@ -303,14 +315,14 @@ class FileVersionTable(FilePropertiesTable):
                             f"versioned path {file_path}->{output_path}")
         row[_column_name] = (time.time_ns() - time_before) / 1e9
 
-    def column_version_name(self, file_path, row):
+    def column_version_name(self, file_path: str, row: pd.Series) -> str:
         """Automatically add the version name as a column
         """
         # pylint: disable=unused-argument
         return self.version_name
 
     @atable.redefines_column
-    def set_corpus(self, file_path, row):
+    def set_corpus(self, file_path: str, row: pd.Series) -> None:
         file_path = os.path.abspath(os.path.realpath(file_path))
         if options.base_dataset_dir is not None:
             file_dir = os.path.dirname(file_path)

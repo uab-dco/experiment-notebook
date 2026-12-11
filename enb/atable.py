@@ -202,9 +202,13 @@ to obtain simething similar to::
     ('ab cab cab c',)          ab cab cab c           12      AB CAB CAB C  {'first': 'a', 'last': 'c'}           3             0
     ('ab cab cab cab c',)  ab cab cab cab c           16  AB CAB CAB CAB C  {'first': 'a', 'last': 'c'}           4             0
 """  # pylint: disable=line-too-long
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2019/09/19"
 
+from typing import TYPE_CHECKING
 import numbers
 import numpy as np
 import re
@@ -239,13 +243,22 @@ import enb.ram_budget
 from enb.config import options
 from enb.misc import get_defining_class_name
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
+    from contextlib import AbstractContextManager
+    from typing import Any, Literal, TypeVar
+    from enb.declarative import Cohort, Dataset
+    from enb.persistence_store import ParquetStore
+    from enb.reporting import Reporter, Status, TableProgress
+    F = TypeVar("F", bound=Callable[..., Any])
+
 
 class CorruptedTableError(Exception):
     """Raised when a table is Corrupted, e.g., when loading a
     CSV with missing indices.
     """
 
-    def __init__(self, atable, ex=None, msg=None):
+    def __init__(self, atable: ATable | None, ex: BaseException | None = None, msg: str | None = None) -> None:
         """
         :param msg: message describing the error that took place
         """
@@ -254,13 +267,13 @@ class CorruptedTableError(Exception):
         self.ex = ex
         self.msg = msg
 
-    def __str__(self):
+    def __str__(self) -> str:
         attribute_strings = []
         for k, v in sorted(self.__dict__.items()):
             attribute_strings.append(f"{k}={repr(v)}")
         return f"{self.__class__.__name__}({', '.join(attribute_strings)})"
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return self.__str__()
 
 
@@ -268,8 +281,9 @@ class ColumnFailedError(CorruptedTableError):
     """Raised when a function failed to fill a column.
     """
 
-    def __init__(self, atable=None, index=None, column=None, msg=None, ex=None,
-                 exception_list=None):
+    def __init__(self, atable: ATable | None = None, index: object = None, column: str | None = None,
+                 msg: str | None = None, ex: BaseException | None = None,
+                 exception_list: Iterable[BaseException] | None = None) -> None:
         """
         :param atable: atable instance that originated the problem
         :param column: column where the problem happened
@@ -284,7 +298,7 @@ class ColumnFailedError(CorruptedTableError):
         self.column = column
         self.exception_list = list(exception_list)
 
-    def __str__(self):
+    def __str__(self) -> str:
         parts = []
         if self.exception_list:
             parts.append(f"{len(self.exception_list)} related exceptions")
@@ -329,20 +343,20 @@ class ColumnProperties:
 
     # pylint: disable=too-many-instance-attributes
 
-    def __init__(self, name, fun=None, label=None,
-                 plot_min=None, plot_max=None,
-                 semilog_x=False, semilog_y=False,
-                 semilog_x_base=10, semilog_y_base=10,
-                 hist_label=None, hist_min=None, hist_max=None,
-                 hist_bin_width=None,
-                 has_dict_values=False,
-                 has_iterable_values=False,
-                 has_object_values=False,
-                 object_class=None,
-                 persistent=True,
-                 nan_is_valid=False,
-                 hist_label_dict=None,
-                 **extra_attributes):
+    def __init__(self, name: str, fun: Callable | None = None, label: str | None = None,
+                 plot_min: float | None = None, plot_max: float | None = None,
+                 semilog_x: bool = False, semilog_y: bool = False,
+                 semilog_x_base: float = 10, semilog_y_base: float = 10,
+                 hist_label: str | None = None, hist_min: float | None = None, hist_max: float | None = None,
+                 hist_bin_width: float | None = None,
+                 has_dict_values: bool = False,
+                 has_iterable_values: bool = False,
+                 has_object_values: bool = False,
+                 object_class: type | None = None,
+                 persistent: bool = True,
+                 nan_is_valid: bool = False,
+                 hist_label_dict: dict | None = None,
+                 **extra_attributes) -> None:
         """
         Column-function linking:
 
@@ -450,13 +464,13 @@ class ColumnProperties:
             self.__setattr__(k, v)
 
     @property
-    def has_ast_values(self):
+    def has_ast_values(self) -> bool:
         """Determine whether this column requires ast for literal parsing,
         e.g., for supported non-scalar data: dicts and iterables.
         """
         return self.has_dict_values or self.has_iterable_values
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         args = ", ".join(
             f"{repr(k)}={repr(v)}" for k, v in self.__dict__.items() if
             v is not None)
@@ -478,7 +492,7 @@ class MetaTable(type):
     automatic_column_function_prefix = "column_"
     pendingdefs_classname_fun_columnpropertylist = []
 
-    def __new__(cls, name, bases, dct):
+    def __new__(cls, name: str, bases: tuple[type, ...], dct: dict[str, Any]):
         if MetaTable in bases:
             raise SyntaxError(
                 "Please use ATable, not MetaTable, for subclassing.")
@@ -592,7 +606,7 @@ class MetaTable(type):
         return subclass
 
     @staticmethod
-    def set_column_mro(subclass):
+    def set_column_mro(subclass: type) -> None:
         """
         Redefine column properties that have been defined in the child class,
         making sure the expected method resolution order (MRO) is maintained.
@@ -625,14 +639,14 @@ class MetaTable(type):
                         subclass.column_to_properties[column] = properties
 
     @staticmethod
-    def get_auto_column_wrapper(fun):
+    def get_auto_column_wrapper(fun: Callable) -> Callable:
         """Create a wrapper for a function with a signature compatible with
         column-setting functions, so that its returned value is assigned to
         the row's column.
         """
 
         @functools.wraps(fun)
-        def wrapper(self, index, row):
+        def wrapper(self, index, row) -> None:
             row[_column_name] = fun(self, index, row)
 
         try:
@@ -644,7 +658,7 @@ class MetaTable(type):
         return wrapper
 
 
-def clean_column_name(column_name):
+def clean_column_name(column_name: object) -> str:
     """Return a cleaned version of the column name, more indicated for display.
     """
     column_name = str(column_name).replace("_", " ").strip()
@@ -652,7 +666,7 @@ def clean_column_name(column_name):
     return column_name
 
 
-def _select_loaded_rows(loaded_table, target_locs, private_index_column):
+def _select_loaded_rows(loaded_table: pd.DataFrame, target_locs: list[str], private_index_column: str) -> pd.DataFrame:
     """Return the rows of loaded_table whose loc is in target_locs, in the order of target_locs,
     i.e., the inner join of target_locs with loaded_table on the index.
     """
@@ -677,12 +691,12 @@ COHORT_COLUMN = "cohort"
 NO_COHORT = "(no cohort)"
 
 
-def _index_path(index):
+def _index_path(index: object):
     """The file path of a row index: the index itself, or its first element (e.g., in an Experiment)."""
     return index[0] if isinstance(index, (tuple, list)) else index
 
 
-def _set_cohort_column(self, index, row):
+def _set_cohort_column(self: ATable, index: object, row: pd.Series) -> str:
     """Column function of the automatic `cohort` column: the name of the first cohort that has the file."""
     path = _index_path(index)
     names = self.__dict__.get("_cohort_chunk_names")  # the names of the rows of the chunk being computed
@@ -692,7 +706,7 @@ def _set_cohort_column(self, index, row):
                                      if isinstance(path, str) and os.path.isabs(path) else path, NO_COHORT))
 
 
-def with_persistence_scope(fun):
+def with_persistence_scope(fun: F) -> F:
     """Decorator for the get_df and fill methods of ATable subclasses. The outermost call of a table makes
     SIGTERM end the process normally (unless a handler is already set) from the start, and makes the stored data
     durable (fsync) at the end.
@@ -763,7 +777,7 @@ class ATable(metaclass=MetaTable):
     #: that are derived from other data on the fly (summaries, analyzers) set it to False.
     persists_by_default = True
 
-    def get_reuse_row_context(self):
+    def get_reuse_row_context(self) -> bool:
         """Return True if the rows of this table share one table copy per worker and chunk. The
         `reuse_row_context` class attribute, if it is not None, takes precedence over
         `enb.config.options.reuse_row_context`."""
@@ -771,10 +785,12 @@ class ATable(metaclass=MetaTable):
             return bool(self.reuse_row_context)
         return bool(options.reuse_row_context)
 
-    def __init__(self, index="index", csv_support_path=None,
-                 column_to_properties=None,
-                 progress_report_period=None,
-                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None, dataset=None, persist=True):
+    def __init__(self, index: str | list[str] = "index", csv_support_path: str | None = None,
+                 column_to_properties: Mapping[str, ColumnProperties] | None = None,
+                 progress_report_period: float | None = None, ram_fraction: float | None = None,
+                 input_ram_scale: float | None = None, min_ram_scale: float | None = None,
+                 dataset: Dataset | Cohort | None = None,
+                 persist: bool = True) -> None:
         """
         :param persist: if False, the table is not stored (it is computed again in every run), unless a
           `csv_support_path` is given. By default, the rows are stored in the persistence folder of the project
@@ -860,7 +876,7 @@ class ATable(metaclass=MetaTable):
         # True while fill() runs get_df: the rows are computed and stored, but the table is not loaded or returned
         self._fill_only = False
 
-    def __getstate__(self):
+    def __getstate__(self) -> dict[str, Any]:
         # The table that get_df() last returned is remembered (see enb.declarative) so that enb.Analysis(table) can
         # use it, but it must not travel with the table to the worker processes, nor be copied.
         state = self.__dict__.copy()
@@ -868,13 +884,13 @@ class ATable(metaclass=MetaTable):
         state.pop("_cohort_cache", None)
         return state
 
-    def _wants_cohort_column(self):
+    def _wants_cohort_column(self) -> bool:
         """True if the table gets the automatic `cohort` column: its dataset (or the dataset of its cohort) was created
         with named cohorts, and the table does not define a column with that name itself."""
         return bool(getattr(self.dataset, "has_cohorts", False)) \
             and hasattr(self.dataset, "cohort_names") and COHORT_COLUMN not in self.column_to_properties
 
-    def _expected_cohorts(self, target_indices):
+    def _expected_cohorts(self, target_indices: Iterable) -> list[str] | None:
         """The current cohort of each of the target indices (a list), or None if the table has no automatic cohort
         column. The cohorts are read once per outermost call of get_df (or fill)."""
         if not self.__dict__.get("_auto_cohort_column"):
@@ -894,7 +910,7 @@ class ATable(metaclass=MetaTable):
         return expected
 
     @staticmethod
-    def _stale_cohort_locs(stored, locs, expected):
+    def _stale_cohort_locs(stored: pd.Series, locs: list[str], expected: list[str]) -> pd.Index:
         """The locs of `stored` (a Series of stored cohorts indexed by loc) whose value is not the expected one
         (`expected` is aligned with `locs`); empty cells are not stale (they are computed anyway)."""
         wanted = pd.Series(expected, index=locs)
@@ -904,7 +920,7 @@ class ATable(metaclass=MetaTable):
     # Methods related to defining columns and retrieving them afterwards
 
     @classmethod
-    def column_function(cls, *column_properties, **kwargs):
+    def column_function(cls, *column_properties, **kwargs) -> Callable[[F], F]:
         """Decorator for functions that produce values for column_name when
         given the current index and current column values.
 
@@ -929,7 +945,7 @@ class ATable(metaclass=MetaTable):
           * a ColumnProperties instance. In this case `**kwargs` is ignored.
         """
 
-        def decorator_wrapper(fun):
+        def decorator_wrapper(fun: F) -> F:
             for properties in ATable.normalize_column_function_arguments(
                     column_property_list=column_properties, fun=fun, **kwargs):
                 ATable.add_column_function(
@@ -939,7 +955,7 @@ class ATable(metaclass=MetaTable):
         return decorator_wrapper
 
     @classmethod
-    def redefines_column(cls, fun):
+    def redefines_column(cls, fun: F) -> F:
         """Decorator to be applied on overwriting methods that are meant to fill
         the same columns as the base class' homonym method.
         """
@@ -948,7 +964,8 @@ class ATable(metaclass=MetaTable):
         return fun
 
     @staticmethod
-    def add_column_function(target_class, fun, column_properties):
+    def add_column_function(target_class: type[ATable] | ATable, fun: Callable,
+                            column_properties: ColumnProperties) -> Callable:
         """Main entry point for column definition in |ATable| subclasses.
 
         Methods decorated with |column_function|, or with a name beginning
@@ -992,8 +1009,8 @@ class ATable(metaclass=MetaTable):
         return fun_wrapper
 
     @staticmethod
-    def normalize_column_function_arguments(column_property_list, fun,
-                                            **kwargs):
+    def normalize_column_function_arguments(column_property_list: Iterable, fun: Callable,
+                                            **kwargs) -> list[ColumnProperties]:
         """Helper method to verify and normalize the `column_property_list`
         varargs passed to add_column_function.
         Each element of that list is passed as the `column_properties`
@@ -1036,7 +1053,7 @@ class ATable(metaclass=MetaTable):
         return normalized_cp_list
 
     @classmethod
-    def build_column_function_wrapper(cls, fun, column_properties):
+    def build_column_function_wrapper(cls, fun: Callable, column_properties: ColumnProperties) -> Callable:
         """Build the wrapper function applied to all column-setting functions given
         a column properties instance.
 
@@ -1065,7 +1082,7 @@ class ATable(metaclass=MetaTable):
 
         # Create a wrapper that adds some temporary globals
         @functools.wraps(fun)
-        def column_function_wrapper(self, index, row):
+        def column_function_wrapper(self, index, row) -> None:
             # The _column_name and _column_properties globals are
             # defined to help define more concise column functions.
             if isinstance(fun, functools.partial):
@@ -1102,14 +1119,14 @@ class ATable(metaclass=MetaTable):
         return column_function_wrapper
 
     @property
-    def indices(self):
+    def indices(self) -> list[str]:
         """If `self.index` is a string, it returns a list with that string as its only element. 
         If `self.index` is a list, it returns a copy of `self.index`.
         """
         return unpack_index_value(self.index)
 
     @property
-    def indices_and_columns(self):
+    def indices_and_columns(self) -> list[str]:
         """
         :return: a list of all defined columns, i.e., those for which a function has been defined.
         """
@@ -1119,9 +1136,10 @@ class ATable(metaclass=MetaTable):
 
     # Methods to generate a DataFrame instance with the requested data
     @with_persistence_scope
-    def get_df(self, target_indices=None,
-               fill=None, overwrite=None, chunk_size=None,
-               progress_tracker=None, all=False):
+    def get_df(self, target_indices: Iterable | None = None, fill: bool | None = None,
+               overwrite: bool | int | None = None, chunk_size: int | None = None,
+               progress_tracker: TableProgress | Literal[False] | None = None,
+               all: bool = False) -> pd.DataFrame | None:
         """Core method for all |ATable| subclasses to obtain the table's content.
         The following principles guide the way `get_df` works:
 
@@ -1249,7 +1267,7 @@ class ATable(metaclass=MetaTable):
         df = None
         complete_table_loaded = False
 
-        def load_complete_table(tracker):
+        def load_complete_table(tracker: TableProgress | Literal[False] | None) -> pd.DataFrame:
             """Return the df of all the target rows, showing in the progress of `tracker` that it is being loaded."""
             with _progress_activity(tracker, enb.reporting.Status.LOADING,
                                     f"{len(target_indices)} rows from persistence"):
@@ -1338,7 +1356,8 @@ class ATable(metaclass=MetaTable):
         return df
 
     @with_persistence_scope
-    def fill(self, target_indices=None, overwrite=None, chunk_size=None):
+    def fill(self, target_indices: Iterable | None = None, overwrite: bool | int | None = None,
+             chunk_size: int | None = None) -> None:
         """Compute and store, chunk by chunk, the values of the target rows that are not yet in the
         persistence (all of them if overwrite is True), exactly as :meth:`get_df` of this class does (so that,
         e.g., the files of the dataset are found in the same way), but without loading the complete table
@@ -1358,16 +1377,16 @@ class ATable(metaclass=MetaTable):
         finally:
             self._fill_only = False
 
-    def get_all_input_indices(self, ext=None, base_dataset_dir=None):
+    def get_all_input_indices(self, ext: str | None = None, base_dataset_dir: str | None = None) -> list:
         """Get a list of all input indices (recursively) contained in base_dataset_dir.
         By default, the global function enb.atable.get_all_input_files is called.
         """
         # pylint: disable=no-self-use
         return get_all_input_files(ext=ext, base_dataset_dir=base_dataset_dir)
 
-    def get_df_one_chunk(self, target_indices, target_columns, fill_needed,
-                         overwrite, run_sanity_checks,
-                         progress_tracker=None):
+    def get_df_one_chunk(self, target_indices: Sequence, target_columns: list[str], fill_needed: bool | int | None,
+                         overwrite: bool | int | None, run_sanity_checks: bool,
+                         progress_tracker: TableProgress | Literal[False] | None = None) -> pd.DataFrame:
         """Internal implementation of the :meth:`get_df` functionality,
         to be applied to a single chunk of indices. It is essentially a
         self-contained call to meth:`enb.atable.ATable.get_df` as described
@@ -1475,7 +1494,7 @@ class ATable(metaclass=MetaTable):
             stored_locs = set(target_df.index)  # rows that are in persistence: storing them again replaces them
             saved_locs = set()  # rows already stored while the others were computed
 
-            def store_partial(partial_df):
+            def store_partial(partial_df: pd.DataFrame) -> None:
                 self._checkpoint(computed_df=partial_df, stored_locs=stored_locs)
                 saved_locs.update(partial_df.index)
                 stored_locs.update(partial_df.index)
@@ -1526,7 +1545,8 @@ class ATable(metaclass=MetaTable):
 
         return self._nan_columns_to_float(target_df)
 
-    def load_saved_df(self, csv_support_path=None, run_sanity_checks=True, missing_column_list=None):
+    def load_saved_df(self, csv_support_path: str | None = None, run_sanity_checks: bool = True,
+                      missing_column_list: list[str] | None = None) -> pd.DataFrame:
         """Load the df stored in permanent support (if any) and return it.
         If not present, an empty dataset is returned instead.
 
@@ -1545,8 +1565,9 @@ class ATable(metaclass=MetaTable):
         return self._load_rows(target_locs=None, csv_support_path=csv_support_path,
                                run_sanity_checks=run_sanity_checks, missing_column_list=missing_column_list)
 
-    def _load_rows(self, target_locs, csv_support_path=None, run_sanity_checks=False, missing_column_list=None,
-                   keep_nan_cells=False):
+    def _load_rows(self, target_locs: list[str] | None, csv_support_path: str | None = None,
+                   run_sanity_checks: bool = False, missing_column_list: list[str] | None = None,
+                   keep_nan_cells: bool = False) -> pd.DataFrame:
         """Return the DataFrame of load_saved_df with only the stored rows of target_locs (in that order),
         or with all the rows if target_locs is None. Only the blocks that contain those rows are read.
 
@@ -1579,8 +1600,9 @@ class ATable(metaclass=MetaTable):
                          f"(took {time.monotonic() - started:.2f}s).")
         return loaded_df if keep_nan_cells else self._nan_columns_to_float(loaded_df)
 
-    def _postprocess_loaded_df(self, loaded_df, stored_columns, persistence_path, run_sanity_checks,
-                               missing_column_list):
+    def _postprocess_loaded_df(self, loaded_df: pd.DataFrame, stored_columns: Collection[str],
+                               persistence_path: str | None, run_sanity_checks: bool,
+                               missing_column_list: list[str] | None) -> pd.DataFrame:
         """Turn the DataFrame read from the persistence store into the DataFrame returned by load_saved_df."""
         # Columns defined since the last invocation are initially set to None for all previously existing data.
         missing_columns = [c for c in self.indices_and_columns if c not in stored_columns]
@@ -1629,18 +1651,18 @@ class ATable(metaclass=MetaTable):
         return loaded_df
 
     @staticmethod
-    def _in_target_order(target_indices, target_locs, needed_indices):
+    def _in_target_order(target_indices: Iterable, target_locs: list[str], needed_indices: Collection) -> list:
         """Return the needed indices in the order in which they appear in target_indices, so that the
         order of dispatch (e.g., all rows of a file together) does not depend on what is already stored."""
         needed_locs = set(indices_to_internal_loc(i) for i in needed_indices)
         return [index for index, loc in zip(target_indices, target_locs) if loc in needed_locs]
 
     @property
-    def input_ram_scale(self):
+    def input_ram_scale(self) -> float:
         """Deprecated name of :attr:`min_ram_scale`."""
         return self.min_ram_scale
 
-    def row_input_bytes(self, index):
+    def row_input_bytes(self, index: object) -> float:
         """Return the size in bytes of the input data that the computation of the row with the given index
         reads, used as a surrogate of the RAM needed by that row (see `ram_fraction` and `min_ram_scale`).
 
@@ -1668,12 +1690,12 @@ class ATable(metaclass=MetaTable):
         return cache[candidate]
 
     def compute_target_rows(self,
-                            loaded_df,
-                            target_df,
-                            target_indices,
-                            target_columns,
-                            overwrite,
-                            progress_tracker=None):
+                            loaded_df: pd.DataFrame,
+                            target_df: pd.DataFrame,
+                            target_indices: list,
+                            target_columns: list[str],
+                            overwrite: bool | int | None,
+                            progress_tracker: TableProgress | Literal[False] | None = None) -> pd.DataFrame:
         """Generate and return a |DataFrame| with as many rows as given by
         `target_indices`, with the columns given in `target_columns`, 
         using this table's column-setting functions. 
@@ -1763,7 +1785,7 @@ class ATable(metaclass=MetaTable):
                 # instead of being sent with every row (it may be large, e.g., the dataset table of an Experiment)
                 context_path, context_token = _write_row_context_file(serialized_context)
                 target_df_positions = {loc: i for i, loc in enumerate(target_df.index)}
-                def make_starter(index):
+                def make_starter(index: object) -> Callable:
                     loc = indices_to_internal_loc(index)
                     position = target_df_positions.get(loc)
                     # The row's slice is pickled here with the standard (C) pickler: the local engine would
@@ -1792,7 +1814,7 @@ class ATable(metaclass=MetaTable):
                     # The same objects for all the rows: put in the object store once, not once per row
                     _ray_shared=("atable_instance", "filtered_df", "column_fun_tuples"))) for index in target_indices]
 
-            def results_df(results):
+            def results_df(results: list) -> pd.DataFrame:
                 """The DataFrame of the requested rows and columns, from the results of the rows."""
                 df = pd.DataFrame(results, columns=[self.private_index_column] + list(loaded_df.columns))
                 df.set_index(self.private_index_column, inplace=True)
@@ -1800,7 +1822,7 @@ class ATable(metaclass=MetaTable):
 
             saver = None
             if store_partial is not None:
-                def store_results(results):
+                def store_results(results: list) -> None:
                     if results:
                         if progress_tracker:
                             with progress_tracker.activity("saving", f"{len(results)} rows to persistence"):
@@ -1898,24 +1920,24 @@ class ATable(metaclass=MetaTable):
 
         return target_df
 
-    def available_ram_bytes(self):
+    def available_ram_bytes(self) -> int:
         """Return the RAM in bytes that new rows can use right now (see :func:`enb.ram_budget.available_ram_bytes`)."""
         return enb.ram_budget.available_ram_bytes()
 
-    def progress_reporters(self, progress):
+    def progress_reporters(self, progress: TableProgress) -> list[Reporter]:
         """Return the reporters of the progress of a get_df call of this table (see :mod:`enb.reporting`). `progress` is
         the :class:`enb.reporting.TableProgress` that they will read. By default, those of
         `enb.reporting.Reporters.progress_factories` (the live box of the console, if progress is shown). Override it to add
         or replace reporters for a kind of table."""
         return enb.reporting.default_reporters(progress)
 
-    def row_ram_key(self, index):
+    def row_ram_key(self, index: object) -> Hashable:
         """Return the kind of the row with the given index for the estimation of the RAM it needs: rows of the same kind
         are expected to need a similar amount of RAM for inputs of a similar size (see :class:`enb.ram_budget.MemoryModel`).
         By default, all the rows of a table are of the same kind."""
         return self.__class__.__name__
 
-    def _ram_target_bytes(self):
+    def _ram_target_bytes(self) -> float | None:
         """Return the bytes that may be in use while the rows are computed, or None if no limit applies
         (`ram_fraction` is 0, or ray is used)."""
         if not self.ram_fraction:
@@ -1928,8 +1950,9 @@ class ATable(metaclass=MetaTable):
             return None
         return enb.ram_budget.MemoryMeter().target(self.ram_fraction)
 
-    def compute_one_row(self, filtered_df, index, loc, column_fun_tuples,
-                        overwrite):
+    def compute_one_row(self, filtered_df: pd.DataFrame, index: object, loc: str,
+                        column_fun_tuples: list[tuple[str, Callable]],
+                        overwrite: bool | int | None) -> pd.Series | ColumnFailedError:
         """Process a single row of an ATable instance, returning a Series
         object corresponding to that row. If an error is detected,
         an exception is returned instead of a Series. Note that the exception
@@ -2083,14 +2106,14 @@ class ATable(metaclass=MetaTable):
     # Persistence: a Parquet folder (see enb.persistence_store), exported to CSV on demand
 
     @property
-    def persistence_folder(self):
+    def persistence_folder(self) -> str | None:
         """Folder of the Parquet persistence of this table, or None if persistence is disabled
         (csv_support_path is None or empty). It is next to csv_support_path, named after the table
         without the `persistence_` prefix, e.g., `persistence_MyTable.csv` -> `MyTable.parquet`.
         """
         return persistence_folder_of(self.csv_support_path)
 
-    def _get_store(self, csv_support_path=None):
+    def _get_store(self, csv_support_path: str | None = None) -> ParquetStore | None:
         """Return the persistence store of the table (or of the given CSV path), or None
         if persistence is disabled or nothing was stored yet. An old CSV persistence
         is imported into the store the first time it is needed."""
@@ -2106,18 +2129,18 @@ class ATable(metaclass=MetaTable):
             self._import_old_csv(store=store, csv_support_path=csv_support_path)
         return store
 
-    def _persistent_columns(self):
+    def _persistent_columns(self) -> list[str]:
         """The columns (in table order) that are stored in persistence."""
         return [c for c in self.indices_and_columns
                 if getattr(self.column_to_properties.get(c), "persistent", True)]
 
-    def _nan_columns(self, columns=None):
+    def _nan_columns(self, columns: Collection[str] | None = None) -> list[str]:
         """List of the columns (of `columns`, or of all if None) declared with `nan_is_valid`, which are not ignored."""
         return [c for c, p in self.column_to_properties.items()
                 if getattr(p, "nan_is_valid", False) and c not in self.ignored_columns
                 and (columns is None or c in columns)]
 
-    def _rows_with_missing_values(self, df, columns):
+    def _rows_with_missing_values(self, df: pd.DataFrame, columns: list[str]) -> pd.Series:
         """Return the Series of the rows of df that have a missing value in any of the columns.
         For the columns declared with nan_is_valid, only None is missing, not NaN."""
         nan_columns = self._nan_columns(columns)
@@ -2127,7 +2150,7 @@ class ATable(metaclass=MetaTable):
             missing = missing | df[column].map(lambda v: v is None or v is pd.NA)
         return missing
 
-    def _nan_columns_to_float(self, df):
+    def _nan_columns_to_float(self, df: pd.DataFrame) -> pd.DataFrame:
         """Return df with the nan_is_valid columns as regular float columns (empty cells as NaN), if they can be."""
         nan_columns = [c for c in self._nan_columns() if c in df.columns and df[c].dtype == object]
         if not nan_columns:
@@ -2140,13 +2163,13 @@ class ATable(metaclass=MetaTable):
                 pass
         return df
 
-    def _special_columns(self):
+    def _special_columns(self) -> dict[str, ColumnProperties]:
         """Dict column -> ColumnProperties of the columns stored encoded (dict/list/object columns)."""
         return {c: p for c, p in self.column_to_properties.items()
                 if c not in self.ignored_columns and p.persistent
                 and enb.column_encoding.special_kind(p) is not None}
 
-    def _import_old_csv(self, store, csv_support_path):
+    def _import_old_csv(self, store: ParquetStore, csv_support_path: str) -> None:
         """Create the store from the persistence CSV file of previous enb versions. The CSV file is not modified."""
         start = datetime.datetime.now()
         special = self._special_columns()
@@ -2168,7 +2191,7 @@ class ATable(metaclass=MetaTable):
         enb.logger.info(f"{self.__class__.__name__}: imported {store.row_count} rows from {csv_support_path!r} "
                         f"in {(datetime.datetime.now() - start).total_seconds():.1f} s")
 
-    def _nothing_to_compute(self, target_indices, target_columns):
+    def _nothing_to_compute(self, target_indices: Iterable, target_columns: list[str]) -> bool:
         """True if all the target rows are stored with a value in all the target columns, i.e., get_df
         has nothing to compute for them (the number of empty cells of each stored column is known)."""
         if not self.csv_support_path:
@@ -2189,7 +2212,7 @@ class ATable(metaclass=MetaTable):
             return stored is not None and len(self._stale_cohort_locs(stored[COHORT_COLUMN], locs, expected_cohorts)) == 0
         return True
 
-    def _persistence_df_to_store_ready(self, df):
+    def _persistence_df_to_store_ready(self, df: pd.DataFrame) -> pd.DataFrame:
         """Return df (a copy) with the columns that hold non-scalar values or objects encoded as stored."""
         special = self._special_columns()
         if not special:
@@ -2200,7 +2223,7 @@ class ATable(metaclass=MetaTable):
                 df[column] = enb.column_encoding.encode_special_column(df[column], column, properties)
         return df
 
-    def _checkpoint(self, computed_df, stored_locs):
+    def _checkpoint(self, computed_df: pd.DataFrame, stored_locs: Collection[str]) -> None:
         """Atomically store the rows of computed_df: the ones whose loc is in stored_locs replace the stored
         values, the others are appended."""
         if self.persistence_folder is None:
@@ -2239,7 +2262,7 @@ class ATable(metaclass=MetaTable):
                          appends=self._persistence_df_to_store_ready(computed_df[~is_update]),
                          forced_kinds=forced_kinds, nan_columns=nan_columns)
 
-    def export_csv(self, force=False):
+    def export_csv(self, force: bool = False) -> bool:
         """Export the table to its CSV file (`csv_support_path`) in the format of previous enb versions,
         unless the persistence is disabled, nothing is stored, or the file already holds the stored version
         of the table (unless force is True).
@@ -2269,14 +2292,14 @@ class ATable(metaclass=MetaTable):
 
     @staticmethod
     @contextlib.contextmanager
-    def _slow_step_message(rows, message):
+    def _slow_step_message(rows: int, message: str) -> Iterator[None]:
         """Log message (info level) before a block that is silent and takes long for big tables
         (the progress panel is already closed when these steps run). Nothing is logged for small tables."""
         if rows >= SLOW_STEP_MIN_ROWS:
             enb.logger.info(f"{message}...")
         yield
 
-    def _sync_persistence(self):
+    def _sync_persistence(self) -> None:
         """Make the stored data durable (fsync) if this process wrote any."""
         folder = self.persistence_folder
         if folder is None:
@@ -2293,13 +2316,13 @@ class ATable(metaclass=MetaTable):
                 while sync_thread.is_alive():
                     sync_thread.join(0.2)
 
-    def expected_indices(self):
+    def expected_indices(self) -> list | None:
         """The indices that `get_df()` would compute by default, if they can be known without computing anything
         (the files of the table's dataset), else None. Used by `enb check`."""
         files = getattr(getattr(self, "dataset", None), "files", None)
         return list(files()) if files is not None else None
 
-    def persistence_status(self):
+    def persistence_status(self) -> dict[str, Any]:
         """What the persistence of this table has stored, read without computing anything (it can take a while for
         tables with millions of rows). Returns a dict with: `table`, `persistent` (False if the table is not stored),
         `folder`, `exists`, `stored_rows`, `size_bytes`, `expected_rows` and `expected_stored` (how many of the rows
@@ -2339,7 +2362,7 @@ class ATable(metaclass=MetaTable):
             status["expected_stored"] = sum(1 for key in keys if store.contains(key))
         return status
 
-    def remove_persistence(self):
+    def remove_persistence(self) -> None:
         """Delete the persistence of this table: its Parquet folder and its CSV file."""
         folder = self.persistence_folder
         if folder is not None and os.path.isdir(folder):
@@ -2347,7 +2370,7 @@ class ATable(metaclass=MetaTable):
         if self.csv_support_path and os.path.isfile(self.csv_support_path):
             os.remove(self.csv_support_path)
 
-    def get_matlab_struct_str(self, target_indices):
+    def get_matlab_struct_str(self, target_indices: Iterable) -> str:
         """Return a string containing MATLAB code that defines a list of structs
         (one per target index), with the fields being the columns defined
         for this table.
@@ -2368,12 +2391,12 @@ class ATable(metaclass=MetaTable):
         return "\n".join(struct_str_lines)
 
     @property
-    def name(self):
+    def name(self) -> str:
         """Return the name of the table. Defaults to the table class name.
         """
         return f"{self.__class__.__name__}"
 
-    def assert_df_sanity(self, df):
+    def assert_df_sanity(self, df: pd.DataFrame) -> None:
         """Perform a sanity check on the df, assuming it was
         produced by enb (e.g., via `get_df` or `load_saved_df`).
 
@@ -2388,7 +2411,7 @@ class ATable(metaclass=MetaTable):
 
         check_unique_indices(df)
 
-    def __del__(self):
+    def __del__(self) -> None:
         """Upon deletion of an ATable instance, if the get_df method had not been called at
         some point, then a warning message is shown. This is to help new users realize
         a potential bug in their scripts that prevent the actual utilities of enb to be employed.
@@ -2435,8 +2458,9 @@ class SummaryTable(ATable):
 
     persists_by_default = False  # derived from the given dataframe, which may change between runs
 
-    def __init__(self, full_df, column_to_properties=None, copy_df=False,
-                 csv_support_path=None, group_by=None, include_all_group=False):
+    def __init__(self, full_df: pd.DataFrame, column_to_properties: Mapping[str, ColumnProperties] | None = None,
+                 copy_df: bool = False, csv_support_path: str | None = None,
+                 group_by: str | list[str] | Callable | None = None, include_all_group: bool = False) -> None:
         """
         Initialize a summary table.
          Group splitting is not invoked until needed by calling self.get_df().
@@ -2465,7 +2489,8 @@ class SummaryTable(ATable):
         self.group_by = group_by
         self.include_all_group = include_all_group
 
-    def split_groups(self, reference_df=None, include_all_group=None):
+    def split_groups(self, reference_df: pd.DataFrame | None = None,
+                     include_all_group: bool | None = None) -> Iterable[tuple[Any, pd.DataFrame]]:
         """Split the reference_df |DataFrame| into an iterable of (label, dataframe) tuples.
         This splitting is performed based on the value of self.group_by:
 
@@ -2515,8 +2540,8 @@ class SummaryTable(ATable):
                                 all_group_iterable if include_all_group else []))
             return groups
 
-    def get_df(self, *args, reference_df=None, include_all_group=None,
-               **kwargs):
+    def get_df(self, *args, reference_df: pd.DataFrame | None = None, include_all_group: bool | None = None,
+               **kwargs) -> pd.DataFrame:
         """Get the summary dataframe. This class only defines the
         'group_size' column for the output dataframe. Subclasses may add as
         many columns to the summary as desired.
@@ -2553,13 +2578,13 @@ class SummaryTable(ATable):
             except AttributeError:
                 pass
 
-    def column_group_size(self, index, row):
+    def column_group_size(self, index: str, row: pd.Series) -> int:
         """Number of elements (rows from full_df) in the group.
         """
         # pylint: disable=unused-argument
         return len(self.label_to_df[index])
 
-    def column_group_label(self, index, row):
+    def column_group_label(self, index: str, row: pd.Series) -> str:
         """Set the name of the group in a column.
         """
         # pylint: disable=unused-argument,no-self-use
@@ -2577,18 +2602,18 @@ class _TableRegistry(list):
 _declared_tables = _TableRegistry()
 
 
-def declared_tables():
+def declared_tables() -> list[ATable]:
     """The tables that were created so far in this process and are still alive, in creation order."""
     alive = [ref() for ref in _declared_tables]
     return [table for table in alive if table is not None]
 
-def default_csv_support_path(table_name):
+def default_csv_support_path(table_name: str) -> str:
     """The `csv_support_path` that a table gets by default: in the persistence dir of the project, named after the
     table class. Its persistence is the folder `<persistence_dir>/<table_name>.parquet`."""
     return os.path.join(options.persistence_dir, f"persistence_{table_name}.csv")
 
 
-def persistence_folder_of(csv_support_path):
+def persistence_folder_of(csv_support_path: str | None) -> str | None:
     """Return the folder of the Parquet persistence that corresponds to a table's csv_support_path, or None
     if there is no persistence (empty path or os.devnull). `dir/persistence_MyTable.csv` -> `dir/MyTable.parquet`;
     other names only get their extension replaced by .parquet.
@@ -2602,7 +2627,7 @@ def persistence_folder_of(csv_support_path):
     return os.path.join(directory, stem + ".parquet")
 
 
-def check_unique_indices(df):
+def check_unique_indices(df: pd.DataFrame) -> None:
     """Verify that df has no duplicated indices, or raise a CorruptedTableError.
     """
     # Verify consistency
@@ -2639,7 +2664,7 @@ def indices_to_internal_loc(values) -> str:
 _NUMPY_NUMBER_IN_LOC = re.compile(r"np\.(?:u?int|float)\d*\(([^()]*)\)")
 
 
-def normalize_numpy_locs(locs):
+def normalize_numpy_locs(locs: pd.Index) -> pd.Index:
     """Return the given pandas Index of internal locs with the numpy number reprs found in them replaced
     by the plain python ones, e.g., "(np.int64(3),)" -> "(3,)" (the locs written by numpy>=2 before numpy
     scalars were converted to python scalars in indices_to_internal_loc). The same Index is returned
@@ -2649,7 +2674,7 @@ def normalize_numpy_locs(locs):
     return locs.map(lambda loc: _NUMPY_NUMBER_IN_LOC.sub(r"\1", loc))
 
 
-def internal_loc_to_index(internal_loc) -> str | List[str]:
+def internal_loc_to_index(internal_loc: str) -> Any:
     """Transform an enb-generated location (index VALUE) and return the corresponding index value.
     This value can be a single string-like object, or a tuple of string-like objects."""
     index = ast.literal_eval(internal_loc)
@@ -2660,7 +2685,7 @@ def internal_loc_to_index(internal_loc) -> str | List[str]:
     return index
 
 
-def unpack_index_value(index):
+def unpack_index_value(index: object) -> list:
     """Unpack an enb-created |DataFrame| index NAME and return its elements.
     IMPORTANT: This method deals with index NAMEs, because enb currently supports; 
     this is NOT the inverse of indices_to_internal_loc (see internal_loc_to_index instead)
@@ -2677,8 +2702,8 @@ def unpack_index_value(index):
 
 
 @enb.parallel.parallel()
-def parallel_compute_one_row(atable_instance, filtered_df, index, loc,
-                             column_fun_tuples, overwrite):
+def parallel_compute_one_row(atable_instance: ATable, filtered_df: pd.DataFrame, index: object, loc: str,
+                             column_fun_tuples: list[tuple[str, Callable]], overwrite: bool | int | None):
     """Ray wrapper for :meth:`ATable.process_row`
     """
     # pylint: disable=too-many-arguments
@@ -2697,7 +2722,7 @@ def parallel_compute_one_row(atable_instance, filtered_df, index, loc,
 _SERIALIZE_ROW_CONTEXT_ONCE = not enb.parallel_ray.is_ray_enabled()
 
 
-def _write_row_context_file(serialized_context):
+def _write_row_context_file(serialized_context: bytes) -> tuple[str, str] | tuple[None, None]:
     """Write the serialized row context to a temporary file in options.base_tmp_dir.
     Return (path, token), or (None, None) if it cannot be written (it is then sent with every row)."""
     # pylint: disable=import-outside-toplevel
@@ -2712,7 +2737,8 @@ def _write_row_context_file(serialized_context):
         return None, None
 
 
-def _serialize_row_context(atable_instance, column_fun_tuples, empty_df):
+def _serialize_row_context(atable_instance: ATable, column_fun_tuples: list[tuple[str, Callable]],
+                           empty_df: pd.DataFrame) -> bytes:
     """Serialize the arguments shared by all rows of a chunk, exactly as the local
     engine would serialize them for each row."""
     # pylint: disable=import-outside-toplevel
@@ -2721,8 +2747,9 @@ def _serialize_row_context(atable_instance, column_fun_tuples, empty_df):
 
 
 @enb.parallel.parallel()
-def parallel_compute_one_row_serialized(serialized_context, row_df, index, loc, overwrite,
-                                        context_path=None, context_token=None, reuse_context=False):
+def parallel_compute_one_row_serialized(serialized_context: bytes | None, row_df: bytes | None, index: object, loc: str,
+                                        overwrite: bool | int | None, context_path: str | None = None,
+                                        context_token: str | None = None, reuse_context: bool = False):
     """Wrapper for :meth:`ATable.compute_one_row` that receives the table and
     column functions serialized (see `_serialize_row_context`), either as bytes or as the path
     of a file written once per chunk, and only the data of its row (`row_df`, a one-row slice
@@ -2748,7 +2775,7 @@ def parallel_compute_one_row_serialized(serialized_context, row_df, index, loc, 
     return enb.ram_budget.run_measured(compute)
 
 
-def column_function(*column_property_list, **kwargs):
+def column_function(*column_property_list, **kwargs) -> Callable[[F], F]:
     """New columns can be added to |ATable| subclasses by decorating them with
     @enb.atable.column_function,
     e.g., with code similar to the following::
@@ -2793,7 +2820,7 @@ def column_function(*column_property_list, **kwargs):
 
     column_property_list = list(column_property_list)
 
-    def inner_wrapper(decorated_method):
+    def inner_wrapper(decorated_method: F) -> F:
         try:
             cls_name = get_defining_class_name(decorated_method)
         except IndexError as ex:
@@ -2814,7 +2841,7 @@ def column_function(*column_property_list, **kwargs):
     return inner_wrapper
 
 
-def redefines_column(fun):
+def redefines_column(fun: F) -> F:
     """When an |ATable| subclass defines a method with the same name as any of the
     parent classes, and when that method defines a column, it must be decorated with this.
 
@@ -2838,7 +2865,7 @@ def redefines_column(fun):
     return fun
 
 
-def get_class_that_defined_method(meth):
+def get_class_that_defined_method(meth: Callable) -> type | None:
     """From the great answer at
     https://stackoverflow.com/questions/3589311/get-defining-class-of-unbound-method-object-in-python-3/25959545#25959545
     """
@@ -2856,7 +2883,7 @@ def get_class_that_defined_method(meth):
     return getattr(meth, '__objclass__', None)
 
 
-def get_all_input_files(ext=None, base_dataset_dir=None):
+def get_all_input_files(ext: str | None = None, base_dataset_dir: str | None = None) -> list[str]:
     """Get a list of all input files (recursively) contained in base_dataset_dir.
 
     :param ext: if not None, only files with names ending with ext will be
@@ -2894,7 +2921,8 @@ MAX_ADAPTIVE_CHUNK_SIZE = 2 ** 17
 _chunk_size_deprecation_warned = False
 
 
-def _progress_activity(progress_tracker, status, detail):
+def _progress_activity(progress_tracker: TableProgress | Literal[False] | None, status: Status,
+                       detail: str) -> AbstractContextManager:
     """The context of an activity of `progress_tracker` (see :meth:`enb.reporting.TableProgress.activity`), which may
     be None or False if progress is not reported."""
     return progress_tracker.activity(status, detail) if progress_tracker else contextlib.nullcontext()
@@ -2905,7 +2933,8 @@ class _FinishedRowSaver:
     that is stopped or killed loses at most the rows being computed and those that finished in the last period,
     however long the chunk takes."""
 
-    def __init__(self, period, store_results, clock=time.monotonic):
+    def __init__(self, period: float, store_results: Callable[[list], object],
+                 clock: Callable[[], float] = time.monotonic) -> None:
         """
         :param period: seconds between two stores
         :param store_results: function that stores a list of row results
@@ -2918,7 +2947,7 @@ class _FinishedRowSaver:
         self.waiting = []  # completed futures whose results are not stored yet
         self._seen = set()
 
-    def add(self, completed):
+    def add(self, completed: Iterable) -> None:
         """Take note of completed futures (those already given are ignored) and store the waiting results if `period`
         seconds passed since the last time."""
         for future in completed:
@@ -2953,7 +2982,7 @@ class AdaptiveChunker:
     growth_limit = 4
     smoothing_alpha = 0.5
 
-    def __init__(self, save_period, workers, clock=time.monotonic):
+    def __init__(self, save_period: float, workers: int, clock: Callable[[], float] = time.monotonic) -> None:
         """
         :param save_period: target seconds per chunk
         :param workers: number of parallel workers
@@ -2970,7 +2999,7 @@ class AdaptiveChunker:
         self.last_size = None
         self._start = None
 
-    def next_chunk_size(self):
+    def next_chunk_size(self) -> int:
         """Return the number of rows of the next chunk and start timing it."""
         if self.last_size is None:
             size = max(4 * self.workers, self.probe_min_rows)
@@ -2985,7 +3014,7 @@ class AdaptiveChunker:
         self._start = self.clock()
         return size
 
-    def chunk_done(self, rows):
+    def chunk_done(self, rows: int) -> None:
         """Report that the chunk started by the last call to next_chunk_size, now with `rows` rows
         processed and saved, is complete."""
         elapsed = self.clock() - self._start
@@ -2996,12 +3025,12 @@ class AdaptiveChunker:
             else self.smoothing_alpha * rate + (1 - self.smoothing_alpha) * self.rate
 
 
-def get_default_workers():
+def get_default_workers() -> int:
     """Number of parallel workers assumed by the adaptive chunk size."""
     return enb.parallel_ray.cluster_cpu_count() or options.cpu_limit or os.cpu_count() or 1
 
 
-def resolve_chunking(chunk_size, warn=True):
+def resolve_chunking(chunk_size: int | None, warn: bool = True) -> tuple[int | None, bool]:
     """Decide how the rows of a get_df call are split in chunks.
 
     :param chunk_size: the chunk_size argument of get_df. Positive: fixed number of rows. Negative: a single
@@ -3030,7 +3059,8 @@ def resolve_chunking(chunk_size, warn=True):
     return None, True
 
 
-def iter_chunks(items, fixed_size, adaptive, adaptive_chunker=None):
+def iter_chunks(items: Sequence, fixed_size: int | None, adaptive: bool,
+                adaptive_chunker: AdaptiveChunker | None = None) -> Iterator[Sequence]:
     """Yield consecutive slices (chunks) of items, preserving their order. The chunk size is fixed_size
     (or all items if None) unless adaptive is True, in which case an AdaptiveChunker decides it. In the
     adaptive case, the time spent by the caller between receiving a chunk and asking for the next one
@@ -3050,7 +3080,7 @@ def iter_chunks(items, fixed_size, adaptive, adaptive_chunker=None):
         chunker.chunk_done(len(chunk))
 
 
-def get_canonical_path(file_path):
+def get_canonical_path(file_path: str) -> str:
     """
     :return: the canonical version of a path to be stored in the database, to make sure
       indexing is consistent across code using |ATable| and its subclasses.

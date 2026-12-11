@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Tools to run compression experiments
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2019/09/19"
 
+from typing import TYPE_CHECKING
 import os
 import collections
 import contextlib
@@ -18,8 +22,14 @@ import enb.atable
 import enb.sets
 from enb.config import options
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+    from typing import Any
+    from enb.declarative import Cohort, Dataset
 
-def _new_file_properties_table(table_class, csv_support_path, dataset=None):
+
+def _new_file_properties_table(table_class: type[enb.sets.FilePropertiesTable], csv_support_path: str,
+                               dataset: Dataset | Cohort | None = None) -> enb.sets.FilePropertiesTable:
     """Instantiate a file properties table class with the given persistence path. The dataset (an enb.Dataset or
     a cohort, or None) is passed on as `dataset=` only when there is one and the class accepts it, so that classes
     written before `dataset=` existed keep working."""
@@ -37,14 +47,14 @@ class ExperimentTask:
     """Identify an :py:class:`Experiment`'s task and its configuration.
     """
 
-    def __init__(self, param_dict=None):
+    def __init__(self, param_dict: Mapping[str, Any] | None = None) -> None:
         """
         :param param_dict: dictionary of configuration parameters used
           for this task. By default, they are part of the task's name.
         """
         self.param_dict = dict(param_dict) if param_dict is not None else {}
 
-    def apply(self, experiment, index, row):
+    def apply(self, experiment: Experiment, index: tuple[str, str], row: pd.Series) -> None:
         """This method is called for all combinations of input indices and tasks
         before computing any additional column.
 
@@ -55,7 +65,7 @@ class ExperimentTask:
         """
 
     @property
-    def name(self):
+    def name(self) -> str:
         """Unique name that uniquely identifies a task and its configuration.
         It is not intended to be displayed as much as to be used as an index.
         """
@@ -66,14 +76,14 @@ class ExperimentTask:
         return name
 
     @property
-    def label(self):
+    def label(self) -> str:
         """Label to be displayed for the task in output reports.
         May not be strictly unique nor fully informative.
         By default, the task's name is returned.
         """
         return self.name
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         try:
             # pylint: disable=unidiomatic-typecheck
             return all(v == other.param_dict[k]
@@ -84,10 +94,10 @@ class ExperimentTask:
         except (KeyError, AttributeError):
             return False
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return tuple(sorted(self.param_dict.items())).__hash__()
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<{self.__class__.__name__} (" \
             + ', '.join(repr(param) + '=' + repr(value)
                         for param, value in self.param_dict.items()) \
@@ -126,14 +136,12 @@ class Experiment(enb.atable.ATable):
     #: "random" is a fixed-seed shuffle (mostly useful as a benchmarking baseline).
     dispatch_order = "path"
 
-    def __init__(self, tasks,
-                 dataset_paths=None,
-                 csv_experiment_path=None,
-                 csv_dataset_path=None,
-                 dataset_info_table=None,
-                 overwrite_file_properties=False,
-                 task_families=None,
-                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None, dataset=None):
+    def __init__(self, tasks: Iterable[ExperimentTask], dataset_paths: Iterable[str] | Dataset | Cohort | None = None,
+                 csv_experiment_path: str | None = None, csv_dataset_path: str | None = None,
+                 dataset_info_table: enb.sets.FilePropertiesTable | type[enb.sets.FilePropertiesTable] | None = None,
+                 overwrite_file_properties: bool | None = False, task_families: Sequence[TaskFamily] | None = None,
+                 ram_fraction: float | None = None, input_ram_scale: float | None = None,
+                 min_ram_scale: float | None = None, dataset: Dataset | Cohort | None = None) -> None:
         """
         :param dataset: the input files, as an :class:`enb.Dataset` or one of its cohorts (the same object that
           `dataset=` takes in any other table). It is the preferred name of `dataset_paths`; give only one of them.
@@ -270,21 +278,21 @@ class Experiment(enb.atable.ATable):
                          ram_fraction=ram_fraction, input_ram_scale=input_ram_scale,
                          min_ram_scale=min_ram_scale, dataset=self._dataset_given)
 
-    def _wants_cohort_column(self):
+    def _wants_cohort_column(self) -> bool:
         """The `cohort` column comes with the file properties table (one value per file), unless that table does not
         have it (e.g., it was given without the dataset): then the experiment table has it itself."""
         return super()._wants_cohort_column() \
             and not getattr(self.dataset_info_table, "_auto_cohort_column", False) \
             and enb.atable.COHORT_COLUMN not in self.dataset_info_table.column_to_properties
 
-    def expected_indices(self):
+    def expected_indices(self) -> list[tuple[str, str]]:
         """The (file, task name) pairs that `get_df()` computes by default."""
         return list(itertools.product(sorted(set(self.target_file_paths)),
                                       sorted(set(str(t.name) for t in self.tasks))))
 
     @enb.atable.with_persistence_scope
-    def get_df(self, target_indices=None,
-               fill=None, overwrite=None, chunk_size=None):
+    def get_df(self, target_indices: Iterable[str] | None = None, fill: bool | None = None,
+               overwrite: bool | int | None = None, chunk_size: int | None = None) -> pd.DataFrame | None:
         """Get a DataFrame with the results of the experiment. The produced
         DataFrame contains the columns from the dataset info table (but they
         are not stored in the experiment's persistence file).
@@ -405,7 +413,7 @@ class Experiment(enb.atable.ATable):
 
         return df[(c for c in df.columns if not c.endswith(rsuffix))]
 
-    def order_for_dispatch(self, path_task_indices):
+    def order_for_dispatch(self, path_task_indices: Iterable[tuple[str, str]]) -> tuple[tuple[str, str], ...]:
         """Return a tuple with the (path, task_name) indices given as input (which are file-major),
         in the order given by :attr:`dispatch_order`.
         """
@@ -418,7 +426,7 @@ class Experiment(enb.atable.ATable):
             return tuple(random.Random(0).sample(indices, len(indices)))
         raise ValueError(f"Invalid dispatch_order {self.dispatch_order!r}")
 
-    def row_ram_key(self, index):
+    def row_ram_key(self, index) -> str:
         """The kind of row for the estimation of the RAM: the class of its task (e.g., the codec) in this experiment."""
         try:
             task_class = self.tasks_by_name[index[1]].__class__.__name__
@@ -426,26 +434,26 @@ class Experiment(enb.atable.ATable):
             task_class = None
         return f"{self.__class__.__name__}:{task_class}"
 
-    def index_to_path_task(self, index):
+    def index_to_path_task(self, index: tuple[str, str]) -> tuple[str, ExperimentTask]:
         """Given an Experiment's row index, return `(path, task)`, where
         `path` is the canonical path of the row's dataset element,
         and `task` is the task instance corresponding to that row.
         """
         return index[0], self.tasks_by_name[index[1]]
 
-    def get_dataset_info_row(self, file_path):
+    def get_dataset_info_row(self, file_path: str) -> pd.Series:
         """Get the dataset info table row for the file path given as argument.
         """
         return self.get_dataset_df().loc[
             enb.atable.indices_to_internal_loc(file_path)]
 
-    def get_dataset_df(self):
+    def get_dataset_df(self) -> pd.DataFrame:
         """Get the DataFrame of the employed dataset.
         """
         return self.dataset_table_df
 
     @property
-    def joined_column_to_properties(self):
+    def joined_column_to_properties(self) -> dict[str, enb.atable.ColumnProperties]:
         """Get the combined dictionary of :class:`enb.atable.ColumnProperties`
         indexed by column name. This dictionary contains the dataset
         properties columns and the experiment columns.
@@ -458,7 +466,7 @@ class Experiment(enb.atable.ATable):
         return property_dict
 
     @enb.atable.column_function(task_apply_time_column)
-    def set_task_apply_time(self, index, row):
+    def set_task_apply_time(self, index: tuple[str, str], row: pd.Series) -> None:
         """Run the `task.apply()` method and store its process time.
         """
         _, task = self.index_to_path_task(index)
@@ -467,14 +475,14 @@ class Experiment(enb.atable.ATable):
         row[_column_name] = max(0.0, time.process_time() - time_before)
 
     @enb.atable.column_function(task_name_column)
-    def set_task_name(self, index, row):
+    def set_task_name(self, index: tuple[str, str], row: pd.Series) -> None:
         """Set the name of the task for this row.
         """
         _, task = self.index_to_path_task(index)
         row[_column_name] = task.name
 
     @enb.atable.column_function(task_label_column)
-    def set_task_label(self, index, row):
+    def set_task_label(self, index: tuple[str, str], row: pd.Series) -> None:
         """Set the label of the task for this row.
         """
         _, task = self.index_to_path_task(index)
@@ -482,7 +490,7 @@ class Experiment(enb.atable.ATable):
 
     @enb.atable.column_function(
         enb.atable.ColumnProperties("param_dict", has_dict_values=True))
-    def set_param_dict(self, index, row):
+    def set_param_dict(self, index: tuple[str, str], row: pd.Series) -> None:
         """Store the task's param dict for easy reference and access to the
         param values.
         """
@@ -490,7 +498,7 @@ class Experiment(enb.atable.ATable):
         row[_column_name] = task.param_dict
 
     @enb.atable.column_function("family_label")
-    def set_family_label(self, index, row):
+    def set_family_label(self, index: tuple[str, str], row: pd.Series) -> None:
         """Set the label of the family to which this row's task belong,
         or set it to self.no_family_label
         """
@@ -510,7 +518,8 @@ class TaskFamily:
 
     # pylint: disable=too-few-public-methods
 
-    def __init__(self, label, task_names=None, name_to_label=None):
+    def __init__(self, label: str, task_names: list[str] | None = None,
+                 name_to_label: dict[str, str] | None = None) -> None:
         """
         :param label: Printable name that identifies the family
         :param task_names: if not None, it must be a list of task names (
@@ -523,7 +532,7 @@ class TaskFamily:
         self.task_names = task_names if task_names is not None else []
         self.name_to_label = name_to_label if name_to_label is not None else {}
 
-    def add_task(self, task_name, task_label=None):
+    def add_task(self, task_name: str | ExperimentTask, task_label: str | None = None) -> None:
         """
         Add a new task name to the family (it becomes the last element in
         self.task_names)

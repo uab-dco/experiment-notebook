@@ -39,9 +39,13 @@ Columns declared with `nan_is_valid` (see :class:`enb.atable.ColumnProperties`) 
 (an Arrow NaN), different from an empty cell (an Arrow null, i.e., a value that is still to be computed). When such
 a column is read, it is returned with object dtype: None for the empty cells and NaN for the stored NaN values.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/10/20"
 
+from typing import TYPE_CHECKING
 import atexit
 import bisect
 import collections
@@ -59,6 +63,11 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+    from types import FrameType
+    from typing import Any, NoReturn
 
 FORMAT_VERSION = 1
 MANIFEST_NAME = "_manifest.json"
@@ -98,7 +107,7 @@ class StoreCorruptedError(RuntimeError):
     """The store cannot be read (e.g., a block listed in the manifest is missing)."""
 
 
-def _log_warning(msg):
+def _log_warning(msg: str) -> None:
     try:
         import enb  # pylint: disable=import-outside-toplevel
         enb.logger.warn(msg)
@@ -110,7 +119,7 @@ def _log_warning(msg):
 # Kinds and conversions
 # ---------------------------------------------------------------------------------------------------------------------
 
-def join_kinds(kind_a, kind_b):
+def join_kinds(kind_a: str, kind_b: str) -> str:
     """Return the kind that can hold the values of both kinds."""
     if kind_a == kind_b:
         return kind_a
@@ -123,7 +132,7 @@ def join_kinds(kind_a, kind_b):
     return KIND_STRING
 
 
-def pandas_dtype_name(kind, null_count):
+def pandas_dtype_name(kind: str, null_count: int) -> str:
     """Name of the pandas dtype of a column of the given kind that has null_count empty cells."""
     if kind == KIND_INT:
         return "int64" if null_count == 0 else "float64"
@@ -134,16 +143,16 @@ def pandas_dtype_name(kind, null_count):
     return "object"
 
 
-def _is_null_value(value):
+def _is_null_value(value: object) -> bool:
     return value is None or value is pd.NA or (isinstance(value, float) and value != value)
 
 
-def _stringify(series):
+def _stringify(series: pd.Series) -> pa.Array:
     return pa.array([None if _is_null_value(v) else (v if isinstance(v, str) else str(v)) for v in series.tolist()],
                     type=pa.string())
 
 
-def _nan_valid_float_array(series):
+def _nan_valid_float_array(series: pd.Series) -> pa.Array | None:
     """For a column whose NaN values are valid: return the Arrow float64 array of the series (None -> null,
     NaN -> NaN), or None if the values are not all None or real numbers (then the regular conversion applies)."""
     values = series.tolist()
@@ -163,7 +172,7 @@ def _nan_valid_float_array(series):
     return pa.array(result, type=pa.float64(), from_pandas=False)
 
 
-def _nan_valid_csv_text(series):
+def _nan_valid_csv_text(series: pd.Series) -> pd.Series:
     """Text of the cells of a column whose NaN values are valid: empty for None, `nan` for NaN."""
     return series.map(lambda v: np.nan if v is None or v is pd.NA else repr(float(v)))
 
@@ -172,7 +181,7 @@ def _identity(value):
     return value
 
 
-def _nan_valid_text_to_arrow(series, column):
+def _nan_valid_text_to_arrow(series: pd.Series, column: str) -> pa.Array:
     """Float64 array from the text of the cells of a column whose NaN values are valid
     (empty text: empty cell, `nan`: NaN)."""
     values = []
@@ -188,7 +197,7 @@ def _nan_valid_text_to_arrow(series, column):
     return pa.array(values, type=pa.float64(), from_pandas=False)
 
 
-def series_to_arrow(series, forced_kind=None, nan_valid=False):
+def series_to_arrow(series: pd.Series, forced_kind: str | None = None, nan_valid: bool = False) -> tuple[str, pa.Array]:
     """Convert a pandas Series into an Arrow array.
 
     :param forced_kind: if not None, the kind of the column (only KIND_BINARY is meaningful: the
@@ -249,7 +258,7 @@ def series_to_arrow(series, forced_kind=None, nan_valid=False):
     return KIND_STRING, _stringify(series)
 
 
-def cast_array(array, from_kind, to_kind):
+def cast_array(array: pa.Array | pa.ChunkedArray, from_kind: str, to_kind: str) -> pa.Array:
     """Cast a (chunked) Arrow array of the given stored kind to another kind, as needed by a schema change.
     Values that cannot be converted become empty."""
     if isinstance(array, pa.ChunkedArray):
@@ -268,7 +277,7 @@ def cast_array(array, from_kind, to_kind):
     return pc.cast(array, target_type)
 
 
-def with_large_types(table):
+def with_large_types(table: pa.Table) -> pa.Table:
     """Return the table with its string and binary columns as large_string and large_binary (64-bit offsets).
     Taking rows from a table with several chunks joins the chunks, and with the 32-bit offsets of string and binary
     that fails ("offset overflow while concatenating arrays") as soon as a column holds more than 2 GiB of data."""
@@ -277,7 +286,8 @@ def with_large_types(table):
     return table if schema.equals(table.schema) else table.cast(schema)
 
 
-def arrow_to_frame(table, key_column, kinds, nulls, nan_columns=None):
+def arrow_to_frame(table: pa.Table, key_column: str, kinds: Mapping[str, str], nulls: Mapping[str, int],
+                   nan_columns: Collection[str] | None = None) -> pd.DataFrame:
     """Convert an Arrow table of stored blocks into a DataFrame indexed by the key column, with the
     pandas dtypes that the CSV-based persistence produced (see the module documentation).
 
@@ -320,7 +330,7 @@ def arrow_to_frame(table, key_column, kinds, nulls, nan_columns=None):
 # The store
 # ---------------------------------------------------------------------------------------------------------------------
 
-def _pid_alive(pid):
+def _pid_alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -335,7 +345,7 @@ def _pid_alive(pid):
 _open_stores = {}
 
 
-def get_store(folder, key_column, block_rows=None):
+def get_store(folder: str, key_column: str, block_rows: int | None = None) -> ParquetStore:
     """Return the (per process) ParquetStore instance of a folder."""
     real_path = os.path.realpath(os.path.abspath(folder))
     store = _open_stores.get(real_path)
@@ -347,18 +357,18 @@ def get_store(folder, key_column, block_rows=None):
     return store
 
 
-def _binary_to_csv_text(series):
+def _binary_to_csv_text(series: pd.Series) -> pd.Series:
     """Text of the cells of a binary (dict/list/object) column in a CSV file: the repr of the stored value."""
     from enb import column_encoding  # pylint: disable=import-outside-toplevel
     return series.map(lambda b: np.nan if _is_null_value(b) else repr(column_encoding.safe_loads(b)))
 
 
-def get_open_store(folder):
+def get_open_store(folder: str) -> ParquetStore | None:
     """Return the (per process) ParquetStore instance of a folder if it was opened, or None."""
     return _open_stores.get(os.path.realpath(os.path.abspath(folder)))
 
 
-def forget_store(folder):
+def forget_store(folder: str) -> None:
     """Drop the cached store instance of a folder (e.g., after deleting it)."""
     _open_stores.pop(os.path.realpath(os.path.abspath(folder)), None)
 
@@ -369,7 +379,7 @@ def forget_store(folder):
 _stores_holding_lock = set()
 
 
-def _release_all_writers():
+def _release_all_writers() -> None:
     for store in list(_stores_holding_lock):
         store.release_writer()
 
@@ -380,7 +390,7 @@ atexit.register(_release_all_writers)
 class ParquetStore:
     """A folder with Parquet block files and a manifest. See the module documentation."""
 
-    def __init__(self, folder, key_column, block_rows=None):
+    def __init__(self, folder: str, key_column: str, block_rows: int | None = None) -> None:
         self.folder = os.path.abspath(folder)
         self.key_column = key_column
         #: Maximum rows of new blocks (the manifest may lower it for wide rows)
@@ -396,17 +406,17 @@ class ParquetStore:
         #: Test hook: a callable invoked with the name of the commit stage ("blocks_written", "manifest_swapped")
         self.fault_hook = None
 
-    def __reduce__(self):
+    def __reduce__(self) -> tuple[type[ParquetStore], tuple[str, str, int]]:
         # Never carry (potentially huge) in-memory state to other processes
         return ParquetStore, (self.folder, self.key_column, self.block_rows)
 
     # -- manifest -------------------------------------------------------------------------------------------------
 
     @property
-    def manifest_path(self):
+    def manifest_path(self) -> str:
         return os.path.join(self.folder, MANIFEST_NAME)
 
-    def _refresh(self):
+    def _refresh(self) -> dict[str, Any] | None:
         """Load the manifest if it changed on disk. Return it, or None if the store does not exist."""
         try:
             stat = os.stat(self.manifest_path)
@@ -430,61 +440,61 @@ class ParquetStore:
             self._block_cache.clear()
         return self._manifest
 
-    def exists(self):
+    def exists(self) -> bool:
         """True if the store has been created (it may hold no rows)."""
         return self._refresh() is not None
 
     @property
-    def version(self):
+    def version(self) -> int | None:
         manifest = self._refresh()
         return manifest["version"] if manifest else None
 
     @property
-    def columns(self):
+    def columns(self) -> list[str]:
         """Stored columns, without the key column, in table order."""
         manifest = self._refresh()
         return list(manifest["columns"]) if manifest else []
 
     @property
-    def kinds(self):
+    def kinds(self) -> dict[str, str]:
         manifest = self._refresh()
         return dict(manifest["kinds"]) if manifest else {}
 
     @property
-    def nulls(self):
+    def nulls(self) -> dict[str, int]:
         manifest = self._refresh()
         return dict(manifest["nulls"]) if manifest else {}
 
     @property
-    def row_count(self):
+    def row_count(self) -> int:
         manifest = self._refresh()
         return sum(b["rows"] for b in manifest["blocks"]) if manifest else 0
 
     @property
-    def blocks(self):
+    def blocks(self) -> list[dict[str, Any]]:
         manifest = self._refresh()
         return [dict(b) for b in manifest["blocks"]] if manifest else []
 
     @property
-    def csv_export_version(self):
+    def csv_export_version(self) -> int | None:
         manifest = self._refresh()
         return manifest.get("csv_export_version") if manifest else None
 
-    def effective_block_rows(self):
+    def effective_block_rows(self) -> int:
         manifest = self._refresh()
         limit = manifest.get("block_rows") if manifest else None
         return min(self.block_rows, limit) if limit else self.block_rows
 
-    def block_path(self, entry):
+    def block_path(self, entry: Mapping[str, Any]) -> str:
         return os.path.join(self.folder, entry["file"])
 
     # -- lock -------------------------------------------------------------------------------------------------------
 
     @property
-    def lock_path(self):
+    def lock_path(self) -> str:
         return os.path.join(self.folder, LOCK_NAME)
 
-    def acquire_writer(self):
+    def acquire_writer(self) -> None:
         """Become the (only) writer of the store: create the lock file and remove the leftovers of crashed
         writers. Raise StoreLockedError if another live process holds the lock."""
         if self._lock_held and self._lock_is_mine():
@@ -519,19 +529,19 @@ class ParquetStore:
             return
         raise StoreLockedError(f"Could not take the lock {self.lock_path!r}")
 
-    def _read_lock(self):
+    def _read_lock(self) -> dict[str, Any] | None:
         try:
             with open(self.lock_path, "r", encoding="utf-8") as lock_file:
                 return json.load(lock_file)
         except (OSError, ValueError):
             return None
 
-    def _lock_is_mine(self):
+    def _lock_is_mine(self) -> bool:
         holder = self._read_lock()
         return holder is not None and holder.get("pid") == os.getpid() \
             and holder.get("hostname") == socket.gethostname()
 
-    def release_writer(self):
+    def release_writer(self) -> None:
         """Remove the lock file if this process holds it."""
         _stores_holding_lock.discard(self)
         if self._lock_held:
@@ -542,7 +552,7 @@ class ParquetStore:
                 except OSError:
                     pass
 
-    def _remove_leftovers(self):
+    def _remove_leftovers(self) -> None:
         """Delete temporary and unreferenced files (only the writer, i.e., when nothing else can be writing)."""
         manifest = self._refresh()
         live = {b["file"] for b in manifest["blocks"]} if manifest else set()
@@ -561,11 +571,11 @@ class ParquetStore:
 
     # -- reading ----------------------------------------------------------------------------------------------------
 
-    def _fault(self, stage):
+    def _fault(self, stage: str) -> None:
         if self.fault_hook is not None:
             self.fault_hook(stage)
 
-    def _cache_block(self, name, table):
+    def _cache_block(self, name: str, table: pa.Table) -> None:
         """Keep a decoded block (with all the columns) in the LRU cache."""
         self._block_cache[name] = table
         self._block_cache.move_to_end(name)
@@ -574,7 +584,7 @@ class ParquetStore:
             _, evicted = self._block_cache.popitem(last=False)
             total -= evicted.nbytes
 
-    def _read_block_table(self, entry, columns=None):
+    def _read_block_table(self, entry: Mapping[str, Any], columns: Iterable[str] | None = None) -> pa.Table:
         """Arrow table of a block (with the key column), reading only the requested columns."""
         table = self._block_cache.get(entry["file"])
         if table is None:
@@ -592,7 +602,7 @@ class ParquetStore:
             self._block_cache.move_to_end(entry["file"])
         return table if columns is None else table.select([self.key_column] + list(columns))
 
-    def _ensure_index(self):
+    def _ensure_index(self) -> None:
         """Build the key -> row position map and the block start positions."""
         manifest = self._refresh()
         if manifest is None:
@@ -612,12 +622,12 @@ class ParquetStore:
             _log_warning(f"Duplicated keys found in {self.folder!r}: the last rows are used")
         self._pos, self._starts = pos, starts
 
-    def keys(self):
+    def keys(self) -> list[str]:
         """All the keys, in table order."""
         self._ensure_index()
         return list(self._pos) if self._pos else []
 
-    def contains_all(self, keys):
+    def contains_all(self, keys: Collection[str]) -> bool:
         """True if every key is stored."""
         self._ensure_index()
         if self._pos is None:
@@ -625,11 +635,12 @@ class ParquetStore:
         pos = self._pos
         return all(key in pos for key in keys)
 
-    def contains(self, key):
+    def contains(self, key: str) -> bool:
         self._ensure_index()
         return self._pos is not None and key in self._pos
 
-    def read_rows(self, keys, columns=None, nan_columns=None, as_python=False):
+    def read_rows(self, keys: Collection[str], columns: Iterable[str] | None = None,
+                  nan_columns: Collection[str] | None = None, as_python: bool = False) -> pd.DataFrame | None:
         """Return a DataFrame with the stored rows whose key is in `keys`, in the order of `keys`
         (keys that are not stored are skipped), indexed by key. Only the blocks that contain
         those rows are read.
@@ -671,7 +682,8 @@ class ParquetStore:
                                  for c in table.column_names if c != self.key_column}, index=index)
         return arrow_to_frame(table, self.key_column, manifest["kinds"], manifest["nulls"], nan_columns)
 
-    def read_all(self, columns=None, nan_columns=None):
+    def read_all(self, columns: Iterable[str] | None = None,
+                 nan_columns: Collection[str] | None = None) -> pd.DataFrame | None:
         """Return a DataFrame with all the stored rows, in table order, or None if the store does not exist."""
         manifest = self._refresh()
         if manifest is None:
@@ -683,7 +695,8 @@ class ParquetStore:
         table = pa.concat_tables(tables) if len(tables) > 1 else tables[0]
         return arrow_to_frame(table, self.key_column, manifest["kinds"], manifest["nulls"], nan_columns)
 
-    def iter_frames(self, columns=None, nan_columns=None):
+    def iter_frames(self, columns: Iterable[str] | None = None,
+                    nan_columns: Collection[str] | None = None) -> Iterator[pd.DataFrame]:
         """Yield one DataFrame per block (see read_all)."""
         manifest = self._refresh()
         if manifest is None:
@@ -693,14 +706,14 @@ class ParquetStore:
             yield arrow_to_frame(self._read_block_table(entry, columns), self.key_column,
                                  manifest["kinds"], manifest["nulls"], nan_columns)
 
-    def _select_columns(self, columns):
+    def _select_columns(self, columns: Iterable[str] | None) -> list[str]:
         stored = self._manifest["columns"]
         if columns is None:
             return list(stored)
         stored_set = set(stored)
         return [c for c in columns if c in stored_set]
 
-    def _empty_frame(self, columns):
+    def _empty_frame(self, columns: list[str]) -> pd.DataFrame:
         frame = pd.DataFrame({c: pd.Series([], dtype=pandas_dtype_name(
             self._manifest["kinds"][c], self._manifest["nulls"].get(c, 0))) for c in columns})
         frame.index = pd.Index([], name=self.key_column, dtype=object)
@@ -708,7 +721,7 @@ class ParquetStore:
 
     # -- writing ----------------------------------------------------------------------------------------------------
 
-    def _write_file(self, table):
+    def _write_file(self, table: pa.Table) -> dict[str, Any]:
         """Write a Parquet file with a new unique name. Return its manifest entry."""
         name = f"block_{uuid.uuid4().hex}.parquet"
         path = os.path.join(self.folder, name)
@@ -721,7 +734,7 @@ class ParquetStore:
         return dict(file=name, rows=table.num_rows, bytes=os.path.getsize(path))
 
     @staticmethod
-    def _fsync_path(path):
+    def _fsync_path(path: str) -> None:
         try:
             file_descriptor = os.open(path, os.O_RDONLY)
         except OSError:
@@ -733,7 +746,8 @@ class ParquetStore:
         finally:
             os.close(file_descriptor)
 
-    def _write_blocks(self, table, new_files, limits):
+    def _write_blocks(self, table: pa.Table, new_files: list[str],
+                      limits: dict[str, int]) -> list[tuple[dict[str, Any], pa.Table]]:
         """Write the rows of table as blocks of at most the effective block rows (lowered, and recorded in
         limits["block_rows"], if a block turns out larger than MAX_BLOCK_BYTES). Return the pairs (new entry, table)."""
         entries = []   # (entry, table)
@@ -756,7 +770,7 @@ class ParquetStore:
             start += piece.num_rows
         return entries
 
-    def _publish(self, manifest):
+    def _publish(self, manifest: dict[str, Any]) -> None:
         """Atomically make `manifest` the live manifest."""
         manifest["format"] = FORMAT_VERSION
         tmp_path = os.path.join(self.folder, f"{MANIFEST_NAME}.{uuid.uuid4().hex}.tmp")
@@ -774,7 +788,7 @@ class ParquetStore:
         self._manifest = manifest
         self._manifest_sig = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
 
-    def sync(self):
+    def sync(self) -> None:
         """Make everything written so far durable (fsync of the files written since the last call, the manifest
         and the folder). It is cheap when nothing was written."""
         pending, self._unsynced = self._unsynced, set()
@@ -784,7 +798,7 @@ class ParquetStore:
             self._fsync_path(os.path.join(self.folder, name))
         self._fsync_path(self.folder)
 
-    def _delete_files(self, names):
+    def _delete_files(self, names: Iterable[str]) -> None:
         for name in names:
             self._unsynced.discard(name)
             try:
@@ -792,7 +806,8 @@ class ParquetStore:
             except OSError:
                 pass
 
-    def commit(self, columns, updates=None, appends=None, forced_kinds=None, nan_columns=None):
+    def commit(self, columns: Iterable[str], updates: pd.DataFrame | None = None, appends: pd.DataFrame | None = None,
+               forced_kinds: Mapping[str, str] | None = None, nan_columns: Iterable[str] | None = None) -> None:
         """Atomically apply a checkpoint: replace the values of stored rows, append new rows and set the schema.
 
         :param columns: the columns (without the key column) of the table after this call, in order.
@@ -821,7 +836,7 @@ class ParquetStore:
             old_columns, old_kinds, old_nulls, old_blocks = [], {}, {}, []
         total_rows = sum(b["rows"] for b in old_blocks)
 
-        def to_table(frame):
+        def to_table(frame: pd.DataFrame) -> tuple[pa.Table, dict[str, str]]:
             arrays, kinds = {}, {}
             for column in columns:
                 if len(frame) == 0:
@@ -854,7 +869,7 @@ class ParquetStore:
                 block_id = bisect.bisect_right(self._starts, position) - 1
                 update_blocks.setdefault(block_id, []).append((position - self._starts[block_id], source_row))
 
-        def aligned(table, table_kinds):
+        def aligned(table: pa.Table, table_kinds: dict[str, str]) -> pa.Table:
             """The rows of a table of incoming data, with the kinds of the new schema."""
             arrays = [table[key_column].combine_chunks()]
             arrays.extend(cast_array(table[c], table_kinds[c], new_kinds[c]) for c in columns)
@@ -867,7 +882,7 @@ class ParquetStore:
         written = []   # (entry, table) of the blocks written, in order
         null_delta = {c: 0 for c in columns}
 
-        def write(table):
+        def write(table: pa.Table) -> None:
             table = table.combine_chunks()
             for entry, piece in self._write_blocks(table, new_files, limits):
                 new_entries.append(entry)
@@ -950,7 +965,7 @@ class ParquetStore:
         if written and new_entries and written[-1][0] is new_entries[-1]:
             self._cache_block(written[-1][0]["file"], written[-1][1])
 
-    def _manifest_is(self, manifest):
+    def _manifest_is(self, manifest: Mapping[str, Any]) -> bool:
         """True if the manifest on disk is the given one (a swap that raised after os.replace)."""
         try:
             with open(self.manifest_path, "r", encoding="utf-8") as manifest_file:
@@ -960,7 +975,9 @@ class ParquetStore:
 
     # -- CSV import -------------------------------------------------------------------------------------------------
 
-    def import_csv(self, csv_path, binary_converters=None, key_normalizer=None, chunk_rows=None, nan_columns=None):
+    def import_csv(self, csv_path: str, binary_converters: Mapping[str, Callable[[pd.Series], pd.Series]] | None = None,
+                   key_normalizer: Callable[[pd.Index], pd.Index] | None = None, chunk_rows: int | None = None,
+                   nan_columns: Iterable[str] | None = None) -> None:
         """Create the store from a CSV file written by previous enb versions, reading it in chunks (bounded memory).
         The CSV file is not modified. The kinds of the columns are those that `pandas.read_csv` infers
         for the whole file (chunks can infer different dtypes, so the file is read twice: first to determine the
@@ -986,7 +1003,9 @@ class ParquetStore:
                 pass
             raise
 
-    def _import_csv(self, csv_path, binary_converters, key_normalizer, chunk_rows, nan_columns=None):
+    def _import_csv(self, csv_path: str, binary_converters: Mapping[str, Callable[[pd.Series], pd.Series]] | None,
+                    key_normalizer: Callable[[pd.Index], pd.Index] | None, chunk_rows: int | None,
+                    nan_columns: Iterable[str] | None = None) -> None:
         # pylint: disable=too-many-locals,too-many-branches,too-many-statements
         binary_converters = dict(binary_converters or {})
         key_column = self.key_column
@@ -996,7 +1015,7 @@ class ParquetStore:
         nan_columns = set(nan_columns or ()) - set(binary_converters)
         raw_text = {c: _identity for c in nan_columns}
 
-        def read_chunks(**kwargs):
+        def read_chunks(**kwargs) -> Iterable[pd.DataFrame]:
             if not raw_text:
                 return pd.read_csv(csv_path, chunksize=chunk_rows, low_memory=False, **kwargs)
             # The nan_is_valid columns are read apart, as text without any NA detection (recent pandas versions
@@ -1125,7 +1144,7 @@ class ParquetStore:
         self._pos = self._starts = None
         self._block_cache.clear()
 
-    def remove(self):
+    def remove(self) -> None:
         """Delete the whole store."""
         self.release_writer()
         shutil.rmtree(self.folder, ignore_errors=True)
@@ -1135,7 +1154,8 @@ class ParquetStore:
 
     # -- CSV export -------------------------------------------------------------------------------------------------
 
-    def export_csv(self, csv_path, text_encoders=None, nan_columns=None):
+    def export_csv(self, csv_path: str, text_encoders: Mapping[str, Callable[[pd.Series], pd.Series]] | None = None,
+                   nan_columns: Collection[str] | None = None) -> None:
         """Write the table as a CSV file in the format that the previous enb versions used
         (`DataFrame.to_csv(index=True)` of the table), and remember that this version of the store was exported.
 
@@ -1178,7 +1198,7 @@ class ParquetStore:
         manifest["csv_export_version"] = manifest["version"]
         self._publish(manifest)
 
-    def _columns_with_stored_nan(self):
+    def _columns_with_stored_nan(self) -> list[str]:
         """Return the sorted list of the float columns that hold a (non-empty) NaN value in some block.
         Only the columns whose NaN values are valid store NaN: elsewhere NaN is an empty cell."""
         manifest = self._refresh()
@@ -1201,13 +1221,13 @@ class ParquetStore:
 # SIGTERM ends the process normally
 # ---------------------------------------------------------------------------------------------------------------------
 
-def _sigterm_to_exit(signum, frame):  # pylint: disable=unused-argument
+def _sigterm_to_exit(signum: int, frame: FrameType | None) -> NoReturn:  # pylint: disable=unused-argument
     """SIGTERM handler: restore the default action and exit normally, so that the exit hooks run."""
     signal.signal(signal.SIGTERM, signal.SIG_DFL)
     sys.exit(128 + signum)
 
 
-def install_sigterm_exit():
+def install_sigterm_exit() -> None:
     """Make SIGTERM end the process normally (exit hooks run) unless a handler is already set. Only possible
     from the main thread."""
     try:
