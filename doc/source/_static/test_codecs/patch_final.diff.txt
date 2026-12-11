@@ -1,0 +1,17 @@
+213c213
+<         "fpc", "spdp", "zstandard_train", "quantizationwrappercodec")
+---
+>         "fpc", "spdp", "zstandard_train", "quantizationwrappercodec", "lcframework")
+229c229,236
+<     codec_list = list(cls() for cls in codec_classes)
+---
+>     codec_list = []
+>     not_instantiable = {}
+>     for cls in sorted(codec_classes, key=lambda c: c.__name__):
+>         try:
+>             codec_list.append(cls())
+>         except Exception as ex:  # pylint: disable=broad-except
+>             # e.g., a privative plugin whose binaries were not provided: reported as never available
+>             not_instantiable[cls.__name__] = (str(ex).strip().splitlines() or [repr(ex)])[0]
+250a258
+>     never_available.update(not_instantiable)
