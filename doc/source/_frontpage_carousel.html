@@ -397,6 +397,24 @@ $ enb run                # in a container, the same everywhere
 <h2 class="enb-panel-title">Fast &amp; self-calibrating: parallel by default, on one computer or a cluster</h2>
 <div class="enb-carousel">
 <div class="enb-slides">
+<figure class="enb-slide">
+  
+  <div class="enb-slide-code"><h3 class="enb-slide-title" title="Rows in parallel, without parallel code">Example 1: 100,000 rows on every core, without a line of parallel code</h3><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">Collatz</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">ATable</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">column_longest_chain</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+        <span class="n">longest</span> <span class="o">=</span> <span class="mi">0</span>
+        <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">100</span> <span class="o">*</span> <span class="n">index</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">100</span> <span class="o">*</span> <span class="n">index</span> <span class="o">+</span> <span class="mi">101</span><span class="p">):</span>
+            <span class="n">steps</span> <span class="o">=</span> <span class="mi">0</span>
+            <span class="k">while</span> <span class="n">n</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="n">n</span> <span class="o">=</span> <span class="mi">3</span> <span class="o">*</span> <span class="n">n</span> <span class="o">+</span> <span class="mi">1</span> <span class="k">if</span> <span class="n">n</span> <span class="o">%</span> <span class="mi">2</span> <span class="k">else</span> <span class="n">n</span> <span class="o">//</span> <span class="mi">2</span>
+                <span class="n">steps</span> <span class="o">+=</span> <span class="mi">1</span>
+            <span class="n">longest</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">longest</span><span class="p">,</span> <span class="n">steps</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">longest</span>
+
+<span class="c1"># The inputs: one row per block of 100 integers</span>
+<span class="n">df</span> <span class="o">=</span> <span class="n">Collatz</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="nb">range</span><span class="p">(</span><span class="mi">100_000</span><span class="p">))</span>
+</pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/rows.gif" alt="Terminal capture: enb run -v"></div>
+  <div class="enb-slide-plot"></div>
+</figure>
 <figure class="enb-slide enb-slide-wide enb-slide-stack">
   <h3 class="enb-slide-title enb-slide-title-free" title="The same code, on this computer or on a cluster">Same code: this computer with limits, or a cluster</h3>
   
