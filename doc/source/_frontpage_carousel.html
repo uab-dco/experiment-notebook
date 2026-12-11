@@ -412,20 +412,48 @@ $ enb run                # in a container, the same everywhere
 
 <span class="c1"># The inputs: one row per block of 100 integers</span>
 <span class="n">df</span> <span class="o">=</span> <span class="n">Collatz</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="nb">range</span><span class="p">(</span><span class="mi">30_000</span><span class="p">))</span>
-</pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/rows.gif" alt="Terminal capture: enb run -v"></div>
+</pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/rows.gif" alt="Terminal capture of the run"></div>
   <div class="enb-slide-plot"></div>
 </figure>
-<figure class="enb-slide enb-slide-wide enb-slide-stack">
-  <h3 class="enb-slide-title enb-slide-title-free" title="Several computers: add a file with their addresses">Several computers: add a file with their addresses</h3>
+<figure class="enb-slide enb-slide-stack">
   
-  <div class="enb-slide-plot"><p class="enb-session-line">List the computers in a CSV file and add it to the command: <code>enb run --ssh_csv cluster.csv</code>. Here two computers, with larger rows (blocks of 20,000 integers), so that sending them around pays off.</p>
-<img class="enb-execution" src="_static/frontpage/parallel_cluster.gif" alt="enb run on a cluster of two computers, one line of the progress box for each"></div>
+  <div class="enb-slide-code"><h3 class="enb-slide-title" title="Several computers: add a file with their addresses">Example 2: Several computers: add a file with their addresses</h3><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="c1"># Rows larger than on one computer, so that sending them pays off</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Collatz</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">ATable</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">column_longest_chain</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+        <span class="n">longest</span> <span class="o">=</span> <span class="mi">0</span>
+        <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">20_000</span> <span class="o">*</span> <span class="n">index</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">20_000</span> <span class="o">*</span> <span class="p">(</span><span class="n">index</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">):</span>
+            <span class="n">steps</span> <span class="o">=</span> <span class="mi">0</span>
+            <span class="k">while</span> <span class="n">n</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="n">n</span> <span class="o">=</span> <span class="mi">3</span> <span class="o">*</span> <span class="n">n</span> <span class="o">+</span> <span class="mi">1</span> <span class="k">if</span> <span class="n">n</span> <span class="o">%</span> <span class="mi">2</span> <span class="k">else</span> <span class="n">n</span> <span class="o">//</span> <span class="mi">2</span>
+                <span class="n">steps</span> <span class="o">+=</span> <span class="mi">1</span>
+            <span class="n">longest</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">longest</span><span class="p">,</span> <span class="n">steps</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">longest</span>
+
+<span class="n">df</span> <span class="o">=</span> <span class="n">Collatz</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="nb">range</span><span class="p">(</span><span class="mi">1_200</span><span class="p">))</span>
+</pre></div><div class="enb-section">cluster.csv</div><div class="highlight"><pre><span></span>address,node_ip
+node1,192.168.1.10
+node2,192.168.1.11
+</pre></div><div class="enb-section">Command</div><div class="highlight"><pre><span></span>$ enb run -vv --ssh_csv cluster.csv
+</pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/cluster.gif" alt="Terminal capture of the run"></div>
+  <div class="enb-slide-plot"></div>
 </figure>
-<figure class="enb-slide enb-slide-wide enb-slide-stack">
-  <h3 class="enb-slide-title enb-slide-title-free" title="CPU and memory limits">CPU and memory limits</h3>
+<figure class="enb-slide enb-slide-stack">
   
-  <div class="enb-slide-plot"><p class="enb-session-line">At most 4 CPUs and half of the RAM: <code>enb run --cpu_limit 4 --ram_fraction 0.5</code></p>
-<img class="enb-execution" src="_static/frontpage/parallel_local.gif" alt="enb run limited to 4 CPUs and half of the RAM"></div>
+  <div class="enb-slide-code"><h3 class="enb-slide-title" title="CPU and memory limits: set them in the command">Example 3: CPU and memory limits: set them in the command</h3><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">Collatz</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">ATable</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">column_longest_chain</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+        <span class="n">longest</span> <span class="o">=</span> <span class="mi">0</span>
+        <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">100</span> <span class="o">*</span> <span class="n">index</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">100</span> <span class="o">*</span> <span class="n">index</span> <span class="o">+</span> <span class="mi">101</span><span class="p">):</span>
+            <span class="n">steps</span> <span class="o">=</span> <span class="mi">0</span>
+            <span class="k">while</span> <span class="n">n</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="n">n</span> <span class="o">=</span> <span class="mi">3</span> <span class="o">*</span> <span class="n">n</span> <span class="o">+</span> <span class="mi">1</span> <span class="k">if</span> <span class="n">n</span> <span class="o">%</span> <span class="mi">2</span> <span class="k">else</span> <span class="n">n</span> <span class="o">//</span> <span class="mi">2</span>
+                <span class="n">steps</span> <span class="o">+=</span> <span class="mi">1</span>
+            <span class="n">longest</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">longest</span><span class="p">,</span> <span class="n">steps</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">longest</span>
+
+<span class="n">df</span> <span class="o">=</span> <span class="n">Collatz</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="nb">range</span><span class="p">(</span><span class="mi">15_000</span><span class="p">))</span>
+</pre></div><div class="enb-section">Command: at most 4 CPUs and half of the RAM</div><div class="highlight"><pre><span></span>$ enb run -vv --cpu_limit 4 --ram_fraction 0.5
+</pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/limits.gif" alt="Terminal capture of the run"></div>
+  <div class="enb-slide-plot"></div>
 </figure>
 <figure class="enb-slide enb-slide-wide">
   <h3 class="enb-slide-title enb-slide-title-free" title="An automatic job dispatcher that calibrates itself">A dispatcher that learns its memory use, within the limits you set</h3>

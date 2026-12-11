@@ -269,8 +269,8 @@ GOALS = {
     "resume": "New datasets or new stages: only what is new is computed",
     "sessions": "Run, add data, run again: only what is new is computed",
     "rows": "30,000 rows on every core, without a line of parallel code",
-    "cluster": "Several computers: add a file with their addresses",
-    "limits": "CPU and memory limits",
+    "cluster": "@EX@ Several computers: add a file with their addresses",
+    "limits": "@EX@ CPU and memory limits: set them in the command",
     "dispatcher": "A dispatcher that learns its memory use, within the limits you set",
     "interrupted": "Interrupted? Run it again: it continues from what was saved",
 }
@@ -315,14 +315,42 @@ $ enb clean       # when you are done: free the disk
 </ul>'''),
     "cluster": dict(
         title="Several computers: add a file with their addresses",
-        lexer=None, code=None,
-        side='''<p class="enb-session-line">List the computers in a CSV file and add it to the command: <code>enb run --ssh_csv cluster.csv</code>. Here two computers, with larger rows (blocks of 20,000 integers), so that sending them around pays off.</p>
-<img class="enb-execution" src="_static/frontpage/parallel_cluster.gif" alt="enb run on a cluster of two computers, one line of the progress box for each">'''),
+        lexer="python", side="", execution="cluster.gif",
+        files=[("cluster.csv", "address,node_ip\nnode1,192.168.1.10\nnode2,192.168.1.11\n"),
+               ("Command", "$ enb run -vv --ssh_csv cluster.csv\n")],
+        code='''\
+# Rows larger than on one computer, so that sending them pays off
+class Collatz(enb.atable.ATable):
+    def column_longest_chain(self, index, row):
+        longest = 0
+        for n in range(20_000 * index + 1, 20_000 * (index + 1) + 1):
+            steps = 0
+            while n != 1:
+                n = 3 * n + 1 if n % 2 else n // 2
+                steps += 1
+            longest = max(longest, steps)
+        return longest
+
+df = Collatz().get_df(target_indices=range(1_200))
+'''),
     "limits": dict(
-        title="CPU and memory limits",
-        lexer=None, code=None,
-        side='''<p class="enb-session-line">At most 4 CPUs and half of the RAM: <code>enb run --cpu_limit 4 --ram_fraction 0.5</code></p>
-<img class="enb-execution" src="_static/frontpage/parallel_local.gif" alt="enb run limited to 4 CPUs and half of the RAM">'''),
+        title="CPU and memory limits: set them in the command",
+        lexer="python", side="", execution="limits.gif",
+        files=[("Command: at most 4 CPUs and half of the RAM", "$ enb run -vv --cpu_limit 4 --ram_fraction 0.5\n")],
+        code='''\
+class Collatz(enb.atable.ATable):
+    def column_longest_chain(self, index, row):
+        longest = 0
+        for n in range(100 * index + 1, 100 * index + 101):
+            steps = 0
+            while n != 1:
+                n = 3 * n + 1 if n % 2 else n // 2
+                steps += 1
+            longest = max(longest, steps)
+        return longest
+
+df = Collatz().get_df(target_indices=range(15_000))
+'''),
     "dispatcher": dict(
         title="An automatic job dispatcher that calibrates itself",
         lexer=None, code=None,
@@ -577,7 +605,7 @@ def slide_html(title, code_html, side_html, output=None, wide=False, goal=None, 
         if execution:
             parts += ['<div class="enb-section">Execution</div>',
                       f'<img class="enb-execution" src="_static/frontpage/gallery/{execution}" '
-                      f'alt="Terminal capture: enb run -v">']
+                      f'alt="Terminal capture of the run">']
         if output:
             parts += ['<div class="enb-section">Output</div>', f'<pre class="enb-output">{html.escape(output)}</pre>']
         code_block = '<div class="enb-slide-code">' + "".join(parts) + "</div>"
@@ -706,7 +734,8 @@ def main():
         html_slides[name] = slide_html(slide["title"], highlight(slide["code"], slide["lexer"]) if slide["code"] else "",
                                        slide["side"], wide=not slide["code"], goal=GOALS.get(name),
                                        label=slide.get("label", "Python code"), side_label=slide.get("side_label", None),
-                                       stack=name in STACKED)
+                                       stack=name in STACKED, execution=slide.get("execution"),
+                                       sections=[(label, highlight(text, "text")) for label, text in slide.get("files", ())])
     with open(HTML_PATH, "w", encoding="utf-8") as file:
         file.write("".join(carousel_html(key, number_examples([html_slides[n] for n in names])) for key, names in PANELS))
     print(f"Wrote {len(PANELS)} panels to {HTML_PATH}")
