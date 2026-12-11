@@ -18,7 +18,7 @@ class HEVC(icompression.LittleEndianWrapper):
     Base class for HEVC coder
     """
 
-    def __init__(self, config_path, chroma_format="400", qp=None):
+    def __init__(self, config_path: str, chroma_format="400", qp=None) -> None:
         """
         :param chroma_format: Specifies the chroma format used in the input file (only 400 supported).
         :param qp: Specifies the base value of the quantization parameter (0-51).
@@ -40,7 +40,7 @@ class HEVC(icompression.LittleEndianWrapper):
 
         self.config_path = config_path
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         if original_file_info["float"]:
             raise ValueError("This codec does not support floating point data")
 
@@ -54,7 +54,7 @@ class HEVC(icompression.LittleEndianWrapper):
                f"--InputChromaFormat={self.param_dict['chroma_format']} " \
                f"--InputBitDepth={8 * original_file_info['bytes_per_sample']} "
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         return f"-b {compressed_path} " \
                f"-o {reconstructed_path} " \
                f"-d {8 * original_file_info['bytes_per_sample']}"
@@ -69,7 +69,7 @@ class HEVC_lossless(icompression.LosslessCodec, HEVC):
     HEVC subclass for lossless compression
     """
 
-    def __init__(self, config_path=None, chroma_format="400"):
+    def __init__(self, config_path: str = None, chroma_format="400") -> None:
         """
         :param chroma_format: Specifies the chroma format used in the input file
         (only 400 supported).
@@ -80,7 +80,7 @@ class HEVC_lossless(icompression.LosslessCodec, HEVC):
         HEVC.__init__(self, config_path, chroma_format, qp=0)
 
     @property
-    def label(self):
+    def label(self) -> str:
         return "HEVC lossless"
 
 
@@ -91,7 +91,7 @@ class HEVC_lossy(icompression.LossyCodec, HEVC):
 
     rate_decimals = 3
 
-    def __init__(self, config_path=None, chroma_format="400", qp=25, bit_rate=None):
+    def __init__(self, config_path: str = None, chroma_format="400", qp=25, bit_rate=None) -> None:
         """
         :param chroma_format: Specifies the chroma format used in the input file
           (only 400 supported).
@@ -108,7 +108,7 @@ class HEVC_lossy(icompression.LossyCodec, HEVC):
 
         self.param_dict['bit_rate'] = bit_rate
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info):
         params = super().get_compression_params(
             original_path=original_path,
             compressed_path=compressed_path,

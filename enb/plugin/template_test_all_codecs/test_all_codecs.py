@@ -24,7 +24,7 @@ from enb.config import options
 
 
 class AvailabilityExperiment(enb.experiment.Experiment):
-    def __init__(self, codecs, **kwargs):
+    def __init__(self, codecs, **kwargs) -> None:
         super().__init__(tasks=codecs, dataset_info_table=enb.isets.ImagePropertiesTable, **kwargs)
 
     @enb.atable.column_function([
@@ -34,7 +34,7 @@ class AvailabilityExperiment(enb.experiment.Experiment):
                                     label="Compression ratio respect to the dynamic range."),
         enb.atable.ColumnProperties("error_str", label="Error string for this execution"),
     ])
-    def set_availability_columns(self, sample, row):
+    def set_availability_columns(self, sample, row) -> None:
         file_path, codec = self.index_to_path_task(sample)
         try:
             with tempfile.NamedTemporaryFile() as tmp_compressed_file, \
@@ -86,7 +86,7 @@ class CodecSummaryTable(enb.atable.SummaryTable):
                                 has_dict_values=True,
                                 plot_min=min(availability_modes) - 0.2,
                                 plot_max=max(availability_modes) + 0.2)
-    def set_type_bands_to_availability(self, group_label, row):
+    def set_type_bands_to_availability(self, group_label, row) -> None:
         local_df = self.label_to_df[group_label]
         type_to_availability = dict()
         for (type_name, component_count), type_df in local_df.groupby(
@@ -142,7 +142,7 @@ def never_available_report(full_df):
     return report
 
 
-def plot_availability(summary_df, output_dir):
+def plot_availability(summary_df, output_dir) -> None:
     """Draw the availability of the codecs of summary_df (one row of subplots per codec) in output_dir."""
     analyzer = enb.aanalysis.DictNumericAnalyzer()
     all_keys = sorted(list(summary_df.iloc[0]["type_to_availability"].keys()))
@@ -176,7 +176,7 @@ def plot_availability(summary_df, output_dir):
     )
 
 
-def main():
+def main() -> None:
     enb.config.options.chunk_size = enb.config.options.chunk_size or 2048
     enb.logger.message("\n[bold]Codec Availability Test[/bold]\n", markup=True)
 

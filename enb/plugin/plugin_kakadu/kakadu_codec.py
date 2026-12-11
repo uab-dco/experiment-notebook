@@ -28,7 +28,7 @@ class Kakadu2D(icompression.WrapperCodec, icompression.LosslessCodec, icompressi
 
     def __init__(self, ht=False, spatial_dwt_levels=5,
                  lossless=None, bit_rate=None, quality_factor=None, psnr=None,
-                 apply_ycc=False, num_threads=0):
+                 apply_ycc=False, num_threads=0) -> None:
         """Kakadu wrapper that does not apply decorrelation across bands, even if more than one is present.
 
             :param ht: if True, the high-throughput version of the Kakadu codec is used
@@ -99,7 +99,7 @@ class Kakadu2D(icompression.WrapperCodec, icompression.LosslessCodec, icompressi
         """
         return ""
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         if self.param_dict["num_threads"] > 1 and not enb.config.options.report_wall_time:
             enb.logger.warn("Careful! Measuring kakadu's process CPU time with multiple threads. "
                             "Add `options.report_wall_time = True` to your script or "
@@ -131,11 +131,11 @@ class Kakadu2D(icompression.WrapperCodec, icompression.LosslessCodec, icompressi
               f"{'-rate ' + str(self.param_dict['bit_rate'] * original_file_info['component_count']) if self.param_dict['bit_rate'] else ''}" \
               f"{'Qfactor=' + str(self.param_dict['quality_factor']) if self.param_dict['quality_factor'] else ''}"
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         return f"-i {compressed_path} -o {reconstructed_path} -raw_components " \
                f"-num_threads {self.param_dict['num_threads']}"
 
-    def compress(self, original_path, compressed_path, original_file_info=None):
+    def compress(self, original_path: str, compressed_path: str, original_file_info=None):
         if self.param_dict['psnr'] is not None:
             with tempfile.NamedTemporaryFile() as tmp_file:
                 br_a = 0
@@ -175,7 +175,7 @@ class Kakadu2D(icompression.WrapperCodec, icompression.LosslessCodec, icompressi
 
         return compression_results
 
-    def decompress(self, compressed_path, reconstructed_path, original_file_info=None):
+    def decompress(self, compressed_path: str, reconstructed_path: str, original_file_info=None):
         tmp_file_list = []
         for i in range(0, original_file_info['component_count']):
             tmp_file_list.append(tempfile.NamedTemporaryFile(
@@ -198,7 +198,7 @@ class Kakadu2D(icompression.WrapperCodec, icompression.LosslessCodec, icompressi
         return decompression_results
 
     @property
-    def label(self):
+    def label(self) -> str:
         rate_str = "" if not self.param_dict["bit_rate"] else f" R = {self.param_dict['bit_rate']}"
         psnr_str = "" if not self.param_dict["psnr"] else f" PSNR {self.param_dict['psnr']}"
         ycc_str = "" if "apply_ycc" not in self.param_dict or not self.param_dict[
@@ -217,7 +217,7 @@ class Kakadu2DHaar(Kakadu2D, icompression.LosslessCodec):
         return f"Catk=3 Kkernels:I3={'R' if self.param_dict['lossless'] else 'I'}2X2"
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"{super().label} Haar"
 
 
@@ -237,7 +237,7 @@ class Kakadu2D97M(Kakadu2D, icompression.LosslessCodec):
                " Ksymmetric:I7=yes "
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"{super().label} 9/7-M"
 
 
@@ -248,7 +248,7 @@ class KakaduMCT(Kakadu2D):
 
     def __init__(self, ht=False, spatial_dwt_levels=5, spectral_dwt_levels=5, lossless=None,
                  bit_rate=None, quality_factor=None, psnr=None, mct_offset=0,
-                 num_threads=0):
+                 num_threads=0) -> None:
         """
         :param spectral_dwt_levels: number of spectral discrete wavelet transform levels. Must be between 0 and 32.
         :param mct_offset: integer offset subtracted from the input samples before compression.
@@ -263,7 +263,7 @@ class KakaduMCT(Kakadu2D):
         self.param_dict["spectral_dwt_levels"] = spectral_dwt_levels
         self.param_dict["mct_offset"] = mct_offset
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         return Kakadu2D.get_compression_params(
             self,
             original_path=original_path,
@@ -279,7 +279,7 @@ class KakaduMCT(Kakadu2D):
             f"Mvector_size:I4={original_file_info['component_count']} " \
             f"Mvector_coeffs:I4={self.param_dict['mct_offset']} Mnum_stages=1 Mstages=1"
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         return f"-i {compressed_path} -o {reconstructed_path} -raw_components "
 
     @property

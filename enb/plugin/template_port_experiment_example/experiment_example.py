@@ -14,7 +14,7 @@ class CheckPort(enb.experiment.ExperimentTask):
     the selected port.
     """
 
-    def __init__(self, port):
+    def __init__(self, port) -> None:
         assert 0 <= port <= 65353
         super().__init__(param_dict=dict(port=port))
 

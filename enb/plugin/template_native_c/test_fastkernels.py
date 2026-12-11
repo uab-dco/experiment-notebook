@@ -31,13 +31,13 @@ def random_array(dtype, length, seed=0):
 
 @unittest.skipUnless(fastkernels.native_available(), "the native library is not built: run `make`")
 class TestNative(unittest.TestCase):
-    def assert_close(self, expected, obtained):
+    def assert_close(self, expected, obtained) -> None:
         self.assertTrue(np.isclose(expected, obtained, rtol=1e-9, atol=0), (expected, obtained))
 
-    def test_backend(self):
+    def test_backend(self) -> None:
         self.assertIn(fastkernels.backend(), ("c", "rust"))
 
-    def test_sum_squares_and_dot_all_dtypes_and_lengths(self):
+    def test_sum_squares_and_dot_all_dtypes_and_lengths(self) -> None:
         for dtype in DTYPES:
             for length in LENGTHS:
                 x, y = random_array(dtype, length, 1), random_array(dtype, length, 2)
@@ -46,14 +46,14 @@ class TestNative(unittest.TestCase):
                     self.assert_close(reference.numpy_dot(x, y), fastkernels.native_dot(x, y))
                     self.assertIsInstance(fastkernels.native_sum_squares(x), float)
 
-    def test_empty_inputs(self):
+    def test_empty_inputs(self) -> None:
         self.assertEqual(0.0, fastkernels.sum_squares(np.array([], dtype=np.float32)))
         self.assertEqual(0.0, fastkernels.dot(np.array([], dtype=np.int16), np.array([], dtype=np.int16)))
         self.assertEqual(0, fastkernels.hamming_distance(b"", b""))
         self.assertEqual(0.0, fastkernels.byte_entropy(b""))
         self.assertEqual(0, fastkernels.byte_histogram(b"").sum())
 
-    def test_non_contiguous_and_unusual_layouts_are_safe(self):
+    def test_non_contiguous_and_unusual_layouts_are_safe(self) -> None:
         base = random_array(np.float64, 10_000, 3)
         matrix = base.reshape(100, 100)
         layouts = {
@@ -70,12 +70,12 @@ class TestNative(unittest.TestCase):
                                  fastkernels.native_hamming_distance(array, array[::-1] if array.ndim == 1 else array))
                 np.testing.assert_array_equal(reference.numpy_byte_histogram(array), fastkernels.native_byte_histogram(array))
 
-    def test_contiguous_input_is_not_copied(self):
+    def test_contiguous_input_is_not_copied(self) -> None:
         x = random_array(np.float64, 1000)
         self.assertTrue(np.shares_memory(x, fastkernels._numeric(x)))  # pylint: disable=protected-access
         self.assertFalse(np.shares_memory(x, fastkernels._numeric(x[::2])))  # pylint: disable=protected-access
 
-    def test_wrong_input_is_an_exception_not_a_crash(self):
+    def test_wrong_input_is_an_exception_not_a_crash(self) -> None:
         with self.assertRaises(TypeError):
             fastkernels.native_sum_squares(np.arange(3, dtype=np.int64))
         with self.assertRaises(TypeError):
@@ -91,7 +91,7 @@ class TestNative(unittest.TestCase):
         with self.assertRaises(TypeError):
             fastkernels.native_byte_entropy(np.array([object()]))
 
-    def test_hamming_distance(self):
+    def test_hamming_distance(self) -> None:
         rng = np.random.default_rng(5)
         for length in list(range(0, 20)) + [1000, 4097]:
             a = rng.integers(0, 256, length, dtype=np.uint8)
@@ -106,7 +106,7 @@ class TestNative(unittest.TestCase):
         x = random_array(np.int32, 100)
         self.assertEqual(0, fastkernels.native_hamming_distance(x, x.copy()))
 
-    def test_histogram_and_entropy(self):
+    def test_histogram_and_entropy(self) -> None:
         data = random_array(np.uint8, 5000, 7)
         np.testing.assert_array_equal(np.bincount(data, minlength=256), fastkernels.native_byte_histogram(data))
         self.assertEqual(np.uint64, fastkernels.native_byte_histogram(data).dtype)
@@ -115,7 +115,7 @@ class TestNative(unittest.TestCase):
         self.assert_close(8.0, fastkernels.native_byte_entropy(bytes(range(256)) * 3))
         self.assert_close(1.0, fastkernels.native_byte_entropy(b"ab" * 50))
 
-    def test_error_codes_become_exceptions(self):
+    def test_error_codes_become_exceptions(self) -> None:
         fastkernels.debug_fail(0)
         for mode in (1, 2, 99):
             with self.assertRaises(fastkernels.NativeError) as context:
@@ -124,7 +124,7 @@ class TestNative(unittest.TestCase):
         # and the interpreter is still alive and well after an internal failure
         self.assertEqual(14.0, fastkernels.native_sum_squares(np.array([1.0, 2.0, 3.0])))
 
-    def test_threads_give_the_same_results(self):
+    def test_threads_give_the_same_results(self) -> None:
         """ctypes releases the GIL during the call, and the functions have no global state."""
         arrays = [random_array(np.float32, 200_000, seed) for seed in range(8)]
         expected = [fastkernels.native_sum_squares(a) for a in arrays]
@@ -132,7 +132,7 @@ class TestNative(unittest.TestCase):
             for _ in range(5):
                 self.assertEqual(expected, list(pool.map(fastkernels.native_sum_squares, arrays)))
 
-    def test_implementations_agree_on_small_inputs(self):
+    def test_implementations_agree_on_small_inputs(self) -> None:
         x, y = random_array(np.int16, 500, 11), random_array(np.int16, 500, 12)
         for name in ("numpy", "python"):
             other = fastkernels.get_backend(name)
@@ -151,14 +151,14 @@ class TestFallback(unittest.TestCase):
         return subprocess.run([sys.executable, "-W", "always", "-c", code], cwd=HERE, capture_output=True, text=True,
                               env=dict(os.environ, ENBN_DISABLE_NATIVE="1", **env), timeout=120, check=False)
 
-    def test_fallback_to_numpy_with_one_warning(self):
+    def test_fallback_to_numpy_with_one_warning(self) -> None:
         result = self.run_python("import numpy as np, fastkernels as f; "
                                  "print(f.backend(), f.sum_squares(np.arange(4.0)), f.sum_squares(np.ones(2)))")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual("numpy 14.0 2.0", result.stdout.strip())
         self.assertEqual(1, result.stderr.count("native library is not built"))
 
-    def test_native_can_be_required(self):
+    def test_native_can_be_required(self) -> None:
         result = self.run_python("import fastkernels as f; f.sum_squares([1.0])", ENBN_REQUIRE_NATIVE="1")
         self.assertNotEqual(0, result.returncode)
         self.assertIn("NativeUnavailableError", result.stderr)

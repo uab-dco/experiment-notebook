@@ -21,7 +21,7 @@ class TRPXPlugin(enb.plugin.Plugin):
     tested_on = {"linux"}
 
     @classmethod
-    def install(cls, installation_dir, overwrite_destination=False):
+    def install(cls, installation_dir: str, overwrite_destination=False) -> None:
         # Check that required tools are present before installing
         for binary in ("make", "cmake"):
             if shutil.which(binary) is None:
@@ -31,7 +31,7 @@ class TRPXPlugin(enb.plugin.Plugin):
         super().install(installation_dir=installation_dir, overwrite_destination=overwrite_destination)
 
     @classmethod
-    def build(cls, installation_dir):
+    def build(cls, installation_dir: str) -> None:
         # Copy files
         super().build(installation_dir=installation_dir)
 

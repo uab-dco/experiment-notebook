@@ -18,7 +18,7 @@ class VVC(icompression.LittleEndianWrapper):
     Base class for VVC coder.
     """
 
-    def __init__(self, config_path, chroma_format="400", qp=0):
+    def __init__(self, config_path: str, chroma_format="400", qp=0) -> None:
         """
         :param config_path: path to the .cfg configuration file for VVC.
         :param chroma_format: Specifies the chroma format used in the input file (only 400 supported).
@@ -38,7 +38,7 @@ class VVC(icompression.LittleEndianWrapper):
             decompressor_path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "DecoderAppStaticd"),
             param_dict=param_dict)
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         if original_file_info['bytes_per_sample'] > 1:
             raise Exception(f"Bytes per sample = {original_file_info['bytes_per_sample']} "
                             f"not supported yet.")
@@ -54,7 +54,7 @@ class VVC(icompression.LittleEndianWrapper):
                f"--InputBitDepth={8 * original_file_info['bytes_per_sample']} " \
                f"-fr 1 "
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         return f"-b {compressed_path} " \
                f"-o {reconstructed_path} " \
                f"-d {8 * original_file_info['bytes_per_sample']}"
@@ -69,7 +69,7 @@ class VVCLosslessIntra(VVC, icompression.LosslessCodec):
     VVC subclass for lossless compression
     """
 
-    def __init__(self, config_path=None, chroma_format="400"):
+    def __init__(self, config_path: str = None, chroma_format="400") -> None:
         """
         :param config_path: if not None, it must be a path to the .cfg configuration file for VVC.
           If None, the default configuration file for this class is selected.
@@ -82,7 +82,7 @@ class VVCLosslessIntra(VVC, icompression.LosslessCodec):
         VVC.__init__(self, config_path, chroma_format, qp=0)
 
     @property
-    def label(self):
+    def label(self) -> str:
         return "VVC lossless intra"
 
 
@@ -91,7 +91,7 @@ class VVCLosslessInter(VVC, icompression.LosslessCodec):
     with VVC.
     """
 
-    def __init__(self, config_path=None, chroma_format="400"):
+    def __init__(self, config_path: str = None, chroma_format="400") -> None:
         """
         :param config_path: if not None, it must be a path to the .cfg configuration file for VVC.
           If None, the default configuration file for this class is selected.
@@ -107,7 +107,7 @@ class VVCLosslessInter(VVC, icompression.LosslessCodec):
         VVC.__init__(self, config_path, chroma_format, qp=0)
 
     @property
-    def label(self):
+    def label(self) -> str:
         return "VVC lossless inter"
 
 
@@ -118,7 +118,7 @@ class VVC_lossy(VVC, icompression.LossyCodec):
     """
     rate_decimals = 3
 
-    def __init__(self, config_path=None, chroma_format="400", qp=25, bit_rate=None):
+    def __init__(self, config_path: str = None, chroma_format="400", qp=25, bit_rate=None) -> None:
         """
         :param chroma_format: Specifies the chroma format used in the input file (only 400 supported).
         :param qp: Specifies the base value of the quantization parameter (0-51).
@@ -135,7 +135,7 @@ class VVC_lossy(VVC, icompression.LossyCodec):
 
         self.param_dict['bit_rate'] = bit_rate
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info):
         assert original_file_info["component_count"] == 1, f"Only one component (frame) is supported " \
                                                            f"in this VVC lossy wrapper."
 
@@ -159,7 +159,7 @@ class VVC_lossy(VVC, icompression.LossyCodec):
             params += f" --QP={self.param_dict['QP']} --InitialQP={self.param_dict['QP']}"
         return params
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info):
         assert self.param_dict['bit_rate'] is None, f"Bit rate not implemented"
 
         if original_file_info['bytes_per_sample'] > 1:

@@ -16,7 +16,7 @@ class EnbFullIniTemplate(enb.plugin.Template):
     tested_on = {"linux", "windows"}
 
     @classmethod
-    def build(cls, installation_dir):
+    def build(cls, installation_dir: str) -> None:
         full_ini_path = os.path.join(enb.enb_installation_dir, "config", "enb.ini")
         output_path = os.path.join(installation_dir, "enb.ini")
         if os.path.exists(output_path) and not options.force:

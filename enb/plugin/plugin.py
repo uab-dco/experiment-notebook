@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Tools define plugin installables.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2021/08/01"
 
@@ -35,7 +38,7 @@ class Plugin(Installable):
     """
 
     @classmethod
-    def install(cls, installation_dir, overwrite_destination=False):
+    def install(cls, installation_dir: str, overwrite_destination: bool = False) -> None:
         """Make a copy of this plugin into `installation_dir`, ready to be imported.
         By default, a verbatim copy of the source plugin's dir is made.
         Any previous contents in installation_dir are overwritten.
@@ -63,7 +66,7 @@ class Plugin(Installable):
             cls.print_info()
 
     @classmethod
-    def build(cls, installation_dir):
+    def build(cls, installation_dir: str) -> None:
         """Perform any additional retrieval, compilation and setup necessary for this plugin
         to be importable and usable. By default:
 
@@ -105,7 +108,7 @@ class PluginMake(Plugin):
     """
 
     @classmethod
-    def build(cls, installation_dir):
+    def build(cls, installation_dir: str) -> None:
         platform_name = platform.system().lower()
 
         if shutil.which("make") is None:
@@ -153,7 +156,7 @@ class PluginMake(Plugin):
 
 class PluginJava(Plugin):
     @classmethod
-    def build(cls, installation_dir):
+    def build(cls, installation_dir: str) -> None:
         if shutil.which("java") is None:
             enb.logger.warn(f"Warning! The 'java' program was not found in the path, "
                             f"but is required by the {repr(cls.name)} plugin. "

@@ -19,7 +19,7 @@ class TestAllCodecsPlugin(enb.plugin.Template):
                                                            "Must be 'True' or 'False'. "}
 
     @classmethod
-    def build(cls, installation_dir):
+    def build(cls, installation_dir: str) -> None:
         super().build(installation_dir=installation_dir)
         codec_plugins = [c for c in enb.plugin.list_all_installables()
                          if "compression" in c.tags and issubclass(c, enb.plugin.Plugin)]

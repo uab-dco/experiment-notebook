@@ -10,7 +10,7 @@ class BWTPlugin(enb.plugin.PluginMake):
     tested_on = {"linux"}
 
     @classmethod
-    def build(cls, installation_dir):
+    def build(cls, installation_dir: str) -> None:
         super().build(installation_dir=installation_dir)
         os.rename(os.path.join(installation_dir, "sample"),
                   os.path.join(installation_dir, "bwt"))

@@ -20,7 +20,7 @@ class MCALICPlugin(enb.plugin.Plugin):
     tested_on = {"linux"}
     
     @classmethod
-    def build(cls, installation_dir):
+    def build(cls, installation_dir: str) -> None:
         super().build(installation_dir)
         for path in glob.glob(os.path.join(installation_dir, "*")):
             if any(os.path.basename(path) in p for p in ("Mcalic_dec_nl", "Mcalic_enc_nl")):

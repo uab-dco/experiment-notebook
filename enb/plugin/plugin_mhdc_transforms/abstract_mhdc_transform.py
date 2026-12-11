@@ -22,13 +22,13 @@ import enb.atable as atable
 default_mhdc_binary_path = os.path.join(os.path.dirname(__file__), "mhdctransform")
 
 
-def output_path_to_si_path(output_path, transform_number):
+def output_path_to_si_path(output_path: str, transform_number):
     return f"{output_path}_SI.mhdc_t{transform_number}"
 
 
 class MHDCGeometryTable(enb.isets.ImageGeometryTable):
     @enb.atable.redefines_column
-    def set_signed(self, file_path, row):
+    def set_signed(self, file_path: str, row) -> None:
         """"""
         row[_column_name] = True
 
@@ -55,13 +55,13 @@ class MHDCTransformTable(enb.sets.FileVersionTable, enb.isets.ImagePropertiesTab
         """
         return None
 
-    def get_specific_params(self, input_path, output_path):
+    def get_specific_params(self, input_path: str, output_path: str):
         """Return a string of parameters specific to this transform,
         or an empty string if none are needed.
         """
         return ""
 
-    def compact_samples(self, transformed_path, compacted_path, row):
+    def compact_samples(self, transformed_path, compacted_path, row) -> None:
         """The mhdctransform binary always outputs in 4-bytes-per-sample, signed format.
         This method compacts this information into s16b.
 
@@ -81,7 +81,7 @@ class MHDCTransformTable(enb.sets.FileVersionTable, enb.isets.ImagePropertiesTab
         output_dtype = enb.isets.iproperties_row_to_numpy_dtype(output_row)
         enb.isets.dump_array_bsq(array=s32b_array, file_or_path=compacted_path, dtype=output_dtype)
 
-    def version(self, input_path, output_path, row):
+    def version(self, input_path: str, output_path: str, row):
         assert os.path.exists(self.mhdc_transform_path), \
             f"mhdc transform binary not found at '{self.mhdc_transform_path}' - please reset and retry"
         invocation = f"/usr/bin/time -v {self.mhdc_transform_path} " \
@@ -112,7 +112,7 @@ class MHDCTransformTable(enb.sets.FileVersionTable, enb.isets.ImagePropertiesTab
         return reported_time
 
     @atable.redefines_column
-    def set_signed(self, file_path, row):
+    def set_signed(self, file_path: str, row) -> None:
         """MHDC-transformed images are always signed
         """
         row[_column_name] = True
@@ -137,7 +137,7 @@ class InverseMHDCTransformTable(enb.sets.FileVersionTable, enb.isets.ImageGeomet
         """
         return None
 
-    def expand_sample(self, compacted_path, expanded_path, original_row):
+    def expand_sample(self, compacted_path, expanded_path, original_row) -> None:
         """Apply the inverse of MHDCTransformTable.compact_samples, i.e.,
         transform data into s32b format.
         """
@@ -150,7 +150,7 @@ class InverseMHDCTransformTable(enb.sets.FileVersionTable, enb.isets.ImageGeomet
         hardcoded_type = enb.isets.iproperties_row_to_numpy_dtype(image_properties_row=output_row)
         enb.isets.dump_array_bsq(array=array, file_or_path=expanded_path, dtype=hardcoded_type)
 
-    def version(self, input_path, output_path, row):
+    def version(self, input_path: str, output_path: str, row):
         si_path = output_path_to_si_path(output_path=input_path, transform_number=self.transform_number)
         assert os.path.exists(si_path), f"Side information {si_path} does not exist but is necessary."
 
@@ -187,7 +187,7 @@ class InverseMHDCTransformTable(enb.sets.FileVersionTable, enb.isets.ImageGeomet
 
 class MDHCLosslessCompressionExperiment(enb.icompression.LosslessCompressionExperiment):
     def __init__(self, codecs, dataset_paths=None, csv_experiment_path=None, csv_dataset_path=None,
-                 overwrite_file_properties=False, reconstructed_dir_path=None, *args, **kwargs):
+                 overwrite_file_properties=False, reconstructed_dir_path=None, *args, **kwargs) -> None:
         dataset_info_table = MHDCPropertiesTable(
             csv_support_path=csv_dataset_path)
 
@@ -202,7 +202,7 @@ class MDHCLosslessCompressionExperiment(enb.icompression.LosslessCompressionExpe
         raise NotImplementedError()
 
     @enb.atable.redefines_column
-    def set_compressed_data_size(self, index, row):
+    def set_compressed_data_size(self, index, row) -> None:
         si_path = output_path_to_si_path(
             output_path=row[enb.sets.FilePropertiesTable.index_name],
             transform_number=self.transform_number)

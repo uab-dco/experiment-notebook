@@ -20,7 +20,7 @@ class EntropyCodecComparisonTemplate(enb.plugin.Template):
     additional_plugins = ["fse", "zip", "lz4", "arithmetic-coder", "huffman"]
 
     @classmethod
-    def install(cls, installation_dir, overwrite_destination=False, fields=None):
+    def install(cls, installation_dir: str, overwrite_destination=False, fields=None) -> None:
         super().install(installation_dir=installation_dir,
                         overwrite_destination=overwrite_destination,
                         fields=fields)

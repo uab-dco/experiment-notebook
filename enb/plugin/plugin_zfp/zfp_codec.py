@@ -13,7 +13,7 @@ class Zfp(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec, en
     Allowed data type to be compressed: integer 32 & 64 , float 32 & 64
     """
 
-    def __init__(self, zfp_binary=os.path.join(os.path.dirname(__file__), "zfp")):
+    def __init__(self, zfp_binary: str = os.path.join(os.path.dirname(__file__), "zfp")) -> None:
         """
         param:dtype: valid types in zfp are f32, f64, i32 and i64
         """
@@ -22,10 +22,10 @@ class Zfp(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec, en
                          param_dict=dict())
 
     @property
-    def label(self):
+    def label(self) -> str:
         return "ZFP"
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         assert original_file_info["bytes_per_sample"] != 2, 'data type can not be 16 bpp'
         dimensions = 1
 
@@ -41,7 +41,7 @@ class Zfp(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec, en
                    f"-t i{original_file_info.bytes_per_sample * 8} " \
                    f"-{dimensions} {original_file_info.samples} -R"
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         dimensions = 1
         # TODO: include {original_file_info.samples} instead of defining a dummy variable (here and everywhere else)
         if original_file_info.float == True:

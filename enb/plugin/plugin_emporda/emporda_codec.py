@@ -18,9 +18,9 @@ class EmpordaAC(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCod
     """
 
     def __init__(self,
-                 compressor_jar=os.path.join(os.path.dirname(__file__), "emporda_ac.jar"),
-                 decompressor_jar=os.path.join(os.path.dirname(__file__), "emporda_ac.jar"),
-                 qs=0, ec=1, cm=1, pm=0, wp=2048, up=2):
+                 compressor_jar: str = os.path.join(os.path.dirname(__file__), "emporda_ac.jar"),
+                 decompressor_jar: str = os.path.join(os.path.dirname(__file__), "emporda_ac.jar"),
+                 qs=0, ec=1, cm=1, pm=0, wp=2048, up=2) -> None:
         """
         :param qs: sets the quantization step.
         :param ec: The encoder type that will encode the image.
@@ -50,7 +50,7 @@ class EmpordaAC(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCod
                          decompressor_jar=decompressor_jar,
                          param_dict=dict(qs=qs, ec=ec, cm=cm, pm=pm, wp=wp, up=up))
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         assert original_file_info["bytes_per_sample"] == 2, \
             f"Only 16-bit samples are currently supported by {self.__class__.__name__}"
         assert not original_file_info["float"], \
@@ -67,7 +67,7 @@ class EmpordaAC(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCod
                f"-wp {self.param_dict['wp']} " \
                f"-up {self.param_dict['up']}"
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         assert original_file_info["bytes_per_sample"] == 2, \
             f"Only 16-bit samples are currently supported by {self.__class__.__name__}"
         assert not original_file_info["float"], \
@@ -85,7 +85,7 @@ class EmpordaAC(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCod
                f"-up {self.param_dict['up']}"
 
     @property
-    def label(self):
+    def label(self) -> str:
         return "Emporda AC"
 
 
@@ -109,7 +109,7 @@ class EmpordaCCSDS(enb.icompression.LosslessCodec,
             entropy_coder: int = SAMPLE_ADAPTIVE_ENCODER,
             skip_prediction: bool = False,
             compressor_jar: str = os.path.join(os.path.dirname(__file__), "emporda_ccsds.jar"),
-            decompressor_jar: str = os.path.join(os.path.dirname(__file__), "emporda_ccsds.jar")):
+            decompressor_jar: str = os.path.join(os.path.dirname(__file__), "emporda_ccsds.jar")) -> None:
         """
         :param entropy_coder: one of EmpordaNoPrediction.SAMPLE_ADAPTIVE_ENCODER or
           EmpordaNoPrediction.BLOCK_ENCODER, for the sample adaptive or the block adaptive
@@ -124,7 +124,7 @@ class EmpordaCCSDS(enb.icompression.LosslessCodec,
             param_dict={"entropy_coder": entropy_coder,
                         "skip_prediction": 0 if not skip_prediction else 1})
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         assert original_file_info["bytes_per_sample"] == 1, \
             f"Only 8-bit samples are currently supported by {self.__class__.__name__}"
         assert not original_file_info["float"], \
@@ -148,7 +148,7 @@ class EmpordaCCSDS(enb.icompression.LosslessCodec,
                 f"-f {options_file_path} "
                 f"-p {'0' if self.param_dict['skip_prediction'] else '1'}")
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         assert original_file_info["bytes_per_sample"] == 1, \
             f"Only 8-bit samples are currently supported by {self.__class__.__name__}"
         assert not original_file_info["float"], \
@@ -173,7 +173,7 @@ class EmpordaCCSDS(enb.icompression.LosslessCodec,
                 f"-p {'0' if self.param_dict['skip_prediction'] else '1'}")
 
     @property
-    def label(self):
+    def label(self) -> str:
         prediction_str = " NP" if self.param_dict["skip_prediction"] == 1 else ""
         ec_str = f"Sample adaptive" \
             if self.param_dict["entropy_coder"] == self.SAMPLE_ADAPTIVE_ENCODER \

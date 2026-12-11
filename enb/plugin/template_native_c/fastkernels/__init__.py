@@ -43,7 +43,7 @@ __all__ = ["sum_squares", "dot", "hamming_distance", "byte_histogram", "byte_ent
 class NativeError(RuntimeError):
     """A native function returned an error code. ``code`` is the ENBN_* value and the message the library's text."""
 
-    def __init__(self, code, message):
+    def __init__(self, code, message) -> None:
         super().__init__(f"{message} (code {code})")
         self.code = code
 
@@ -69,7 +69,7 @@ def native_error_message(code):
     return _library.load().enbn_error_message(code).decode()
 
 
-def _check(code):
+def _check(code) -> None:
     """Turn a non-zero return code of the library into an exception."""
     if code != 0:
         raise NativeError(code, native_error_message(code))
@@ -145,7 +145,7 @@ def native_byte_entropy(buf):
     return out.value
 
 
-def debug_fail(mode):
+def debug_fail(mode) -> None:
     """Call the library's error-path test function (0: success, 1: invalid argument, 2: internal failure)."""
     _check(_library.load().enbn_debug_fail(mode))
 

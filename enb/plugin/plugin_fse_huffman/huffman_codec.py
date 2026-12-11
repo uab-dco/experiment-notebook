@@ -11,7 +11,7 @@ from enb import icompression
 class FSEHuffman(icompression.WrapperCodec, icompression.LosslessCodec):
     """FSE's Huff0 codec wrapper (block adaptive)
     """
-    def __init__(self, huff_binary=os.path.join(os.path.dirname(os.path.abspath(__file__)), "fse")):
+    def __init__(self, huff_binary=os.path.join(os.path.dirname(os.path.abspath(__file__)), "fse")) -> None:
         icompression.WrapperCodec.__init__(self,
                                            compressor_path=huff_binary,
                                            decompressor_path=huff_binary,
@@ -21,14 +21,14 @@ class FSEHuffman(icompression.WrapperCodec, icompression.LosslessCodec):
 
         assert os.path.isfile(huff_binary)
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         try:
             os.remove(compressed_path)
         except FileNotFoundError:
             pass
         return f"-h {original_path} {compressed_path}"
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         try:
             os.remove(reconstructed_path)
         except FileNotFoundError:
@@ -36,5 +36,5 @@ class FSEHuffman(icompression.WrapperCodec, icompression.LosslessCodec):
         return f"-h -d {compressed_path} {reconstructed_path}"
 
     @property
-    def label(self):
+    def label(self) -> str:
         return "Huffman (block adaptive)"

@@ -31,7 +31,7 @@ class NativeTemplateMixin:
         raise NotImplementedError
 
     @classmethod
-    def copy_shared_python_files(cls, installation_dir):
+    def copy_shared_python_files(cls, installation_dir: str) -> None:
         """Copy `shared_python_files` from the C template into the installation dir (a no-op for the C template)."""
         c_dir = os.path.dirname(os.path.abspath(__file__))
         own_dir = os.path.dirname(os.path.abspath(inspect.getfile(cls)))
@@ -49,7 +49,7 @@ class NativeTemplateMixin:
                 shutil.copy(source, destination)
 
     @classmethod
-    def build(cls, installation_dir):
+    def build(cls, installation_dir: str) -> None:
         super().build(installation_dir=installation_dir)
         cls.copy_shared_python_files(installation_dir)
         missing = cls.missing_tools()
@@ -68,7 +68,7 @@ class NativeTemplateMixin:
         enb.logger.verbose(result.stdout)
 
     @classmethod
-    def report_successful_installation(cls, installation_dir):
+    def report_successful_installation(cls, installation_dir: str) -> None:
         super().report_successful_installation(installation_dir=installation_dir)
         print(f"Next steps, in {os.path.abspath(installation_dir)}: read README.md; "
               f"`python3 test_fastkernels.py`; `python3 benchmark.py`; "

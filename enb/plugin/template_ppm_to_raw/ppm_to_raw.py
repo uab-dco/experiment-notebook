@@ -13,7 +13,7 @@ import enb
 from enb.compression.pgm import PPMCurationTable
 
 
-def ppm_to_raw(ppm_dir_path: str | os.PathLike, raw_dir_path: str | os.PathLike):
+def ppm_to_raw(ppm_dir_path: str | os.PathLike, raw_dir_path: str | os.PathLike) -> None:
     PPMCurationTable(original_base_dir=ppm_dir_path,
                      version_base_dir=raw_dir_path,
                      csv_support_path=os.devnull).get_df()  # one-shot conversion: nothing to persist

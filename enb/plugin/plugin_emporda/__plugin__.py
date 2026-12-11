@@ -15,7 +15,7 @@ class EmpordaPlugin(enb.plugin.plugin.PluginJava):
     tested_on = {"linux"}
 
     @classmethod
-    def build(cls, installation_dir):
+    def build(cls, installation_dir: str) -> None:
         """Unzip the folder contents and build the plugin.
         """
         with zipfile.ZipFile(os.path.join(installation_dir, "emporda.zip"), "r") as zip_file:

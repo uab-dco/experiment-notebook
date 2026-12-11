@@ -13,7 +13,7 @@ class RLE(enb.plugin.PluginMake):
     tested_on = {"linux"}
 
     @classmethod
-    def build(cls, installation_dir):
+    def build(cls, installation_dir: str) -> None:
         with zipfile.ZipFile(os.path.join(os.path.dirname(__file__), "rle.zip"), "r") as zip_file:
             zip_file.extractall(path=installation_dir)
         super().build(installation_dir=installation_dir)

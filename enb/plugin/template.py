@@ -3,9 +3,13 @@
 
 Templates are very similar to plugins, but use jinja to transform `.enbt` template files upon installation.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2021/08/01"
 
+from typing import TYPE_CHECKING
 import sys
 import argparse
 import inspect
@@ -19,9 +23,13 @@ from .installable import Installable, InstallableMeta
 import enb.config
 from enb.config import options
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from typing import Any
+
 
 class MetaTemplate(InstallableMeta):
-    def __init__(cls, *args, **kwargs):
+    def __init__(cls, *args, **kwargs) -> None:
         if cls.__name__ != "Template":
             cls.tags.add("template")
         super().__init__(*args, **kwargs)
@@ -55,7 +63,7 @@ class Template(Installable, metaclass=MetaTemplate):
     required_pip_modules = ["jinja2>=3.1.2"]
 
     @classmethod
-    def get_fields(cls, original_fields=None):
+    def get_fields(cls, original_fields: Mapping[str, Any] | None = None) -> dict[str, Any]:
         try:
             return cls._fields
         except AttributeError:
@@ -89,7 +97,8 @@ class Template(Installable, metaclass=MetaTemplate):
             return fields
 
     @classmethod
-    def install(cls, installation_dir, overwrite_destination=False, fields=None):
+    def install(cls, installation_dir: str, overwrite_destination: bool = False,
+                fields: Mapping[str, Any] | None = None) -> None:
         """Install a template into the given dir. See super().install for more information.
 
         :param installation_dir: directory where the contents of the template are placed.
@@ -171,7 +180,7 @@ class Template(Installable, metaclass=MetaTemplate):
         cls.report_successful_installation(installation_dir=installation_dir)
 
     @classmethod
-    def get_field_parser(cls):
+    def get_field_parser(cls) -> argparse.ArgumentParser:
         description = f"Template {repr(cls.name)} installation help."
         if cls.required_fields_to_help:
             description += f"\n\nFields are automatically read from the following paths (in this order):\n"

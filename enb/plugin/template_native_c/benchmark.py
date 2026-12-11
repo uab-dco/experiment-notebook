@@ -42,7 +42,7 @@ def fmt(seconds):
             return f"{seconds * factor:.3g} {unit}"
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--dtype", default="float64", help="element type of the arrays (default: float64)")
     parser.add_argument("--sizes", type=int, nargs="+", default=[1_000, 100_000, 10_000_000],

@@ -27,7 +27,7 @@ def make_samples(dtype_name, count, rng):
     return np.clip(steps + (info.min + info.max) // 2, info.min, info.max).astype(dtype)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--small", action="store_true", help="only write the files with at most 100000 elements")
     options = parser.parse_args()

@@ -13,17 +13,17 @@ class Ndzip(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec, 
     Only float 16, 32 and 64 can be compressed .
     """
 
-    def __init__(self, ndzip_binary=os.path.join(os.path.dirname(__file__), "compress")):
+    def __init__(self, ndzip_binary=os.path.join(os.path.dirname(__file__), "compress")) -> None:
 
         super().__init__(compressor_path=ndzip_binary,
                          decompressor_path=ndzip_binary,
                          param_dict=dict())
 
     @property
-    def label(self):
+    def label(self) -> str:
         return "ndzip"
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         assert original_file_info["float"] == True, f"Only floating point data is supported by {self.label}"
         if original_file_info["bytes_per_sample"] == 8:
             return f"-t double -n {original_file_info['samples']} -i {original_path} -o {compressed_path}"
@@ -32,7 +32,7 @@ class Ndzip(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec, 
         else:
             raise ValueError(f"Only 32-bit and 64-bit float samples are supported by {self.label}")
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         assert original_file_info["float"] == True, f"Only floating point data is supported by {self.label}"
         if original_file_info["bytes_per_sample"] == 8:
             return f"-d -t double -n {original_file_info['samples']} -i {compressed_path} -o {reconstructed_path}"

@@ -15,7 +15,7 @@ class Zstandard(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCod
     All data types integer and float 16, 32, 64 can be compressed
     """
 
-    def __init__(self, compression_level=19, zstd_binary=os.path.join(os.path.dirname(__file__), "zstd")):
+    def __init__(self, compression_level=19, zstd_binary=os.path.join(os.path.dirname(__file__), "zstd")) -> None:
         """
         :param compression_level: 1-22, being 22 the maximum data reduction
         """
@@ -25,22 +25,22 @@ class Zstandard(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCod
                          param_dict=dict(compression_level=compression_level))
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"Zstandard {self.param_dict['compression_level']}"
 
-    def assert_valid_data_type(self, original_file_info):
+    def assert_valid_data_type(self, original_file_info) -> None:
         """Verify that the input data type is supported, else raise an exception
         """
         assert not original_file_info["float"], f"Only integer samples are supported by {self.__class__.__name__}"
         assert original_file_info["big_endian"], f"Only big-endian samples are supported by {self.__class__.__name__}"
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         self.assert_valid_data_type(original_file_info=original_file_info)
         return f"-{self.param_dict['compression_level']} " \
                f"{'--ultra ' if self.param_dict['compression_level'] > 19 else ''}" \
                f"-f {original_path}  -o {compressed_path}"
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         return f"-d  -f {compressed_path} -o {reconstructed_path}"
 
 
@@ -51,14 +51,14 @@ class Zstandard_train(Zstandard):
     All data types integer and float 16, 32, 64 can be compressed
     """
 
-    def assert_valid_data_type(self, original_file_info):
+    def assert_valid_data_type(self, original_file_info) -> None:
         """Verify that the input data type is supported, else raise an exception
         """
         super().assert_valid_data_type(original_file_info=original_file_info)
         assert original_file_info["bytes_per_sample"] == 4, \
             f"Only 32-bit samples are supported by {self.__class__.__name__}"
 
-    def compress(self, original_path, compressed_path, original_file_info):
+    def compress(self, original_path: str, compressed_path: str, original_file_info):
         self.assert_valid_data_type(original_file_info=original_file_info)
 
         with tempfile.TemporaryDirectory(dir=enb.config.options.base_tmp_dir) as tmp_dir:
@@ -87,7 +87,7 @@ class Zstandard_train(Zstandard):
             # Unite the compressed data and the side information
             tarlite.tarlite_files(input_paths=(dict_path, dict_compressed_path), output_tarlite_path=compressed_path)
 
-    def decompress(self, compressed_path, reconstructed_path, original_file_info):
+    def decompress(self, compressed_path: str, reconstructed_path: str, original_file_info):
         with tempfile.TemporaryDirectory(dir=enb.config.options.base_tmp_dir) as tmp_dir:
             dict_path = os.path.join(tmp_dir, "dict.zstd")
             dict_compressed_path = os.path.join(tmp_dir, "compressed.zstd")
@@ -104,5 +104,5 @@ class Zstandard_train(Zstandard):
                                 f"Output=[{output}]")
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"Zstandard pretrain {self.param_dict['compression_level']}"

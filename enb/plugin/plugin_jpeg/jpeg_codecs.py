@@ -20,7 +20,7 @@ from enb.config import options
 class Abstract_JPEG(icompression.WrapperCodec):
     max_dimension_size = 65535
 
-    def __init__(self, bin_dir=None, output_invocation_dir=None):
+    def __init__(self, bin_dir: str = None, output_invocation_dir=None) -> None:
         """
         :param bin_dir: path to the directory that contains the
           ldc_encoder, ldc_decoder and ldc_header_tool binaries. If it is None,
@@ -38,12 +38,12 @@ class Abstract_JPEG(icompression.WrapperCodec):
             self, compressor_path=jpeg_bin_path, decompressor_path=jpeg_bin_path,
             param_dict=param_dict, output_invocation_dir=output_invocation_dir)
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info):
         s = " ".join(f"-{k} {v}" for k, v in self.param_dict.items())
         s += f" {original_path} {compressed_path}"
         return s
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         return f"{compressed_path} {reconstructed_path}"
 
 
@@ -52,7 +52,7 @@ class JPEG(Abstract_JPEG, icompression.LossyCodec):
     Images must have 1 or 3 components
     """
 
-    def __init__(self, quality=100, bin_dir=None, output_invocation_dir=None):
+    def __init__(self, quality=100, bin_dir: str = None, output_invocation_dir=None) -> None:
         """
         :param max_error: maximum pixelwise error allowed. Use 0 for lossless
           compression
@@ -124,7 +124,7 @@ class JPEG(Abstract_JPEG, icompression.LossyCodec):
             return decompression_results
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"JPEG Q={self.param_dict['q']}"
 
 
@@ -137,7 +137,7 @@ class JPEG_LS(Abstract_JPEG, icompression.LosslessCodec, icompression.NearLossle
     number of groups so that this limit is not exceeded.
     """
 
-    def __init__(self, max_error=0, bin_dir=None, output_invocation_dir=None):
+    def __init__(self, max_error=0, bin_dir: str = None, output_invocation_dir=None) -> None:
         """
         :param max_error: maximum pixelwise error allowed. Use 0 for lossless
           compression
@@ -214,7 +214,7 @@ class JPEG_LS(Abstract_JPEG, icompression.LosslessCodec, icompression.NearLossle
 
             return compression_results
 
-    def decompress(self, compressed_path, reconstructed_path, original_file_info=None):
+    def decompress(self, compressed_path: str, reconstructed_path: str, original_file_info=None):
         tr = tarlite.TarliteReader(tarlite_path=compressed_path)
 
         bands_per_image = min(original_file_info["component_count"],
@@ -276,5 +276,5 @@ class JPEG_LS(Abstract_JPEG, icompression.LosslessCodec, icompression.NearLossle
         return decompression_results
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"JPEG-LS{' PAE ' + str(self.param_dict['m']) if self.param_dict['m'] > 0 else ''}"

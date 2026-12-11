@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Installable interface used for plugins and templates.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2021/08/01"
 
+from typing import TYPE_CHECKING
 import builtins
 import os
 import sys
@@ -21,6 +25,9 @@ import hashlib
 import urllib.parse
 import importlib.metadata
 import enb.misc
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 
 class PipInstallError(Exception):
@@ -50,7 +57,7 @@ class InstallableMeta(type):
     # Stores all defined Installables by tag
     tag_to_installable = collections.defaultdict(list)
 
-    def __init__(cls, *args, **kwargs):
+    def __init__(cls, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         cls.name = cls.name.lower().strip() if cls.name else None
         if cls.name is not None:
@@ -130,7 +137,7 @@ class Installable(metaclass=InstallableMeta):
     tested_on = set()
 
     @classmethod
-    def unsatisfied_pip_modules(cls):
+    def unsatisfied_pip_modules(cls) -> list[str]:
         """Return the sublist of `cls.required_pip_modules` that is not installed in the current environment, or
         whose installed version does not satisfy the requirement. No network is used."""
         unsatisfied = []
@@ -151,7 +158,7 @@ class Installable(metaclass=InstallableMeta):
         return unsatisfied
 
     @classmethod
-    def install_required_pip_modules(cls, only_unsatisfied=False):
+    def install_required_pip_modules(cls, only_unsatisfied: bool = False) -> None:
         """Pip-install (and upgrade, so that the dependencies are up to date) `cls.required_pip_modules` into
         the current (bare-metal) environment, and keep the project's `dependencies.txt` (and, if present, the
         container definition's dependencies.txt) in sync with them too, so a containerized `enb run`
@@ -185,7 +192,7 @@ class Installable(metaclass=InstallableMeta):
                   f"them too): {', '.join(added)}")
 
     @staticmethod
-    def _file_sha256(path):
+    def _file_sha256(path: str) -> str:
         """SHA-256 hex digest of a file."""
         hasher = hashlib.sha256()
         with open(path, "rb") as file:
@@ -194,7 +201,7 @@ class Installable(metaclass=InstallableMeta):
         return hasher.hexdigest()
 
     @staticmethod
-    def _expected_contrib_sha256(url, name):
+    def _expected_contrib_sha256(url: str, name: str) -> str | None:
         """The SHA-256 that `enb/config/contrib_sha256.csv` lists for the file of a download URL (looked up by the
         name in the URL, then by the cache name), or None if it is not listed."""
         csv_path = os.path.join(enb.enb_installation_dir, "config", "contrib_sha256.csv")
@@ -210,7 +217,7 @@ class Installable(metaclass=InstallableMeta):
         return None
 
     @classmethod
-    def install(cls, installation_dir, overwrite_destination=False):
+    def install(cls, installation_dir: str, overwrite_destination: bool = False) -> None:
         """Install this Installable into `installation_dir`. By default, copy all contents
         of the Installable source dir and install the declared pip requirements.
 
@@ -248,7 +255,7 @@ class Installable(metaclass=InstallableMeta):
                 cached_path = os.path.join(cache_dir, name)
                 expected_sha256 = cls._expected_contrib_sha256(url, name)
 
-                def cached_is_valid():
+                def cached_is_valid() -> bool:
                     """A cached file is used only if it is there and, when its hash is known, it matches."""
                     if not os.path.isfile(cached_path):
                         return False
@@ -292,7 +299,7 @@ class Installable(metaclass=InstallableMeta):
                                 "if needed.")
 
     @classmethod
-    def build(cls, installation_dir):
+    def build(cls, installation_dir: str) -> None:
         """Method called after the main installation body, that allows further building customization
         by Installable subclasses. By default, nothing is done.
 
@@ -301,12 +308,12 @@ class Installable(metaclass=InstallableMeta):
         pass
 
     @classmethod
-    def report_successful_installation(cls, installation_dir):
+    def report_successful_installation(cls, installation_dir: str) -> None:
         print(
             f"Successfully installed {repr(cls.name)} into {repr(os.path.abspath(installation_dir))}.")
 
     @classmethod
-    def warn_extra_requirements(cls):
+    def warn_extra_requirements(cls) -> None:
         if cls.extra_requirements_message:
             enb.logger.warn("This plugin contains the following message regarding additional requirements:\n")
             enb.logger.warn("\n".join(
@@ -316,7 +323,7 @@ class Installable(metaclass=InstallableMeta):
             enb.logger.warn("")
 
     @classmethod
-    def repr(cls):
+    def repr(cls) -> str:
         """Get a terse representation of this Installable.
         """
         return f"{cls.__name__}(" + \
@@ -327,14 +334,14 @@ class Installable(metaclass=InstallableMeta):
                ")"
 
     @classmethod
-    def get_help(cls):
+    def get_help(cls) -> str:
         """Return help about this Installable.
         By default, the docstring of the selected class is returned.
         """
         return textwrap.dedent(cls.__doc__)
 
     @classmethod
-    def print_info(cls):
+    def print_info(cls) -> None:
         """Print information about this installable.
         """
         indentation_string = " " * (7 + len(" :: "))
@@ -384,7 +391,8 @@ class Installable(metaclass=InstallableMeta):
         print()
 
 
-def install(name, target_dir=None, overwrite=False, automatic_import=True, update_dependencies=True):
+def install(name: str, target_dir: str | None = None, overwrite: bool = False, automatic_import: bool = True,
+            update_dependencies: bool = True) -> None:
     """Install an Installable by name into target_dir. It can be called from a script, e.g., from a stage
     dedicated to installing what the following stages need (so a failure to install stays in that stage).
 
@@ -408,7 +416,7 @@ def install(name, target_dir=None, overwrite=False, automatic_import=True, updat
         importlib.import_module(".".join(target_dir.split(os.sep)))
 
 
-def import_all_installables():
+def import_all_installables() -> None:
     """Import all public enb Installables.
 
     These are recognized by containing a __plugin__.py file in
@@ -447,7 +455,8 @@ def import_all_installables():
             builtins.__import__ = original_import
 
 
-def list_all_installables(base_class=Installable, ignored_classes=[]):
+def list_all_installables(base_class: type[Installable] = Installable,
+                          ignored_classes: Iterable[type] = []) -> list[type[Installable]]:
     """Get a list of all known enb installables, sorted by name.
 
     :param base_class: base class used for search, e.g. Installable to search for all defined installables.
@@ -461,7 +470,7 @@ def list_all_installables(base_class=Installable, ignored_classes=[]):
                   key=lambda c: c.name.lower())
 
 
-def get_installable_by_name(name):
+def get_installable_by_name(name: str) -> type[Installable]:
     """Search among all defined installables for one with exactly the name provided.
     :param name: name of the installable
     :raises KeyError: if name cannot be found

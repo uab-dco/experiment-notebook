@@ -62,7 +62,7 @@ def candidate_paths():
     return paths
 
 
-def _declare(lib):
+def _declare(lib) -> None:
     """Set argtypes and restype of every function. Without this ctypes would pass Python ints as C ints (32 bits) and
     truncate pointers, so every function that is called must be declared."""
     lib.enbn_abi_version.restype = ctypes.c_int

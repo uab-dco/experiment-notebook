@@ -16,7 +16,7 @@ class BitshuffleWrapper(enb.icompression.AbstractCodec):
     provided to the constructor.
     """
 
-    def __init__(self, codec: enb.icompression.AbstractCodec):
+    def __init__(self, codec: enb.icompression.AbstractCodec) -> None:
         """
         :param codec: The codec instance used to compress and decompress the transformed data.
         """
@@ -60,7 +60,7 @@ class BitshuffleWrapper(enb.icompression.AbstractCodec):
 
             return compression_results
 
-    def decompress(self, compressed_path, reconstructed_path, original_file_info=None):
+    def decompress(self, compressed_path: str, reconstructed_path: str, original_file_info=None):
         """Decompress with `self.codec` and then revert the bitshuffle transform.
         """
         with tempfile.TemporaryDirectory(dir=enb.config.options.base_tmp_dir) as tmp_dir:
@@ -95,13 +95,13 @@ class BitshuffleWrapper(enb.icompression.AbstractCodec):
             return decompression_results
 
     @property
-    def name(self):
+    def name(self) -> str:
         """Return the original codec name and the quantization parameter
         """
         return f"{self.codec.name}_bitshuffle"
 
     @property
-    def label(self):
+    def label(self) -> str:
         """Return the original codec label and the quantization parameter.
         """
         return f"Bitshuffle + {self.codec.label}"

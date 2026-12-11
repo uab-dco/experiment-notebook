@@ -25,7 +25,7 @@ KERNELS = ("sum_squares", "dot", "hamming", "entropy")
 class KernelTask(enb.experiment.ExperimentTask):
     """One implementation of the kernels. ``backend`` is "native", "numpy" or "python"."""
 
-    def __init__(self, backend):
+    def __init__(self, backend) -> None:
         fastkernels.get_backend(backend)  # fails early for a mistyped name
         super().__init__(param_dict=dict(backend=backend))
 
@@ -80,7 +80,7 @@ class KernelExperiment(enb.experiment.Experiment):
         enb.atable.ColumnProperties(name="elements", label="Elements in the file"),
         enb.atable.ColumnProperties(name="log10_size_bytes", label="log10 of the size of the file (bytes)"),
         "dtype_name", "worker_pid")
-    def set_file_info(self, sample, row):
+    def set_file_info(self, sample, row) -> None:
         path, _ = self.index_to_path_task(sample)
         row["log10_size_bytes"] = float(np.log10(os.path.getsize(path)))
         row["dtype_name"] = os.path.basename(path).split("_")[0]
@@ -91,7 +91,7 @@ class KernelExperiment(enb.experiment.Experiment):
     @enb.atable.column_function(
         "sum_squares", "dot", "hamming", "entropy",
         *(column for kernel in KERNELS for column in _timing_columns(kernel)))
-    def set_kernel_results(self, sample, row):
+    def set_kernel_results(self, sample, row) -> None:
         path, task = self.index_to_path_task(sample)
         kernels, repetitions = task.kernels, task.repetitions
 

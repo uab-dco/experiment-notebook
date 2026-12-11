@@ -12,6 +12,6 @@ class MontecarloPiTemplate(enb.plugin.Template):
     tested_on = {"linux", "windows"}
 
     @classmethod
-    def build(cls, installation_dir):
+    def build(cls, installation_dir: str) -> None:
         super().build(installation_dir=installation_dir)
         enb.plugin.get_installable_by_name("cluster-config").install(installation_dir=installation_dir)

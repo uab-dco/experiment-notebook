@@ -19,14 +19,14 @@ class TRPX(icompression.WrapperCodec, icompression.LosslessCodec):
     https://senikm.github.io/trpx/
     """
 
-    def __init__(self, compressor_path=None, decompressor_path=None):
+    def __init__(self, compressor_path: str = None, decompressor_path: str = None) -> None:
         if compressor_path is None:
             compressor_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "raw_codec")
         if decompressor_path is None:
             decompressor_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "raw_codec")
         super().__init__(compressor_path=compressor_path, decompressor_path=decompressor_path)
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         geometry_dict = enb.isets.file_path_to_geometry_dict(
             file_path=original_path, existing_dict=dict(original_file_info))
         if geometry_dict["float"] is not False or geometry_dict["bytes_per_sample"] not in (1, 2, 4):
@@ -34,7 +34,7 @@ class TRPX(icompression.WrapperCodec, icompression.LosslessCodec):
                              f"but the following was found for {original_path!r}: {geometry_dict}.")
         return f"compress {geometry_dict['bytes_per_sample']} {original_path} {compressed_path}"
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         geometry_dict = dict(original_file_info)
         if geometry_dict["float"] or geometry_dict["bytes_per_sample"] not in (1, 2, 4):
             raise ValueError(f"Invalid input data type; only uint8_t, uint16_t and uint32_t are supported,"
@@ -43,5 +43,5 @@ class TRPX(icompression.WrapperCodec, icompression.LosslessCodec):
         return f"decompress {geometry_dict['bytes_per_sample']} {compressed_path} {reconstructed_path}"
 
     @property
-    def label(self):
+    def label(self) -> str:
         return "TRPX"

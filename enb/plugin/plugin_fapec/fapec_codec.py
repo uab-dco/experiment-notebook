@@ -14,9 +14,9 @@ class FAPEC_Abstract(icompression.LossyCodec, icompression.LosslessCodec, icompr
     BAND_FORMAT_BIP, BAND_FORMAT_BIL, BAND_FORMAT_BSQ, BAND_FORMAT_BAYER = range(4)
     default_band_format = BAND_FORMAT_BSQ
 
-    def __init__(self, bin_dir=None, chunk_size_str="128M", threads=1,
+    def __init__(self, bin_dir: str = None, chunk_size_str="128M", threads=1,
                  lsb_discard_count=0, adaptiveness_block_length=128,
-                 output_invocation_dir=None):
+                 output_invocation_dir=None) -> None:
         """
         :param bin_dir: path to the dir with the fapec and unfapec binaries
         :param chunk_size_str: string to be passed in the -chunk argument
@@ -47,7 +47,7 @@ class FAPEC_Abstract(icompression.LossyCodec, icompression.LosslessCodec, icompr
     def get_dtype(self, original_file_info):
         return max(4, min(28, 8 * original_file_info["bytes_per_sample"]))
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info):
         invocation_params = dict(self.param_dict)
         invocation_params.update(
             hd=0, chd=0,
@@ -63,7 +63,7 @@ class FAPEC_Abstract(icompression.LossyCodec, icompression.LosslessCodec, icompr
 
         return invocation
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info):
         invocation = f"-o {reconstructed_path} -ow {compressed_path}"
         return invocation
 
@@ -76,7 +76,7 @@ class FAPEC_NP(FAPEC_Abstract):
         return dict(np=("tc" if original_file_info["signed"] else "us"))
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"FAPEC-NP"
 
 
@@ -88,7 +88,7 @@ class FAPEC_SPA(FAPEC_Abstract):
         return dict()
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"FAPEC-SPA"
 
 
@@ -100,7 +100,7 @@ class FAPEC_MB(FAPEC_Abstract):
         return dict()
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"FAPEC-MB"
 
 
@@ -109,10 +109,10 @@ class FAPEC_LP(FAPEC_Abstract):
     """
 
     def __init__(self, linear_prediction_order=1,
-                 bin_dir=None, chunk_size_str="128M", threads=1,
+                 bin_dir: str = None, chunk_size_str="128M", threads=1,
                  lsb_discard_count=0,
                  adaptiveness_block_length=128,
-                 output_invocation_dir=None):
+                 output_invocation_dir=None) -> None:
         super().__init__(bin_dir=bin_dir, chunk_size_str=chunk_size_str,
                          threads=threads, lsb_discard_count=lsb_discard_count,
                          adaptiveness_block_length=adaptiveness_block_length,
@@ -129,11 +129,11 @@ class FAPEC_LP(FAPEC_Abstract):
             return dict(od=self.linear_prediction_order)
 
     @property
-    def name(self):
+    def name(self) -> str:
         return super().name + (f"_od={self.linear_prediction_order}" if self.linear_prediction_order > 1 else "")
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"FAPEC-LP"
 
 
@@ -142,10 +142,10 @@ class FAPEC_DWT(FAPEC_Abstract):
     """
 
     def __init__(self, dwt_losses=0,
-                 bin_dir=None, chunk_size_str="128M", threads=1,
+                 bin_dir: str = None, chunk_size_str="128M", threads=1,
                  lsb_discard_count=0,
                  adaptiveness_block_length=128,
-                 output_invocation_dir=None):
+                 output_invocation_dir=None) -> None:
         super().__init__(bin_dir=bin_dir, chunk_size_str=chunk_size_str,
                          threads=threads, lsb_discard_count=lsb_discard_count,
                          adaptiveness_block_length=adaptiveness_block_length,
@@ -154,11 +154,11 @@ class FAPEC_DWT(FAPEC_Abstract):
         assert self.dwt_losses >= 0
 
     @property
-    def name(self):
+    def name(self) -> str:
         return super().name + f"_dwt_losses={self.dwt_losses}"
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"FAPEC-IWT"
 
     def get_transform_dict_params(self, original_file_info):
@@ -175,10 +175,10 @@ class FAPEC_CILLIC(FAPEC_Abstract):
     """
 
     def __init__(self, losses=0, multiband_levels=6,
-                 bin_dir=None, chunk_size_str="128M", threads=1,
+                 bin_dir: str = None, chunk_size_str="128M", threads=1,
                  lsb_discard_count=0,
                  adaptiveness_block_length=128,
-                 output_invocation_dir=None):
+                 output_invocation_dir=None) -> None:
         super().__init__(bin_dir=bin_dir, chunk_size_str=chunk_size_str,
                          threads=threads, lsb_discard_count=lsb_discard_count,
                          adaptiveness_block_length=adaptiveness_block_length,
@@ -188,11 +188,11 @@ class FAPEC_CILLIC(FAPEC_Abstract):
         assert self.losses >= 0
 
     @property
-    def name(self):
+    def name(self) -> str:
         return super().name + f"_losses={self.losses}_lev={self.multiband_levels}"
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"FAPEC-CILLIC"
 
     def get_transform_dict_params(self, original_file_info):
@@ -211,11 +211,11 @@ class FAPEC_2DDWT(FAPEC_DWT):
     """
 
     @property
-    def name(self):
+    def name(self) -> str:
         return super().name + f"_dwt_losses={self.dwt_losses}"
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"FAPEC-2DIWT"
 
     def get_transform_dict_params(self, original_file_info):
@@ -236,10 +236,10 @@ class FAPEC_2DDWT(FAPEC_DWT):
 
 class FAPEC_HPA(FAPEC_Abstract):
     def __init__(self, hpa_losses=0,
-                 bin_dir=None, chunk_size_str="128M", threads=1,
+                 bin_dir: str = None, chunk_size_str="128M", threads=1,
                  lsb_discard_count=0,
                  adaptiveness_block_length=128,
-                 output_invocation_dir=None):
+                 output_invocation_dir=None) -> None:
         super().__init__(bin_dir=bin_dir, chunk_size_str=chunk_size_str,
                          threads=threads, lsb_discard_count=lsb_discard_count,
                          adaptiveness_block_length=adaptiveness_block_length,
@@ -248,11 +248,11 @@ class FAPEC_HPA(FAPEC_Abstract):
         assert 0 <= self.hpa_losses <= 16
 
     @property
-    def name(self):
+    def name(self) -> str:
         return super().name + f"_hpa_losses={self.hpa_losses}"
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"FAPEC-HPA"
 
     def get_transform_dict_params(self, original_file_info):

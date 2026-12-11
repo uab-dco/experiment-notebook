@@ -17,7 +17,7 @@ class BWT(enb.icompression.LosslessCodec, enb.icompression.WrapperCodec):
     Note: this codec does not perform any compression on its own.
     """
 
-    def __init__(self, output_invocation_dir=None, signature_in_name=False):
+    def __init__(self, output_invocation_dir=None, signature_in_name=False) -> None:
         bwt_path = os.path.join(
             os.path.dirname(os.path.abspath(__file__)), "bwt")
         super().__init__(
@@ -26,9 +26,9 @@ class BWT(enb.icompression.LosslessCodec, enb.icompression.WrapperCodec):
             signature_in_name=signature_in_name)
 
     def get_compression_params(
-            self, original_path, compressed_path, original_file_info):
+            self, original_path: str, compressed_path: str, original_file_info) -> str:
         return f"-c -i {original_path} -o {compressed_path}"
 
     def get_decompression_params(
-            self, compressed_path, reconstructed_path, original_file_info):
+            self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         return f"-d -i {compressed_path} -o {reconstructed_path}"

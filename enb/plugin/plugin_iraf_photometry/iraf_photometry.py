@@ -13,7 +13,7 @@ import sys
 from astropy.io import fits
 
 
-def raw_to_fits(raw_path, fits_path):
+def raw_to_fits(raw_path: str, fits_path: str) -> None:
     # Load image indexed by [x,y,z]
     img = enb.isets.load_array_bsq(raw_path)
     # Reindex image to [z,y,x] and save 
@@ -21,7 +21,7 @@ def raw_to_fits(raw_path, fits_path):
 
 
 def raw_to_photometry_df(
-        raw_path,
+        raw_path: str,
         extension=0, fwhm=3.5, sigma=6, threshold=8.0,
         min_value=3_000_000, max_value=50_000_000,
         annulus=10.0, dannulus=10.0, aperture=4.0,
@@ -50,7 +50,7 @@ class LossyPhotometryExperiment(enb.icompression.LossyCompressionExperiment):
                  dataset_info_table=None,
                  overwrite_file_properties=False,
                  task_families=None,
-                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None, dataset=None):
+                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None, dataset=None) -> None:
 
         super().__init__(codecs=codecs, dataset_paths=dataset_paths, csv_experiment_path=csv_experiment_path,
                          csv_dataset_path=csv_dataset_path,
@@ -71,7 +71,7 @@ class LossyPhotometryExperiment(enb.icompression.LossyCompressionExperiment):
         enb.atable.ColumnProperties("maximum_magnitude_difference", label="Maximum magnitude difference", plot_min=0),
         enb.atable.ColumnProperties("F1_score", label="F1 score", plot_mitrue_positive=0),
     ])
-    def set_photometry_columns(self, index, row):
+    def set_photometry_columns(self, index, row) -> None:
         original_raw_path, codec = self.index_to_path_task(index)
         reconstructed_raw_path = self.codec_results.decompression_results.reconstructed_path
 

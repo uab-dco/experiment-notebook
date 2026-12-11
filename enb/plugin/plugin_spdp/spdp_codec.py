@@ -13,7 +13,7 @@ class Spdp(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec, e
     All data types integer and float 16, 32, 64 can be compressed 
     """
 
-    def __init__(self, spdp_binary=os.path.join(os.path.dirname(__file__), "spdp"), compression_level=9):
+    def __init__(self, spdp_binary=os.path.join(os.path.dirname(__file__), "spdp"), compression_level=9) -> None:
         super().__init__(compressor_path=spdp_binary,
                          decompressor_path=spdp_binary,
                          param_dict=dict(compression_level=compression_level))
@@ -22,11 +22,11 @@ class Spdp(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec, e
         """
 
     @property
-    def label(self):
+    def label(self) -> str:
         return "SPDP"
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         return f" {self.param_dict['compression_level']} <{original_path}>  {compressed_path}"
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         return f" < {compressed_path} > {reconstructed_path} "
