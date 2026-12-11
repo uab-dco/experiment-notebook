@@ -98,6 +98,8 @@ if os.path.basename(sys.argv[0]) != options.worker_script_name:
 def report_configuration() -> str:
     """Return a string describing the current configuration status.
     """
+    from enb.log import logger  # pylint: disable=import-outside-toplevel  (enb.log imports this module)
+
     return "\n".join((
         "Combined ini file configurations:",
         repr(ini),
@@ -106,5 +108,5 @@ def report_configuration() -> str:
         "\n".join((f"{k} = {v}" for k, v in options.items())),
         "",
         "Logging status:",
-        log.report_level_status()
+        logger.report_level_status()
     ))

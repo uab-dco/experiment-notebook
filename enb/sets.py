@@ -86,7 +86,7 @@ class FilePropertiesTable(atable.ATable):
 
     def get_df(self, target_indices: Iterable[str] | None = None, fill: bool | None = True,
                overwrite: bool | int | None = None, chunk_size: int | None = None,
-               all: bool = False) -> pd.DataFrame | None:
+               all: bool = False) -> pd.DataFrame:
         # pylint: disable=too-many-arguments
         if all:
             return super().get_df(target_indices=target_indices, fill=fill, all=True)
@@ -263,7 +263,7 @@ class FileVersionTable(FilePropertiesTable):
         return versioned_path
 
     def get_df(self, target_indices: Iterable[str] | None = None, fill: bool | None = True,
-               overwrite: bool | int | None = None) -> pd.DataFrame | None:
+               overwrite: bool | int | None = None, chunk_size: int | None = None) -> pd.DataFrame:
         """Create a version of target_indices (which must all be contained in
         self.original_base_dir) into self.version_base_dir. Then return a
         pandas DataFrame containing all given indices and defined columns. If
@@ -285,11 +285,14 @@ class FileVersionTable(FilePropertiesTable):
                    target_indices)
 
         # The original properties are computed and stored, but that table does not need to be loaded here
-        self.original_properties_table.fill(target_indices=target_indices)
+        if fill is None:
+            fill = not options.no_new_results
+        if fill or overwrite:
+            self.original_properties_table.fill(target_indices=target_indices)
 
         return FilePropertiesTable.get_df(
             self,
-            target_indices=target_indices, overwrite=overwrite)
+            target_indices=target_indices, fill=fill, overwrite=overwrite, chunk_size=chunk_size)
 
     @atable.column_function("original_file_path")
     def set_original_file_path(self, file_path: str, row: pd.Series) -> None:

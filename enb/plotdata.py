@@ -186,7 +186,7 @@ class PlottableData2D(PlottableData):
     def shift_x(self, constant: float) -> None:
         """Add a constant to all x values.
         """
-        self.y_values = [y + constant for y in self.y_values]
+        self.x_values = [x + constant for x in self.x_values]
 
     def shift_y(self, constant: float) -> None:
         """Add a constant to all y values.
@@ -204,6 +204,7 @@ class LineData(PlottableData2D):
         self.line_width = line_width
 
     def render(self, axes: _Axes | None = None) -> None:
+        axes = plt if axes is None else axes
         try:
             original_kwargs = self.extra_kwargs
             extra_kwargs = dict(self.extra_kwargs)
@@ -219,7 +220,6 @@ class LineData(PlottableData2D):
                       marker=self.marker, ms=marker_size,
                       linewidth=self.line_width,
                       **extra_kwargs)
-            axes = plt if axes is None else axes
             self.render_axis_labels(axes=axes)
             if self.label is not None and self.legend_column_count != 0:
                 self.render_legend(axes=axes)
@@ -301,6 +301,8 @@ class StepData(PlottableData2D):
 class ErrorLines(PlottableData2D):
     """One or more error lines
     """
+    cap_size = 2
+    line_width = 1
 
     def __init__(self, x_values: _Values, y_values: _Values, err_neg_values: Iterable[float],
                  err_pos_values: Iterable[float], vertical: bool = False, alpha: float | None = 0.5,
@@ -478,6 +480,7 @@ class HorizontalBand(PlottableData2D):
 
     def render(self, axes: _Axes | None = None) -> None:
         # pylint: disable=too-many-locals
+        axes = plt if axes is None else axes
         for i in range(self.degradation_band_count):
             band_fraction = i / self.degradation_band_count
             next_band_fraction = (i + 1) / self.degradation_band_count
@@ -525,7 +528,6 @@ class HorizontalBand(PlottableData2D):
             axes.plot(self.x_values, self.y_values - neg_height_values,
                       linewidth=0.5, alpha=0.68 * self.alpha, color=self.color)
 
-        axes = plt if axes is None else axes
         self.render_axis_labels(axes=axes)
         if self.label is not None and self.legend_column_count != 0:
             plt.legend(loc="lower center", bbox_to_anchor=(0.5, 1),

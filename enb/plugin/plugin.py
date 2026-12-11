@@ -133,7 +133,7 @@ class PluginMake(Plugin):
         make_path = os.path.join(installation_dir, f"Makefile.{platform_name}")
         if not os.path.exists(make_path):
             make_path = os.path.join(installation_dir, f"Makefile")
-        if not os.path.exists(make_path) and installation_dir == "darwin":
+        if not os.path.exists(make_path) and platform_name == "darwin":
             make_path = os.path.join(installation_dir, f"Makefile.linux")
             if os.path.exists(make_path):
                 enb.logger.warn("Warning! Neither a specific nor a generic Makefile is available "

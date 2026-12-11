@@ -71,7 +71,6 @@ class ValidationAction(argparse.Action):
             print()
             print(f"PARAMETER ERROR [{option_string}]: {repr(ex)} WITH VALUE [{value}]")
             raise ex
-            parser.exit()
         setattr(namespace, self.dest, value)
 
 
@@ -437,16 +436,20 @@ class SingletonCLI(metaclass=Singleton):
                     if self.closure_group_description is not None:
                         if self.closure_cls._current_group_name is None:
                             self.closure_cls._current_group_name = self.closure_group_description
+                        elif arg_group.description is None:
+                            arg_group.description = self.closure_group_description
                         else:
-                            assert self.closure_cls == self.closure_group_description, \
-                                (self.closure_cls, self.closure_group_description)
+                            assert arg_group.description == self.closure_group_description, \
+                                (arg_group.description, self.closure_group_description)
 
                 except KeyError:
                     # New group case, set empty name for now
                     self.closure_cls._name_to_group[self.closure_cls._current_group_name] = \
                         self.closure_cls._argparser.add_argument_group(
                             self.closure_cls._current_group_name,
-                            description=self.closure_cls._current_group_description)
+                            description=self.closure_group_description
+                            if self.closure_group_description is not None
+                            else self.closure_cls._current_group_description)
                     arg_group = self.closure_cls._name_to_group[self.closure_cls._current_group_name]
 
                 # Handle alias management
@@ -582,7 +585,7 @@ def property_class(base_option_cls: type[SingletonCLI]) -> Callable[[C], C]:
             try:
                 base_option_cls.assert_setter_signature(method)
             except SyntaxError as ex:
-                raise SyntaxError(f"Class {decorated_cls} decorated with {enb.singleton_cli.property_class} "
+                raise SyntaxError(f"Class {decorated_cls} decorated with @{property_class.__name__} "
                                   f"contains method {repr(method.__name__)} with invalid signature. All methods "
                                   f"should either be valid property setters with (self, value) arguments "
                                   f"or have a name beginning with '__'.") from ex

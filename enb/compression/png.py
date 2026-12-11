@@ -199,8 +199,8 @@ def png_to_raw(input_path: str, output_path: str, adjust_output_path: bool = Tru
         elif img.dtype == np.uint16:
             type_str = "u16be"
         else:
-            raise f"Invalid data type found in read image " \
-                  f"{input_path}: {img.dtype}"
+            raise ValueError(f"Invalid data type found in read image "
+                             f"{input_path}: {img.dtype}")
         if adjust_output_path:
             output_path = f"{output_path[:-len('.raw')]}-{type_str}" \
                           f"-{img.shape[2]}x{img.shape[1]}x{img.shape[0]}.raw"

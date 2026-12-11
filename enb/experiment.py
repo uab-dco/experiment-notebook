@@ -292,7 +292,7 @@ class Experiment(enb.atable.ATable):
 
     @enb.atable.with_persistence_scope
     def get_df(self, target_indices: Iterable[str] | None = None, fill: bool | None = None,
-               overwrite: bool | int | None = None, chunk_size: int | None = None) -> pd.DataFrame | None:
+               overwrite: bool | int | None = None, chunk_size: int | None = None) -> pd.DataFrame:
         """Get a DataFrame with the results of the experiment. The produced
         DataFrame contains the columns from the dataset info table (but they
         are not stored in the experiment's persistence file).

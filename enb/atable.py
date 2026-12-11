@@ -1139,7 +1139,7 @@ class ATable(metaclass=MetaTable):
     def get_df(self, target_indices: Iterable | None = None, fill: bool | None = None,
                overwrite: bool | int | None = None, chunk_size: int | None = None,
                progress_tracker: TableProgress | Literal[False] | None = None,
-               all: bool = False) -> pd.DataFrame | None:
+               all: bool = False) -> pd.DataFrame:
         """Core method for all |ATable| subclasses to obtain the table's content.
         The following principles guide the way `get_df` works:
 
@@ -2034,7 +2034,7 @@ class ATable(metaclass=MetaTable):
                             f"column {repr(column)}, index {repr(index)}")
 
                     if result is not None \
-                            and enb.logger.level_active(enb.logger.info.name) \
+                            and enb.logger.level_active(enb.logger.level_info.name) \
                             and not fun.__name__.startswith(
                         MetaTable.automatic_column_function_prefix):
                         enb.logger.warn(

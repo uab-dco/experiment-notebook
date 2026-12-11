@@ -934,7 +934,7 @@ def dump_array(array: np.ndarray, file_or_path: str | os.PathLike | IO[bytes], m
       data to file. This parameter is ignored if dtype is provided.
     :param order: "bsq" for band sequential order, or "bil" for band interleaved.
     """
-    if isinstance(file_or_path, str) and os.path.dirname(file_or_path):
+    if isinstance(file_or_path, (str, os.PathLike)) and os.path.dirname(file_or_path):
         os.makedirs(os.path.dirname(file_or_path), exist_ok=True)
     try:
         assert not file_or_path.closed, "Cannot dump to a closed file"
