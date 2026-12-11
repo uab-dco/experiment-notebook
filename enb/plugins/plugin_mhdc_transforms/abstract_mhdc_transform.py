@@ -9,15 +9,9 @@ import tempfile
 import filecmp
 import shutil
 
-import enb.atable
 from enb.config import options
 
 import enb
-import enb.sets
-import enb.isets
-import enb.parallel_ray
-import enb.tcall
-import enb.atable as atable
 
 default_mhdc_binary_path = os.path.join(os.path.dirname(__file__), "mhdctransform")
 
@@ -26,19 +20,19 @@ def output_path_to_si_path(output_path: str, transform_number):
     return f"{output_path}_SI.mhdc_t{transform_number}"
 
 
-class MHDCGeometryTable(enb.isets.ImageGeometryTable):
-    @enb.atable.redefines_column
+class MHDCGeometryTable(enb.datasets.ImageGeometryTable):
+    @enb.tables.redefines_column
     def set_signed(self, file_path: str, row) -> None:
         """"""
         row[_column_name] = True
 
 
-class MHDCPropertiesTable(MHDCGeometryTable, enb.isets.ImagePropertiesTable):
+class MHDCPropertiesTable(MHDCGeometryTable, enb.datasets.ImagePropertiesTable):
     """Properties table for forward MHDC-transformed images"""
     pass
 
 
-class MHDCTransformTable(enb.sets.FileVersionTable, enb.isets.ImagePropertiesTable):
+class MHDCTransformTable(enb.datasets.FileVersionTable, enb.datasets.ImagePropertiesTable):
     mhdc_transform_path = default_mhdc_binary_path
 
     invocation_output_folder = None
@@ -72,14 +66,14 @@ class MHDCTransformTable(enb.sets.FileVersionTable, enb.isets.ImagePropertiesTab
         input_row = row.copy()
         input_row["bytes_per_sample"] = 4
         input_row["signed"] = True
-        s32b_array = enb.isets.load_array_bsq(file_or_path=transformed_path, image_properties_row=input_row)
+        s32b_array = enb.datasets.load_array_bsq(file_or_path=transformed_path, image_properties_row=input_row)
 
         output_row = row.copy()
         output_row["signed"] = True
         if self.compacted_bytes_per_sample is not None:
             output_row["bytes_per_sample"] = self.compacted_bytes_per_sample
-        output_dtype = enb.isets.iproperties_row_to_numpy_dtype(output_row)
-        enb.isets.dump_array_bsq(array=s32b_array, file_or_path=compacted_path, dtype=output_dtype)
+        output_dtype = enb.datasets.iproperties_row_to_numpy_dtype(output_row)
+        enb.datasets.dump_array_bsq(array=s32b_array, file_or_path=compacted_path, dtype=output_dtype)
 
     def version(self, input_path: str, output_path: str, row):
         assert os.path.exists(self.mhdc_transform_path), \
@@ -93,7 +87,7 @@ class MHDCTransformTable(enb.sets.FileVersionTable, enb.isets.ImagePropertiesTab
                      f"{input_path} " \
                      f"{output_path_to_si_path(output_path=output_path, transform_number=self.transform_number)} " \
                      f"{output_path}"
-        status, output, reported_time = enb.tcall.get_status_output_time(invocation)
+        status, output, reported_time = enb.tools.get_status_output_time(invocation)
 
         # s32b is hardcoded in mhdctransform - revert to original bytes per sample
         self.compact_samples(transformed_path=output_path, compacted_path=output_path, row=row)
@@ -111,14 +105,14 @@ class MHDCTransformTable(enb.sets.FileVersionTable, enb.isets.ImagePropertiesTab
 
         return reported_time
 
-    @atable.redefines_column
+    @enb.tables.redefines_column
     def set_signed(self, file_path: str, row) -> None:
         """MHDC-transformed images are always signed
         """
         row[_column_name] = True
 
 
-class InverseMHDCTransformTable(enb.sets.FileVersionTable, enb.isets.ImageGeometryTable):
+class InverseMHDCTransformTable(enb.datasets.FileVersionTable, enb.datasets.ImageGeometryTable):
     """VersionTable that applies an inverse MHDC transform and verifies that the result
     is lossless.
     """
@@ -143,12 +137,12 @@ class InverseMHDCTransformTable(enb.sets.FileVersionTable, enb.isets.ImageGeomet
         """
         input_row = original_row.copy()
         input_row["signed"] = True
-        array = enb.isets.load_array_bsq(file_or_path=compacted_path, image_properties_row=input_row)
+        array = enb.datasets.load_array_bsq(file_or_path=compacted_path, image_properties_row=input_row)
         output_row = original_row.copy()
         output_row["bytes_per_sample"] = 4
         output_row["signed"] = True
-        hardcoded_type = enb.isets.iproperties_row_to_numpy_dtype(image_properties_row=output_row)
-        enb.isets.dump_array_bsq(array=array, file_or_path=expanded_path, dtype=hardcoded_type)
+        hardcoded_type = enb.datasets.iproperties_row_to_numpy_dtype(image_properties_row=output_row)
+        enb.datasets.dump_array_bsq(array=array, file_or_path=expanded_path, dtype=hardcoded_type)
 
     def version(self, input_path: str, output_path: str, row):
         si_path = output_path_to_si_path(output_path=input_path, transform_number=self.transform_number)
@@ -158,16 +152,16 @@ class InverseMHDCTransformTable(enb.sets.FileVersionTable, enb.isets.ImageGeomet
             original_row = row.copy()
 
             if self.compacted_bytes_per_sample is None:
-                enb.isets.ImageGeometryTable.set_bytes_per_sample.__globals__.update(_column_name="bytes_per_sample")
-                enb.isets.ImageGeometryTable.set_bytes_per_sample(
+                enb.datasets.ImageGeometryTable.set_bytes_per_sample.__globals__.update(_column_name="bytes_per_sample")
+                enb.datasets.ImageGeometryTable.set_bytes_per_sample(
                     self.original_properties_table, file_path=input_path, row=original_row)
-                del enb.isets.ImageGeometryTable.set_bytes_per_sample.__globals__["_column_name"]
+                del enb.datasets.ImageGeometryTable.set_bytes_per_sample.__globals__["_column_name"]
             else:
                 original_row["bytes_per_sample"] = self.compacted_bytes_per_sample
-            enb.isets.ImageGeometryTable.set_signed.__globals__.update(_column_name="signed")
-            enb.isets.ImageGeometryTable.set_signed(
+            enb.datasets.ImageGeometryTable.set_signed.__globals__.update(_column_name="signed")
+            enb.datasets.ImageGeometryTable.set_signed(
                 self.original_properties_table, file_path=input_path, row=original_row)
-            del enb.isets.ImageGeometryTable.set_signed.__globals__["_column_name"]
+            del enb.datasets.ImageGeometryTable.set_signed.__globals__["_column_name"]
 
             # Transform back to hardcoded s32b
             self.expand_sample(compacted_path=input_path, expanded_path=tmp_input.name,
@@ -181,11 +175,11 @@ class InverseMHDCTransformTable(enb.sets.FileVersionTable, enb.isets.ImageGeomet
                          f"{tmp_input.name} " \
                          f"{output_path_to_si_path(output_path=input_path, transform_number=self.transform_number)} " \
                          f"{output_path}"
-            status, output, invocation_time = enb.tcall.get_status_output_time(invocation)
+            status, output, invocation_time = enb.tools.get_status_output_time(invocation)
             return invocation_time
 
 
-class MDHCLosslessCompressionExperiment(enb.icompression.LosslessCompressionExperiment):
+class MDHCLosslessCompressionExperiment(enb.compression.LosslessCompressionExperiment):
     def __init__(self, codecs, dataset_paths=None, csv_experiment_path=None, csv_dataset_path=None,
                  overwrite_file_properties=False, reconstructed_dir_path=None, *args, **kwargs) -> None:
         dataset_info_table = MHDCPropertiesTable(
@@ -201,10 +195,10 @@ class MDHCLosslessCompressionExperiment(enb.icompression.LosslessCompressionExpe
     def transform_number(self):
         raise NotImplementedError()
 
-    @enb.atable.redefines_column
+    @enb.tables.redefines_column
     def set_compressed_data_size(self, index, row) -> None:
         si_path = output_path_to_si_path(
-            output_path=row[enb.sets.FilePropertiesTable.index_name],
+            output_path=row[enb.datasets.FilePropertiesTable.index_name],
             transform_number=self.transform_number)
         assert os.path.exists(si_path), f"Side information {si_path} not found. Is it really a RWA-transformed set?"
         row[_column_name] = os.path.getsize(self.codec_results.compression_results.compressed_path) \
@@ -244,13 +238,13 @@ def apply_transform(
         reconstructed_dir_path = os.path.join(tmp_dir, "reconstructed_dir")
         os.makedirs(reconstructed_dir_path, exist_ok=True)
 
-        enb.parallel_ray.init_ray()
+        enb.parallel.init()
 
-        original_target_files = enb.atable.get_all_input_files()
+        original_target_files = enb.tables.get_all_input_files()
 
         if options.verbose:
             print(f"[F]orward MHDC<{forward_class.__name__}> to {len(original_target_files)} images")
-        original_geometry_table = enb.isets.ImageGeometryTable(
+        original_geometry_table = enb.datasets.ImageGeometryTable(
             csv_support_path=os.path.join(options.persistence_dir, "original_properties.csv"))
         forward_table = forward_class(
             original_base_dir=options.base_dataset_dir, version_base_dir=options.base_version_dataset_dir,
@@ -260,10 +254,10 @@ def apply_transform(
 
         if options.verbose:
             print(f"[I]nverse MHDC<{inverse_class.__name__}> to {len(original_target_files)} images")
-        transformed_target_files = enb.atable.get_all_input_files(base_dataset_dir=options.base_version_dataset_dir)
+        transformed_target_files = enb.tables.get_all_input_files(base_dataset_dir=options.base_version_dataset_dir)
         with tempfile.NamedTemporaryFile(dir=tmp_dir) as tmp_csv_support:
             shutil.copy(forward_table.csv_support_path, tmp_csv_support.name)
-            fwd_ig_table = enb.isets.ImageGeometryTable(csv_support_path=tmp_csv_support.name)
+            fwd_ig_table = enb.datasets.ImageGeometryTable(csv_support_path=tmp_csv_support.name)
             inverse_table = inverse_class(
                 original_base_dir=options.base_version_dataset_dir,
                 version_base_dir=reconstructed_dir_path,

@@ -8,7 +8,7 @@ import os
 import enb
 
 
-class ImageMarlin(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec, enb.icompression.PNGWrapperCodec):
+class ImageMarlin(enb.compression.LosslessCodec, enb.compression.NearLosslessCodec, enb.compression.PNGWrapperCodec):
     """Wrapper for the imageMarlin codec
     """
 

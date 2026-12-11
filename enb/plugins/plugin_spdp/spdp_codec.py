@@ -8,7 +8,7 @@ import os
 import enb
 
 
-class Spdp(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec, enb.icompression.WrapperCodec):
+class Spdp(enb.compression.LosslessCodec, enb.compression.NearLosslessCodec, enb.compression.WrapperCodec):
     """Wrapper for the SPDP codec
     All data types integer and float 16, 32, 64 can be compressed 
     """

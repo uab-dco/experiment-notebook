@@ -6,10 +6,10 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2021/06/01"
 
 import os
-from enb import icompression
+import enb
 
 
-class ArithmeticCodec(icompression.WrapperCodec, icompression.LosslessCodec):
+class ArithmeticCodec(enb.compression.WrapperCodec, enb.compression.LosslessCodec):
     """Wrapper for Nayuki's arithmetic coder, originally downloaded from
     https://github.com/nayuki/Reference-arithmetic-coding/
     """

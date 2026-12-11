@@ -10,7 +10,7 @@ import math
 import enb
 
 
-class MHDC_Abstract(enb.icompression.LosslessCodec, enb.icompression.WrapperCodec):
+class MHDC_Abstract(enb.compression.LosslessCodec, enb.compression.WrapperCodec):
     """Default values as in Green Book
     """
 

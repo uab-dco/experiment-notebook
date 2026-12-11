@@ -9,7 +9,7 @@ import socket
 import enb
 
 
-class CheckPort(enb.experiment.ExperimentTask):
+class CheckPort(enb.experiments.ExperimentTask):
     """Experiment task that can perform a check based on
     the selected port.
     """
@@ -30,7 +30,7 @@ class CheckPort(enb.experiment.ExperimentTask):
         return result_of_check == 0
 
 
-class PortExperiment(enb.experiment.Experiment):
+class PortExperiment(enb.Experiment):
     """Example experiment that checks whether certain ports are open.
     """
     dataset_files_extension = "txt"

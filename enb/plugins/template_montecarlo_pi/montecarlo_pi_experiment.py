@@ -10,7 +10,7 @@ import numpy as np
 import enb
 
 
-class MontecarloPiExperiment(enb.experiment.Experiment):
+class MontecarloPiExperiment(enb.Experiment):
     def column_sample_size(self, sample, row):
         """Keep track of how many samples were employed for this approximation.
         """
@@ -20,7 +20,7 @@ class MontecarloPiExperiment(enb.experiment.Experiment):
     def column_computed_on_ip(self, sample, row):
         """Register the node that computed this particular sample.
         """
-        return enb.misc.get_node_ip()
+        return enb.tools.get_node_ip()
 
     def column_estimated_pi_value(self, sample, row):
         """Make a Montecarlo approximation of pi.
@@ -36,7 +36,7 @@ if __name__ == '__main__':
     sample_count = 128
 
     if enb.config.options.ssh_cluster_csv_path is None:
-        if enb.parallel_ray.is_ray_enabled():
+        if enb.parallel.is_ray_enabled():
             print("enb.config.options.ssh_cluster_csv_path is not set. "
                   "You can run on a cluster with `enb run <stage> --ssh_csv enb_cluster.csv`, "
                   "or by creating an '*.ini' file with\n"
@@ -47,7 +47,7 @@ if __name__ == '__main__':
         print(f"Using cluster configuration file at {enb.config.options.ssh_cluster_csv_path}")
 
     exp = MontecarloPiExperiment(
-        tasks=[enb.experiment.ExperimentTask(dict(label=i, sample_size=sample_size))
+        tasks=[enb.experiments.ExperimentTask(dict(label=i, sample_size=sample_size))
                for i in range(sample_count)])
     df = exp.get_df()
 

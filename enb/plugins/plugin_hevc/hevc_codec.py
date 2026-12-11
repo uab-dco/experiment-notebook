@@ -8,10 +8,10 @@ __since__ = "2021/09/01"
 
 import os
 import math
-from enb import icompression
+import enb
 
 
-class HEVC(icompression.LittleEndianWrapper):
+class HEVC(enb.compression.LittleEndianWrapper):
     default_qp = 0
 
     """
@@ -30,7 +30,7 @@ class HEVC(icompression.LittleEndianWrapper):
 
         param_dict = dict(chroma_format=chroma_format, QP=qp)
 
-        icompression.WrapperCodec.__init__(
+        enb.compression.WrapperCodec.__init__(
             self,
             compressor_path=os.path.join(os.path.dirname(
                 os.path.abspath(__file__)), "TAppEncoderStatic"),
@@ -64,7 +64,7 @@ class HEVC(icompression.LittleEndianWrapper):
         raise NotImplementedError("Subclasses must implement their own label.")
 
 
-class HEVC_lossless(icompression.LosslessCodec, HEVC):
+class HEVC_lossless(enb.compression.LosslessCodec, HEVC):
     """
     HEVC subclass for lossless compression
     """
@@ -84,7 +84,7 @@ class HEVC_lossless(icompression.LosslessCodec, HEVC):
         return "HEVC lossless"
 
 
-class HEVC_lossy(icompression.LossyCodec, HEVC):
+class HEVC_lossy(enb.compression.LossyCodec, HEVC):
     """
     HEVC subclass for lossy compression
     """

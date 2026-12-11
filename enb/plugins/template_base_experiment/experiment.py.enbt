@@ -16,7 +16,7 @@ from enb.config import options
 import plugins
 
 
-class MyExperiment(enb.experiment.Experiment):
+class MyExperiment(enb.Experiment):
     """Custom experiment. See
     https://miguelinux314.github.io/experiment-notebook/experiments.html
     """
@@ -30,10 +30,10 @@ class MyExperiment(enb.experiment.Experiment):
         path, task = self.index_to_path_task(sample)
         return len(task.name) + len(task.param_dict)
 
-    @enb.atable.column_function(enb.atable.ColumnProperties(
+    @enb.tables.column_function(enb.tables.ColumnProperties(
         name="my_value2", label="A second custom value"))
     def set_value2(self, sample, row):
-        """Methods decorated with @enb.atable.column_function are also
+        """Methods decorated with @enb.tables.column_function are also
         treated as column definitions.
 
         The decorator admits a column name, or a list of |ColumnProperties|
@@ -46,7 +46,7 @@ class MyExperiment(enb.experiment.Experiment):
         row["my_value2"] = 2 * row["my_value1"]
 
 
-class MyTask(enb.experiment.ExperimentTask):
+class MyTask(enb.experiments.ExperimentTask):
     """Custom task for MyExperiment. See
     https://miguelinux314.github.io/experiment-notebook/experiments.html
     """
@@ -57,10 +57,10 @@ if __name__ == '__main__':
     # with which this script is invoked. Run with -h for a full description.
     options.verbose = 1
 
-    # By default, Experiments and other ATable subclasses read input samples
+    # By default, Experiments and other Table subclasses read input samples
     # from options.base_dataset_dir, which defaults to ./datasets. This can
     # be uncommented to use other datasets. Make sure to set the Experiment
-    # or ATable instances' dataset_files_extension member to filter the
+    # or Table instances' dataset_files_extension member to filter the
     # desired files. options.base_dataset_dir = "./datasets"
 
     # Experiments take a list of tasks as argument (in addition to the base
@@ -84,11 +84,11 @@ if __name__ == '__main__':
     column_pairs = [("my_value1", "my_value2")]
 
     # Scalar column analysis
-    scalar_analyzer = enb.aanalysis.ScalarNumericAnalyzer()
+    scalar_analyzer = enb.analysis.ScalarNumericAnalyzer()
     scalar_analyzer.get_df(
         # Mandatory params
         full_df=df,  # the dataframe produced by exp
-        target_columns=scalar_columns,  # the list of ATable column names
+        target_columns=scalar_columns,  # the list of Table column names
         # Provide plotting hints based on the defined columns
         column_to_properties=exp.joined_column_to_properties,
         # Optional params
@@ -96,7 +96,7 @@ if __name__ == '__main__':
     )
 
     # Two column joint analysis
-    twoscalar_analyzer = enb.aanalysis.TwoNumericAnalyzer()
+    twoscalar_analyzer = enb.analysis.TwoNumericAnalyzer()
     twoscalar_analyzer.get_df(
         full_df=df,
         target_columns=column_pairs,

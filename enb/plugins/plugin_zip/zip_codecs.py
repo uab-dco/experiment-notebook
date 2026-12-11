@@ -8,10 +8,10 @@ import zlib
 import lzma
 import bz2
 
-from enb import icompression
+import enb
 
 
-class AbstractZipCodec(icompression.LosslessCodec):
+class AbstractZipCodec(enb.compression.LosslessCodec):
     MIN_COMPRESSION_LEVEL = 1
     MAX_COMPRESSION_LEVEL = 9
     DEFAULT_COMPRESSION_LEVEL = 5

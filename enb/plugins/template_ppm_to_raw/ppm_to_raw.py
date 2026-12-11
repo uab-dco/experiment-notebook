@@ -10,7 +10,7 @@ import os
 import sys
 
 import enb
-from enb.compression.pgm import PPMCurationTable
+from enb.datasets import PPMCurationTable
 
 
 def ppm_to_raw(ppm_dir_path: str | os.PathLike, raw_dir_path: str | os.PathLike) -> None:

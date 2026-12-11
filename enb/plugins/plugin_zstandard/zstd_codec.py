@@ -6,11 +6,10 @@ __since__ = "2021/07/12"
 
 import os
 import enb
-from enb import tarlite
 import tempfile
 import subprocess
 
-class Zstandard(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec, enb.fits.FITSWrapperCodec):
+class Zstandard(enb.compression.LosslessCodec, enb.compression.NearLosslessCodec, enb.compression.FITSWrapperCodec):
     """Wrapper for the Zstandard codec
     All data types integer and float 16, 32, 64 can be compressed
     """
@@ -85,7 +84,7 @@ class Zstandard_train(Zstandard):
                                 f"Output=[{output}]")
 
             # Unite the compressed data and the side information
-            tarlite.tarlite_files(input_paths=(dict_path, dict_compressed_path), output_tarlite_path=compressed_path)
+            enb.compression.tarlite_files(input_paths=(dict_path, dict_compressed_path), output_tarlite_path=compressed_path)
 
     def decompress(self, compressed_path: str, reconstructed_path: str, original_file_info):
         with tempfile.TemporaryDirectory(dir=enb.config.options.base_tmp_dir) as tmp_dir:
@@ -93,7 +92,7 @@ class Zstandard_train(Zstandard):
             dict_compressed_path = os.path.join(tmp_dir, "compressed.zstd")
 
             # Separate the compressed data from the side information
-            tarlite.untarlite_files(input_tarlite_path=compressed_path, output_dir_path=tmp_dir)
+            enb.compression.untarlite_files(input_tarlite_path=compressed_path, output_dir_path=tmp_dir)
 
             # Decompress
             invocation = f"{self.compressor_path} -d -D {dict_path} -f {dict_compressed_path} -o {reconstructed_path}"

@@ -9,10 +9,10 @@ import os
 import enb
 
 
-class SPECK(enb.icompression.LosslessCodec,
-            enb.icompression.LossyCodec,
-            enb.icompression.JavaWrapperCodec,
-            enb.icompression.GiciLibHelper):
+class SPECK(enb.compression.LosslessCodec,
+            enb.compression.LossyCodec,
+            enb.compression.JavaWrapperCodec,
+            enb.compression.GiciLibHelper):
     """Wrapper for the SPECK codec.
     """
 

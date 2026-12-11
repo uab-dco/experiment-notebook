@@ -7,7 +7,7 @@ import os
 import enb
 
 
-class FPACK_Abstract(enb.icompression.LosslessCodec, enb.icompression.FitsWrapperCodec):
+class FPACK_Abstract(enb.compression.LosslessCodec, enb.compression.FITSWrapperCodec):
     def assert_valid_data_type(self, original_file_info) -> None:
         assert not original_file_info["float"], \
             f"Only integer samples are currently supported by {self.__class__.__name__}"

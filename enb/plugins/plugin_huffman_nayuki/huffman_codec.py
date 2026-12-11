@@ -5,10 +5,10 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2023/05/18"
 
 import os
-from enb import icompression
+import enb
 
 
-class HuffmanCodec(icompression.WrapperCodec, icompression.LosslessCodec):
+class HuffmanCodec(enb.compression.WrapperCodec, enb.compression.LosslessCodec):
     """Wrapper for the Huffman codec from https://github.com/nayuki/Reference-Huffman-coding.
     """
 

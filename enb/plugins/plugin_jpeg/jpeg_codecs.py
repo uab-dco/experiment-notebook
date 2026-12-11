@@ -10,14 +10,10 @@ import numpy as np
 import sortedcontainers
 
 import enb
-from enb import icompression
-from enb import isets
-from enb import pgm
-from enb import tarlite
 from enb.config import options
 
 
-class Abstract_JPEG(icompression.WrapperCodec):
+class Abstract_JPEG(enb.compression.WrapperCodec):
     max_dimension_size = 65535
 
     def __init__(self, bin_dir: str = None, output_invocation_dir=None) -> None:
@@ -34,7 +30,7 @@ class Abstract_JPEG(icompression.WrapperCodec):
         jpeg_bin_path = os.path.join(bin_dir, "jpeg")
 
         param_dict = sortedcontainers.SortedDict()
-        icompression.WrapperCodec.__init__(
+        enb.compression.WrapperCodec.__init__(
             self, compressor_path=jpeg_bin_path, decompressor_path=jpeg_bin_path,
             param_dict=param_dict, output_invocation_dir=output_invocation_dir)
 
@@ -47,7 +43,7 @@ class Abstract_JPEG(icompression.WrapperCodec):
         return f"{compressed_path} {reconstructed_path}"
 
 
-class JPEG(Abstract_JPEG, icompression.LossyCodec):
+class JPEG(Abstract_JPEG, enb.compression.LossyCodec):
     """Compress unsigned 8-bit or 16-bit images using classic JPEG.
     Images must have 1 or 3 components
     """
@@ -74,20 +70,20 @@ class JPEG(Abstract_JPEG, icompression.LossyCodec):
             f"The input path has width {original_file_info['width']} exceeding the maximum {self.max_dimension_size}"
         assert original_file_info["height"] <= self.max_dimension_size, \
             f"The input path has height {original_file_info['height']} exceeding the maximum {self.max_dimension_size}"
-        complete_array = isets.load_array_bsq(file_or_path=original_path, image_properties_row=original_file_info)
+        complete_array = enb.datasets.load_array_bsq(file_or_path=original_path, image_properties_row=original_file_info)
         assert not original_file_info["signed"], f"Only unsigned data can be compressed using JPEG"
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             if complete_array.shape[2] == 1:
                 # Grayscale image
                 pbm_path = os.path.join(tmp_dir, "out.pgm")
-                enb.pgm.write_pgm(array=complete_array[:, :, 0],
+                enb.datasets.write_pgm(array=complete_array[:, :, 0],
                                   bytes_per_sample=original_file_info["bytes_per_sample"],
                                   output_path=pbm_path)
             elif complete_array.shape[2] == 3:
                 # RGB array
                 pbm_path = os.path.join(tmp_dir, "out.ppm")
-                enb.pgm.write_ppm(array=complete_array,
+                enb.datasets.write_ppm(array=complete_array,
                                   bytes_per_sample=original_file_info["bytes_per_sample"],
                                   output_path=pbm_path)
             else:
@@ -110,16 +106,16 @@ class JPEG(Abstract_JPEG, icompression.LossyCodec):
             decompression_results = super().decompress(
                 compressed_path=compressed_path, reconstructed_path=pbm_path)
             if original_file_info["component_count"] == 1:
-                array = enb.pgm.read_pgm(pbm_path)
+                array = enb.datasets.read_pgm(pbm_path)
                 array = array.reshape((array.shape[0], array.shape[1], 1))
             elif original_file_info["component_count"] == 3:
-                array = enb.pgm.read_ppm(pbm_path)
+                array = enb.datasets.read_ppm(pbm_path)
             else:
                 raise ValueError("Only 1-component or 3-component images can be decompressed using classic JPEG")
             assert len(array.shape) == 3, f"Invalid array shape ({array.shape=})"
             assert array.shape[2] in (1, 3), f"Invalid array 3rd-D length ({array.shape=})"
 
-            enb.isets.dump_array_bsq(array=array, file_or_path=reconstructed_path)
+            enb.datasets.dump_array_bsq(array=array, file_or_path=reconstructed_path)
             decompression_results.reconstructed_path = reconstructed_path
             return decompression_results
 
@@ -128,7 +124,7 @@ class JPEG(Abstract_JPEG, icompression.LossyCodec):
         return f"JPEG Q={self.param_dict['q']}"
 
 
-class JPEG_LS(Abstract_JPEG, icompression.LosslessCodec, icompression.NearLosslessCodec):
+class JPEG_LS(Abstract_JPEG, enb.compression.LosslessCodec, enb.compression.NearLosslessCodec):
     """Compress unsigned 8-bit or 16-bit images using JPEG-LS.
     If images contain more than one component, they are combined into a single image 
     by vertically appending the different components.
@@ -161,7 +157,7 @@ class JPEG_LS(Abstract_JPEG, icompression.LosslessCodec, icompression.NearLossle
             f"The input path has width {original_file_info['width']} exceeding the maximum {self.max_dimension_size}"
         assert original_file_info["height"] <= self.max_dimension_size, \
             f"The input path has height {original_file_info['height']} exceeding the maximum {self.max_dimension_size}"
-        complete_array = isets.load_array_bsq(file_or_path=original_path, image_properties_row=original_file_info)
+        complete_array = enb.datasets.load_array_bsq(file_or_path=original_path, image_properties_row=original_file_info)
         if original_file_info["signed"]:
             complete_array = complete_array.astype(np.int64)
             complete_array += 2 ** ((8 * original_file_info['bytes_per_sample']) - 1)
@@ -170,7 +166,7 @@ class JPEG_LS(Abstract_JPEG, icompression.LosslessCodec, icompression.NearLossle
         bands_per_image = min(original_file_info["component_count"],
                               self.max_dimension_size // original_file_info["height"])
 
-        tw = tarlite.TarliteWriter()
+        tw = enb.compression.TarliteWriter()
 
         total_compression_time = 0
         maximum_memory_kb = -1
@@ -187,7 +183,7 @@ class JPEG_LS(Abstract_JPEG, icompression.LosslessCodec, icompression.NearLossle
 
                 with tempfile.NamedTemporaryFile(dir=options.base_tmp_dir,
                                                  suffix=".pgm") as tmp_stack_file:
-                    pgm.write_pgm(array=stacked_array,
+                    enb.datasets.write_pgm(array=stacked_array,
                                   bytes_per_sample=original_file_info["bytes_per_sample"],
                                   output_path=tmp_stack_file.name)
                     stack_compressed_path = os.path.join(tmp_dir, str(stack_index))
@@ -215,7 +211,7 @@ class JPEG_LS(Abstract_JPEG, icompression.LosslessCodec, icompression.NearLossle
             return compression_results
 
     def decompress(self, compressed_path: str, reconstructed_path: str, original_file_info=None):
-        tr = tarlite.TarliteReader(tarlite_path=compressed_path)
+        tr = enb.compression.TarliteReader(tarlite_path=compressed_path)
 
         bands_per_image = min(original_file_info["component_count"],
                               self.max_dimension_size // original_file_info["height"])
@@ -239,7 +235,7 @@ class JPEG_LS(Abstract_JPEG, icompression.LosslessCodec, icompression.NearLossle
                     maximum_memory_kb = max(maximum_memory_kb, decompression_results.maximum_memory_kb)
 
                     assert os.path.isfile(stack_path.name)
-                    stack_array = pgm.read_pgm(input_path=stack_path.name)
+                    stack_array = enb.datasets.read_pgm(input_path=stack_path.name)
 
                     limits = tuple(range(original_file_info["height"],
                                          stack_array.shape[1],
@@ -266,8 +262,8 @@ class JPEG_LS(Abstract_JPEG, icompression.LosslessCodec, icompression.NearLossle
             recovered_array = recovered_array.astype(np.int64)
             recovered_array -= 2 ** ((8 * original_file_info["bytes_per_sample"]) - 1)
 
-        isets.dump_array_bsq(array=recovered_array, file_or_path=reconstructed_path,
-                             dtype=isets.iproperties_row_to_numpy_dtype(image_properties_row=original_file_info))
+        enb.datasets.dump_array_bsq(array=recovered_array, file_or_path=reconstructed_path,
+                             dtype=enb.datasets.iproperties_row_to_numpy_dtype(image_properties_row=original_file_info))
 
         decompression_results = self.decompression_results_from_paths(
             compressed_path=compressed_path, reconstructed_path=reconstructed_path)

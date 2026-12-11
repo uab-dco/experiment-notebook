@@ -10,7 +10,7 @@ import os
 import sys
 
 import enb
-from enb.compression.png import PNGCurationTable
+from enb.datasets import PNGCurationTable
 
 
 def png_to_raw(png_dir_path: str | os.PathLike, raw_dir_path: str | os.PathLike) -> None:

@@ -9,11 +9,11 @@ __since__ = "2021/06/01"
 
 import os
 import math
-from enb import icompression
+import enb
 from enb.config import options
 
 
-class VVC(icompression.LittleEndianWrapper):
+class VVC(enb.compression.LittleEndianWrapper):
     """
     Base class for VVC coder.
     """
@@ -32,7 +32,7 @@ class VVC(icompression.LittleEndianWrapper):
         assert os.path.isfile(config_path), f"VVC configuration file path {repr(config_path)} not found."
 
         param_dict = dict(chroma_format=chroma_format, QP=qp, config_path=config_path)
-        icompression.WrapperCodec.__init__(
+        enb.compression.WrapperCodec.__init__(
             self,
             compressor_path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "EncoderAppStaticd"),
             decompressor_path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "DecoderAppStaticd"),
@@ -64,7 +64,7 @@ class VVC(icompression.LittleEndianWrapper):
         raise NotImplementedError("Subclasses must implement their own label.")
 
 
-class VVCLosslessIntra(VVC, icompression.LosslessCodec):
+class VVCLosslessIntra(VVC, enb.compression.LosslessCodec):
     """
     VVC subclass for lossless compression
     """
@@ -86,7 +86,7 @@ class VVCLosslessIntra(VVC, icompression.LosslessCodec):
         return "VVC lossless intra"
 
 
-class VVCLosslessInter(VVC, icompression.LosslessCodec):
+class VVCLosslessInter(VVC, enb.compression.LosslessCodec):
     """Inter, lossless compression with GOP size 8, based on the encoder_lowdelay_vtm_perf.cfg distributed
     with VVC.
     """
@@ -111,7 +111,7 @@ class VVCLosslessInter(VVC, icompression.LosslessCodec):
         return "VVC lossless inter"
 
 
-class VVC_lossy(VVC, icompression.LossyCodec):
+class VVC_lossy(VVC, enb.compression.LossyCodec):
     """
     VVC subclass for lossy compression.
     This class admits only 1 band (1 frame at a time)

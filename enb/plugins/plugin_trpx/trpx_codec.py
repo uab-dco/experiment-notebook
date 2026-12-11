@@ -9,11 +9,10 @@ __since__ = "2024/11/11"
 
 import os
 
-import enb.isets
-from enb import icompression
+import enb
 
 
-class TRPX(icompression.WrapperCodec, icompression.LosslessCodec):
+class TRPX(enb.compression.WrapperCodec, enb.compression.LosslessCodec):
     """Wrapper for the Terse/Prolix lossless codec.
     https://github.com/senikm/trpx
     https://senikm.github.io/trpx/
@@ -27,7 +26,7 @@ class TRPX(icompression.WrapperCodec, icompression.LosslessCodec):
         super().__init__(compressor_path=compressor_path, decompressor_path=decompressor_path)
 
     def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
-        geometry_dict = enb.isets.file_path_to_geometry_dict(
+        geometry_dict = enb.datasets.file_path_to_geometry_dict(
             file_path=original_path, existing_dict=dict(original_file_info))
         if geometry_dict["float"] is not False or geometry_dict["bytes_per_sample"] not in (1, 2, 4):
             raise ValueError(f"Invalid input data type; only uint8_t, uint16_t and uint32_t are supported,"

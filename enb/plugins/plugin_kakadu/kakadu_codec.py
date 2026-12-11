@@ -12,11 +12,9 @@ import numpy as np
 import os
 import tempfile
 import enb
-from enb import icompression
-from enb import isets
 
 
-class Kakadu2D(icompression.WrapperCodec, icompression.LosslessCodec, icompression.LossyCodec):
+class Kakadu2D(enb.compression.WrapperCodec, enb.compression.LosslessCodec, enb.compression.LossyCodec):
     """Kakadu JPEG 2000 wrapper that applies the 5/3 IWT or the 9/7 DWT (spatially) when lossless is True or False,
     respectively. No spectral decorrelation is applied, unless the apply_ycc flag is selected.
 
@@ -83,7 +81,7 @@ class Kakadu2D(icompression.WrapperCodec, icompression.LosslessCodec, icompressi
             num_threads=num_threads)
         if apply_ycc:
             param_dict["apply_ycc"] = True
-        icompression.WrapperCodec.__init__(
+        enb.compression.WrapperCodec.__init__(
             self,
             compressor_path=os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                          "kdu_compress"),
@@ -146,7 +144,7 @@ class Kakadu2D(icompression.WrapperCodec, icompression.LosslessCodec, icompressi
                 while psnr_error > self.psnr_tolerance and iteration <= self.max_search_iterations:
                     iteration += 1
                     self.param_dict['bit_rate'] = (br_b + br_a) / 2
-                    compression_results = icompression.WrapperCodec.compress(
+                    compression_results = enb.compression.WrapperCodec.compress(
                         self, original_path, compressed_path, original_file_info=original_file_info)
                     self.decompress(
                         compressed_path,
@@ -154,7 +152,7 @@ class Kakadu2D(icompression.WrapperCodec, icompression.LosslessCodec, icompressi
                         original_file_info=original_file_info)
 
                     max_error = (2 ** (8 * original_file_info["bytes_per_sample"])) - 1
-                    dtype = isets.iproperties_row_to_numpy_dtype(original_file_info)
+                    dtype = enb.datasets.iproperties_row_to_numpy_dtype(original_file_info)
                     original_array = np.fromfile(original_path, dtype=dtype).astype(np.int64)
                     reconstructed_array = np.fromfile(tmp_file.name, dtype=dtype).astype(np.int64)
                     actual_bps = 8 * os.path.getsize(compressed_path) / original_file_info[
@@ -170,7 +168,7 @@ class Kakadu2D(icompression.WrapperCodec, icompression.LosslessCodec, icompressi
                     psnr_error = abs(self.param_dict['psnr'] - psnr)
 
         else:
-            compression_results = icompression.WrapperCodec.compress(
+            compression_results = enb.compression.WrapperCodec.compress(
                 self, original_path, compressed_path, original_file_info=original_file_info)
 
         return compression_results
@@ -182,7 +180,7 @@ class Kakadu2D(icompression.WrapperCodec, icompression.LosslessCodec, icompressi
                 dir=enb.config.options.base_tmp_dir, suffix=".raw", delete=True))
         output_path_str = ",".join(tmp_file.name for tmp_file in tmp_file_list)
 
-        decompression_results = icompression.WrapperCodec.decompress(
+        decompression_results = enb.compression.WrapperCodec.decompress(
             self, compressed_path, reconstructed_path=output_path_str,
             original_file_info=original_file_info)
 
@@ -207,7 +205,7 @@ class Kakadu2D(icompression.WrapperCodec, icompression.LosslessCodec, icompressi
                f"{'lossless' if self.param_dict['lossless'] else 'lossy'}{rate_str}{psnr_str}{ycc_str}"
 
 
-class Kakadu2DHaar(Kakadu2D, icompression.LosslessCodec):
+class Kakadu2DHaar(Kakadu2D, enb.compression.LosslessCodec):
     """Kakadu JPEG 2000 wrapper that applies the spatial reversible or irreversible
     Haar transform when lossless is True or False,
     respectively. No spectral decorrelation is applied, unless the apply_ycc flag is selected.
@@ -221,7 +219,7 @@ class Kakadu2DHaar(Kakadu2D, icompression.LosslessCodec):
         return f"{super().label} Haar"
 
 
-class Kakadu2D97M(Kakadu2D, icompression.LosslessCodec):
+class Kakadu2D97M(Kakadu2D, enb.compression.LosslessCodec):
     """Kakadu JPEG 2000 wrapper that applies the reversible 9/7-M DWT in the spatial 2D transform.
     """
 

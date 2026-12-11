@@ -6,10 +6,10 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2024/01/15"
 
 import os
-from enb import icompression
+import enb
 
 
-class RLECodec(icompression.WrapperCodec, icompression.LosslessCodec):
+class RLECodec(enb.compression.WrapperCodec, enb.compression.LosslessCodec):
     """Wrapper for Michael Dipperstein's RLE codec, originally downloaded from
     https://michaeldipperstein.github.io/index.html. Also see https://michaeldipperstein.github.io/rle.html.
     """

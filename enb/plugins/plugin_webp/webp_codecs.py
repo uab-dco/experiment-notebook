@@ -8,12 +8,11 @@ import os
 import tempfile
 
 import enb
-from enb import icompression
 from enb.config import options
-from enb.compression.png import raw_path_to_png, png_to_raw
+from enb.datasets import raw_path_to_png, png_to_raw
 
 
-class WebP(enb.icompression.WrapperCodec):
+class WebP(enb.compression.WrapperCodec):
     def __init__(self, quality=75) -> None:
         assert 0 <= quality <= 100, "Quality must be between 0 and 100"
         super().__init__(

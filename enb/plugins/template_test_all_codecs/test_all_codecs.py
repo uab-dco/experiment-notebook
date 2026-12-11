@@ -23,16 +23,16 @@ import enb
 from enb.config import options
 
 
-class AvailabilityExperiment(enb.experiment.Experiment):
+class AvailabilityExperiment(enb.Experiment):
     def __init__(self, codecs, **kwargs) -> None:
-        super().__init__(tasks=codecs, dataset_info_table=enb.isets.ImagePropertiesTable, **kwargs)
+        super().__init__(tasks=codecs, dataset_info_table=enb.datasets.ImagePropertiesTable, **kwargs)
 
-    @enb.atable.column_function([
-        enb.atable.ColumnProperties("is_working", label="Does the codec work for this input?"),
-        enb.atable.ColumnProperties("is_lossless", label="Was compression lossless?"),
-        enb.atable.ColumnProperties("cr_dr",
+    @enb.tables.column_function([
+        enb.tables.ColumnProperties("is_working", label="Does the codec work for this input?"),
+        enb.tables.ColumnProperties("is_lossless", label="Was compression lossless?"),
+        enb.tables.ColumnProperties("cr_dr",
                                     label="Compression ratio respect to the dynamic range."),
-        enb.atable.ColumnProperties("error_str", label="Error string for this execution"),
+        enb.tables.ColumnProperties("error_str", label="Error string for this execution"),
     ])
     def set_availability_columns(self, sample, row) -> None:
         file_path, codec = self.index_to_path_task(sample)
@@ -47,7 +47,7 @@ class AvailabilityExperiment(enb.experiment.Experiment):
                     original_file_info=self.get_dataset_info_row(file_path))
                 if not os.path.isfile(tmp_compressed_file.name) or not os.path.getsize(
                         tmp_compressed_file.name):
-                    raise enb.icompression.CompressionException(
+                    raise enb.compression.CompressionException(
                         f"[E]rror compressing {sample} -- did not produce a file")
                 codec.decompress(
                     compressed_path=tmp_compressed_file.name,
@@ -66,7 +66,7 @@ class AvailabilityExperiment(enb.experiment.Experiment):
             row["cr_dr"] = 0
 
 
-class CodecSummaryTable(enb.atable.SummaryTable):
+class CodecSummaryTable(enb.tables.SummaryTable):
     # These are the availability levels supported so far
     UNAVAILABLE, NOT_LOSSLESS, LOSSLESS = range(3)
     availability_to_label = {
@@ -81,7 +81,7 @@ class CodecSummaryTable(enb.atable.SummaryTable):
         reference_df = reference_df if reference_df is not None else self.reference_df
         return reference_df.groupby("task_label")
 
-    @enb.atable.column_function("type_to_availability",
+    @enb.tables.column_function("type_to_availability",
                                 label="\nCodec availability for different data types",
                                 has_dict_values=True,
                                 plot_min=min(availability_modes) - 0.2,
@@ -144,7 +144,7 @@ def never_available_report(full_df):
 
 def plot_availability(summary_df, output_dir) -> None:
     """Draw the availability of the codecs of summary_df (one row of subplots per codec) in output_dir."""
-    analyzer = enb.aanalysis.DictNumericAnalyzer()
+    analyzer = enb.analysis.DictNumericAnalyzer()
     all_keys = sorted(list(summary_df.iloc[0]["type_to_availability"].keys()))
 
     selected_keys = all_keys
@@ -203,9 +203,9 @@ def main() -> None:
 
     # This part searches for all defined codecs so far. Import new codecs to make them appear in the list
     # It also filters away any class with 'abstract' in the name.
-    codec_classes = enb.misc.get_all_subclasses(
-        enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec,
-        enb.icompression.LossyCodec)
+    codec_classes = enb.tools.get_all_subclasses(
+        enb.compression.LosslessCodec, enb.compression.NearLosslessCodec,
+        enb.compression.LossyCodec)
 
     # Remove any unwanted classes from the analysis
     excluded_names = (
@@ -238,7 +238,7 @@ def main() -> None:
             not_instantiable[cls.__name__] = (str(ex).strip().splitlines() or [repr(ex)])[0]
 
     # Add manual codecs to be included in the analysis
-    codec_list.append(enb.icompression.QuantizationWrapperCodec(
+    codec_list.append(enb.compression.QuantizationWrapperCodec(
         codec=[c for c in codec_classes if c.__name__ == "LZMA"][0](),
         qstep=1))
 

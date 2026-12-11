@@ -8,7 +8,7 @@ import os
 import enb
 
 
-class Fpzip(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec, enb.icompression.WrapperCodec):
+class Fpzip(enb.compression.LosslessCodec, enb.compression.NearLosslessCodec, enb.compression.WrapperCodec):
     """Wrapper for the fpzip codec
     Allowed data type to be compressed: float 32
     """

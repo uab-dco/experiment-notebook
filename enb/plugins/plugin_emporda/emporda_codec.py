@@ -10,8 +10,8 @@ import shutil
 import enb
 
 
-class EmpordaAC(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec,
-                enb.icompression.JavaWrapperCodec, enb.icompression.GiciLibHelper):
+class EmpordaAC(enb.compression.LosslessCodec, enb.compression.NearLosslessCodec,
+                enb.compression.JavaWrapperCodec, enb.compression.GiciLibHelper):
     """Wrapper for the Empordà codec using a custom Arithmetic Coder
 
     (https://gici.uab.cat/GiciWebPage/downloads.php#emporda)
@@ -89,9 +89,9 @@ class EmpordaAC(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCod
         return "Emporda AC"
 
 
-class EmpordaCCSDS(enb.icompression.LosslessCodec,
-                   enb.icompression.JavaWrapperCodec,
-                   enb.icompression.GiciLibHelper):
+class EmpordaCCSDS(enb.compression.LosslessCodec,
+                   enb.compression.JavaWrapperCodec,
+                   enb.compression.GiciLibHelper):
     """Wrapper for the Empordà codec using the CCSDS 123.0-B-1 entropy coders
     (block adaptive or sample adaptive), with the possibility of enabling and disabling
     the prediction stage.
@@ -117,7 +117,7 @@ class EmpordaCCSDS(enb.icompression.LosslessCodec,
         :param skip_prediction: if True, the prediction stage is skipped
         :param compressor_jar, decompressor_jar: custom jar files implementing the emporda codec.
         """
-        enb.icompression.JavaWrapperCodec.__init__(
+        enb.compression.JavaWrapperCodec.__init__(
             self,
             compressor_jar=compressor_jar,
             decompressor_jar=decompressor_jar,

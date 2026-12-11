@@ -5,11 +5,11 @@ __author__ = "Òscar Maireles and Miguel Hernández-Cabronero"
 __since__ = "2021/06/01"
 
 import os
-from enb import icompression
+import enb
 
-class FSE(icompression.WrapperCodec, icompression.LosslessCodec):
+class FSE(enb.compression.WrapperCodec, enb.compression.LosslessCodec):
     def __init__(self) -> None:
-        icompression.WrapperCodec.__init__(
+        enb.compression.WrapperCodec.__init__(
             self,
             compressor_path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "fse"),
             decompressor_path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "fse"),

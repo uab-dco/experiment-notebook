@@ -8,7 +8,7 @@ import os
 import enb
 
 
-class Ndzip(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec, enb.icompression.WrapperCodec):
+class Ndzip(enb.compression.LosslessCodec, enb.compression.NearLosslessCodec, enb.compression.WrapperCodec):
     """Wrapper for the Ndzip codec.
     Only float 16, 32 and 64 can be compressed .
     """

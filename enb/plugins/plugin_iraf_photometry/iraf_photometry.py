@@ -15,7 +15,7 @@ from astropy.io import fits
 
 def raw_to_fits(raw_path: str, fits_path: str) -> None:
     # Load image indexed by [x,y,z]
-    img = enb.isets.load_array_bsq(raw_path)
+    img = enb.datasets.load_array_bsq(raw_path)
     # Reindex image to [z,y,x] and save 
     fits.PrimaryHDU(img.swapaxes(0, 2)).writeto(fits_path)
 
@@ -39,7 +39,7 @@ def raw_to_photometry_df(
         return pd.read_csv(csv_file.name)
 
 
-class LossyPhotometryExperiment(enb.icompression.LossyCompressionExperiment):
+class LossyPhotometryExperiment(enb.compression.LossyCompressionExperiment):
     """Lossy compression experiment that extracts photometry-based distortion metrics.
     """
 
@@ -61,15 +61,15 @@ class LossyPhotometryExperiment(enb.icompression.LossyCompressionExperiment):
 
         self.threshold = threshold
 
-    @enb.atable.column_function([
-        enb.atable.ColumnProperties("original_photometry_object_count", label="Original photometry object count",
+    @enb.tables.column_function([
+        enb.tables.ColumnProperties("original_photometry_object_count", label="Original photometry object count",
                                     plot_min=0),
-        enb.atable.ColumnProperties("reconstructed_photometry_object_count",
+        enb.tables.ColumnProperties("reconstructed_photometry_object_count",
                                     label="Reconstructed photometry object count", plot_min=0),
-        enb.atable.ColumnProperties("recovered_objects", label="Recovered objects", plot_min=0),
-        enb.atable.ColumnProperties("mean_magnitude_difference", label="Mean magnitude difference", plot_min=0),
-        enb.atable.ColumnProperties("maximum_magnitude_difference", label="Maximum magnitude difference", plot_min=0),
-        enb.atable.ColumnProperties("F1_score", label="F1 score", plot_mitrue_positive=0),
+        enb.tables.ColumnProperties("recovered_objects", label="Recovered objects", plot_min=0),
+        enb.tables.ColumnProperties("mean_magnitude_difference", label="Mean magnitude difference", plot_min=0),
+        enb.tables.ColumnProperties("maximum_magnitude_difference", label="Maximum magnitude difference", plot_min=0),
+        enb.tables.ColumnProperties("F1_score", label="F1 score", plot_mitrue_positive=0),
     ])
     def set_photometry_columns(self, index, row) -> None:
         original_raw_path, codec = self.index_to_path_task(index)

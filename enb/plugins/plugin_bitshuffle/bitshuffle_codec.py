@@ -11,12 +11,12 @@ import numpy as np
 import enb
 
 
-class BitshuffleWrapper(enb.icompression.AbstractCodec):
+class BitshuffleWrapper(enb.compression.AbstractCodec):
     """Codec that applies bitshuffle to the data before compressing with a codec instance
     provided to the constructor.
     """
 
-    def __init__(self, codec: enb.icompression.AbstractCodec) -> None:
+    def __init__(self, codec: enb.compression.AbstractCodec) -> None:
         """
         :param codec: The codec instance used to compress and decompress the transformed data.
         """
@@ -29,14 +29,14 @@ class BitshuffleWrapper(enb.icompression.AbstractCodec):
         with tempfile.TemporaryDirectory(dir=enb.config.options.base_tmp_dir) as tmp_dir:
             # Save the transformed data to a temporary file (likely memory)
             shuffled_path = os.path.join(tmp_dir, os.path.basename(original_path))
-            original_data = enb.isets.load_array(
+            original_data = enb.datasets.load_array(
                 file_or_path=original_path,
                 image_properties_row=original_file_info)
             time_before = time.process_time() if not enb.config.options.report_wall_time else time.time()
             shuffled_array = bitshuffle.bitshuffle(np.ascontiguousarray(original_data))
             time_after = time.process_time() if not enb.config.options.report_wall_time else time.time()
             shuffle_time = max(0.0, time_after - time_before)
-            enb.isets.dump_array(array=shuffled_array, file_or_path=shuffled_path)
+            enb.datasets.dump_array(array=shuffled_array, file_or_path=shuffled_path)
 
             # Compress the transformed data normally
             time_before = time.process_time() if not enb.config.options.report_wall_time else time.time()
@@ -80,12 +80,12 @@ class BitshuffleWrapper(enb.icompression.AbstractCodec):
             decompression_results.reconstructed_path = reconstructed_path
 
             # Unshuffle and write output
-            array = enb.isets.load_array(shuffled_path)
+            array = enb.datasets.load_array(shuffled_path)
             time_before = time.process_time() if not enb.config.options.report_wall_time else time.time()
             unshuffled_array = bitshuffle.bitunshuffle(np.ascontiguousarray(array))
             time_after = time.process_time() if not enb.config.options.report_wall_time else time.time()
             shuffle_time = max(0.0, time_after - time_before)
-            enb.isets.dump_array(array=unshuffled_array, file_or_path=reconstructed_path)
+            enb.datasets.dump_array(array=unshuffled_array, file_or_path=reconstructed_path)
             os.remove(shuffled_path)
 
             if decompression_results.decompression_time_seconds is None:

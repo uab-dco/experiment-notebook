@@ -15,9 +15,9 @@ from enb.config import options
 import plugins
 
 
-class LossyExperiment(enb.icompression.LossyCompressionExperiment):
+class LossyExperiment(enb.compression.LossyCompressionExperiment):
     """Custom data columns can be defined in this class.
-    If no columns are defined, enb.icompression.LossyCompressionExperiment can
+    If no columns are defined, enb.compression.LossyCompressionExperiment can
     be used directly when instantiating the experiment.
     """
     pass
@@ -33,9 +33,9 @@ if __name__ == '__main__':
     # temporary files are expected to be larger than the memory (swap may be used).
     # options.base_tmp_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tmp")
 
-    # By default, Experiments and other ATable subclasses read input samples from options.base_dataset_dir,
+    # By default, Experiments and other Table subclasses read input samples from options.base_dataset_dir,
     # which defaults to ./datasets. This can be uncommented to use other datasets. Make sure to set
-    # the Experiment or ATable instances' dataset_files_extension member to filter the desired files.
+    # the Experiment or Table instances' dataset_files_extension member to filter the desired files.
     # options.base_dataset_dir = "./datasets"
 
     # Compression experiments use Codecs as ExperimentTask subclasses. A list of codec
@@ -46,7 +46,7 @@ if __name__ == '__main__':
     task_families = []
 
     # You can install the JPEG-LS plugin with `enb install jpeg plugins/jpeg`
-    # jpegls_family = enb.experiment.TaskFamily("JPEG-LS")
+    # jpegls_family = enb.experiments.TaskFamily("JPEG-LS")
     # for max_error in range(2, 17):
     #     codec = plugins.jpeg.JPEG_LS(max_error=max_error)
     #     jpegls_family.add_task(codec.name, codec.label)
@@ -54,7 +54,7 @@ if __name__ == '__main__':
     # task_families.append(jpegls_family)
 
     # You can install the VVC plugin with `enb install vvc plugins/vvc`
-    # vvc_family = enb.experiment.TaskFamily("VVC")
+    # vvc_family = enb.experiments.TaskFamily("VVC")
     # for qp in range(1, 52, 3):
     #     codec = plugins.vvc.VVC_lossy(qp=qp)
     #     vvc_family.add_task(codec.name, codec.label)
@@ -91,7 +91,7 @@ if __name__ == '__main__':
         ("bpppc", "decompression_time_seconds"),
     ]
     # Scalar column analysis
-    scalar_analyzer = enb.aanalysis.ScalarNumericAnalyzer()
+    scalar_analyzer = enb.analysis.ScalarNumericAnalyzer()
     scalar_analyzer.show_x_std = True
     scalar_analyzer.sort_by_average = True
     scalar_analyzer.show_individual_samples = False
@@ -111,7 +111,7 @@ if __name__ == '__main__':
         show_grid=True,
     )
 
-    twoscalar_analyzer = enb.aanalysis.TwoNumericAnalyzer()
+    twoscalar_analyzer = enb.analysis.TwoNumericAnalyzer()
     twoscalar_analyzer.show_individual_samples = False
     twoscalar_analyzer.show_global = False
     twoscalar_analyzer.get_df(

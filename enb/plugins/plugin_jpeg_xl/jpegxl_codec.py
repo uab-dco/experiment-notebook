@@ -10,9 +10,9 @@ import os
 import enb
 
 
-class JPEG_XL(enb.icompression.LosslessCodec,
-              enb.icompression.LossyCodec,
-              enb.compression.pgm.PAMWrapperCodec):
+class JPEG_XL(enb.compression.LosslessCodec,
+              enb.compression.LossyCodec,
+              enb.compression.PAMWrapperCodec):
     def __init__(self, quality_0_to_100=100, compression_level=7, threads=0,
                  lossless=True,
                  compressor_path: str = os.path.join(os.path.dirname(__file__), "cjxl"),
@@ -33,7 +33,7 @@ class JPEG_XL(enb.icompression.LosslessCodec,
         assert 0 <= quality_0_to_100 <= 100
         assert (not lossless) or quality_0_to_100 == 100, f"Lossless mode can only be employed with quality 100"
 
-        enb.compression.pgm.PAMWrapperCodec.__init__(
+        enb.compression.PAMWrapperCodec.__init__(
             self, compressor_path=compressor_path, decompressor_path=decompressor_path,
             param_dict=dict(
                 quality_0_to_100=quality_0_to_100,

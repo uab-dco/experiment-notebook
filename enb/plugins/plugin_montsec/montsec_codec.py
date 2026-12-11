@@ -9,8 +9,8 @@ import os
 import enb
 
 
-class Montsec(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec,
-              enb.icompression.JavaWrapperCodec, enb.icompression.GiciLibHelper):
+class Montsec(enb.compression.LosslessCodec, enb.compression.NearLosslessCodec,
+              enb.compression.JavaWrapperCodec, enb.compression.GiciLibHelper):
     """Wrapper for the montsec codec
     """
 

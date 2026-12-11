@@ -19,9 +19,9 @@ if __name__ == '__main__':
     function_df = pd.read_csv("./input_csv/function.csv")
 
     # Scalar numeric analysis
-    scalar_analyzer = enb.aanalysis.ScalarNumericAnalyzer()
+    scalar_analyzer = enb.analysis.ScalarNumericAnalyzer()
 
-    for style in enb.plotdata.get_available_styles():
+    for style in enb.analysis.get_available_styles():
         print(f"Rendering style {repr(style) if style else 'default'}")
 
         ## One numeric analysis
@@ -54,7 +54,7 @@ if __name__ == '__main__':
         # Two numeric analysis
 
         ## Scatter analysis
-        two_numeric_analyzer = enb.aanalysis.TwoNumericAnalyzer()
+        two_numeric_analyzer = enb.analysis.TwoNumericAnalyzer()
         analysis_df = two_numeric_analyzer.get_df(
             full_df=iris_df, target_columns=[("sepal_width", "petal_length")],
             output_plot_dir=os.path.join(options.plot_dir, "styles", style, "two_numeric"),
@@ -62,7 +62,7 @@ if __name__ == '__main__':
         )
 
         ## Scatter analysis with grouping
-        two_numeric_analyzer = enb.aanalysis.TwoNumericAnalyzer()
+        two_numeric_analyzer = enb.analysis.TwoNumericAnalyzer()
         analysis_df = two_numeric_analyzer.get_df(
             full_df=iris_df, target_columns=[("sepal_width", "petal_length")],
             output_plot_dir=os.path.join(options.plot_dir, "styles", style, "two_numeric"),
@@ -71,7 +71,7 @@ if __name__ == '__main__':
         )
 
         # Scatter analysis with grouping, displaying linear regression
-        two_numeric_analyzer = enb.aanalysis.TwoNumericAnalyzer()
+        two_numeric_analyzer = enb.analysis.TwoNumericAnalyzer()
         two_numeric_analyzer.show_x_std = False
         two_numeric_analyzer.show_y_std = False
         two_numeric_analyzer.show_linear_regression = True
@@ -92,11 +92,11 @@ if __name__ == '__main__':
             lambda d: f"Block size {ast.literal_eval(d)['block_size']:02d}")
 
         ## Define some column properties for the mode_count column
-        column_to_properties = dict(mode_count=enb.atable.ColumnProperties(
+        column_to_properties = dict(mode_count=enb.tables.ColumnProperties(
             name="mode_count", label="Mode index to selection count", has_dict_values=True))
 
         # Create the analyzer and plot results
-        numeric_dict_analyzer = enb.aanalysis.DictNumericAnalyzer()
+        numeric_dict_analyzer = enb.analysis.DictNumericAnalyzer()
         numeric_dict_analyzer.secondary_alpha = 0
         analysis_df = numeric_dict_analyzer.get_df(
             output_plot_dir=os.path.join(options.plot_dir, "styles", style, "numeric_dict"),
@@ -125,7 +125,7 @@ if __name__ == '__main__':
         )
 
         ## Two scalar values: scatter and line
-        two_numeric_analyzer = enb.aanalysis.TwoNumericAnalyzer()
+        two_numeric_analyzer = enb.analysis.TwoNumericAnalyzer()
         ### Scatter
         analysis_df = two_numeric_analyzer.get_df(
             full_df=iris_df, target_columns=[("sepal_width", "petal_length")],
@@ -172,7 +172,7 @@ if __name__ == '__main__':
         )
 
         # Dict with combined groups
-        numeric_dict_analyzer = enb.aanalysis.DictNumericAnalyzer()
+        numeric_dict_analyzer = enb.analysis.DictNumericAnalyzer()
         numeric_dict_analyzer.secondary_alpha = 0
         analysis_df = numeric_dict_analyzer.get_df(
             output_plot_dir=os.path.join(options.plot_dir, "styles", style, "numeric_dict"),
@@ -191,12 +191,12 @@ if __name__ == '__main__':
 
         # Excercise the 2d scalar analyzer
         df_2d = pd.read_csv(os.path.join("input_csv", "2d_data_example.csv"))
-        sn2da = enb.aanalysis.ScalarNumeric2DAnalyzer()
+        sn2da = enb.analysis.ScalarNumeric2DAnalyzer()
         sn2da.bin_count = 10
         h2d_column_to_properties = {
-            "value": enb.atable.ColumnProperties("value", label="Result of $f(x,y)$"),
-            "x": enb.atable.ColumnProperties("x", label="Offset in the $x$ axis"),
-            "y": enb.atable.ColumnProperties("y", label="Offset in the $y$ axis")}
+            "value": enb.tables.ColumnProperties("value", label="Result of $f(x,y)$"),
+            "x": enb.tables.ColumnProperties("x", label="Offset in the $x$ axis"),
+            "y": enb.tables.ColumnProperties("y", label="Offset in the $y$ axis")}
 
         # No grouping
         sn2da.get_df(full_df=df_2d,
@@ -221,7 +221,7 @@ if __name__ == '__main__':
 
         # Exercise the joint categorical 2d scalar analyzer
         df_joint = pd.read_csv(os.path.join("input_csv", "continent_data_example.csv"))
-        snja = enb.aanalysis.ScalarNumericJointAnalyzer()
+        snja = enb.analysis.ScalarNumericJointAnalyzer()
         # Basic render
         snja.get_df(full_df=df_joint,
                     target_columns=[("Color", "Origin", "Price")],
@@ -241,7 +241,7 @@ if __name__ == '__main__':
                     highlight_best_row="low")
 
     # Example of style composition
-    two_numeric_analyzer = enb.aanalysis.TwoNumericAnalyzer()
+    two_numeric_analyzer = enb.analysis.TwoNumericAnalyzer()
     analysis_df = two_numeric_analyzer.get_df(
         full_df=iris_df, target_columns=[("sepal_width", "petal_length")],
         output_plot_dir=os.path.join(options.plot_dir, "styles", "bmh_presentation"),

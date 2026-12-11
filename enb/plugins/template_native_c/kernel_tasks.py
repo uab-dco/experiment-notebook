@@ -22,7 +22,7 @@ REPETITIONS = {"native": 7, "numpy": 7, "python": 1}
 KERNELS = ("sum_squares", "dot", "hamming", "entropy")
 
 
-class KernelTask(enb.experiment.ExperimentTask):
+class KernelTask(enb.experiments.ExperimentTask):
     """One implementation of the kernels. ``backend`` is "native", "numpy" or "python"."""
 
     def __init__(self, backend) -> None:
@@ -69,16 +69,16 @@ def best_of(function, repetitions):
 def _timing_columns(kernel):
     """The columns that report the time of a kernel: seconds, and throughput over the size of the file."""
     pretty = kernel.replace("_", " ").capitalize()
-    return [enb.atable.ColumnProperties(name=f"{kernel}_seconds", label=f"{pretty} time (s)"),
-            enb.atable.ColumnProperties(name=f"{kernel}_mib_per_s", label=f"{pretty} throughput (MiB/s)")]
+    return [enb.tables.ColumnProperties(name=f"{kernel}_seconds", label=f"{pretty} time (s)"),
+            enb.tables.ColumnProperties(name=f"{kernel}_mib_per_s", label=f"{pretty} throughput (MiB/s)")]
 
 
-class KernelExperiment(enb.experiment.Experiment):
+class KernelExperiment(enb.Experiment):
     """Runs every kernel with the backend of each task on every file."""
 
-    @enb.atable.column_function(
-        enb.atable.ColumnProperties(name="elements", label="Elements in the file"),
-        enb.atable.ColumnProperties(name="log10_size_bytes", label="log10 of the size of the file (bytes)"),
+    @enb.tables.column_function(
+        enb.tables.ColumnProperties(name="elements", label="Elements in the file"),
+        enb.tables.ColumnProperties(name="log10_size_bytes", label="log10 of the size of the file (bytes)"),
         "dtype_name", "worker_pid")
     def set_file_info(self, sample, row) -> None:
         path, _ = self.index_to_path_task(sample)
@@ -88,7 +88,7 @@ class KernelExperiment(enb.experiment.Experiment):
         # Which process computed the row: with the default parallel execution it is a worker, not the main process.
         row["worker_pid"] = os.getpid()
 
-    @enb.atable.column_function(
+    @enb.tables.column_function(
         "sum_squares", "dot", "hamming", "entropy",
         *(column for kernel in KERNELS for column in _timing_columns(kernel)))
     def set_kernel_results(self, sample, row) -> None:

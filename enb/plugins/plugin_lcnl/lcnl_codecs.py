@@ -11,12 +11,12 @@ import shutil
 import sortedcontainers
 import math
 
-from enb.atable import get_canonical_path
-from enb import icompression
+from enb.tables import get_canonical_path
+import enb
 from enb.config import options
 
 
-class CCSDS_LDC(icompression.LosslessCodec, icompression.WrapperCodec):
+class CCSDS_LDC(enb.compression.LosslessCodec, enb.compression.WrapperCodec):
     default_large_J = 64
 
     def __init__(self, bin_dir: str = None, large_J=None, r=None, restricted_code_options_flag=None,
@@ -54,7 +54,7 @@ class CCSDS_LDC(icompression.LosslessCodec, icompression.WrapperCodec):
         for p in (ldc_encoder_path, ldc_decoder_path, ldc_header_tool_path):
             assert os.path.isfile(p), f"Binary {p} does not exist"
             assert os.access(p, os.EX_OK), f"Binary {p} is not executable"
-        icompression.WrapperCodec.__init__(
+        enb.compression.WrapperCodec.__init__(
             self, compressor_path=ldc_encoder_path,
             decompressor_path=ldc_decoder_path, param_dict=param_dict)
         self.ldc_header_tool_path = ldc_header_tool_path
@@ -130,7 +130,7 @@ class CCSDS_LDC(icompression.LosslessCodec, icompression.WrapperCodec):
                f"{reconstructed_path}"
 
 
-class CCSDS_LCNL(icompression.NearLosslessCodec, icompression.WrapperCodec):
+class CCSDS_LCNL(enb.compression.NearLosslessCodec, enb.compression.WrapperCodec):
     ENTROPY_SAMPLE_ADAPTIVE, ENTROPY_HYBRID, ENTROPY_BLOCK_ADAPTIVE = range(3)
     default_entropy_codec_type = ENTROPY_HYBRID
 
@@ -201,7 +201,7 @@ class CCSDS_LCNL(icompression.NearLosslessCodec, icompression.WrapperCodec):
             assert os.access(p, os.EX_OK), f"Binary file {p} is not executable"
 
         # Complete initialization
-        icompression.WrapperCodec.__init__(
+        enb.compression.WrapperCodec.__init__(
             self, compressor_path=lcnl_encoder_path, decompressor_path=lcnl_decoder_path,
             param_dict=param_dict)
         self.output_header_dir = output_header_dir

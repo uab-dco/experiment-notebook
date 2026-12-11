@@ -10,7 +10,7 @@ import os
 import enb
 
 
-class BWT(enb.icompression.LosslessCodec, enb.icompression.WrapperCodec):
+class BWT(enb.compression.LosslessCodec, enb.compression.WrapperCodec):
     """Implementation of a Codec that wraps the direct and inverse
     Burrows-Wheeler Transform (BWT).
 

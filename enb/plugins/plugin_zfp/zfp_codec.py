@@ -8,7 +8,7 @@ import os
 import enb
 
 
-class Zfp(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec, enb.icompression.WrapperCodec):
+class Zfp(enb.compression.LosslessCodec, enb.compression.NearLosslessCodec, enb.compression.WrapperCodec):
     """Wrapper for the zfp codec
     Allowed data type to be compressed: integer 32 & 64 , float 32 & 64
     """

@@ -5,14 +5,14 @@ __author__ = "Òscar Maireles and Miguel Hernández-Cabronero"
 __since__ = "2021/06/01"
 
 import os
-from enb import icompression
+import enb
 
 
-class FSEHuffman(icompression.WrapperCodec, icompression.LosslessCodec):
+class FSEHuffman(enb.compression.WrapperCodec, enb.compression.LosslessCodec):
     """FSE's Huff0 codec wrapper (block adaptive)
     """
     def __init__(self, huff_binary=os.path.join(os.path.dirname(os.path.abspath(__file__)), "fse")) -> None:
-        icompression.WrapperCodec.__init__(self,
+        enb.compression.WrapperCodec.__init__(self,
                                            compressor_path=huff_binary,
                                            decompressor_path=huff_binary,
                                            param_dict=None, output_invocation_dir=None)

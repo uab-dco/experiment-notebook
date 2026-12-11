@@ -8,7 +8,7 @@ import os
 import enb
 
 
-class FLIF(enb.icompression.LosslessCodec, enb.icompression.PNGWrapperCodec):
+class FLIF(enb.compression.LosslessCodec, enb.compression.PNGWrapperCodec):
     def __init__(self, flif_binary=os.path.join(os.path.dirname(__file__), "flif"),
                  effort_percentage=60) -> None:
         super().__init__(compressor_path=flif_binary, decompressor_path=flif_binary,

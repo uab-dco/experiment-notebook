@@ -27,9 +27,9 @@ V2F_C_DECORRELATOR_MODE_COUNT = 5
 V2F_C_QUANTIZER_MODE_MAX_STEP_SIZE = 255
 
 
-class V2FCodec(enb.icompression.LosslessCodec,
-               enb.icompression.NearLosslessCodec,
-               enb.icompression.WrapperCodec):
+class V2FCodec(enb.compression.LosslessCodec,
+               enb.compression.NearLosslessCodec,
+               enb.compression.WrapperCodec):
     """Wrapper for the V2F compressor/decompressor tools in C,
     which must be present in the same path as this script.
     """
@@ -163,7 +163,7 @@ class V2FCodec(enb.icompression.LosslessCodec,
         return f"V2F Qstep={self.param_dict['qstep']} pred={dec_str}"
 
 
-class ShadowLossyExperiment(enb.icompression.LossyCompressionExperiment):
+class ShadowLossyExperiment(enb.compression.LossyCompressionExperiment):
     """This compression experiment verifies that loss is restricted to 
     the defined y shadow regions, while the remainder of the image is
     reconstructed without loss. An exception is raised if this verification fails.
@@ -204,8 +204,8 @@ class ShadowLossyExperiment(enb.icompression.LossyCompressionExperiment):
         original_path, codec = self.index_to_path_task(index)
         reconstructed_path = self.codec_results.decompression_results.reconstructed_path
 
-        original_img = enb.isets.load_array_bsq(original_path)
-        reconstructed_img = enb.isets.load_array_bsq(
+        original_img = enb.datasets.load_array_bsq(original_path)
+        reconstructed_img = enb.datasets.load_array_bsq(
             file_or_path=reconstructed_path,
             image_properties_row=self.get_dataset_info_row(file_path=original_path))
 
@@ -213,7 +213,7 @@ class ShadowLossyExperiment(enb.icompression.LossyCompressionExperiment):
             try:
                 if codec.param_dict["shadow_position_pairs"]:
                     if np.any(reconstructed_img[:, shadow_start:shadow_end + 1, :] != 0):
-                        raise enb.icompression.CompressionException(
+                        raise enb.compression.CompressionException(
                             output=f"Non-zero values found at ({shadow_start}, {shadow_end}) of the reconstructed image")
             except KeyError:
                 pass
@@ -221,7 +221,7 @@ class ShadowLossyExperiment(enb.icompression.LossyCompressionExperiment):
                 original_img[:, shadow_start:shadow_end + 1, :]
 
         if np.any(original_img != reconstructed_img):
-            raise enb.icompression.CompressionException(
+            raise enb.compression.CompressionException(
                 output=f"Not lossless reconstruction outside the shadow regions")
 
         return True
@@ -296,7 +296,7 @@ class ShadowLossyExperiment(enb.icompression.LossyCompressionExperiment):
         except AttributeError:
             return -1
 
-    @enb.atable.column_function("block_coding_time_seconds", label="Block coding time (s)", plot_min=0)
+    @enb.tables.column_function("block_coding_time_seconds", label="Block coding time (s)", plot_min=0)
     def set_block_coding_time_seconds(self, index, row) -> None:
         """Calculate the total coding time without considering initialization,
         """

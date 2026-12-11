@@ -5,10 +5,10 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2020/05/25"
 
 import os
-from enb import icompression
+import enb
 
 
-class FAPEC_Abstract(icompression.LossyCodec, icompression.LosslessCodec, icompression.WrapperCodec):
+class FAPEC_Abstract(enb.compression.LossyCodec, enb.compression.LosslessCodec, enb.compression.WrapperCodec):
     """Base class for FAPEC coders
     """
     BAND_FORMAT_BIP, BAND_FORMAT_BIL, BAND_FORMAT_BSQ, BAND_FORMAT_BAYER = range(4)

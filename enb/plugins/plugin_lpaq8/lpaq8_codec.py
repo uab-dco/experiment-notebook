@@ -5,10 +5,10 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2023/01/12"
 
 import os
-from enb import icompression
+import enb
 
 
-class LPAQ8(icompression.WrapperCodec, icompression.LosslessCodec):
+class LPAQ8(enb.compression.WrapperCodec, enb.compression.LosslessCodec):
     def __init__(self, N=9,
                  compressor_path: str = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lpaq8"),
                  decompressor_path: str = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lpaq8"),
