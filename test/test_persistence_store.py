@@ -257,6 +257,8 @@ class TestAtomicity(StoreTestCase):
         self.assertEqual(self.store.row_count, 6)
 
     def test_crash_after_blocks_written_leaves_files_that_the_next_writer_removes(self):
+        self.addCleanup(setattr, ps, "LEFTOVER_AGE_SECONDS", ps.LEFTOVER_AGE_SECONDS)
+        ps.LEFTOVER_AGE_SECONDS = 0
         self.store.commit(["a", "b"], appends=rows(0, 6))
         # Simulate a kill: the new block files stay on disk
         shutil.copy(os.path.join(self.folder, self.block_files()[0]),
@@ -275,7 +277,22 @@ class TestAtomicity(StoreTestCase):
         self.assertEqual(len(self.block_files()), 2)
         new_store.release_writer()
 
+    def test_recent_unlisted_files_are_kept(self):
+        """A block that sync brought before its manifest must survive a writer."""
+        self.store.commit(["a", "b"], appends=rows(0, 6))
+        arriving = os.path.join(self.folder, "block_arriving.parquet")
+        shutil.copy(os.path.join(self.folder, self.block_files()[0]), arriving)
+        os.utime(arriving, (0, 0))  # an old modification time, as kept by a sync tool
+        self.store.release_writer()
+        new_store = ps.ParquetStore(self.folder, "k", block_rows=4)
+        new_store.commit(["a", "b"], appends=rows(6, 7))
+        self.assertTrue(os.path.exists(arriving))
+        self.assertEqual(new_store.row_count, 7)
+        new_store.release_writer()
+
     def test_crash_between_manifest_swap_and_cleanup(self):
+        self.addCleanup(setattr, ps, "LEFTOVER_AGE_SECONDS", ps.LEFTOVER_AGE_SECONDS)
+        ps.LEFTOVER_AGE_SECONDS = 0
         self.store.commit(["a", "b"], appends=rows(0, 6))
         self.crash_at("manifest_swapped")
         with self.assertRaises(KeyboardInterrupt):

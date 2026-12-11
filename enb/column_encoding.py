@@ -42,6 +42,7 @@ import ast
 import dataclasses
 import io
 import pickle
+import re
 
 import numpy as np
 import pandas as pd
@@ -226,6 +227,41 @@ def stored_to_csv_text(series: pd.Series, column: str, properties: ColumnPropert
     return series.map(lambda b: np.nan if _is_null(b) else repr(safe_loads(b)))
 
 
+class _PlainScalars(ast.NodeTransformer):
+    """Replace the repr of numpy scalars, as numpy>=2 writes them (np.uint16(2), np.float64(nan), np.True_),
+    by the plain Python values. Nothing is evaluated: any other call is left for literal_eval to reject."""
+    numbers = re.compile(r"(u?int(8|16|32|64)|float(16|32|64)|str_|bool_)\Z")
+
+    def visit_Call(self, node: ast.Call) -> ast.AST:
+        self.generic_visit(node)
+        function = node.func
+        if isinstance(function, ast.Attribute) and isinstance(function.value, ast.Name) \
+                and function.value.id == "np" and self.numbers.match(function.attr) \
+                and len(node.args) == 1 and not node.keywords:
+            return node.args[0]
+        return node
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
+        if isinstance(node.value, ast.Name) and node.value.id == "np" and node.attr in ("True_", "False_"):
+            return ast.copy_location(ast.Constant(node.attr == "True_"), node)
+        return node
+
+    def visit_Name(self, node: ast.Name) -> ast.AST:
+        if node.id in ("nan", "inf"):
+            return ast.copy_location(ast.Constant(float(node.id)), node)
+        return node
+
+
+def _csv_literal(text: str) -> object:
+    """ast.literal_eval, which also accepts the numpy scalars that previous enb versions wrote with numpy>=2."""
+    try:
+        return ast.literal_eval(text)
+    except ValueError:
+        if "np." not in text and "nan" not in text and "inf" not in text:
+            raise
+        return ast.literal_eval(_PlainScalars().visit(ast.parse(text, mode="eval")))
+
+
 def csv_text_to_stored(series: pd.Series, column: str, properties: ColumnProperties,
                        stats: dict[str, int] | None = None) -> pd.Series:
     """Series of the text of the cells of a CSV file -> Series of the bytes to be stored (NaN for empty cells).
@@ -239,7 +275,7 @@ def csv_text_to_stored(series: pd.Series, column: str, properties: ColumnPropert
         if _is_null(text):
             return np.nan
         try:
-            value = ast.literal_eval(text)
+            value = _csv_literal(text)
         except (ValueError, SyntaxError, MemoryError, RecursionError) as ex:
             raise _error(column, properties, f"the CSV cell {text[:80]!r} is not a Python literal ({ex})") from ex
         if kind == "object":

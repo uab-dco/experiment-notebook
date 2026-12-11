@@ -1095,13 +1095,13 @@ def _get_global_extrema(column_properties: ColumnProperties, pds_by_group_name: 
             global_y_max = max(global_y_max, y_values.max() if len(
                 y_values) > 0 else global_y_max)
 
-        if global_x_max - global_x_min > 1:
+        if float(global_x_max) - float(global_x_min) > 1:
             global_x_min = math.floor(global_x_min) if not math.isinf(
                 global_x_min) else global_x_min
             global_x_max = math.ceil(global_x_max) if not math.isinf(
                 global_x_max) else global_x_max
 
-        if global_y_max - global_y_min > 1:
+        if float(global_y_max) - float(global_y_min) > 1:
             global_y_min = math.floor(global_y_min) if not math.isinf(
                 global_y_min) else global_y_min
             global_y_max = math.ceil(global_y_max) if not math.isinf(

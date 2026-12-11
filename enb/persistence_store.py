@@ -79,6 +79,9 @@ MAX_BLOCK_BYTES = 4 * 1024 ** 2
 #: Decoded blocks kept in memory (the most recently used ones), so that consecutive chunks that read the same stored block
 #: do not decode it again
 BLOCK_CACHE_BYTES = 192 * 1024 ** 2
+#: A file that the manifest does not list is deleted only after being this long in the folder: in a synced folder it can
+#: be a block that another computer wrote and whose manifest has not arrived yet.
+LEFTOVER_AGE_SECONDS = 7 * 24 * 3600
 #: Compression of the block files
 COMPRESSION = "zstd"
 COMPRESSION_LEVEL = 3
@@ -553,7 +556,8 @@ class ParquetStore:
                     pass
 
     def _remove_leftovers(self) -> None:
-        """Delete temporary and unreferenced files (only the writer, i.e., when nothing else can be writing)."""
+        """Delete old temporary and unreferenced files (only the writer, i.e., when nothing else writes here).
+        Recent ones are kept (LEFTOVER_AGE_SECONDS); they are never read."""
         manifest = self._refresh()
         live = {b["file"] for b in manifest["blocks"]} if manifest else set()
         try:
@@ -564,8 +568,12 @@ class ParquetStore:
             if name in live or name in (MANIFEST_NAME, LOCK_NAME):
                 continue
             if name.startswith("block_") or name.endswith(".tmp"):
+                path = os.path.join(self.folder, name)
                 try:
-                    os.remove(os.path.join(self.folder, name))
+                    status = os.stat(path)
+                    # ctime tells when the file appeared here, also if a sync tool kept an older mtime
+                    if time.time() - max(status.st_mtime, status.st_ctime) >= LEFTOVER_AGE_SECONDS:
+                        os.remove(path)
                 except OSError:
                     pass
 
