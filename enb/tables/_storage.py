@@ -592,12 +592,16 @@ class ParquetStore:
             _, evicted = self._block_cache.popitem(last=False)
             total -= evicted.nbytes
 
-    def _read_block_table(self, entry: Mapping[str, Any], columns: Iterable[str] | None = None) -> pa.Table:
-        """Arrow table of a block (with the key column), reading only the requested columns."""
+    def _read_block_table(self, entry: Mapping[str, Any], columns: Iterable[str] | None = None,
+                          only_columns: bool = False) -> pa.Table:
+        """Arrow table of a block (with the key column) with the requested columns. The whole block is read and cached,
+        unless `only_columns` is True: then only the requested columns are read from disk, and nothing is cached."""
         table = self._block_cache.get(entry["file"])
         if table is None:
+            only_columns = only_columns and columns is not None
             try:
-                table = pq.read_table(self.block_path(entry))
+                table = pq.read_table(self.block_path(entry),
+                                      columns=[self.key_column] + list(columns) if only_columns else None)
             except FileNotFoundError as ex:
                 # The writer may have replaced the manifest after we read it
                 self._manifest_sig = None
@@ -605,7 +609,8 @@ class ParquetStore:
                 if manifest is not None and any(b["file"] == entry["file"] for b in manifest["blocks"]):
                     raise StoreCorruptedError(f"Missing block {self.block_path(entry)!r}") from ex
                 raise
-            self._cache_block(entry["file"], table)
+            if not only_columns:
+                self._cache_block(entry["file"], table)
         else:
             self._block_cache.move_to_end(entry["file"])
         return table if columns is None else table.select([self.key_column] + list(columns))
@@ -653,7 +658,8 @@ class ParquetStore:
         return self._pos is not None and key in self._pos
 
     def read_rows(self, keys: Collection[str], columns: Iterable[str] | None = None,
-                  nan_columns: Collection[str] | None = None, as_python: bool = False) -> pd.DataFrame | None:
+                  nan_columns: Collection[str] | None = None, as_python: bool = False,
+                  only_columns: bool = False) -> pd.DataFrame | None:
         """Return a DataFrame with the stored rows whose key is in `keys`, in the order of `keys`
         (keys that are not stored are skipped), indexed by key. Only the blocks that contain
         those rows are read.
@@ -663,6 +669,7 @@ class ParquetStore:
         :param as_python: if True, the values are returned exactly as stored (Python objects, None for the empty
           cells) in columns of object dtype, instead of with the dtypes of the CSV-based persistence (where, e.g.,
           integers with empty cells are floats).
+        :param only_columns: if True, only the requested columns are read from disk (and the blocks are not cached).
         """
         manifest = self._refresh()
         if manifest is None:
@@ -681,7 +688,7 @@ class ParquetStore:
         for block_id in np.unique(block_ids):
             selected = np.nonzero(block_ids == block_id)[0]
             entry = manifest["blocks"][block_id]
-            table = self._read_block_table(entry, columns)
+            table = self._read_block_table(entry, columns, only_columns=only_columns)
             local = positions[selected] - self._starts[block_id]
             pieces.append(with_large_types(table).take(pa.array(local)))
             piece_order.append(selected)
@@ -695,8 +702,8 @@ class ParquetStore:
                                  for c in table.column_names if c != self.key_column}, index=index)
         return arrow_to_frame(table, self.key_column, manifest["kinds"], manifest["nulls"], nan_columns)
 
-    def read_all(self, columns: Iterable[str] | None = None,
-                 nan_columns: Collection[str] | None = None) -> pd.DataFrame | None:
+    def read_all(self, columns: Iterable[str] | None = None, nan_columns: Collection[str] | None = None,
+                 only_columns: bool = False) -> pd.DataFrame | None:
         """Return a DataFrame with all the stored rows, in table order, or None if the store does not exist."""
         manifest = self._refresh()
         if manifest is None:
@@ -704,7 +711,7 @@ class ParquetStore:
         columns = self._select_columns(columns)
         if not manifest["blocks"]:
             return self._empty_frame(columns)
-        tables = [self._read_block_table(entry, columns) for entry in manifest["blocks"]]
+        tables = [self._read_block_table(entry, columns, only_columns=only_columns) for entry in manifest["blocks"]]
         table = pa.concat_tables(tables) if len(tables) > 1 else tables[0]
         return arrow_to_frame(table, self.key_column, manifest["kinds"], manifest["nulls"], nan_columns)
 

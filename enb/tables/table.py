@@ -1603,9 +1603,15 @@ class Table(metaclass=MetaTable):
         return self._nan_columns_to_float(target_df)
 
     def load_saved_df(self, csv_support_path: str | None = None, run_sanity_checks: bool = True,
-                      missing_column_list: list[str] | None = None) -> pd.DataFrame:
-        """Load the df stored in permanent support (if any) and return it.
+                      missing_column_list: list[str] | None = None, keys: Iterable | None = None,
+                      columns: Iterable[str] | None = None) -> pd.DataFrame:
+        """Load the df stored in permanent support (if any) and return it, without computing anything.
         If not present, an empty dataset is returned instead.
+
+        With `keys` and/or `columns`, only those rows and columns are read, not the whole table, e.g.::
+
+            df = table.load_saved_df(keys=["data/a.raw", "data/b.raw"], columns=["size_bytes"])
+            df = experiment.load_saved_df(keys=[("data/a.raw", codec.name)])
 
         :param csv_support_path: if not None, the persistence of that path is loaded instead
           of this table's persistence.
@@ -1613,57 +1619,92 @@ class Table(metaclass=MetaTable):
           This may increase computation time, but provides an extra layer
           of data reliability.
         :param missing_column_list: if not None, it must be a list-like object that will be emptied
-          and then set of columns that are missing in the persistence with respect to this table's column definition.
+          and then set of columns that are missing in the persistence with respect to this table's column definition
+          (only those in `columns`, if given).
+        :param keys: if not None, only the rows with these key values are loaded, in this order. They are given like
+          the `target_indices` of get_df: one value per row, or a tuple if the table has several key fields (for
+          experiments, `(file_path, task_name)`). Rows that are not stored are not in the result.
+        :param columns: if not None, only these columns are loaded, in this order. The key columns are always
+          included (first, if they are not in the list).
 
         :return: the loaded table_df, which may be empty, indexed by the key values like the result of get_df
         :raise CorruptedTableError: if run_run_sanity_checks is True and
           a problem is detected.
+        :raise KeyError: if `columns` has a name that is not a column of this table.
         """
-        loaded_df = self._load_rows(target_locs=None, csv_support_path=csv_support_path,
-                                    run_sanity_checks=run_sanity_checks, missing_column_list=missing_column_list)
+        if isinstance(keys, (str, bytes)):
+            raise TypeError(f"keys must be a list of key values, not {keys!r}")
+        selected_columns = None
+        if columns is not None:
+            selected_columns = [columns] if isinstance(columns, str) else list(dict.fromkeys(columns))
+            unknown = [c for c in selected_columns if c not in self.indices_and_columns]
+            if unknown:
+                raise KeyError(f"{self.__class__.__name__} has no column(s) {unknown}")
+            selected_columns = [c for c in self.indices if c not in selected_columns] + selected_columns
+
+        target_locs = None
+        if keys is not None:
+            try:
+                store = self._get_store(csv_support_path)
+                target_locs = self._stored_locs(self._canonicalize_indices(keys), store) if store is not None else []
+                target_locs = list(dict.fromkeys(target_locs))
+            finally:
+                if not _persistence_scope_depths.get(id(self)):
+                    self._forget_key_lookups()
+
+        loaded_df = self._load_rows(target_locs=target_locs, csv_support_path=csv_support_path,
+                                    run_sanity_checks=run_sanity_checks, missing_column_list=missing_column_list,
+                                    columns=selected_columns)
         return self._with_key_index(loaded_df, self._stored_keys(loaded_df))
 
     def _load_rows(self, target_locs: list[str] | None, csv_support_path: str | None = None,
                    run_sanity_checks: bool = False, missing_column_list: list[str] | None = None,
-                   keep_nan_cells: bool = False) -> pd.DataFrame:
+                   keep_nan_cells: bool = False, columns: list[str] | None = None) -> pd.DataFrame:
         """Return the DataFrame of load_saved_df with only the stored rows of target_locs (in that order),
         or with all the rows if target_locs is None. Only the blocks that contain those rows are read.
 
         :param keep_nan_cells: if True, the columns declared with nan_is_valid have object dtype, with None for the
           empty cells and NaN for the stored NaN values (as needed to tell what is missing). If False, they are
-          regular float columns."""
+          regular float columns.
+        :param columns: if not None, only these columns (which include the key columns) are read and returned."""
         # Each load logs a single message (the progress box shows the "loading" status meanwhile)
         started = time.monotonic()
         csv_support_path = csv_support_path if csv_support_path is not None else self.csv_support_path
         store = self._get_store(csv_support_path)
         raw_df = None
+        only_columns = columns is not None
+        selected_columns = self.indices_and_columns if columns is None else columns
         if store is not None:
-            columns = self._persistent_columns()
-            nan_columns = self._nan_columns(columns)
-            raw_df = store.read_all(columns, nan_columns=nan_columns) if target_locs is None \
-                else store.read_rows(target_locs, columns, nan_columns=nan_columns)
+            persistent_columns = [c for c in self._persistent_columns() if c in selected_columns]
+            nan_columns = self._nan_columns(persistent_columns)
+            raw_df = store.read_all(persistent_columns, nan_columns=nan_columns, only_columns=only_columns) \
+                if target_locs is None else store.read_rows(
+                    target_locs, persistent_columns, nan_columns=nan_columns, only_columns=only_columns)
         if raw_df is None:
             enb.logger.debug(f"{self.__class__.__name__} could not find df at {csv_support_path!r}: "
                              "creating empty.")
-            loaded_df = pd.DataFrame(columns=self.indices_and_columns + [self.private_index_column])
-            for column in self.indices_and_columns:
+            loaded_df = pd.DataFrame(columns=selected_columns + [self.private_index_column])
+            for column in selected_columns:
                 loaded_df[column] = None
             loaded_df.set_index(self.private_index_column, drop=True, inplace=True)
             return loaded_df
         loaded_df = self._postprocess_loaded_df(loaded_df=raw_df, stored_columns=store.columns,
                                                 persistence_path=store.folder,
                                                 run_sanity_checks=run_sanity_checks,
-                                                missing_column_list=missing_column_list)
+                                                missing_column_list=missing_column_list,
+                                                columns=selected_columns)
         enb.logger.debug(f"{self.__class__.__name__} loaded df with {len(loaded_df)} rows from {store.folder!r} "
                          f"(took {time.monotonic() - started:.2f}s).")
         return loaded_df if keep_nan_cells else self._nan_columns_to_float(loaded_df)
 
     def _postprocess_loaded_df(self, loaded_df: pd.DataFrame, stored_columns: Collection[str],
                                persistence_path: str | None, run_sanity_checks: bool,
-                               missing_column_list: list[str] | None) -> pd.DataFrame:
+                               missing_column_list: list[str] | None,
+                               columns: list[str] | None = None) -> pd.DataFrame:
         """Turn the DataFrame read from the persistence store into the DataFrame returned by load_saved_df."""
         # Columns defined since the last invocation are initially set to None for all previously existing data.
-        missing_columns = [c for c in self.indices_and_columns if c not in stored_columns]
+        columns = self.indices_and_columns if columns is None else columns
+        missing_columns = [c for c in columns if c not in stored_columns]
         for column in missing_columns:
             loaded_df[column] = None
         if missing_column_list is not None:
@@ -1685,9 +1726,9 @@ class Table(metaclass=MetaTable):
         # so that (a) no bogus data is passed to the user (b) the columns
         # whose definition is removed can be removed from persistence
         # when the df is written into persistence.
-        loaded_df = loaded_df[self.indices_and_columns]
+        loaded_df = loaded_df[columns]
         for column, properties in self.column_to_properties.items():
-            if column in self.ignored_columns or column in missing_columns \
+            if column not in columns or column in self.ignored_columns or column in missing_columns \
                     or enb.tables._encoding.special_kind(properties) is None:
                 continue
             # Empty cells (NaN) are kept as they are, so that they are
