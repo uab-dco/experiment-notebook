@@ -119,7 +119,9 @@ table = TextStats(dataset=enb.Dataset("texts"))
 analysis = enb.Analysis(table)
 analysis.plot(enb.Scatter("words", "unique_words"))
 '''),
-    ("compression", "Lossy compression: a rate-distortion plot, one line per codec family", "*line*", "lossy.get_df().groupby('task_label')[['bpppc', 'psnr_dr']].mean()", '''\
+    ("compression", "Lossy compression: a rate-distortion plot, one line per codec family", "*line*", "lossy.get_df().assign(qstep=lambda d: d.param_dict.map(lambda p: p['qstep']), "
+     "codec=lambda d: d.task_label.str.split(',').str[0]).pipe(lambda d: d.pivot_table("
+     "index='qstep', columns='codec', values='bpppc').assign(psnr_dr=d.groupby('qstep').psnr_dr.mean()))", '''\
 codecs, families = [], []
 for codec in (LZ77Huffman(), BZIP2(), LZMA()):
     family = enb.experiment.TaskFamily(label=codec.label)
@@ -415,7 +417,8 @@ def make_data(folder):
 
 ENB_GIF = os.environ.get("ENB_GIF", os.path.expanduser("~/tmp/enb/gif_tool/enb_gif.py"))
 #: Examples whose execution is captured as a terminal GIF: name -> size of the terminal (columns x rows)
-EXECUTIONS = {"music": "92x14", "ports": "92x14", "birthday": "92x14", "pi": "92x14", "texts": "92x18", "compression": "100x32"}
+#: (rows to spare, so that nothing scrolls away: the GIF is cropped to what is used)
+EXECUTIONS = {"music": "92x34", "ports": "92x34", "birthday": "92x34", "pi": "92x34", "texts": "92x38", "compression": "100x40"}
 #: Code that the page does not show, before an example (the dummy servers that the port scan finds)
 #: Helper process that listens on a few ports, which the port scan example finds
 SERVERS = "import socket, time\nservers = []\nfor port in (40123, 45678, 52000, 58008):\n    server = socket.socket()\n    server.bind(('127.0.0.1', port))\n    server.listen()\n    servers.append(server)\ntime.sleep(36000)\n"
@@ -431,7 +434,7 @@ experiment = MyExperiment(codecs=codecs)
 
 
 def record_gif(name, code, show, folder, hidden):
-    """Run the example as a stage script (``s0_<name>.py``, with -v, as ``enb run -v`` does inside its container) in a
+    """Run the example as a stage script (``s0_<name>.py``, with -vv, as ``enb run -vv`` does inside its container) in a
     real terminal, and render the recording as a GIF. Return the file name of the GIF."""
     script = f"s0_{name}.py"
     with open(os.path.join(folder, script), "w", encoding="utf-8") as file:
@@ -441,7 +444,7 @@ def record_gif(name, code, show, folder, hidden):
     cast = os.path.join(folder, f"{name}.cast")
     gif = os.path.join(OUT_DIR, f"{name}.gif")
     environment = dict(os.environ, PYTHONPATH=os.path.dirname(HERE))
-    command = f"printf '\\033[1m$ enb run -v\\033[0m\\n'; {sys.executable} {script} -v 2>/dev/null"
+    command = f"printf '\\033[1m$ enb run -vv\\033[0m\\n'; {sys.executable} {script} -vv 2>/dev/null"
     subprocess.run([sys.executable, ENB_GIF, "record", "--size", EXECUTIONS[name], "--out", cast, "--cwd", folder,
                     "--", "bash", "-c", command], check=True, env=environment, stdout=subprocess.DEVNULL)
     subprocess.run([sys.executable, ENB_GIF, "render", cast, "--out", gif, "--title", "enb run", "--speed", "1",
