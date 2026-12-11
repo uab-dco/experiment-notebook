@@ -5,7 +5,7 @@ A table is a subclass of :class:`Table`: its columns are defined by methods name
 DataFrame.
 """
 
-from .table import (ATable, SummaryTable, MetaTable, CorruptedTableError, ColumnFailedError, COHORT_COLUMN, NO_COHORT,
+from .table import (Table, SummaryTable, MetaTable, CorruptedTableError, ColumnFailedError, COHORT_COLUMN, NO_COHORT,
                     declared_tables, default_csv_support_path, persistence_folder_of, check_unique_indices,
                     get_all_input_files)
 from .columns import (ColumnProperties, column_function, redefines_column, clean_column_name,

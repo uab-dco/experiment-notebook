@@ -316,7 +316,7 @@ _REQUEST_ARGUMENTS = ("target_columns", "selected_render_modes", "output_plot_di
 
 
 @enb.config.aini.managed_attributes
-class Analyzer(enb.tables.ATable):
+class Analyzer(enb.tables.Table):
     """Base class for all enb analyzers.
 
     A |DataFrame| instance with analysis results can be obtained by calling
@@ -482,7 +482,7 @@ class Analyzer(enb.tables.ATable):
           returned dataframe, and `jobs` and `results` the figures drawn.
         """
         # pylint: disable=too-many-arguments
-        # ATable get_df is not called here, the flag is changed to avoid incorrect warning messages
+        # Table get_df is not called here, the flag is changed to avoid incorrect warning messages
         self._was_get_df_called = True
         if plot_config is not None:
             defaults = PlotConfig()
@@ -544,7 +544,7 @@ class Analyzer(enb.tables.ATable):
           is/are to be saved. If None, the default output plots path given by
           `enb.config.options` is used.
         :param column_to_properties: dictionary with ColumnProperties
-          entries. ATable instances provide it in the
+          entries. Table instances provide it in the
           :attr:`column_to_properties` attribute, :class:`Experiment` instances
           can also use the :attr:`joined_column_to_properties` attribute to
           obtain both the dataset and experiment's columns.
@@ -1265,7 +1265,7 @@ class Analyzer(enb.tables.ATable):
                 c for c in summary_df.columns
                 if c not in summary_table.render_column_names
                 and c not in ["row_created", "row_updated",
-                              enb.tables.ATable.private_index_column])].copy().rename(
+                              enb.tables.Table.private_index_column])].copy().rename(
                 columns=column_rename_dict).to_csv(analysis_output_path, index=False)
 
             # Generate tex summary
@@ -1274,7 +1274,7 @@ class Analyzer(enb.tables.ATable):
                 c for c in summary_df.columns
                 if c not in summary_table.render_column_names
                 and c not in ["row_created", "row_updated",
-                              enb.tables.ATable.private_index_column]
+                              enb.tables.Table.private_index_column]
                 and (c in ("group_label", "group_size" if show_count else "")
                      or c.endswith("_avg")))].copy().rename(
                 columns=column_rename_dict).style.format(

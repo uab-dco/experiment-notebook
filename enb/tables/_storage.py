@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Parquet-based persistence store of :class:`enb.tables.ATable` instances.
+"""Parquet-based persistence store of :class:`enb.tables.Table` instances.
 
 The persistence of a table is a folder that contains immutable *block files* (Apache Parquet, zstd) and a small
 *manifest* (`_manifest.json`) that lists the live block files. Rows are stored in the order in which they were added,

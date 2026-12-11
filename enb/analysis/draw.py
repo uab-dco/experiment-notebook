@@ -849,7 +849,7 @@ class Histogram2D(PlottableData2D):
         if self.y_label:
             axes.set_ylabel(self.y_label)
 
-class Table(PlottableData2D):
+class TableData(PlottableData2D):
     """Display a 2D table of data.
     """
     def __init__(self, x_values: Sequence, y_values: Sequence, cell_text: Sequence[Sequence],

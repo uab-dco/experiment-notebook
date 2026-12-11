@@ -1,4 +1,4 @@
-"""Encoding of the cells of ATable columns that hold non-scalar values (dicts, lists, tuples...) or objects,
+"""Encoding of the cells of Table columns that hold non-scalar values (dicts, lists, tuples...) or objects,
 in the persistence store (:mod:`enb.tables._storage`) and in the CSV files.
 
 Column types

@@ -6,7 +6,7 @@
 
 from .draw import (PlottableData, PlottableData2D, PlottableDataXYZ, LineData, ScatterData, BarData, StepData,
                    ErrorLines, Rectangle, LineSegment, HorizontalBand, HorizontalLine, VerticalLine, VerticalLines,
-                   HorizontalLines, AxisTicks, ParetoFront, Histogram2D, Table, SurfaceData, ContourData,
+                   HorizontalLines, AxisTicks, ParetoFront, Histogram2D, TableData, SurfaceData, ContourData,
                    render_plds_by_group, render_plds_by_panel, get_available_styles, get_matlab_styles,
                    get_local_styles)
 from .analyzers import (Analyzer, AnalyzerSummary, PlotRequest, WorkerOutcome, render_all, is_family_grouping,
@@ -17,4 +17,4 @@ from .analyzers import (Analyzer, AnalyzerSummary, PlotRequest, WorkerOutcome, r
 from ._plotjob import PlotJob, PlotConfig, FacetConfig, PlotResult, PlotBatchError
 from .latex import LatexColumn, write_latex_table, LATEX_TABLE_STATISTICS
 from .plots import (Analysis, PlotSpec, Scatter, Line, DictLine, Boxplot, Histogram, CDF, Bars, Colormap, Surface,
-                    Contour, Table, known_plot_options)
+                    Contour, JointTable, known_plot_options)

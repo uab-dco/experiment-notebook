@@ -4,7 +4,7 @@
 Every row that is computed in a worker measures the RAM it needed: the peak of the memory of the worker and of the
 programs it runs (e.g., a codec), above what the worker already held when it got the row. The main process learns from
 the rows that finish how much RAM a row needs (a fixed part plus a part proportional to the size of its input, for each
-kind of row, see :class:`MemoryModel` and :meth:`enb.tables.ATable.row_ram_key`), and starts rows, in the given order
+kind of row, see :class:`MemoryModel` and :meth:`enb.tables.Table.row_ram_key`), and starts rows, in the given order
 (which keeps rows that share input files together, so that the page cache stays fresh), only while the RAM in use plus
 what the new row is expected to need stays within `ram_fraction` of the RAM (see :func:`dispatch_within_budget`).
 Rows rarely need their peak all at the same time, so, if there is free swap to absorb the times they do, less than the

@@ -137,6 +137,7 @@ from . import _stages
 from ._console import settings as _settings
 from ._console.settings import Settings, settings
 from .datasets import Dataset
+from .tables import Table
 from .experiments import Experiment
 from .analysis import Analysis
 from ._stages import run_stage

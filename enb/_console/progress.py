@@ -101,9 +101,9 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
     style_title_analyzer = "#1990ff"
     # Style for the panel title when the instance being tracked is an enb.analysis.AnalyzerSummary subclass
     style_title_summary = "#23cfff"
-    # Style for the panel title when the instance being tracked is any other type of enb.tables.ATable instance
+    # Style for the panel title when the instance being tracked is any other type of enb.tables.Table instance
     style_title_atable = "#9b59ff"
-    # Style for the panel title when the instance being tracked is not an enb.tables.ATable subclass
+    # Style for the panel title when the instance being tracked is not an enb.tables.Table subclass
     style_title_other = "#cdabff"
 
     # Style for the text labels (e.g., "Rows", "Jobs")
@@ -256,7 +256,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
             return self.style_title_analyzer
         if isinstance(instance, enb.analysis.AnalyzerSummary):
             return self.style_title_summary
-        if isinstance(instance, enb.tables.ATable):
+        if isinstance(instance, enb.tables.Table):
             return self.style_title_atable
         return self.style_title_other
 

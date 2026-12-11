@@ -177,7 +177,7 @@ class ExecutionOptions:
         """Perform a quick test with a subset of the input samples?
 
         If specified q>0 times, a subset of the first q target indices is employed
-        in most get_df methods from ATable instances
+        in most get_df methods from Table instances
         """
         return int(value)
 
@@ -196,7 +196,7 @@ class ExecutionOptions:
 
     @OptionsBase.property("render_only", action="store_true")
     def no_new_results(self, value) -> bool:
-        """If True, ATable's get_df method relies entirely on the loaded persistence data, no new rows are computed.
+        """If True, Table's get_df method relies entirely on the loaded persistence data, no new rows are computed.
         This can be useful to speed up the rendering process, for instance to try different
         aesthetic plotting options. Use this option only if you know you need it.
         """
@@ -213,7 +213,7 @@ class ExecutionOptions:
     @OptionsBase.property(type=int)
     def chunk_size(self, value) -> int | None:
         """Deprecated: use save_period instead.
-        If not None, a fixed number of rows per chunk used when running ATable's get_df(), which overrides
+        If not None, a fixed number of rows per chunk used when running Table's get_df(), which overrides
         save_period. A chunk is the unit of task computation and checkpointing: each processed chunk is
         made persistent before processing the next one.
         If None (the default), the chunk size is adaptive so that results are saved every save_period seconds.
@@ -613,7 +613,7 @@ class LoggingOptions(OptionsBase):
         
     @OptionsBase.property(type=_parse_bool, choices=[True, False])
     def force_live_progress(self, value) -> bool:
-        """If True, the progress panels shown by ATable are forced to be updated live
+        """If True, the progress panels shown by Table are forced to be updated live
         even if the output is not an interactive terminal.
          
         Enabling this option will significantly increase the size of any log file

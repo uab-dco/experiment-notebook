@@ -175,7 +175,7 @@ class ScalarNumericJointAnalyzer(Analyzer):
                 column_kwargs[size] = getattr(self, size)
 
         for group_name, pds in column_kwargs["pds_by_group_name"].items():
-            table = [pd for pd in pds if isinstance(pd, enb.analysis.draw.Table)]
+            table = [pd for pd in pds if isinstance(pd, enb.analysis.draw.TableData)]
             assert len(table) == 1
             table = table[0]
 
@@ -656,7 +656,7 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
                                 if (None, y_category) in avg_dict else ""]  # no data in that row at all
                          for row, y_category in zip(cell_text, y_cat_iterable)]
 
-        return [enb.analysis.draw.Table(x_values=x_categories, y_values=y_categories,
+        return [enb.analysis.draw.TableData(x_values=x_categories, y_values=y_categories,
                                    cell_text=cell_text, x_label=x_column, y_label=y_column,
                                    cell_alignment=_self.analyzer.cell_alignment,
                                    col_header_aligment=_self.analyzer.col_header_alignment,

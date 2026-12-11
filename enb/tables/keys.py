@@ -38,7 +38,7 @@ class Sample(tuple):
 
 
 def get_canonical_key_path(path: str | os.PathLike) -> str:
-    """The key of a path in a path field (see :attr:`ATable.path_fields`): relative to the project root, whether or not
+    """The key of a path in a path field (see :attr:`Table.path_fields`): relative to the project root, whether or not
     the file exists. Absolute paths are made relative to it; relative paths are taken as relative to it already, so
     this function can be applied again to its result."""
     path = os.fspath(path)
@@ -69,7 +69,7 @@ def indices_to_internal_loc(values) -> str:
 
     This is only used internally: the DataFrames returned by get_df and load_saved_df are indexed by the values
     themselves. The values are not rewritten (paths of path fields are made canonical before, see
-    :attr:`ATable.path_fields`), only numpy scalars are written as the equivalent python ones.
+    :attr:`Table.path_fields`), only numpy scalars are written as the equivalent python ones.
 
     :return: a unique string for indexing given the input values
     """
@@ -122,7 +122,7 @@ def unpack_index_value(index: object) -> list:
 def get_canonical_path(file_path: str) -> str:
     """
     :return: the canonical version of a path to be stored in the database, to make sure
-      indexing is consistent across code using |ATable| and its subclasses.
+      indexing is consistent across code using |Table| and its subclasses.
     """
     if enb.parallel._ray.is_remote_node():
         return os.path.relpath(file_path, enb.parallel._ray.remote_project_path())

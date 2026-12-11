@@ -467,7 +467,7 @@ class ImageDistributionTable(ImagePropertiesTable, SampleDistributionTable):
     """Compute the sample distribution of image samples."""
 
 
-class HistogramFullnessTable1Byte(tables.ATable):
+class HistogramFullnessTable1Byte(tables.Table):
     """Compute an histogram of usage assuming 1-byte samples.
     """
     dataset_files_extension = "raw"
@@ -486,7 +486,7 @@ class HistogramFullnessTable1Byte(tables.ATable):
         assert 0 <= row[_column_name] <= 1
 
 
-class HistogramFullnessTable2Bytes(tables.ATable):
+class HistogramFullnessTable2Bytes(tables.Table):
     """Compute an histogram of usage assuming 2-byte samples.
     """
     dataset_files_extension = "raw"
@@ -505,7 +505,7 @@ class HistogramFullnessTable2Bytes(tables.ATable):
         assert 0 <= row[_column_name] <= 1
 
 
-class HistogramFullnessTable4Bytes(tables.ATable):
+class HistogramFullnessTable4Bytes(tables.Table):
     """Compute an histogram of usage assuming 4-byte samples.
     """
     dataset_files_extension = "raw"

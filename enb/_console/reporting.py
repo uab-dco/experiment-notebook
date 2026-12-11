@@ -41,7 +41,7 @@ For instance, an interface that shows both::
 
 and for the progress of just one kind of table::
 
-    class MyTable(enb.tables.ATable):
+    class MyTable(enb.tables.Table):
         def progress_reporters(self, progress):
             return super().progress_reporters(progress) + [MyInterface()]
 """
@@ -212,7 +212,7 @@ class Reporters:
     part of what is sent to the workers: dill may copy whole modules, and reporters need not be serializable."""
 
     #: Functions that get a TableProgress and return a reporter for it, or None. They make the default reporters of all
-    #: the tables (see ATable.progress_reporters). :mod:`enb._console.progress` adds the one of the console.
+    #: the tables (see Table.progress_reporters). :mod:`enb._console.progress` adds the one of the console.
     progress_factories = []
     #: The reporters that get the log messages. :mod:`enb._console.log` puts `console_log` here.
     log = []
@@ -288,7 +288,7 @@ class TableProgress:
     def __init__(self, table: object, row_count: int, chunk_size: int | None,
                  reporters: Iterable[Reporter] = ()) -> None:
         """
-        :param table: ATable subclass instance whose progress is tracked
+        :param table: Table subclass instance whose progress is tracked
         :param row_count: total number of rows that need to be computed
         :param chunk_size: chunk size (any non-positive number is also interpreted as a chunk size equal to row_count).
           If None, the chunk size is adaptive: the number of chunks is not known in advance, and complete_chunk must be

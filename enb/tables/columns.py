@@ -17,17 +17,17 @@ if TYPE_CHECKING:
 
 
 class ColumnProperties:
-    """All columns defined in an |ATable| subclass have a corresponding
+    """All columns defined in a |Table| subclass have a corresponding
     |ColumnProperties| instance, which provides metainformation about it. Its
     main uses are providing plotting cues and to allow non-scalar data (
-    tuples, lists and dicts). Once an |ATable| subclass c is defined,
+    tuples, lists and dicts). Once a |Table| subclass c is defined,
     `c.column_to_properties` contains a mapping from a column's name to its
     ColumnProperties instance. It is possible to change attributes of column
     properties instances, and to replace the ColumnProperties instances in
     `column_to_properties`. For instance, one may want to plot a column with
     its original cues first, and then create a second version with
     semi-logarithmic axes. Then it would suffice to use |aanalysis| tools
-    with the |ATable| subclass default `column_to_properties` first,
+    with the |Table| subclass default `column_to_properties` first,
     then modify one or more ColumnProperties instances, and finally apply the
     same tools again.
     """
@@ -177,11 +177,11 @@ def clean_column_name(column_name: object) -> str:
 
 
 def column_function(*column_property_list, **kwargs) -> Callable[[F], F]:
-    """New columns can be added to |ATable| subclasses by decorating them with
+    """New columns can be added to |Table| subclasses by decorating them with
     @enb.tables.column_function,
     e.g., with code similar to the following::
 
-        class TableA(enb.tables.ATable):
+        class TableA(enb.tables.Table):
         @enb.tables.column_function("uppercase", label="Uppercase version of the index")
         def set_character_sum(self, index, row):
             row["uppercase"] = index.upper()
@@ -191,7 +191,7 @@ def column_function(*column_property_list, **kwargs) -> Callable[[F], F]:
     - one or more strings, which are interpreted as the new column(s)' name(s).
       For example::
 
-        class TableC(enb.tables.ATable):
+        class TableC(enb.tables.Table):
         @enb.tables.column_function("uppercase", "lowercase")
         def set_character_sum(self, index, row):
             row["uppercase"] = index.upper()
@@ -223,7 +223,7 @@ def column_function(*column_property_list, **kwargs) -> Callable[[F], F]:
 
     def inner_wrapper(decorated_method: F) -> F:
         # enb.tables.table imports this module, so it is imported when the decorator is applied
-        from enb.tables.table import ATable, MetaTable  # pylint: disable=import-outside-toplevel
+        from enb.tables.table import Table, MetaTable  # pylint: disable=import-outside-toplevel
 
         try:
             cls_name = get_defining_class_name(decorated_method)
@@ -233,7 +233,7 @@ def column_function(*column_property_list, **kwargs) -> Callable[[F], F]:
                 "which is not supported.") from ex
 
         # Normalize arguments and add to the list of functions pending to be registered.
-        normalized_list = ATable.normalize_column_function_arguments(
+        normalized_list = Table.normalize_column_function_arguments(
             column_property_list=column_property_list, fun=decorated_method,
             **kwargs)
 
@@ -246,7 +246,7 @@ def column_function(*column_property_list, **kwargs) -> Callable[[F], F]:
 
 
 def redefines_column(fun: F) -> F:
-    """When an |ATable| subclass defines a method with the same name as any of the
+    """When a |Table| subclass defines a method with the same name as any of the
     parent classes, and when that method defines a column, it must be decorated with this.
 
     Otherwise, a SyntaxError is raised. This is to prevent hard-to-find bugs
@@ -256,7 +256,7 @@ def redefines_column(fun: F) -> F:
 
     Functions decorated with this method acquire a _redefines_column attribute,
     that is then identified by
-    :meth:`enb.tables.ATable.add_column_function`, i.e., the method responsible
+    :meth:`enb.tables.Table.add_column_function`, i.e., the method responsible
     for creating columns.
 
     Note that _redefines_column attributes for non-column and non-overwritting

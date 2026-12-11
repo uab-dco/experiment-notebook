@@ -5,18 +5,18 @@
 :mod:`enb.tables.table`: Automatic tables with implicit column definition
 -------------------------------------------------------------------
 
-|ATable| produces |DataFrame| instances
+|Table| produces |DataFrame| instances
 =======================================
 
-This module defines the |ATable| class,
+This module defines the |Table| class,
 which is the base for all automatic tables in |enb|.
 
-All |ATable| subclasses generate a |DataFrame| instance when their `get_df`
+All |Table| subclasses generate a |DataFrame| instance when their `get_df`
 method is successfully called. These are powerful dynamic tables that can be
 used directly, and/or passed to some of the tools in the |aanalysis| module
 to easily produce figures and tables.
 
-|ATable| provides automatic persistence
+|Table| provides automatic persistence
 =======================================
 
 The produced tables are automatically stored into persistent disk storage in
@@ -56,11 +56,11 @@ a `StoreLockedError`). The CSV file is never written automatically: it is an exp
 is imported automatically when the folder does not exist.
 
 
-Using existing |ATable| columns
+Using existing |Table| columns
 ===============================
 
-|enb| implements several |ATable| subclasses that can be directly used in your code.
-All |ATable| subclasses work as follows:
+|enb| implements several |Table| subclasses that can be directly used in your code.
+All |Table| subclasses work as follows:
 
 1. They accept an iterable (e.g., a list) of *indices* as an input. An
    *index* is often a string, e.g., a path to an element of your test dataset.
@@ -70,13 +70,13 @@ All |ATable| subclasses work as follows:
 2. For each row, the set of defined data *columns*
    (e.g., the dependent/independent variables of an experiment)
    is computed and stored to disk along with the row's index.
-   You can reuse existing ATable subclasses directly and/or create new subclasses.
+   You can reuse existing Table subclasses directly and/or create new subclasses.
 
 Consider the following toy example::
 
         import enb
 
-        class TableA(enb.tables.ATable):
+        class TableA(enb.tables.Table):
             def column_index_length(self, index, row):
                 return len(index)
 
@@ -106,14 +106,14 @@ The dataframe is indexed by the key values themselves: `df.loc["ab cab c"]` is
 a row. With several key fields (e.g., `index=["file_path", "quality"]`) the
 index is a MultiIndex with unnamed levels, and the column functions receive a
 :class:`Sample` (the tuple of the values, with an attribute per field). Key
-fields that are file paths are declared with :attr:`ATable.path_fields`; their
+fields that are file paths are declared with :attr:`Table.path_fields`; their
 values are made relative to the project root, and no other value is rewritten.
 
-New columns: defining and composing |ATable| subclasses
+New columns: defining and composing |Table| subclasses
 =======================================================
 
 |enb| defines many columns in their core and plugin classes. If you need
-more, you can easily create new |ATable| subclasses with custom columns,
+more, you can easily create new |Table| subclasses with custom columns,
 as explained next.
 
 You can use string, number and boolean types for scalar columns,
@@ -122,7 +122,7 @@ and dict-like and list-like (mappings and iterables) for non-scalar columns.
 Basic column definition
 +++++++++++++++++++++++
 
-The fastest way of defining a column is to subclass |ATable| and to create
+The fastest way of defining a column is to subclass |Table| and to create
 methods with names that start with `column_`. The value returned by these
 methods is automatically stored in the appropriate cell of the dataframe.
 
@@ -130,7 +130,7 @@ An example of this approach is copied from `TableA` above::
 
         import enb
 
-        class TableA(enb.tables.ATable):
+        class TableA(enb.tables.Table):
             def column_index_length(self, index, row):
                 return len(index)
 
@@ -260,7 +260,7 @@ class CorruptedTableError(Exception):
     CSV with missing indices.
     """
 
-    def __init__(self, atable: ATable | None, ex: BaseException | None = None, msg: str | None = None) -> None:
+    def __init__(self, atable: Table | None, ex: BaseException | None = None, msg: str | None = None) -> None:
         """
         :param msg: message describing the error that took place
         """
@@ -283,7 +283,7 @@ class ColumnFailedError(CorruptedTableError):
     """Raised when a function failed to fill a column.
     """
 
-    def __init__(self, atable: ATable | None = None, index: object = None, column: str | None = None,
+    def __init__(self, atable: Table | None = None, index: object = None, column: str | None = None,
                  msg: str | None = None, ex: BaseException | None = None,
                  exception_list: Iterable[BaseException] | None = None) -> None:
         """
@@ -328,14 +328,14 @@ class ColumnFailedError(CorruptedTableError):
 
 
 class MetaTable(type):
-    """Metaclass for |ATable| and all subclasses, which guarantees that the
+    """Metaclass for |Table| and all subclasses, which guarantees that the
     column_to_properties is a static OrderedDict instance different from
-    other classes' column_to_properties. This way, |ATable| and all
+    other classes' column_to_properties. This way, |Table| and all
     subclasses can access and update their dicts separately for each class,
     effectively allowing to split the definition of columns across multiple
-    |ATable| instances.
+    |Table| instances.
 
-    Note: Table classes should inherit from |ATable|, not |MetaTable|.
+    Note: Table classes should inherit from |Table|, not |MetaTable|.
     You probably don't ever need to use this class directly.
     """
     # pylint: disable=too-many-locals,too-many-branches
@@ -345,7 +345,7 @@ class MetaTable(type):
     def __new__(cls, name: str, bases: tuple[type, ...], dct: dict[str, Any]):
         if MetaTable in bases:
             raise SyntaxError(
-                "Please use ATable, not MetaTable, for subclassing.")
+                "Please use Table, not MetaTable, for subclassing.")
 
         # Explore parent classes and search for all column_to_properties definitions,
         # so that they are inherited into the subclass cls.
@@ -360,7 +360,7 @@ class MetaTable(type):
             unique_bases.append(base)
         bases = tuple(unique_bases)
 
-        # The |ATable| subclass is initialized and its column_to_properties
+        # The |Table| subclass is initialized and its column_to_properties
         # is filled by default with the parent classes' definitions.
         dct.setdefault("column_to_properties", collections.OrderedDict())
         subclass = super().__new__(cls, name, bases, dct)
@@ -397,11 +397,11 @@ class MetaTable(type):
                     if not isinstance(cp, ColumnProperties):
                         raise SyntaxError(
                             f"Found {repr(cp)} not a ColumnProperties instance.")
-                    ATable.add_column_function(target_class=subclass,
+                    Table.add_column_function(target_class=subclass,
                                                fun=fun,
                                                column_properties=cp)
             else:
-                ATable.add_column_function(target_class=subclass,
+                Table.add_column_function(target_class=subclass,
                                            fun=fun,
                                            column_properties=column_properties)
 
@@ -422,7 +422,7 @@ class MetaTable(type):
                     if column_properties.label == column_properties.name:
                         column_properties.label = clean_column_name(
                             column_properties.name)
-                    ATable.add_column_function(target_class=subclass,
+                    Table.add_column_function(target_class=subclass,
                                                fun=fun,
                                                column_properties=column_properties)
                 del funname_to_class_fun_columnproperties[fun.__name__]
@@ -438,9 +438,9 @@ class MetaTable(type):
                 if not column_name:
                     raise SyntaxError(
                         f"Function name '{fun.__name__}' "
-                        f"not allowed in ATable subclasses") from ex
+                        f"not allowed in Table subclasses") from ex
                 wrapper = MetaTable.get_auto_column_wrapper(fun=fun)
-                ATable.add_column_function(
+                Table.add_column_function(
                     target_class=subclass,
                     fun=wrapper,
                     column_properties=ColumnProperties(
@@ -484,7 +484,7 @@ class MetaTable(type):
                         enb.logger.debug(f"Redefining column {ctp_fun}. "
                                          f"It now becomes {sc_fun}")
                         properties = copy.copy(properties)
-                        properties.fun = ATable.build_column_function_wrapper(
+                        properties.fun = Table.build_column_function_wrapper(
                             fun=sc_fun, column_properties=properties)
                         subclass.column_to_properties[column] = properties
 
@@ -538,7 +538,7 @@ def _index_path(index: object):
     return index[0] if isinstance(index, (tuple, list)) else index
 
 
-def _set_cohort_column(self: ATable, index: object, row: pd.Series) -> str:
+def _set_cohort_column(self: Table, index: object, row: pd.Series) -> str:
     """Column function of the automatic `cohort` column: the name of the first cohort that has the file."""
     path = _index_path(index)
     names = self.__dict__.get("_cohort_chunk_names")  # the names of the rows of the chunk being computed
@@ -549,7 +549,7 @@ def _set_cohort_column(self: ATable, index: object, row: pd.Series) -> str:
 
 
 def with_persistence_scope(fun: F) -> F:
-    """Decorator for the get_df and fill methods of ATable subclasses. The outermost call of a table makes
+    """Decorator for the get_df and fill methods of Table subclasses. The outermost call of a table makes
     SIGTERM end the process normally (unless a handler is already set) from the start, and makes the stored data
     durable (fsync) at the end.
     """
@@ -579,12 +579,12 @@ def with_persistence_scope(fun: F) -> F:
     return wrapper
 
 
-class ATable(metaclass=MetaTable):
+class Table(metaclass=MetaTable):
     """Automatic table with implicit column definition.
 
-    ATable subclasses have the `get_df` method, which returns a |DataFrame|
+    Table subclasses have the `get_df` method, which returns a |DataFrame|
     instance with the requested data. You can use (multiple) inheritance
-    using one or more ATable subclasses to combine the columns of those
+    using one or more Table subclasses to combine the columns of those
     subclasses into the newly defined one. You can then define methods with
     names that begin with `column_`, or using the
     `@enb.tables.column_function` decorator on them.
@@ -681,7 +681,7 @@ class ATable(metaclass=MetaTable):
         self.index = index
         self.path_fields = self._resolve_path_fields(path_fields if path_fields is not None else self.path_fields)
         if csv_support_path is None and persist and self.persists_by_default and options.persistence_dir:
-            csv_support_path = default_csv_support_path(self.__class__.__name__)
+            csv_support_path = default_csv_support_path(_persistence_name(self.__class__))
         self.csv_support_path = csv_support_path
         _declared_tables.append(weakref.ref(self))
         if column_to_properties is not None:
@@ -725,8 +725,8 @@ class ATable(metaclass=MetaTable):
         self.ram_fraction, self.min_ram_scale = enb.tables._ram_budget.validate_parameters(
             ram_fraction, min_ram_scale, input_ram_scale)
 
-        # ATable instances are intended to be instantiated and their get_df method called.
-        # This variable helps send a user-friendly message if an ATable subclass is instantiated
+        # Table instances are intended to be instantiated and their get_df method called.
+        # This variable helps send a user-friendly message if a Table subclass is instantiated
         # but that method is not called.
         self._was_get_df_called = False
         # True while fill() runs get_df: the rows are computed and stored, but the table is not loaded or returned
@@ -990,7 +990,7 @@ class ATable(metaclass=MetaTable):
         given the current index and current column values.
 
         Decorated functions are expected to have signature (atable, index,
-        row), where atable is an ATable instance, index is a tuple of index
+        row), where atable is a Table instance, index is a tuple of index
         values (corresponding to self.index), and row is a dict-like instance
         to be filled in by f.
 
@@ -1011,9 +1011,9 @@ class ATable(metaclass=MetaTable):
         """
 
         def decorator_wrapper(fun: F) -> F:
-            for properties in ATable.normalize_column_function_arguments(
+            for properties in Table.normalize_column_function_arguments(
                     column_property_list=column_properties, fun=fun, **kwargs):
-                ATable.add_column_function(
+                Table.add_column_function(
                     target_class=cls, fun=fun, column_properties=properties)
             return fun
 
@@ -1029,16 +1029,16 @@ class ATable(metaclass=MetaTable):
         return fun
 
     @staticmethod
-    def add_column_function(target_class: type[ATable] | ATable, fun: Callable,
+    def add_column_function(target_class: type[Table] | Table, fun: Callable,
                             column_properties: ColumnProperties) -> Callable:
-        """Main entry point for column definition in |ATable| subclasses.
+        """Main entry point for column definition in |Table| subclasses.
 
         Methods decorated with |column_function|, or with a name beginning
         with `column_` are automatically "registered" using this function. It
         can be invoked directly to add columns manually, although it is not
         recommended in most scenarios.
 
-        :param target_class: the |ATable| subclass to which a new column
+        :param target_class: the |Table| subclass to which a new column
           is to be added.
         :param column_properties: a |ColumnProperties| instance describing
           the column to be created. This list may also contain strings,
@@ -1053,10 +1053,10 @@ class ATable(metaclass=MetaTable):
           fun is the decorated method.
         """
         if isinstance(target_class, type) \
-                and not issubclass(target_class, ATable) \
-                and not isinstance(target_class, ATable):
+                and not issubclass(target_class, Table) \
+                and not isinstance(target_class, Table):
             raise SyntaxError(
-                "Column definition is only supported for classes that inherit from ATable, "
+                "Column definition is only supported for classes that inherit from Table, "
                 f"but {target_class} was found.")
         if not isinstance(column_properties, ColumnProperties):
             raise SyntaxError(
@@ -1107,7 +1107,7 @@ class ATable(metaclass=MetaTable):
                 normalized_cp_list.append(column_properties)
             elif isinstance(column_properties, collections.abc.Iterable):
                 normalized_cp_list.extend(
-                    ATable.normalize_column_function_arguments(
+                    Table.normalize_column_function_arguments(
                         column_property_list=column_properties, fun=fun))
             else:
                 raise SyntaxError(
@@ -1122,11 +1122,11 @@ class ATable(metaclass=MetaTable):
         """Build the wrapper function applied to all column-setting functions given
         a column properties instance.
 
-        |ATable|'s implementation of `build_column_function_wrapper` adds two variables
+        |Table|'s implementation of `build_column_function_wrapper` adds two variables
         to the column-setting function's scope: `_column_name` and `_column_properties`,
         in addition to verifying the column-setting function's signature.
 
-        Notwithstanding, this behavior can be altered in |ATable| subclasses,
+        Notwithstanding, this behavior can be altered in |Table| subclasses,
         affecting only the wrappers for that class' column-setting functions.
 
         :param fun: function to be called by the wrapper.
@@ -1205,7 +1205,7 @@ class ATable(metaclass=MetaTable):
                overwrite: bool | int | None = None, chunk_size: int | None = None,
                progress_tracker: TableProgress | Literal[False] | None = None,
                all: bool = False) -> pd.DataFrame:
-        """Core method for all |ATable| subclasses to obtain the table's content.
+        """Core method for all |Table| subclasses to obtain the table's content.
         The following principles guide the way `get_df` works:
 
         - This method returns a |DataFrame| containing one row per element in
@@ -1220,7 +1220,7 @@ class ATable(metaclass=MetaTable):
 
         - Any persistence data already present is loaded, and only new
           indices or columns are added. This way, each column-setting function
-          needs to be called only once per index for any given |ATable| subclass.
+          needs to be called only once per index for any given |Table| subclass.
 
         - Results are returned only for `target_indices`, even if you
           previously computed other rows. Thus, only not-already-present
@@ -1232,7 +1232,7 @@ class ATable(metaclass=MetaTable):
           from persistent data storage, even if `target_indices` contains fewer
           or different indices than in previous calls.
 
-        - Beware that if you remove a column definition from this |ATable|
+        - Beware that if you remove a column definition from this |Table|
           subclass and run `get_df`, that column will be removed from
           persistent storage. If you add a new column, that value will be
           computed for all rows in `target_indices`,
@@ -1462,7 +1462,7 @@ class ATable(metaclass=MetaTable):
                          progress_tracker: TableProgress | Literal[False] | None = None) -> pd.DataFrame:
         """Internal implementation of the :meth:`get_df` functionality,
         to be applied to a single chunk of indices. It is essentially a
-        self-contained call to meth:`enb.tables.ATable.get_df` as described
+        self-contained call to meth:`enb.tables.Table.get_df` as described
         in its documentation, where data are stored in memory until all
         computations are done, and then the persistent storage is updated if
         needed.
@@ -1787,7 +1787,7 @@ class ATable(metaclass=MetaTable):
           data was present. In that case, the newly computed results replace the old ones.
 
         :param progress_tracker: if not None, an enb._console.reporting.TableProgress instance
-          currently being used to keep track of this ATable's get_df call.
+          currently being used to keep track of this Table's get_df call.
 
         :return: a |DataFrame| instance with the same column structure as loaded_df
           (i.e., following this class' column defintion). Each row corresponds to
@@ -2010,7 +2010,7 @@ class ATable(metaclass=MetaTable):
     def compute_one_row(self, filtered_df: pd.DataFrame, index: object, loc: str,
                         column_fun_tuples: list[tuple[str, Callable]],
                         overwrite: bool | int | None) -> pd.Series | ColumnFailedError:
-        """Process a single row of an ATable instance, returning a Series
+        """Process a single row of a Table instance, returning a Series
         object corresponding to that row. If an error is detected,
         an exception is returned instead of a Series. Note that the exception
         is not raised here, but intended to be detected by the
@@ -2471,7 +2471,7 @@ class ATable(metaclass=MetaTable):
         check_unique_indices(df)
 
     def __del__(self) -> None:
-        """Upon deletion of an ATable instance, if the get_df method had not been called at
+        """Upon deletion of a Table instance, if the get_df method had not been called at
         some point, then a warning message is shown. This is to help new users realize
         a potential bug in their scripts that prevent the actual utilities of enb to be employed.
         """
@@ -2489,12 +2489,12 @@ class ATable(metaclass=MetaTable):
             pass
 
 
-class SummaryTable(ATable):
+class SummaryTable(Table):
     """Summary tables allow to define custom group rows of dataframes,
-    e.g., produced by ATable subclasses,
+    e.g., produced by Table subclasses,
     and to define new columns (measurements) for each of those groups.
 
-    Column functions can be defined in the same way as for any ATable. In
+    Column functions can be defined in the same way as for any Table. In
     this case, the index elements passed to the column functions are the
     group labels returned by split_groups(). Column functions can then access
     the corresponding dataframe with self.label_to_df[label].
@@ -2661,10 +2661,24 @@ class _TableRegistry(list):
 _declared_tables = _TableRegistry()
 
 
-def declared_tables() -> list[ATable]:
+def declared_tables() -> list[Table]:
     """The tables that were created so far in this process and are still alive, in creation order."""
     alive = [ref() for ref in _declared_tables]
     return [table for table in alive if table is not None]
+
+def _persistence_name(table_class: type[Table]) -> str:
+    """The name under which a table of this class stores its rows by default: that of the class. A direct instance of
+    Table keeps using the rows that enb before the class was renamed stored as `ATable`, if those exist and there are
+    none stored as `Table`."""
+    if table_class is Table:
+        def is_stored(name: str) -> bool:
+            path = default_csv_support_path(name)
+            return os.path.exists(persistence_folder_of(path)) or os.path.exists(path)
+
+        if not is_stored("Table") and is_stored("ATable"):
+            return "ATable"
+    return table_class.__name__
+
 
 def default_csv_support_path(table_name: str) -> str:
     """The `csv_support_path` that a table gets by default: in the persistence dir of the project, named after the
@@ -2698,9 +2712,9 @@ def check_unique_indices(df: pd.DataFrame) -> None:
 
 
 @enb.parallel.parallel()
-def parallel_compute_one_row(atable_instance: ATable, filtered_df: pd.DataFrame, index: object, loc: str,
+def parallel_compute_one_row(atable_instance: Table, filtered_df: pd.DataFrame, index: object, loc: str,
                              column_fun_tuples: list[tuple[str, Callable]], overwrite: bool | int | None):
-    """Ray wrapper for :meth:`ATable.process_row`
+    """Ray wrapper for :meth:`Table.process_row`
     """
     # pylint: disable=too-many-arguments
     return enb.tables._ram_budget.run_measured(lambda: atable_instance.compute_one_row(
@@ -2733,7 +2747,7 @@ def _write_row_context_file(serialized_context: bytes) -> tuple[str, str] | tupl
         return None, None
 
 
-def _serialize_row_context(atable_instance: ATable, column_fun_tuples: list[tuple[str, Callable]],
+def _serialize_row_context(atable_instance: Table, column_fun_tuples: list[tuple[str, Callable]],
                            empty_df: pd.DataFrame) -> bytes:
     """Serialize the arguments shared by all rows of a chunk, exactly as the local
     engine would serialize them for each row."""
@@ -2746,7 +2760,7 @@ def _serialize_row_context(atable_instance: ATable, column_fun_tuples: list[tupl
 def parallel_compute_one_row_serialized(serialized_context: bytes | None, row_df: bytes | None, index: object, loc: str,
                                         overwrite: bool | int | None, context_path: str | None = None,
                                         context_token: str | None = None, reuse_context: bool = False):
-    """Wrapper for :meth:`ATable.compute_one_row` that receives the table and
+    """Wrapper for :meth:`Table.compute_one_row` that receives the table and
     column functions serialized (see `_serialize_row_context`), either as bytes or as the path
     of a file written once per chunk, and only the data of its row (`row_df`, a one-row slice
     of the chunk's target df pickled with the standard pickler, or None if the row is not in it).

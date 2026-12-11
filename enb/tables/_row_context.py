@@ -19,12 +19,12 @@ import dill
 
 if TYPE_CHECKING:
     import pandas as pd
-    from enb.tables.table import ATable
+    from enb.tables.table import Table
 
 _CACHE_ATTRIBUTE = "_enb_row_context_cache"
 
 
-def get_context(context_path: str, context_token: str, reuse: bool) -> tuple[ATable, list[tuple], pd.DataFrame]:
+def get_context(context_path: str, context_token: str, reuse: bool) -> tuple[Table, list[tuple], pd.DataFrame]:
     """Return (atable_instance, column_fun_tuples, empty_df) for a chunk. The context file is read once
     per worker and chunk.
 

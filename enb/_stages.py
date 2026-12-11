@@ -17,7 +17,7 @@ from enb.config import options
 if TYPE_CHECKING:
     from typing import Any, NoReturn
     from types import TracebackType
-    from enb.tables import ATable
+    from enb.tables import Table
 
 
 #: Environment variable that `enb check` sets in the scripts it runs: they stop at the first table computation
@@ -40,7 +40,7 @@ def is_check_mode() -> bool:
     return os.environ.get(CHECK_ENV) == "1"
 
 
-def stop_if_checking(table: ATable | None = None) -> None:
+def stop_if_checking(table: Table | None = None) -> None:
     """Stop the script (see :class:`CheckStop`) if it is being checked."""
     if is_check_mode():
         if table is not None:
@@ -79,7 +79,7 @@ def _format_bytes(count: float) -> str:
         count /= 1000
 
 
-def table_report_lines(table: ATable) -> list[str]:
+def table_report_lines(table: Table) -> list[str]:
     """The lines that tell what a table has already stored (nothing is computed: only the manifest and the keys
     of the stored rows are read), or an empty list if the table is not stored."""
     status = table.persistence_status()
@@ -337,7 +337,7 @@ def install() -> None:
     computed with get_df(). Called once from `enb/__init__.py`, in the main process."""
     import atexit
 
-    def wrap(cls: type[ATable]) -> None:
+    def wrap(cls: type[Table]) -> None:
         original = cls.get_df
         if getattr(original, "_enb_declarative", False):
             return
@@ -372,7 +372,7 @@ def install() -> None:
         get_df._enb_declarative = True
         cls.get_df = get_df
 
-    wrap(enb.tables.ATable)
+    wrap(enb.tables.Table)
     wrap(enb.experiments.Experiment)
 
     original_exit = sys.exit

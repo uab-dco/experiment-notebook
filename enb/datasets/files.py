@@ -55,7 +55,7 @@ def _replace_base_dir(path: str, old_base: str, new_base: str) -> str:
     return new_base.rstrip(os.sep) + path[len(old_base.rstrip(os.sep)):]
 
 
-class FilePropertiesTable(tables.ATable):
+class FilePropertiesTable(tables.Table):
     """Table describing basic file properties (see decorated methods below).
     """
     version_name = "original"
@@ -90,7 +90,7 @@ class FilePropertiesTable(tables.ATable):
     def get_df(self, target_indices: Iterable[str] | None = None, fill: bool | None = None,
                overwrite: bool | int | None = None, chunk_size: int | None = None,
                all: bool = False, progress_tracker: TableProgress | Literal[False] | None = None) -> pd.DataFrame:
-        """Like :meth:`enb.tables.ATable.get_df`, but if `target_indices` is None the files of the table's dataset
+        """Like :meth:`enb.tables.Table.get_df`, but if `target_indices` is None the files of the table's dataset
         are used or, without a dataset, those with `dataset_file_extension` in `base_dir`."""
         # pylint: disable=too-many-arguments
         if all:
@@ -280,8 +280,8 @@ class FileVersionTable(FilePropertiesTable):
         :param target_indices: list of indices that are to be contained in
           the table, or None to use the list of files returned by
           enb.tables.table.get_all_test_files()
-        :param chunk_size: see :meth:`enb.tables.ATable.get_df`.
-        :param all: see :meth:`enb.tables.ATable.get_df`.
+        :param chunk_size: see :meth:`enb.tables.Table.get_df`.
+        :param all: see :meth:`enb.tables.Table.get_df`.
         """
         # pylint: disable=too-many-arguments,arguments-differ
         if all:

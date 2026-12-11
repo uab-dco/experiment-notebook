@@ -497,7 +497,7 @@ def _build_one(name: str, project_root: str, manifest: Mapping[str, Any], compil
                 + (f", {len(context.tables)} tables" if name == DEFAULT_REPORT else "") + ")")
             if context.skipped_tables and name == DEFAULT_REPORT:
                 result.messages.append(f"{context.skipped_tables} analysis table file(s) are not a single tabular "
-                                       f"(e.g. those of enb.Table plots): left out of the report")
+                                       f"(e.g. those of enb.analysis.JointTable plots): left out of the report")
             if context.missing:
                 result.messages.append(f"{context.missing} figure files of the declared plots do not exist yet "
                                        f"(run the experiment): they are not in the document")

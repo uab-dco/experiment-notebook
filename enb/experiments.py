@@ -109,7 +109,7 @@ class ExperimentTask:
             + ")>"
 
 
-class Experiment(enb.tables.ATable):
+class Experiment(enb.tables.Table):
     """An Experiment allows seamless execution of one or more tasks upon a
     corpus of test files. Tasks are identified by a file index and a
     :py:class:`ExperimentTask`'s (unique) name.
@@ -121,8 +121,8 @@ class Experiment(enb.tables.ATable):
     Automatic persistence of the obtained results is provided, to allow faster
     experiment development and result replication.
 
-    Internally, an Experiment consists of an ATable containing the properties
-    of the test corpus, and is itself another ATable that contains the
+    Internally, an Experiment consists of a Table containing the properties
+    of the test corpus, and is itself another Table that contains the
     results of an experiment with as many user-defined columns as needed.
     When the :meth:`~Experiment.get_df` method is called, a joint DataFrame
     instance is returned that contains both the experiment results, and the
@@ -183,7 +183,7 @@ class Experiment(enb.tables.ATable):
           If the codec is not found within the families, a default label is set
           indicating so.
         :param ram_fraction: fraction of the RAM that may be in use while rows are computed (default 0.9; 0 disables
-          the limit). See :meth:`enb.tables.ATable.__init__`.
+          the limit). See :meth:`enb.tables.Table.__init__`.
         :param min_ram_scale: lower bound of the RAM that a row is expected to need, as a factor of the size of its
           input file (1 by default).
         :param input_ram_scale: deprecated name of `min_ram_scale`.
@@ -311,7 +311,7 @@ class Experiment(enb.tables.ATable):
         :param files: list of file paths to be processed. If None,
           self.target_file_paths is used instead.
         :param chunk_size: deprecated, see `enb.config.options.save_period` and
-          :meth:`enb.tables.ATable.get_df`. If not None, a positive integer that determines
+          :meth:`enb.tables.Table.get_df`. If not None, a positive integer that determines
           the number of table rows (the size of a chunk, the unit of task computation and checkpointing)
           that are processed before made persistent. If None, chunks are adaptive.
         :param fill: if True, the missing values are computed; if False, only the stored ones are returned. If None,
@@ -447,7 +447,7 @@ class Experiment(enb.tables.ATable):
              chunk_size: int | None = None, *, tasks: Iterable[ExperimentTask | str] | None = None,
              target_indices: Iterable[str] | None = None) -> None:
         """Compute and store the missing rows like :meth:`get_df`, with the same arguments, without loading the
-        table afterwards (see :meth:`enb.tables.ATable.fill`)."""
+        table afterwards (see :meth:`enb.tables.Table.fill`)."""
         # pylint: disable=too-many-arguments,arguments-renamed
         files = self._files_argument(files, target_indices)
         arguments = dict(fill=True, overwrite=overwrite)
@@ -603,7 +603,7 @@ class TaskFamily:
         """
         :param label: Printable name that identifies the family
         :param task_names: if not None, it must be a list of task names (
-          strings) that are expected to be found in an ATable's DataFrame when
+          strings) that are expected to be found in a Table's DataFrame when
           analyzing it.
         :param name_to_label: if not None, it must be a dictionary indexed by
           task name that contains a displayable version of it.

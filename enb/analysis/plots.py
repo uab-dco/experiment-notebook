@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from typing import Any, NoReturn
     import pandas as pd
     from enb.analysis.analyzers.base import PlotRequest
-    from enb.tables import ATable, ColumnProperties
+    from enb.tables import Table, ColumnProperties
     from enb.experiments import TaskFamily
     _Step: TypeAlias = str | Callable[[pd.DataFrame], pd.DataFrame]
 
@@ -318,7 +318,7 @@ class Contour(PlotSpec):
     analyzer_name, render_mode, column_count = "ScalarNumeric3DAnalyzer", "contour", 3
 
 
-class Table(PlotSpec):
+class JointTable(PlotSpec):
     """Summary tables (csv and LaTeX) of the columns, per group."""
     analyzer_name, render_mode, column_count = "ScalarNumericJointAnalyzer", "table", 3
 
@@ -358,10 +358,10 @@ class Analysis:
     (:meth:`transform`) are plain functions DataFrame -> DataFrame that plots select with ``transform="name"``.
     """
 
-    def __init__(self, experiment: ATable | None = None, df: pd.DataFrame | None = None,
+    def __init__(self, experiment: Table | None = None, df: pd.DataFrame | None = None,
                  style: str | list[str] | tuple[str, ...] | None = None) -> None:
         """
-        :param experiment: the table whose `get_df()` provides the data (an Experiment or any ATable).
+        :param experiment: the table whose `get_df()` provides the data (an Experiment or any Table).
         :param df: a DataFrame to use instead (e.g., after your own processing with pandas).
         :param style: name of a matplotlib style for all the plots (e.g. "ieee").
         """
