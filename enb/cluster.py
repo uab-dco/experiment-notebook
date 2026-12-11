@@ -35,9 +35,13 @@ The cluster CSV is the same file in every node of the cluster. It has one row pe
 A file in the former format (one row per remote node, with the columns ``head_ip``, ``node_interface`` and
 ``head_interface``) is not read anymore: it raises a ValueError that explains the format above.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/19"
 
+from typing import TYPE_CHECKING
 import concurrent.futures
 import dataclasses
 import ipaddress
@@ -58,6 +62,10 @@ import pandas as pd
 import psutil
 
 import enb
+
+if TYPE_CHECKING:
+    import threading
+    from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 
 REQUIRED_COLUMNS = ("address", "node_ip")
 OPTIONAL_COLUMNS = ("engine", "image", "cpu_limit", "datasets")
@@ -121,8 +129,8 @@ class ClusterNode:
     #: The address advertised by the head (the `node_ip` of the head's row)
     head_ip: str
     engine: str = DEFAULT_NODE_ENGINE
-    image: str = None
-    cpu_limit: int = None
+    image: str | None = None
+    cpu_limit: int | None = None
     #: Regular expression (alternatives joined with `|`) searched in the path of the dataset entries (relative to the
     #: base dataset dir) that the node may run; see enb.parallel_ray.path_matches. Empty or `*`: all of them.
     datasets: str = ".*"
@@ -130,12 +138,12 @@ class ClusterNode:
     detect_engine: bool = False
 
     @property
-    def pattern(self):
+    def pattern(self) -> str:
         """The regular expression of `datasets`."""
         return enb.parallel_ray.normalized_pattern(self.datasets)
 
 
-def script_option_value(script_args, names):
+def script_option_value(script_args: Iterable[str], names: Iterable[str]) -> str | None:
     """Return the value given to any of the option names (e.g. ("--ssh_cluster_csv_path", "--ssh_csv")) in the
     script options, in the forms `--name value` and `--name=value` (the last one wins), or None if not given."""
     value = None
@@ -149,13 +157,13 @@ def script_option_value(script_args, names):
     return value
 
 
-def cluster_csv_path(script_args):
+def cluster_csv_path(script_args: Iterable[str]) -> str | None:
     """Return the absolute path of the cluster CSV selected in the script options, or None."""
     value = script_option_value(script_args, ("--ssh_cluster_csv_path", "--ssh_csv"))
     return os.path.abspath(value) if value else None
 
 
-def absolute_cluster_option(script_args):
+def absolute_cluster_option(script_args: Iterable[str]) -> list[str]:
     """Return the script options with the path of the cluster CSV made absolute (the stages run in a container
     where the working directory is the project, which is not necessarily where the path was written from)."""
     script_args = list(script_args)
@@ -169,7 +177,7 @@ def absolute_cluster_option(script_args):
     return script_args
 
 
-def ray_ports(script_args):
+def ray_ports(script_args: Iterable[str]) -> tuple[int, int]:
     """Return (ray_port, ray_port_count) as selected in the script options, or their defaults."""
     port = script_option_value(script_args, ("--ray_port",))
     count = script_option_value(script_args, ("--ray_port_count",))
@@ -177,7 +185,7 @@ def ray_ports(script_args):
             int(count) if count is not None else int(enb.config.options.ray_port_count))
 
 
-def check_ray_ports(port, count):
+def check_ray_ports(port: int, count: int) -> None:
     """Raise ValueError if the ports port..port+count-1 are not valid or include a reserved one."""
     if port < 1025 or count < 6 or port + count - 1 > 65535:
         raise ValueError(f"Invalid ray ports: {count} ports starting at {port} (at least 6 are needed, "
@@ -196,7 +204,7 @@ class ClusterDefinition:
     nodes: list
 
 
-def local_addresses():
+def local_addresses() -> set[str]:
     """Return the set of the IP addresses (as normalized text) of the network interfaces of this computer."""
     found = set()
     for addresses in psutil.net_if_addrs().values():
@@ -209,7 +217,7 @@ def local_addresses():
     return found
 
 
-def _node_from_row(path, row, columns, head_ip):
+def _node_from_row(path: str, row: Mapping[str, str], columns: Iterable[str], head_ip: str | None) -> ClusterNode:
     """Return the ClusterNode of a row of the table (all its values are text)."""
     values = {c: row[c].strip() for c in columns if c in REQUIRED_COLUMNS + OPTIONAL_COLUMNS}
     empty = [c for c in ("address", "node_ip") if not values.get(c)]
@@ -227,7 +235,7 @@ def _node_from_row(path, row, columns, head_ip):
     return ClusterNode(head_ip=head_ip, **values)
 
 
-def read_cluster(path, addresses=None):
+def read_cluster(path: str, addresses: Collection[str] | None = None) -> ClusterDefinition:
     """Return the :class:`ClusterDefinition` of the cluster CSV (see the module docstring). `addresses` are the
     addresses of this computer, by default those of its network interfaces. Raise ValueError, saying what is wrong,
     if the file cannot be used: in particular, if this computer is not in the file or is in more than one row."""
@@ -283,19 +291,19 @@ def read_cluster(path, addresses=None):
     return ClusterDefinition(head=head, nodes=nodes)
 
 
-def read_cluster_csv(path, addresses=None):
+def read_cluster_csv(path: str, addresses: Collection[str] | None = None) -> list[ClusterNode]:
     """Return the list of the remote :class:`ClusterNode` of the cluster CSV (see `read_cluster`)."""
     return read_cluster(path, addresses).nodes
 
 
-def filters_json(nodes):
+def filters_json(nodes: Iterable[ClusterNode]) -> str | None:
     """Return the JSON text for ENB_CLUSTER_FILTERS (see enb.parallel_ray) or None if no node has a filter."""
     if all(enb.parallel_ray.default_pattern(n.pattern) for n in nodes):
         return None
     return json.dumps([dict(node_ip=n.node_ip, pattern=n.pattern) for n in nodes])
 
 
-def filter_summary(nodes):
+def filter_summary(nodes: Iterable[ClusterNode]) -> list[str]:
     """Return the lines that tell which node runs which dataset entries (empty if all run all of them)."""
     if filters_json(nodes) is None:
         return []
@@ -305,7 +313,7 @@ def filter_summary(nodes):
         for n in nodes]
 
 
-def ufw_rules(nodes, ray_port, ray_port_count):
+def ufw_rules(nodes: Sequence[ClusterNode], ray_port: int, ray_port_count: int) -> list[tuple[str, str]]:
     """Return the list of (where, command) with the ufw rules that allow the traffic between the head and the
     nodes, bound to the address of the peer. `where` is "head" or the address of the node. The commands are to be
     run (with sudo) by the user; they are not run by enb."""
@@ -320,7 +328,7 @@ def ufw_rules(nodes, ray_port, ray_port_count):
     return rules
 
 
-def ufw_message(nodes, ray_port, ray_port_count):
+def ufw_message(nodes: Sequence[ClusterNode], ray_port: int, ray_port_count: int) -> str:
     """Return the text that tells the user which firewall rules are needed, and where to run them."""
     lines = ["enb cluster: if the nodes cannot reach the head (or the head the nodes), allow the traffic between "
              "them, once, by running these commands (enb does not run them):"]
@@ -329,29 +337,29 @@ def ufw_message(nodes, ray_port, ray_port_count):
     return "\n".join(lines)
 
 
-def remote_command(parts):
+def remote_command(parts: Iterable[str]) -> str:
     """Return the shell command line for the remote shell: every part is quoted, except those that are `Raw`."""
     return " ".join(p if isinstance(p, Raw) else shlex.quote(str(p)) for p in parts)
 
 
-def ray_environment(token_path):
+def ray_environment(token_path: str) -> list[str]:
     """Return the options of `<engine> run` (a list of strings) that make ray use the token file at token_path
     (inside the container) and keep it from asking about, or sending, usage statistics."""
     return ["-e", "RAY_AUTH_MODE=token", "-e", f"RAY_AUTH_TOKEN_PATH={token_path}",
             "-e", "RAY_USAGE_STATS_ENABLED=0", "-e", "RAY_USAGE_STATS_PROMPT_ENABLED=0"]
 
 
-def new_ray_token():
+def new_ray_token() -> str:
     """Return a new random authentication token for ray (as ray makes its own: 256 random bits in hex)."""
     return secrets.token_hex(32)
 
 
-def node_token_path(project_dir):
+def node_token_path(project_dir: str) -> str:
     """The path, relative to the home of the user of the node, of the file with the token of the project."""
     return os.path.join(RAY_TOKEN_NODE_DIR, container_name(project_dir))
 
 
-def install_node_token(node, project_dir, token):
+def install_node_token(node: ClusterNode, project_dir: str, token: str) -> None:
     """Write the token in the node (readable only by its user) through ssh, sending it by standard input."""
     path = shlex.quote(node_token_path(project_dir))
     command = f'umask 077 && mkdir -p "$HOME"/{shlex.quote(RAY_TOKEN_NODE_DIR)} && cat > "$HOME"/{path}'
@@ -360,18 +368,19 @@ def install_node_token(node, project_dir, token):
         raise RuntimeError(f"Cannot write the ray token in {node.address} (status {status}): {output.strip()}")
 
 
-def remove_node_token(node, project_dir):
+def remove_node_token(node: ClusterNode, project_dir: str) -> None:
     """Remove the file with the token of the project from the node, if it is there."""
     run_ssh(node, f'rm -f "$HOME"/{shlex.quote(node_token_path(project_dir))}', retries=0)
 
 
-def ssh_command(node, command):
+def ssh_command(node: ClusterNode, command: str) -> list[str]:
     """Return the local command that runs `command` (a string) in the node: ssh is called with the address of the
     node alone (host, port, user and keys come from the user's ssh configuration), never asking anything."""
     return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", node.address, command]
 
 
-def run(command, input_pipe_from=None, input_text=None):
+def run(command: Sequence[str], input_pipe_from: Sequence[str] | None = None,
+        input_text: str | None = None) -> tuple[int, str]:
     """Run a local command, returning (status, output). If input_pipe_from is a command, its output is piped
     into the standard input of command; if input_text is given, it is sent to the standard input instead.
     This is the only place that runs processes."""
@@ -389,7 +398,8 @@ def run(command, input_pipe_from=None, input_text=None):
     return result.returncode, result.stdout
 
 
-def run_ssh(node, command, retries=SSH_RETRIES, retry_seconds=SSH_RETRY_SECONDS):
+def run_ssh(node: ClusterNode, command: str, retries: int = SSH_RETRIES,
+            retry_seconds: float = SSH_RETRY_SECONDS) -> tuple[int, str]:
     """Run `command` in the node by ssh and return (status, output). If ssh itself cannot connect (status 255),
     it is retried a few times, since the link to a node may be down for a while."""
     status, output = run(ssh_command(node, command))
@@ -402,22 +412,22 @@ def run_ssh(node, command, retries=SSH_RETRIES, retry_seconds=SSH_RETRY_SECONDS)
     return status, output
 
 
-def project_key(project_dir):
+def project_key(project_dir: str) -> str:
     """The absolute path of the project with '-' as separator, as in the folder of its container definition."""
     return os.path.abspath(project_dir).replace(os.sep, "-")
 
 
-def container_name(project_dir):
+def container_name(project_dir: str) -> str:
     """The name of the container of the ray node of the project, in the node."""
     return re.sub(r"[^A-Za-z0-9_.-]", "-", "enb-ray" + project_key(project_dir))
 
 
-def remote_project_dir(project_dir):
+def remote_project_dir(project_dir: str) -> str:
     """The folder (relative to the home of the user) of the node where the project is copied."""
     return os.path.join(REMOTE_ROOT, project_key(project_dir))
 
 
-def check_node(node):
+def check_node(node: ClusterNode) -> ClusterNode:
     """Raise RuntimeError, saying what to do, if ssh cannot get in the node or its container engine is missing.
     Return the node, with the engine that it has if it was to be detected (podman, else docker)."""
     status, output = run_ssh(node, "true")
@@ -438,7 +448,7 @@ def check_node(node):
     return node
 
 
-def sync_project(node, project_dir):
+def sync_project(node: ClusterNode, project_dir: str) -> str:
     """Copy the code of the project to the node with rsync, returning the folder, relative to the home of the user
     of the node. Symbolic links are copied as such (they have to work in the node, mounted at the same path)."""
     remote_dir = remote_project_dir(project_dir)
@@ -455,12 +465,12 @@ def sync_project(node, project_dir):
     return remote_dir
 
 
-def node_image(node, image):
+def node_image(node: ClusterNode, image: str) -> str:
     """The name of the image in the node: the one given for it in the cluster CSV, or the project image."""
     return node.image or image
 
 
-def ensure_image(node, local_engine, image):
+def ensure_image(node: ClusterNode, local_engine: str, image: str) -> bool:
     """Make sure the node has the project image, sending it from the host (`<engine> save | ssh <engine> load`)
     unless the node has one with the same id. Nothing is done if the CSV selects an image for the node."""
     if node.image:
@@ -484,7 +494,7 @@ def ensure_image(node, local_engine, image):
     return True
 
 
-def existing_remote_paths(node, paths):
+def existing_remote_paths(node: ClusterNode, paths: Sequence[str]) -> list[str]:
     """Return the subset of `paths` that exist in the node."""
     if not paths:
         return []
@@ -496,24 +506,24 @@ def existing_remote_paths(node, paths):
     return [p for p in paths if p in found]
 
 
-def data_mount_dir(project_dir, path):
+def data_mount_dir(project_dir: str, path: str) -> str:
     """The folder (with the prefix HOME_PREFIX: relative to the home of the user of the node) where `path` of the
     head is mounted with sshfs in the node."""
     return HOME_PREFIX + os.path.join(REMOTE_ROOT, project_key(project_dir) + "-data",
                                       os.path.abspath(path).replace(os.sep, "-"))
 
 
-def _home_mountpoint(project_dir, path):
+def _home_mountpoint(project_dir: str, path: str) -> Raw:
     """The mount point of `path` in the node, as a part of a remote command."""
     return Raw(f'"$HOME"/{shlex.quote(data_mount_dir(project_dir, path)[len(HOME_PREFIX):])}')
 
 
-def sftp_server_path():
+def sftp_server_path() -> str | None:
     """The path of the sftp server of the host, or None."""
     return next((p for p in SFTP_SERVER_CANDIDATES if os.path.exists(p)), None)
 
 
-def mount_data_command(node, project_dir, path):
+def mount_data_command(node: ClusterNode, project_dir: str, path: str) -> list[str]:
     """Return the command (a list) that the host runs to make `path` of the host appear, read only, in the node
     (see mount_data). The host's sftp server (read only) and the node's sshfs talk through ssh, which the host
     initiates (the node does not need to be able to ssh to the host)."""
@@ -523,7 +533,7 @@ def mount_data_command(node, project_dir, path):
             *ssh_command(node, sshfs)]
 
 
-def mount_data(node, project_dir, path):
+def mount_data(node: ClusterNode, project_dir: str, path: str) -> subprocess.Popen:
     """Mount `path` (a folder of the host, e.g. a dataset that does not fit in the node) read only in the node, with
     sshfs through dpipe (package vde2), and return the process that serves it (it has to stay alive). The path
     to use in the node is data_mount_dir(project_dir, path)."""
@@ -556,7 +566,7 @@ def mount_data(node, project_dir, path):
                        f"`mountpoint -q` status {status} in the node. Output of dpipe/ssh: {error_output!r}")
 
 
-def stop_process(process):
+def stop_process(process: subprocess.Popen) -> None:
     """Terminate the (session of the) process started by mount_data."""
     if process is not None and process.poll() is None:
         try:
@@ -566,7 +576,7 @@ def stop_process(process):
         process.wait()
 
 
-def unmount_data(node, project_dir, path):
+def unmount_data(node: ClusterNode, project_dir: str, path: str) -> None:
     """Unmount the folder of `path` in the node, if it is mounted."""
     mountpoint = _home_mountpoint(project_dir, path)
     status, output = run_ssh(node, f"fusermount3 -u {mountpoint} || fusermount -u {mountpoint} || true", retries=0)
@@ -574,8 +584,9 @@ def unmount_data(node, project_dir, path):
         enb.logger.debug(f"enb cluster: cannot unmount {path} in {node.address}: {output.strip()}")
 
 
-def node_start_command(node, image, project_dir, head_port, port_count, mounts=(), resources=None,
-                       object_store_gb=None):
+def node_start_command(node: ClusterNode, image: str, project_dir: str, head_port: int, port_count: int,
+                       mounts: Iterable[tuple[str, str]] = (), resources: Mapping[str, float] | None = None,
+                       object_store_gb: float | None = None) -> str:
     """Return the command line (a string) that the remote shell runs to start the ray node in a detached
     container, with host networking, the same image and /work as in the head, and the given extra mounts, a list of
     (path, container_path) that exist in the node."""
@@ -615,14 +626,16 @@ def node_start_command(node, image, project_dir, head_port, port_count, mounts=(
     return remote_command(parts)
 
 
-def stop_node(node, project_dir):
+def stop_node(node: ClusterNode, project_dir: str) -> None:
     """Remove the ray container of the project in the node, if there is one."""
     status, output = run_ssh(node, remote_command([node.engine, "rm", "-f", container_name(project_dir)]))
     if status != 0:
         enb.logger.debug(f"enb cluster: cannot remove the container of {node.address}: {output.strip()}")
 
 
-def start_node(node, image, project_dir, head_port, port_count, mounts=(), resources=None, object_store_gb=None):
+def start_node(node: ClusterNode, image: str, project_dir: str, head_port: int, port_count: int,
+               mounts: Iterable[tuple[str, str]] = (), resources: Mapping[str, float] | None = None,
+               object_store_gb: float | None = None) -> None:
     """Start the ray node of the project in the node (replacing any previous one) and check that it stays up."""
     stop_node(node, project_dir)
     command = node_start_command(node, image, project_dir, head_port, port_count, mounts, resources,
@@ -640,7 +653,7 @@ def start_node(node, image, project_dir, head_port, port_count, mounts=(), resou
                            f"(see enb run --dry-run).")
 
 
-def wait_for_head(head_ip, port, stop_event, timeout=HEAD_WAIT_SECONDS):
+def wait_for_head(head_ip: str, port: int, stop_event: threading.Event, timeout: float = HEAD_WAIT_SECONDS) -> bool:
     """Wait until the head of ray accepts connections at head_ip:port. Return False if stop_event is set (the
     stage ended) or the timeout expires."""
     deadline = time.time() + timeout
@@ -657,8 +670,9 @@ class Cluster:
     """The remote nodes of a project: prepared once (ssh check, image, code), and started and stopped around
     each stage."""
 
-    def __init__(self, nodes, local_engine, image, project_dir, ray_port, ray_port_count, mounts=(),
-                 forced_mounts=()):
+    def __init__(self, nodes: Iterable[ClusterNode], local_engine: str, image: str, project_dir: str, ray_port: int,
+                 ray_port_count: int, mounts: Iterable[tuple[str, str]] = (),
+                 forced_mounts: Iterable[tuple[str, str]] = ()) -> None:
         # pylint: disable=too-many-arguments
         check_ray_ports(ray_port, ray_port_count)
         self.nodes = list(nodes)
@@ -683,26 +697,26 @@ class Cluster:
         #: Authentication token of ray for this run (see RAY_TOKEN_FILE_NAME)
         self.token = new_ray_token()
 
-    def write_head_token(self):
+    def write_head_token(self) -> None:
         """Write the token in the status folder (readable only by the user), where the stage container reads it."""
         path = os.path.join(self.status_dir, RAY_TOKEN_FILE_NAME)
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(descriptor, "w") as token_file:
             token_file.write(self.token)
 
-    def head_options(self):
+    def head_options(self) -> list[str]:
         """The options of `<engine> run` for the stage container (the head) to authenticate with the token."""
         return ray_environment(f"{STATUS_DIR_IN_CONTAINER}/{RAY_TOKEN_FILE_NAME}")
 
     @property
-    def head_ip(self):
+    def head_ip(self) -> str:
         """The address advertised by the head."""
         return self.nodes[0].head_ip
 
-    def _map(self, function):
+    def _map(self, function: Callable[[ClusterNode], object]) -> list[tuple[ClusterNode, Exception | None]]:
         """Run function(node) for each node, at most MAX_PARALLEL_SSH at a time, returning the list of
         (node, exception or None) in the order of the nodes."""
-        def call(node):
+        def call(node: ClusterNode) -> tuple[ClusterNode, Exception | None]:
             try:
                 function(node)
                 return node, None
@@ -712,11 +726,11 @@ class Cluster:
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(MAX_PARALLEL_SSH, len(self.nodes))) as pool:
             return list(pool.map(call, self.nodes))
 
-    def prepare(self):
+    def prepare(self) -> None:
         """Check the nodes, send the image and copy the code. Raise RuntimeError if any node fails."""
         checked = {}
 
-        def prepare_node(node):
+        def prepare_node(node: ClusterNode) -> None:
             node = checked[node.node_ip] = check_node(node)
             ensure_image(node, self.local_engine, self.image)
             sync_project(node, self.project_dir)
@@ -727,20 +741,20 @@ class Cluster:
         if failures:
             raise RuntimeError("\n".join(f"{node.address}: {ex}" for node, ex in failures))
 
-    def node_resources(self, node):
+    def node_resources(self, node: ClusterNode) -> dict[str, int] | None:
         """The custom ray resources of the node, which make it run only the dataset entries of its filter (None if
         no node has a filter)."""
         if filters_json(self.nodes) is None:
             return None
         return enb.parallel_ray.group_resources(len(self.nodes), self.nodes.index(node))
 
-    def _write_failed_file(self, text, append=False):
+    def _write_failed_file(self, text: str, append: bool = False) -> None:
         """Write (or append) text to the file of the nodes that failed to start, if there is a status dir."""
         if self.status_dir:
             with open(os.path.join(self.status_dir, FAILED_FILE_NAME), "a" if append else "w") as failed_file:
                 failed_file.write(text)
 
-    def dry_run_commands(self):
+    def dry_run_commands(self) -> list[str]:
         """Return the list of the commands, as text, that enb run runs on the host (and in the nodes) for each node,
         for the --dry-run option."""
         lines = []
@@ -768,17 +782,17 @@ class Cluster:
                 resources=self.node_resources(node), object_store_gb=self.object_store_gb))))
         return lines
 
-    def start_when_head_is_up(self):
+    def start_when_head_is_up(self) -> None:
         """In a thread, wait for the head to accept connections and then start the ray node of every cluster node.
         Nodes that cannot start are reported and skipped. Call stop() when the stage ends."""
         self._stop_event = threading.Event()
         self._write_failed_file("")
 
-        def work():
+        def work() -> None:
             if not wait_for_head(self.head_ip, self.ray_port, self._stop_event):
                 return
 
-            def start(node):
+            def start(node: ClusterNode) -> None:
                 present = existing_remote_paths(node, [p for p, _ in self.mounts])
                 mounts = [(p, c) for p, c in self.mounts if p in present]
                 for path, container_path in self.mounts:
@@ -816,14 +830,14 @@ class Cluster:
         self._thread = threading.Thread(target=work, daemon=True)
         self._thread.start()
 
-    def stop(self):
+    def stop(self) -> None:
         """Stop waiting for the head, and remove the ray containers of the nodes."""
         if self._stop_event is not None:
             self._stop_event.set()
         if self._thread is not None:
             self._thread.join()
             self._thread = None
-        def stop_and_forget_token(node):
+        def stop_and_forget_token(node: ClusterNode) -> None:
             remove_node_token(node, self.project_dir)
             stop_node(node, self.project_dir)
 

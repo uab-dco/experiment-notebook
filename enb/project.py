@@ -9,9 +9,13 @@ part of the project: it is stored in the user configuration dir (see :func:`proj
 `enb run` creates it and tells the user to list the Python packages the stage scripts need in the project's
 `dependencies.txt`; `enb clean` removes it together with the image.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/05"
 
+from typing import TYPE_CHECKING
 import ast
 import atexit
 import hashlib
@@ -32,6 +36,10 @@ import urllib.request
 import enb
 import enb.cluster
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+    from typing import Any
+
 RUN_DIR_NAME = "run"
 #: Folder of the user configuration dir (see enb.user_config_dir) where the container definitions are stored
 RUN_ROOT_NAME = "run"
@@ -50,7 +58,7 @@ STAGE_RE = re.compile(r"^(s|stage)(\d+(?:\.\d+)?)_.+\.py$")
 #: s0*, including both s0_foo.py and s0.5_bar.py); a decimal endpoint is an exact boundary.
 STAGE_SELECTOR_RE = re.compile(r"^(?:stage|s)?(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?$")
 
-def project_run_dir(project_dir):
+def project_run_dir(project_dir: str) -> str:
     """Return the folder with the container definition of the project, outside of it: <enb.user_config_dir>/run/
     followed by the absolute path of the project with each path separator replaced by '-', e.g.,
     ~/.config/enb/run/-home-user-my-project (the folder is not created here)."""
@@ -58,7 +66,7 @@ def project_run_dir(project_dir):
     return os.path.join(enb.user_config_dir, RUN_ROOT_NAME, key)
 
 
-def _write_if_missing(path, content, executable=False):
+def _write_if_missing(path: str, content: str | bytes, executable: bool = False) -> bool:
     """Write content (str or bytes) unless path exists. Return True if it was written."""
     if os.path.exists(path):
         enb.logger.debug(f"Keeping existing {path}")
@@ -74,7 +82,7 @@ def _write_if_missing(path, content, executable=False):
 
 # ----------------------------------------------------------------------------------- container files
 
-def _enb_install_info():
+def _enb_install_info() -> dict[str, Any]:
     """Describe how the running enb was installed. Return a dict with key "mode":
     - "pypi": installed from a package index; "requirement" is the version pin.
     - "vcs": installed from a VCS URL; "requirement" is the pip argument.
@@ -105,7 +113,7 @@ def _enb_install_info():
     return dict(mode="pypi", requirement=f"enb=={version}")
 
 
-def _requirements_from_setup(source_root):
+def _requirements_from_setup(source_root: str) -> list[str]:
     """Return the install_requires list of the setup.py of source_root."""
     with open(os.path.join(source_root, "setup.py")) as setup_file:
         text = setup_file.read()
@@ -113,7 +121,7 @@ def _requirements_from_setup(source_root):
     return ast.literal_eval(match.group(1)) if match else []
 
 
-def pinned_dependencies(requirements):
+def pinned_dependencies(requirements: Iterable[str]) -> list[str]:
     """Return the sorted list of `name==version` lines for the requirement strings and, recursively,
     their dependencies, with the versions installed in the running environment. Requirements that
     are not installed are listed without a pin, and a comment line says so."""
@@ -140,7 +148,7 @@ def pinned_dependencies(requirements):
     return lines
 
 
-def merge_dependencies(enb_lines, project_text):
+def merge_dependencies(enb_lines: Iterable[str], project_text: str) -> list[str]:
     """Return the lines of run/dependencies.txt: the pinned dependencies of enb, with those that the project
     file also lists removed (the project's version wins, so pip never sees two conflicting pins), followed
     by the lines of the project's own dependencies.txt. Lines that are not plain requirements (-r, -e, URLs...)
@@ -169,7 +177,7 @@ def merge_dependencies(enb_lines, project_text):
     return kept + [""] + project_lines
 
 
-def _copy_enb_source(source_root, destination):
+def _copy_enb_source(source_root: str, destination: str) -> None:
     """Copy the files needed to install enb from source_root into destination."""
     shutil.rmtree(destination, ignore_errors=True)
     os.makedirs(destination)
@@ -187,7 +195,7 @@ ENB_SOURCE_MARKER_NAME = ".enb_source.marker"
 ENB_SOURCE_TOP_FILES = ("setup.py", "pyproject.toml", "README.md", "LICENSE.txt")
 
 
-def _enb_source_files(source_root):
+def _enb_source_files(source_root: str) -> list[str]:
     """Return the sorted relative paths of the files that _copy_enb_source copies from source_root."""
     paths = [name for name in ENB_SOURCE_TOP_FILES if os.path.isfile(os.path.join(source_root, name))]
     for directory, dirnames, filenames in os.walk(os.path.join(source_root, "enb")):
@@ -197,7 +205,7 @@ def _enb_source_files(source_root):
     return sorted(paths)
 
 
-def _enb_source_fingerprints(source_root):
+def _enb_source_fingerprints(source_root: str) -> tuple[str, str]:
     """Return (fast, content) hashes of the files that _copy_enb_source copies: `fast` from their names, sizes and
     modification times, `content` from their contents."""
     fast, content = hashlib.sha256(), hashlib.sha256()
@@ -213,12 +221,12 @@ def _enb_source_fingerprints(source_root):
     return fast.hexdigest(), content.hexdigest()
 
 
-def _write_enb_source_marker(run_dir, fingerprints):
+def _write_enb_source_marker(run_dir: str, fingerprints: tuple[str, str]) -> None:
     with open(os.path.join(run_dir, ENB_SOURCE_MARKER_NAME), "w") as marker:
         marker.write("\n".join(fingerprints) + "\n")
 
 
-def refresh_enb_source(project_dir):
+def refresh_enb_source(project_dir: str) -> bool:
     """If enb runs from a source tree (an editable or local install) and the container definition of the project
     already has a copy of it (run/enb_src), copy it again when the source changed since it was made, so that the
     image is rebuilt with the enb that is being run, not the one of the first `enb run`. Only a change in the
@@ -246,12 +254,12 @@ def refresh_enb_source(project_dir):
     return changed
 
 
-def _file_sha256(path):
+def _file_sha256(path: str) -> str:
     with open(path, "rb") as input_file:
         return hashlib.sha256(input_file.read()).hexdigest()
 
 
-def _enb_requirements(info):
+def _enb_requirements(info: Mapping[str, Any]) -> list[str]:
     if info["mode"] == "source":
         return _requirements_from_setup(info["source_root"])
     dist_requires = importlib.metadata.distribution("enb").requires \
@@ -259,7 +267,7 @@ def _enb_requirements(info):
     return [r for r in (dist_requires or []) if "extra ==" not in r]
 
 
-def _dependencies_file_text(target_dir, requirements):
+def _dependencies_file_text(target_dir: str, requirements: Iterable[str]) -> str:
     """Return the text of run/dependencies.txt: the pinned requirements of enb followed by the contents of
     the project's dependencies.txt, if there is one."""
     project_dependencies = os.path.join(os.path.abspath(target_dir), DEPENDENCIES_FILE_NAME)
@@ -277,7 +285,7 @@ def _dependencies_file_text(target_dir, requirements):
     return header + "\n".join(dependency_lines) + "\n"
 
 
-def _write_project_dependencies_hash(target_dir):
+def _write_project_dependencies_hash(target_dir: str) -> None:
     """Record the hash of the project's dependencies.txt used to write run/dependencies.txt."""
     project_dependencies = os.path.join(os.path.abspath(target_dir), DEPENDENCIES_FILE_NAME)
     hash_path = os.path.join(project_run_dir(target_dir), PROJECT_DEPENDENCIES_HASH_NAME)
@@ -288,7 +296,7 @@ def _write_project_dependencies_hash(target_dir):
         os.remove(hash_path)
 
 
-def sync_project_dependencies(target_dir="."):
+def sync_project_dependencies(target_dir: str = ".") -> bool:
     """If the project's dependencies.txt is new or changed since run/dependencies.txt was written, write
     run/dependencies.txt again from it (the old one is kept as dependencies.txt.bak). Return True if rewritten."""
     target_dir = os.path.abspath(target_dir)
@@ -314,7 +322,7 @@ def sync_project_dependencies(target_dir="."):
     return True
 
 
-def add_project_pip_modules(modules, source_name, project_dir=None):
+def add_project_pip_modules(modules: Iterable[str], source_name: str, project_dir: str | None = None) -> list[str]:
     """Called by `enb install` after it pip-installs a plugin's `required_pip_modules` into the
     current (bare-metal) environment. If project_dir/dependencies.txt exists (project_dir defaults to
     the current working directory, like `enb run`'s own default), append any of `modules` not already
@@ -349,7 +357,7 @@ def add_project_pip_modules(modules, source_name, project_dir=None):
     return added
 
 
-def create_container_definition(target_dir="."):
+def create_container_definition(target_dir: str = ".") -> bool:
     """Create the Containerfile, dependencies.txt and, if enb is installed from source,
     enb_src with a copy of it. Existing Containerfile and dependencies.txt are kept.
     Return True if the container definition was created now, False if it already existed."""
@@ -396,7 +404,7 @@ def create_container_definition(target_dir="."):
     return True
 
 
-def _dist_installed():
+def _dist_installed() -> bool:
     try:
         importlib.metadata.distribution("enb")
         return True
@@ -406,7 +414,7 @@ def _dist_installed():
 
 # ------------------------------------------------------------------------------------------------ run
 
-def list_stages(project_dir="."):
+def list_stages(project_dir: str = ".") -> list[tuple[float, str]]:
     """Return the list of (number, file name) of the stage scripts of project_dir (`s<x.y>_*.py` or
     `stage<x.y>_*.py`, not both: ValueError), ordered by number (as a float) and then by name."""
     stages, prefixes = [], set()
@@ -421,7 +429,7 @@ def list_stages(project_dir="."):
     return sorted(stages)
 
 
-def touch_stages(project_dir="."):
+def touch_stages(project_dir: str = ".") -> list[tuple[float, str]]:
     """Set the modification time of the stage scripts of project_dir so that it grows in the order in which
     `enb run` executes them: the first stage is the oldest and the last one gets the current time, one second
     apart, so that `ls -tr` lists them in execution order. Return the list of the touched (number, file name)."""
@@ -433,12 +441,12 @@ def touch_stages(project_dir="."):
     return stages
 
 
-def stage_name(script):
+def stage_name(script: str) -> str:
     """The name of a stage, without its number prefix and extension: `search` for `s1_search.py`."""
     return re.sub(r"^(?:stage|s)\d+(?:\.\d+)?_", "", script)[:-len(".py")]
 
 
-def _select_by_stage_name(stages, text):
+def _select_by_stage_name(stages: list[tuple[float, str]], text: str) -> list[tuple[float, str]]:
     """The stages whose name (see :func:`stage_name`) is `text`, or contains it if none is equal to it. If several
     stages have that name, ValueError lists them with their numbers so that the user can choose."""
     text = text[:-len(".py")] if text.endswith(".py") else text
@@ -451,7 +459,7 @@ def _select_by_stage_name(stages, text):
     return matches
 
 
-def select_stages(stages, selector=None):
+def select_stages(stages: list[tuple[float, str]], selector: str | None = None) -> list[tuple[float, str]]:
     """Return the stages (see :func:`list_stages`) selected by selector: None for all of them, a stage selector
     (see :data:`STAGE_SELECTOR_RE`: a number x.y, an optional leading "s" or "stage", and an optional "-number" range;
     e.g. "0"/"s0" selects every substage of group 0, "0-2"/"s0-2" every substage of groups 0 through 2, and
@@ -484,7 +492,7 @@ def select_stages(stages, selector=None):
     return selected
 
 
-def find_engine(requested=None):
+def find_engine(requested: str | None = None) -> str | None:
     """Return the container engine executable: requested, $ENB_CONTAINER_ENGINE, or the first of
     podman and docker found in the PATH. Return None if there is none."""
     for candidate in (requested, os.environ.get("ENB_CONTAINER_ENGINE"), "podman", "docker"):
@@ -493,7 +501,7 @@ def find_engine(requested=None):
     return None
 
 
-def manual_requirements(project_dir):
+def manual_requirements(project_dir: str) -> str:
     """Return a text listing the requirements to run the stages without a container, as read from
     the container definition in project_dir/run (what is not available is omitted)."""
     run_dir = project_run_dir(project_dir)
@@ -520,7 +528,7 @@ def manual_requirements(project_dir):
     return "\n".join(lines)
 
 
-def image_name(project_dir):
+def image_name(project_dir: str) -> str:
     base = re.sub(r"[^a-z0-9_.-]+", "-", os.path.basename(os.path.abspath(project_dir)).lower()).strip("-.")
     return f"enb-run-{base or 'project'}"
 
@@ -547,11 +555,11 @@ SCAN_NOTICE_SECONDS = 3
 DEFAULT_SYMLINK_SCAN_DEPTH = 2
 
 
-def _is_inside(path, directory):
+def _is_inside(path: str, directory: str) -> bool:
     return path == directory or path.startswith(directory.rstrip(os.sep) + os.sep)
 
 
-def symlink_mounts(project_dir, max_depth=DEFAULT_SYMLINK_SCAN_DEPTH):
+def symlink_mounts(project_dir: str, max_depth: int = DEFAULT_SYMLINK_SCAN_DEPTH) -> list[tuple[str, str]]:
     """Return the list of (host_path, container_path) bind mounts needed so that every symlink under project_dir,
     or under an externally mounted directory reached through one, works inside the container, where the project
     is mounted at /work. Each such root (project_dir, and every directory a symlink is mounted to) is searched
@@ -577,7 +585,7 @@ def symlink_mounts(project_dir, max_depth=DEFAULT_SYMLINK_SCAN_DEPTH):
     scan_start = time.time()
     announced = False
 
-    def follow(link_host, link_container):
+    def follow(link_host: str, link_container: str) -> None:
         """Resolve the link whose host location is link_host and container location link_container."""
         try:
             text = os.readlink(link_host)
@@ -603,7 +611,7 @@ def symlink_mounts(project_dir, max_depth=DEFAULT_SYMLINK_SCAN_DEPTH):
         if os.path.isdir(dest_host):
             scan(dest_host, dest_container)
 
-    def scan(root_host, root_container):
+    def scan(root_host: str, root_container: str) -> None:
         """Breadth-first search for symlinks under root_host (depth 0, relative to root_host itself) down to
         max_depth directory levels, resolving each one via follow() (which recurses into a newly mounted
         directory the same way, with its own fresh depth budget). root_host is only scanned once."""
@@ -675,12 +683,12 @@ STEP_RE = re.compile(r"^STEP (\d+)/(\d+): (.*)$")
 MAX_STEP_LINE = 100
 
 
-def short(text, width=MAX_STEP_LINE):
+def short(text: str, width: int = MAX_STEP_LINE) -> str:
     text = " ".join(text.split())
     return text if len(text) <= width else text[:width - 3] + "..."
 
 
-def run_build(command, cwd):
+def run_build(command: Sequence[str], cwd: str) -> int:
     """Run the image build command, reporting through enb.logger: a `verbose` message when the build starts and another when
     the container is ready, and all the output of the build, including one short message per build step
     (`STEP n/m: ...`) and the podman, pip, apt and harmless runc warning lines, at the `debug` level, and, if the build fails, the status and the output of the build (minus HARMLESS_BUILD_OUTPUT_RE)
@@ -712,7 +720,7 @@ def run_build(command, cwd):
 BUILD_HASH_NAME = ".build.sha256"
 
 
-def _enb_src_fingerprint(run_dir):
+def _enb_src_fingerprint(run_dir: str) -> str:
     """Hash of the names, sizes and modification times of the files of run/enb_src (empty string if there is
     none): it changes if the copy of enb is replaced, without reading the (many) files, which is slow on
     remote file systems."""
@@ -732,7 +740,7 @@ def _enb_src_fingerprint(run_dir):
     return digest.hexdigest()
 
 
-def build_inputs_hash(project_dir):
+def build_inputs_hash(project_dir: str) -> str:
     """Hash of what decides the image: run/Containerfile, run/dependencies.txt and (the names, sizes and times of)
     the files of run/enb_src."""
     digest = hashlib.sha256()
@@ -746,20 +754,20 @@ def build_inputs_hash(project_dir):
     return digest.hexdigest()
 
 
-def image_exists(engine, image):
+def image_exists(engine: str, image: str) -> bool:
     command = [engine, "image", "exists", image] if os.path.basename(engine) == "podman" \
         else [engine, "image", "inspect", image]
     return subprocess.call(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
 
 
-def image_id(engine, image):
+def image_id(engine: str, image: str) -> str | None:
     """Return the id of the image of the container engine, or None if there is no such image."""
     result = subprocess.run([engine, "image", "inspect", "--format", "{{.Id}}", image], stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, text=True, check=False)
     return result.stdout.strip() or None if result.returncode == 0 else None
 
 
-def remove_replaced_image(engine, old_id, image):
+def remove_replaced_image(engine: str, old_id: str | None, image: str) -> bool:
     """After a build, remove the previous image of the project (it is left without a name by the new one, and each is
     several GB). It is kept if a container still uses it (`rmi` without force). Return True if it was removed."""
     new_id = image_id(engine, image)
@@ -768,7 +776,7 @@ def remove_replaced_image(engine, old_id, image):
     return subprocess.call([engine, "rmi", old_id], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
 
 
-def build_is_up_to_date(engine, project_dir):
+def build_is_up_to_date(engine: str, project_dir: str) -> bool:
     """True if the image was built from the current Containerfile and dependencies and still exists."""
     try:
         with open(os.path.join(project_run_dir(project_dir), BUILD_HASH_NAME)) as hash_file:
@@ -778,7 +786,7 @@ def build_is_up_to_date(engine, project_dir):
     return stored == build_inputs_hash(project_dir) and image_exists(engine, image_name(project_dir))
 
 
-def write_build_hash(project_dir):
+def write_build_hash(project_dir: str) -> None:
     """Record, right after a successful build, the hash that makes the next `enb run` skip it
     (:func:`build_is_up_to_date`). Written to a temp file and renamed into place (``os.replace`` is atomic on
     the same directory, including on the remote file systems enb supports), and shielded from a Ctrl-C landing
@@ -807,7 +815,7 @@ LOCAL_BUILD_CACHE_ROOT = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.pat
 BUILD_CACHE_MAX_AGE_DAYS = 14
 
 
-def prune_old_build_contexts(max_age_days=BUILD_CACHE_MAX_AGE_DAYS, keep=None):
+def prune_old_build_contexts(max_age_days: float = BUILD_CACHE_MAX_AGE_DAYS, keep: str | None = None) -> int:
     """Remove the local build contexts (each has a copy of enb, over 100 MB) of the projects that were not used by an
     `enb run` for max_age_days days, so that the cache of projects that do not exist anymore does not grow forever.
     `keep` is a directory never removed. Return the number of directories removed."""
@@ -830,7 +838,7 @@ def prune_old_build_contexts(max_age_days=BUILD_CACHE_MAX_AGE_DAYS, keep=None):
     return removed
 
 
-def _copy_if_different(source, destination):
+def _copy_if_different(source: str, destination: str) -> None:
     """Copy source onto destination (creating parent directories as needed) unless destination already has
     the same content, so an unchanged file keeps its local mtime (irrelevant to content-addressed caching,
     but one less write)."""
@@ -840,13 +848,13 @@ def _copy_if_different(source, destination):
     shutil.copy2(source, destination)
 
 
-def local_build_dir(project_dir):
+def local_build_dir(project_dir: str) -> str:
     """Directory where the local build context of the project is staged (see :func:`local_build_context`)."""
     cache_key = image_name(project_dir) + "-" + hashlib.sha256(os.path.abspath(project_dir).encode()).hexdigest()[:12]
     return os.path.join(LOCAL_BUILD_CACHE_ROOT, cache_key)
 
 
-def discard_previous_build(engine, project_dir):
+def discard_previous_build(engine: str | None, project_dir: str) -> None:
     """Remove the image of the project (if the engine is known and has it) and its local build context, so that
     the next build starts from the current run/. Called when run/ is (re)created."""
     shutil.rmtree(local_build_dir(project_dir), ignore_errors=True)
@@ -857,7 +865,7 @@ def discard_previous_build(engine, project_dir):
             subprocess.call([engine, "rmi", "-f", image], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def clean_project(project_dir=".", engine=None):
+def clean_project(project_dir: str = ".", engine: str | None = None) -> str | None:
     """Remove everything `enb run` keeps for the project: its image (if the container engine is found and has it),
     the local build context and the container definition in the user configuration dir. Return the removed
     container definition folder, or None if there was none."""
@@ -876,7 +884,7 @@ def clean_project(project_dir=".", engine=None):
 ENB_IMAGE_HISTORY_RE = re.compile(r"/tmp/dependencies\.txt\b|/opt/enb_src\b")
 
 
-def _engine_output(engine, *args):
+def _engine_output(engine: str, *args: str) -> str:
     """Return the standard output of the container engine. Raise RuntimeError if the command fails."""
     result = subprocess.run([engine, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
     if result.returncode != 0:
@@ -884,13 +892,13 @@ def _engine_output(engine, *args):
     return result.stdout
 
 
-def _list_images(engine):
+def _list_images(engine: str) -> list[tuple[str, ...]]:
     """Return a list of (id, repository, tag) of all the images of the engine, including the intermediate ones."""
     output = _engine_output(engine, "images", "-a", "--no-trunc", "--format", "{{.ID}} {{.Repository}} {{.Tag}}")
     return [tuple(line.split()) for line in output.splitlines() if line.strip()]
 
 
-def remove_all_images(engine):
+def remove_all_images(engine: str) -> tuple[list[str], list[str]]:
     """Remove the images that `enb run` built with the engine for any project: those named enb-run-*, and the
     unnamed ones left by their builds. Images used by a container are kept (`rmi` without force).
     Return (removed, kept), two lists of image names or ids."""
@@ -926,7 +934,7 @@ def remove_all_images(engine):
     return removed, kept + unnamed
 
 
-def _remove_subdirectories(root):
+def _remove_subdirectories(root: str) -> list[str]:
     """Remove the directories inside root and return their paths."""
     try:
         paths = [os.path.join(root, name) for name in sorted(os.listdir(root))]
@@ -938,7 +946,7 @@ def _remove_subdirectories(root):
     return paths
 
 
-def clean_all_projects(engines=None):
+def clean_all_projects(engines: Iterable[str] | None = None) -> dict[str, list[str]]:
     """Remove everything `enb run` keeps on this host for all projects: their images (in every engine given,
     by default every one found), the local build contexts and the container definitions.
     Return a dict with the lists "images", "kept_images", "definitions", "build_contexts" and "errors"."""
@@ -959,7 +967,7 @@ def clean_all_projects(engines=None):
     return result
 
 
-def local_build_context(project_dir):
+def local_build_context(project_dir: str) -> str:
     """Stage run/Containerfile, run/dependencies.txt and run/enb_src (if present) under a local, non-network
     directory, and return its path. `podman build`/`docker build` read every file of the build context to
     decide what can be reused from the layer cache; over a remote file system (e.g. a project mounted with
@@ -1000,7 +1008,7 @@ def local_build_context(project_dir):
     return local_dir
 
 
-def host_ram_bytes():
+def host_ram_bytes() -> int | None:
     """Return the total RAM of the host in bytes, or None if it cannot be determined."""
     try:
         with open("/proc/meminfo") as meminfo:
@@ -1012,7 +1020,7 @@ def host_ram_bytes():
     return None
 
 
-def default_shm_size_args(engine_opts=()):
+def default_shm_size_args(engine_opts: Sequence[str] = ()) -> list[str]:
     """Return the --shm-size argument for `<engine> run`: 90% of the host RAM, which is only a ceiling
     (/dev/shm is RAM-backed and used on demand). The container engines default to 64 MB, too small for
     the row context of big tables. Return [] if the user's engine options already set --shm-size
@@ -1035,7 +1043,7 @@ MEMORY_LIMIT_UNAVAILABLE_MESSAGE = (
     "--engine-opts \"--memory=...\".")
 
 
-def memory_limit_unavailable_reason(engine):
+def memory_limit_unavailable_reason(engine: str) -> str | None:
     """Return None if the container engine can set memory limits for the user, or a short text with the reason why
     it cannot (or why it could not be verified)."""
     if os.path.basename(engine) != "podman":
@@ -1049,7 +1057,7 @@ def memory_limit_unavailable_reason(engine):
     return None if "memory" in controllers else "the memory cgroup controller is not delegated to the user"
 
 
-def host_swap_bytes():
+def host_swap_bytes() -> int:
     """Return the size of the swap of the host in bytes, 0 if there is none or it cannot be read."""
     try:
         with open("/proc/meminfo") as meminfo:
@@ -1061,7 +1069,7 @@ def host_swap_bytes():
     return 0
 
 
-def memory_args(engine, engine_opts=()):
+def memory_args(engine: str, engine_opts: Sequence[str] = ()) -> tuple[list[str], str | None]:
     """Return (args, message): the options of `<engine> run` that protect the host from a stage that uses too much RAM:
     --oom-score-adj (the kernel kills the stage before the services of the host), --memory at
     CONTAINER_MEMORY_FRACTION of the host RAM and --memory-swap at that plus all the swap of the host: what does not fit
@@ -1070,7 +1078,7 @@ def memory_args(engine, engine_opts=()):
     (None otherwise)."""
     opts = list(engine_opts)
 
-    def given(*names):
+    def given(*names: str) -> bool:
         return any(o in names or any(o.startswith(name + "=") for name in names) for o in opts)
 
     args, message = [], None
@@ -1097,7 +1105,7 @@ NVIDIA_TOOLKIT_MESSAGE = (
     "and restart docker. See the enb agent guide, section on GPUs.")
 
 
-def gpu_args(engine, engine_opts=()):
+def gpu_args(engine: str, engine_opts: Sequence[str] = ()) -> tuple[list[str], str | None]:
     """Return (args, message): the options of `<engine> run` that give the container the NVIDIA GPUs,
     and a warning (or None). The GPUs are passed automatically when the host has one and the NVIDIA container
     toolkit is set up: `--device nvidia.com/gpu=all` for podman (needs a readable CDI spec) and `--gpus all` for
@@ -1118,8 +1126,9 @@ def gpu_args(engine, engine_opts=()):
     return [], NVIDIA_TOOLKIT_MESSAGE
 
 
-def run_commands(project_dir, stages, engine, script_args=(), engine_opts=(),
-                 symlink_depth=DEFAULT_SYMLINK_SCAN_DEPTH, mounts=None, extra_args=()):
+def run_commands(project_dir: str, stages: Iterable[tuple[float, str]], engine: str, script_args: Sequence[str] = (),
+                 engine_opts: Sequence[str] = (), symlink_depth: int = DEFAULT_SYMLINK_SCAN_DEPTH,
+                 mounts: Iterable[tuple[str, str]] | None = None, extra_args: Sequence[str] = ()) -> list[list[str]]:
     """Return the list of commands (argument lists) that build the image and run each stage,
     passing script_args to every stage script. engine_opts are extra options of `<engine> run`.
     symlink_depth is passed to :func:`symlink_mounts`, unless mounts (its result) is given.
@@ -1147,7 +1156,7 @@ def run_commands(project_dir, stages, engine, script_args=(), engine_opts=(),
     return commands
 
 
-def _refuse_misplaced_stage(tokens):
+def _refuse_misplaced_stage(tokens: Sequence[str]) -> None:
     """Raise ValueError if the script options (the tokens after the options of `enb run`, which start with '-')
     seem to contain a stage selector or script name after a value that is not an option: the stage goes before
     the script options, and silently running every stage is not what the user meant."""
@@ -1164,7 +1173,7 @@ def _refuse_misplaced_stage(tokens):
         previous_was_value = is_value
 
 
-def split_run_args(tokens):
+def split_run_args(tokens: Iterable[str]) -> tuple[str | None, bool, str | None, list[str], list[str], int | None]:
     """Split the tokens following `enb run` into (engine, dry_run, stage, script_args, engine_opts, symlink_depth).
     engine_opts is the list of extra container engine options given with --engine-opts "<options>". symlink_depth
     is the --symlink-depth value as an int, or None if not given (callers apply DEFAULT_SYMLINK_SCAN_DEPTH).
@@ -1206,7 +1215,7 @@ def split_run_args(tokens):
     return engine, dry_run, stage, tokens, engine_opts, symlink_depth
 
 
-def persistence_mount(project_dir, script_args=()):
+def persistence_mount(project_dir: str, script_args: Sequence[str] = ()) -> tuple[str, str] | None:
     """Return (host_path, container_path) of the persistence dir of the project, which the nodes of a cluster read
     (e.g., the tables of earlier stages) through a read-only mount, or None if the folder does not exist or is outside
     the project. The dir is --persistence_dir (script options or an enb.ini of the project) or `persistence/`."""
@@ -1220,7 +1229,8 @@ def persistence_mount(project_dir, script_args=()):
     return path, os.path.join(CONTAINER_PROJECT_DIR, os.path.relpath(path, project_dir))
 
 
-def _create_cluster(cluster_csv, script_args, engine, project_dir, mounts, dry_run=False):
+def _create_cluster(cluster_csv: str, script_args: Sequence[str], engine: str, project_dir: str,
+                    mounts: list[tuple[str, str]], dry_run: bool = False) -> tuple[enb.cluster.Cluster, list[str]]:
     """Return (cluster, extra_args): the :class:`enb.cluster.Cluster` of the remote nodes defined in the CSV, and the
     options of `<engine> run` that the stages need to be its head (host networking, the address to advertise and the
     CSV itself, mounted read-only at the same path)."""
@@ -1253,7 +1263,8 @@ def _create_cluster(cluster_csv, script_args, engine, project_dir, mounts, dry_r
     return remote_cluster, extra_args
 
 
-def _call_with_cluster(command, project_dir, remote_cluster, first_stage):
+def _call_with_cluster(command: Sequence[str], project_dir: str, remote_cluster: enb.cluster.Cluster,
+                       first_stage: bool) -> int:
     """Run the command of a stage, with the remote nodes of the cluster joining its ray head while it runs."""
     if first_stage:
         remote_cluster.prepare()
@@ -1264,8 +1275,9 @@ def _call_with_cluster(command, project_dir, remote_cluster, first_stage):
         remote_cluster.stop()
 
 
-def run_project(selector=None, project_dir=".", engine=None, dry_run=False, script_args=(), engine_opts=(),
-                symlink_depth=None):
+def run_project(selector: str | None = None, project_dir: str = ".", engine: str | None = None, dry_run: bool = False,
+                script_args: Iterable[str] = (), engine_opts: Sequence[str] = (),
+                symlink_depth: int | None = None) -> int:
     """Run the selected stages of the project in the container. Return the exit status.
     script_args are passed to the script of every selected stage; engine_opts are extra options
     appended to `<engine> run` (e.g. ["--shm-size=8g"]). symlink_depth is passed to
