@@ -5,9 +5,13 @@ produced by :class:`enb.experiment.Experiment` instances) using pyplot.
 See https://miguelinux314.github.io/experiment-notebook/analyzing_data.html
 for detailed help.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2020/01/01"
 
+from typing import TYPE_CHECKING
 import ast
 import contextlib
 import dataclasses
@@ -36,6 +40,17 @@ from enb.config import options
 from enb.experiment import TaskFamily
 from enb._plotjob import FACET_OPTIONS, FacetConfig, PlotConfig, PlotJob, PlotResult, PlotBatchError, PlotJobRunner
 
+if TYPE_CHECKING:
+    from typing import TypeAlias
+    from collections.abc import Callable, Collection, Iterable, Mapping, MutableMapping, Sequence
+    from typing import Any, Literal, TypeVar
+    from enb.reporting import TableProgress
+    _T = TypeVar("_T")
+    _S = TypeVar("_S", bound="AnalyzerSummary")
+    _Columns: TypeAlias = str | Sequence[str | tuple[str, ...]]
+    _GroupBy: TypeAlias = str | Sequence[str] | Sequence[TaskFamily] | Callable
+    _ColumnToProperties: TypeAlias = MutableMapping[str, enb.atable.ColumnProperties]
+
 
 @dataclasses.dataclass(eq=False)
 class PlotRequest:
@@ -45,13 +60,13 @@ class PlotRequest:
     full_df: typing.Any
     target_columns: typing.Any = None
     selected_render_modes: typing.Any = None
-    output_plot_dir: str = None
+    output_plot_dir: str | None = None
     group_by: typing.Any = None
-    reference_group: str = None
-    column_to_properties: dict = None
-    show_global: bool = None
-    show_count: bool = None
-    output_analysis_dir: str = None
+    reference_group: str | tuple | None = None
+    column_to_properties: MutableMapping | None = None
+    show_global: bool | None = None
+    show_count: bool | None = None
+    output_analysis_dir: str | None = None
     render_kwargs: dict = dataclasses.field(default_factory=dict)
     # Per-request attributes that the analyzer sets on itself while analyzing this request (see subclasses)
     analyzer_state: dict = dataclasses.field(default_factory=dict)
@@ -59,12 +74,12 @@ class PlotRequest:
     summary_df: typing.Any = None
     jobs: list = dataclasses.field(default_factory=list)
     results: list = dataclasses.field(default_factory=list)
-    error: BaseException = None
+    error: BaseException | None = None
     # Seconds spent in each stage of this request (keys depend on where it ran, see render_all)
     timings: dict = dataclasses.field(default_factory=dict)
 
     @property
-    def output_paths(self):
+    def output_paths(self) -> list[str]:
         """Paths of the (PDF) figures of this request, once rendered."""
         return [job.output_path for job in self.jobs] or [result.output_path for result in self.results]
 
@@ -80,8 +95,8 @@ class WorkerOutcome:
     """What a worker returns for one request: only the (small) summary frame and the figure results."""
     summary_df: typing.Any = None
     results: list = dataclasses.field(default_factory=list)
-    error: str = None
-    traceback: str = None
+    error: str | None = None
+    traceback: str | None = None
     timings: dict = dataclasses.field(default_factory=dict)
     # Analysis tables written by the worker in a private directory: relative path -> bytes. The main process
     # writes them in request order, so that when several requests write the same file the last one wins,
@@ -90,7 +105,7 @@ class WorkerOutcome:
 
 
 @enb.parallel.parallel()
-def parallel_reduce_and_render(payload_bytes):
+def parallel_reduce_and_render(payload_bytes: bytes) -> WorkerOutcome:
     """Worker: read the needed columns of the shared dataframe, reduce one request (summary, statistics, tables)
     and draw its figures, returning only the summary dataframe (without the plottable data) and the figure results."""
     # pylint: disable=broad-except
@@ -155,7 +170,7 @@ class LatexColumn:
     header: typing.Optional[str] = None
 
 
-def _latex_value(value, fmt):
+def _latex_value(value, fmt: str | Callable[[Any], object]) -> str:
     if callable(fmt):
         return str(fmt(value))
     if fmt == "sci" or str(fmt).startswith("sci:"):
@@ -167,8 +182,9 @@ def _latex_value(value, fmt):
     return format(value, fmt)
 
 
-def write_latex_table(full_df, group_by, columns, output_path, column_to_properties=None, group_name_order=None,
-                      group_header=None):
+def write_latex_table(full_df: pd.DataFrame, group_by: str, columns: Iterable[LatexColumn | tuple],
+                      output_path: str, column_to_properties: Mapping[str, enb.atable.ColumnProperties] | None = None,
+                      group_name_order: Iterable | None = None, group_header: str | None = None) -> str:
     """Write a standalone booktabs `tabular` (no float, no caption: wrap it and \\input it from your document)
     with one row per group of `full_df[group_by]` and one table column per element of `columns`.
 
@@ -189,7 +205,7 @@ def write_latex_table(full_df, group_by, columns, output_path, column_to_propert
             raise ValueError(f"Unknown statistic {col.statistic!r}: use one of {LATEX_TABLE_STATISTICS}.")
     column_to_properties = column_to_properties or {}
 
-    def label_of(name):
+    def label_of(name: str) -> str:
         try:
             return column_to_properties[name].label
         except (KeyError, AttributeError):
@@ -200,7 +216,7 @@ def write_latex_table(full_df, group_by, columns, output_path, column_to_propert
         else sorted(groups, key=lambda n: str(n).lower())
     names = [n for n in names if n in groups]
 
-    def cell(group, col):
+    def cell(group: pd.DataFrame, col: LatexColumn) -> str:
         data = group[col.column]
         if col.statistic == "range":
             low, high = _latex_value(data.min(), col.format), _latex_value(data.max(), col.format)
@@ -223,7 +239,8 @@ def write_latex_table(full_df, group_by, columns, output_path, column_to_propert
     return output_path
 
 
-def render_all(analyzers, strict=False):
+def render_all(analyzers: Iterable[Analyzer | tuple[Analyzer, list[PlotRequest]]],
+               strict: bool = False) -> list[list[pd.DataFrame]]:
     """Render the queued requests of several analyzers at once: compute them and draw all their figures in a single
     parallel batch, with no global state: the queues live in the analyzer instances.
 
@@ -256,13 +273,13 @@ def render_all(analyzers, strict=False):
     main_jobs = []
     all_results = []
 
-    def fail(analyzer, request, message, exception=None):
+    def fail(analyzer: Analyzer, request: PlotRequest, message: str, exception: BaseException | None = None) -> None:
         request.error = exception if exception is not None else RuntimeError(message)
         label = f"{analyzer.__class__.__name__} {request.target_columns}"
         failures.append((label, message))
         enb.logger.error(f"Error analyzing {label}: {message}")
 
-    def reduce_in_main(analyzer, request):
+    def reduce_in_main(analyzer: Analyzer, request: PlotRequest) -> float:
         started = time.perf_counter()
         try:
             # The tables of the request go to its own directory
@@ -512,8 +529,8 @@ class Analyzer(enb.atable.ATable):
     # Set it in analyzers whose custom summaries read other columns.
     share_all_columns = False
 
-    def __init__(self, csv_support_path=None, column_to_properties=None,
-                 progress_report_period=None):
+    def __init__(self, csv_support_path: str | None = None, column_to_properties: _ColumnToProperties | None = None,
+                 progress_report_period: float | None = None) -> None:
         # Analyzers compute their results from the dataframe they are given: they are not stored by default
         super().__init__(csv_support_path=csv_support_path,
                          column_to_properties=column_to_properties,
@@ -533,11 +550,12 @@ class Analyzer(enb.atable.ATable):
                     f"list of available modes ({repr(self.valid_render_modes)}. "
                     f"(self.selected_render_modes = {self.selected_render_modes})")
 
-    def plan(self, full_df, target_columns=None,
-             selected_render_modes=None,
-             output_plot_dir=None, group_by=None, reference_group=None,
-             column_to_properties=None,
-             show_global=None, show_count=None, plot_config=None, output_analysis_dir=None, **render_kwargs):
+    def plan(self, full_df: pd.DataFrame, target_columns: _Columns | None = None,
+             selected_render_modes: str | Collection[str] | None = None, output_plot_dir: str | None = None,
+             group_by: _GroupBy | None = None, reference_group: str | tuple | None = None,
+             column_to_properties: _ColumnToProperties | None = None, show_global: bool | None = None,
+             show_count: bool | None = None, plot_config: PlotConfig | None = None,
+             output_analysis_dir: str | None = None, **render_kwargs) -> PlotRequest:
         """Queue the analysis (and figures) of a dataframe, without computing anything yet.
         Call :meth:`render` (or :func:`enb.aanalysis.render_all`, to include other analyzers)
         to compute all queued requests and draw their figures in parallel. The parameters are those of
@@ -572,7 +590,7 @@ class Analyzer(enb.atable.ATable):
         self._queue.append(request)
         return request
 
-    def render(self):
+    def render(self) -> list[pd.DataFrame]:
         """Compute the analysis of all queued requests, write their tables, draw all their figures in
         parallel (one task per figure, with one progress panel) and empty the queue. Column statistics shared by
         several requests (same dataframe object, grouping and columns) are computed once.
@@ -585,11 +603,11 @@ class Analyzer(enb.atable.ATable):
         """
         return render_all([self])[0]
 
-    def get_df(self, full_df, target_columns,
-               selected_render_modes=None,
-               output_plot_dir=None, group_by=None, reference_group=None,
-               column_to_properties=None,
-               show_global=None, show_count=None, **render_kwargs):
+    def get_df(self, full_df: pd.DataFrame, target_columns: _Columns | None,
+               selected_render_modes: str | Collection[str] | None = None, output_plot_dir: str | None = None,
+               group_by: _GroupBy | None = None, reference_group: str | tuple | None = None,
+               column_to_properties: _ColumnToProperties | None = None, show_global: bool | None = None,
+               show_count: bool | None = None, **render_kwargs) -> pd.DataFrame:
         """
         Analyze a :class:`pandas.DataFrame` instance, optionally producing
         plots, and returning the computed dataframe with the analysis results.
@@ -640,7 +658,7 @@ class Analyzer(enb.atable.ATable):
             column_to_properties=column_to_properties, show_global=show_global, show_count=show_count,
             **render_kwargs))
 
-    def _render_now(self, request):
+    def _render_now(self, request: PlotRequest) -> pd.DataFrame:
         """Take a just planned request out of the queue, render it alone (strictly: its own exception is raised
         if it fails) and return its summary dataframe. Used by :meth:`get_df` and its overrides."""
         self._queue.remove(request)
@@ -649,7 +667,7 @@ class Analyzer(enb.atable.ATable):
         finally:
             enb.logger.info("")
 
-    def __del__(self):
+    def __del__(self) -> None:
         """Warn if the analyzer is destroyed with requests that were planned but never rendered."""
         try:
             pending = len(self.__dict__.get("_queue") or ())
@@ -666,14 +684,14 @@ class Analyzer(enb.atable.ATable):
             pass
         super().__del__()
 
-    def __getstate__(self):
+    def __getstate__(self) -> dict[str, Any]:
         """The queue and the statistics cache are not sent with the analyzer to the workers."""
         state = dict(self.__dict__)
         state["_queue"] = []
         state["_stats_cache"] = None
         return state
 
-    def _normalize_request(self, request):
+    def _normalize_request(self, request: PlotRequest) -> None:
         """Resolve, in the main process, the request arguments that depend on the dataframe or on global options
         (default target columns, a single column name, default output directory), and complete
         column_to_properties for every column of the dataframe (as the analysis always did)."""
@@ -697,7 +715,7 @@ class Analyzer(enb.atable.ATable):
         self._group_levels_as_facets(request)
         self._check_facets(request)
 
-    def _group_levels_as_facets(self, request):
+    def _group_levels_as_facets(self, request: PlotRequest) -> None:
         """If the only render mode is the histogram and group_by has two columns, the second one defines the panels
         (facet_by) and the first one the groups of each panel, which is cleaner than one row per combination. Not done
         with a baseline, with group_layout="flat", with an explicit facet_by or with more than max_facet_count panels."""
@@ -713,7 +731,7 @@ class Analyzer(enb.atable.ATable):
         request.group_by = group_by[0]
         kwargs["facet_by"] = group_by[1]
 
-    def _check_facets(self, request):
+    def _check_facets(self, request: PlotRequest) -> None:
         """Raise a ValueError if the `facet_by` option of the request does not name a column of the dataframe, or
         the column has no values or more distinct values than `max_facet_count`."""
         facet_by = request.render_kwargs.get("facet_by")
@@ -736,7 +754,7 @@ class Analyzer(enb.atable.ATable):
                 f"The facet_by column {facet_by!r} has {count} distinct values, more than the {self.max_facet_count} "
                 f"panels that are allowed (one per value): select a subset with where=, or use another column.")
 
-    def _needed_columns(self, request):
+    def _needed_columns(self, request: PlotRequest) -> set[str] | None:
         """Names of the dataframe columns a worker needs to reduce the request: the target and grouping columns
         (and the task and family columns, if present), or None for all columns (if share_all_columns is True or the
         grouping is a callable). Analyzers whose summaries read other columns must set share_all_columns."""
@@ -762,16 +780,16 @@ class Analyzer(enb.atable.ATable):
         columns.extend(c for c in ("task_name", "family_label") if c in request.full_df.columns)
         return set(columns)
 
-    def _prepare_request(self, request):
+    def _prepare_request(self, request: PlotRequest) -> pd.DataFrame:
         """Hook for subclasses: called before a request is reduced. Return the dataframe to analyze (by default,
         the one passed to plan). Subclasses may set per-request state in self (cleared in
         :meth:`_finish_request`)."""
         return request.full_df
 
-    def _finish_request(self, request):
+    def _finish_request(self, request: PlotRequest) -> None:
         """Hook for subclasses: called after a request was reduced, also if it failed."""
 
-    def _reduce_request(self, request):
+    def _reduce_request(self, request: PlotRequest) -> tuple[pd.DataFrame, list[PlotJob]]:
         """Compute the summary dataframe of a request and write its analysis tables. Return
         (summary_df, list of PlotJob). Figures are not drawn here."""
         # pylint: disable=too-many-arguments
@@ -792,7 +810,8 @@ class Analyzer(enb.atable.ATable):
             self._stats_scope_token = None
             self._finish_request(request)
 
-    def _reduce_facets(self, request, full_df, facet_by, facet_order, render_kwargs):
+    def _reduce_facets(self, request: PlotRequest, full_df: pd.DataFrame, facet_by: str, facet_order: Iterable | None,
+                       render_kwargs: dict[str, Any]) -> tuple[pd.DataFrame, list[PlotJob]]:
         """Like the reduction of a normal request, for the `facet_by` option: the data of each value of that column
         is analyzed on its own (its groups all in one panel), and each figure is one job that holds all the panels.
         Return (summary dataframe of all panels, with their value in the column `facet_value`, list of PlotJob)."""
@@ -830,13 +849,14 @@ class Analyzer(enb.atable.ATable):
                 dict(zip(values, panel_jobs)), facet_by, facet, group_name_order, render_kwargs))
         return pd.concat(summaries), merged_jobs
 
-    def _facet_column_ranges(self, request, full_df, share_x):
+    def _facet_column_ranges(self, request: PlotRequest, full_df: pd.DataFrame, share_x: bool) -> dict:
         """Dict column -> (minimum, maximum) that replaces the range of the data of each panel when the panels are
         analyzed, so that, e.g., all histograms have the same bins. By default, none."""
         # pylint: disable=unused-argument
         return {}
 
-    def _merge_facet_jobs(self, jobs_by_value, facet_by, facet, group_name_order, render_kwargs):
+    def _merge_facet_jobs(self, jobs_by_value: dict[Any, PlotJob], facet_by: str, facet: FacetConfig,
+                          group_name_order: Sequence | None, render_kwargs: dict[str, Any]) -> PlotJob:
         """Combine the jobs that draw the same figure for each value of the facet column into one job with all the
         panels, whose groups are in the same order in all of them, with the limits of the shared axes merged."""
         # pylint: disable=too-many-arguments,too-many-locals
@@ -869,11 +889,12 @@ class Analyzer(enb.atable.ATable):
             facet_column=facet_by, facet=facet, panel_limits=limits, group_name_order=names, y_labels_by_group_name=labels)
         return self._finish_merged_facet_job(merged)
 
-    def _finish_merged_facet_job(self, job):
+    def _finish_merged_facet_job(self, job: PlotJob) -> PlotJob:
         """Hook for subclasses: adjust the job that combines the panels (see :meth:`_merge_facet_jobs`)."""
         return job
 
-    def _apply_group_layout(self, job, levels, column_to_properties):
+    def _apply_group_layout(self, job: PlotJob, levels: _GroupLevels,
+                            column_to_properties: _ColumnToProperties | None) -> None:
         """Distribute the groups of a figure whose `group_by` has several columns (`group_layout="auto"`): in the
         plots with a row per group (boxplot, bars), the rows of a first level value make a cluster, separated from the
         others by a gap and named once, and the color is that of the other levels; in the plots that draw
@@ -956,9 +977,11 @@ class Analyzer(enb.atable.ATable):
                 job.config.combine_groups = True
                 job.config.show_legend = True
 
-    def _reduce_request_df(self, full_df, target_columns, selected_render_modes,
-                           output_plot_dir, group_by, reference_group, column_to_properties,
-                           show_global, show_count, **render_kwargs):
+    def _reduce_request_df(self, full_df: pd.DataFrame, target_columns: _Columns,
+                           selected_render_modes: str | Collection[str] | None, output_plot_dir: str | None,
+                           group_by: _GroupBy | None, reference_group: str | tuple | None,
+                           column_to_properties: _ColumnToProperties | None, show_global: bool | None,
+                           show_count: bool | None, **render_kwargs) -> tuple[pd.DataFrame, list[PlotJob]]:
         # pylint: disable=arguments-differ,too-many-arguments
         group_layout = render_kwargs.pop("group_layout", "auto")
         if group_layout not in ("auto", "flat"):
@@ -1079,16 +1102,17 @@ class Analyzer(enb.atable.ATable):
     def render_all_modes(
             self,
             # Dynamic arguments with every call
-            summary_df, target_columns, output_plot_dir,
-            reference_group, group_by, column_to_properties,
+            summary_df: pd.DataFrame, target_columns: _Columns, output_plot_dir: str | None,
+            reference_group: str | tuple | None, group_by: _GroupBy | None,
+                         column_to_properties: _ColumnToProperties | None,
             # Arguments normalized by the
             # @enb.aanalysis.Analyzer.normalize_parameters, in turn
             # manageable through .ini configuration files via the
             # @enb.config.aini.managed_attributes decorator.
-            selected_render_modes, show_global, show_count,
+            selected_render_modes: str | Collection[str] | None, show_global: bool | None, show_count: bool | None,
             # Rendering options, directly passed to
             # render.render_plds_by_group
-            **render_kwargs):
+            **render_kwargs) -> list[PlotJob]:
         """Build the :class:`enb.aanalysis.PlotJob` of every target mode and column, to be drawn into
         output_plot_dir by :meth:`render`, with file names based on self's class name, the target column and the
         target render mode. Return the list of jobs.
@@ -1135,17 +1159,17 @@ class Analyzer(enb.atable.ATable):
         return plot_jobs
 
     def update_render_kwargs_one_case(
-            self, column_selection, reference_group, render_mode,
+            self, column_selection: str | Sequence, reference_group: str | tuple | None, render_mode: str,
             # Dynamic arguments with every call
-            summary_df, output_plot_dir,
-            group_by, column_to_properties,
+            summary_df: pd.DataFrame, output_plot_dir: str | None,
+            group_by: _GroupBy | None, column_to_properties: _ColumnToProperties | None,
             # Arguments normalized by the
             # @enb.aanalysis.Analyzer.normalize_parameters, in turn manageable
             # through .ini configuration files via the
             # @enb.config.aini.managed_attributes decorator.
-            show_global, show_count,
+            show_global: bool | None, show_count: bool | None,
             # Rendering options, directly passed to plotdata.render_plds_by_group
-            **column_kwargs):
+            **column_kwargs) -> dict[str, Any]:
         """Update column_kwargs with the desired rendering arguments for this
         column and render mode. Return the updated dict.
         """
@@ -1223,7 +1247,7 @@ class Analyzer(enb.atable.ATable):
         return column_kwargs
 
     def update_render_kwargs_reference_group(
-            self, column_kwargs, reference_group):
+            self, column_kwargs: dict[str, Any], reference_group: str | tuple | None) -> None:
         """Update the default render kwargs dir when a reference group
         is selected.
         """
@@ -1263,8 +1287,8 @@ class Analyzer(enb.atable.ATable):
         except KeyError:
             pass
 
-    def get_output_pdf_path(self, column_selection, group_by, reference_group,
-                            output_plot_dir, render_mode):
+    def get_output_pdf_path(self, column_selection: str | Sequence, group_by: _GroupBy | None,
+                            reference_group: str | tuple | None, output_plot_dir: str | None, render_mode: str) -> str:
         """Get the path of the PDF file to be created for a single
         parameter selection.
         """
@@ -1300,12 +1324,10 @@ class Analyzer(enb.atable.ATable):
             (f"-referencegroup__{reference_group}" if reference_group else "") +
             ".pdf")
 
-    def save_analysis_tables(
-            self, group_by, reference_group,
-            selected_render_modes, summary_df, summary_table,
-            target_columns,
-            column_to_properties,
-            **render_kwargs):
+    def save_analysis_tables(self, group_by: _GroupBy | None, reference_group: str | tuple | None,
+                             selected_render_modes: str | Collection[str] | None, summary_df: pd.DataFrame,
+                             summary_table: AnalyzerSummary, target_columns: _Columns,
+                             column_to_properties: _ColumnToProperties | None, **render_kwargs) -> None:
         """Save csv and tex files into enb.config.options.analysis_dir that
         summarize the results of one target_columns element. If
         enb.config.options.analysis_dir is None or empty, no analysis is
@@ -1356,9 +1378,10 @@ class Analyzer(enb.atable.ATable):
                 analysis_output_path[:-4] + ".tex")
 
     @classmethod
-    def normalize_parameters(cls, fun, group_by, column_to_properties,
-                             target_columns, reference_group,
-                             output_plot_dir, selected_render_modes):
+    def normalize_parameters(cls, fun: Callable, group_by: _GroupBy | None,
+                             column_to_properties: _ColumnToProperties | None, target_columns: _Columns,
+                             reference_group: str | tuple | None, output_plot_dir: str | None,
+                             selected_render_modes: str | Collection[str] | None) -> Callable:
         """Optional decorator methods compatible with the Analyzer.get_df
         signature, so that managed attributes are used when
 
@@ -1426,8 +1449,8 @@ class Analyzer(enb.atable.ATable):
         return wrapper
 
     @classmethod
-    def adjust_common_row_axes(cls, column_kwargs, column_selection,
-                               render_mode, summary_df):
+    def adjust_common_row_axes(cls, column_kwargs: dict[str, Any], column_selection: str | Sequence,
+                               render_mode: str, summary_df: pd.DataFrame) -> None:
         """When self.common_group_scale is True, this method is called to
         make all groups (rows) use the same scale.
         """
@@ -1459,8 +1482,9 @@ class Analyzer(enb.atable.ATable):
         if "y_max" not in column_kwargs:
             column_kwargs["y_max"] = global_y_max
 
-    def build_summary_atable(self, full_df, target_columns, reference_group,
-                             group_by, include_all_group, **render_kwargs):
+    def build_summary_atable(self, full_df: pd.DataFrame, target_columns: _Columns, reference_group: str | tuple | None,
+                             group_by: _GroupBy | None, include_all_group: bool | None,
+                             **render_kwargs) -> AnalyzerSummary:
         """Build a :class:`enb.aanalysis.AnalyzerSummary` instance with the
         appropriate columns to perform the intended analysis. See
         :class:`enb.aanalysis.AnalyzerSummary` for documentation on the
@@ -1485,7 +1509,7 @@ class Analyzer(enb.atable.ATable):
             f"Typically, the associated AnalyzerSummary needs to be "
             f"instantiated and returned. See enb.aanalysis.Analyzer's documentation.")
 
-    def get_render_column_name(self, column_selection, selected_render_mode):
+    def get_render_column_name(self, column_selection: str | Sequence, selected_render_mode: str) -> str:
         """Return the canonical name for columns containing plottable data instances.
         """
         # pylint: disable=no-self-use
@@ -1498,8 +1522,9 @@ class AnalyzerSummary(enb.atable.SummaryTable):
     plottable data (when configured to do so).
     """
 
-    def __init__(self, analyzer, full_df, target_columns, reference_group,
-                 group_by, include_all_group, **render_kwargs):
+    def __init__(self, analyzer: Analyzer, full_df: pd.DataFrame, target_columns: _Columns,
+                 reference_group: str | tuple | None, group_by: _GroupBy | None, include_all_group: bool | None,
+                 **render_kwargs) -> None:
         """Dynamically generate the needed analysis columns and any other
         needed attributes for the analysis.
 
@@ -1548,7 +1573,7 @@ class AnalyzerSummary(enb.atable.SummaryTable):
 
         self.apply_reference_bias()
 
-    def add_render_columns(self):
+    def add_render_columns(self) -> list[str]:
         """Add to column_to_properties the list of columns used to compute
         instances from the plotdata module. :return the list of column names
         added in this call:
@@ -1571,8 +1596,9 @@ class AnalyzerSummary(enb.atable.SummaryTable):
                 render_column_names.append(render_column_name)
         return render_column_names
 
-    def compute_target_rows(self, loaded_df, target_df, target_indices, target_columns,
-                            overwrite, progress_tracker=None):
+    def compute_target_rows(self, loaded_df: pd.DataFrame, target_df: pd.DataFrame, target_indices: list,
+                            target_columns: list[str], overwrite: bool | int | None,
+                            progress_tracker: TableProgress | Literal[False] | None = None) -> pd.DataFrame:
         """Summary rows are cheap and few (one per group): they are computed here, in order, in the process
         that reduces the request, instead of in the pool (where each row would get a serialized copy of the
         table, including the dataframe being analyzed, and workers cannot start their own pool anyway)."""
@@ -1599,7 +1625,8 @@ class AnalyzerSummary(enb.atable.SummaryTable):
         result_df.set_index(self.private_index_column, inplace=True)
         return result_df
 
-    def split_groups(self, reference_df=None, include_all_group=None):
+    def split_groups(self, reference_df: pd.DataFrame | None = None,
+                     include_all_group: bool | None = None) -> Iterable[tuple[Any, pd.DataFrame]]:
         try:
             original_group_by = self.group_by
             self.group_by = self.group_by if not is_family_grouping(
@@ -1638,7 +1665,7 @@ class AnalyzerSummary(enb.atable.SummaryTable):
             f"column_selection={repr(column_selection)}, "
             f"render_mode={repr(render_mode)}).")
 
-    def move_render_columns_back(self):
+    def move_render_columns_back(self) -> None:
         """Reorder the column definitions so that rendering columns are
         attempted after any column the subclass may have defined.
         """
@@ -1650,7 +1677,7 @@ class AnalyzerSummary(enb.atable.SummaryTable):
             column_to_properties[k] = self.column_to_properties[k]
         self.column_to_properties = column_to_properties
 
-    def cached_statistics(self, kind, group_label, columns, compute):
+    def cached_statistics(self, kind: str, group_label: object, columns: object, compute: Callable[[], _T]) -> _T:
         """Return `compute()`, reusing the value computed earlier in the same `Analyzer.render` call by another
         request on the same dataframe object, with the same grouping, reference group and render modes (which
         determine the data that is analyzed). `kind` and `columns` identify the statistic. Without a shared
@@ -1673,7 +1700,7 @@ class AnalyzerSummary(enb.atable.SummaryTable):
             value = cache[key] = compute()
         return value
 
-    def apply_reference_bias(self):
+    def apply_reference_bias(self) -> None:
         """By default, no action is performed relative to the presence of a
         reference group, and not bias is introduced in the dataframe.
         Subclasses may overwrite this.
@@ -1684,13 +1711,14 @@ class AnalyzerSummary(enb.atable.SummaryTable):
                 f"but {self.__class__} does not implement "
                 f"its apply_reference_bias method.")
 
-    def remove_nans(self, column_series):
+    def remove_nans(self, column_series: pd.Series) -> pd.Series:
         """Remove the infinite and NaN values from a pd.Series instance.
         """
         # pylint: disable=no-self-use
         return column_series.replace([np.inf, -np.inf], np.nan, inplace=False).infer_objects(copy=False).dropna()
 
-    def remove_nans_and_report(self, column_series, column_name, group_label=None):
+    def remove_nans_and_report(self, column_series: pd.Series, column_name: str,
+                               group_label: object = None) -> pd.Series:
         """Same as remove_nans, but warns (once for each column and group) with the number and the percentage
         of NaN and infinite samples that are discarded. The analysis then continues with the remaining samples.
         """
@@ -1707,7 +1735,7 @@ class AnalyzerSummary(enb.atable.SummaryTable):
         return finite_only_series
 
 
-def is_family_grouping(group_by):
+def is_family_grouping(group_by: object) -> bool:
     """Return True if and only if group_by is an iterable of one or more
     enb.experiment.TaskFamily instances.
     """
@@ -1722,7 +1750,7 @@ class _GroupLevels:
     which is what the summary tables use) and its readable label ("BZIP2 level 5, u16le"), with the value of each
     level."""
 
-    def __init__(self, full_df, columns, separator):
+    def __init__(self, full_df: pd.DataFrame, columns: Iterable[str], separator: str) -> None:
         self.columns = list(columns)
         self.separator = separator
         self.levels, self.keys = {}, {}
@@ -1734,7 +1762,7 @@ class _GroupLevels:
         self.key_of_label = {label: self.keys[raw] for raw, label in self.display.items()}
 
     @classmethod
-    def of(cls, full_df, group_by, separator):
+    def of(cls, full_df: pd.DataFrame, group_by: _GroupBy | None, separator: str) -> _GroupLevels | None:
         """The levels of group_by, or None if it is not a list of two or more column names."""
         if isinstance(group_by, (list, tuple)) and len(group_by) >= 2 and all(isinstance(g, str) for g in group_by) \
                 and all(g in full_df.columns for g in group_by):
@@ -1761,7 +1789,7 @@ class _GroupLevels:
             return self.display.get(str(key), self.separator.join(str(value) for value in key))
         return key
 
-    def render_summary(self, summary_df):
+    def render_summary(self, summary_df: pd.DataFrame) -> pd.DataFrame:
         """A copy of the summary dataframe whose groups are named with their readable labels."""
         labels = [self.display.get(label, label) for label in summary_df["group_label"]]
         summary_df = summary_df.copy()
@@ -1769,7 +1797,7 @@ class _GroupLevels:
         summary_df.index = labels
         return summary_df
 
-    def levels_of(self, label):
+    def levels_of(self, label: str) -> tuple[str, str]:
         """(first level, the other levels joined by the separator) of a group by its readable label."""
         values = next((v for raw, v in self.levels.items() if self.display[raw] == label), None)
         if values is None:
@@ -1781,7 +1809,7 @@ class _GroupLevels:
 CLUSTER_GAP = 0.6
 
 
-def _is_finite_number(value):
+def _is_finite_number(value) -> bool:
     """True if value is a real number that is not NaN or infinite."""
     try:
         return math.isfinite(value)
@@ -1789,12 +1817,12 @@ def _is_finite_number(value):
         return False
 
 
-def _file_safe(value):
+def _file_safe(value: object) -> str:
     """A short version of str(value) that is safe to use in a file name."""
     return re.sub(r"[^\w.=+-]+", "_", str(value))[:60]
 
 
-def _facet_values(series, facet_order=None):
+def _facet_values(series: pd.Series, facet_order: Iterable | None = None) -> list:
     """The values of the facet column, one per panel, in panel order: `facet_order` first (the values that it names
     and the column does not have are ignored with a warning), then the other values in their natural order."""
     present = list(pd.unique(series.dropna()))
@@ -1817,7 +1845,7 @@ def _facet_values(series, facet_order=None):
     return ordered + [v for v in natural if v not in ordered]
 
 
-def get_groupby_str(group_by):
+def get_groupby_str(group_by: _GroupBy | None) -> str:
     """Return a string identifying the group_by method.
     If None, 'None' is returned.
     If a string is passed, it is returned.
@@ -1838,7 +1866,8 @@ def get_groupby_str(group_by):
     raise ValueError(group_by)
 
 
-def _column_properties(column_to_properties, column_name):
+def _column_properties(column_to_properties: Mapping[str, enb.atable.ColumnProperties] | None,
+                       column_name: str) -> enb.atable.ColumnProperties:
     """The ColumnProperties of column_name in column_to_properties, or default ones if there are none."""
     try:
         return column_to_properties[column_name]
@@ -1846,7 +1875,9 @@ def _column_properties(column_to_properties, column_name):
         return enb.atable.ColumnProperties(name=column_name)
 
 
-def _column_label(column_to_properties, column_name, fallback=clean_column_name, errors=(TypeError, KeyError)):
+def _column_label(column_to_properties: Mapping[str, enb.atable.ColumnProperties] | None, column_name: str,
+                  fallback: Callable[[str], str] = clean_column_name,
+                  errors: type[BaseException] | tuple[type[BaseException], ...] = (TypeError, KeyError)) -> str | None:
     """The label of column_name in column_to_properties, or fallback(column_name) if looking it up raises one of
     `errors`. By default, the missing label is the cleaned column name."""
     try:
@@ -1855,7 +1886,8 @@ def _column_label(column_to_properties, column_name, fallback=clean_column_name,
         return fallback(column_name)
 
 
-def _set_default_bar_labels(column_kwargs, column_to_properties, column_selection, reference_group):
+def _set_default_bar_labels(column_kwargs: dict[str, Any], column_to_properties: _ColumnToProperties | None,
+                            column_selection: str | Sequence, reference_group: str | tuple | None) -> None:
     """Unless already in column_kwargs, set the global x label (that of the column, plus the reference group if any)
     and the empty global y label used by the hbar and boxplot modes."""
     if "global_x_label" not in column_kwargs:
@@ -1867,13 +1899,14 @@ def _set_default_bar_labels(column_kwargs, column_to_properties, column_selectio
         column_kwargs["global_y_label"] = ""
 
 
-def _new_summary(summary_class, analyzer, full_df, target_columns, reference_group, group_by, include_all_group):
+def _new_summary(summary_class: type[_S], analyzer: Analyzer, full_df: pd.DataFrame, target_columns: _Columns,
+                 reference_group: str | tuple | None, group_by: _GroupBy | None, include_all_group: bool | None) -> _S:
     """Instantiate the summary table of an analyzer, as done by the build_summary_atable of most analyzers."""
     return summary_class(analyzer=analyzer, full_df=full_df, target_columns=target_columns,
                          reference_group=reference_group, group_by=group_by, include_all_group=include_all_group)
 
 
-def _check_target_column(column_name, full_df, target_columns):
+def _check_target_column(column_name: str, full_df: pd.DataFrame, target_columns: _Columns) -> None:
     """Raise a ValueError if column_name, one of target_columns, is not a column of full_df."""
     if column_name not in full_df.columns:
         raise ValueError(
@@ -1881,13 +1914,14 @@ def _check_target_column(column_name, full_df, target_columns):
             f"Full selection: {repr(target_columns)}")
 
 
-def _check_render_mode(analyzer, render_mode):
+def _check_render_mode(analyzer: Analyzer, render_mode: str) -> None:
     """Raise a ValueError if render_mode is not one of the valid render modes of the analyzer."""
     if render_mode not in analyzer.valid_render_modes:
         raise ValueError(f"Invalid requested render mode {repr(render_mode)}")
 
 
-def _group_avg_tuples(plds_by_group, first_value):
+def _group_avg_tuples(plds_by_group: Mapping[str, list],
+                      first_value: Callable[[list], float]) -> list[tuple[str, float]]:
     """List of (group, first_value(plottable data of the group)), with 0 for the empty groups, where first_value
     raises an IndexError."""
     group_avg_tuples = []
@@ -1900,7 +1934,7 @@ def _group_avg_tuples(plds_by_group, first_value):
     return group_avg_tuples
 
 
-def _render_mode_str(selected_render_modes):
+def _render_mode_str(selected_render_modes: str | Collection[str] | None) -> str:
     """Name of a set of render modes, as used in the analysis table file names."""
     try:
         render_mode_str = "__".join(sorted(selected_render_modes))
@@ -1909,7 +1943,8 @@ def _render_mode_str(selected_render_modes):
     return render_mode_str
 
 
-def _analysis_csv_path(analyzer, column_selection, group_by, reference_group, render_mode):
+def _analysis_csv_path(analyzer: Analyzer, column_selection: str | Sequence, group_by: _GroupBy | None,
+                       reference_group: str | tuple | None, render_mode: str) -> str:
     """Path of the csv file with the analysis table of a column selection and render mode (the tex file of the
     same table only differs in the extension), in options.analysis_dir."""
     return analyzer.get_output_pdf_path(
@@ -1917,7 +1952,7 @@ def _analysis_csv_path(analyzer, column_selection, group_by, reference_group, re
         output_plot_dir=options.analysis_dir, render_mode=render_mode)[:-4] + ".csv"
 
 
-def _set_group_row_axis(column_kwargs):
+def _set_group_row_axis(column_kwargs: dict[str, Any]) -> None:
     """Set the ticks, labels and limits of the y axis of the hbar and boxplot modes, which show one row per group."""
     column_kwargs["y_tick_list"] = list(
         range(len(column_kwargs["pds_by_group_name"])))
@@ -1933,7 +1968,9 @@ def _set_group_row_axis(column_kwargs):
     column_kwargs["show_legend"] = False
 
 
-def _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_name, axis, is_difference=False):
+def _set_default_axis_limits(column_kwargs: dict[str, Any], summary_df: pd.DataFrame,
+                             column_to_properties: _ColumnToProperties | None, column_name: str, axis: str,
+                             is_difference: bool = False) -> None:
     """Unless they are already in column_kwargs, set its `<axis>_min` and `<axis>_max` entries to the plot_min and
     plot_max of the column in column_to_properties, or else to the minimum and maximum found in summary_df.
     With `is_difference` (the axis shows differences to a baseline) the limits of the column do not apply."""
@@ -1986,11 +2023,11 @@ class ScalarNumericAnalyzer(Analyzer):
     show_individual_samples = False
 
     def update_render_kwargs_one_case(
-            self, column_selection, reference_group, render_mode,
-            summary_df, output_plot_dir,
-            group_by, column_to_properties,
-            show_global, show_count,
-            **column_kwargs):
+            self, column_selection: str | Sequence, reference_group: str | tuple | None, render_mode: str,
+            summary_df: pd.DataFrame, output_plot_dir: str | None,
+            group_by: _GroupBy | None, column_to_properties: _ColumnToProperties | None,
+            show_global: bool | None, show_count: bool | None,
+            **column_kwargs) -> dict[str, Any]:
         """Update column_kwargs with the desired rendering arguments for this column
         and render mode. Return the updated dict.
         """
@@ -2059,12 +2096,12 @@ class ScalarNumericAnalyzer(Analyzer):
             show_global=show_global, show_count=show_count, **column_kwargs)
 
     def update_render_kwargs_one_case_histogram(
-            self, column_selection,
-            reference_group, render_mode,
-            summary_df, output_plot_dir,
-            group_by, column_to_properties,
-            show_global, show_count,
-            **column_kwargs):
+            self, column_selection: str | Sequence,
+            reference_group: str | tuple | None, render_mode: str,
+            summary_df: pd.DataFrame, output_plot_dir: str | None,
+            group_by: _GroupBy | None, column_to_properties: _ColumnToProperties | None,
+            show_global: bool | None, show_count: bool | None,
+            **column_kwargs) -> dict[str, Any]:
         """Update rendering kwargs (e.g., labels) specifically for the
         histogram mode.
         """
@@ -2151,12 +2188,12 @@ class ScalarNumericAnalyzer(Analyzer):
         return column_kwargs
 
     def update_render_kwargs_one_case_hbar(
-            self, column_selection,
-            reference_group, render_mode,
-            summary_df, output_plot_dir,
-            group_by, column_to_properties,
-            show_global, show_count,
-            **column_kwargs):
+            self, column_selection: str | Sequence,
+            reference_group: str | tuple | None, render_mode: str,
+            summary_df: pd.DataFrame, output_plot_dir: str | None,
+            group_by: _GroupBy | None, column_to_properties: _ColumnToProperties | None,
+            show_global: bool | None, show_count: bool | None,
+            **column_kwargs) -> dict[str, Any]:
         """Update rendering kwargs (e.g., labels) specifically for the hbarmode.
         """
         # pylint: disable=too-many-arguments,unused-argument,too-many-locals
@@ -2198,12 +2235,12 @@ class ScalarNumericAnalyzer(Analyzer):
         return column_kwargs
 
     def update_render_kwargs_one_case_boxplot(
-            self, column_selection,
-            reference_group, render_mode,
-            summary_df, output_plot_dir,
-            group_by, column_to_properties,
-            show_global, show_count,
-            **column_kwargs):
+            self, column_selection: str | Sequence,
+            reference_group: str | tuple | None, render_mode: str,
+            summary_df: pd.DataFrame, output_plot_dir: str | None,
+            group_by: _GroupBy | None, column_to_properties: _ColumnToProperties | None,
+            show_global: bool | None, show_count: bool | None,
+            **column_kwargs) -> dict[str, Any]:
         """Update rendering kwargs (e.g., labels) specifically for the
         boxplot mode.
         """
@@ -2250,7 +2287,7 @@ class ScalarNumericAnalyzer(Analyzer):
 
         return column_kwargs
 
-    def _facet_column_ranges(self, request, full_df, share_x):
+    def _facet_column_ranges(self, request: PlotRequest, full_df: pd.DataFrame, share_x: bool) -> dict:
         """With shared x axes, the histograms of all the panels use the same bins: those of the range of the whole
         column."""
         modes = request.selected_render_modes
@@ -2264,7 +2301,7 @@ class ScalarNumericAnalyzer(Analyzer):
                     ranges[column] = (finite.min(), finite.max())
         return ranges
 
-    def _finish_merged_facet_job(self, job):
+    def _finish_merged_facet_job(self, job: PlotJob) -> PlotJob:
         """Boxplots and horizontal bars show one row per group: the position of each group is the same in all the
         panels, and their axis shows all the groups."""
         if job.render_mode not in ("boxplot", "hbar"):
@@ -2287,12 +2324,12 @@ class ScalarNumericAnalyzer(Analyzer):
         return job
 
     def update_render_kwargs_one_case_cdf(
-            self, column_selection,
-            reference_group, render_mode,
-            summary_df, output_plot_dir,
-            group_by, column_to_properties,
-            show_global, show_count,
-            **column_kwargs):
+            self, column_selection: str | Sequence,
+            reference_group: str | tuple | None, render_mode: str,
+            summary_df: pd.DataFrame, output_plot_dir: str | None,
+            group_by: _GroupBy | None, column_to_properties: _ColumnToProperties | None,
+            show_global: bool | None, show_count: bool | None,
+            **column_kwargs) -> dict[str, Any]:
         """Update rendering kwargs specifically for the cdf mode: all groups in one subplot, one empirical
         cumulative distribution curve (fraction of samples <= x) per group, y between 0 and 1.
         """
@@ -2312,8 +2349,9 @@ class ScalarNumericAnalyzer(Analyzer):
                     pds.append(plotdata.VerticalLine(x_position=0, alpha=0.3, color="black"))
         return column_kwargs
 
-    def build_summary_atable(self, full_df, target_columns, reference_group,
-                             group_by, include_all_group, **render_kwargs):
+    def build_summary_atable(self, full_df: pd.DataFrame, target_columns: _Columns, reference_group: str | tuple | None,
+                             group_by: _GroupBy | None, include_all_group: bool | None,
+                             **render_kwargs) -> ScalarNumericSummary:
         """Dynamically build a SummaryTable instance for scalar value analysis.
         """
         # pylint: disable=too-many-arguments
@@ -2335,8 +2373,9 @@ class ScalarNumericSummary(AnalyzerSummary):
     from all values when generating the plot.
     """
 
-    def __init__(self, analyzer, full_df, target_columns, reference_group,
-                 group_by, include_all_group):
+    def __init__(self, analyzer: Analyzer, full_df: pd.DataFrame, target_columns: _Columns,
+                 reference_group: str | tuple | None, group_by: _GroupBy | None,
+                 include_all_group: bool | None) -> None:
         # pylint: disable=too-many-arguments
         AnalyzerSummary.__init__(
             self=self,
@@ -2368,7 +2407,7 @@ class ScalarNumericSummary(AnalyzerSummary):
 
         self.move_render_columns_back()
 
-    def apply_reference_bias(self):
+    def apply_reference_bias(self) -> None:
         """Compute the average value of the reference group for each target
         column and subtract it from the dataframe being analyzed. If not
         reference group is present, no action is performed.
@@ -2400,7 +2439,7 @@ class ScalarNumericSummary(AnalyzerSummary):
         else:
             self.reference_avg_by_column = None
 
-    def add_scalar_description_columns(self, column_name):
+    def add_scalar_description_columns(self, column_name: str) -> None:
         """Add the scalar description columns for a given column_name in the
         |DataFrame| instance being analyzed.
         """
@@ -2425,7 +2464,7 @@ class ScalarNumericSummary(AnalyzerSummary):
         for stat, value in stat_dict.items():
             row[f"{column_name}_{stat}"] = value
 
-    def numeric_series_to_stat_dict(self, series: pd.Series, group_label: str = None):
+    def numeric_series_to_stat_dict(self, series: pd.Series, group_label: str | None = None) -> dict[str, Any]:
         """Convert a series of numeric data into a dictionary of
         stats ('avg', 'min', 'max', 'std', 'count').
 
@@ -2476,7 +2515,7 @@ class ScalarNumericSummary(AnalyzerSummary):
 
         return stat_dict
 
-    def _warn_no_finite_data(self, render_mode, column_name, group_label):
+    def _warn_no_finite_data(self, render_mode: str, column_name: str, group_label: object) -> None:
         """Warn that a group has no finite data in a column: no plottable data is produced for it."""
         enb.logger.warn(
             f"{self.__class__.__name__}, {render_mode}: "
@@ -2808,11 +2847,11 @@ class TwoNumericAnalyzer(Analyzer):
     show_linear_regression = False
 
     def update_render_kwargs_one_case(
-            self, column_selection, reference_group, render_mode,
-            summary_df, output_plot_dir,
-            group_by, column_to_properties,
-            show_global, show_count,
-            **column_kwargs):
+            self, column_selection: str | Sequence, reference_group: str | tuple | None, render_mode: str,
+            summary_df: pd.DataFrame, output_plot_dir: str | None,
+            group_by: _GroupBy | None, column_to_properties: _ColumnToProperties | None,
+            show_global: bool | None, show_count: bool | None,
+            **column_kwargs) -> dict[str, Any]:
         # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
         # Update common rendering kwargs, including the 'pds_by_group_name'
         # entry with the data to be plotted
@@ -2872,15 +2911,17 @@ class TwoNumericAnalyzer(Analyzer):
 
         return column_kwargs
 
-    def build_summary_atable(self, full_df, target_columns, reference_group,
-                             group_by, include_all_group, **render_kwargs):
+    def build_summary_atable(self, full_df: pd.DataFrame, target_columns: _Columns, reference_group: str | tuple | None,
+                             group_by: _GroupBy | None, include_all_group: bool | None,
+                             **render_kwargs) -> TwoNumericSummary:
         # pylint: disable=too-many-arguments
         return _new_summary(TwoNumericSummary, self, full_df, target_columns, reference_group, group_by,
                             include_all_group)
 
-    def save_analysis_tables(
-            self, group_by, reference_group, selected_render_modes, summary_df,
-            summary_table, target_columns, column_to_properties, **render_kwargs):
+    def save_analysis_tables(self, group_by: _GroupBy | None, reference_group: str | tuple | None,
+                             selected_render_modes: str | Collection[str] | None, summary_df: pd.DataFrame,
+                             summary_table: AnalyzerSummary, target_columns: _Columns,
+                             column_to_properties: _ColumnToProperties | None, **render_kwargs) -> None:
         """Save csv and tex files into enb.config.options.analysis_dir that
         summarize the results of one target_columns element. If
         enb.config.options.analysis_dir is None or empty, no analysis is
@@ -2935,8 +2976,9 @@ class TwoNumericSummary(ScalarNumericSummary):
     correlation metrics for each pair of columns.
     """
 
-    def __init__(self, analyzer, full_df, target_columns, reference_group,
-                 group_by, include_all_group):
+    def __init__(self, analyzer: Analyzer, full_df: pd.DataFrame, target_columns: _Columns,
+                 reference_group: str | tuple | None, group_by: _GroupBy | None,
+                 include_all_group: bool | None) -> None:
         # pylint: disable=too-many-arguments,non-parent-init-called
         # pylint: disable=super-init-not-called
         AnalyzerSummary.__init__(
@@ -2975,7 +3017,7 @@ class TwoNumericSummary(ScalarNumericSummary):
 
         self.move_render_columns_back()
 
-    def apply_reference_bias(self):
+    def apply_reference_bias(self) -> None:
         """If a reference group is selected, subtract the reference_group's
         average values from all groups, so that reference_group becomes the baseline.
 
@@ -3007,7 +3049,7 @@ class TwoNumericSummary(ScalarNumericSummary):
         else:
             self.reference_avg_by_column = None
 
-    def apply_reference_bias_line(self):
+    def apply_reference_bias_line(self) -> None:
         """Make the reference group the baseline (if one is selected).
         For each x value, subtract the reference group's average value of each y column.
 
@@ -3074,7 +3116,7 @@ class TwoNumericSummary(ScalarNumericSummary):
             raise ValueError(f"Cannot find {self.reference_group} "
                              f"among defined groups ({found_groups_str})")
 
-    def apply_reference_bias_scatter(self):
+    def apply_reference_bias_scatter(self) -> None:
         """Subtract the reference group's average value of all requested x and y columns.
         """
         if self.reference_group is None:
@@ -3108,7 +3150,7 @@ class TwoNumericSummary(ScalarNumericSummary):
             raise ValueError(f"Cannot find {self.reference_group} "
                              f"among defined groups ({found_groups_str})")
 
-    def add_twoscalar_description_columns(self, column_names):
+    def add_twoscalar_description_columns(self, column_names: Sequence[str]) -> None:
         """Add columns that compute several statistics considering two
         columns jointly, e.g., their correlation.
         """
@@ -3133,7 +3175,7 @@ class TwoNumericSummary(ScalarNumericSummary):
         _self, group_label, row = args
         x_column_name, y_column_name = kwargs["column_selection"]
 
-        def compute():
+        def compute() -> dict[str, float]:
             full_series_x = _self.label_to_df[group_label][x_column_name]
             finite_series_x = self.remove_nans(full_series_x)
             full_series_y = _self.label_to_df[group_label][y_column_name]
@@ -3330,10 +3372,10 @@ class DictNumericAnalyzer(Analyzer):
     # requests are always reduced in the main process.
     serial_summary = True
 
-    def __init__(self, csv_support_path=None,
-                 column_to_properties=None,
-                 progress_report_period=None,
-                 combine_keys_callable=None):
+    def __init__(self, csv_support_path: str | None = None,
+                 column_to_properties: _ColumnToProperties | None = None,
+                 progress_report_period: float | None = None,
+                 combine_keys_callable: Callable | None = None) -> None:
         """
         :param csv_support_path: support path where results are to be stored.
           If None, results are not automatically made persistent.
@@ -3352,14 +3394,11 @@ class DictNumericAnalyzer(Analyzer):
         # Overwritten with every analyzed request (see _prepare_request)
         self.column_name_to_keys = {}
 
-    def plan(self, full_df, target_columns,
-             selected_render_modes=None,
-             output_plot_dir=None, group_by=None, reference_group=None,
-             column_to_properties=None,
-             show_global=None,
-             show_count=None,
-             key_to_x=None,
-             **render_kwargs):
+    def plan(self, full_df: pd.DataFrame, target_columns: _Columns,
+             selected_render_modes: str | Collection[str] | None = None, output_plot_dir: str | None = None,
+             group_by: _GroupBy | None = None, reference_group: str | tuple | None = None,
+             column_to_properties: _ColumnToProperties | None = None, show_global: bool | None = None,
+             show_count: bool | None = None, key_to_x: Mapping | None = None, **render_kwargs) -> PlotRequest:
         """Queue the analysis of columns containing dictionaries with numeric data
         (see :meth:`enb.aanalysis.Analyzer.plan`; `get_df` accepts the same parameters).
 
@@ -3394,14 +3433,11 @@ class DictNumericAnalyzer(Analyzer):
         request.analyzer_state["key_to_x"] = dict(key_to_x) if key_to_x is not None else None
         return request
 
-    def get_df(self, full_df, target_columns,
-               selected_render_modes=None,
-               output_plot_dir=None, group_by=None, reference_group=None,
-               column_to_properties=None,
-               show_global=None,
-               show_count=None,
-               key_to_x=None,
-               **render_kwargs):
+    def get_df(self, full_df: pd.DataFrame, target_columns: _Columns,
+               selected_render_modes: str | Collection[str] | None = None, output_plot_dir: str | None = None,
+               group_by: _GroupBy | None = None, reference_group: str | tuple | None = None,
+               column_to_properties: _ColumnToProperties | None = None, show_global: bool | None = None,
+               show_count: bool | None = None, key_to_x: Mapping | None = None, **render_kwargs) -> pd.DataFrame:
         """Analyze and plot columns containing dictionaries with numeric data
         (:meth:`plan` followed by the rendering of that single request; the parameters are those of :meth:`plan`).
 
@@ -3414,7 +3450,7 @@ class DictNumericAnalyzer(Analyzer):
             column_to_properties=column_to_properties, show_global=show_global, show_count=show_count,
             key_to_x=key_to_x, **render_kwargs))
 
-    def _prepare_request(self, request):
+    def _prepare_request(self, request: PlotRequest) -> pd.DataFrame:
         """Combine the keys of the dictionaries (once, so that the key_to_x mapping is shared across all
         groups) and set the per-request state used while analyzing and rendering."""
         # pylint: disable=attribute-defined-outside-init
@@ -3438,11 +3474,11 @@ class DictNumericAnalyzer(Analyzer):
             self.column_name_to_keys[column_name] = sorted(self.column_name_to_keys[column_name])
         return combined_df
 
-    def _finish_request(self, request):
+    def _finish_request(self, request: PlotRequest) -> None:
         # pylint: disable=attribute-defined-outside-init
         self.key_to_x = None
 
-    def key_positions(self, column_name, keys):
+    def key_positions(self, column_name: str, keys: Iterable) -> list:
         """The x values where the given keys of the column are plotted (see key_to_x and x_by_key_value)."""
         if self.key_to_x:
             return [self.key_to_x[k] for k in keys]
@@ -3453,11 +3489,11 @@ class DictNumericAnalyzer(Analyzer):
         return [position[k] for k in keys]
 
     def update_render_kwargs_one_case(
-            self, column_selection, reference_group, render_mode,
-            summary_df, output_plot_dir,
-            group_by, column_to_properties,
-            show_global, show_count,
-            **column_kwargs):
+            self, column_selection: str | Sequence, reference_group: str | tuple | None, render_mode: str,
+            summary_df: pd.DataFrame, output_plot_dir: str | None,
+            group_by: _GroupBy | None, column_to_properties: _ColumnToProperties | None,
+            show_global: bool | None, show_count: bool | None,
+            **column_kwargs) -> dict[str, Any]:
         # pylint: disable=too-many-arguments
         # Update common rendering kwargs
         column_kwargs = super().update_render_kwargs_one_case(
@@ -3502,8 +3538,9 @@ class DictNumericAnalyzer(Analyzer):
 
         return column_kwargs
 
-    def build_summary_atable(self, full_df, target_columns, reference_group,
-                             group_by, include_all_group, **render_kwargs):
+    def build_summary_atable(self, full_df: pd.DataFrame, target_columns: _Columns, reference_group: str | tuple | None,
+                             group_by: _GroupBy | None, include_all_group: bool | None,
+                             **render_kwargs) -> DictNumericSummary:
         # pylint: disable=too-many-arguments
         return _new_summary(DictNumericSummary, self, full_df, target_columns, reference_group, group_by,
                             include_all_group)
@@ -3513,8 +3550,9 @@ class DictNumericSummary(AnalyzerSummary):
     """Summary table for the DictNumericAnalyzer.
     """
 
-    def __init__(self, analyzer, full_df, target_columns, reference_group,
-                 group_by, include_all_group):
+    def __init__(self, analyzer: Analyzer, full_df: pd.DataFrame, target_columns: _Columns,
+                 reference_group: str | tuple | None, group_by: _GroupBy | None,
+                 include_all_group: bool | None) -> None:
         # pylint: disable=too-many-arguments
         AnalyzerSummary.__init__(
             self=self, analyzer=analyzer, full_df=full_df,
@@ -3537,7 +3575,7 @@ class DictNumericSummary(AnalyzerSummary):
         self.add_group_description_columns()
         self.move_render_columns_back()
 
-    def add_group_description_columns(self):
+    def add_group_description_columns(self) -> None:
         """Add several columns that compute basic (scalar) numerical stats
         including min, max, avg, standard deviation and median.
         """
@@ -3718,11 +3756,11 @@ class ScalarNumeric2DAnalyzer(ScalarNumericAnalyzer):
     bad_data_color = "magenta"
 
     def update_render_kwargs_one_case(
-            self, column_selection, reference_group, render_mode,
-            summary_df, output_plot_dir,
-            group_by, column_to_properties,
-            show_global, show_count,
-            **column_kwargs):
+            self, column_selection: str | Sequence, reference_group: str | tuple | None, render_mode: str,
+            summary_df: pd.DataFrame, output_plot_dir: str | None,
+            group_by: _GroupBy | None, column_to_properties: _ColumnToProperties | None,
+            show_global: bool | None, show_count: bool | None,
+            **column_kwargs) -> dict[str, Any]:
         # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
         # pylint: disable=too-many-statements
         column_kwargs = Analyzer.update_render_kwargs_one_case(
@@ -3827,8 +3865,9 @@ class ScalarNumeric2DAnalyzer(ScalarNumericAnalyzer):
 
         return column_kwargs
 
-    def build_summary_atable(self, full_df, target_columns, reference_group,
-                             group_by, include_all_group, **render_kwargs):
+    def build_summary_atable(self, full_df: pd.DataFrame, target_columns: _Columns, reference_group: str | tuple | None,
+                             group_by: _GroupBy | None, include_all_group: bool | None,
+                             **render_kwargs) -> ScalarNumeric2DSummary:
         """Dynamically build a SummaryTable instance for scalar value analysis.
         """
         # pylint: disable=too-many-arguments
@@ -3840,8 +3879,9 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
     """Compute the numerical summaries for a :class:`ScalarNumeric2DAnalyzer`.
     """
 
-    def __init__(self, analyzer, full_df, target_columns, reference_group,
-                 group_by, include_all_group):
+    def __init__(self, analyzer: Analyzer, full_df: pd.DataFrame, target_columns: _Columns,
+                 reference_group: str | tuple | None, group_by: _GroupBy | None,
+                 include_all_group: bool | None) -> None:
         # pylint: disable=too-many-arguments,
         # pylint: disable=non-parent-init-called,super-init-not-called
         AnalyzerSummary.__init__(
@@ -3882,7 +3922,7 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
 
         self.move_render_columns_back()
 
-    def apply_reference_bias(self):
+    def apply_reference_bias(self) -> None:
         """Compute the average value of the reference group for each target
         column and subtract it from the dataframe being analyzed. If not
         reference group is present, no action is performed.
@@ -4017,11 +4057,11 @@ class ScalarNumeric3DAnalyzer(Analyzer):
     show_points = False
 
     def update_render_kwargs_one_case(
-            self, column_selection, reference_group, render_mode,
-            summary_df, output_plot_dir,
-            group_by, column_to_properties,
-            show_global, show_count,
-            **column_kwargs):
+            self, column_selection: str | Sequence, reference_group: str | tuple | None, render_mode: str,
+            summary_df: pd.DataFrame, output_plot_dir: str | None,
+            group_by: _GroupBy | None, column_to_properties: _ColumnToProperties | None,
+            show_global: bool | None, show_count: bool | None,
+            **column_kwargs) -> dict[str, Any]:
         # pylint: disable=too-many-arguments
         column_kwargs = super().update_render_kwargs_one_case(
             column_selection=column_selection, reference_group=reference_group, render_mode=render_mode,
@@ -4058,7 +4098,7 @@ class ScalarNumeric3DAnalyzer(Analyzer):
         _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, y_column, "y")
         return column_kwargs
 
-    def check_options(self):
+    def check_options(self) -> None:
         """Raise a ValueError if an option of the analyzer has an invalid value."""
         if self.kind not in plotdata.SurfaceData.valid_kinds:
             close = difflib.get_close_matches(str(self.kind), plotdata.SurfaceData.valid_kinds, n=1)
@@ -4077,8 +4117,9 @@ class ScalarNumeric3DAnalyzer(Analyzer):
             raise ValueError(f"Invalid levels={levels!r}: it must be a positive number of levels or a non-empty "
                              f"list of z values.")
 
-    def build_summary_atable(self, full_df, target_columns, reference_group,
-                             group_by, include_all_group, **render_kwargs):
+    def build_summary_atable(self, full_df: pd.DataFrame, target_columns: _Columns, reference_group: str | tuple | None,
+                             group_by: _GroupBy | None, include_all_group: bool | None,
+                             **render_kwargs) -> ScalarNumeric3DSummary:
         self.check_options()
         for column_selection in target_columns:
             if isinstance(column_selection, str) or len(column_selection) != 3:
@@ -4171,15 +4212,14 @@ class ScalarNumericJointAnalyzer(Analyzer):
     # (substring of 'BRTL' or {'open', 'closed', 'horizontal', 'vertical'})
     edges = "closed"
 
-    def plan(self, full_df, target_columns=None,
-             selected_render_modes=None,
-             output_plot_dir=None, group_by=None, reference_group=None,
-             column_to_properties=None,
-             show_global_row=None, show_global_column=None,
-             show_count=None,
-             x_header_list=None, y_header_list=None,
-             highlight_best_column=None, highlight_best_row=None,
-             **render_kwargs):
+    def plan(self, full_df: pd.DataFrame, target_columns: _Columns | None = None,
+             selected_render_modes: str | Collection[str] | None = None, output_plot_dir: str | None = None,
+             group_by: _GroupBy | None = None, reference_group: str | tuple | None = None,
+             column_to_properties: _ColumnToProperties | None = None, show_global_row: bool | None = None,
+             show_global_column: bool | None = None, show_count: bool | None = None,
+             x_header_list: Sequence | None = None, y_header_list: Sequence | None = None,
+             highlight_best_column: str | None = None, highlight_best_row: str | None = None,
+             **render_kwargs) -> PlotRequest:
         """Wrapper for enb.aanalysis.Analyzer.plan (get_df accepts the same parameters), adding support for the
         x_header_list and y_header_list parameters to control the row and column order.
 
@@ -4242,15 +4282,14 @@ class ScalarNumericJointAnalyzer(Analyzer):
                             show_count=show_count,
                             **render_kwargs)
 
-    def get_df(self, full_df, target_columns,
-               selected_render_modes=None,
-               output_plot_dir=None, group_by=None, reference_group=None,
-               column_to_properties=None,
-               show_global_row=None, show_global_column=None,
-               show_count=None,
-               x_header_list=None, y_header_list=None,
-               highlight_best_column=None, highlight_best_row=None,
-               **render_kwargs):
+    def get_df(self, full_df: pd.DataFrame, target_columns: _Columns,
+               selected_render_modes: str | Collection[str] | None = None, output_plot_dir: str | None = None,
+               group_by: _GroupBy | None = None, reference_group: str | tuple | None = None,
+               column_to_properties: _ColumnToProperties | None = None, show_global_row: bool | None = None,
+               show_global_column: bool | None = None, show_count: bool | None = None,
+               x_header_list: Sequence | None = None, y_header_list: Sequence | None = None,
+               highlight_best_column: str | None = None, highlight_best_row: str | None = None,
+               **render_kwargs) -> pd.DataFrame:
         """Analyze and render a table (:meth:`plan` followed by the rendering of that single request; the
         parameters are those of :meth:`plan`).
 
@@ -4267,11 +4306,11 @@ class ScalarNumericJointAnalyzer(Analyzer):
             **render_kwargs))
 
     def update_render_kwargs_one_case(
-            self, column_selection, reference_group, render_mode,
-            summary_df, output_plot_dir,
-            group_by, column_to_properties,
-            show_global, show_count,
-            **column_kwargs):
+            self, column_selection: str | Sequence, reference_group: str | tuple | None, render_mode: str,
+            summary_df: pd.DataFrame, output_plot_dir: str | None,
+            group_by: _GroupBy | None, column_to_properties: _ColumnToProperties | None,
+            show_global: bool | None, show_count: bool | None,
+            **column_kwargs) -> dict[str, Any]:
         # Update common rendering kwargs
         column_kwargs = super().update_render_kwargs_one_case(
             column_selection=column_selection, reference_group=reference_group,
@@ -4315,8 +4354,9 @@ class ScalarNumericJointAnalyzer(Analyzer):
 
         return column_kwargs
 
-    def build_summary_atable(self, full_df, target_columns, reference_group,
-                             group_by, include_all_group, **render_kwargs):
+    def build_summary_atable(self, full_df: pd.DataFrame, target_columns: _Columns, reference_group: str | tuple | None,
+                             group_by: _GroupBy | None, include_all_group: bool | None,
+                             **render_kwargs) -> ScalarNumericJointSummary:
 
         return ScalarNumericJointSummary(analyzer=self, full_df=full_df,
                                          target_columns=target_columns,
@@ -4330,10 +4370,10 @@ class ScalarNumericJointAnalyzer(Analyzer):
                                          highlight_best_column=render_kwargs[
                                              "highlight_best_column"])
 
-    def save_analysis_tables(
-            self, group_by, reference_group,
-            selected_render_modes, summary_df, summary_table,
-            target_columns, column_to_properties, **render_kwargs):
+    def save_analysis_tables(self, group_by: _GroupBy | None, reference_group: str | tuple | None,
+                             selected_render_modes: str | Collection[str] | None, summary_df: pd.DataFrame,
+                             summary_table: AnalyzerSummary, target_columns: _Columns,
+                             column_to_properties: _ColumnToProperties | None, **render_kwargs) -> None:
         """
         Store the joint analysis results in CSV and latex formats.
 
@@ -4509,8 +4549,9 @@ class ScalarNumericJointAnalyzer(Analyzer):
                             latex_file.write(r"\bottomrule" + "\n")
                             latex_file.write(r"\end{tabular}" + "\n")
 
-    def should_highlight_cell(self, summary_dict, summary_table, x_categories, x_category,
-                              y_categories, y_category):
+    def should_highlight_cell(self, summary_dict: Mapping, summary_table: ScalarNumericJointSummary,
+                              x_categories: Sequence, x_category: object, y_categories: Sequence,
+                              y_category: object) -> bool:
         highlight = False
         if (x_category, y_category) not in summary_dict:
             return False  # an empty cell (no data for that combination) is never highlighted
@@ -4540,7 +4581,8 @@ class ScalarNumericJointAnalyzer(Analyzer):
 
         return highlight
 
-    def get_filtered_x_y_categories(self, x_categories, y_categories, reference_group):
+    def get_filtered_x_y_categories(self, x_categories: Iterable, y_categories: Iterable,
+                                    reference_group: str | tuple | None) -> tuple[list, list]:
         """Take the list of x and y category values and filter out the reference group if show_reference_group
         is False.
         """
@@ -4566,9 +4608,10 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
     """Summary tables for the ScalarNumericJoinAnalyzer class.
     """
 
-    def __init__(self, analyzer, full_df, target_columns, reference_group,
-                 group_by, show_global_row, show_global_column,
-                 x_header_list, y_header_list, highlight_best_row, highlight_best_column):
+    def __init__(self, analyzer: Analyzer, full_df: pd.DataFrame, target_columns: _Columns,
+                 reference_group: str | tuple | None, group_by: _GroupBy | None, show_global_row: bool | None,
+                 show_global_column: bool | None, x_header_list: Sequence | None, y_header_list: Sequence | None,
+                 highlight_best_row: str | None, highlight_best_column: str | None) -> None:
         """
         Identical to :meth:`enb.aanalysis.ScalarNumericSummary.__init__`, but calculates
         the scalar numeric description for each x-category/y-category combination (instead of for all samples,
@@ -4645,7 +4688,7 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
         # Plot data elements are computed after all other columns so that they can use the results
         self.move_render_columns_back()
 
-    def add_joint_scalar_description_columns(self, x_column, y_column, data_column):
+    def add_joint_scalar_description_columns(self, x_column: str, y_column: str, data_column: str) -> None:
         """Add column_functions to this summary table that generate the scalar data
         description of data_column grouped by (x_column, y_column).
         """
@@ -4779,7 +4822,7 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
                                    highlight_best_row=_self.highlight_best_row,
                                    highlight_best_column=_self.highlight_best_column)]
 
-    def apply_reference_bias(self):
+    def apply_reference_bias(self) -> None:
         """If applicable, group reference bias is applied when computing the joint scalar descriptions.
         """
         pass
@@ -4790,7 +4833,7 @@ class HistogramKeyBinner:
     binning keys like an histogram.
     """
 
-    def __init__(self, min_value, max_value, bin_count, normalize=False):
+    def __init__(self, min_value: float, max_value: float, bin_count: int, normalize: bool = False) -> None:
         """
         :param min_value: minimum expected key value
         :param max_value: maximum expected key value
@@ -4821,7 +4864,7 @@ class HistogramKeyBinner:
             self.binned_keys.append(interval_str)
         self.normalize = normalize
 
-    def __call__(self, input_dict):
+    def __call__(self, input_dict: Mapping[float, float]) -> dict[str, float]:
         """When an instance of this class is called, it takes an input
         dictionary with numeric keys and values (e.g., something like {x:f(x)
         for x in x_values}). The specified range of key values is split into
@@ -4861,12 +4904,12 @@ class HistogramKeyBinner:
 
         return output_dict
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{self.__class__.__name__}" \
                f"({','.join(f'{k}={v}' for k, v in self.__dict__.items())})"
 
 
-def columnname_to_labels(column_name):
+def columnname_to_labels(column_name: str) -> tuple[str, str | None]:
     """Guess x_label and y_label from a name column. If _to_ is found once in
     the string, x_label will be obtained from the text to the left,
     and y_label from the text to the right. Otherwise, x_label is set using

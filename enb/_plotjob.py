@@ -15,9 +15,13 @@ serialize. Both ends of the transfer are enb processes of the same run: the byte
 memory, never read from a file written by someone else, so no restricted unpickler is used. Do not use
 :meth:`PlotJob.from_bytes` on data you did not just produce.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/10/21"
 
+from typing import TYPE_CHECKING
 import dataclasses
 import os
 import pickle
@@ -28,8 +32,12 @@ import typing
 import enb
 from enb.config import options
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+    from typing import Any
 
-def serialize(obj):
+
+def serialize(obj: object) -> bytes:
     """Serialize obj for a worker: standard pickle if it can, dill otherwise (see the module documentation)."""
     try:
         return b"P" + pickle.dumps(obj, protocol=pickle.HIGHEST_PROTOCOL)
@@ -38,7 +46,7 @@ def serialize(obj):
         return b"D" + dill.dumps(obj)
 
 
-def deserialize(data):
+def deserialize(data: bytes):
     """Inverse of :func:`serialize`. Only for bytes just produced by this run (never for foreign files)."""
     if data[:1] == b"P":
         return pickle.loads(data[1:])
@@ -60,8 +68,8 @@ class PlotConfig:
     all the rendering options can also be given at once as ``plot_config=PlotConfig(...)`` (explicit keyword arguments
     win). Defaults reproduce the historical output."""
     # -- figure
-    fig_width: float = None
-    fig_height: float = None
+    fig_width: float | None = None
+    fig_height: float | None = None
     style_list: typing.Sequence = ()
     # -- groups (rows of subplots)
     combine_groups: bool = False
@@ -69,30 +77,30 @@ class PlotConfig:
     # Combined groups: one line style per group (in addition to color and marker), for grayscale prints
     vary_line_styles: bool = False
     left_y_label: bool = False
-    group_row_margin: float = None
+    group_row_margin: float | None = None
     # -- axes: limits and scale
-    x_min: float = None
-    x_max: float = None
-    y_min: float = None
-    y_max: float = None
-    horizontal_margin: float = None
-    vertical_margin: float = None
-    semilog_y: bool = None
+    x_min: float | None = None
+    x_max: float | None = None
+    y_min: float | None = None
+    y_max: float | None = None
+    horizontal_margin: float | None = None
+    vertical_margin: float | None = None
+    semilog_y: bool | None = None
     semilog_y_base: float = 10
     semilog_y_min_bound: float = 1e-10
     # -- axes: ticks and grid
-    show_grid: bool = None
-    show_subgrid: bool = None
+    show_grid: bool | None = None
+    show_subgrid: bool | None = None
     grid_alpha: float = 0.6
     subgrid_alpha: float = 0.4
     tick_direction: str = "in"
     x_tick_label_angle: float = 0
     # -- legend and title
     show_legend: bool = True
-    legend_position: str = None
-    legend_column_count: int = None
-    plot_title: str = None
-    title_y: float = None
+    legend_position: str | None = None
+    legend_column_count: int | None = None
+    plot_title: str | None = None
+    title_y: float | None = None
     # -- a function called with every matplotlib axes of the figure, once drawn (see render_plds_by_group)
     modify_axes: typing.Any = None
     # -- output files (the same configuration object carries them: there is no separate output class).
@@ -109,14 +117,14 @@ class FacetConfig:
     """Options of the figures that are a grid of panels (`facet_by`), see :func:`enb.render.render_plds_by_panel`.
     They are not part of :class:`PlotConfig`, whose options all belong to the one-column figures as well."""
     # Panels per row (None: min(number of panels, 3))
-    facet_columns: int = None
+    facet_columns: int | None = None
     # Share the x and y axes (limits and tick labels) of all panels
     share_x: bool = True
     share_y: bool = True
     # Panel titles: True ("(a) column = value"), False/None (none), a format string or a function value -> title
     panel_labels: typing.Any = True
     # "shared": one legend above all panels; "each": one legend in each panel; None: no legend
-    facet_legend: str = "shared"
+    facet_legend: str | None = "shared"
 
 
 @dataclasses.dataclass
@@ -127,8 +135,8 @@ class PlotResult:
     ok: bool
     seconds: float
     pid: int
-    error: str = None
-    traceback: str = None
+    error: str | None = None
+    traceback: str | None = None
     # Epoch times at which the worker started and finished the job (to inspect the parallelism achieved)
     started: float = 0.0
     finished: float = 0.0
@@ -138,7 +146,7 @@ class PlotBatchError(Exception):
     """Raised after everything else was done, when one or more requests or figures failed. The attribute
     `failures` lists (label, error message) pairs, `results` all the :class:`PlotResult` instances."""
 
-    def __init__(self, failures, results=()):
+    def __init__(self, failures: Iterable[tuple[str, str]], results: Iterable[PlotResult] = ()) -> None:
         self.failures = list(failures)
         self.results = list(results)
         super().__init__(f"{len(self.failures)} plot(s) failed:\n" + "\n".join(
@@ -169,35 +177,35 @@ class PlotJob:
     label: str = ""
     # -- data side options, bound to the group names and to the data coordinates (all optional)
     # Display order of the groups (default: alphabetical), and their colors
-    group_name_order: list = None
-    color_by_group_name: dict = None
+    group_name_order: list | None = None
+    color_by_group_name: dict | None = None
     # Text of the label of each group (row)
-    y_labels_by_group_name: dict = None
+    y_labels_by_group_name: dict | None = None
     # Tick positions and labels, in data coordinates
-    x_tick_list: list = None
-    x_tick_label_list: list = None
-    y_tick_list: list = None
-    y_tick_label_list: list = None
+    x_tick_list: list | None = None
+    x_tick_label_list: list | None = None
+    y_tick_list: list | None = None
+    y_tick_label_list: list | None = None
     # Additional plottable data drawn in every subplot
     extra_plds: typing.Sequence = ()
     # Groups defined by several columns: markers of the groups, legend of the two levels, and labels of the clusters of
     # rows, see enb.render.render_plds_by_group
-    marker_by_group_name: dict = None
-    grouped_legend: dict = None
-    row_clusters: list = None
+    marker_by_group_name: dict | None = None
+    grouped_legend: dict | None = None
+    row_clusters: list | None = None
     # -- facets: if pds_by_panel is not None, the job draws a grid of panels (see enb.render.render_plds_by_panel)
     # and pds_by_group_name is empty. Panel value -> {group name -> list of PlottableData}, in display order
-    pds_by_panel: dict = None
+    pds_by_panel: dict | None = None
     # Name of the column that defines the panels, and the options of the grid
-    facet_column: str = None
-    facet: FacetConfig = None
+    facet_column: str | None = None
+    facet: FacetConfig | None = None
     # Panel value -> dict with some of x_min, x_max, y_min, y_max (axis limits of that panel)
-    panel_limits: dict = None
+    panel_limits: dict | None = None
     # Render mode that produced the data (informative; e.g. "boxplot")
-    render_mode: str = None
+    render_mode: str | None = None
 
     @classmethod
-    def from_render_kwargs(cls, render_kwargs, label=""):
+    def from_render_kwargs(cls, render_kwargs: Mapping[str, Any], label: str = "") -> PlotJob:
         """Build a job from the kwargs that `Analyzer.update_render_kwargs_one_case` returns (the arguments of
         :func:`enb.render.render_plds_by_group`). Unknown keys raise TypeError."""
         render_kwargs = dict(render_kwargs)
@@ -216,7 +224,7 @@ class PlotJob:
         return cls(config=PlotConfig(**config_kwargs),
                    label=label or os.path.basename(job_kwargs["output_path"]), **job_kwargs)
 
-    def render_kwargs(self):
+    def render_kwargs(self) -> dict[str, Any]:
         """The keyword arguments of :func:`enb.render.render_plds_by_group` that draw this job (those of
         :func:`enb.render.render_plds_by_panel` if the job has panels)."""
         kwargs = {f.name: getattr(self.config, f.name) for f in dataclasses.fields(self.config)}
@@ -234,7 +242,7 @@ class PlotJob:
                           panel_limits=self.panel_limits)
         return kwargs
 
-    def weight(self):
+    def weight(self) -> int:
         """Rough relative cost, used to start the most expensive figures first."""
         total = 1
         groups = [self.pds_by_group_name] if self.pds_by_panel is None else list(self.pds_by_panel.values())
@@ -247,16 +255,16 @@ class PlotJob:
                         total += 1
         return total
 
-    def to_bytes(self):
+    def to_bytes(self) -> bytes:
         """Serialize this job (see the module documentation for the pickle/dill choice)."""
         return serialize(self)
 
     @staticmethod
-    def from_bytes(job_bytes):
+    def from_bytes(job_bytes: bytes) -> PlotJob:
         """Inverse of :meth:`to_bytes`. Only for bytes just produced by this run (never for foreign files)."""
         return deserialize(job_bytes)
 
-    def render(self):
+    def render(self) -> PlotResult:
         """Draw this job in the current process. Never raises: a failure is reported in the returned
         :class:`PlotResult`. Leaves matplotlib without open figures."""
         # pylint: disable=broad-except,import-outside-toplevel
@@ -283,7 +291,7 @@ class PlotJob:
 
 
 @enb.parallel.parallel()
-def parallel_render_job(job_bytes):
+def parallel_render_job(job_bytes: bytes) -> PlotResult:
     """Worker entry point: draw the job serialized in job_bytes."""
     return PlotJob.from_bytes(job_bytes).render()
 
@@ -299,7 +307,7 @@ class PlotJobRunner:
     - One progress panel for the whole run (only if enb progress is enabled).
     """
 
-    def __init__(self, jobs, progress_owner=None):
+    def __init__(self, jobs: Iterable[PlotJob], progress_owner: object = None) -> None:
         unique = {}
         for job in jobs:
             if job.output_path in unique:
@@ -311,7 +319,7 @@ class PlotJobRunner:
         self.extra_results = []
         self.wall_seconds = 0.0
 
-    def run(self, extra_futures=()):
+    def run(self, extra_futures: Iterable = ()) -> list[PlotResult]:
         """Draw all jobs and return the list of :class:`PlotResult` sorted by output path. The results of
         `extra_futures` (other tasks started in the pool by the caller) are waited for in the same progress
         panel and left in `self.extra_results`."""

@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Render plots using matplotlib and enb.plotdata.PlottableData instances.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2023/03/09"
 
+from typing import TYPE_CHECKING
 import os
 import math
 import natsort
@@ -20,6 +24,18 @@ from matplotlib import pyplot as plt
 import enb
 from enb.misc import CircularList
 from enb.config import options
+
+if TYPE_CHECKING:
+    from typing import TypeAlias
+    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from typing import Any
+    from matplotlib.artist import Artist
+    from matplotlib.axes import Axes
+    from matplotlib.figure import Figure
+    from matplotlib.typing import ColorType, MarkerType
+    from enb.atable import ColumnProperties
+    from enb.plotdata import PlottableData
+    _PdsByGroup: TypeAlias = Mapping[str, Sequence[PlottableData]]
 
 matplotlib.use("Agg")
 
@@ -40,7 +56,7 @@ REMOVED_OPTIONS = {
 _warned_removed_options = set()
 
 
-def ignore_removed_options(options_dict, owner="plot options"):
+def ignore_removed_options(options_dict: dict[str, object], owner: str = "plot options") -> None:
     """Remove from options_dict (in place) the options listed in REMOVED_OPTIONS, warning once per option
     that they are ignored. Any other unknown option raises the TypeError that Python would raise.
     """
@@ -54,50 +70,53 @@ def ignore_removed_options(options_dict, owner="plot options"):
         raise TypeError(f"Unknown rendering options: {sorted(options_dict)}")
 
 
-def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
-                         global_x_label, global_y_label,
+def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, column_properties: ColumnProperties,
+                         global_x_label: str | None, global_y_label: str | None,
                          # General figure configuration
-                         combine_groups=False, color_by_group_name=None,
-                         group_name_order=None,
-                         fig_width=None, fig_height=None,
-                         legend_column_count=None,
-                         force_monochrome_group=True,
-                         vary_line_styles=False,
+                         combine_groups: bool = False, color_by_group_name: Mapping[str, ColorType] | None = None,
+                         group_name_order: Sequence[str] | None = None,
+                         fig_width: float | None = None, fig_height: float | None = None,
+                         legend_column_count: int | None = None,
+                         force_monochrome_group: bool = True,
+                         vary_line_styles: bool = False,
                          # Axis configuration
-                         show_grid=None, show_subgrid=None,
-                         grid_alpha=0.6, subgrid_alpha=0.5,
-                         semilog_y=None, semilog_y_base=10,
-                         semilog_y_min_bound=1e-10,
-                         group_row_margin=None,
+                         show_grid: bool | None = None, show_subgrid: bool | None = None,
+                         grid_alpha: float = 0.6, subgrid_alpha: float = 0.5,
+                         semilog_y: bool | None = None, semilog_y_base: float = 10,
+                         semilog_y_min_bound: float = 1e-10,
+                         group_row_margin: float | None = None,
                          # Axis limits
-                         x_min=None, x_max=None,
-                         horizontal_margin=None, vertical_margin=None,
-                         y_min=None, y_max=None,
+                         x_min: float | None = None, x_max: float | None = None,
+                         horizontal_margin: float | None = None, vertical_margin: float | None = None,
+                         y_min: float | None = None, y_max: float | None = None,
                          # Optional axis labeling
-                         y_labels_by_group_name=None,
+                         y_labels_by_group_name: Mapping[str, str] | None = None,
                          # Ticks
-                         tick_direction="in",
-                         x_tick_list=None, x_tick_label_list=None,
-                         x_tick_label_angle=0,
-                         y_tick_list=None, y_tick_label_list=None,
-                         left_y_label=False,
+                         tick_direction: str = "in",
+                         x_tick_list: Sequence | None = None, x_tick_label_list: Sequence | None = None,
+                         x_tick_label_angle: float | None = 0,
+                         y_tick_list: Sequence | None = None, y_tick_label_list: Sequence | None = None,
+                         left_y_label: bool = False,
                          # Additional plottable data
-                         extra_plds=tuple(),
+                         extra_plds: Iterable[PlottableData] = tuple(),
                          # A function called with each of the matplotlib axes (the subplots) once they are drawn
-                         modify_axes=None,
+                         modify_axes: Callable[[Axes], object] | None = None,
                          # Groups defined by several columns (see below)
-                         marker_by_group_name=None, grouped_legend=None, row_clusters=None,
+                         marker_by_group_name: Mapping[str, MarkerType] | None = None,
+                         grouped_legend: Mapping[str, Any] | None = None,
+                         row_clusters: Iterable[tuple[str, float]] | None = None,
                          # Plot title
-                         plot_title=None, title_y=None,
+                         plot_title: str | None = None, title_y: float | None = None,
                          # Legend
-                         show_legend=True,
-                         legend_position=None,
+                         show_legend: bool = True,
+                         legend_position: str | None = None,
                          # Matplotlib styles
-                         style_list=("default",),
+                         style_list: Sequence[str] | None = ("default",),
                          # Output files. None keeps the historical behavior: the file at
                          # output_plot_path and, if it is a .pdf, a 300 dpi transparent PNG next to it.
-                         output_formats=None, png_dpi=300, deterministic_output=False,
-                         **removed_options):
+                         output_formats: Iterable[str] | None = None, png_dpi: int = 300,
+                         deterministic_output: bool = False,
+                         **removed_options) -> None:
     """Render lists of plotdata.PlottableData instances indexed by group
     name. Each group is rendered in a row (subplot), with a shared X axis.
     Groups can also be combined into a single row (subplot), i.e., rending
@@ -348,14 +367,15 @@ def render_plds_by_group(pds_by_group_name, output_plot_path, column_properties,
             plt.close()
 
 
-def _has_xyz_data(pds_by_group_name):
+def _has_xyz_data(pds_by_group_name: _PdsByGroup) -> bool:
     """Private to render_plds_by_group. True if any group has plottable data that draws a z over (x, y) (surfaces and
     contours), which the figure of :func:`_render_xyz_figure` is made for."""
     return any(isinstance(pld, enb.plotdata.PlottableDataXYZ)
                for plds in pds_by_group_name.values() for pld in plds)
 
 
-def _xyz_legend_handles(names, plds_by_name, colors, labels):
+def _xyz_legend_handles(names: Sequence[str], plds_by_name: _PdsByGroup, colors: Mapping[str, ColorType],
+                        labels: Mapping[str, str] | None) -> list[Artist]:
     """Private to render_plds_by_group. One legend entry (a proxy artist, since surfaces cannot be in a legend) per
     group of the combined axes."""
     handles = []
@@ -372,14 +392,22 @@ def _xyz_legend_handles(names, plds_by_name, colors, labels):
     return handles
 
 
-def _render_xyz_figure(pds_by_group_name, output_plot_path, global_x_label, global_y_label, combine_groups=True,
-                       color_by_group_name=None, group_name_order=None, fig_width=None, fig_height=None,
-                       legend_column_count=None, x_min=None, x_max=None, y_min=None, y_max=None,
-                       horizontal_margin=None, vertical_margin=None, show_grid=None, grid_alpha=0.6,
-                       tick_direction="in", x_tick_list=None, x_tick_label_list=None, y_tick_list=None,
-                       y_tick_label_list=None, extra_plds=tuple(), modify_axes=None, y_labels_by_group_name=None,
-                       plot_title=None, title_y=None, show_legend=True, legend_position=None,
-                       output_formats=None, png_dpi=300, deterministic_output=False):
+def _render_xyz_figure(pds_by_group_name: _PdsByGroup, output_plot_path: str, global_x_label: str | None,
+                       global_y_label: str | None, combine_groups: bool = True,
+                       color_by_group_name: Mapping[str, ColorType] | None = None,
+                       group_name_order: Sequence[str] | None = None, fig_width: float | None = None,
+                       fig_height: float | None = None, legend_column_count: int | None = None,
+                       x_min: float | None = None, x_max: float | None = None, y_min: float | None = None,
+                       y_max: float | None = None, horizontal_margin: float | None = None,
+                       vertical_margin: float | None = None, show_grid: bool | None = None, grid_alpha: float = 0.6,
+                       tick_direction: str = "in", x_tick_list: Sequence | None = None,
+                       x_tick_label_list: Sequence | None = None, y_tick_list: Sequence | None = None,
+                       y_tick_label_list: Sequence | None = None, extra_plds: Iterable[PlottableData] = tuple(),
+                       modify_axes: Callable[[Axes], object] | None = None,
+                       y_labels_by_group_name: Mapping[str, str] | None = None, plot_title: str | None = None,
+                       title_y: float | None = None, show_legend: bool = True, legend_position: str | None = None,
+                       output_formats: Iterable[str] | None = None, png_dpi: int = 300,
+                       deterministic_output: bool = False) -> None:
     """Private to render_plds_by_group.
     Draw the figure of the groups whose plottable data are :class:`enb.plotdata.PlottableDataXYZ` (surfaces in 3D axes,
     contours in 2D axes). The groups share one axes (a legend tells them apart) when `combine_groups` is True and the
@@ -419,7 +447,7 @@ def _render_xyz_figure(pds_by_group_name, output_plot_path, global_x_label, glob
         if isinstance(pld, enb.plotdata.SurfaceData) and pld.color_by_z is None:
             pld.color_by_z = len(names) == 1 or not combined
 
-    def maps_z_to_colors(pld):
+    def maps_z_to_colors(pld: enb.plotdata.PlottableDataXYZ) -> bool:
         if isinstance(pld, enb.plotdata.SurfaceData):
             return bool(pld.color_by_z) and pld.kind != "wireframe"
         return bool(pld.filled)
@@ -446,7 +474,8 @@ def _render_xyz_figure(pds_by_group_name, output_plot_path, global_x_label, glob
             pld.render(axes=axes)
 
     # Axis limits, labels and ticks, the same in every panel
-    def limits(values_by_pld, low, high, margin):
+    def limits(values_by_pld: list[np.ndarray], low: float | None, high: float | None,
+               margin: float | None) -> tuple[float, float] | None:
         values = np.concatenate([v[np.isfinite(v)] for v in values_by_pld]) if values_by_pld else np.array([])
         if len(values) == 0:
             return None
@@ -513,7 +542,7 @@ def _render_xyz_figure(pds_by_group_name, output_plot_path, global_x_label, glob
     plt.close(fig)
 
 
-def panel_letter(index):
+def panel_letter(index: int) -> str:
     """Lowercase letter of the panel with that (zero-based) index: a, b, ..., z, aa, ab, ..."""
     letters = ""
     index += 1
@@ -523,7 +552,8 @@ def panel_letter(index):
     return letters
 
 
-def panel_title(panel_labels, index, value, facet_column):
+def panel_title(panel_labels: bool | str | Callable[[Any], object] | None, index: int, value: object,
+                facet_column: str | None) -> str | None:
     """The title of a panel, or None if panel_labels asks for none.
 
     :param panel_labels: True for "(a) column = value", a format string with the fields `letter`, `index` (from 1),
@@ -538,32 +568,44 @@ def panel_title(panel_labels, index, value, facet_column):
     return str(panel_labels).format(letter=panel_letter(index), index=index + 1, value=value, column=facet_column)
 
 
-def render_plds_by_panel(pds_by_panel, output_plot_path, column_properties, global_x_label, global_y_label,
-                         facet_column=None, panel_limits=None,
-                         facet_columns=None, share_x=True, share_y=True, panel_labels=True,
-                         facet_legend="shared", vary_line_styles=False,
+def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_path: str,
+                         column_properties: ColumnProperties, global_x_label: str | None, global_y_label: str | None,
+                         facet_column: str | None = None, panel_limits: Mapping[Any, Mapping[str, float]] | None = None,
+                         facet_columns: int | None = None, share_x: bool = True, share_y: bool = True,
+                         panel_labels: bool | str | Callable[[Any], object] | None = True,
+                         facet_legend: str | None = "shared", vary_line_styles: bool = False,
                          # General figure configuration
-                         color_by_group_name=None, group_name_order=None,
-                         fig_width=None, fig_height=None, legend_column_count=None,
-                         force_monochrome_group=True,
+                         color_by_group_name: Mapping[str, ColorType] | None = None,
+                         group_name_order: Sequence[str] | None = None,
+                         fig_width: float | None = None, fig_height: float | None = None,
+                         legend_column_count: int | None = None,
+                         force_monochrome_group: bool = True,
                          # Axis configuration
-                         show_grid=None, show_subgrid=None, grid_alpha=0.6, subgrid_alpha=0.5,
-                         semilog_y=None, semilog_y_base=10, semilog_y_min_bound=1e-10,
+                         show_grid: bool | None = None, show_subgrid: bool | None = None, grid_alpha: float = 0.6,
+                         subgrid_alpha: float = 0.5,
+                         semilog_y: bool | None = None, semilog_y_base: float = 10, semilog_y_min_bound: float = 1e-10,
                          # Axis limits
-                         x_min=None, x_max=None, horizontal_margin=None, vertical_margin=None,
-                         y_min=None, y_max=None,
+                         x_min: float | None = None, x_max: float | None = None, horizontal_margin: float | None = None,
+                         vertical_margin: float | None = None,
+                         y_min: float | None = None, y_max: float | None = None,
                          # Labels and ticks
-                         y_labels_by_group_name=None, tick_direction="in",
-                         x_tick_list=None, x_tick_label_list=None, x_tick_label_angle=0,
-                         y_tick_list=None, y_tick_label_list=None,
-                         extra_plds=tuple(), modify_axes=None,
-                         plot_title=None, show_legend=True, legend_position=None,
-                         style_list=("default",),
-                         output_formats=None, png_dpi=300, deterministic_output=False,
+                         y_labels_by_group_name: Mapping[str, str] | None = None, tick_direction: str = "in",
+                         x_tick_list: Sequence | None = None, x_tick_label_list: Sequence | None = None,
+                         x_tick_label_angle: float | None = 0,
+                         y_tick_list: Sequence | None = None, y_tick_label_list: Sequence | None = None,
+                         extra_plds: Iterable[PlottableData] = tuple(),
+                         modify_axes: Callable[[Axes], object] | None = None,
+                         plot_title: str | None = None, show_legend: bool = True, legend_position: str | None = None,
+                         style_list: Sequence[str] | None = ("default",),
+                         output_formats: Iterable[str] | None = None, png_dpi: int = 300,
+                         deterministic_output: bool = False,
                          # Accepted so that the options of a PlotConfig can be passed as they are (see below)
-                         combine_groups=True, group_row_margin=None, left_y_label=False, title_y=None,
-                         marker_by_group_name=None, grouped_legend=None, row_clusters=None,
-                         **removed_options):
+                         combine_groups: bool = True, group_row_margin: float | None = None, left_y_label: bool = False,
+                         title_y: float | None = None,
+                         marker_by_group_name: Mapping[str, MarkerType] | None = None,
+                         grouped_legend: Mapping[str, Any] | None = None,
+                         row_clusters: Iterable[tuple[str, float]] | None = None,
+                         **removed_options) -> None:
     """Render a grid of panels ("facets", or small multiples): each panel is one subplot with the groups that
     `pds_by_panel` holds for it, all drawn in the same axes (as `combine_groups=True` does in
     :func:`render_plds_by_group`). The groups have the same color and marker in every panel, the panels share their
@@ -711,7 +753,9 @@ def render_plds_by_panel(pds_by_panel, output_plot_path, column_properties, glob
             plt.close(fig)
 
 
-def _shared_legend(fig, panel_axes, sorted_group_names, legend_labels, legend_position, legend_column_count):
+def _shared_legend(fig: Figure, panel_axes: list[Axes], sorted_group_names: Sequence[str],
+                   legend_labels: Mapping[str, str | None], legend_position: str | None,
+                   legend_column_count: int | None) -> None:
     """Private to render_plds_by_panel.
     Add to the figure one legend with an entry for each labeled group (taken from the first panel that draws it),
     in the order of the groups. It is placed above the panels unless legend_position is a matplotlib location.
@@ -742,7 +786,7 @@ def _shared_legend(fig, panel_axes, sorted_group_names, legend_labels, legend_po
     legend.get_frame().set_facecolor((1, 1, 1, 0))
 
 
-def _draw_grouped_legend(axes, grouped_legend):
+def _draw_grouped_legend(axes: Axes, grouped_legend: Mapping[str, Any]) -> None:
     """Private to render_plds_by_group.
     Add above the axes up to two legends, side by side: the colors (left) and the markers (right) of the levels
     of a group defined by several columns.
@@ -767,7 +811,7 @@ def _draw_grouped_legend(axes, grouped_legend):
                     bbox_to_anchor=(1, 1), frameon=False, borderaxespad=0.3, alignment="right")
 
 
-def _draw_row_clusters(axes, row_clusters):
+def _draw_row_clusters(axes: Axes, row_clusters: Iterable[tuple[str, float]]) -> None:
     """Private to render_plds_by_group.
     Write the label of each cluster of rows (text, y position) rotated, just left of the y tick labels.
     """
@@ -786,7 +830,8 @@ def _draw_row_clusters(axes, row_clusters):
                   clip_on=False)
 
 
-def _get_color_by_group_name(color_by_group_name, sorted_group_names):
+def _get_color_by_group_name(color_by_group_name: Mapping[str, ColorType] | None,
+                             sorted_group_names: Sequence[str]) -> Mapping[str, ColorType]:
     """Private to render_plds_by_group.
     Return a dictionary of colors assiged to each group.
     """
@@ -798,7 +843,7 @@ def _get_color_by_group_name(color_by_group_name, sorted_group_names):
     return color_by_group_name
 
 
-def _update_legend_count(legend_column_count, pds_by_group_name):
+def _update_legend_count(legend_column_count: int | None, pds_by_group_name: _PdsByGroup) -> int | None:
     """Private to render_plds_by_group.
     If None, update the legend_column_count using the ini
     configuration. Update the corresponding attribute
@@ -815,11 +860,11 @@ def _update_legend_count(legend_column_count, pds_by_group_name):
     return legend_column_count
 
 
-def _get_y_lims(column_properties,
-                semilog_y,
-                semilog_y_min_bound,
-                y_max,
-                y_min):
+def _get_y_lims(column_properties: ColumnProperties,
+                semilog_y: bool | None,
+                semilog_y_min_bound: float,
+                y_max: float | None,
+                y_min: float | None) -> tuple[float | None, float | None]:
     """Private to render_plds_by_group.
     :return: the y_max, y_min for the plot
     """
@@ -833,7 +878,8 @@ def _get_y_lims(column_properties,
     return y_min, y_max
 
 
-def _get_sorted_group_names(group_name_order, pds_by_group_name):
+def _get_sorted_group_names(group_name_order: Sequence[str] | None,
+                            pds_by_group_name: Mapping[str, object]) -> list[str]:
     """Private to render_plds_by_group.
     :return: a list of the plot's group names in the order to
       be displayed.
@@ -871,9 +917,11 @@ def _get_sorted_group_names(group_name_order, pds_by_group_name):
     return sorted_group_names
 
 
-def _combine_groups(combine_groups, legend_position, pds_by_group_name,
-                    show_legend, sorted_group_names, y_labels_by_group_name, marker_by_group_name=None,
-                    vary_line_styles=False):
+def _combine_groups(combine_groups: bool, legend_position: str | None, pds_by_group_name: _PdsByGroup,
+                    show_legend: bool, sorted_group_names: Sequence[str],
+                    y_labels_by_group_name: Mapping[str, str] | None,
+                    marker_by_group_name: Mapping[str, MarkerType] | None = None,
+                    vary_line_styles: bool = False) -> None:
     """Private to render_plds_by_group.
     If combine_groups is True, update the PlottableData instances
     so that they can be plotted in the same axes and the legend box
@@ -911,14 +959,15 @@ def _combine_groups(combine_groups, legend_position, pds_by_group_name,
 STYLES_WITH_GRID = ("ieee",)
 
 
-def _style_grid_defaults(style_list, show_grid, show_subgrid):
+def _style_grid_defaults(style_list: Sequence[str] | None, show_grid: bool | None,
+                         show_subgrid: bool | None) -> tuple[bool | None, bool | None]:
     """The grid options not given (None) are True with a style of STYLES_WITH_GRID."""
     if any(os.path.basename(str(style)) in STYLES_WITH_GRID for style in (style_list or ())):
         return True if show_grid is None else show_grid, True if show_subgrid is None else show_subgrid
     return show_grid, show_subgrid
 
 
-def _apply_styles(style_list):
+def _apply_styles(style_list: Sequence[str] | None) -> None:
     """Private to render_plds_by_group.
     Apply selected styles in the given order, based on a default
     context.
@@ -945,7 +994,7 @@ def _apply_styles(style_list):
             raise ValueError(f"Unrecognized style {repr(style)}.")
 
 
-def _apply_xkcd_style():
+def _apply_xkcd_style() -> None:
     """Apply a xkcd-like style, based on that found in matplotlib, but with
     small modifications to improve visualzation.
     """
@@ -965,8 +1014,8 @@ def _apply_xkcd_style():
     plt.rcParams['ytick.major.width'] = 2
 
 
-def _get_groupname_axis_tuples(combine_groups, fig_height, fig_width,
-                               sorted_group_names):
+def _get_groupname_axis_tuples(combine_groups: bool, fig_height: float | None, fig_width: float | None,
+                               sorted_group_names: Sequence[str]) -> list[tuple[str, Axes]]:
     """Private to render_plds_by_group.
     Return the list of axes in the order given by sorted_group_names. The
     axes are all part of the same figure, which has the specified dimensions.
@@ -1002,7 +1051,7 @@ def _get_groupname_axis_tuples(combine_groups, fig_height, fig_width,
     return groupname_axis_tuples
 
 
-def _set_title(plot_title, axis, title_y=1):
+def _set_title(plot_title: str | None, axis: Axes, title_y: float | None = 1) -> None:
     """Private to render_plds_by_group.
 
     Set the plot's title.
@@ -1016,7 +1065,7 @@ def _set_title(plot_title, axis, title_y=1):
         axis.set_title(plot_title, y=title_y)
 
 
-def _get_global_extrema(column_properties, pds_by_group_name):
+def _get_global_extrema(column_properties: ColumnProperties, pds_by_group_name: _PdsByGroup) -> tuple:
     """Private to render_plds_by_group.
     Get the x and y extrema of the PlottableData2D instances in all groups.
     For numerical data, align to integer extrema if the maximum is above 1.
@@ -1074,9 +1123,10 @@ def _get_global_extrema(column_properties, pds_by_group_name):
         return max(all_x_values), min(all_x_values), max(all_y_values), min(all_y_values)
 
 
-def _render_plottable_data(color_by_group_name, combine_groups, extra_plds,
-                           force_monochrome_group, groupname_axis_tuples,
-                           output_plot_path, pds_by_group_name):
+def _render_plottable_data(color_by_group_name: Mapping[str, ColorType] | None, combine_groups: bool,
+                           extra_plds: Iterable[PlottableData], force_monochrome_group: bool,
+                           groupname_axis_tuples: list[tuple[str, Axes]], output_plot_path: str,
+                           pds_by_group_name: _PdsByGroup) -> None:
     """Private to render_plds_by_group.
     Call the render method of all plottable data and extra_plds.
     """
@@ -1109,15 +1159,16 @@ def _render_plottable_data(color_by_group_name, combine_groups, extra_plds,
                 pld.render(axes=group_axes)
 
 
-def _update_axes(column_properties, combine_groups, global_x_label,
-                 global_y_label, groupname_axis_tuples, horizontal_margin,
-                 left_y_label, semilog_y, semilog_y_base, show_grid,
-                 show_subgrid, sorted_group_names, vertical_margin, x_max, x_min,
-                 tick_direction, x_tick_label_angle, x_tick_label_list, x_tick_list,
-                 y_labels_by_group_name, y_max, y_min, y_tick_label_list,
-                 y_tick_list, group_row_margin, pds_by_group_name,
-                 semilog_y_min_bound,
-                 grid_alpha, subgrid_alpha):
+def _update_axes(column_properties: ColumnProperties, combine_groups: bool, global_x_label: str | None,
+                 global_y_label: str | None, groupname_axis_tuples: list[tuple[str, Axes]],
+                 horizontal_margin: float | None, left_y_label: bool, semilog_y: bool | None, semilog_y_base: float,
+                 show_grid: bool | None, show_subgrid: bool | None, sorted_group_names: Sequence[str],
+                 vertical_margin: float | None, x_max: float | None, x_min: float | None, tick_direction: str,
+                 x_tick_label_angle: float | None, x_tick_label_list: Sequence | None, x_tick_list: Sequence | None,
+                 y_labels_by_group_name: Mapping[str, str] | None, y_max: float | None, y_min: float | None,
+                 y_tick_label_list: Sequence | None, y_tick_list: Sequence | None, group_row_margin: float | None,
+                 pds_by_group_name: _PdsByGroup, semilog_y_min_bound: float, grid_alpha: float,
+                 subgrid_alpha: float) -> None:
     """Private to render_plds_by_group.
     Update everything about the axes after rendering all PlottableData
     instances.
@@ -1192,15 +1243,14 @@ def _update_axes(column_properties, combine_groups, global_x_label,
         _place_global_y_label(label_axes, groupname_axis_tuples)
 
 
-def _update_ticks_and_grid(column_properties, combine_groups, global_x_max,
-                           groupname_axis_tuples, left_y_label, semilog_y,
-                           semilog_y_base, show_grid, show_subgrid,
-                           sorted_group_names,
-                           tick_direction,
-                           x_tick_label_angle, x_tick_label_list, x_tick_list,
-                           y_labels_by_group_name, y_max, y_min,
-                           y_tick_label_list, y_tick_list,
-                           grid_alpha, subgrid_alpha):
+def _update_ticks_and_grid(column_properties: ColumnProperties, combine_groups: bool, global_x_max,
+                           groupname_axis_tuples: list[tuple[str, Axes]], left_y_label: bool, semilog_y: bool | None,
+                           semilog_y_base: float, show_grid: bool | None, show_subgrid: bool | None,
+                           sorted_group_names: Sequence[str], tick_direction: str, x_tick_label_angle: float | None,
+                           x_tick_label_list: Sequence | None, x_tick_list: Sequence | None,
+                           y_labels_by_group_name: Mapping[str, str], y_max: float | None, y_min: float | None,
+                           y_tick_label_list: Sequence | None, y_tick_list: Sequence | None, grid_alpha: float,
+                           subgrid_alpha: float) -> bool | None:
     """Private to render_plds_by_group.
     Set the ticks, grid and subgrid of the plot.
     """
@@ -1292,8 +1342,9 @@ def _update_ticks_and_grid(column_properties, combine_groups, global_x_max,
 
 
 def _update_axis_limits(global_x_max, global_x_min, global_y_max, global_y_min,
-                        groupname_axis_tuples, horizontal_margin, semilog_y,
-                        vertical_margin, x_max, x_min, y_max, y_min):
+                        groupname_axis_tuples: list[tuple[str, Axes]], horizontal_margin: float | None,
+                        semilog_y: bool | None, vertical_margin: float | None, x_max: float | None, x_min: float | None,
+                        y_max: float | None, y_min: float | None) -> None:
     """Private to render_plds_by_group.
     Adjust the plot limits.
     """
@@ -1343,7 +1394,8 @@ def _update_axis_limits(global_x_max, global_x_min, global_y_max, global_y_min,
         pass
 
 
-def _update_axis_labels(global_x_label, global_y_label, groupname_axis_tuples):
+def _update_axis_labels(global_x_label: str | None, global_y_label: str | None,
+                        groupname_axis_tuples: list[tuple[str, Axes]]) -> Axes | None:
     """Private to render_plds_by_group.
     Update the axes labels. Return the axes holding the global y label, or None if there is none.
     """
@@ -1367,7 +1419,7 @@ def _update_axis_labels(global_x_label, global_y_label, groupname_axis_tuples):
     return label_axes
 
 
-def _place_global_y_label(label_axes, groupname_axis_tuples):
+def _place_global_y_label(label_axes: Axes, groupname_axis_tuples: list[tuple[str, Axes]]) -> None:
     """Private to render_plds_by_group.
     Place the global y label (held by the otherwise empty label_axes) just left of the widest tick label of the
     groups, `axes.labelpad` points away from it. Otherwise, matplotlib measures the distance from the tick
@@ -1389,7 +1441,7 @@ def _place_global_y_label(label_axes, groupname_axis_tuples):
     label_axes.yaxis.set_label_coords((min(left_edges) - pad - label_window.x0) / label_window.width, 0.5)
 
 
-def _adjust_subplot_position(group_row_margin, pds_by_group_name):
+def _adjust_subplot_position(group_row_margin: float | None, pds_by_group_name: Mapping[str, object]) -> None:
     """Private to render_plds_by_group.
     Adjust the subplot row separation (when multiple groups are shown).
     """
@@ -1416,7 +1468,8 @@ def _adjust_subplot_position(group_row_margin, pds_by_group_name):
         plt.subplots_adjust(hspace=group_row_margin)
 
 
-def _save_figure(output_plot_path, output_formats=None, png_dpi=300, deterministic_output=False):
+def _save_figure(output_plot_path: str, output_formats: Iterable[str] | None = None, png_dpi: int = 300,
+                 deterministic_output: bool = False) -> None:
     """Private to render_plds_by_group.
     Save the final figure. By default (output_formats is None), into the PDF path and, if
     output_plot_path ends in .pdf, also as a PNG.

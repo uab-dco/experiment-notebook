@@ -16,9 +16,13 @@ never writes in it except through its optional `build.py`, which defines ``build
 After that, the `.tex` files of the folder that have a `\\documentclass` are compiled to PDF with latexmk or pdflatex,
 if LaTeX is installed.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/12/08"
 
+from typing import TYPE_CHECKING
 import dataclasses
 import datetime
 import glob
@@ -33,6 +37,10 @@ import traceback
 
 import enb
 from enb.config import options
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+    from typing import Any
 
 #: Name of the folder of a project that holds the reports (one folder per report)
 REPORT_FOLDER = "report"
@@ -76,9 +84,9 @@ class ReportPlot:
     """A plot of the experiment: its `title` (its name, if it has one), the `analyzer` that draws it, its `columns`,
     its `group_by` column(s) and the `figures` and `tables` that it wrote."""
     title: str
-    analyzer: str
+    analyzer: str | None
     columns: str
-    group_by: str
+    group_by: str | None
     figures: list
     tables: list
 
@@ -98,7 +106,7 @@ class ReportContext:
     - `relpath(path)`: `path` relative to the output folder, as LaTeX likes it.
     """
 
-    def __init__(self, manifest, project_root, name, output_folder):
+    def __init__(self, manifest: Mapping[str, Any], project_root: str, name: str, output_folder: str) -> None:
         self.project_root, self.name, self.output_folder = project_root, name, output_folder
         self.title = manifest.get("project") or os.path.basename(os.path.abspath(project_root))
         self.date = manifest.get("date") or datetime.date.today().isoformat()
@@ -126,16 +134,16 @@ class ReportContext:
         self.figures = [f for plot in self.plots for f in plot.figures]
         self.tables = [t for plot in self.plots for t in plot.tables]
 
-    def relpath(self, path):
+    def relpath(self, path: str) -> str:
         """`path` relative to the output folder of the report (with `/`, also on Windows)."""
         return os.path.relpath(path, self.output_folder).replace(os.sep, "/")
 
     @property
-    def datasets(self):
+    def datasets(self) -> dict:
         """The datasets of the run as a dict: root folder -> {cohort: number of files} (None: all the files)."""
         return {root: dict(counts) for root, counts in (self.settings.get("datasets") or {}).items()}
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return (f"ReportContext({self.name!r}: {len(self.figures)} figures, {len(self.tables)} tables, "
                 f"{len(self.data_tables)} data tables)")
 
@@ -153,7 +161,7 @@ class ReportResult:
     messages: list = dataclasses.field(default_factory=list)
 
     @property
-    def ok(self):
+    def ok(self) -> bool:
         """False if the report could not be built (a missing LaTeX installation is not a failure)."""
         return self.status != "failed"
 
@@ -161,14 +169,14 @@ class ReportResult:
 # ---------------------------------------------------------------------------------------------------------------
 # Finding what the experiment produced
 
-def latex_escape(text):
+def latex_escape(text: object) -> str:
     """`text` as plain LaTeX text (special characters escaped)."""
     table = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_", "{": r"\{",
              "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
     return "".join(table.get(c, c) for c in str(text))
 
 
-def _is_single_tabular(path):
+def _is_single_tabular(path: str) -> bool:
     """True if the `.tex` file is exactly one `tabular` (and comments), which can be `\\input` inside a float."""
     try:
         with open(path, encoding="utf-8", errors="replace") as file:
@@ -180,7 +188,7 @@ def _is_single_tabular(path):
             and text.startswith("\\begin{tabular}") and text.endswith("\\end{tabular}"))
 
 
-def _persisted_tables(project_root):
+def _persisted_tables(project_root: str) -> list[dict[str, Any]]:
     """The tables stored in the persistence folders of the project, as dicts with `name`, `rows` and `columns`."""
     import enb.persistence_store  # pylint: disable=import-outside-toplevel
     found = []
@@ -198,7 +206,7 @@ def _persisted_tables(project_root):
     return found
 
 
-def _scan_dirs(project_root, conventional, configured):
+def _scan_dirs(project_root: str, conventional: str, configured: str | None) -> list[str]:
     """The existing folders where outputs are looked for on disk: `<project>/<conventional>` and the configured one
     (the options of `enb report` do not know what the stage scripts use, e.g., their default is per script)."""
     found = []
@@ -208,7 +216,7 @@ def _scan_dirs(project_root, conventional, configured):
     return found
 
 
-def scan_manifest(project_root):
+def scan_manifest(project_root: str) -> dict[str, Any]:
     """The manifest (see :func:`enb.declarative.report_manifest`) of what is on disk: every PDF of the plots folder
     is a plot of its own, with the `.tex` of the same name in the analysis folder; the stored tables are those of the
     persistence folder. It is what `enb report` uses when no script declares any plot."""
@@ -229,7 +237,7 @@ def scan_manifest(project_root):
                 plots=plots)
 
 
-def _merge_manifests(manifests):
+def _merge_manifests(manifests: list[dict[str, Any]]) -> dict[str, Any]:
     """One manifest out of those of the stage scripts: their tables and plots (each once), their datasets together."""
     merged = dict(manifests[0])
     merged["settings"] = json.loads(json.dumps(manifests[0].get("settings") or {}))
@@ -245,7 +253,8 @@ def _merge_manifests(manifests):
     return merged
 
 
-def collect_manifest(project_root, scripts=None, messages=None):
+def collect_manifest(project_root: str, scripts: Iterable[str] | None = None,
+                     messages: list[str] | None = None) -> dict[str, Any]:
     """The manifest of a project: run its stage scripts in check mode (they compute nothing: they stop where the first
     table would be computed, and at the end they write what they declared), and merge what they tell. If no script is
     found or none declares a plot, what is on disk is used instead (see :func:`scan_manifest`).
@@ -281,7 +290,7 @@ def collect_manifest(project_root, scripts=None, messages=None):
 # ---------------------------------------------------------------------------------------------------------------
 # The default documents
 
-def _datasets_text(context):
+def _datasets_text(context: ReportContext) -> str:
     lines = []
     for root, counts in context.datasets.items():
         if not counts or list(counts.values()) == [None]:
@@ -292,7 +301,7 @@ def _datasets_text(context):
     return r"\newline ".join(lines) if lines else "not declared"
 
 
-def default_report_tex(context):
+def default_report_tex(context: ReportContext) -> str:
     """The text of `report.tex` for a :class:`ReportContext`: an overview (project, date, datasets), the persisted
     tables with their rows and columns, and every plot with its figures and tables, all by relative path."""
     lines = [MARKER_LINE, r"\documentclass{enbreport}",
@@ -336,7 +345,7 @@ def default_report_tex(context):
     return "\n".join(lines) + "\n"
 
 
-def default_slides_tex(context):
+def default_slides_tex(context: ReportContext) -> str:
     """The text of `slides.tex` for a :class:`ReportContext`: a title slide and one slide per figure, whose only text
     is the title of its plot."""
     lines = [MARKER_LINE, r"\documentclass[usenames,dvipsnames]{beamer}", r"\usepackage[utf8]{inputenc}",
@@ -355,13 +364,13 @@ def default_slides_tex(context):
 _GENERATORS = {DEFAULT_REPORT: default_report_tex, DEFAULT_SLIDES: default_slides_tex}
 
 
-def bundled_folder(name):
+def bundled_folder(name: str) -> str:
     """The folder of the skeleton of a default document that ships with enb (the files of `enb install default-report`)."""
     return os.path.join(os.path.dirname(os.path.abspath(enb.plugin.__file__)), "template_default_report",
                         REPORT_FOLDER, name)
 
 
-def is_generated(path):
+def is_generated(path: str) -> bool:
     """True if the file does not exist or its first line has the marker of the files that `enb report` rewrites."""
     if not os.path.isfile(path):
         return True
@@ -372,12 +381,12 @@ def is_generated(path):
 # ---------------------------------------------------------------------------------------------------------------
 # Building
 
-def latex_tools():
+def latex_tools() -> str | None:
     """The LaTeX tool that is installed: "latexmk", "pdflatex" or None."""
     return "latexmk" if shutil.which("latexmk") else "pdflatex" if shutil.which("pdflatex") else None
 
 
-def compile_tex(folder, tex_name):
+def compile_tex(folder: str, tex_name: str) -> tuple[str | None, str]:
     """Compile `folder/tex_name` to a PDF next to it with latexmk (else pdflatex, twice) and return `(pdf path or None,
     message)`. The files that LaTeX leaves are removed if it succeeds; if it fails, the log is kept."""
     tool = latex_tools()
@@ -406,7 +415,7 @@ def compile_tex(folder, tex_name):
     return (pdf if os.path.isfile(pdf) else None), f"{tool} built {os.path.relpath(pdf)}"
 
 
-def _document_sources(folder):
+def _document_sources(folder: str) -> list[str]:
     """The `.tex` files directly in folder that are documents (they have a `\\documentclass`)."""
     found = []
     for entry in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
@@ -418,7 +427,7 @@ def _document_sources(folder):
     return found
 
 
-def _normalize_name(name):
+def _normalize_name(name: str) -> str:
     name = str(name).replace(os.sep, "/").strip("/")
     if name.startswith(REPORT_FOLDER + "/"):
         name = name[len(REPORT_FOLDER) + 1:]
@@ -427,7 +436,7 @@ def _normalize_name(name):
     return name
 
 
-def available_reports(project_root):
+def available_reports(project_root: str) -> list[str]:
     """The names of the reports of a project: the two defaults and the folders of `report/` that have a LaTeX document
     or a `build.py`."""
     base = os.path.join(project_root, REPORT_FOLDER)
@@ -441,7 +450,7 @@ def available_reports(project_root):
     return names
 
 
-def _run_build_py(path, context):
+def _run_build_py(path: str, context: ReportContext) -> None:
     """Run the `build(context)` function defined in the `build.py` at `path`."""
     spec = importlib.util.spec_from_file_location(f"enb_report_build_{context.name}", path)
     module = importlib.util.module_from_spec(spec)
@@ -451,7 +460,7 @@ def _run_build_py(path, context):
     module.build(context)
 
 
-def _build_one(name, project_root, manifest, compile_pdf):
+def _build_one(name: str, project_root: str, manifest: Mapping[str, Any], compile_pdf: bool) -> ReportResult:
     folder = os.path.join(project_root, REPORT_FOLDER, name)
     result = ReportResult(name=name, folder=folder)
     build_py = os.path.join(folder, "build.py")
@@ -511,7 +520,8 @@ def _build_one(name, project_root, manifest, compile_pdf):
     return result
 
 
-def build_report(*names, manifest=None, project_root=None, compile_pdf=True):
+def build_report(*names: str, manifest: Mapping[str, Any] | None = None, project_root: str | None = None,
+                 compile_pdf: bool = True) -> list[ReportResult]:
     """Build reports of the project: the folders `report/<name>/` of `names` (by default, `default_report` and
     `default_slides`). Return one :class:`ReportResult` per report.
 

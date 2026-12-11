@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Utils to plot data (thinking about pyplot).
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2019/09/10"
 
+from typing import TYPE_CHECKING
 import os
 import difflib
 import itertools
@@ -15,6 +19,20 @@ from matplotlib import pyplot as plt
 import numpy as np
 from scipy.stats import norm
 import enb
+
+if TYPE_CHECKING:
+    from typing import TypeAlias
+    from collections.abc import Iterable, Mapping, Sequence
+    from types import ModuleType
+    from typing import Any
+    import pandas as pd
+    from matplotlib.axes import Axes
+    from matplotlib.colorbar import Colorbar
+    from matplotlib.colors import Colormap, Normalize
+    from matplotlib.tri import Triangulation
+    from matplotlib.typing import ColorType, LineStyleType, MarkerType
+    _Axes: TypeAlias = Axes | ModuleType
+    _Values: TypeAlias = Sequence | np.ndarray | pd.Series
 
 
 
@@ -33,11 +51,11 @@ class PlottableData:
     # Otherwise, it must be a matplotlib-recognized string
     legend_position = "title"
 
-    def __init__(self, data=None, axis_labels=None, label=None,
-                 extra_kwargs=None, alpha=None, legend_column_count=None,
-                 legend_position=None,
-                 marker=None, color=None,
-                 marker_size=None):
+    def __init__(self, data=None, axis_labels: Sequence[str | None] | None = None, label: str | None = None,
+                 extra_kwargs: dict[str, Any] | None = None, alpha: float | None = None,
+                 legend_column_count: int | None = None, legend_position: str | None = None,
+                 marker: MarkerType | None = None, color: ColorType | None = None,
+                 marker_size: float | None = None) -> None:
         # pylint: disable=too-many-arguments
         self.data = data
         self.axis_labels = axis_labels
@@ -52,7 +70,7 @@ class PlottableData:
         self.marker_size = marker_size
         self.color = color if color is not None else self.color
 
-    def render(self, axes=None):
+    def render(self, axes: _Axes | None = None) -> None:
         """Render data in current figure.
 
         :param axes: if not None, those axes are used for plotting instead of
@@ -60,7 +78,7 @@ class PlottableData:
         """
         raise NotImplementedError
 
-    def render_axis_labels(self, axes=None):
+    def render_axis_labels(self, axes: _Axes | None = None) -> None:
         """Add axis labels in current figure - don't show or write the result
 
         :param axes: if not None, those axes are used for plotting instead of
@@ -68,7 +86,7 @@ class PlottableData:
         """
         raise NotImplementedError
 
-    def render_legend(self, axes=None):
+    def render_legend(self, axes: _Axes | None = None) -> None:
         """Tell numpy to render the legend based on self.legend_position.
         In addition to numpy's legend positions, 'title' is available for
         top center outside the grid.
@@ -89,7 +107,7 @@ class PlottableData:
         legend.get_frame().set_alpha(None)
         legend.get_frame().set_facecolor(facecolor)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{self.__class__.__name__}(color={repr(self.color)})"
 
 
@@ -99,13 +117,13 @@ class PlottableData2D(PlottableData):
 
     # pylint: disable=abstract-method
 
-    def __init__(self, x_values, y_values,
-                 x_label=None, y_label=None,
-                 label=None, extra_kwargs=None,
-                 remove_duplicates=False,
-                 alpha=None, legend_column_count=None,
-                 marker=None, color=None,
-                 marker_size=None):
+    def __init__(self, x_values: _Values, y_values: _Values,
+                 x_label: str | None = None, y_label: str | None = None,
+                 label: str | None = None, extra_kwargs: dict[str, Any] | None = None,
+                 remove_duplicates: bool = False,
+                 alpha: float | None = None, legend_column_count: int | None = None,
+                 marker: MarkerType | None = None, color: ColorType | None = None,
+                 marker_size: float | None = None) -> None:
         """
         :param x_values, y_values: values to be plotted (only a reference is
           kept)
@@ -137,7 +155,7 @@ class PlottableData2D(PlottableData):
         self.x_label = x_label
         self.y_label = y_label
 
-    def render_axis_labels(self, axes=None):
+    def render_axis_labels(self, axes: _Axes | None = None) -> None:
         """Show the labels in label list (if not None) or in
         self.axis_label_list (if label_list None) in the current figure.
 
@@ -150,7 +168,7 @@ class PlottableData2D(PlottableData):
         if self.y_label is not None:
             axes.set_ylabel(self.y_label)
 
-    def diff(self, other, ylabel_suffix="_difference"):
+    def diff(self, other: PlottableData2D, ylabel_suffix: str = "_difference") -> PlottableData2D:
         """Calculate the difference with another PlattableData2D instance.
         The x values are maintained and other's y values are subtracted
         from self's.
@@ -165,12 +183,12 @@ class PlottableData2D(PlottableData):
             y_label=f"{self.y_label}{ylabel_suffix}",
             legend_column_count=self.legend_column_count)
 
-    def shift_x(self, constant):
+    def shift_x(self, constant: float) -> None:
         """Add a constant to all x values.
         """
         self.y_values = [y + constant for y in self.y_values]
 
-    def shift_y(self, constant):
+    def shift_y(self, constant: float) -> None:
         """Add a constant to all y values.
         """
         self.y_values = [y + constant for y in self.y_values]
@@ -180,11 +198,12 @@ class LineData(PlottableData2D):
     """Straight lines linking the defined x,y pairs.
     """
 
-    def __init__(self, marker="o", marker_size=5, line_width=1.5, **kwargs):
+    def __init__(self, marker: MarkerType | None = "o", marker_size: float | None = 5, line_width: float = 1.5,
+                 **kwargs) -> None:
         super().__init__(marker=marker, marker_size=marker_size, **kwargs)
         self.line_width = line_width
 
-    def render(self, axes=None):
+    def render(self, axes: _Axes | None = None) -> None:
         try:
             original_kwargs = self.extra_kwargs
             extra_kwargs = dict(self.extra_kwargs)
@@ -212,11 +231,12 @@ class ScatterData(PlottableData2D):
     """Individual markers at the specified x,y positions.
     """
 
-    def __init__(self, marker="o", alpha=0.5, marker_size=3, **kwargs):
+    def __init__(self, marker: MarkerType | None = "o", alpha: float | None = 0.5, marker_size: float | None = 3,
+                 **kwargs) -> None:
         super().__init__(marker=marker, alpha=alpha, marker_size=marker_size,
                          **kwargs)
 
-    def render(self, axes=None):
+    def render(self, axes: _Axes | None = None) -> None:
         axes = plt if axes is None else axes
         self.extra_kwargs["s"] = self.marker_size
 
@@ -235,12 +255,12 @@ class BarData(PlottableData2D):
     pattern = None
     vertical = True
 
-    def __init__(self, pattern=None, vertical=True, **kwargs):
+    def __init__(self, pattern: str | None = None, vertical: bool = True, **kwargs) -> None:
         super().__init__(**kwargs)
         self.pattern = pattern
         self.vertical = vertical
 
-    def render(self, axes=None):
+    def render(self, axes: _Axes | None = None) -> None:
         axes = plt if axes is None else axes
         plot_fun = axes.bar if self.vertical is True else axes.barh
         plot_fun(self.x_values, self.y_values, label=self.label,
@@ -253,7 +273,7 @@ class BarData(PlottableData2D):
         if self.label is not None and self.legend_column_count != 0:
             self.render_legend(axes=axes)
 
-    def shift_y(self, constant):
+    def shift_y(self, constant: float) -> None:
         coordinate = "bottom" if self.vertical else "left"
         try:
             self.extra_kwargs[coordinate] += constant
@@ -268,7 +288,7 @@ class StepData(PlottableData2D):
     """
     where = "post"
 
-    def render(self, axes=None):
+    def render(self, axes: _Axes | None = None) -> None:
         axes = plt if axes is None else axes
         axes.step(self.x_values, self.y_values, label=self.label,
                   alpha=self.alpha,
@@ -282,11 +302,10 @@ class ErrorLines(PlottableData2D):
     """One or more error lines
     """
 
-    def __init__(self, x_values, y_values, err_neg_values, err_pos_values,
-                 vertical=False,
-                 alpha=0.5, color=None,
-                 marker_size=1, cap_size=2,
-                 line_width=1, **kwargs):
+    def __init__(self, x_values: _Values, y_values: _Values, err_neg_values: Iterable[float],
+                 err_pos_values: Iterable[float], vertical: bool = False, alpha: float | None = 0.5,
+                 color: ColorType | None = None, marker_size: float | None = 1, cap_size: float = 2,
+                 line_width: float = 1, **kwargs) -> None:
         """
         :param x_values, y_values: centers of the error lines
         :param err_neg_values: list of lengths for the negative part of the error
@@ -308,7 +327,7 @@ class ErrorLines(PlottableData2D):
         assert len(self.x_values) == len(self.err_pos), (
             len(self.x_values), len(self.err_pos), self.x_values, self.err_pos)
 
-    def render(self, axes=None):
+    def render(self, axes: _Axes | None = None) -> None:
         axes = plt if axes is None else axes
         err_argument = np.concatenate((
             np.array(self.err_neg).reshape(1, len(self.err_neg)),
@@ -349,9 +368,9 @@ class Rectangle(PlottableData2D):
     """
     alpha = 0.5
 
-    def __init__(self, x_values, y_values, width, height, angle_degrees=0,
-                 fill=False,
-                 line_width=1, **kwargs):
+    def __init__(self, x_values: _Values, y_values: _Values, width: float, height: float, angle_degrees: float = 0,
+                 fill: bool = False,
+                 line_width: float = 1, **kwargs) -> None:
         """
         :param x_values: a list with a single element with the x position of
           the rectangle's center
@@ -371,7 +390,7 @@ class Rectangle(PlottableData2D):
         self.fill = fill
         self.line_width = line_width
 
-    def render(self, axes=None):
+    def render(self, axes: _Axes | None = None) -> None:
         assert len(self.x_values) == 1, self.x_values
         assert len(self.y_values) == 1, self.y_values
         axes = plt if axes is None else axes
@@ -390,8 +409,8 @@ class LineSegment(PlottableData2D):
     """
     alpha = 0.5
 
-    def __init__(self, x_values, y_values, length, vertical=True, line_width=1,
-                 **kwargs):
+    def __init__(self, x_values: _Values, y_values: _Values, length: float, vertical: bool = True,
+                 line_width: float = 1, **kwargs) -> None:
         """
         :param x_values: a list with a single element with the x position of
           the rectangle's center
@@ -408,12 +427,12 @@ class LineSegment(PlottableData2D):
         self.vertical = vertical
 
     @property
-    def center(self):
+    def center(self) -> tuple[float, float]:
         """Line center (the line crosses this point).
         """
         return self.x_values[0], self.y_values[0]
 
-    def render(self, axes=None):
+    def render(self, axes: _Axes | None = None) -> None:
         assert len(self.x_values) == 1, self.x_values
         assert len(self.y_values) == 1, self.y_values
         axes = plt if axes is None else axes
@@ -439,11 +458,11 @@ class HorizontalBand(PlottableData2D):
     degradation_band_count = 25
     show_bounding_lines = False
 
-    def __init__(self, x_values, y_values, pos_height_values, neg_height_values,
-                 show_bounding_lines=None,
-                 degradation_band_count=None,
-                 std_band_add_xmargin=False,
-                 **kwargs):
+    def __init__(self, x_values: _Values, y_values: _Values, pos_height_values: _Values, neg_height_values: _Values,
+                 show_bounding_lines: bool | None = None,
+                 degradation_band_count: int | None = None,
+                 std_band_add_xmargin: bool = False,
+                 **kwargs) -> None:
         # pylint: disable=too-many-arguments
         super().__init__(x_values=x_values, y_values=y_values,
                          extra_kwargs=kwargs)
@@ -457,7 +476,7 @@ class HorizontalBand(PlottableData2D):
             else self.degradation_band_count
         self.std_band_add_xmargin = std_band_add_xmargin
 
-    def render(self, axes=None):
+    def render(self, axes: _Axes | None = None) -> None:
         # pylint: disable=too-many-locals
         for i in range(self.degradation_band_count):
             band_fraction = i / self.degradation_band_count
@@ -517,13 +536,13 @@ class HorizontalLine(PlottableData2D):
     """Draw a horizontal line across the whole subplot.
     """
 
-    def __init__(self, y_position, line_width=1, line_style='-', **kwargs):
+    def __init__(self, y_position: float, line_width: float = 1, line_style: LineStyleType = '-', **kwargs) -> None:
         super().__init__(**kwargs, x_values=[0], y_values=[y_position])
         self.y_position = y_position
         self.line_width = line_width
         self.line_style = line_style
 
-    def render(self, axes=None):
+    def render(self, axes: _Axes | None = None) -> None:
         axes = plt if axes is None else axes
         axes.axhline(y=self.y_position, color=self.color,
                      linestyle=self.line_style,
@@ -534,13 +553,13 @@ class VerticalLine(PlottableData2D):
     """Draw a horizontal line across the whole subplot.
     """
 
-    def __init__(self, x_position, line_width=1, line_style='-', **kwargs):
+    def __init__(self, x_position: float, line_width: float = 1, line_style: LineStyleType = '-', **kwargs) -> None:
         super().__init__(**kwargs, x_values=[x_position], y_values=[0])
         self.x_position = x_position
         self.line_width = line_width
         self.line_style = line_style
 
-    def render(self, axes=None):
+    def render(self, axes: _Axes | None = None) -> None:
         axes = plt if axes is None else axes
         axes.axvline(x=self.x_position, color=self.color,
                      linestyle=self.line_style,
@@ -553,8 +572,9 @@ class VerticalLines(PlottableData):
     (fractions of the height of the axes). Several instances with different styles can be given in `extra_plds`.
     """
 
-    def __init__(self, x_positions, ymin=0, ymax=1, line_width=1, line_style="-", color="black", alpha=1,
-                 zorder=None, **kwargs):
+    def __init__(self, x_positions: Iterable[float], ymin: float = 0, ymax: float = 1, line_width: float = 1,
+                 line_style: LineStyleType = "-", color: ColorType | None = "black", alpha: float | None = 1,
+                 zorder: float | None = None, **kwargs) -> None:
         """
         :param x_positions: positions of the lines in the x axis, in data units
         :param ymin: where the lines start, as a fraction of the height of the axes (0 is the bottom)
@@ -574,7 +594,7 @@ class VerticalLines(PlottableData):
         self.line_style = line_style
         self.zorder = zorder
 
-    def render(self, axes=None):
+    def render(self, axes: _Axes | None = None) -> None:
         axes = plt.gca() if axes is None else axes
         axes.vlines(self.x_positions, self.ymin, self.ymax, transform=axes.get_xaxis_transform(),
                     colors=self.color, linestyles=self.line_style, linewidths=self.line_width,
@@ -587,8 +607,9 @@ class HorizontalLines(PlottableData):
     (fractions of the width of the axes). See :class:`VerticalLines`.
     """
 
-    def __init__(self, y_positions, xmin=0, xmax=1, line_width=1, line_style="-", color="black", alpha=1,
-                 zorder=None, **kwargs):
+    def __init__(self, y_positions: Iterable[float], xmin: float = 0, xmax: float = 1, line_width: float = 1,
+                 line_style: LineStyleType = "-", color: ColorType | None = "black", alpha: float | None = 1,
+                 zorder: float | None = None, **kwargs) -> None:
         """
         :param y_positions: positions of the lines in the y axis, in data units
         :param xmin: where the lines start, as a fraction of the width of the axes (0 is the left)
@@ -604,7 +625,7 @@ class HorizontalLines(PlottableData):
         self.line_style = line_style
         self.zorder = zorder
 
-    def render(self, axes=None):
+    def render(self, axes: _Axes | None = None) -> None:
         axes = plt.gca() if axes is None else axes
         axes.hlines(self.y_positions, self.xmin, self.xmax, transform=axes.get_yaxis_transform(),
                     colors=self.color, linestyles=self.line_style, linewidths=self.line_width,
@@ -618,8 +639,10 @@ class AxisTicks(PlottableData):
     edges = ("bottom", "top", "left", "right")
     length_units_options = ("axes", "data")
 
-    def __init__(self, positions, length, edge="bottom", length_units="axes", start=None, line_width=1,
-                 line_style="-", color="black", alpha=1, zorder=None, **kwargs):
+    def __init__(self, positions: Iterable[float], length: float, edge: str = "bottom", length_units: str = "axes",
+                 start: float | None = None, line_width: float = 1, line_style: LineStyleType = "-",
+                 color: ColorType | None = "black", alpha: float | None = 1, zorder: float | None = None,
+                 **kwargs) -> None:
         """
         :param positions: where the marks are along the side, in data units (x values for the bottom and top
           sides, y values for the left and right ones)
@@ -648,7 +671,7 @@ class AxisTicks(PlottableData):
         self.line_style = line_style
         self.zorder = zorder
 
-    def render(self, axes=None):
+    def render(self, axes: _Axes | None = None) -> None:
         axes = plt.gca() if axes is None else axes
         inward = 1 if self.edge in ("bottom", "left") else -1
         if self.length_units == "axes":
@@ -674,8 +697,9 @@ class ParetoFront(PlottableData2D):
     """
     alpha = 1
 
-    def __init__(self, x_values, y_values, x_better="low", y_better="high", show_markers=True,
-                 line_width=1, line_style="-", color="black", **kwargs):
+    def __init__(self, x_values: _Values, y_values: _Values, x_better: str = "low", y_better: str = "high",
+                 show_markers: bool = True, line_width: float = 1, line_style: LineStyleType = "-",
+                 color: ColorType | None = "black", **kwargs) -> None:
         """
         :param x_values, y_values: coordinates of all the points (dominated or not)
         :param x_better, y_better: "low" if smaller values are better in that coordinate (e.g., rate, time,
@@ -698,7 +722,8 @@ class ParetoFront(PlottableData2D):
         self.line_style = line_style
 
     @staticmethod
-    def non_dominated(x_values, y_values, x_better="low", y_better="high"):
+    def non_dominated(x_values: Iterable[float], y_values: Iterable[float], x_better: str = "low",
+                      y_better: str = "high") -> list[int]:
         """Indices of the non-dominated points, sorted from the best x to the worst x. Points with nan coordinates
         are ignored; of several identical points, only the first one is kept."""
         x_sign = 1 if x_better == "low" else -1
@@ -715,7 +740,7 @@ class ParetoFront(PlottableData2D):
                 best_y = y_value
         return front
 
-    def staircase(self):
+    def staircase(self) -> tuple[list, list]:
         """Coordinates of the staircase line through the front points (sorted from the best x to the worst)."""
         x_stairs, y_stairs = [], []
         for i, (x_value, y_value) in enumerate(zip(self.x_values, self.y_values)):
@@ -726,7 +751,7 @@ class ParetoFront(PlottableData2D):
             y_stairs.append(y_value)
         return x_stairs, y_stairs
 
-    def render(self, axes=None):
+    def render(self, axes: _Axes | None = None) -> None:
         axes = plt.gca() if axes is None else axes
         x_stairs, y_stairs = self.staircase()
         axes.plot(x_stairs, y_stairs, color=self.color, linestyle=self.line_style, linewidth=self.line_width,
@@ -756,10 +781,10 @@ class Histogram2D(PlottableData2D):
     no_data_color = (1, 1, 1, 0)
     bad_data_color = "magenta"
 
-    def __init__(self, x_edges, y_edges, matrix_values, color_map=None,
-                 colormap_label=None, vmin=None, vmax=None,
-                 no_data_color=(1, 1, 1, 0), bad_data_color="magenta",
-                 **kwargs):
+    def __init__(self, x_edges: _Values, y_edges: _Values, matrix_values: np.ndarray,
+                 color_map: str | Colormap | None = None, colormap_label: str | None = None, vmin: float | None = None,
+                 vmax: float | None = None, no_data_color: ColorType = (1, 1, 1, 0),
+                 bad_data_color: ColorType = "magenta", **kwargs) -> None:
         """
         :param x_edges: the edges of the histogram along the x axis.
         :param y_edges: the edges of the histogram along the y axis.
@@ -786,7 +811,7 @@ class Histogram2D(PlottableData2D):
         self.bad_data_color = bad_data_color
         self.no_data_color = no_data_color
 
-    def render(self, axes=None):
+    def render(self, axes: _Axes | None = None) -> None:
         axes = plt if axes is None else axes
 
         cmap = (matplotlib.colormaps[self.color_map] if isinstance(self.color_map, str)
@@ -811,13 +836,10 @@ class Histogram2D(PlottableData2D):
 class Table(PlottableData2D):
     """Display a 2D table of data.
     """
-    def __init__(self, x_values, y_values, cell_text, x_label=None, y_label=None,
-                 cell_alignment="center",
-                 col_header_aligment="center",
-                 row_header_alignment="left",
-                 edges="open",
-                 highlight_best_row=None,
-                 highlight_best_column=None):
+    def __init__(self, x_values: Sequence, y_values: Sequence, cell_text: Sequence[Sequence],
+                 x_label: str | None = None, y_label: str | None = None, cell_alignment: str = "center",
+                 col_header_aligment: str = "center", row_header_alignment: str = "left", edges: str = "open",
+                 highlight_best_row: str | None = None, highlight_best_column: str | None = None) -> None:
         """
         :param x_values: list of column headers
         :param y_values: list of row headers
@@ -843,7 +865,7 @@ class Table(PlottableData2D):
         self.highlight_best_row = highlight_best_row
         self.highlight_best_column = highlight_best_column
 
-    def render(self, axes=None):
+    def render(self, axes: _Axes | None = None) -> None:
         axes = plt if axes is None else axes
         axes.axis('tight')
         axes.axis('off')
@@ -860,7 +882,7 @@ class Table(PlottableData2D):
                     fontproperties=matplotlib.font_manager.FontProperties(weight='bold'))
             cell.set_facecolor((1,1,0,0))
 
-        def to_float(cell):
+        def to_float(cell) -> float | None:
             """The number of a cell, or None if the cell is empty (no data for that combination)."""
             try:
                 return float(cell)
@@ -917,8 +939,9 @@ class PlottableDataXYZ(PlottableData):
     color_map = "viridis"
     alpha = 0.8
 
-    def __init__(self, x_values, y_values, z_values, z_label=None, color_map=None, vmin=None, vmax=None,
-                 show_colorbar=True, **kwargs):
+    def __init__(self, x_values: _Values, y_values: _Values, z_values: _Values, z_label: str | None = None,
+                 color_map: str | Colormap | None = None, vmin: float | None = None, vmax: float | None = None,
+                 show_colorbar: bool = True, **kwargs) -> None:
         """
         :param x_values, y_values, z_values: coordinates of the samples (sequences of the same length)
         :param z_label: label of the z axis (3D) or of the color bar
@@ -944,12 +967,12 @@ class PlottableDataXYZ(PlottableData):
     #: True if the element cannot share its axes with those of other groups (the renderer then draws a panel per group)
     needs_own_panel = False
 
-    def finite_points(self):
+    def finite_points(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """The samples whose three coordinates are finite, as three arrays."""
         keep = np.isfinite(self.x_values) & np.isfinite(self.y_values) & np.isfinite(self.z_values)
         return self.x_values[keep], self.y_values[keep], self.z_values[keep]
 
-    def averaged_points(self):
+    def averaged_points(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """The finite samples with the repeated (x, y) positions merged into one of mean z, sorted by (x, y), as
         three arrays."""
         x_values, y_values, z_values = self.finite_points()
@@ -961,7 +984,7 @@ class PlottableDataXYZ(PlottableData):
         means = np.bincount(inverse, weights=z_values) / counts
         return positions[:, 0], positions[:, 1], means
 
-    def grid(self):
+    def grid(self) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
         """If the merged samples are exactly all the nodes of a grid (the cartesian product of the distinct x and
         distinct y values, at least 2 of each), return (X, Y, Z), three 2D arrays indexed [y, x]; otherwise None."""
         x_values, y_values, z_values = self.averaged_points()
@@ -973,7 +996,7 @@ class PlottableDataXYZ(PlottableData):
         x_grid, y_grid = np.meshgrid(x_nodes, y_nodes)
         return x_grid, y_grid, z_grid
 
-    def triangulation(self):
+    def triangulation(self) -> tuple[Triangulation, np.ndarray]:
         """The Delaunay triangulation of the merged samples, and their z values: (matplotlib Triangulation, z)."""
         # pylint: disable=import-outside-toplevel
         import matplotlib.tri
@@ -987,7 +1010,7 @@ class PlottableDataXYZ(PlottableData):
             raise ValueError(f"{type(self).__name__} cannot triangulate the (x, y) samples (are they all on a "
                              f"line?): {ex}") from ex
 
-    def z_range(self):
+    def z_range(self) -> tuple[float, float]:
         """The (minimum, maximum) of the colormap: vmin and vmax if given, else the range of the finite z values."""
         finite = self.finite_points()[2]
         low = self.vmin if self.vmin is not None else (float(finite.min()) if len(finite) else 0.0)
@@ -996,17 +1019,17 @@ class PlottableDataXYZ(PlottableData):
             low, high = low - 0.5, high + 0.5
         return low, high
 
-    def norm(self):
+    def norm(self) -> Normalize:
         """The matplotlib normalization that maps z_range() to the colormap."""
         # pylint: disable=import-outside-toplevel
         import matplotlib.colors
         return matplotlib.colors.Normalize(*self.z_range())
 
-    def colormap(self):
+    def colormap(self) -> Colormap:
         """The matplotlib colormap of the element."""
         return matplotlib.colormaps[self.color_map] if isinstance(self.color_map, str) else self.color_map
 
-    def add_colorbar(self, axes, mappable=None, **kwargs):
+    def add_colorbar(self, axes: Axes, mappable=None, **kwargs) -> Colorbar:
         """Add a color bar of the colormap of the element to the figure of the axes, taking space from them."""
         # pylint: disable=import-outside-toplevel
         import matplotlib.cm
@@ -1015,7 +1038,7 @@ class PlottableDataXYZ(PlottableData):
         kwargs.setdefault("label", self.z_label)
         return axes.figure.colorbar(mappable, ax=axes, **kwargs)
 
-    def render_axis_labels(self, axes=None):
+    def render_axis_labels(self, axes: _Axes | None = None) -> None:
         axes = plt.gca() if axes is None else axes
         if self.z_label is not None and hasattr(axes, "set_zlabel"):
             axes.set_zlabel(self.z_label)
@@ -1029,8 +1052,10 @@ class SurfaceData(PlottableDataXYZ):
     projection = "3d"
     valid_kinds = ("surface", "wireframe", "scatter")
 
-    def __init__(self, x_values, y_values, z_values, kind="surface", elev=None, azim=None, z_min=None, z_max=None,
-                 line_width=0.6, marker_size=14, color_by_z=None, **kwargs):
+    def __init__(self, x_values: _Values, y_values: _Values, z_values: _Values, kind: str = "surface",
+                 elev: float | None = None, azim: float | None = None, z_min: float | None = None,
+                 z_max: float | None = None, line_width: float = 0.6, marker_size: float = 14,
+                 color_by_z: bool | None = None, **kwargs) -> None:
         """
         :param kind: "surface" (a filled mesh; transparent when `alpha` < 1), "wireframe" (only the mesh lines) or
           "scatter" (one 3D point per sample, none are merged)
@@ -1057,7 +1082,7 @@ class SurfaceData(PlottableDataXYZ):
         self.marker_size = marker_size
         self.color_by_z = color_by_z
 
-    def render(self, axes=None):
+    def render(self, axes: _Axes | None = None) -> None:
         axes = plt.gca() if axes is None else axes
         if getattr(axes, "name", None) != "3d":
             raise TypeError("SurfaceData must be drawn in 3D axes (created with projection='3d'), "
@@ -1072,7 +1097,7 @@ class SurfaceData(PlottableDataXYZ):
         if self.elev is not None or self.azim is not None:
             axes.view_init(elev=self.elev, azim=self.azim)
 
-    def _render(self, axes):
+    def _render(self, axes: Axes) -> None:
         color_by_z = bool(self.color_by_z) and self.kind != "wireframe"
         color_kwargs = dict(cmap=self.colormap(), norm=self.norm()) if color_by_z else dict(
             color=self.color if self.color is not None else "C0")
@@ -1113,10 +1138,10 @@ class _LevelFormatter:
     """Callable (picklable) that writes the value of a contour level with a format string of the style "{:.2f}" or
     "%.2f"."""
 
-    def __init__(self, format_string):
+    def __init__(self, format_string: str) -> None:
         self.format_string = format_string
 
-    def __call__(self, value):
+    def __call__(self, value: float) -> str:
         return self.format_string % value if "%" in self.format_string else self.format_string.format(value)
 
 
@@ -1127,8 +1152,9 @@ class ContourData(PlottableDataXYZ):
     """
     alpha = 1
 
-    def __init__(self, x_values, y_values, z_values, levels=8, filled=False, label_levels=True, label_format="{:g}",
-                 line_width=1.0, show_points=False, **kwargs):
+    def __init__(self, x_values: _Values, y_values: _Values, z_values: _Values, levels: int | Iterable[float] = 8,
+                 filled: bool = False, label_levels: bool = True, label_format: str = "{:g}", line_width: float = 1.0,
+                 show_points: bool = False, **kwargs) -> None:
         """
         :param levels: a number of levels (rounded to "nice" values), or the list of the z values of the levels
         :param filled: if True, the regions between levels are filled with the colors of the colormap, and a
@@ -1148,10 +1174,10 @@ class ContourData(PlottableDataXYZ):
         self.show_points = show_points
 
     @property
-    def needs_own_panel(self):
+    def needs_own_panel(self) -> bool:
         return bool(self.filled)
 
-    def level_values(self):
+    def level_values(self) -> list[float]:
         """The z value of each level, as a list."""
         # pylint: disable=import-outside-toplevel
         if not isinstance(self.levels, (int, np.integer)):
@@ -1160,7 +1186,7 @@ class ContourData(PlottableDataXYZ):
         low, high = self.z_range()
         return [float(v) for v in matplotlib.ticker.MaxNLocator(self.levels + 1).tick_values(low, high)]
 
-    def render(self, axes=None):
+    def render(self, axes: _Axes | None = None) -> None:
         axes = plt.gca() if axes is None else axes
         triangulation, z_values = self.triangulation()
         levels = self.level_values()
@@ -1194,7 +1220,7 @@ class ContourData(PlottableDataXYZ):
         self.render_axis_labels(axes=axes)
 
 
-def get_available_styles():
+def get_available_styles() -> list[str]:
     """Get a list of all styles available for plotting. It includes installed
     matplotlib styles plus custom styles
     """
@@ -1202,14 +1228,14 @@ def get_available_styles():
         itertools.chain(get_matlab_styles(), get_local_styles(), ["default"]))
 
 
-def get_matlab_styles():
+def get_matlab_styles() -> list[str]:
     """Return the list of installed matlab styles.
     """
     return sorted(
         [str(s) for s in matplotlib.style.available if s[0] != "_"] + ["xkcd"])
 
 
-def get_local_styles():
+def get_local_styles() -> list[str]:
     """Get the list of basenames of all styles in the enb/config/mpl_styles
     folder.
     """
