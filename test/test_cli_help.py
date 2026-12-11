@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 import enb.__main__ as enb_main
+import enb._cli.cli_help
 import enb
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

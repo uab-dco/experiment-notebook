@@ -346,7 +346,7 @@ class TestSettingsPaths(unittest.TestCase):
 
     def test_display_hides_the_homes_of_other_users(self):
         import enb
-        display = enb._settings_module._display
+        display = enb._console.settings._display
         self.assertEqual(display("/home/someoneelse/plots"), "/home/<user>/plots")
         self.assertEqual(display("/srv/data"), "/srv/data")
 

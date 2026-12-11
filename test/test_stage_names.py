@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 import enb
+import enb._cli.project
 
 
 def touch(folder, *names):

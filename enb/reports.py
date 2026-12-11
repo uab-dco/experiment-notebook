@@ -261,8 +261,9 @@ def collect_manifest(project_root: str, scripts: Iterable[str] | None = None,
     `messages`: if a list, the problems found are appended to it."""
     messages = messages if messages is not None else []
     if scripts is None:
+        from enb._cli import project  # pylint: disable=import-outside-toplevel
         try:
-            scripts = [name for _, name in enb._cli.project.list_stages(project_root)]
+            scripts = [name for _, name in project.list_stages(project_root)]
         except ValueError as error:
             messages.append(str(error))
             scripts = []

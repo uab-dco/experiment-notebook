@@ -170,7 +170,7 @@ class TestJointTable(unittest.TestCase):
                 import pandas as pd, enb
                 df = pd.DataFrame({"codec": list("aabbab"), "corpus": list("xyxyxy"), "bpp": [1., 2, 3, 4, 5, 6]})
                 analysis = enb.Analysis(df=df)
-                analysis.plot(enb.Table("codec", "corpus", "bpp"))
+                analysis.plot(enb.analysis.JointTable("codec", "corpus", "bpp"))
                 """)
             self.assertEqual(0, result.returncode, result.stderr[-2000:])
             paths = glob.glob(os.path.join(folder, "analysis", "**", "*.tex"), recursive=True)

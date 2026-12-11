@@ -265,6 +265,9 @@ class TestMigrateNames(unittest.TestCase):
         # A file that only imports enb inside functions keeps doing so
         self.assert_rewrite("def f():\n    from enb import isets\n    return isets.load_array\n",
                             "def f():\n    import enb\n    return enb.datasets.load_array\n")
+        # Modules that `import enb` does not load are imported; a later local import would hide the module
+        self.assert_rewrite("from enb import cluster\n\n\ndef f():\n    cluster.Cluster()\n    import enb\n",
+                            "import enb\nimport enb.parallel._cluster\n\n\ndef f():\n    enb.parallel._cluster.Cluster()\n")
         # A parameter with the name of an old module, and the new table class, are left alone
         self.assert_rewrite("def f(atable):\n    return atable.columns\n",
                             "def f(atable):\n    return atable.columns\n")
@@ -300,6 +303,8 @@ class TestMigrateNames(unittest.TestCase):
 
     def test_every_new_name_exists(self):
         import enb
+        for module in migrate_names.LAZY_MODULES:
+            importlib.import_module(module)
         for table in (migrate_names.NEW_PLACES, migrate_names.DEFINITIONS):
             for old_module, entries in table.items():
                 for old_name, (module, name) in entries.items():

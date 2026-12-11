@@ -469,9 +469,16 @@ MAIN_MODULES = {
     "enb.progress": "enb._console.progress", "enb.project": "enb._cli.project",
     "enb.ram_budget": "enb.tables._ram_budget", "enb.reporting": "enb._console.reporting",
     "enb.shared_frame": "enb.parallel._shared_frame", "enb.tcall": "enb.tools",
+    "enb.sets": "enb.datasets.files", "enb.isets": "enb.datasets.images", "enb.experiment": "enb.experiments",
+    "enb.declarative": "enb.analysis.plots", "enb.plotdata": "enb.analysis.draw", "enb.render": "enb.analysis.draw",
+    "enb.compression.wrapper": "enb.compression.wrappers", "enb.plugin.plugin": "enb.plugins.plugin",
+    "enb.plugin.template": "enb.plugins.template",
 }
 IMPORTED_BY_MODULES = frozenset(("enb", "options", "logger", "os", "sys", "time", "shutil", "subprocess", "socket",
-                                 "np", "pd", "pq", "psutil", "rich", "dill", "math", "re", "tempfile", "plt"))
+                                 "np", "pd", "pq", "psutil", "ray", "rich", "dill", "math", "re", "tempfile", "plt"))
+
+#: Modules that `import enb` does not load: code that uses them needs to import them
+LAZY_MODULES = ("enb._cli.cli_help", "enb._cli.project", "enb.parallel._cluster", "enb.tables._row_context")
 
 #: Names that `enb` exports itself
 SHORTCUTS = {"enb.tables.Table": "enb.Table", "enb.experiments.Experiment": "enb.Experiment",
@@ -555,7 +562,7 @@ def resolve(path: str, assigned: bool = False) -> tuple[str, str | None] | None:
         return finish(".".join(["enb", "parallel", "init"] + tail),
                       "init_ray() became enb.parallel.init(), which only starts ray if it is enabled")
     if name not in NEW_PLACES.get(module, {}):
-        if name in IMPORTED_BY_MODULES and module in MAIN_MODULES:
+        if (name in IMPORTED_BY_MODULES or assigned) and module in MAIN_MODULES:
             return finish(".".join([MAIN_MODULES[module]] + rest))
         if module in UNCHANGED_PACKAGES:
             return None
@@ -631,6 +638,8 @@ class PythonRewriter:
         self.kept_aliases: set[str] = set()
         #: True if some rewritten statement imports enb inside a block or a function
         self.nested_import_enb = False
+        #: Modules of LAZY_MODULES that the rewritten code uses
+        self.lazy_needed: set[str] = set()
         #: Local names to be renamed: {old: new}
         self.renames: dict[str, str] = {}
         self.needs_enb = False
@@ -860,6 +869,30 @@ class PythonRewriter:
             self.needs_enb = True
         start, end = self.span(node)
         self.edits.append((start, end, root + new_path[3:]))
+        self.lazy_needed.update(m for m in LAZY_MODULES if new_path == m or new_path.startswith(m + "."))
+        if root == "enb":
+            self.drop_later_local_imports(node)
+
+    def drop_later_local_imports(self, use: ast.AST) -> None:
+        """A function that has `import enb` of its own cannot use `enb` before it: remove such an import if it comes
+        after a rewritten use, and have the module import enb."""
+        function = use
+        while function in self.parents:
+            function = self.parents[function]
+            if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for node in ast.walk(function):
+                if isinstance(node, ast.Import) and node.lineno > use.lineno and len(node.names) == 1 \
+                        and node.names[0].name == "enb" and not node.names[0].asname:
+                    parent = self.parents[node]
+                    line_start = self.line_starts[node.lineno - 1]
+                    start, end = self.span(node)
+                    if len(getattr(parent, "body", [])) > 1 and node in parent.body \
+                            and not self.data[line_start:start].strip():
+                        self.edits.append((line_start, self.line_starts[node.lineno], ""))
+                    else:
+                        self.edits.append((start, end, "pass"))
+                    self.needs_enb = True
 
     def rewrite_uses(self) -> None:
         handled = set()
@@ -971,8 +1004,13 @@ class PythonRewriter:
                 self.edits.append((before, after, new))
 
     def ensure_import(self) -> None:
-        """Add `import enb` if the rewritten code needs it and does not have it."""
-        if not self.needs_enb or self.has_import_enb or self.enb_name or self.nested_import_enb:
+        """Add the import statements that the rewritten code needs and does not have."""
+        additions = []
+        if self.needs_enb and not (self.has_import_enb or self.enb_name or self.nested_import_enb):
+            additions.append("import enb")
+        imported = {a.name for n in ast.walk(self.tree) if isinstance(n, ast.Import) for a in n.names}
+        additions += [f"import {module}" for module in sorted(self.lazy_needed - imported)]
+        if not additions:
             return
         position = 0
         for node in self.tree.body:
@@ -984,7 +1022,7 @@ class PythonRewriter:
             else:
                 break
         position = min(position, len(self.data))
-        self.edits.append((position, position, "import enb\n"))
+        self.edits.append((position, position, "".join(f"{statement}\n" for statement in additions)))
 
     def run(self) -> str:
         self.rewrite_imports()

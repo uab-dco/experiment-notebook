@@ -11,6 +11,7 @@ import unittest
 import unittest.mock
 
 import enb
+import enb._cli.project
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _CONFIG_HOME = None
@@ -88,7 +89,7 @@ class TestFirstRun(unittest.TestCase):
             open(os.path.join(d, "s0_a.py"), "w").close()
             enb_cli("run", "--dry-run", cwd=d)
             run_dir = enb._cli.project.project_run_dir(d)
-            copy = os.path.join(run_dir, enb._cli.project.ENB_SOURCE_DIR_NAME, "enb", "_misc.py")
+            copy = os.path.join(run_dir, enb._cli.project.ENB_SOURCE_DIR_NAME, "enb", "__init__.py")
             if not os.path.isdir(os.path.join(run_dir, enb._cli.project.ENB_SOURCE_DIR_NAME)):
                 self.skipTest("enb is not installed from source here")
             self.assertTrue(os.path.isfile(copy))

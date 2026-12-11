@@ -366,8 +366,8 @@ class TestAutomaticRule(Env):
         analyzer.render()
         self.assertTrue(all("worker_read" not in r.timings for r in requests), "tiny work stays in the main process")
         # A tiny threshold makes the same work go to workers (all but the first request, which is timed in the main process)
-        saved = A.AUTO_MAIN_PROCESS_SECONDS
-        A.AUTO_MAIN_PROCESS_SECONDS = 0.0
+        saved = enb.analysis.analyzers.base.AUTO_MAIN_PROCESS_SECONDS
+        enb.analysis.analyzers.base.AUTO_MAIN_PROCESS_SECONDS = 0.0
         try:
             analyzer = A.ScalarNumericAnalyzer()
             requests = [analyzer.plan(full_df=self.df, target_columns=[c], group_by="corpus",
@@ -375,7 +375,7 @@ class TestAutomaticRule(Env):
                         for i, c in enumerate(["rate", "ratio", "psnr"])]
             analyzer.render()
         finally:
-            A.AUTO_MAIN_PROCESS_SECONDS = saved
+            enb.analysis.analyzers.base.AUTO_MAIN_PROCESS_SECONDS = saved
         self.assertIn("main_reduce", requests[0].timings)
         self.assertTrue(all("worker_read" in r.timings for r in requests[1:]))
 

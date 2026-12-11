@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 import enb
+import enb.tables._row_context
 
 #: A module-level global modified in the main process between get_df calls.
 #: Workers must see its current value, as they did when each row was serialized separately.

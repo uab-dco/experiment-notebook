@@ -8,6 +8,8 @@ import unittest
 from unittest import mock
 
 import enb
+import enb._cli.project
+import enb.parallel._cluster
 
 CSV = """# comment
 address,node_ip,engine,image,cpu_limit
@@ -535,7 +537,6 @@ class TestNodeFilter(unittest.TestCase):
         unfiltered = self.read("a,10.0.0.2,\n")
         self.assertIsNone(enb.parallel._cluster.Cluster(unfiltered, "podman", "img", self.tmp.name, 11000, 1000)
                           .node_resources(unfiltered[0]))
-        import enb
         head = enb.parallel._ray.head_start_command(11000, 1000, "10.0.0.1", resources=enb.parallel._ray.group_resources(2))
         self.assertIn("--resources '{", head)
         self.assertEqual({"enb_grp_0", "enb_grp_1", "enb_grp_2", "enb_grp_3"},
@@ -554,7 +555,7 @@ class TestSpreadAndSharedPuts(unittest.TestCase):
         from unittest import mock
         fake_ray = mock.Mock()
         fake_ray.put.side_effect = lambda value: ("ref", id(value))
-        with mock.patch.object(enb.parallel, "ray", fake_ray, create=True):
+        with mock.patch.object(enb.parallel._ray, "ray", fake_ray, create=True):
             enb.parallel._ray.clear_shared_puts()
             table, other = object(), object()
             first = enb.parallel._ray._put_shared("table", table)

@@ -279,7 +279,7 @@ class TestPanelColumns(unittest.TestCase):
         self.assertLess(parts.index("|"), parts.index("Swap"))
         meter = mock.Mock(host_total=100, cgroup_limit=None)
         meter.target = lambda fraction: fraction * 100
-        with mock.patch.object(enb._console.reporting.enb.ram_budget, "MemoryMeter", return_value=meter):
+        with mock.patch.object(enb.tables._ram_budget, "MemoryMeter", return_value=meter):
             self.assertAlmostEqual(0.1, enb._console.reporting.ram_reserved_fraction(mock.Mock(ram_fraction=0.9)))
             self.assertIsNone(enb._console.reporting.ram_reserved_fraction(mock.Mock(ram_fraction=0)))  # no limit
             meter.cgroup_limit = 95  # in a container with a limit, even if the rows have none
