@@ -101,6 +101,9 @@ class DeflateExperiment(enb.experiment.Experiment):
 - One run with many parametrized tasks (a list of codec instances, a parameter grid) beats many sequential runs: enb
   keeps every CPU busy, reads each input once and shares one persistence. Split into several `get_df()` calls only when
   later tasks depend on earlier results (searches).
+- `get_df()` returns a DataFrame indexed by the row keys: `df.loc[(path, task_name)]` and `df.loc[path]` in experiments
+  (paths relative to the project root), `df.loc[key]` in a plain ATable. `get_df(files=[...], tasks=[...])` selects rows of
+  an experiment. A plain ATable whose keys are file paths and has no `dataset=` declares `path_fields = True`.
 - The task name (built from `param_dict`) and the file path are the row key. If something changes results but not
   the name, old rows are reused silently: put it in `param_dict`, or recompute with `-f`.
 - Every table is stored automatically in `persistence/<ClassName>.parquet/`: do not pass a path (`csv_support_path`

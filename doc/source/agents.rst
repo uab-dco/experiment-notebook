@@ -199,6 +199,8 @@ Not covered yet
 ---------------
 
 - One analysis over several experiments: combine their tables with pandas and use ``enb.Analysis(df=...)``.
+- ``get_df`` returns a dataframe indexed by the key values: ``df.loc[path]``, ``df.loc[(path, task_name)]``. In a
+  plain |ATable| without ``dataset=``, set ``path_fields = True`` if its keys are file paths (:ref:`sec_row_keys`).
 - A plain |ATable| takes its inputs only through ``ATable(dataset=...)`` or ``get_df(target_indices=...)``. If such
   a table was computed with ``get_df(target_indices=...)``, an ``enb.Analysis`` of it calls ``get_df()`` again and
   computes every file of the dataset folder: prefer ``dataset=``.

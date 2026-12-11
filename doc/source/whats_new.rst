@@ -95,6 +95,11 @@ Removed
 Changed behavior
 ----------------
 
+- **Row keys (breaking):** `get_df` and `load_saved_df` return dataframes indexed by the key values (a
+  ``MultiIndex`` for several key fields) instead of internal strings such as ``"('data/a.raw',)"``: replace
+  ``df.loc[enb.atable.indices_to_internal_loc(x)]`` with ``df.loc[x]`` (also on ``self.dataset_table_df``). Only
+  declared path fields are rewritten (:ref:`sec_row_keys`), and ``Experiment.get_df`` takes ``files=`` and
+  ``tasks=``. Stored results are found as before.
 - **Persistence:** each table is a Parquet folder, ``persistence/<Table>.parquet/``, saved every ``save_period``
   seconds (900 by default; it was 60); old ``persistence_<Table>.csv`` files are imported once. Every table is now
   stored automatically, also a plain |ATable| (before, it needed a ``csv_support_path``); ``persist=False`` disables

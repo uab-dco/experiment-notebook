@@ -169,19 +169,45 @@ You can use it directly as the full-fledged |pandas| dataframe it is. For instan
 
     print(result_df[["index", "line_count"]])
 
-Which should produce something similar to the following (ignoring the private column `__atable_index`):
+Which should produce something similar to the following:
 
 .. code-block:: text
 
-                       index  line_count
-     ./data/wiki/d_knuth.txt         373
-  ./data/wiki/s_beauvoir.txt         292
-   ./data/wiki/c_shannon.txt         343
-     ./data/wiki/m_curie.txt         538
-  ./data/wiki/r_franklin.txt         419
-    ./data/wiki/a_turing.txt         430
-   ./data/wiki/n_chomsky.txt        1854
-    ./data/wiki/k_popper.txt         533
+                                                index  line_count
+    data/wiki/a_turing.txt     data/wiki/a_turing.txt         430
+    data/wiki/c_shannon.txt   data/wiki/c_shannon.txt         343
+    data/wiki/d_knuth.txt       data/wiki/d_knuth.txt         373
+    ...
+
+.. _sec_row_keys:
+
+How rows are identified
+~~~~~~~~~~~~~~~~~~~~~~~
+
+Each row is identified by the values of its key fields, the columns named by the ``index`` argument of the table
+(one field called ``index`` by default). `get_df` returns a dataframe indexed by those values themselves, so
+``result_df.loc["data/wiki/m_curie.txt"]`` is the row of that file. With several key fields, e.g.
+``ATable(index=["image", "quality"])``, the index is a ``MultiIndex`` (``df.loc[("a.raw", 3)]`` is one row and
+``df.loc["a.raw"]`` all the rows of that image). Its levels have no names, so that the key fields, which are also
+columns, can be used in ``groupby`` and ``merge`` without ambiguity. In the column functions of such a table,
+``sample`` is the tuple of the key values with one attribute per field: ``image, quality = sample`` or
+``sample.image``.
+
+A key field that holds file paths is a **path field**: its values are made relative to the project root, whether
+or not the file exists, so that ``data/x.txt``, ``./data/x.txt`` and the absolute path are the same row. Relative
+paths are always taken as relative to the project root. Tables created with ``dataset=``, file tables
+(:class:`enb.sets.FilePropertiesTable`) and the file field of experiments are path fields already. Declare it for other tables
+that you give paths with ``get_df(target_indices=...)``:
+
+.. code-block:: python
+
+    class MyTable(enb.atable.ATable):
+        path_fields = True  # the (first) key field; or a name or a list of names, e.g. ["image"]
+
+    # or when creating it
+    table = enb.atable.ATable(index=["image", "quality"], path_fields="image")
+
+The values of any other field are never rewritten.
 
 .. note::
     Calling `get_df()` yourself is optional. If the script only declares an :class:`enb.Analysis` of the table

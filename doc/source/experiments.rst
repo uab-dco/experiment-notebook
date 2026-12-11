@@ -144,6 +144,17 @@ then enb will create 4 (2*2) rows, indexed as follows:
     ('ip2.txt', 'CheckPort__port=80'),
     ('ip2.txt', 'CheckPort__port=443'),
 
+Those pairs are the index of the dataframe that `get_df` returns (a ``MultiIndex`` with unnamed levels; the
+``file_path`` and ``task_name`` columns hold the same values): ``df.loc[("ip1.txt", "CheckPort__port=80")]`` is
+one row and ``df.loc["ip1.txt"]`` all the rows of that file. The file is a path field (see :ref:`sec_row_keys`).
+
+By default `get_df` processes every file with every task. ``files=`` and ``tasks=`` select some of them (tasks are
+given as objects or names), and ``get_df(fill=False, all=True)`` returns everything that is stored without computing:
+
+.. code-block:: python
+
+    df = exp.get_df(files=["data/ips/ip1.txt"], tasks=["CheckPort__port=80"])
+
 
 What columns are created?
 -------------------------
@@ -170,6 +181,10 @@ set to whatever is returned by our `CheckPort` tasks::
     of an experiment's row into a tuple `(path, task)`, where `path` is the file path
     of the row's dataset element, and `task` is the |ExperimentTask| instance
     corresponding to that row.
+
+    The `sample` that column functions and :meth:`enb.experiment.ExperimentTask.apply` receive is the tuple
+    `(file_path, task_name)` with attributes: `sample.file_path`, `sample.task_name`, `sample.task` (the task
+    object) and `sample.file` (the row of that file in the dataset table, e.g. `sample.file["size_bytes"]`).
 
 Final steps
 -----------
