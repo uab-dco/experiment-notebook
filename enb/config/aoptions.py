@@ -233,7 +233,7 @@ class ExecutionOptions:
     @OptionsBase.property(action="store_true")
     def report_wall_time(self, value) -> bool:
         """If this flag is activated, the wall time instead of the CPU time is reported by default by
-        tcall.get_status_output_time.
+        enb.tools.get_status_output_time.
         """
         return _parse_bool(value)
 

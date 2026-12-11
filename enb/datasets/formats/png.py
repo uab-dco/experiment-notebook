@@ -58,7 +58,7 @@ class PNGCurationTable(FileVersionTable):
 
     def version(self, input_path: str, output_path: str, row: pd.Series) -> None:
         """Transform PNG files into raw images with name tags
-        recognized by isets.
+        recognized by enb.datasets.
         """
         png_to_raw(input_path, output_path)
 

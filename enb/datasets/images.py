@@ -767,7 +767,7 @@ def iproperties_row_to_numpy_dtype(image_properties_row: _Row) -> str:
 
 
 def iproperties_row_to_sample_type_tag(image_properties_row: _Row) -> str:
-    """Return a sample type name tag as recognized by isets (e.g., u16be),
+    """Return a sample type name tag as recognized by enb.datasets (e.g., u16be),
     given an object similar to an ImageGeometryTable row.
     """
     assert image_properties_row["signed"] in [True, False]
@@ -780,7 +780,7 @@ def iproperties_row_to_sample_type_tag(image_properties_row: _Row) -> str:
 
 
 def iproperties_row_to_geometry_tag(image_properties_row: _Row) -> str:
-    """Return an image geometry name tag recognized by isets (e.g., 3x600x800
+    """Return an image geometry name tag recognized by enb.datasets (e.g., 3x600x800
     for an 800x600, 3 component image),
     given an object similar to an ImageGeometryTable row.
     """
@@ -792,7 +792,7 @@ def iproperties_row_to_geometry_tag(image_properties_row: _Row) -> str:
 def iproperties_to_name_tag(width: int, height: int, component_count: int, big_endian: bool,
                             bytes_per_sample: int, signed: bool) -> str:
     """Return a full name tag (including sample type and dimension information),
-    recognized by isets.
+    recognized by enb.datasets.
     """
     # pylint: disable=too-many-arguments
     row = dict(width=width, height=height, component_count=component_count,

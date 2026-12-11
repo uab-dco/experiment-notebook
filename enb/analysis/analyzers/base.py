@@ -1482,7 +1482,7 @@ class AnalyzerSummary(enb.tables.SummaryTable):
 
     def add_render_columns(self) -> list[str]:
         """Add to column_to_properties the list of columns used to compute
-        instances from the plotdata module. :return the list of column names
+        instances from the enb.analysis.draw module. :return the list of column names
         added in this call:
         """
         render_column_names = []
