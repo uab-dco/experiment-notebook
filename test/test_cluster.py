@@ -322,6 +322,14 @@ class TestCluster(unittest.TestCase):
             self.assertNotIn("RAY_memory_monitor",
                              cluster.node_start_command(self.node, "enb-run-p", self.project, 11000, 1000))
 
+    def test_ray_variables_of_the_head_environment_reach_the_nodes(self):
+        env = {"RAY_local_fs_capacity_threshold": "0.99", "RAY_AUTH_TOKEN": "secret", "OTHER_VAR": "1"}
+        with mock.patch.dict(os.environ, env):
+            command = cluster.node_start_command(self.node, "enb-run-p", self.project, 11000, 1000)
+        self.assertIn("-e RAY_local_fs_capacity_threshold=0.99", command)
+        self.assertNotIn("secret", command)
+        self.assertNotIn("OTHER_VAR", command)
+
     def test_ray_token_reaches_the_head_and_the_nodes_without_being_in_a_command_line(self):
         remote_cluster = self.make()
         self.assertRegex(remote_cluster.token, "^[0-9a-f]{64}$")

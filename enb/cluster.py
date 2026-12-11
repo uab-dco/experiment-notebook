@@ -586,6 +586,11 @@ def node_start_command(node, image, project_dir, head_port, port_count, mounts=(
     work = Raw(f'"$HOME"/{shlex.quote(remote_project_dir(project_dir))}:{CONTAINER_PROJECT_DIR}')
     parts = [node.engine, "run", "-d", "--rm", "--name", container_name(project_dir), "--network=host",
              f"--oom-score-adj={NODE_OOM_SCORE_ADJ}", *user_args, ram, "-e", "PYTHONUNBUFFERED=1"]
+    # The RAY_* variables of the head's environment (e.g. RAY_local_fs_capacity_threshold) also apply to the nodes; the
+    # ones enb sets itself below take precedence, being later on the command line
+    for name in sorted(os.environ):
+        if name.startswith("RAY_") and not name.startswith(("RAY_AUTH", "RAY_ADDRESS", "RAY_USAGE")):
+            parts += ["-e", f"{name}={os.environ[name]}"]
     if not enb.config.options.disable_swap:
         # No preemptive kills of rows by ray while there is swap to absorb them
         parts += ["-e", "RAY_memory_monitor_refresh_ms=0"]
