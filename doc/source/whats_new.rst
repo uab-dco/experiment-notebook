@@ -22,11 +22,11 @@ The new way of writing experiments
        experiments too) as ``dataset=`` (new; ``dataset_paths=`` keeps working); with cohorts, the table has a ``cohort``
        column (one row per file; a file in several cohorts gets the first), e.g. ``group_by="cohort"``
    * - ``enb.aanalysis.ScalarNumericAnalyzer().get_df(full_df=df, target_columns=[...], ...)``
-     - ``enb.Analysis(experiment).plot(enb.Boxplot("column", group_by=...))`` (new; the analyzers keep working)
+     - ``enb.Analysis(experiment).plot(enb.analysis.Boxplot("column", group_by=...))`` (new; the analyzers keep working)
    * - ``TwoNumericAnalyzer`` (``scatter``, ``line``), ``ScalarNumericAnalyzer`` (``histogram``, ``hbar``,
        ``boxplot``), ``DictNumericAnalyzer``, ``ScalarNumeric2DAnalyzer``, ``ScalarNumericJointAnalyzer``
-     - ``enb.Scatter``, ``enb.Line``, ``enb.Histogram``, ``enb.Bars``, ``enb.Boxplot``, ``enb.DictLine``,
-       ``enb.Colormap``, ``enb.Table``, and, new, ``enb.CDF``, ``enb.Surface``, ``enb.Contour``
+     - ``Scatter``, ``Line``, ``Histogram``, ``Bars``, ``Boxplot``, ``DictLine``, ``Colormap``, ``JointTable``, and,
+       new, ``CDF``, ``Surface``, ``Contour``, all in ``enb.analysis``
    * - ``analyzer.reference_group="..."``
      - ``baseline="..."``
    * - a modified dataframe computed by hand before plotting
@@ -39,13 +39,13 @@ The new way of writing experiments
    * - plots drawn when ``get_df`` is called
      - drawn when the script ends, or with ``enb.run_stage()``; ``enb check`` verifies datasets without computing
 
-Every plot specification also accepts ``extra=`` (elements of :mod:`enb.plotdata` drawn in each subplot) and
+Every plot specification also accepts ``extra=`` (elements such as :class:`enb.analysis.LineData`, drawn in each subplot) and
 ``modify=`` (a function called with each matplotlib axes once the figure is drawn).
 
 Every plot specification also accepts ``facet_by="column"`` (a grid of panels, :ref:`sec_facets`), ``name="folder"``
 (where its files go) and, for several columns in ``group_by``, ``group_layout`` and ``group_label_separator``.
-``enb.CDF``, ``vary_line_styles=True``, ``enb.plotdata.ParetoFront``, ``enb.Surface`` (a numeric column over two
-continuous ones, in 3D) and ``enb.Contour`` (iso-lines or filled contours of it) are described in :ref:`sec_more_plots`.
+``enb.analysis.CDF``, ``vary_line_styles=True``, ``enb.analysis.ParetoFront``, ``enb.analysis.Surface`` (a numeric column over two
+continuous ones, in 3D) and ``enb.analysis.Contour`` (iso-lines or filled contours of it) are described in :ref:`sec_more_plots`.
 Misspelled options and columns are an error as soon as ``analysis.plot(...)`` is called.
 
 Reports and slides
@@ -55,6 +55,15 @@ Reports and slides
 (``report/default_slides``) from the figures and tables that the plots wrote, referenced by relative path, and compiles
 them if LaTeX is installed. Your own reports live next to them in ``report/<name>/`` (a ``.tex``, and optionally a
 ``build.py``). See :doc:`reports`.
+
+Modules and class names (breaking)
+----------------------------------
+
+The modules are now organized in packages (``enb.tables``, ``enb.datasets``, ``enb.experiments``,
+``enb.compression``, ``enb.analysis``, ``enb.plugins``, ``enb.tools``, ``enb.parallel``) and the former names are gone.
+``ATable`` is now ``Table``, the plot ``enb.Table`` is ``enb.analysis.JointTable``, and ``enb.plotdata.Table`` is
+``enb.analysis.TableData``. Stored results are kept. Rewrite a project with ``tools/migrate_names.py`` of the
+repository (``--dry-run`` shows the changes first); the full table of names is in ``CHANGELOG.md``.
 
 Renamed
 -------
@@ -69,20 +78,18 @@ Renamed
      - ``min_ram_scale`` (the old name still works, with a warning)
    * - ``enb plugin install`` and ``enb plugin list``
      - ``enb install <name> [dir]`` and ``enb install --list`` (the old ones still work, hidden, with a note)
-   * - ``enb.plugins`` (the package)
-     - ``enb.plugin`` (the old name still works as an alias of the same modules)
    * - ``enb export-csv``
      - ``enb csv``
    * - tags ``codec`` and ``data compression``; ``project``
      - ``compression``; ``template``
-   * - ``pgm_to_raw`` and ``ppm_to_raw`` in ``enb.compression.pgm``
+   * - ``pgm_to_raw`` and ``ppm_to_raw`` in ``enb.compression.pgm`` (now ``enb.datasets``)
      - ``read_pam`` and ``write_pam`` (and the new ``PAMWrapperCodec``, ``PNGCodec``)
 
 Removed
 -------
 
 - The CSV written when the process ends, and the ``write_csv`` parameter and option of ``get_df``: use ``enb csv``.
-- ``target_columns`` of ``ATable.get_df``; ``ATable.write_persistence`` (the persistence is a Parquet folder, see
+- ``target_columns`` of ``Table.get_df``; ``Table.write_persistence`` (the persistence is a Parquet folder, see
   below, with ``export_csv()`` and ``remove_persistence()``).
 - The in-process cluster mode (``enb.parallel_ray.RemoteNode``, ``no_remote_mount_needed``) and the former cluster
   CSV columns (``head_ip``, ``node_interface``, ``ssh_user``, ...): use ``enb run --ssh_csv`` (:doc:`cluster_setup`).
@@ -97,21 +104,21 @@ Changed behavior
 
 - **Row keys (breaking):** `get_df` and `load_saved_df` return dataframes indexed by the key values (a
   ``MultiIndex`` for several key fields) instead of internal strings such as ``"('data/a.raw',)"``: replace
-  ``df.loc[enb.atable.indices_to_internal_loc(x)]`` with ``df.loc[x]`` (also on ``self.dataset_table_df``). Only
+  ``df.loc[enb.atable.indices_to_internal_loc(x)]`` (1.x names) with ``df.loc[x]`` (also on ``self.dataset_table_df``). Only
   declared path fields are rewritten (:ref:`sec_row_keys`), and ``Experiment.get_df`` takes ``files=`` and
   ``tasks=``. Stored results are found as before.
 - **Persistence:** each table is a Parquet folder, ``persistence/<Table>.parquet/``, saved every ``save_period``
   seconds (900 by default; it was 60); old ``persistence_<Table>.csv`` files are imported once. Every table is now
-  stored automatically, also a plain |ATable| (before, it needed a ``csv_support_path``); ``persist=False`` disables
+  stored automatically, also a plain |Table| (before, it needed a ``csv_support_path``); ``persist=False`` disables
   it, and the ``csv_support_path`` argument is no longer needed.
 - **Analyzers:** ``get_df`` is now ``plan`` + rendering; ``analyzer.plan(...)`` only queues a figure and
-  ``analyzer.render()`` or ``enb.aanalysis.render_all([...])`` draws everything in one parallel batch. Figures are
+  ``analyzer.render()`` or ``enb.analysis.render_all([...])`` draws everything in one parallel batch. Figures are
   described by picklable ``PlotJob`` objects and one ``PlotConfig`` (the old keyword arguments are still accepted).
   A failing figure raises ``PlotBatchError`` after the others are drawn. PDFs have no creation date
   (``deterministic_output=False`` restores it).
 - **Parallel rows:** a worker shares one table object per chunk (``reuse_row_context=True``): column functions must
   not depend on state left by a previous row.
-- **RAM:** the dispatcher learns what each kind of row needs (``ATable.row_ram_key``, ``row_input_bytes``) and keeps
+- **RAM:** the dispatcher learns what each kind of row needs (``Table.row_ram_key``, ``row_input_bytes``) and keeps
   the use within ``ram_fraction`` (:doc:`running_stages`).
 - **Containers:** ``enb run`` keeps its container definition outside the project (in your user configuration
   folder); ``enb clean`` and ``enb clean --all`` remove what it keeps.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Mock: small multiples (facets) for a full-width IEEE figure (7.16 in): the same rate-distortion plot for each value
 of a column (here, the image complexity class), side by side, sharing the y axis and one legend for all.
-Proposed as one keyword of any plot spec, ``enb.Line("bpp", "psnr_db", group_by="codec", facet="complexity")``,
-which needs a grid of subplots (columns) in enb.render (today it only stacks one row per group).
+Proposed as one keyword of any plot spec, ``enb.analysis.Line("bpp", "psnr_db", group_by="codec", facet="complexity")``,
+which needs a grid of subplots (columns) in enb.analysis.draw (today it only stacks one row per group).
 This mock is plain matplotlib with the `ieee` style of enb."""
 import os
 import sys

@@ -13,7 +13,7 @@ which is the base for all automatic tables in |enb|.
 
 All |Table| subclasses generate a |DataFrame| instance when their `get_df`
 method is successfully called. These are powerful dynamic tables that can be
-used directly, and/or passed to some of the tools in the |aanalysis| module
+used directly, and/or passed to some of the tools in the |analysis| module
 to easily produce figures and tables.
 
 |Table| provides automatic persistence
@@ -141,7 +141,7 @@ Advanced column definition
 
 To further customize your new columns, you can use the |column_function| decorator.
 
-1.  You can add column metainformation on how |aanalysis| plots the data by
+1.  You can add column metainformation on how |analysis| plots the data by
     default, e.g., labels, ranges, logarithmic axes, etc. An example column with
     descriptive label can be defined as follows::
 
@@ -589,7 +589,7 @@ class Table(metaclass=MetaTable):
     names that begin with `column_`, or using the
     `@enb.tables.column_function` decorator on them.
 
-    See |atable| for more detailed help and examples.
+    See |tables| for more detailed help and examples.
     """
     #: Default input sample extension.
     #: If affects the result of `enb.tables.table.get_all_test_files`,

@@ -61,11 +61,11 @@ Shared code declares the dataset, the tasks and the columns:
 
     DATA = enb.Dataset("datasets", cohorts={"scenes": "scenes/*.raw", "masks": "masks/*.raw"})
 
-    class Deflate(enb.experiment.ExperimentTask):
+    class Deflate(enb.experiments.ExperimentTask):
         def __init__(self, level):
             super().__init__(param_dict=dict(level=level))   # param_dict -> task name -> persistence key
 
-    class DeflateExperiment(enb.experiment.Experiment):
+    class DeflateExperiment(enb.Experiment):
         def column_compressed_bytes(self, sample, row):       # a column_<name> method returns the cell
             path, task = self.index_to_path_task(sample)
             with open(path, "rb") as f:
@@ -88,18 +88,18 @@ The stage declares the experiment and its plots:
                                    dataset=DATA["scenes"])
     analysis = enb.Analysis(experiment)
     analysis.transform("big", lambda df: df[df["compressed_bytes"] > 1000])
-    analysis.plot(enb.Boxplot("ratio", group_by="task_label"))
-    analysis.plot(enb.Scatter("compressed_bytes", "ratio", group_by="task_label"), transform="big")
+    analysis.plot(enb.analysis.Boxplot("ratio", group_by="task_label"))
+    analysis.plot(enb.analysis.Scatter("compressed_bytes", "ratio", group_by="task_label"), transform="big")
     enb.run_stage()
 
 - ``enb.Dataset(root, cohorts={name: glob})`` names groups of files; without cohorts it is every file below the root.
   Pass it, or a cohort such as ``DATA["scenes"]``, as ``dataset=`` of an |Experiment| (compression experiments included) or of a
-  plain |ATable|. ``-q`` is applied there, and a missing folder or an empty cohort is a clear error. With cohorts, the table
+  plain |Table|. ``-q`` is applied there, and a missing folder or an empty cohort is a clear error. With cohorts, the table
   has an automatic ``cohort`` column (``group_by="cohort"``): one row per file, so a file in several cohorts gets the first
   one declared; it follows later redefinitions of the cohorts (only that column is recomputed).
-- Plot specifications: ``enb.Scatter(x, y)``, ``enb.Line(x, y)``, ``enb.Boxplot(column)``, ``enb.Histogram(column)``,
-  ``enb.Bars(column)``, ``enb.CDF(column)``, ``enb.Colormap(x, y, value)``, ``enb.Surface(x, y, z)`` (3D;
-  ``kind="surface"|"wireframe"|"scatter"``, ``elev=``, ``azim=``) and ``enb.Contour(x, y, z)`` (iso-lines;
+- Plot specifications: ``enb.analysis.Scatter(x, y)``, ``enb.analysis.Line(x, y)``, ``enb.analysis.Boxplot(column)``, ``enb.analysis.Histogram(column)``,
+  ``enb.analysis.Bars(column)``, ``enb.analysis.CDF(column)``, ``enb.analysis.Colormap(x, y, value)``, ``enb.analysis.Surface(x, y, z)`` (3D;
+  ``kind="surface"|"wireframe"|"scatter"``, ``elev=``, ``azim=``) and ``enb.analysis.Contour(x, y, z)`` (iso-lines;
   ``levels=``, ``filled=True``). All take ``group_by=``, ``baseline=`` (the group the others
   are compared to), ``where=`` (a pandas query string or a function DataFrame → DataFrame) and any analyzer option,
   such as ``legend_column_count=3``.
@@ -200,8 +200,8 @@ Not covered yet
 
 - One analysis over several experiments: combine their tables with pandas and use ``enb.Analysis(df=...)``.
 - ``get_df`` returns a dataframe indexed by the key values: ``df.loc[path]``, ``df.loc[(path, task_name)]``. In a
-  plain |ATable| without ``dataset=``, set ``path_fields = True`` if its keys are file paths (:ref:`sec_row_keys`).
-- A plain |ATable| takes its inputs only through ``ATable(dataset=...)`` or ``get_df(target_indices=...)``. If such
+  plain |Table| without ``dataset=``, set ``path_fields = True`` if its keys are file paths (:ref:`sec_row_keys`).
+- A plain |Table| takes its inputs only through ``Table(dataset=...)`` or ``get_df(target_indices=...)``. If such
   a table was computed with ``get_df(target_indices=...)``, an ``enb.Analysis`` of it calls ``get_df()`` again and
   computes every file of the dataset folder: prefer ``dataset=``.
 

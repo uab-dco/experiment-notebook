@@ -203,7 +203,7 @@ class MCALIC_Magli(enb.compression.LosslessCodec, enb.compression.NearLosslessCo
                                                  original_file_info=small_file_info)
                         total_decompression_time += dr.decompression_time_seconds
                         small_array = enb.datasets.load_array_bsq(file_or_path=small_path,
-                                                           image_properties_row=small_file_info)
+                                                                  image_properties_row=small_file_info)
                         img[x * (original_file_info["width"] // self.split_width_count):
                             (((x + 1) * (original_file_info[
                                              "width"] // self.split_width_count)) if x < self.split_width_count - 1 else

@@ -2,28 +2,28 @@
 
 .. include:: ./tag_definition.rst
 
-Basic workflow: |ATable|
+Basic workflow: |Table|
 ========================
 
 This page explains the most basic workflow with ``enb`` with a
-`simple example <https://github.com/miguelinux314/experiment-notebook/tree/dev/enb/plugin/template_basic_workflow_example>`_.
-In this example, |ATable| is subclassed to gather some statistics about a text corpus.
+`simple example <https://github.com/miguelinux314/experiment-notebook/tree/dev/enb/plugins/template_basic_workflow_example>`_.
+In this example, |Table| is subclassed to gather some statistics about a text corpus.
 You can look at the sources in that link, or install a self-contained version with::
 
    enb install basic-workflow bw
 
 
-Then, classes from the :mod:`enb.aanalysis` module are used to summarize and plot the obtained results.
+Then, classes from the :mod:`enb.analysis` module are used to summarize and plot the obtained results.
 A diagram depicting these main stages is shown next. These stages are addressed
 one by one in the remainder of this page.
 
 
 .. figure:: img/general_structure.png
     :width: 100%
-    :alt: Basic steps when using ``enb`` with an |ATable| subclass.
+    :alt: Basic steps when using ``enb`` with an |Table| subclass.
     :align: center
 
-    Basic steps when using ``enb`` with an |ATable| subclass.
+    Basic steps when using ``enb`` with an |Table| subclass.
 
 
 **1 - Data curation**
@@ -83,7 +83,7 @@ be used right away to group, facet or filter the plots, without writing any code
 .. code-block:: python
 
     analysis = enb.Analysis(table)
-    analysis.plot(enb.Boxplot("size_kb", group_by="cohort"))
+    analysis.plot(enb.analysis.Boxplot("size_kb", group_by="cohort"))
 
 Three rules are worth knowing:
 
@@ -114,7 +114,7 @@ it can be pasted into a report as it is::
       computing     CPUs all, RAM 90%, cluster none
       run           quick off, force no, render only no, cohort all
 
-Every table, including a plain |ATable|, stores its rows automatically in ``persistence/<ClassName>.parquet``, so a
+Every table, including a plain |Table|, stores its rows automatically in ``persistence/<ClassName>.parquet``, so a
 rerun only computes what is missing. Pass ``persist=False`` to a table that must not be stored. Tables with the
 same class name share a folder: give different tables different class names.
 
@@ -132,7 +132,7 @@ The second step consists in defining the column functions(s) that produce the de
 With |enb| you decide what columns (fields) are computed for each input. Results for each input
 are then automatically stored in a different row per input.
 
-The easiest way is to define a custom column is to inherit from |ATable| and
+The easiest way is to define a custom column is to inherit from |Table| and
 define a `def column_XYZ(self, sample, row)` method, where XYZ is the name of your
 column. That method should process the input `sample` (in this example, the path to a `.txt` file)
 and return the value of XYZ for that input.
@@ -141,7 +141,7 @@ For instance,
 
 .. code-block:: python
 
-       class WikiTable(enb.atable.ATable):
+       class WikiTable(enb.Table):
            def column_line_count(self, sample, row):
                """Computes the number of lines in the input .txt file.
                """
@@ -153,7 +153,7 @@ creates a `WikiTable` class that contains a `line_count` column. This is all we 
 **3 - Retrieving a results table**
 ----------------------------------
 
-At this point we are ready to retrieve our table of results. We give the dataset to our |ATable| subclass
+At this point we are ready to retrieve our table of results. We give the dataset to our |Table| subclass
 and call its `get_df` method:
 
 .. code-block:: python
@@ -187,7 +187,7 @@ How rows are identified
 Each row is identified by the values of its key fields, the columns named by the ``index`` argument of the table
 (one field called ``index`` by default). `get_df` returns a dataframe indexed by those values themselves, so
 ``result_df.loc["data/wiki/m_curie.txt"]`` is the row of that file. With several key fields, e.g.
-``ATable(index=["image", "quality"])``, the index is a ``MultiIndex`` (``df.loc[("a.raw", 3)]`` is one row and
+``Table(index=["image", "quality"])``, the index is a ``MultiIndex`` (``df.loc[("a.raw", 3)]`` is one row and
 ``df.loc["a.raw"]`` all the rows of that image). Its levels have no names, so that the key fields, which are also
 columns, can be used in ``groupby`` and ``merge`` without ambiguity. In the column functions of such a table,
 ``sample`` is the tuple of the key values with one attribute per field: ``image, quality = sample`` or
@@ -196,18 +196,25 @@ columns, can be used in ``groupby`` and ``merge`` without ambiguity. In the colu
 A key field that holds file paths is a **path field**: its values are made relative to the project root, whether
 or not the file exists, so that ``data/x.txt``, ``./data/x.txt`` and the absolute path are the same row. Relative
 paths are always taken as relative to the project root. Tables created with ``dataset=``, file tables
-(:class:`enb.sets.FilePropertiesTable`) and the file field of experiments are path fields already. Declare it for other tables
+(:class:`enb.datasets.FilePropertiesTable`) and the file field of experiments are path fields already. Declare it for other tables
 that you give paths with ``get_df(target_indices=...)``:
 
 .. code-block:: python
 
-    class MyTable(enb.atable.ATable):
+    class MyTable(enb.Table):
         path_fields = True  # the (first) key field; or a name or a list of names, e.g. ["image"]
 
     # or when creating it
-    table = enb.atable.ATable(index=["image", "quality"], path_fields="image")
+    table = enb.Table(index=["image", "quality"], path_fields="image")
 
 The values of any other field are never rewritten.
+
+To read results that are already stored, without computing anything, use
+:func:`enb.tables.Table.load_saved_df`. For large tables, ``keys=`` and ``columns=`` load only those rows and columns:
+
+.. code-block:: python
+
+    df = table.load_saved_df(keys=["data/wiki/m_curie.txt"], columns=["line_count"])
 
 .. note::
     Calling `get_df()` yourself is optional. If the script only declares an :class:`enb.Analysis` of the table
@@ -226,7 +233,7 @@ You declare what you want to see, and |enb| draws it when the script ends (or ea
 .. code-block:: python
 
     analysis = enb.Analysis(table)
-    analysis.plot(enb.Histogram("line_count"))
+    analysis.plot(enb.analysis.Histogram("line_count"))
 
 By default, a histogram shows the distribution of the values of the column, in addition to the average and
 +/- 1 standard deviation error bars. All the figures declared in one analysis are drawn in one parallel batch,
@@ -234,7 +241,7 @@ as PDF and PNG files in the ``plots/<script name>/`` folder, with the tables beh
 
 .. note::
     * The :doc:`analyzing_data` page provides detailed information on how to analyze and plot
-      different types of data with |enb|, using the |aanalysis| module (the plot declarations of this page are
+      different types of data with |enb|, using the |analysis| module (the plot declarations of this page are
       shortcuts to those analyzers).
     * An analysis can also be given a |DataFrame| directly, e.g. one read from a CSV file produced by another tool:
       ``enb.Analysis(df=my_df)``.
@@ -246,10 +253,10 @@ as shown in the full script below, then
 
 .. code-block:: python
 
-    analysis.plot(enb.Histogram("word_count", group_by="status", show_global=False))
+    analysis.plot(enb.analysis.Histogram("word_count", group_by="status", show_global=False))
 
-draws one histogram per status. Other plots are declared in the same way (``enb.Scatter("line_count",
-"word_count")``, ``enb.Boxplot``, ``enb.Bars``, ``enb.Line``, ``enb.Colormap``, ``enb.Table``), and accept
+draws one histogram per status. Other plots are declared in the same way (``enb.analysis.Scatter("line_count",
+"word_count")``, ``enb.analysis.Boxplot``, ``enb.analysis.Bars``, ``enb.analysis.Line``, ``enb.analysis.Colormap``, ``enb.analysis.JointTable``), and accept
 ``baseline=`` (compare every group against one of them) and ``where=`` (a pandas query that selects the rows).
 
 Changing the dataframe before plotting is done with a named transformation, which is selected by name, so that
@@ -258,9 +265,9 @@ plots are still declared with a single line each:
 .. code-block:: python
 
     analysis.transform("long_articles", lambda df: df[df.line_count > 400])
-    analysis.plot(enb.Histogram("word_count"), transform="long_articles")
+    analysis.plot(enb.analysis.Histogram("word_count"), transform="long_articles")
 
-A sample plot produced by this `full script <https://raw.githubusercontent.com/miguelinux314/experiment-notebook/master/enb/plugin/template_basic_workflow_example/basic_workflow.py>`_ is shown next.
+A sample plot produced by this `full script <https://raw.githubusercontent.com/miguelinux314/experiment-notebook/master/enb/plugins/template_basic_workflow_example/basic_workflow.py>`_ is shown next.
 
 .. figure:: _static/basic_workflow/ScalarNumericAnalyzer_word_count_groupby-status_histogram.png
     :width: 100%
@@ -269,7 +276,7 @@ A sample plot produced by this `full script <https://raw.githubusercontent.com/m
     **What this declarative style does not cover (yet).** (1) ``Analysis`` plots one table; to compare tables
     from different experiments, build one dataframe (e.g. with ``pandas.concat``) and give it with ``df=``.
     (2) Options of the analyzers that have no counterpart in the plot declarations are passed on as they are, without being checked beforehand. (3) Only the plots declared with ``enb.<Plot>`` are covered; anything else (the
-    ``enb.aanalysis`` analyzers used directly, custom ones) keeps working exactly as before.
+    ``enb.analysis`` analyzers used directly, custom ones) keeps working exactly as before.
 
 
 **5 - Adding more columns**
@@ -277,8 +284,8 @@ A sample plot produced by this `full script <https://raw.githubusercontent.com/m
 
 So far, our `WikiTable` class has defined a single column of information, that is computed
 for each input index. Each input index is then stored in its own row.
-You can extend your |ATable| subclasses with as many columns as needed.
-To do so you can inherit from other |ATable| classes, and/or define new columns.
+You can extend your |Table| subclasses with as many columns as needed.
+To do so you can inherit from other |Table| classes, and/or define new columns.
 
 To **inherit** all columns defined in, e.g., `WikiTable`, regular python
 inheritance is sufficent. For instance, the following class `NewWikiTable`
@@ -292,12 +299,12 @@ automatically contains all columns defined for `WikiTable`:
 
 
 To **define custom columns** for your class, you can add `column_*` methods
-to your |ATable| subclass as in Section 2, or you can use the @enb.atable.column_function decorator
+to your |Table| subclass as in Section 2, or you can use the @enb.tables.column_function decorator
 as in the following example:
 
   .. code-block:: python
 
-    class WikiTable(enb.atable.ATable):
+    class WikiTable(enb.Table):
         # Methods that start with column_ are automatically recognized as such.
         # They just need to return the intended value.
         def column_line_count(self, file_path, row):
@@ -305,10 +312,10 @@ as in the following example:
                 return sum(1 for line in input_file)
 
         # More information about a column can be provided
-        # Several column names and/or enb.atable.ColumnProperties instances
+        # Several column names and/or enb.tables.ColumnProperties instances
         # can also be passed as *args to the decorator to define multiple columns
-        @enb.atable.column_function(
-            enb.atable.ColumnProperties(name="word_count", label="Word count", plot_min=0),
+        @enb.tables.column_function(
+            enb.tables.ColumnProperties(name="word_count", label="Word count", plot_min=0),
             "status")
         def set_word_count(self, file_path, row):
             with open(file_path, "r") as input_file:
@@ -317,7 +324,7 @@ as in the following example:
                 row["status"] = "dead" if "death_place" in contents.lower() else "alive"
 
 
-The @enb.atable.column_function decorator is the most general way of defining new
+The @enb.tables.column_function decorator is the most general way of defining new
 columns. In general, to employ it:
 
   * Define a method ``f`` with interface ``f(self, file_path, row)``. The ``file_path``
@@ -325,19 +332,19 @@ columns. In general, to employ it:
     The ``row`` argument is a dict-like instance, into which the desired result (for this input sample)
     is to be stored.
 
-  * Decorate the method with ``@enb.atable.column_function(column_name)``, where
+  * Decorate the method with ``@enb.tables.column_function(column_name)``, where
     ``column_name`` is a unique name that identifies the result produced by the method.
 
   * It is not recommended to decorate functions with name starting with `column_`.
 
-  * Methods decorated with  @enb.atable.column_function should not return the computed
+  * Methods decorated with  @enb.tables.column_function should not return the computed
     value, but instead assign it to its `row` argument, i.e., they should update
     the current row directly.
 
 
   .. note::
 
-    * The ``enb.atable.column_function`` decorator accepts ``enb.atable.ColumnProperties``
+    * The ``enb.tables.column_function`` decorator accepts ``enb.tables.ColumnProperties``
       instances. These column properties describe not only the unique name for the data
       column, but also other information useful for reporting the obtained results.
 
@@ -347,13 +354,13 @@ columns. In general, to employ it:
 
     * By default, a NaN cell is considered missing, and it is computed again in every `get_df` call.
       If NaN is a legitimate result of a numeric column (e.g., a ratio that is undefined for some
-      inputs), declare it with ``enb.atable.ColumnProperties("ratio", nan_is_valid=True)``:
+      inputs), declare it with ``enb.tables.ColumnProperties("ratio", nan_is_valid=True)``:
       NaN values are then computed once, stored as NaN, and not computed again. They are written as
       ``nan`` when the table is exported to CSV, and read back as NaN (an empty CSV cell is still a missing value).
 
 |
 
-Putting everything together, here's the `full source code <https://raw.githubusercontent.com/miguelinux314/experiment-notebook/master/enb/plugin/template_basic_workflow_example/basic_workflow.py>`_
+Putting everything together, here's the `full source code <https://raw.githubusercontent.com/miguelinux314/experiment-notebook/master/enb/plugins/template_basic_workflow_example/basic_workflow.py>`_
 of this basic workflow example:
 
 .. code-block:: python
@@ -361,7 +368,7 @@ of this basic workflow example:
     import enb
 
 
-    class WikiTable(enb.atable.ATable):
+    class WikiTable(enb.Table):
         # Methods that start with column_ are automatically recognized as such.
         # They just need to return the intended value.
         def column_line_count(self, file_path, row):
@@ -369,10 +376,10 @@ of this basic workflow example:
                 return sum(1 for line in input_file)
 
         # More information about a column can be provided
-        # Several column names and/or enb.atable.ColumnProperties instances
+        # Several column names and/or enb.tables.ColumnProperties instances
         # can also be passed as *args to the decorator to define multiple columns
-        @enb.atable.column_function(
-            enb.atable.ColumnProperties(name="word_count", label="Word count", plot_min=0),
+        @enb.tables.column_function(
+            enb.tables.ColumnProperties(name="word_count", label="Word count", plot_min=0),
             "status")
         def set_word_count(self, file_path, row):
             with open(file_path, mode="r", encoding="utf-8") as input_file:
@@ -393,7 +400,7 @@ of this basic workflow example:
 
     # Step 3: the plots (enb draws them when the script ends)
     analysis = enb.Analysis(table)
-    analysis.plot(enb.Histogram("line_count"))
-    analysis.plot(enb.Histogram("word_count", group_by="status", show_global=False))
-    analysis.plot(enb.Scatter("line_count", "word_count"))
+    analysis.plot(enb.analysis.Histogram("line_count"))
+    analysis.plot(enb.analysis.Histogram("word_count", group_by="status", show_global=False))
+    analysis.plot(enb.analysis.Scatter("line_count", "word_count"))
 

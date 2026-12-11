@@ -45,12 +45,12 @@ worker process imports ``fastkernels``, which loads the shared library the first
 .. code-block:: python
 
     # kernel_tasks.py (excerpt)
-    class KernelTask(enb.experiment.ExperimentTask):
+    class KernelTask(enb.experiments.ExperimentTask):
         def __init__(self, backend):                 # "native", "numpy" or "python"
             super().__init__(param_dict=dict(backend=backend))
 
-    class KernelExperiment(enb.experiment.Experiment):
-        @enb.atable.column_function("hamming", "hamming_seconds")
+    class KernelExperiment(enb.Experiment):
+        @enb.tables.column_function("hamming", "hamming_seconds")
         def set_hamming(self, sample, row):
             path, task = self.index_to_path_task(sample)
             x = np.fromfile(path, dtype=...)
@@ -61,7 +61,7 @@ worker process imports ``fastkernels``, which loads the shared library the first
     data = enb.Dataset("data")
     experiment = KernelExperiment(tasks=default_tasks(), dataset_paths=data)
     analysis = enb.Analysis(experiment)
-    analysis.plot(enb.Scatter("log10_size_bytes", "hamming_seconds", group_by="task_label", semilog_y=True))
+    analysis.plot(enb.analysis.Scatter("log10_size_bytes", "hamming_seconds", group_by="task_label", semilog_y=True))
 
 The result has one row per file and implementation, so the plot compares native code, numpy and pure Python on the same
 inputs, and the ``worker_pid`` column shows that the native code ran in the worker processes. Run it with

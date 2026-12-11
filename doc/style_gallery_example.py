@@ -22,5 +22,5 @@ STYLES = [None, "ieee", "dark_background", "seaborn-v0_8-darkgrid", "ggplot", "g
 for style in STYLES:
     name = style or "default"
     analysis = enb.Analysis(df=rates, style=style)
-    analysis.plot(enb.Line("Rate (bpp)", "PSNR (dB)", group_by="Codec", legend_position="title",
-                           legend_column_count=3, fig_width=5, fig_height=3.4, name=f"style_{name}"))
+    analysis.plot(enb.analysis.Line("Rate (bpp)", "PSNR (dB)", group_by="Codec", legend_position="title",
+                                    legend_column_count=3, fig_width=5, fig_height=3.4, name=f"style_{name}"))

@@ -51,14 +51,14 @@ For example, `enb install zip ./codecs/zip_codecs` should produce something simi
     Building zip into [...]/codecs/zip_codecs...
     Plugin 'zip' successfully installed into './codecs/zip_codecs'.
 
-.. note:: You can add calls to the :meth:`enb.plugin.install` method within your scripts
+.. note:: You can add calls to the :meth:`enb.plugins.install` method within your scripts
    to automatically install (unless already installed) and import a plugin, e.g.,
     
     .. code-block:: python
 
-        enb.plugin.install("zip")
+        enb.plugins.install("zip")
         
-    .. autofunction:: enb.plugin.install
+    .. autofunction:: enb.plugins.install
         :noindex:
 
 CLI with scripts using `enb`
@@ -70,7 +70,7 @@ it to set the values of |options|.
 In addition, to get a list of all of all available options, you can run your script with the `-h`
 options. An example option of this is shown next:
 
-.. program-output:: python ../../enb/plugin/template_basic_workflow_example/basic_workflow.py -h
+.. program-output:: python ../../enb/plugins/template_basic_workflow_example/basic_workflow.py -h
 
 .. note:: `*.ini` files in the project root are searched for to look for default values for the
   attributes of |options|. You can copy and modify the default enb.ini template to your project

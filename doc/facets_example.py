@@ -39,7 +39,7 @@ def main():
         enb.config.options.plot_dir = os.path.join(tmp, "plots")
         enb.config.options.analysis_dir = ""
         analysis = enb.Analysis(df=results, style="ieee")
-        analysis.plot(enb.Line(
+        analysis.plot(enb.analysis.Line(
             "bpp", "psnr", group_by="codec", facet_by="corpus",
             fig_width=7.16, fig_height=2.5, show_grid=True,
             show_individual_samples=False, show_x_std=False, show_y_std=False, main_alpha=1,

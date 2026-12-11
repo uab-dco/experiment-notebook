@@ -149,7 +149,7 @@ os.chdir(cwd)
 # The skill file for AI agents is served at _static/enb_skill.md (a stable URL). Its only source is the agent-skill
 # template plugin: refresh the copy here (test/test_agent_skill.py checks that both are identical).
 _skill_source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
-                             "enb", "plugin", "template_agent_skill", "enb_skill.md")
+                             "enb", "plugins", "template_agent_skill", "enb_skill.md")
 _skill_copy = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_static", "enb_skill.md")
 with open(_skill_source, "rb") as _source_file:
     _skill_bytes = _source_file.read()
@@ -163,6 +163,6 @@ with open(os.path.join(os.path.dirname(__file__), "file_version_table.txt"), "w"
     output_file.write("* ")
     output_file.write("\n* ".join(
         f":class:`{c.__module__}.{c.__name__}`: {c.__doc__.replace(chr(10), ' ')}"
-        for c in sorted(enb.misc.get_all_subclasses(enb.sets.FileVersionTable),
+        for c in sorted(enb.tools.get_all_subclasses(enb.datasets.FileVersionTable),
                         key=lambda cls:cls.__name__.lower())))
     output_file.write("\n")

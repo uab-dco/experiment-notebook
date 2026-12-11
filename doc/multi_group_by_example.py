@@ -40,11 +40,11 @@ def main():
         enb.config.options.plot_dir = os.path.join(tmp, "plots")
         enb.config.options.analysis_dir = ""
         analysis = enb.Analysis(df=results, style="ieee")
-        analysis.plot(enb.Boxplot("bpppc", group_by=["task_label", "type_name"], fig_width=3.5,
-                                  global_x_label="Compressed data rate (bpppc)"))
-        analysis.plot(enb.Scatter("size_bytes", "bpppc", group_by=["task_label", "type_name"], fig_width=3.5,
-                                  show_individual_samples=False, global_x_label="Size (bytes)",
-                                  global_y_label="Compressed data rate (bpppc)"))
+        analysis.plot(enb.analysis.Boxplot("bpppc", group_by=["task_label", "type_name"], fig_width=3.5,
+                                           global_x_label="Compressed data rate (bpppc)"))
+        analysis.plot(enb.analysis.Scatter("size_bytes", "bpppc", group_by=["task_label", "type_name"], fig_width=3.5,
+                                           show_individual_samples=False, global_x_label="Size (bytes)",
+                                           global_y_label="Compressed data rate (bpppc)"))
         analysis.run()
         os.makedirs(STATIC, exist_ok=True)
         for request, name in zip(analysis.requests, ("boxplot", "scatter")):

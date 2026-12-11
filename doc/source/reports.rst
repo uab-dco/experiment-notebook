@@ -89,7 +89,7 @@ suggests ``enb report`` when the default ones are missing or their PDF is older 
 Limitations
 -----------
 
-- The ``.tex`` tables of ``enb.Table`` plots are not a single ``tabular`` and are left out of the report (their figure
+- The ``.tex`` tables of ``enb.analysis.JointTable`` plots are not a single ``tabular`` and are left out of the report (their figure
   is included). The tables of the panels of a ``facet_by`` plot are not listed.
 - ``enb report`` learns the plots from the stage scripts, up to the first computation of a table (as ``enb check``
   does): a plot declared after it is not seen, unless no script declares any (then the folders are scanned).

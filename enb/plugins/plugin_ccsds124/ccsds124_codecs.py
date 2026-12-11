@@ -53,7 +53,7 @@ class CCSDS124_Periodic(enb.compression.LosslessCodec, enb.compression.WrapperCo
             except AttributeError:
                 packet_length_bits = 8 * original_file_info["bytes_per_sample"]
                 enb.logger.warn(f"Unable to determine the packet length in bits for {original_path} with {self}. "
-                             f"Falling back to 8*bytes_per_sample = {packet_length_bits}")
+                                f"Falling back to 8*bytes_per_sample = {packet_length_bits}")
 
         return f"-p {self.param_dict['p_period']} " \
                f"-r {self.param_dict['r_period']} " \

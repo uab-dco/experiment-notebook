@@ -13,9 +13,9 @@ class FSEHuffman(enb.compression.WrapperCodec, enb.compression.LosslessCodec):
     """
     def __init__(self, huff_binary=os.path.join(os.path.dirname(os.path.abspath(__file__)), "fse")) -> None:
         enb.compression.WrapperCodec.__init__(self,
-                                           compressor_path=huff_binary,
-                                           decompressor_path=huff_binary,
-                                           param_dict=None, output_invocation_dir=None)
+                                              compressor_path=huff_binary,
+                                              decompressor_path=huff_binary,
+                                              param_dict=None, output_invocation_dir=None)
 
         self.huff_binary = huff_binary
 

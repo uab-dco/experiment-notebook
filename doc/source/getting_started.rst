@@ -45,11 +45,11 @@ Write ``tour1.py``:
     from plugins import LZMA, BZIP2
 
     data = enb.Dataset("datasets")
-    experiment = enb.icompression.LosslessCompressionExperiment(
+    experiment = enb.compression.LosslessCompressionExperiment(
         codecs=[LZMA(), BZIP2()], dataset=data)
 
     analysis = enb.Analysis(experiment)
-    analysis.plot(enb.Bars("bpppc", group_by="task_label"))
+    analysis.plot(enb.analysis.Bars("bpppc", group_by="task_label"))
 
 and run it with ``python tour1.py``. There is no ``main``, no loop and no ``get_df()``: you declared *what* you want, and
 |enb| computes the table (every image with every codec, in parallel) and draws the figure when the script ends.
@@ -130,7 +130,7 @@ A column is a method. Subclass the experiment, add one, and compare several leve
     data = enb.Dataset("datasets", cohorts={"8bit": "*u8*.raw", "16bit": "*u16*.raw"})
 
 
-    class MyExperiment(enb.icompression.LosslessCompressionExperiment):
+    class MyExperiment(enb.compression.LosslessCompressionExperiment):
         def column_space_saving_percent(self, sample, row):
             return 100 * (1 - 1 / row["compression_ratio_dr"])
 
@@ -139,9 +139,9 @@ A column is a method. Subclass the experiment, add one, and compare several leve
     experiment = MyExperiment(codecs=codecs, dataset=data)
 
     analysis = enb.Analysis(experiment)
-    analysis.plot(enb.Boxplot("space_saving_percent", group_by="task_label"))
-    analysis.plot(enb.Scatter("bpppc", "compression_time_seconds", group_by="task_label",
-                              show_individual_samples=False))
+    analysis.plot(enb.analysis.Boxplot("space_saving_percent", group_by="task_label"))
+    analysis.plot(enb.analysis.Scatter("bpppc", "compression_time_seconds", group_by="task_label",
+                                       show_individual_samples=False))
 
 Because tables are stored, adding ``column_space_saving_percent`` (or one more LZMA level) after a long run computes only
 what is new. Put many parameters in *one* experiment, as above, instead of running many small ones: |enb| keeps every
@@ -160,15 +160,15 @@ inches) or of a page (7.16 inches). Each plot is one line, and the options say w
 .. code-block:: python
 
     analysis = enb.Analysis(experiment, style="ieee")
-    analysis.plot(enb.Line("size_bytes", "bpppc", group_by="task_label", baseline="LZMA level 5",
-                           average_identical_x=True, fig_width=3.5))
-    analysis.plot(enb.Boxplot("bpppc", group_by="task_label", where="size_bytes > 50000", fig_width=3.5))
-    analysis.plot(enb.Table("task_label", "type_name", "bpppc"))
+    analysis.plot(enb.analysis.Line("size_bytes", "bpppc", group_by="task_label", baseline="LZMA level 5",
+                                    average_identical_x=True, fig_width=3.5))
+    analysis.plot(enb.analysis.Boxplot("bpppc", group_by="task_label", where="size_bytes > 50000", fig_width=3.5))
+    analysis.plot(enb.analysis.JointTable("task_label", "type_name", "bpppc"))
 
 * ``group_by`` draws one group per value of a column (here, one per codec).
 * ``baseline`` compares every group against one of them (the first plot shows differences to LZMA level 5).
 * ``where`` selects rows with a pandas query; a named ``analysis.transform(...)`` changes the dataframe for some plots.
-* ``enb.Table`` produces a LaTeX table (``analysis/``) and an image of it.
+* ``enb.analysis.JointTable`` produces a LaTeX table (``analysis/``) and an image of it.
 
 .. figure:: _static/walkthrough_b/boxplot_ieee.png
     :width: 60%

@@ -78,14 +78,14 @@ class JPEG(Abstract_JPEG, enb.compression.LossyCodec):
                 # Grayscale image
                 pbm_path = os.path.join(tmp_dir, "out.pgm")
                 enb.datasets.write_pgm(array=complete_array[:, :, 0],
-                                  bytes_per_sample=original_file_info["bytes_per_sample"],
-                                  output_path=pbm_path)
+                                       bytes_per_sample=original_file_info["bytes_per_sample"],
+                                       output_path=pbm_path)
             elif complete_array.shape[2] == 3:
                 # RGB array
                 pbm_path = os.path.join(tmp_dir, "out.ppm")
                 enb.datasets.write_ppm(array=complete_array,
-                                  bytes_per_sample=original_file_info["bytes_per_sample"],
-                                  output_path=pbm_path)
+                                       bytes_per_sample=original_file_info["bytes_per_sample"],
+                                       output_path=pbm_path)
             else:
                 raise ValueError("Only 1-component or 3-component images can be compressed using classic JPEG. "
                                  f"{complete_array.shape=}")
@@ -184,8 +184,8 @@ class JPEG_LS(Abstract_JPEG, enb.compression.LosslessCodec, enb.compression.Near
                 with tempfile.NamedTemporaryFile(dir=options.base_tmp_dir,
                                                  suffix=".pgm") as tmp_stack_file:
                     enb.datasets.write_pgm(array=stacked_array,
-                                  bytes_per_sample=original_file_info["bytes_per_sample"],
-                                  output_path=tmp_stack_file.name)
+                                           bytes_per_sample=original_file_info["bytes_per_sample"],
+                                           output_path=tmp_stack_file.name)
                     stack_compressed_path = os.path.join(tmp_dir, str(stack_index))
                     compression_results = super().compress(
                         original_path=tmp_stack_file.name,
@@ -263,7 +263,7 @@ class JPEG_LS(Abstract_JPEG, enb.compression.LosslessCodec, enb.compression.Near
             recovered_array -= 2 ** ((8 * original_file_info["bytes_per_sample"]) - 1)
 
         enb.datasets.dump_array_bsq(array=recovered_array, file_or_path=reconstructed_path,
-                             dtype=enb.datasets.iproperties_row_to_numpy_dtype(image_properties_row=original_file_info))
+                                    dtype=enb.datasets.iproperties_row_to_numpy_dtype(image_properties_row=original_file_info))
 
         decompression_results = self.decompression_results_from_paths(
             compressed_path=compressed_path, reconstructed_path=reconstructed_path)

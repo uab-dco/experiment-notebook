@@ -5,7 +5,7 @@
 Experiments = data + tasks
 ==========================
 
-In the :doc:`basic_workflow` page, we saw the most basic usage of |ATable|,
+In the :doc:`basic_workflow` page, we saw the most basic usage of |Table|,
 e.g., a list of inputs, and a list of columns to obtain the results dataframe.
 Here, we discuss the basics of the |Experiment| class, which provides a more
 complete tool for realistic experiments.
@@ -27,19 +27,19 @@ You can look at the sources in that link, or install a self-contained version in
 
    enb install port-experiment-example ee
 
-The two |ATable| s of an Experiment
+The two |Table| s of an Experiment
 -----------------------------------
 
-The |Experiment| class combines two |ATable| s:
+The |Experiment| class combines two |Table| s:
 
     - One table contains information about your dataset.
-      The `dataset_info_table` attribute is set to an |ATable| instance upon instantiation of
-      the |Experiment|. The instance is typically an :class:`enb.sets.FilePropertiesTable`
+      The `dataset_info_table` attribute is set to an |Table| instance upon instantiation of
+      the |Experiment|. The instance is typically an :class:`enb.datasets.FilePropertiesTable`
       subclass, depending on the |Experiment| subclass itself. In other words, different
       experiments may retrieve different aspects from the test corpus files, as needed
       for the experiment.
 
-    - **Experiment is a subclass of ATable**.
+    - **Experiment is a subclass of Table**.
       This means that experiment results are retrieved with the instance's `get_df` method.
       Furthermore, it means you can define as many data columns as you require.
       Nothing prevents you from inheriting from other |Experiment| subclasses to complete
@@ -59,7 +59,7 @@ We can start defining our experiment class
 
 .. code-block::python
 
-    class PortExperiment(enb.experiment.Experiment):
+    class PortExperiment(enb.Experiment):
         dataset_files_extension = "txt"
 
 Since all of our samples are in `data/ips`, we can simply tell |enb|
@@ -73,8 +73,8 @@ the specified extension:
 
 .. note::
 
-    Remember: |Experiment| classes inherit from |ATable|. Check on the :doc:`basic_workflow` page
-    if you need some help with the |ATable| class.
+    Remember: |Experiment| classes inherit from |Table|. Check on the :doc:`basic_workflow` page
+    if you need some help with the |Table| class.
 
 Experiment tasks
 ----------------
@@ -82,7 +82,7 @@ Experiment tasks
 The |ExperimentTask| class can be extended or used directly to define the tasks
 that need to be performed for each input sample.
 
-- The `enb.experiment.ExperimentTask.param_dict` attribute can be used to store
+- The `enb.experiments.ExperimentTask.param_dict` attribute can be used to store
   as many parameters as needed.
 
 - You can create subclasses of |ExperimentTask|, e.g., with a common method `f`.
@@ -101,7 +101,7 @@ The following code illustrates how to do this for our example:
 
 .. code-block::python
 
-    class CheckPort(enb.experiment.ExperimentTask):
+    class CheckPort(enb.experiments.ExperimentTask):
     """Experiment task that can perform a check based on
     the selected port.
     """
@@ -165,7 +165,7 @@ To do so, we follow the same basic idea as in :doc:`basic_workflow`.
 In our example, we can simply define a single column (`port_open`), whose value is
 set to whatever is returned by our `CheckPort` tasks::
 
-    class PortExperiment(enb.experiment.Experiment):
+    class PortExperiment(enb.Experiment):
         """Example experiment that checks whether certain ports are open.
         """
         dataset_files_extension = "txt"
@@ -177,12 +177,12 @@ set to whatever is returned by our `CheckPort` tasks::
 
 .. note::
 
-    The :meth:`enb.experiment.Experiment.index_to_path_task` transforms the index
+    The :meth:`enb.Experiment.index_to_path_task` transforms the index
     of an experiment's row into a tuple `(path, task)`, where `path` is the file path
     of the row's dataset element, and `task` is the |ExperimentTask| instance
     corresponding to that row.
 
-    The `sample` that column functions and :meth:`enb.experiment.ExperimentTask.apply` receive is the tuple
+    The `sample` that column functions and :meth:`enb.experiments.ExperimentTask.apply` receive is the tuple
     `(file_path, task_name)` with attributes: `sample.file_path`, `sample.task_name`, `sample.task` (the task
     object) and `sample.file` (the row of that file in the dataset table, e.g. `sample.file["size_bytes"]`).
 
@@ -266,7 +266,7 @@ the `compress`/`decompress` methods of codecs, any method of a task):
 To restore the previous behavior, in which every row received a pristine copy of the table,
 set the class attribute in your table or experiment subclass::
 
-    class MyExperiment(enb.experiment.Experiment):
+    class MyExperiment(enb.Experiment):
         reuse_row_context = False
 
 The same can be set for all tables with the `--reuse_row_context` command-line option or the
@@ -288,7 +288,7 @@ possible without running out of it, |enb| measures what each row needs and start
 - Each row measures, in its worker, the peak of the memory of the worker and of the programs it runs (e.g. an external
   codec), above what the worker used before its first row. Memory shared among processes is divided among them.
 - From the rows that finish, |enb| learns how much RAM each kind of row needs: a fixed part plus a part proportional
-  to the size of its input (for an |Experiment|, the dataset file). The kind of a row is `ATable.row_ram_key(index)`:
+  to the size of its input (for an |Experiment|, the dataset file). The kind of a row is `Table.row_ram_key(index)`:
   by default, all the rows of a table are of the same kind; in an |Experiment|, the rows of the tasks of each class.
 - Rows are started in order, so the rows of the same file (the order of dispatch is controlled by the
   `dispatch_order` attribute of |Experiment|, all the tasks of a file together by default) tend to run together
@@ -311,7 +311,7 @@ and pass them on)::
 
 When they are not given (or are ``None``), the `--ram_fraction` and `--min_ram_scale` command-line
 options (or the entries of `enb.ini`) are used. Custom tables with a different notion of input can override
-`ATable.row_input_bytes(index)`, the input size of a row in bytes, and `ATable.row_ram_key(index)`, its kind. By
+`Table.row_input_bytes(index)`, the input size of a row in bytes, and `Table.row_ram_key(index)`, its kind. By
 default, if the index (or the first element of a tuple or list index, as in an |Experiment|) is an existing path, the
 size is that of the file it finally points to (symbolic links are dereferenced); otherwise it is 0, and what the rows
 of that kind need is learned all the same.
@@ -354,7 +354,7 @@ line per computer with its jobs (CPUs in use over CPUs), CPU, RAM, swap and disk
 (see :doc:`cluster_setup`), the head and each remote node have their line, starting with the name of the host. When the
 computation ends, these lines show the average jobs and CPU and the peak RAM and swap of each host.
 
-Other interfaces can show the same information and the log messages through ``enb.reporting``. The box is shown only on
+Other interfaces can show the same information and the log messages through ``enb._console.reporting``. The box is shown only on
 interactive terminals; use ``--force_live_progress`` to show it anyway (e.g., when recording a terminal) and
 ``--disable_progress_bar`` to turn it off.
 

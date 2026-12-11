@@ -1,4 +1,4 @@
-.. Description of an image compression experiment example (using icompression.py)
+.. Description of an image compression experiment example (using enb.compression)
 
 .. include:: ./tag_definition.rst
 
@@ -17,7 +17,7 @@ and verifies that lossless compression is achieved.
     * Most ideas applicable to lossless compresesion experiments are also valid for lossy compression,
       described in the next page.
 
-    * The |icompression| and |isets| modules implement most of the functionality specific to image compression
+    * The |compression| and |datasets| modules implement most of the functionality specific to image compression
       experiments.
 
 Lossless compression template installation
@@ -98,7 +98,7 @@ custom list of codecs
 
 .. code-block:: python
 
-    codecs += [cls() for cls in enb.misc.get_all_subclasses(enb.icompression.LosslessCodec)
+    codecs += [cls() for cls in enb.tools.get_all_subclasses(enb.compression.LosslessCodec)
               if not "abstract" in cls.__name__.lower()]
 
 
@@ -144,14 +144,14 @@ results.
                      "compression_efficiency_2byte_entropy")]
 
     # Scalar column analysis
-    scalar_analyzer = enb.aanalysis.ScalarNumericAnalyzer(
+    scalar_analyzer = enb.analysis.ScalarNumericAnalyzer(
         # A scalar analysis summary is stored here
         csv_support_path=os.path.join(options.analysis_dir,
         "lossless_compression_analysis_scalar.csv"))
     scalar_analyzer.get_df(
         # Mandatory params
         full_df=df,  # the dataframe produced by exp
-        target_columns=scalar_columns,  # the list of ATable column names
+        target_columns=scalar_columns,  # the list of Table column names
         # Provide plotting hints based on the defined columns
         column_to_properties=exp.joined_column_to_properties,
         # Optional params
@@ -160,7 +160,7 @@ results.
     )
 
     # Two column joint analysis
-    twoscalar_analyzer = enb.aanalysis.TwoNumericAnalyzer(
+    twoscalar_analyzer = enb.analysis.TwoNumericAnalyzer(
         csv_support_path=os.path.join(
             options.analysis_dir, "lossless_compression_analysis_twocolumn.csv"))
     twoscalar_analyzer.get_df(
@@ -185,9 +185,9 @@ arguments to the constructor of your CompressionExperiment, e.g.:
 
 .. code-block:: python
 
-    exp = enb.icompression.LosslessExperiment(codecs=codecs,
-                                              compressed_copy_dir_path="compressed/",
-                                              reconstructed_dir_path="reconstructed/")
+    exp = enb.compression.LosslessCompressionExperiment(codecs=codecs,
+                                                        compressed_copy_dir_path="compressed/",
+                                                        reconstructed_dir_path="reconstructed/")
 
 .. note::
     Subclasses of LosslessCompressionExperiment automatically perform the lossless reconstruction verification, it is

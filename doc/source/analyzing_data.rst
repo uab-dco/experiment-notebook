@@ -1,11 +1,11 @@
-.. Analyzing data (with aanalysis.py)
+.. Analyzing data (with enb.analysis)
 
 .. include:: ./tag_definition.rst
 
 Result analysis and plotting with |enb|
 =======================================
 
-The :mod:`enb.aanalysis` module provides several classes to help you analyze and
+The :mod:`enb.analysis` module provides several classes to help you analyze and
 visualize your results. These classes accept |DataFrame| instances, which can
 be produced by your `enb`-based scripts or imported via :meth:`pandas.read_csv`.
 
@@ -44,7 +44,7 @@ We can analyze the general petal and sepal dimensions using the **`get_df`** met
 
     import enb
 
-    analyzer = enb.aanalysis.ScalarNumericAnalyzer()
+    analyzer = enb.analysis.ScalarNumericAnalyzer()
     analysis_df = analyzer.get_df(
         full_df=iris_df, target_columns=["sepal_length", "sepal_width",
                                          "petal_length", "petal_width"])
@@ -55,7 +55,7 @@ We can analyze the general petal and sepal dimensions using the **`get_df`** met
 
 The following render modes are available for the ScalarNumericAnalyzer (they are all rendered by default):
 
-.. program-output:: python -c 'import enb; print("- " + "\n- ".join(enb.aanalysis.ScalarNumericAnalyzer.valid_render_modes))' | sed 's/\x1b\[[0-9;]*m//g'
+.. program-output:: python -c 'import enb; print("- " + "\n- ".join(enb.analysis.ScalarNumericAnalyzer.valid_render_modes))' | sed 's/\x1b\[[0-9;]*m//g'
     :shell:
 
 Plots
@@ -101,27 +101,27 @@ than calling `get_df` once per figure because the figures are drawn in parallel 
 
 .. code-block:: python
 
-    scalar_analyzer = enb.aanalysis.ScalarNumericAnalyzer()
-    two_analyzer = enb.aanalysis.TwoNumericAnalyzer()
+    scalar_analyzer = enb.analysis.ScalarNumericAnalyzer()
+    two_analyzer = enb.analysis.TwoNumericAnalyzer()
     for column in ["sepal_length", "petal_length"]:
         scalar_analyzer.plan(full_df=df, target_columns=[column], group_by="class")
     two_analyzer.plan(full_df=df, target_columns=[("sepal_width", "petal_width")], group_by="class")
 
     # Nothing has been computed or drawn yet. This renders everything planned in both analyzers
-    enb.aanalysis.render_all([scalar_analyzer, two_analyzer])
+    enb.analysis.render_all([scalar_analyzer, two_analyzer])
 
 * `plan` takes the same arguments as `get_df` and returns a request object. It does not compute or draw anything.
-* `render()` processes all the requests planned in one analyzer, and `enb.aanalysis.render_all([...])` those of
+* `render()` processes all the requests planned in one analyzer, and `enb.analysis.render_all([...])` those of
   several analyzers in one batch. Both return the summary dataframes.
 * `get_df` is unchanged (same parameters, same result): it is `plan` followed by the rendering of that request.
 * Rendering options (figure size, axis limits, styles, legend, output formats, png dpi...) can be passed as keywords
-  or all at once with `plot_config=enb.aanalysis.PlotConfig(...)`. `PlotConfig` holds only how figures are drawn;
+  or all at once with `plot_config=enb.analysis.PlotConfig(...)`. `PlotConfig` holds only how figures are drawn;
   what is analyzed (columns, grouping, reference group, render modes) stays in the arguments of `plan`.
   By default, a pdf and a 300 dpi png are written, and pdf files carry no creation date, so that they are identical
   across runs (`deterministic_output=False` restores the date).
 * Extra elements for engineering-style plots are also keywords of `plan`/`get_df`: `extra_plds=[...]` takes
-  :class:`enb.plotdata.VerticalLines` and :class:`enb.plotdata.HorizontalLines` (many lines of one style at the given
-  positions; give one instance per style) and :class:`enb.plotdata.AxisTicks` (short marks on a side of the plot, e.g., on
+  :class:`enb.analysis.VerticalLines` and :class:`enb.analysis.HorizontalLines` (many lines of one style at the given
+  positions; give one instance per style) and :class:`enb.analysis.AxisTicks` (short marks on a side of the plot, e.g., on
   the bottom axis line). Fixed limits (`x_min`, `x_max`, `y_min`, `y_max`), tick positions and labels
   (`x_tick_list`, `x_tick_label_list`, `y_tick_list`, `y_tick_label_list`), `legend_position`, `plot_title` (`""` for
   none), `color_by_group_name` and `y_labels_by_group_name` are keywords too. In |DictNumericAnalyzer|, lines
@@ -147,7 +147,7 @@ method that analyzes and plots
 
 .. code-block:: python
 
-    two_numeric_analyzer = enb.aanalysis.TwoNumericAnalyzer()
+    two_numeric_analyzer = enb.analysis.TwoNumericAnalyzer()
     analysis_df = two_numeric_analyzer.get_df(
         full_df=iris_df, target_columns=[("sepal_width", "petal_length")],
         output_plot_dir=os.path.join(options.plot_dir, "scalar_numeric"),
@@ -169,7 +169,7 @@ which also shows +/- 1 horizontal and vertical standard deviations.
 The previous figure shows an example of the `scatter` plot mode.
 The following render modes are available for the TwoNumericAnalyzer (they are all rendered by default):
 
-.. program-output:: python -c 'import enb; print("- " + "\n- ".join(enb.aanalysis.TwoNumericAnalyzer.valid_render_modes))' | sed 's/\x1b\[[0-9;]*m//g'
+.. program-output:: python -c 'import enb; print("- " + "\n- ".join(enb.analysis.TwoNumericAnalyzer.valid_render_modes))' | sed 's/\x1b\[[0-9;]*m//g'
     :shell:
 
 Note that, for the `scatter` plot mode, it is possible to display linear regression of the data.
@@ -177,7 +177,7 @@ For instance, the following code
 
 .. code-block:: python
 
-    two_numeric_analyzer = enb.aanalysis.TwoNumericAnalyzer()
+    two_numeric_analyzer = enb.analysis.TwoNumericAnalyzer()
     two_numeric_analyzer.show_x_std = False
     two_numeric_analyzer.show_y_std = False
     two_numeric_analyzer.show_linear_regression = True
@@ -249,12 +249,12 @@ each mode has been employed. We can import the dataset with the following lines
 
     .. code-block:: python
 
-        column_to_properties = dict(mode_count=enb.atable.ColumnProperties(
+        column_to_properties = dict(mode_count=enb.tables.ColumnProperties(
             name="mode_count",
             label="Mode index to selection count",
             has_dict_values=True))
 
-    If you obtained it from within |enb|, your |ATable| or |Experiment| instances contain respectively
+    If you obtained it from within |enb|, your |Table| or |Experiment| instances contain respectively
     the `column_to_properties` and `joined_column_to_properties` properties that can be used
     instead of the previous code. In this case, make sure that the `has_dict_values` is set to True in
     the corresponding column definition.
@@ -268,7 +268,7 @@ count per mode for each of the selected groups (given in the `block_size` column
     import enb
 
     # Create the analyzer and plot results
-    numeric_dict_analyzer = enb.aanalysis.DictNumericAnalyzer()
+    numeric_dict_analyzer = enb.analysis.DictNumericAnalyzer()
     analysis_df = numeric_dict_analyzer.get_df(
         full_df=hevc_df,
         target_columns=["mode_count"],
@@ -333,18 +333,18 @@ information.
     import pandas as pd
     import enb
 
-    # Read data from CSV - could be obtained from an ATable instance
+    # Read data from CSV - could be obtained from a Table instance
     df_2d = pd.read_csv(os.path.join("input_csv", "2d_data_example.csv"))
 
     # Perform analysis
-    sn2da = enb.aanalysis.ScalarNumeric2DAnalyzer()
+    sn2da = enb.analysis.ScalarNumeric2DAnalyzer()
     sn2da.bin_count = 10
     sn2da.get_df(full_df=df_2d,
                  target_columns=[("x", "y", "value")],
                  column_to_properties={
-                                "value": enb.atable.ColumnProperties("value", label="Result of $f(x,y)$"),
-                                "x": enb.atable.ColumnProperties("x", label="Offset in the $x$ axis"),
-                                "y": enb.atable.ColumnProperties("y", label="Offset in the $y$ axis")})
+                                "value": enb.tables.ColumnProperties("value", label="Result of $f(x,y)$"),
+                                "x": enb.tables.ColumnProperties("x", label="Offset in the $x$ axis"),
+                                "y": enb.tables.ColumnProperties("y", label="Offset in the $y$ axis")})
 
 
 Plots
@@ -359,7 +359,7 @@ The resulting figure is shown next:
 
     .. code-block:: python
 
-        sn2da = enb.aanalysis.ScalarNumeric2DAnalyzer()
+        sn2da = enb.analysis.ScalarNumeric2DAnalyzer()
         sn2da.color_map = "Oranges"
 
 
@@ -411,11 +411,11 @@ data for joint analysis.
 
     df_joint = pd.read_csv(os.path.join("input_csv", "continent_data_example.csv"))
 
-    snja = enb.aanalysis.ScalarNumericJointAnalyzer()
+    snja = enb.analysis.ScalarNumericJointAnalyzer()
     snja.get_df(full_df=df_joint,
                 target_columns=[("Color", "Origin", "Price")])
 
-The same table is declared in one line with the declarative interface (:class:`enb.Table`; see
+The same table is declared in one line with the declarative interface (:class:`enb.analysis.JointTable`; see
 :doc:`walkthrough`), which accepts the same options. Here only some categories are shown, in the order given,
 the "All" row is hidden, the "All" column is shown, and the lowest value of each column is highlighted:
 
@@ -425,11 +425,11 @@ the "All" row is hidden, the "All" column is shown, and the lowest value of each
     import enb
 
     analysis = enb.Analysis(df=pd.read_csv("input_csv/continent_data_example.csv"))
-    analysis.plot(enb.Table("Color", "Origin", "Price",
-                            x_header_list=["Green", "Blue"],
-                            y_header_list=["Europe", "America", "Africa"],
-                            show_global_row=False, show_global_column=True,
-                            highlight_best_row="low"))
+    analysis.plot(enb.analysis.JointTable("Color", "Origin", "Price",
+                                          x_header_list=["Green", "Blue"],
+                                          y_header_list=["Europe", "America", "Africa"],
+                                          show_global_row=False, show_global_column=True,
+                                          highlight_best_row="low"))
 
 A combination of categories without any data (for instance, ``Africa`` in a table that only shows ``Green`` and
 ``Blue``) is shown as an empty cell.
@@ -496,7 +496,7 @@ Output configuration
 ____________________
 
 * You can select the order of column headers and/or row headers by passing `x_header_list`, `y_header_list`, or both
-  to :meth:`enb.aanalysis.ScalarNumericJointAnalyzer.get_df`. When one is present, it must be a non-empty list
+  to :meth:`enb.analysis.ScalarNumericJointAnalyzer.get_df`. When one is present, it must be a non-empty list
   containing strings that match exactly one or more of the existing row or column headers
   (e.g., one or more of `["Blue", "Green", "Red"]` when specifying `x_header_list` in the previous example.
 
@@ -513,7 +513,7 @@ ____________________
 
 * As explained later in :ref:`making_baseline_comparisons`, you can select a column or a row as reference,
   by passing the `reference_group` parameter to
-  :meth:`enb.aanalysis.ScalarNumericJointAnalyzer.get_df`. You can control whether the reference group is
+  :meth:`enb.analysis.ScalarNumericJointAnalyzer.get_df`. You can control whether the reference group is
   shown or not by modifying the `show_reference_group` of your |ScalarNumericJointAnalyzer| instance.
 
 The following example uses all these features (except for `reference_group`), which can be independently selected:
@@ -526,7 +526,7 @@ The following example uses all these features (except for `reference_group`), wh
 
         df_joint = pd.read_csv(os.path.join("input_csv", "continent_data_example.csv"))
 
-        snja = enb.aanalysis.ScalarNumericJointAnalyzer()
+        snja = enb.analysis.ScalarNumericJointAnalyzer()
         snja.get_df(full_df=df_joint,
                     target_columns=[("Color", "Origin", "Price")],
                     # Show only these x/y categories, in this order
@@ -577,7 +577,7 @@ as follows:
 
 .. code-block:: python
 
-    analyzer = enb.aanalysis.ScalarNumericAnalyzer()
+    analyzer = enb.analysis.ScalarNumericAnalyzer()
     analysis_df = analyzer.get_df(
         full_df=iris_df,
         target_columns=["sepal_length", "sepal_width",
@@ -585,11 +585,11 @@ as follows:
         group_by="class")
 
 .. note:: If the table was built from an :class:`enb.Dataset` with named cohorts (see :doc:`basic_workflow`), it already
-   has a ``cohort`` column to group by: ``analysis.plot(enb.Boxplot("size_kb", group_by="cohort"))``.
+   has a ``cohort`` column to group by: ``analysis.plot(enb.analysis.Boxplot("size_kb", group_by="cohort"))``.
 
 By default, all of the following render modes are used with |ScalarNumericAnalyzer|:
 
-.. program-output:: python -c 'import enb; print("- " + "\n- ".join(enb.aanalysis.ScalarNumericAnalyzer.valid_render_modes))' | sed 's/\x1b\[[0-9;]*m//g'
+.. program-output:: python -c 'import enb; print("- " + "\n- ".join(enb.analysis.ScalarNumericAnalyzer.valid_render_modes))' | sed 's/\x1b\[[0-9;]*m//g'
     :shell:
 
 The `histogram` render mode produces plots like the following:
@@ -616,7 +616,7 @@ Grouping is not restricted to |ScalarNumericAnalyzer|. It can be used with other
 
 .. code-block:: python
 
-    two_numeric_analyzer = enb.aanalysis.TwoNumericAnalyzer()
+    two_numeric_analyzer = enb.analysis.TwoNumericAnalyzer()
     analysis_df = two_numeric_analyzer.get_df(
         full_df=iris_df, target_columns=[("sepal_width", "petal_length")],
         group_by="class",
@@ -624,7 +624,7 @@ Grouping is not restricted to |ScalarNumericAnalyzer|. It can be used with other
 
 By default, all of the following render modes are used with |TwoNumericAnalyzer|:
 
-.. program-output:: python -c 'import enb; print("- " + "\n- ".join(enb.aanalysis.TwoNumericAnalyzer.valid_render_modes))' | sed 's/\x1b\[[0-9;]*m//g'
+.. program-output:: python -c 'import enb; print("- " + "\n- ".join(enb.analysis.TwoNumericAnalyzer.valid_render_modes))' | sed 's/\x1b\[[0-9;]*m//g'
     :shell:
 
 The resulting plot for the `scatter` mode is shown next:
@@ -663,7 +663,7 @@ values are automatically removed for clarity. An example of this output can be f
 
 .. code-block:: python
 
-    enb.aanalysis.ScalarNumericAnalyzer().get_df(
+    enb.analysis.ScalarNumericAnalyzer().get_df(
         full_df=iris_df,
         target_columns=["sepal_length", "sepal_width",
                         "petal_length", "petal_width"],
@@ -704,7 +704,7 @@ The following snippet shows how to use the |ScalarNumericAnalyzer| to show diffe
 .. code-block:: python
 
     iris_df = pd.read_csv("./input_csv/iris_dataset.csv")
-    scalar_analyzer = enb.aanalysis.ScalarNumericAnalyzer()
+    scalar_analyzer = enb.analysis.ScalarNumericAnalyzer()
     analysis_df = scalar_analyzer.get_df(
         full_df=iris_df, target_columns=["sepal_length", "sepal_width", "petal_length", "petal_width"],
         group_by="class",
@@ -750,7 +750,7 @@ Both the `line` and `scatter` render modes are available, but only one can be us
 
 .. code-block:: python
 
-    two_numeric_analyzer = enb.aanalysis.TwoNumericAnalyzer()
+    two_numeric_analyzer = enb.analysis.TwoNumericAnalyzer()
     # scatter baseline reference
     analysis_df = two_numeric_analyzer.get_df(
         full_df=iris_df, target_columns=[("sepal_width", "petal_length")],
@@ -794,7 +794,7 @@ titled "(a) corpus = aerial", "(b) corpus = medical", and so on. In the declarat
 .. code-block:: python
 
     analysis = enb.Analysis(df=results, style="ieee")
-    analysis.plot(enb.Line(
+    analysis.plot(enb.analysis.Line(
         "bpp", "psnr", group_by="codec", facet_by="corpus", fig_width=7.16, fig_height=2.5,
         x_min=0, x_max=4.25, y_min=22, y_max=49,
         global_x_label="Bits per pixel", global_y_label="PSNR (dB)"))
@@ -803,8 +803,8 @@ titled "(a) corpus = aerial", "(b) corpus = medical", and so on. In the declarat
 
    Output of ``doc/facets_example.py`` (synthetic data, `ieee` style, 7.16 in wide, three panels in one row).
 
-`facet_by` is accepted by ``enb.Scatter``, ``enb.Line``, ``enb.Boxplot``, ``enb.Histogram``, ``enb.Bars`` and
-``enb.DictLine`` and, with the same name, by the `plan` and `get_df` methods of |ScalarNumericAnalyzer|,
+`facet_by` is accepted by ``enb.analysis.Scatter``, ``enb.analysis.Line``, ``enb.analysis.Boxplot``, ``enb.analysis.Histogram``, ``enb.analysis.Bars`` and
+``enb.analysis.DictLine`` and, with the same name, by the `plan` and `get_df` methods of |ScalarNumericAnalyzer|,
 |TwoNumericAnalyzer| and |DictNumericAnalyzer| (``analyzer.get_df(..., group_by="codec", facet_by="corpus")``). It
 combines with `where`, `baseline`, `extra` and `style`; `modify` is called once with the axes of each panel. The
 other options are:
@@ -839,12 +839,12 @@ label (``"LZMA level 1, u8be"``) or as the text of the tuple.
 With ``group_layout="auto"`` (default) the groups are also distributed according to the kind of plot; the first column
 is the first level and the others, joined, the second level:
 
-- ``enb.Boxplot`` and ``enb.Bars``: the rows of a value of the first level form a cluster, with a gap between clusters
+- ``enb.analysis.Boxplot`` and ``enb.analysis.Bars``: the rows of a value of the first level form a cluster, with a gap between clusters
   and its name written once, centered on its rows. Rows are colored by the second level, so that the color means
   the same in all the clusters, and there is one legend for it.
-- ``enb.Scatter``, ``enb.Line`` and ``enb.DictLine``: all the groups are drawn in one subplot, colored by the first level and
+- ``enb.analysis.Scatter``, ``enb.analysis.Line`` and ``enb.analysis.DictLine``: all the groups are drawn in one subplot, colored by the first level and
   with the marker of the second level; two legends above the plot show the levels separately.
-- ``enb.Histogram`` (when it is the only plot of the request and `group_by` has two columns): the values of the second
+- ``enb.analysis.Histogram`` (when it is the only plot of the request and `group_by` has two columns): the values of the second
   level are the panels (see :ref:`sec_facets`) and the first level the groups of each panel.
 
 With ``group_layout="flat"``, or one column, groups are laid out as before (one row, color or marker per group; only the
@@ -853,8 +853,8 @@ with a baseline, which keep the flat layout.
 
 .. code-block:: python
 
-    analysis.plot(enb.Boxplot("bpppc", group_by=["task_label", "type_name"], fig_width=3.5))
-    analysis.plot(enb.Scatter("size_bytes", "bpppc", group_by=["task_label", "type_name"], fig_width=3.5))
+    analysis.plot(enb.analysis.Boxplot("bpppc", group_by=["task_label", "type_name"], fig_width=3.5))
+    analysis.plot(enb.analysis.Scatter("size_bytes", "bpppc", group_by=["task_label", "type_name"], fig_width=3.5))
 
 .. figure:: _static/multi_group_by_boxplot.png
 
@@ -872,15 +872,15 @@ Additions for the figures of papers. All of them are drawn by the analyzers, wor
 and in ``analyzer.get_df(...)``, and are produced by ``doc/plot_modes_example.py`` and ``doc/plot_3d_example.py``
 (synthetic data, `ieee` style).
 
-.. rubric:: Cumulative distribution: ``enb.CDF``
+.. rubric:: Cumulative distribution: ``enb.analysis.CDF``
 
 *What fraction of the images reaches at least 32 dB?* A cumulative distribution compares the whole distribution of a
 column across groups without choosing histogram bins, and is read directly as percentiles. In an analyzer it is the
-render mode ``"cdf"`` of :class:`enb.aanalysis.ScalarNumericAnalyzer`:
+render mode ``"cdf"`` of :class:`enb.analysis.ScalarNumericAnalyzer`:
 
 .. code-block:: python
 
-    analysis.plot(enb.CDF("PSNR (dB)", group_by="Codec", legend_position="title"))
+    analysis.plot(enb.analysis.CDF("PSNR (dB)", group_by="Codec", legend_position="title"))
 
 .. figure:: _static/plot_modes/cdf.png
    :width: 70%
@@ -897,45 +897,45 @@ so the existing figures do not change.
 
 .. code-block:: python
 
-    analysis.plot(enb.Line("Rate (bpp)", "PSNR (dB)", group_by="Codec", vary_line_styles=True))
+    analysis.plot(enb.analysis.Line("Rate (bpp)", "PSNR (dB)", group_by="Codec", vary_line_styles=True))
 
 .. figure:: _static/plot_modes/rd_styles.png
    :width: 70%
 
-.. rubric:: Pareto front: ``enb.plotdata.ParetoFront``
+.. rubric:: Pareto front: ``enb.analysis.ParetoFront``
 
 When two things have to be small (or large) at the same time, such as rate and time, the interesting points are the
 non-dominated ones: no other point is at least as good in both coordinates. ``ParetoFront`` is an element
-of :mod:`enb.plotdata` that you add to any plot with ``extra=``: it finds the non-dominated points among the
+of :mod:`enb.analysis` that you add to any plot with ``extra=``: it finds the non-dominated points among the
 coordinates you give (``x_better`` and ``y_better`` are ``"low"`` or ``"high"``), circles them and draws the staircase
 that bounds the region they dominate. The points that are not on the front are not drawn by it: they are the
 lines or markers of the plot itself.
 
 .. code-block:: python
 
-    front = enb.plotdata.ParetoFront(averages["Rate (bpp)"], averages["Time (s)"],
+    front = enb.analysis.ParetoFront(averages["Rate (bpp)"], averages["Time (s)"],
                                      x_better="low", y_better="low", line_style="--", label="Pareto front")
-    analysis.plot(enb.Line("Rate (bpp)", "Time (s)", group_by="Family", vary_line_styles=True,
-                           semilog_y=True, extra=front))
+    analysis.plot(enb.analysis.Line("Rate (bpp)", "Time (s)", group_by="Family", vary_line_styles=True,
+                                    semilog_y=True, extra=front))
 
 .. figure:: _static/plot_modes/pareto.png
    :width: 70%
 
    Compression time against rate for several codec families and effort levels.
 
-.. rubric:: 3D surfaces: ``enb.Surface``
+.. rubric:: 3D surfaces: ``enb.analysis.Surface``
 
-*How does the throughput depend on the block size and on the quantization step?* ``enb.Surface(x, y, z)`` draws a numeric
+*How does the throughput depend on the block size and on the quantization step?* ``enb.analysis.Surface(x, y, z)`` draws a numeric
 column ``z`` over two continuous numeric columns ``x`` and ``y`` in a 3D axes (it is the ``"surface"`` render mode
-of :class:`enb.aanalysis.ScalarNumeric3DAnalyzer`, which takes target columns ``("x", "y", "z")``). The samples can be
+of :class:`enb.analysis.ScalarNumeric3DAnalyzer`, which takes target columns ``("x", "y", "z")``). The samples can be
 on a grid, or scattered (a random search, an optimizer, measurements at arbitrary parameters): scattered samples
 are triangulated. The samples that share their ``(x, y)`` position (e.g., the same configuration measured on
 several images) are replaced by their mean ``z``; samples with a missing or infinite coordinate are ignored.
 
 .. code-block:: python
 
-    analysis.plot(enb.Surface("Log2 block size", "Quantization step", "Throughput (MB per s)",
-                              elev=28, azim=-125))
+    analysis.plot(enb.analysis.Surface("Log2 block size", "Quantization step", "Throughput (MB per s)",
+                                       elev=28, azim=-125))
 
 .. figure:: _static/plot_modes/surface_grid.png
    :width: 70%
@@ -944,13 +944,13 @@ several images) are replaced by their mean ``z``; samples with a missing or infi
    shown.
 
 The options (keywords of the spec, attributes of the analyzer, or entries of the
-``[enb.aanalysis.ScalarNumeric3DAnalyzer]`` section of an ``enb.ini``) are:
+``[enb.analysis.ScalarNumeric3DAnalyzer]`` section of an ``enb.ini``) are:
 
 - ``kind``: ``"surface"`` (default; a regular mesh for gridded samples and a triangulated one for scattered samples),
   ``"wireframe"`` (only the mesh lines) or ``"scatter"`` (one 3D point per sample, none is averaged).
 - ``elev`` and ``azim``: the point of view, in degrees (matplotlib's default is ``30`` and ``-60``).
 - ``z_min`` and ``z_max``: the limits of the z axis and of the color scale. If they are not given, the ``plot_min`` and
-  ``plot_max`` of the z column (see :class:`enb.atable.ColumnProperties`) are used, and then the range of the data.
+  ``plot_max`` of the z column (see :class:`enb.tables.ColumnProperties`) are used, and then the range of the data.
   The label of the z axis is the ``label`` of the column; the limits of x and y come from ``x_min``, ``x_max``,
   ``y_min`` and ``y_max`` or from their columns, as in the other plots.
 - ``alpha``: transparency of the surface (by default ``0.9``, and ``0.55`` when several groups share the axes).
@@ -963,10 +963,10 @@ panels per row and, since they all show the same quantity, the same color scale 
 
 .. code-block:: python
 
-    analysis.plot(enb.Surface("Log2 block size", "Quantization step", "Throughput (MB per s)",
-                              group_by="Codec", elev=24, azim=-130))
-    analysis.plot(enb.Surface("Log2 block size", "Quantization step", "Throughput (MB per s)",
-                              kind="wireframe", where="Codec == 'Codec A'"))
+    analysis.plot(enb.analysis.Surface("Log2 block size", "Quantization step", "Throughput (MB per s)",
+                                       group_by="Codec", elev=24, azim=-130))
+    analysis.plot(enb.analysis.Surface("Log2 block size", "Quantization step", "Throughput (MB per s)",
+                                       kind="wireframe", where="Codec == 'Codec A'"))
 
 .. figure:: _static/plot_modes/surface_groups.png
    :width: 70%
@@ -978,11 +978,11 @@ panels per row and, since they all show the same quantity, the same color scale 
 
    ``kind="wireframe"`` shows the triangulation of the scattered samples.
 
-.. rubric:: Contour lines (efficiency profiles): ``enb.Contour``
+.. rubric:: Contour lines (efficiency profiles): ``enb.analysis.Contour``
 
 When the quantity of interest depends on two variables, the classic way of reading it in a paper is a set of
 iso-lines with their value written on them (an *efficiency profile*), which 2D axes show without hiding anything.
-``enb.Contour(x, y, z)`` (the ``"contour"`` mode of the same analyzer) accepts the same data as ``enb.Surface``, gridded or
+``enb.analysis.Contour(x, y, z)`` (the ``"contour"`` mode of the same analyzer) accepts the same data as ``enb.analysis.Surface``, gridded or
 scattered, and the same ``z_min``, ``z_max`` and ``color_map``. Its own options are:
 
 - ``levels``: the number of levels (rounded to "nice" values, ``8`` by default) or the list of the ``z`` values of the
@@ -994,8 +994,8 @@ scattered, and the same ``z_min``, ``z_max`` and ``color_map``. Its own options 
 
 .. code-block:: python
 
-    analysis.plot(enb.Contour("Log2 block size", "Quantization step", "Throughput (MB per s)",
-                              group_by="Codec", levels=[10, 20, 40, 60]))
+    analysis.plot(enb.analysis.Contour("Log2 block size", "Quantization step", "Throughput (MB per s)",
+                                       group_by="Codec", levels=[10, 20, 40, 60]))
 
 .. figure:: _static/plot_modes/contour_groups.png
    :width: 70%
@@ -1009,8 +1009,8 @@ does the same for iso-lines.
 
 .. code-block:: python
 
-    analysis.plot(enb.Contour("Log2 block size", "Quantization step", "Throughput (MB per s)",
-                              group_by="Codec", filled=True, levels=10, show_points=True))
+    analysis.plot(enb.analysis.Contour("Log2 block size", "Quantization step", "Throughput (MB per s)",
+                                       group_by="Codec", filled=True, levels=10, show_points=True))
 
 .. figure:: _static/plot_modes/contour_filled.png
    :width: 90%
@@ -1019,9 +1019,9 @@ does the same for iso-lines.
 
 Both specs also work with ``extra=`` and ``modify=`` like any other plot, and in
 ``analyzer.get_df(full_df=df, target_columns=[("x", "y", "z")], selected_render_modes=["surface"])``. ``facet_by`` is not
-available for these two plots, and ``baseline=`` works as in ``enb.Colormap``: the mean ``z`` of the baseline group is
-subtracted from the ``z`` of all the groups. The two plottable data classes, :class:`enb.plotdata.SurfaceData` and
-:class:`enb.plotdata.ContourData`, can also be used directly with :func:`enb.render.render_plds_by_group`.
+available for these two plots, and ``baseline=`` works as in ``enb.analysis.Colormap``: the mean ``z`` of the baseline group is
+subtracted from the ``z`` of all the groups. The two plottable data classes, :class:`enb.analysis.SurfaceData` and
+:class:`enb.analysis.ContourData`, can also be used directly with :func:`enb.analysis.render_plds_by_group`.
 
 Other proposals that are not implemented yet (violin plots, clustered bars with error bars, mean and confidence
 intervals over a sweep, ...) are discussed in ``doc/plot_ideas.md``.
@@ -1126,7 +1126,7 @@ of the attributes defined in the
 `full enb.ini configuration file <https://github.com/miguelinux314/experiment-notebook/blob/dev/enb/config/enb.ini>`_.
 
 .. note:: Attributes must be stored in sections with name given by the |Analyzer| class, e.g.,
-    `'[enb.aanalysis.Analyzer]'` or `'[enb.aanalysis.ScalarNumericAnalyzer]'`.
+    `'[enb.analysis.Analyzer]'` or `'[enb.analysis.ScalarNumericAnalyzer]'`.
 
 
 You can install a copy of the full configuration file and then modify it as needed with:
@@ -1144,7 +1144,7 @@ Attribute values are independently read for each call to `get_df`.
 Setting column plotting hints
 _____________________________
 
-All columns defined in |ATable| subclasses (including |Experiment| subclasses)
+All columns defined in |Table| subclasses (including |Experiment| subclasses)
 have a corresponding |ColumnProperties| instance.
 
 These instances contain rendering hints when plotting that column such as:
@@ -1157,8 +1157,8 @@ As detailed in :doc:`basic_workflow`, these hints can be set when defining custo
 
 .. code-block:: python
 
-    class MyTable(enb.atable.ATable):
-        @enb.atable.column_function(enb.atable.ColumnProperties(
+    class MyTable(enb.Table):
+        @enb.tables.column_function(enb.tables.ColumnProperties(
             name="average_duration_seconds",
             label="Average duration (s)",
             plot_min=0,
@@ -1172,11 +1172,11 @@ One can then pass the `column_to_properties` argument to an Analyzer's `get_df` 
 
     mt = MyTable()
     df = # ... e.g., mt.get_df(), see examples above
-    enb.aanalysis.ScalarNumericAnalyzer().get_df(
+    enb.analysis.ScalarNumericAnalyzer().get_df(
         full_df=df,
         column_to_properties=mt.column_to_properties)
 
-See :meth:`enb.atable.ColumnProperties.__init__` for full details on all available attributes.
+See :meth:`enb.tables.ColumnProperties.__init__` for full details on all available attributes.
 
 .. note::
 
@@ -1192,15 +1192,15 @@ See :meth:`enb.atable.ColumnProperties.__init__` for full details on all availab
 
       .. code-block:: python
 
-         enb.aanalysis.ScalarNumericAnalyzer().get_df(
+         enb.analysis.ScalarNumericAnalyzer().get_df(
             full_df=df,
-            column_to_properties=dict(average_duration_seconds=enb.atable.ColumnProperties(
+            column_to_properties=dict(average_duration_seconds=enb.tables.ColumnProperties(
                 plot_min=0, plot_max=30, label=r"$\Gamma$ routine execution time (seconds)")))
 
 
 
     * |Experiment| subclasses also offer the `joined_column_to_properties` property, which
-       contains the columns defined in that experiment, and in the |ATable| subclass employed
+       contains the columns defined in that experiment, and in the |Table| subclass employed
        for the dataset (see :doc:`experiments` for more information about experiments), e.g.:
 
       .. code-block:: python
@@ -1211,7 +1211,7 @@ See :meth:`enb.atable.ColumnProperties.__init__` for full details on all availab
 
             # Analyze results
             scalar_columns = ["column_A", "column_B"]
-            scalar_analyzer = enb.aanalysis.ScalarNumericAnalyzer()
+            scalar_analyzer = enb.analysis.ScalarNumericAnalyzer()
             scalar_analyzer.get_df(
                 full_df=df,  target_columns=scalar_columns,
                 group_by="task_label",  selected_render_modes={"histogram"},
@@ -1233,7 +1233,7 @@ You can add one or more `key=value` arguments to the `get_df` call, as shown in 
 
 .. code-block:: python
 
-    numeric_dict_analyzer = enb.aanalysis.DictNumericAnalyzer()
+    numeric_dict_analyzer = enb.analysis.DictNumericAnalyzer()
     hevc_df = pd.read_csv("./input_csv/hevc_frame_prediction.csv")
     numeric_dict_analyzer.secondary_alpha = 0
     analysis_df = numeric_dict_analyzer.get_df(
@@ -1252,7 +1252,7 @@ You can add one or more `key=value` arguments to the `get_df` call, as shown in 
 Here, the labels of the x ticks are rotated 90 degrees, the figure dimensions are changed, and the global y
 axis label is moved to account for very long y-axis labels.
 
-Please refer to :meth:`enb.plotdata.render_plds_by_group` for a list of all available parameters.
+Please refer to :meth:`enb.analysis.render_plds_by_group` for a list of all available parameters.
 Note that the `pds_by_group_name` parameter and others are automatically set by your choice of |Analyzer| subclass.
 
 .. _styles:
@@ -1273,7 +1273,7 @@ For instance, to set Matlplotlib's dark style, the following code can be used:
 .. code-block:: python
 
     ## Option 1: modify analyzer instance
-    scalar_analyzer = enb.aanalysis.ScalarNumericAnalyzer()
+    scalar_analyzer = enb.analysis.ScalarNumericAnalyzer()
     scalar_analyzer.style_list = ["dark_background"]
     analysis_df = scalar_analyzer.get_df(
         full_df=iris_df, target_columns=["sepal_length", "sepal_width", "petal_length", "petal_width"],
@@ -1281,7 +1281,7 @@ For instance, to set Matlplotlib's dark style, the following code can be used:
         group_by="class")
 
     ## Option 2: use get_df's **kwargs
-    scalar_analyzer = enb.aanalysis.ScalarNumericAnalyzer()
+    scalar_analyzer = enb.analysis.ScalarNumericAnalyzer()
     analysis_df = scalar_analyzer.get_df(
         full_df=iris_df, target_columns=["sepal_length", "sepal_width", "petal_length", "petal_width"],
         output_plot_dir=os.path.join(options.plot_dir, "scalar_numeric_dark", "kwargs"),
@@ -1303,7 +1303,7 @@ The same plot in six very different styles (use the arrows; the code that makes 
 
 Each element in `style_list` (in declarative scripts, ``style="ieee"`` or a list of them) must be one of the following:
 
-* The name of a style. The most useful ones (`enb show styles` or ``enb.plotdata.get_available_styles()`` lists all the
+* The name of a style. The most useful ones (`enb show styles` or ``enb.analysis.get_available_styles()`` lists all the
   ones of your machine):
 
   .. list-table::
@@ -1321,8 +1321,8 @@ Each element in `style_list` (in declarative scripts, ``style="ieee"`` or a list
 
   See also the `gallery of matplotlib's styles <https://matplotlib.org/stable/gallery/style_sheets/style_sheets_reference.html>`_.
 
-* A color scale (not a style). Where a plot maps a number to a color (``color_map=`` of ``enb.Colormap``,
-  ``enb.Surface``, ``enb.Contour``), any of matplotlib's colormaps works:
+* A color scale (not a style). Where a plot maps a number to a color (``color_map=`` of ``enb.analysis.Colormap``,
+  ``enb.analysis.Surface``, ``enb.analysis.Contour``), any of matplotlib's colormaps works:
 
   .. list-table::
      :widths: 22 78

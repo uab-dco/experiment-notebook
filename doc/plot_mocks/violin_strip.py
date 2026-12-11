@@ -3,7 +3,7 @@
 the shape of a skewed distribution (here, compression time), which a box plot hides. Proposed as a new render mode of
 ScalarNumericAnalyzer, ``enb.Violin("compression_time_s", group_by="codec")``; the samples are already an option of
 the boxplot mode (`show_individual_samples`). The `Violin` plottable data below is the prototype of the class that
-would go into enb.plotdata; the figure is drawn by enb's renderer."""
+would go into enb.analysis; the figure is drawn by enb's renderer."""
 import os
 import sys
 
@@ -13,7 +13,7 @@ import enb  # noqa: E402
 import numpy as np  # noqa: E402
 
 
-class Violin(enb.plotdata.PlottableData2D):
+class Violin(enb.analysis.PlottableData2D):
     """Kernel density of the samples (x_values) drawn around the row y_values[0], with the median (white dot),
     the interquartile range (thick line) and, optionally, the samples jittered vertically."""
 
@@ -49,9 +49,9 @@ df = df[df.quality == 4]
 codecs = sorted(df.codec.unique(), key=lambda c: df[df.codec == c].compression_time_s.median())
 pds_by_group_name = {codec: [Violin(1000 * df[df.codec == codec].compression_time_s, row=i)]
                      for i, codec in enumerate(codecs)}
-enb.render.render_plds_by_group(
+enb.analysis.render_plds_by_group(
     pds_by_group_name, os.path.join(scratch, "violin_strip.pdf"),
-    column_properties=enb.atable.ColumnProperties("compression_time_ms"),
+    column_properties=enb.tables.ColumnProperties("compression_time_ms"),
     global_x_label="Compression time (ms)", global_y_label=None, group_name_order=codecs, combine_groups=True,
     show_legend=False, style_list=["ieee"], fig_width=M.ONE_COLUMN, fig_height=2.2, show_grid=False,
     y_tick_list=list(range(len(codecs))), y_tick_label_list=[f"{c} ({len(pds_by_group_name[c][0].x_values)})"

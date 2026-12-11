@@ -152,7 +152,7 @@ What happens
 4. When the stage ends, the containers of the nodes are removed. The next stage starts them again.
 
 The rows are sent to the least used computer, so every node works from the start. Parallelism applies to the rows
-computed by |ATable| subclasses (``get_df``), as on one computer. With ``-vv`` the progress box shows one line per
+computed by |Table| subclasses (``get_df``), as on one computer. With ``-vv`` the progress box shows one line per
 computer, labeled with the hostname of the head and the ``address`` of each node.
 
 With ``--dry-run`` nothing is run: |enb| prints the ssh, rsync and container commands it would run, the dataset filter of

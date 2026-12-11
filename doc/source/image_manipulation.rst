@@ -1,4 +1,4 @@
-.. Image manipulation (with isets.py)
+.. Image manipulation (with enb.datasets)
 
 .. include:: ./tag_definition.rst
 
@@ -27,17 +27,17 @@ need to be known.
 
 The `.raw` file format is often assumed.
 
-Read raw images: enb.isets.load_array_bsq
+Read raw images: enb.datasets.load_array_bsq
 >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
-The :func:`enb.isets.load_array_bsq` function allows you to load raw images from disk.
+The :func:`enb.datasets.load_array_bsq` function allows you to load raw images from disk.
 To specify the geometry and data type of the file, you need to use at least one of the following:
 
 * Pass the `width`, `height`, `component_count`, `dtype` (numpy format) parameters to `load_array_bsq`, *e.g.*,
 
   .. code-block:: python
 
-     im = enb.isets.load_array_bsq("img.raw", dtype=">u4", width=2078, height=2136, component_count=1) 
+     im = enb.datasets.load_array_bsq("img.raw", dtype=">u4", width=2078, height=2136, component_count=1) 
 
 
 * Pass the `image_properties_row` parameter (a dictionary with the above keys) to `load_array_bsq`, *e.g.*, 
@@ -45,7 +45,7 @@ To specify the geometry and data type of the file, you need to use at least one 
   .. code-block:: python 
 
     image_properties_row = dict(dtype=">u4", width=2078, height=2136, component_count=1)
-    im = enb.isets.load_array_bsq("img.raw", image_properties_row=image_properties_row)
+    im = enb.datasets.load_array_bsq("img.raw", image_properties_row=image_properties_row)
 
 * Use **name tags** when choosing filenames for images in raw format.
   These tags, *e.g.,* `u8be-3x600x800` inform `enb` of all the required geometry.
@@ -62,7 +62,7 @@ To specify the geometry and data type of the file, you need to use at least one 
 
   .. code-block:: python
 
-    im = enb.isets.load_array_bsq("img-u32be-1x2136x2078.raw")
+    im = enb.datasets.load_array_bsq("img-u32be-1x2136x2078.raw")
 
 
 Images are numpy arrays
@@ -70,7 +70,7 @@ Images are numpy arrays
 
 The `enb` library uses `numpy` whenever possible.
 
-The return of `enb.isets.load_array_bsq` is a 3-D numpy array with the image data, which can be indexed as [x,y,z].
+The return of `enb.datasets.load_array_bsq` is a 3-D numpy array with the image data, which can be indexed as [x,y,z].
 
 You can use all of numpys functionality directly on these arrays, 
 including efficient `slicing <https://www.w3schools.com/python/numpy/numpy_array_slicing.asp>`_,
@@ -80,20 +80,20 @@ and its use in many other libraries such as `scipy <https://scipy.org/>`_ and `p
 .. note:: The index order of the returned image ((x,y,z), "F") differs from the default assumed 
           by numpy's functions ((z,y,x), "C").
 
-Saving images to disk: enb.isets.dump_array_bsq
+Saving images to disk: enb.datasets.dump_array_bsq
 >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
 If you have a 3D numpy array indexed by [x,y,z], you can store it in BSQ raw format with
-the :func:`enb.isets.dump_array_bsq` method, *e.g.*, 
+the :func:`enb.datasets.dump_array_bsq` method, *e.g.*, 
 
 .. code-block:: python
 
-    im = enb.isets.load_array_bsq("img-u32be-1x2136x2078.raw")
-    enb.isets.dump_array_bsq(im, "copy_of_img-u32be-1x2136x2078.raw")
+    im = enb.datasets.load_array_bsq("img-u32be-1x2136x2078.raw")
+    enb.datasets.dump_array_bsq(im, "copy_of_img-u32be-1x2136x2078.raw")
           
 By default, the output geometry and data type are derived from the numpy array type.
-If you loaded the array with `enb.isets.load_array_bsq` and didn't modify it,
-`enb.isets.dump_array_bsq` stores an identical copy of the original.
+If you loaded the array with `enb.datasets.load_array_bsq` and didn't modify it,
+`enb.datasets.dump_array_bsq` stores an identical copy of the original.
 
 If needed, you can pass the `dtype` argument (numpy format) to `dump_array_bsq` 
 and. In this case:
@@ -105,5 +105,5 @@ and. In this case:
 Appendix: function interfaces
 >>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
-.. autofunction:: enb.isets.load_array_bsq
-.. autofunction:: enb.isets.dump_array_bsq
+.. autofunction:: enb.datasets.load_array_bsq
+.. autofunction:: enb.datasets.dump_array_bsq

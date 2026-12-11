@@ -1,4 +1,4 @@
-.. Description of a lossy image compression experiment example (using icompression.py)
+.. Description of a lossy image compression experiment example (using enb.compression)
 
 .. include:: ./tag_definition.rst
 
@@ -53,7 +53,7 @@ as follows.
     import plugins
 
     # Define the JPEG-LS family
-    jpegls_family = enb.experiment.TaskFamily("JPEG-LS")
+    jpegls_family = enb.experiments.TaskFamily("JPEG-LS")
     for max_error in range(2, 17):
         codec = plugins.jpeg.JPEG_LS(max_error=max_error)
         jpegls_family.add_task(codec.name, codec.label)
@@ -61,7 +61,7 @@ as follows.
     task_families.append(jpegls_family)
 
     # Define the VVC family
-    vvc_family = enb.experiment.TaskFamily("VVC")
+    vvc_family = enb.experiments.TaskFamily("VVC")
     for qp in range(1, 52, 3):
         codec = plugins.vvc.VVC_lossy(qp=qp)
         vvc_family.add_task(codec.name, codec.label)
@@ -122,7 +122,7 @@ results with |enb|.
         ("bpppc", "decompression_time_seconds"),
     ]
     # Scalar column analysis
-    scalar_analyzer = enb.aanalysis.ScalarNumericAnalyzer(
+    scalar_analyzer = enb.analysis.ScalarNumericAnalyzer(
         csv_support_path=os.path.join(
             options.analysis_dir,
             "analysis_lossy/",
@@ -146,7 +146,7 @@ results with |enb|.
         show_grid=True,
     )
 
-    twoscalar_analyzer = enb.aanalysis.TwoNumericAnalyzer(
+    twoscalar_analyzer = enb.analysis.TwoNumericAnalyzer(
         csv_support_path=os.path.join(
             options.analysis_dir,
             "analysis_lossy/",
@@ -178,6 +178,6 @@ arguments to the constructor of your CompressionExperiment, e.g.:
 
 .. code-block:: python
 
-    exp = enb.icompression.LossyCompressionExperiment(codecs=codecs,
-                                                      compressed_copy_dir_path="compressed/",
-                                                      reconstructed_dir_path="reconstructed/")
+    exp = enb.compression.LossyCompressionExperiment(codecs=codecs,
+                                                     compressed_copy_dir_path="compressed/",
+                                                     reconstructed_dir_path="reconstructed/")

@@ -1,4 +1,4 @@
-.. Image compression (with icompression.py)
+.. Image compression (with enb.compression)
 
 .. include:: ./tag_definition.rst
 

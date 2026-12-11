@@ -2,6 +2,39 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **BREAKING CHANGE (module layout and class names; stored results are kept):** the modules were reorganized into packages and three classes were renamed. The former names are gone, with no aliases (the other entries of this version use them). Stored results are loaded as before: nothing is computed again, and no other class was renamed (persistence folders are named after the table classes). Importing `enb` is enough to use any public name below.
+
+  **To migrate a project**, with `tools/migrate_names.py` of the enb repository (it only needs Python), after committing or copying your project:
+
+      python3 tools/migrate_names.py --dry-run path/to/project   # show the changes
+      python3 tools/migrate_names.py path/to/project             # rewrite *.py, *.enbt and *.ini
+
+  It skips the `persistence`, `datasets`, `plots` and `analysis` folders, and lists what it could not rewrite safely. Installed plugins (the `plugins/` folder of a project) are rewritten too; installing them again with `enb install` also works.
+
+  | Former name | New name |
+  |---|---|
+  | `enb.atable.ATable` | `enb.tables.Table` (also `enb.Table`) |
+  | `enb.atable` (`SummaryTable`, `ColumnProperties`, `column_function`, `redefines_column`, `Sample`, errors, key helpers) | `enb.tables` |
+  | `enb.sets`, `enb.isets` | `enb.datasets` |
+  | `enb.declarative.Dataset`, `Cohort`, `DatasetError` | `enb.datasets` (`enb.Dataset` stays) |
+  | `enb.compression.png`, `.pgm`, `.fits`, `.jpg`: reading, writing and curation tables | `enb.datasets` (modules `enb.datasets.formats.*`) |
+  | `PNGCodec`, `PNGWrapperCodec`, `PGMWrapperCodec`, `PAMWrapperCodec`, `FITSWrapperCodec` (and `FitsWrapperCodec`), `GiciLibHelper` | `enb.compression` |
+  | `enb.experiment` | `enb.experiments` (also `enb.Experiment`) |
+  | `enb.icompression`, `enb.compression.icompression`, `.codec`, `.wrapper`, `.compression`, `enb.tarlite` | `enb.compression` |
+  | `enb.aanalysis` | `enb.analysis` |
+  | `enb.declarative`: plot kinds; `enb.Scatter`, `enb.Line`, `enb.DictLine`, `enb.Boxplot`, `enb.Histogram`, `enb.CDF`, `enb.Bars`, `enb.Colormap`, `enb.Surface`, `enb.Contour` | `enb.analysis.Scatter`, ... (`enb.Analysis` stays) |
+  | `enb.Table`, the plot kind (`enb.Table` is now the table class) | `enb.analysis.JointTable` |
+  | `enb.plotdata`, `enb.render` | `enb.analysis` (module `enb.analysis.draw`) |
+  | `enb.plotdata.Table` | `enb.analysis.TableData` |
+  | `enb.plugin` | `enb.plugins` |
+  | `enb.tcall`; `get_all_subclasses`, `class_to_fqn`, `get_defining_class_name`, `get_node_ip`, `get_node_name` of `enb.misc` | `enb.tools` |
+  | `enb.parallel_ray` (`is_ray_enabled`, `is_parallel_process`, `is_remote_node`, `remote_project_path`, `chdir_project_root`), `enb.shared_frame` | `enb.parallel` (`init_ray()` is now `init()`) |
+  | `enb.log.warn`, `enb.log.info`, ..., `enb.log.logger` | `enb.logger.warn`, ..., `enb.logger` |
+  | `enb.persistence_store`, `enb.column_encoding`, `enb.ram_budget` | private (`enb.tables._storage`, ...); to read stored rows use `Table.load_saved_df` |
+  | the rest of `enb.misc`; `enb.cluster`, `enb.log`, `enb.progress`, `enb.reporting`, `enb.settings` (the modules), `enb.cli_help`, `enb.project` | private (`enb._misc`, `enb.parallel._cluster`, `enb._console`, `enb._cli`); `enb.settings(...)` stays |
+  | `.ini` sections `[enb.aanalysis.<Class>]`, `[enb.log.Logger]`, `[enb.progress.ConsoleReporter]` | `[enb.analysis.<Class>]`, `[enb.logger]`, `[enb.progress]` (a former name in your `.ini` files gives a warning that names the new one) |
+
+- **New (`Table.load_saved_df(keys=..., columns=...)`):** load only the rows with the given key values and/or only the given columns, reading just that part of the stored table.
 - **Fix (synced folders):** files that a table's manifest does not list are deleted only after a week in the folder, so
   a block written on another computer is not removed when it syncs before its manifest.
 - **Fix:** results CSVs with numpy scalar representations (written with numpy 2) can be imported, and a line plot whose
@@ -44,7 +77,6 @@
 - **Change (Python version):** `python_requires` is `>=3.10` (the code uses `X | Y` annotations; the documentation already said 3.10); `agent_guide_experiments.md` no longer says that a CSV is written when the process exits (use `enb csv`).
 - **Change (`enb.Analysis(style=...)`):** it also takes a list (or tuple) of styles, composed from left to right (e.g. `style=["ieee", "ggplot"]`); before, a list was nested and failed. The manual's "Using styles" shows the same plot in six very different styles (a small gallery with arrows) and lists the available styles and color scales compactly (enb, matplotlib, seaborn).
 - **Fix (tables of two categories, `enb.Table` / `ScalarNumericJointAnalyzer`):** a combination of categories without data (e.g. a row whose only data belongs to a category hidden with `x_header_list`) made the run fail with a `KeyError` or a `float('')` error when the global row or column was shown or when `highlight_best_row` / `highlight_best_column` was used; it is now an empty cell that is never highlighted. The manual shows the declarative form of the table with these options.
-- **Change (`enb.plugin`):** the package of plugins and templates is now `enb.plugin` (singular; `enb.plugin.install("huffman")`, `enb.plugin.Plugin`, `enb.plugin.Template`), so that it is not mistaken for the `plugins/` folder of a project. `enb.plugins` keeps working as an alias of the very same modules, so existing scripts and installed plugins need no change.
 - **New (templates with native code):** `enb install native-c <dir>` and `enb install native-rust <dir>` (tag `native` in `enb install --list`) install a small C library (built with `make`) or Rust crate (a `cdylib` with no external crates, built with `cargo`), `ctypes` bindings that pass numpy arrays to it without copying (any dtype of eight, contiguity and byte order handled, return codes turned into exceptions, panics caught in Rust, GIL released), an `Experiment` and `ExperimentTask` whose columns call the kernels from enb's worker processes, a declarative script with plots, a micro-benchmark (native vs numpy vs pure Python), a self-check and a README with the ownership, thread and error-handling rules and how to adapt it to C++ or to PyO3. Without a compiler or `cargo` the installation still copies the files, says what to install, and the example falls back to numpy. New manual page "Native code (C, C++, Rust) in your experiments" (`native_code`).
 - **New (option `--keep_removed_columns`):** by default, the stored columns that a table no longer defines are dropped from its persistence the next time rows are stored (columns that are added are always computed). With this option (or `keep_removed_columns = True` in an `enb.ini`) they are kept: rows stored later leave them empty and the stored rows keep their values. `enb check` tells which stored columns are no longer defined and what will happen to them.
 - **New (`enb check` reports the state of the tables and the plots):** besides the datasets, `enb check` now tells, for every table of the script, what its persistence has stored (rows and size on disk; for tables with a dataset, how many of the rows that `get_df()` would compute are already stored; columns that are new or no longer defined; columns with empty cells that will be computed again), and lists the plots. Nothing is computed: only the manifest and the keys of the stored rows are read (`ATable.persistence_status()`, which can be called from any script). An `Experiment` no longer computes its file properties in check mode.

@@ -19,7 +19,7 @@ missing rows on the next run. Plots are drawn from that table. Follow these rule
 
 ```
 my_experiment/
-    s0_install.py      stage 0: only installs plugins (enb.plugin.install)
+    s0_install.py      stage 0: only installs plugins (enb.plugins.install)
     s1_compress.py     stage 1: experiment and its plots
     s1.5_tune.py       stages are ordered by their number, read as a decimal
     common.py          shared code (tasks, codecs, datasets): any .py without the s<N>_ prefix
@@ -51,8 +51,8 @@ experiment = DeflateExperiment(tasks=[Deflate(level) for level in range(1, 10)],
                                dataset=DATA["scenes"])
 analysis = enb.Analysis(experiment)
 analysis.transform("big", lambda df: df[df["compressed_bytes"] > 1000])
-analysis.plot(enb.Boxplot("ratio", group_by="task_label"))
-analysis.plot(enb.Scatter("compressed_bytes", "ratio", group_by="task_label"), transform="big")
+analysis.plot(enb.analysis.Boxplot("ratio", group_by="task_label"))
+analysis.plot(enb.analysis.Scatter("compressed_bytes", "ratio", group_by="task_label"), transform="big")
 enb.run_stage()
 ```
 
@@ -63,11 +63,11 @@ import enb
 
 DATA = enb.Dataset("datasets", cohorts={"scenes": "scenes/*.raw", "masks": "masks/*.raw"})
 
-class Deflate(enb.experiment.ExperimentTask):
+class Deflate(enb.experiments.ExperimentTask):
     def __init__(self, level):
         super().__init__(param_dict=dict(level=level))   # param_dict -> task name -> persistence key
 
-class DeflateExperiment(enb.experiment.Experiment):
+class DeflateExperiment(enb.Experiment):
     def column_compressed_bytes(self, sample, row):       # column_<name> returns the cell
         path, task = self.index_to_path_task(sample)
         with open(path, "rb") as f:
@@ -83,9 +83,9 @@ class DeflateExperiment(enb.experiment.Experiment):
   (`dataset_paths=` is the older name of that argument for experiments; give only one of them). `-q` is applied there.
   With cohorts, tables get a `cohort` column (`group_by="cohort"`): one row per file (a file in several cohorts gets the
   first declared), refreshed if the cohorts change.
-- Plot specs: `enb.Scatter(x, y)`, `enb.Line(x, y)`, `enb.Boxplot(col)`, `enb.Histogram(col)`, `enb.Bars(col)`,
-  `enb.CDF(col)`, `enb.Colormap(x, y, value)`, `enb.Surface(x, y, z)` (3D axes; `kind="surface"|"wireframe"|"scatter"`,
-  `elev=`, `azim=`) and `enb.Contour(x, y, z)` (iso-lines with labelled levels; `levels=` a number or a list, `filled=True`);
+- Plot specs: `enb.analysis.Scatter(x, y)`, `enb.analysis.Line(x, y)`, `enb.analysis.Boxplot(col)`, `enb.analysis.Histogram(col)`, `enb.analysis.Bars(col)`,
+  `enb.analysis.CDF(col)`, `enb.analysis.Colormap(x, y, value)`, `enb.analysis.Surface(x, y, z)` (3D axes; `kind="surface"|"wireframe"|"scatter"`,
+  `elev=`, `azim=`) and `enb.analysis.Contour(x, y, z)` (iso-lines with labelled levels; `levels=` a number or a list, `filled=True`);
   z over scattered or gridded (x, y). Each takes `group_by=`, `baseline=` (a group to compare against), `where=` (a pandas
   query string or a function DataFrame -> DataFrame) and any analyzer option (e.g. `legend_column_count=3`).
 - `analysis.transform("name", fn)` registers a DataFrame -> DataFrame function; plots select it with
@@ -94,7 +94,7 @@ class DeflateExperiment(enb.experiment.Experiment):
 - What was declared runs when the script ends normally (a plot that fails then makes the script exit with status 1);
   `enb.run_stage()` runs it earlier, e.g. before other code that needs the figures.
 - `experiment.get_df()` returns the table at any point; the analysis then reuses it instead of computing it again.
-- Plain analyzers still work: `enb.aanalysis.ScalarNumericAnalyzer().get_df(full_df=df, target_columns=[...], ...)`.
+- Plain analyzers still work: `enb.analysis.ScalarNumericAnalyzer().get_df(full_df=df, target_columns=[...], ...)`.
 
 ## Tasks, names and persistence
 
@@ -102,8 +102,9 @@ class DeflateExperiment(enb.experiment.Experiment):
   keeps every CPU busy, reads each input once and shares one persistence. Split into several `get_df()` calls only when
   later tasks depend on earlier results (searches).
 - `get_df()` returns a DataFrame indexed by the row keys: `df.loc[(path, task_name)]` and `df.loc[path]` in experiments
-  (paths relative to the project root), `df.loc[key]` in a plain ATable. `get_df(files=[...], tasks=[...])` selects rows of
-  an experiment. A plain ATable whose keys are file paths and has no `dataset=` declares `path_fields = True`.
+  (paths relative to the project root), `df.loc[key]` in a plain Table. `get_df(files=[...], tasks=[...])` selects rows of
+  an experiment. A plain Table whose keys are file paths and has no `dataset=` declares `path_fields = True`.
+- `table.load_saved_df(keys=[...], columns=[...])` loads only those stored rows and columns, without computing.
 - The task name (built from `param_dict`) and the file path are the row key. If something changes results but not
   the name, old rows are reused silently: put it in `param_dict`, or recompute with `-f`.
 - Every table is stored automatically in `persistence/<ClassName>.parquet/`: do not pass a path (`csv_support_path`
@@ -112,7 +113,7 @@ class DeflateExperiment(enb.experiment.Experiment):
 - Only missing rows are computed. After an interruption (Ctrl-C once: clean stop; twice: forced), run the same
   command again and it resumes. Rows are saved every `--save_period` seconds (default 900).
 - A column that returns NaN/None is treated as missing and recomputed on every run, unless declared with
-  `nan_is_valid=True` (in `enb.atable.ColumnProperties` or `@enb.atable.column_function`).
+  `nan_is_valid=True` (in `enb.tables.ColumnProperties` or `@enb.tables.column_function`).
 - Never write `persistence/` yourself. `enb csv persistence` exports `persistence/persistence_<Table>.csv`
   for inspection (CSV files are not written automatically).
 
@@ -144,7 +145,7 @@ class DeflateExperiment(enb.experiment.Experiment):
 ## Plugins
 
 - `enb install --list` shows the categories; `enb install --list -v` every plugin; `enb install --list zstd` searches.
-- `enb install <name> plugins/<name>` (or `enb.plugin.install("<name>")` in `s0_install.py`) installs a codec
+- `enb install <name> plugins/<name>` (or `enb.plugins.install("<name>")` in `s0_install.py`) installs a codec
   wrapper and its pip dependencies, and adds them to `dependencies.txt`. Use them before writing your own wrapper.
 - Native code (C, Rust) for a slow column function: `enb install native-c <dir>` or `enb install native-rust <dir>` give a
   library built with `make`, ctypes bindings for numpy arrays (no copies), an experiment and a benchmark. Load the library
@@ -169,7 +170,7 @@ hides the box.
 
 ## Not covered by the declarative interface yet
 
-- A plain ATable computed with `get_df(target_indices=...)` is computed again on every dataset file by an
+- A plain Table computed with `get_df(target_indices=...)` is computed again on every dataset file by an
   `enb.Analysis` of it: give the table `dataset=` instead.
 - One analysis over several experiments: build a DataFrame with pandas and use `enb.Analysis(df=...)`.
 

@@ -38,20 +38,20 @@ A, B, C = "Log2 block size", "Quantization step", "Throughput (MB per s)"
 
 # 1. A surface over a grid (the samples of the 4 images with the same parameters are averaged), one codec
 grid = enb.Analysis(df=gridded[gridded.Codec == "Codec A"], style="ieee")
-grid.plot(enb.Surface(A, B, C, name="surface_grid", fig_width=4.5, fig_height=3.8, elev=28, azim=-125))
+grid.plot(enb.analysis.Surface(A, B, C, name="surface_grid", fig_width=4.5, fig_height=3.8, elev=28, azim=-125))
 
 # 2. Surfaces over scattered samples, one per codec in the same axes
 groups = enb.Analysis(df=scattered, style="ieee")
-groups.plot(enb.Surface(A, B, C, group_by="Codec", name="surface_groups", fig_width=4.5, fig_height=3.8,
-                        elev=24, azim=-130, legend_column_count=2))
+groups.plot(enb.analysis.Surface(A, B, C, group_by="Codec", name="surface_groups", fig_width=4.5, fig_height=3.8,
+                                 elev=24, azim=-130, legend_column_count=2))
 # 3. The same data, as a wireframe and as points
-groups.plot(enb.Surface(A, B, C, kind="wireframe", name="surface_wireframe", fig_width=4.5, fig_height=3.8,
-                        elev=28, azim=-125, where="Codec == 'Codec A'"))
+groups.plot(enb.analysis.Surface(A, B, C, kind="wireframe", name="surface_wireframe", fig_width=4.5, fig_height=3.8,
+                                 elev=28, azim=-125, where="Codec == 'Codec A'"))
 
 # 4. Iso-lines with their values (an efficiency profile), one color per codec
-groups.plot(enb.Contour(A, B, C, group_by="Codec", levels=[10, 20, 40, 60], name="contour_groups",
-                        fig_width=4.5, fig_height=3.6, label_format="{:g}", legend_column_count=2))
+groups.plot(enb.analysis.Contour(A, B, C, group_by="Codec", levels=[10, 20, 40, 60], name="contour_groups",
+                                 fig_width=4.5, fig_height=3.6, label_format="{:g}", legend_column_count=2))
 
 # 5. Filled contours, one panel per codec with a common color scale
-groups.plot(enb.Contour(A, B, C, group_by="Codec", filled=True, levels=10, show_points=True,
-                        name="contour_filled", fig_width=3.4, fig_height=3.2))
+groups.plot(enb.analysis.Contour(A, B, C, group_by="Codec", filled=True, levels=10, show_points=True,
+                                 name="contour_filled", fig_width=3.4, fig_height=3.2))

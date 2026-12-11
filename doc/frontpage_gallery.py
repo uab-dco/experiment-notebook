@@ -49,7 +49,7 @@ from plugins import LZ77Huffman, LZMA, BZIP2
 # produces (or None), and an expression whose value is shown as the output (or None).
 RUNS = [
     ("music", "A music folder: the artist of every mp3, and the top 5", "*boxplot*", "df.artist.value_counts().head(5)", '''\
-class Music(enb.atable.ATable):
+class Music(enb.Table):
     def column_artist(self, sample, row):
         with open(sample, "rb") as file:
             file.seek(-128, 2)  # the ID3v1 tag: the last 128 bytes
@@ -62,10 +62,10 @@ df = Music(dataset=enb.Dataset("music")).get_df()
 #--plot--
 top5 = df[df.artist.isin(df.artist.value_counts().head(5).index)]
 analysis = enb.Analysis(df=top5)
-analysis.plot(enb.Boxplot("size_kb", group_by="artist", sort_by_average=True))
+analysis.plot(enb.analysis.Boxplot("size_kb", group_by="artist", sort_by_average=True))
 '''),
     ("ports", "A port scan of this computer, one row per port", None, "open_ports[['index', 'open']].reset_index(drop=True)", '''\
-class PortScan(enb.atable.ATable):
+class PortScan(enb.Table):
     def column_open(self, sample, row):
         with socket.socket() as connection:
             return connection.connect_ex(("127.0.0.1", sample)) == 0
@@ -75,7 +75,7 @@ df = PortScan().get_df(target_indices=range(40000, 60000))
 open_ports = df[df.open]
 '''),
     ("birthday", "A probability experiment: the birthday paradox", "*line*", "df[df.group_size.isin([10, 23, 40, 60])].reset_index(drop=True)[['group_size', 'shared_probability']]", '''\
-class Birthdays(enb.atable.ATable):
+class Birthdays(enb.Table):
     def column_group_size(self, sample, row):
         return sample
 
@@ -87,10 +87,10 @@ class Birthdays(enb.atable.ATable):
 df = Birthdays().get_df(target_indices=range(2, 100))
 #--plot--
 analysis = enb.Analysis(df=df)
-analysis.plot(enb.Line("group_size", "shared_probability"))
+analysis.plot(enb.analysis.Line("group_size", "shared_probability"))
 '''),
     ("pi", "Not only files: an experiment can be anything computable", "*line*", "df.reset_index(drop=True)[['index', 'estimate']].tail(3)", '''\
-class MonteCarloPi(enb.atable.ATable):
+class MonteCarloPi(enb.Table):
     def column_estimate(self, sample, row):
         points = np.random.rand(sample, 2)
         return 4 * np.mean(np.hypot(*points.T) < 1)
@@ -101,10 +101,10 @@ class MonteCarloPi(enb.atable.ATable):
 df = MonteCarloPi().get_df(target_indices=range(10**4, 4 * 10**6, 10**4))
 #--plot--
 analysis = enb.Analysis(df=df)
-analysis.plot(enb.Line("samples", "estimate"))
+analysis.plot(enb.analysis.Line("samples", "estimate"))
 '''),
     ("texts", "A table whose rows are files and whose columns are Python methods", "*scatter*", "table.get_df().reset_index(drop=True)[['index', 'lines', 'words', 'unique_words']].head(4)", '''\
-class TextStats(enb.atable.ATable):
+class TextStats(enb.Table):
     def column_lines(self, sample, row):
         return len(open(sample).read().splitlines())
 
@@ -117,15 +117,15 @@ class TextStats(enb.atable.ATable):
 table = TextStats(dataset=enb.Dataset("texts"))
 #--plot--
 analysis = enb.Analysis(table)
-analysis.plot(enb.Scatter("words", "unique_words"))
+analysis.plot(enb.analysis.Scatter("words", "unique_words"))
 '''),
     ("compression", "Lossy compression: a rate-distortion plot, one line per codec family", "*line*", "lossy.get_df().assign(qstep=lambda d: d.param_dict.map(lambda p: p['qstep']), "
      "codec=lambda d: d.task_label.str.split(',').str[0]).pipe(lambda d: d.pivot_table("
      "index='qstep', columns='codec', values='bpppc').assign(psnr_dr=d.groupby('qstep').psnr_dr.mean()))", '''\
-Quantize = enb.compression.wrapper.QuantizationWrapperCodec
+Quantize = enb.compression.QuantizationWrapperCodec
 codecs, families = [], []
 for codec in (LZ77Huffman(), BZIP2(), LZMA()):
-    family = enb.experiment.TaskFamily(label=codec.label)
+    family = enb.experiments.TaskFamily(label=codec.label)
     for qstep in (2, 4, 8, 16, 32):  # quantize first
         codecs.append(Quantize(codec, qstep))
         family.add_task(codecs[-1].name)
@@ -133,15 +133,15 @@ for codec in (LZ77Huffman(), BZIP2(), LZMA()):
 
 images = enb.Dataset(
     "datasets", cohorts={"8bit": "*-u8be-*.raw"})["8bit"]
-lossy = enb.icompression.LossyCompressionExperiment(
+lossy = enb.compression.LossyCompressionExperiment(
     codecs=codecs, dataset=images, task_families=families)
 #--plot--
 analysis = enb.Analysis(lossy)
-analysis.plot(enb.Line("bpppc", "psnr_dr",
+analysis.plot(enb.analysis.Line("bpppc", "psnr_dr",
     group_by=families, x_min=1, y_min=25))
 '''),
     ("rows", "Rows in parallel, without parallel code", None, "df.nlargest(3, 'longest_chain')[['index', 'longest_chain']].to_string(index=False)", '''\
-class Collatz(enb.atable.ATable):
+class Collatz(enb.Table):
     def column_longest_chain(self, sample, row):
         longest = 0
         for n in range(100 * sample + 1, 100 * sample + 101):
@@ -157,69 +157,69 @@ df = Collatz().get_df(target_indices=range(30_000))
 '''),
     ("hbar", "Bars: the mean of a column for each group", "*hbar*", None, '''\
 analysis = enb.Analysis(experiment)
-analysis.plot(enb.Bars("bpppc", group_by="task_label"))
+analysis.plot(enb.analysis.Bars("bpppc", group_by="task_label"))
 '''),
     ("scatter", "Any two columns: rate against time, one color per codec", "*scatter*", None, '''\
 analysis = enb.Analysis(experiment)
-analysis.plot(enb.Scatter("bpppc", "compression_time_seconds", group_by="task_label",
-                          show_individual_samples=False, legend_column_count=3))
+analysis.plot(enb.analysis.Scatter("bpppc", "compression_time_seconds", group_by="task_label",
+                                   show_individual_samples=False, legend_column_count=3))
 '''),
     ("boxplot", "Boxplots, with the individual samples", "*boxplot*", None, '''\
 analysis = enb.Analysis(experiment)
-analysis.plot(enb.Boxplot("space_saving_percent", group_by="task_label",
-                          show_individual_samples=True))
+analysis.plot(enb.analysis.Boxplot("space_saving_percent", group_by="task_label",
+                                   show_individual_samples=True))
 '''),
     ("histogram", "Distributions, grouped by any column", "*histogram*", None, '''\
 analysis = enb.Analysis(experiment)
-analysis.plot(enb.Histogram("space_saving_percent", group_by="type_name", combine_groups=True))
+analysis.plot(enb.analysis.Histogram("space_saving_percent", group_by="type_name", combine_groups=True))
 '''),
     ("baseline", "Each codec against a baseline", "*line*", None, '''\
 analysis = enb.Analysis(experiment)
-analysis.plot(enb.Line("size_bytes", "bpppc", group_by="task_label", baseline="LZMA level 5",
-                       average_identical_x=True, fig_width=8, legend_column_count=4,
-                       y_min=-0.3, y_max=1.1, x_tick_label_angle=30),
+analysis.plot(enb.analysis.Line("size_bytes", "bpppc", group_by="task_label", baseline="LZMA level 5",
+                                average_identical_x=True, fig_width=8, legend_column_count=4,
+                                y_min=-0.3, y_max=1.1, x_tick_label_angle=30),
               transform=lambda df: df[df.task_label.isin(
                   ["BZIP2 level 5", "LZ77 Huffman level 5", "LZMA level 1", "LZMA level 5"])])
 '''),
     ("line", "Lines, one per group", "*line*", None, '''\
 analysis = enb.Analysis(experiment)
-analysis.plot(enb.Line("entropy_1B_bps", "bpppc", group_by="task_label"),
+analysis.plot(enb.analysis.Line("entropy_1B_bps", "bpppc", group_by="task_label"),
               transform=lambda df: df[(df.size_bytes == df.size_bytes.min())
                                       & df.task_label.isin(["BZIP2 level 5", "LZMA level 9"])])
 '''),
     ("colormap", "Colormaps of a value over two columns", "*colormap*", None, '''\
 analysis = enb.Analysis(experiment)
-analysis.plot(enb.Colormap("entropy_1B_bps", "size_bytes", "bpppc", bin_count=8))
+analysis.plot(enb.analysis.Colormap("entropy_1B_bps", "size_bytes", "bpppc", bin_count=8))
 '''),
     ("cdf", "Cumulative distributions: what fraction of the images reach a given rate", "*cdf*", None, '''\
 analysis = enb.Analysis(experiment)
-analysis.plot(enb.CDF("bpppc", group_by="task_label", legend_column_count=2))
+analysis.plot(enb.analysis.CDF("bpppc", group_by="task_label", legend_column_count=2))
 '''),
     ("facets", "Facets: one panel per value of a column, with shared axes", "*scatter*", None, '''\
 analysis = enb.Analysis(experiment)
-analysis.plot(enb.Scatter("bpppc", "compression_time_seconds", group_by="task_label",
-                          facet_by="type_name", show_individual_samples=False,
-                          fig_width=7, legend_column_count=3))
+analysis.plot(enb.analysis.Scatter("bpppc", "compression_time_seconds", group_by="task_label",
+                                   facet_by="type_name", show_individual_samples=False,
+                                   fig_width=7, legend_column_count=3))
 '''),
     ("surface", "3D surface: an efficiency measured over two parameters", "*surface*", None, '''\
 grid_x, grid_y = np.meshgrid(np.linspace(0, 10, 21), np.linspace(0, 5, 11))
 profile = pd.DataFrame({"Parameter A": grid_x.ravel(), "Parameter B": grid_y.ravel(),
                         "Efficiency": np.exp(-((grid_x - 4) ** 2 + (grid_y - 2) ** 2) / 8).ravel()})
 analysis = enb.Analysis(df=profile)
-analysis.plot(enb.Surface("Parameter A", "Parameter B", "Efficiency", elev=28, azim=-60))
+analysis.plot(enb.analysis.Surface("Parameter A", "Parameter B", "Efficiency", elev=28, azim=-60))
 '''),
     ("contour", "Contour lines: the same efficiency profile", "*contour*", None, '''\
 analysis = enb.Analysis(df=profile)
-analysis.plot(enb.Contour("Parameter A", "Parameter B", "Efficiency", filled=True, levels=8))
+analysis.plot(enb.analysis.Contour("Parameter A", "Parameter B", "Efficiency", filled=True, levels=8))
 '''),
     ("table", "Tables for your paper, as an image and as LaTeX", "*table*", None, '''\
 analysis = enb.Analysis(experiment)
-analysis.plot(enb.Table("task_label", "type_name", "compression_ratio"))
+analysis.plot(enb.analysis.JointTable("task_label", "type_name", "compression_ratio"))
 '''),
     ("dict", "Dictionaries: a line for every group, plus anything you want to add", "*line*", None, '''\
-class PixelValues(enb.atable.ATable):
-    @enb.atable.column_function(
-        enb.atable.ColumnProperties("pixel_values", label="Pixel value", has_dict_values=True), "kind")
+class PixelValues(enb.Table):
+    @enb.tables.column_function(
+        enb.tables.ColumnProperties("pixel_values", label="Pixel value", has_dict_values=True), "kind")
     def set_pixel_values(self, sample, row):
         counts = np.bincount(np.fromfile(sample, dtype="u1") // 16, minlength=16)
         row["pixel_values"] = {16 * k: 100 * count / counts.sum() for k, count in enumerate(counts)}
@@ -227,16 +227,16 @@ class PixelValues(enb.atable.ATable):
 
 images = enb.Dataset("datasets", cohorts={"8bit": "*-u8be-*.raw"})["8bit"]
 analysis = enb.Analysis(PixelValues(dataset=images))
-analysis.plot(enb.DictLine("pixel_values", group_by="kind", combine_groups=True,
-                           left_y_label="Pixels (%)", fig_width=8, x_by_key_value=True,  # keys to scale
-                           extra=enb.plotdata.HorizontalLine(6.25, line_style="--"),
-                           modify=lambda ax: ax.annotate(
+analysis.plot(enb.analysis.DictLine("pixel_values", group_by="kind", combine_groups=True,
+                                    left_y_label="Pixels (%)", fig_width=8, x_by_key_value=True,  # keys to scale
+                                    extra=enb.analysis.HorizontalLine(6.25, line_style="--"),
+                                    modify=lambda ax: ax.annotate(
                                "all values equally frequent", xy=(72, 6.25), xytext=(40, 33),
                                arrowprops=dict(arrowstyle="->"))))
 '''),
     ("ieee", "Styles: the same plot for an IEEE paper", "*boxplot*", None, '''\
 analysis = enb.Analysis(experiment, style="ieee")
-analysis.plot(enb.Boxplot("space_saving_percent", group_by="task_label", fig_width=3.5))
+analysis.plot(enb.analysis.Boxplot("space_saving_percent", group_by="task_label", fig_width=3.5))
 '''),
 ]
 
@@ -320,7 +320,7 @@ $ enb clean       # when you are done: free the disk
                ("Command", "$ enb run -vv --ssh_csv cluster.csv\n")],
         code='''\
 # Rows larger than on one computer, so that sending them pays off
-class Collatz(enb.atable.ATable):
+class Collatz(enb.Table):
     def column_longest_chain(self, sample, row):
         longest = 0
         for n in range(20_000 * sample + 1, 20_000 * (sample + 1) + 1):
@@ -338,7 +338,7 @@ df = Collatz().get_df(target_indices=range(1_200))
         lexer="python", side="", execution="limits.gif",
         files=[("Command: at most 4 CPUs and half of the RAM", "$ enb run -vv --cpu_limit 4 --ram_fraction 0.5\n")],
         code='''\
-class Collatz(enb.atable.ATable):
+class Collatz(enb.Table):
     def column_longest_chain(self, sample, row):
         longest = 0
         for n in range(100 * sample + 1, 100 * sample + 101):
@@ -476,7 +476,7 @@ EXECUTIONS = {"music": "92x34", "ports": "92x34", "birthday": "92x34", "pi": "92
 SERVERS = "import socket, time\nservers = []\nfor port in (40123, 45678, 52000, 58008):\n    server = socket.socket()\n    server.bind(('127.0.0.1', port))\n    server.listen()\n    servers.append(server)\ntime.sleep(36000)\n"
 #: The lossless experiment that the plotting slides analyze
 HIDDEN = {"hbar": '''\
-class MyExperiment(enb.icompression.LosslessCompressionExperiment):
+class MyExperiment(enb.compression.LosslessCompressionExperiment):
     def column_space_saving_percent(self, sample, row):
         return 100 * (1 - 1 / row["compression_ratio_dr"])
 
@@ -486,7 +486,7 @@ experiment = MyExperiment(codecs=codecs)
 
 
 #: Added to the recorded scripts: only the progress box of -vv, without the log messages (settings summary, notices)
-BOX_ONLY = ("enb.reporting.Reporters.log.remove(enb.reporting.Reporters.console_log)\n"
+BOX_ONLY = ("enb._console.reporting.Reporters.log.remove(enb._console.reporting.Reporters.console_log)\n"
             "enb.config.options.verbose = 2\n")
 
 

@@ -18,7 +18,7 @@ of our own.
    import enb
    from plugins import LZ77Huffman, LZMA, BZIP2   # installed with: enb install zip .
 
-   class MyExperiment(enb.icompression.LosslessCompressionExperiment):
+   class MyExperiment(enb.compression.LosslessCompressionExperiment):
        def column_space_saving_percent(self, sample, row):
            return 100 * (1 - 1 / row["compression_ratio_dr"])
 
@@ -38,7 +38,7 @@ Rate against time, one color per codec:
 
 .. code-block:: python
 
-   analyzer = enb.aanalysis.TwoNumericAnalyzer()
+   analyzer = enb.analysis.TwoNumericAnalyzer()
    analyzer.show_individual_samples = False
    analyzer.get_df(
        full_df=df, target_columns=[("bpppc", "compression_time_seconds")],
@@ -52,7 +52,7 @@ Boxplots, with the individual samples:
 
 .. code-block:: python
 
-   analyzer = enb.aanalysis.ScalarNumericAnalyzer()
+   analyzer = enb.analysis.ScalarNumericAnalyzer()
    analyzer.show_individual_samples = True
    analyzer.get_df(
        full_df=df, target_columns=["space_saving_percent"],
@@ -65,7 +65,7 @@ Each codec against a baseline:
 
 .. code-block:: python
 
-   analyzer = enb.aanalysis.TwoNumericAnalyzer()
+   analyzer = enb.analysis.TwoNumericAnalyzer()
    analyzer.average_identical_x = True
    analyzer.get_df(
        full_df=df, target_columns=[("size_bytes", "bpppc")], group_by="task_label",
@@ -78,7 +78,7 @@ Mean of a column for each group:
 
 .. code-block:: python
 
-   enb.aanalysis.ScalarNumericAnalyzer().get_df(
+   enb.analysis.ScalarNumericAnalyzer().get_df(
        full_df=df, target_columns=["bpppc"], group_by="task_label",
        selected_render_modes="hbar")
 

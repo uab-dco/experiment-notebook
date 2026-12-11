@@ -8,7 +8,7 @@ Using existing image compression codecs
 
 The |enb| library offers a set of codecs that can be installed 
     * via the `enb install` command-line interface (CLI).
-    * via the :meth:`enb.plugin.install` method within your scripts via 
+    * via the :meth:`enb.plugins.install` method within your scripts via 
 
 Installation via enb install
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -24,7 +24,7 @@ And then, for instance to install the `zip` plugin one can simply run:
 
     enb install zip installation_folder
 
-Installation via :meth:`enb.plugin.install`
+Installation via :meth:`enb.plugins.install`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 You can add a line like the following to your script so that it automatically
@@ -32,9 +32,9 @@ installs and imports a plugin
 
 .. code-block:: python
     
-    enb.plugin.install("huffman")
+    enb.plugins.install("huffman")
     
-.. autofunction:: enb.plugin.install
+.. autofunction:: enb.plugins.install
     :noindex:
 
 

@@ -26,7 +26,7 @@ class ColumnProperties:
     properties instances, and to replace the ColumnProperties instances in
     `column_to_properties`. For instance, one may want to plot a column with
     its original cues first, and then create a second version with
-    semi-logarithmic axes. Then it would suffice to use |aanalysis| tools
+    semi-logarithmic axes. Then it would suffice to use |analysis| tools
     with the |Table| subclass default `column_to_properties` first,
     then modify one or more ColumnProperties instances, and finally apply the
     same tools again.

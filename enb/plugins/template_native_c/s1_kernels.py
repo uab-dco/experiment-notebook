@@ -27,4 +27,4 @@ experiment = kernel_tasks.KernelExperiment(tasks=kernel_tasks.default_tasks(), d
 analysis = enb.Analysis(experiment)
 for kernel in kernel_tasks.KERNELS:
     analysis.plot(enb.analysis.Scatter("log10_size_bytes", f"{kernel}_seconds", group_by="task_label", semilog_y=True,
-                              name=kernel))
+                                       name=kernel))
