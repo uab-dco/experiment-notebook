@@ -122,19 +122,23 @@ analysis.plot(enb.Scatter("words", "unique_words"))
     ("compression", "Lossy compression: a rate-distortion plot, one line per codec family", "*line*", "lossy.get_df().assign(qstep=lambda d: d.param_dict.map(lambda p: p['qstep']), "
      "codec=lambda d: d.task_label.str.split(',').str[0]).pipe(lambda d: d.pivot_table("
      "index='qstep', columns='codec', values='bpppc').assign(psnr_dr=d.groupby('qstep').psnr_dr.mean()))", '''\
+Quantize = enb.compression.wrapper.QuantizationWrapperCodec
 codecs, families = [], []
 for codec in (LZ77Huffman(), BZIP2(), LZMA()):
     family = enb.experiment.TaskFamily(label=codec.label)
-    for qstep in (2, 4, 8, 16, 32):  # quantize before compressing
-        codecs.append(enb.compression.wrapper.QuantizationWrapperCodec(codec, qstep))
+    for qstep in (2, 4, 8, 16, 32):  # quantize first
+        codecs.append(Quantize(codec, qstep))
         family.add_task(codecs[-1].name)
     families.append(family)
 
-images = enb.Dataset("datasets", cohorts={"8bit": "*-u8be-*.raw"})["8bit"]
-lossy = enb.icompression.LossyCompressionExperiment(codecs=codecs, dataset=images, task_families=families)
+images = enb.Dataset(
+    "datasets", cohorts={"8bit": "*-u8be-*.raw"})["8bit"]
+lossy = enb.icompression.LossyCompressionExperiment(
+    codecs=codecs, dataset=images, task_families=families)
 #--plot--
 analysis = enb.Analysis(lossy)
-analysis.plot(enb.Line("bpppc", "psnr_dr", group_by=families, x_min=1, y_min=25))
+analysis.plot(enb.Line("bpppc", "psnr_dr",
+    group_by=families, x_min=1, y_min=25))
 '''),
     ("hbar", "Bars: the mean of a column for each group", "*hbar*", None, '''\
 analysis = enb.Analysis(experiment)
@@ -328,7 +332,7 @@ $ enb clean       # when you are done: free the disk
 PANELS = [
     ("flexible", ["birthday", "compression", "texts", "music", "ports", "pi", "surface", "contour", "facets"]),
     ("reproducible", ["layout", "store_blocks", "store_copy", "csv", "table"]),
-    ("plotting", ["scatter", "boxplot", "table", "baseline", "hbar", "histogram", "cdf", "facets", "line", "colormap", "surface", "contour", "dict", "ieee"]),
+    ("plotting", ["boxplot", "scatter", "table", "baseline", "hbar", "histogram", "cdf", "facets", "line", "colormap", "surface", "contour", "dict", "ieee"]),
     ("fast", ["parallel", "dispatcher"]),
     ("multisession", ["sessions", "interrupted", "resume"]),
 ]
@@ -418,7 +422,7 @@ def make_data(folder):
 ENB_GIF = os.environ.get("ENB_GIF", os.path.expanduser("~/tmp/enb/gif_tool/enb_gif.py"))
 #: Examples whose execution is captured as a terminal GIF: name -> size of the terminal (columns x rows)
 #: (rows to spare, so that nothing scrolls away: the GIF is cropped to what is used)
-EXECUTIONS = {"music": "92x34", "ports": "92x34", "birthday": "92x34", "pi": "92x34", "texts": "92x38", "compression": "100x40"}
+EXECUTIONS = {"music": "92x34", "ports": "92x34", "birthday": "92x34", "pi": "92x34", "texts": "92x38", "compression": "68x40"}
 #: Code that the page does not show, before an example (the dummy servers that the port scan finds)
 #: Helper process that listens on a few ports, which the port scan example finds
 SERVERS = "import socket, time\nservers = []\nfor port in (40123, 45678, 52000, 58008):\n    server = socket.socket()\n    server.bind(('127.0.0.1', port))\n    server.listen()\n    servers.append(server)\ntime.sleep(36000)\n"
@@ -540,7 +544,7 @@ def run_example(name, pattern, code, show, folder, namespace, hidden=""):
 
 
 def slide_html(title, code_html, side_html, output=None, wide=False, goal=None, execution=None,
-               label="Python code", side_label="Output", stack=False, sections=()):
+               label="Python code", side_label="Output", stack=False, sections=(), big_plot=False):
     """One slide. With code: the goal is the title, then the sections "Python code", "Progress" (the final state of the
     "Execution" (a capture of the run in a terminal) and "Output" (the printed result, or the figure at the side). Without code, the
     title goes above."""
@@ -561,7 +565,7 @@ def slide_html(title, code_html, side_html, output=None, wide=False, goal=None, 
             side_html = f'<div class="enb-section">{side_label}</div>' + side_html
     else:
         code_block, outside = "", heading.replace("enb-slide-title", "enb-slide-title enb-slide-title-free")
-    return f'''<figure class="enb-slide{" enb-slide-wide" if wide else ""}{" enb-slide-stack" if stack else ""}">
+    return f'''<figure class="enb-slide{" enb-slide-wide" if wide else ""}{" enb-slide-stack" if stack else ""}{" enb-slide-bigplot" if big_plot else ""}">
   {outside}
   {code_block}
   <div class="enb-slide-plot">{side_html}</div>
@@ -576,6 +580,9 @@ PANEL_TITLES = {
     "multisession": "Multisession: live progress, compute only what is new",
 }
 
+
+#: Side-by-side slides where the figure gets most of the width (their code lines must be short)
+BIG_PLOT = {"compression"}
 
 #: Slides whose output reads better below the code than next to it
 STACKED = {"scatter", "boxplot", "hbar", "histogram", "ieee", "cdf", "facets", "surface", "contour", "line", "baseline", "dict", "colormap", "layout", "store_blocks", "store_copy", "table", "csv", "sessions", "interrupted", "parallel"}
@@ -656,7 +663,7 @@ def main():
     html_slides = {}
     for name, (title, code, output, side, gif) in by_name.items():
         if side:
-            html_slides[name] = slide_html(title, highlight(code), side, goal="@EX@ " + GOALS.get(name, title), stack=name in STACKED,
+            html_slides[name] = slide_html(title, highlight(code), side, goal="@EX@ " + GOALS.get(name, title), stack=name in STACKED, big_plot=name in BIG_PLOT,
                                       sections=EXTRAS.get(name, ()), execution=gif, side_label="Plot" if gif else "Output")
         else:  # code with its real output, on the left; nothing at the side
             html_slides[name] = slide_html(title, highlight(code), "", output=None if gif else output, execution=gif, wide=False, goal="@EX@ " + GOALS.get(name, title))

@@ -417,3 +417,11 @@ body:not(:has(.enb-front)) .wy-nav-content { margin-left: auto; margin-right: au
 .enb-gallery-on .enb-gallery-title { display: none; }
 .enb-gallery:not(.enb-gallery-on) .enb-gallery-title { font-weight: 700; color: #835b96; margin-top: 1em; }
 .enb-gallery .enb-prev, .enb-gallery .enb-next { flex: 0 0 auto; }
+/* Narrow code, large figure: the code column is as wide as its (short) lines and the figure takes the rest */
+.enb-slide.enb-slide-bigplot { grid-template-columns: minmax(0, 29.5em) minmax(0, 1fr); }
+.enb-slide-bigplot .enb-slide-code { width: 100%; }
+.enb-slide-bigplot .enb-slide-plot img { width: 100%; max-height: 42em; }
+@media (max-width: 1250px) {
+    .enb-slide.enb-slide-bigplot { grid-template-columns: minmax(0, 1fr); }
+    .enb-slide-bigplot .enb-slide-code { width: fit-content; }
+}
