@@ -627,6 +627,10 @@ class PythonRewriter:
         self.parents = {child: parent for parent in ast.walk(self.tree) for child in ast.iter_child_nodes(parent)}
         #: Local name -> the old module (or "enb") it is bound to
         self.aliases: dict[str, str] = {}
+        #: Those of the aliases whose import statement stays
+        self.kept_aliases: set[str] = set()
+        #: True if some rewritten statement imports enb inside a block or a function
+        self.nested_import_enb = False
         #: Local names to be renamed: {old: new}
         self.renames: dict[str, str] = {}
         self.needs_enb = False
@@ -687,6 +691,11 @@ class PythonRewriter:
         nodes = sorted((n for n in ast.walk(self.tree) if isinstance(n, (ast.Import, ast.ImportFrom))),
                        key=lambda n: (n.lineno, n.col_offset))
         emitted_import_enb = self.has_import_enb
+        # A module-level statement that becomes `import enb` also serves the nested ones
+        self.has_import_enb = self.has_import_enb or any(
+            n in top_level and "import enb" in (self.import_statements(n) if isinstance(n, ast.Import)
+                                                else self.from_statements(n, used))[0] for n in nodes)
+        self.aliases, self.kept_aliases, self.renames, self.remarks, self.needs_enb = {}, set(), {}, [], False
         for node in nodes:
             if isinstance(node, ast.Import):
                 statements, changed = self.import_statements(node)
@@ -703,6 +712,11 @@ class PythonRewriter:
                         emitted_import_enb = self.has_import_enb = True
                     kept.append(statement)
                 statements = kept
+            elif "import enb" in statements:
+                if self.has_import_enb:
+                    statements = [s for s in statements if s != "import enb"]
+                else:
+                    self.nested_import_enb = True
             start, end = self.span(node)
             line_start = self.line_starts[node.lineno - 1]
             indent = self.data[line_start:start].decode("utf-8")
@@ -712,7 +726,8 @@ class PythonRewriter:
                 new = "; ".join(statements) or "pass"
             elif statements:
                 new = ("\n" + indent).join(statements)
-            elif node in top_level:
+            elif node in top_level or len(getattr(self.parents[node], "body", [])) > 1 \
+                    and node in self.parents[node].body:
                 # The whole line goes, with its newline
                 new, start = "", line_start
                 end_of_line = self.data.find(b"\n", end)
@@ -766,6 +781,10 @@ class PythonRewriter:
             if module == "enb" and name == "settings":
                 groups.setdefault("enb", []).append(local if local == name else f"{name} as {local}")
                 continue
+            # A package that stays: it is still the way to reach its former modules
+            if full in UNCHANGED_PACKAGES:
+                self.aliases[local] = full
+                self.kept_aliases.add(local)
             # A module of the old layout
             if full in OLD_MODULES and full not in UNCHANGED_PACKAGES:
                 changed = True
@@ -900,6 +919,8 @@ class PythonRewriter:
                                       "enb.analysis.JointTable")
                 continue
             result = resolve(old, assigned=assigned)
+            if root in self.kept_aliases and (result is None or result[0] == old):
+                continue
             if result is None:
                 if root != "enb" and self.aliases.get(root) != "enb":
                     self.replace_node(node, names, old)
@@ -951,7 +972,7 @@ class PythonRewriter:
 
     def ensure_import(self) -> None:
         """Add `import enb` if the rewritten code needs it and does not have it."""
-        if not self.needs_enb or self.has_import_enb or self.enb_name:
+        if not self.needs_enb or self.has_import_enb or self.enb_name or self.nested_import_enb:
             return
         position = 0
         for node in self.tree.body:

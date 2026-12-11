@@ -260,6 +260,11 @@ class TestMigrateNames(unittest.TestCase):
                             "import enb\nenb.analysis.JointTable('a', 'b', 'c')\nenb.analysis.TableData\n")
         self.assert_rewrite("from enb import log\n\n\ndef f():\n    log.warn('w')\n",
                             "import enb\n\n\ndef f():\n    enb.logger.warn('w')\n")
+        self.assert_rewrite("from enb import compression\ncompression.icompression.LossyCodec, compression.LossyCodec\n",
+                            "import enb\nfrom enb import compression\nenb.compression.LossyCodec, compression.LossyCodec\n")
+        # A file that only imports enb inside functions keeps doing so
+        self.assert_rewrite("def f():\n    from enb import isets\n    return isets.load_array\n",
+                            "def f():\n    import enb\n    return enb.datasets.load_array\n")
         # A parameter with the name of an old module, and the new table class, are left alone
         self.assert_rewrite("def f(atable):\n    return atable.columns\n",
                             "def f(atable):\n    return atable.columns\n")
