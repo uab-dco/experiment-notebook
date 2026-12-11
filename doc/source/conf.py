@@ -144,6 +144,12 @@ if status != 0:
     raise Exception(f"Status = {status} != 0.\n"
                     f"Input=[{invocation}].\n"
                     f"Output=[{output}]")
+# The docstrings of every package use the substitutions of tag_definition.rst
+for _api_page in glob.glob("doc/source/api/enb*.rst"):
+    with open(_api_page) as _page_file:
+        _page = _page_file.read()
+    with open(_api_page, "w") as _page_file:
+        _page_file.write(".. include:: ../tag_definition.rst\n\n" + _page)
 os.chdir(cwd)
 
 # The skill file for AI agents is served at _static/enb_skill.md (a stable URL). Its only source is the agent-skill

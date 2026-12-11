@@ -39,8 +39,7 @@ Quick API reference
       format (a concatenation of files).
     * See :doc:`image_compression` for extra information on image compression experiments.
 
-* Analysis (:mod:`enb.analysis`): automatic analysis and plotting of the |DataFrame| instances obtained
-  with :func:`enb.tables.Table.get_df` or its subclass implementations, e.g., in |Experiment|.
+* Analysis (:mod:`enb.analysis`): plots of the |DataFrame| instances of :func:`enb.tables.Table.get_df`
     * :class:`enb.analysis.Analysis` and the plot kinds (:class:`enb.analysis.Scatter`,
       :class:`enb.analysis.Line`, :class:`enb.analysis.JointTable`, ...).
     * |Analyzer|: subclasses implement different types of automatic analysis

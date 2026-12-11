@@ -1,4 +1,6 @@
-enb.plugin package
+.. include:: ../tag_definition.rst
+
+enb.plugins package
 ===================
 
 Subpackages
@@ -7,33 +9,32 @@ Subpackages
 .. toctree::
    :maxdepth: 4
 
-   enb.plugin.plugin_ccsds122
-   enb.plugin.plugin_fpack
-   enb.plugin.plugin_iraf_photometry
+   enb.plugins.plugin_fpack
+   enb.plugins.plugin_iraf_photometry
 
 Submodules
 ----------
 
-enb.plugin.installable module
+enb.plugins.installable module
 ------------------------------
 
-.. automodule:: enb.plugin.installable
+.. automodule:: enb.plugins.installable
    :members:
    :show-inheritance:
    :undoc-members:
 
-enb.plugin.plugin module
+enb.plugins.plugin module
 -------------------------
 
-.. automodule:: enb.plugin.plugin
+.. automodule:: enb.plugins.plugin
    :members:
    :show-inheritance:
    :undoc-members:
 
-enb.plugin.template module
+enb.plugins.template module
 ---------------------------
 
-.. automodule:: enb.plugin.template
+.. automodule:: enb.plugins.template
    :members:
    :show-inheritance:
    :undoc-members:
@@ -41,7 +42,7 @@ enb.plugin.template module
 Module contents
 ---------------
 
-.. automodule:: enb.plugin
+.. automodule:: enb.plugins
    :members:
    :show-inheritance:
    :undoc-members:

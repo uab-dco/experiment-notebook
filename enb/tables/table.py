@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """
-.. include:: ../tag_definition.rst
-
 :mod:`enb.tables.table`: Automatic tables with implicit column definition
--------------------------------------------------------------------
+-------------------------------------------------------------------------
 
 |Table| produces |DataFrame| instances
 =======================================

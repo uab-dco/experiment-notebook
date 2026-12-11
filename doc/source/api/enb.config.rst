@@ -1,3 +1,5 @@
+.. include:: ../tag_definition.rst
+
 enb.config package
 ==================
 

@@ -1,13 +1,15 @@
-enb.plugin.plugin\_fpack package
+.. include:: ../tag_definition.rst
+
+enb.plugins.plugin\_fpack package
 =================================
 
 Submodules
 ----------
 
-enb.plugin.plugin\_fpack.fpack\_codec module
+enb.plugins.plugin\_fpack.fpack\_codec module
 ---------------------------------------------
 
-.. automodule:: enb.plugin.plugin_fpack.fpack_codec
+.. automodule:: enb.plugins.plugin_fpack.fpack_codec
    :members:
    :show-inheritance:
    :undoc-members:
@@ -15,7 +17,7 @@ enb.plugin.plugin\_fpack.fpack\_codec module
 Module contents
 ---------------
 
-.. automodule:: enb.plugin.plugin_fpack
+.. automodule:: enb.plugins.plugin_fpack
    :members:
    :show-inheritance:
    :undoc-members:

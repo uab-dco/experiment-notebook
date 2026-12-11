@@ -28,7 +28,7 @@ need to be known.
 The `.raw` file format is often assumed.
 
 Read raw images: enb.datasets.load_array_bsq
->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
 The :func:`enb.datasets.load_array_bsq` function allows you to load raw images from disk.
 To specify the geometry and data type of the file, you need to use at least one of the following:
@@ -81,7 +81,7 @@ and its use in many other libraries such as `scipy <https://scipy.org/>`_ and `p
           by numpy's functions ((z,y,x), "C").
 
 Saving images to disk: enb.datasets.dump_array_bsq
->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
 If you have a 3D numpy array indexed by [x,y,z], you can store it in BSQ raw format with
 the :func:`enb.datasets.dump_array_bsq` method, *e.g.*, 
