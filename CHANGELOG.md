@@ -2,6 +2,8 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Plain tables and `enb.Analysis`:** `dataset=` also takes any collection of values (`MyTable(dataset=range(2, 100))`),
+  and `enb.Analysis(table)` works for a plain table, also right after `table.get_df(target_indices=...)`.
 - **BREAKING CHANGE (module layout and class names; stored results are kept):** the modules were reorganized into packages and three classes were renamed. The former names are gone, with no aliases (the other entries of this version use them). Stored results are loaded as before: nothing is computed again, and no other class was renamed (persistence folders are named after the table classes). Importing `enb` is enough to use any public name below.
 
   **To migrate a project**, with `tools/migrate_names.py` of the enb repository (it only needs Python), after committing or copying your project:

@@ -74,7 +74,7 @@ df = PortScan().get_df(target_indices=range(40000, 60000))
 # The result is a regular pandas DataFrame
 open_ports = df[df.open]
 '''),
-    ("birthday", "A probability experiment: the birthday paradox", "*line*", "df[df.group_size.isin([10, 23, 40, 60])].reset_index(drop=True)[['group_size', 'shared_probability']]", '''\
+    ("birthday", "A probability experiment: the birthday paradox", "*line*", "(lambda df: df[df.group_size.isin([10, 23, 40, 60])].reset_index(drop=True)[['group_size', 'shared_probability']])(table.get_df())", '''\
 class Birthdays(enb.Table):
     def column_group_size(self, sample, row):
         return sample
@@ -84,12 +84,12 @@ class Birthdays(enb.Table):
         days.sort(axis=1)
         return np.mean((np.diff(days, axis=1) == 0).any(axis=1))
 
-df = Birthdays().get_df(target_indices=range(2, 100))
+table = Birthdays(dataset=range(2, 100))
 #--plot--
-analysis = enb.Analysis(df=df)
+analysis = enb.Analysis(table)
 analysis.plot(enb.analysis.Line("group_size", "shared_probability"))
 '''),
-    ("pi", "Not only files: an experiment can be anything computable", "*line*", "df.reset_index(drop=True)[['index', 'estimate']].tail(3)", '''\
+    ("pi", "Not only files: an experiment can be anything computable", "*line*", "table.get_df().reset_index(drop=True)[['index', 'estimate']].tail(3)", '''\
 class MonteCarloPi(enb.Table):
     def column_estimate(self, sample, row):
         points = np.random.rand(sample, 2)
@@ -98,9 +98,9 @@ class MonteCarloPi(enb.Table):
     def column_samples(self, sample, row):
         return sample
 
-df = MonteCarloPi().get_df(target_indices=range(10**4, 4 * 10**6, 10**4))
+table = MonteCarloPi(dataset=range(10**4, 4 * 10**6, 10**4))
 #--plot--
-analysis = enb.Analysis(df=df)
+analysis = enb.Analysis(table)
 analysis.plot(enb.analysis.Line("samples", "estimate"))
 '''),
     ("texts", "A table whose rows are files and whose columns are Python methods", "*scatter*", "table.get_df().reset_index(drop=True)[['index', 'lines', 'words', 'unique_words']].head(4)", '''\

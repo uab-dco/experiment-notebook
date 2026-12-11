@@ -245,6 +245,9 @@ as PDF and PNG files in the ``plots/<script name>/`` folder, with the tables beh
       shortcuts to those analyzers).
     * An analysis can also be given a |DataFrame| directly, e.g. one read from a CSV file produced by another tool:
       ``enb.Analysis(df=my_df)``.
+    * A table can own its inputs, files or not, and then be analyzed directly:
+      ``enb.Analysis(MyTable(dataset=range(2, 100)))``. ``enb.Analysis(table)`` also works right after
+      ``table.get_df(target_indices=...)``.
     * Prefer pandas, numpy or matplotlib for something |enb| does not draw? ``result_df`` is a plain dataframe;
       you can also export it to CSV (``enb csv``) and use R, SPSS or any other tool.
 

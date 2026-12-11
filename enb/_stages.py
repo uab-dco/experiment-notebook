@@ -364,7 +364,9 @@ def install() -> None:
             if explicit is None and dataset is not None and hasattr(dataset, "files"):
                 arguments[name] = dataset.files()
             df = original(*bound.args, **bound.kwargs)
-            if explicit is None and arguments.get("tasks") is None and arguments.get("fill") is not False:
+            # A plain table without inputs of its own only knows them from the call: its Analysis plots that result
+            if (explicit is None or (dataset is None and name == "target_indices")) \
+                    and arguments.get("tasks") is None and arguments.get("fill") is not False:
                 # What a later enb.Analysis(table) plots: the whole table, as the last (also overwriting) call left it
                 self._enb_last_df = df
             return df

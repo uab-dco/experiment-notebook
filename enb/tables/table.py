@@ -252,6 +252,17 @@ if TYPE_CHECKING:
     F = TypeVar("F", bound=Callable[..., Any])
 
 
+class _GivenInputs:
+    """The inputs of a table whose `dataset=` is a plain collection of values (e.g. `range(2, 100)`)."""
+
+    def __init__(self, values: Iterable) -> None:
+        self.values = list(values)
+
+    def files(self) -> list:
+        """The inputs, under the name that enb.Dataset uses."""
+        return list(self.values)
+
+
 class CorruptedTableError(Exception):
     """Raised when a table is Corrupted, e.g., when loading a
     CSV with missing indices.
@@ -639,7 +650,7 @@ class Table(metaclass=MetaTable):
                  column_to_properties: Mapping[str, ColumnProperties] | None = None,
                  progress_report_period: float | None = None, ram_fraction: float | None = None,
                  input_ram_scale: float | None = None, min_ram_scale: float | None = None,
-                 dataset: Dataset | Cohort | None = None,
+                 dataset: Dataset | Cohort | Iterable | None = None,
                  persist: bool = True,
                  path_fields: bool | str | Iterable[str] | None = None) -> None:
         """
@@ -647,8 +658,9 @@ class Table(metaclass=MetaTable):
         :param persist: if False, the table is not stored (it is computed again in every run), unless a
           `csv_support_path` is given. By default, the rows are stored in the persistence folder of the project
           (`enb.config.options.persistence_dir`, `persistence/` by default), in `<ClassName>.parquet`.
-        :param dataset: if not None, an :class:`enb.Dataset` (or one of its cohorts): `get_df()` without
-          `target_indices` computes the table for its files, instead of all the files in the dataset dir.
+        :param dataset: the inputs of the table, which `get_df()` without `target_indices` computes, instead of all
+          the files in the dataset dir: an :class:`enb.Dataset` (or one of its cohorts) for files, or any collection of
+          values, e.g. `range(2, 100)`.
         :param index: string with column name or list of column names that will be
           used for indexing. Indices provided to self.get_df must be
           either one instance (when a single column name is given)
@@ -674,6 +686,10 @@ class Table(metaclass=MetaTable):
         :param input_ram_scale: deprecated name of `min_ram_scale`.
         """
         # Set up the index, column properties and persistence CSV file for this table
+        if dataset is not None and not hasattr(dataset, "files"):
+            if isinstance(dataset, (str, bytes)):
+                raise TypeError(f"dataset={dataset!r}: use enb.Dataset(folder), or give a collection of inputs.")
+            dataset = _GivenInputs(dataset)
         self.dataset = dataset
         self.index = index
         self.path_fields = self._resolve_path_fields(path_fields if path_fields is not None else self.path_fields)
@@ -747,7 +763,7 @@ class Table(metaclass=MetaTable):
         """The tuple of the names of the path fields, given any of the forms of :attr:`path_fields`."""
         names = unpack_index_value(self.index)
         if declared is None:
-            declared = self.dataset is not None
+            declared = self.dataset is not None and not isinstance(self.dataset, _GivenInputs)
         if declared is True or declared is False:
             return tuple(names[:1]) if declared else ()
         declared = (declared,) if isinstance(declared, str) else tuple(declared)
