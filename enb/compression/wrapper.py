@@ -3,6 +3,10 @@
 Existing codec implementations (including non-python binaries) can be easily added to enb
 via WrapperCodec (sub)classes. 
 """
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 import ast
 import os
 import functools
@@ -21,14 +25,21 @@ from enb.compression import CompressionResults, DecompressionResults, Compressio
 from enb.compression.codec import AbstractCodec, NearLosslessCodec
 from enb.compression import tarlite
 
+if TYPE_CHECKING:
+    from typing import TypeAlias
+    from collections.abc import Mapping
+    from typing import Any
+    import pandas as pd
+    _Row: TypeAlias = pd.Series | Mapping[str, Any]
+
 
 class WrapperCodec(AbstractCodec):
     """A codec that uses an external process to compress and decompress.
     """
 
-    def __init__(self, compressor_path, decompressor_path, param_dict=None,
-                 output_invocation_dir=None,
-                 signature_in_name=False):
+    def __init__(self, compressor_path: str, decompressor_path: str, param_dict: Mapping[str, Any] | None = None,
+                 output_invocation_dir: str | None = None,
+                 signature_in_name: bool = False) -> None:
         """
         :param compressor_path: path to the executable to be used for
           compression
@@ -72,8 +83,8 @@ class WrapperCodec(AbstractCodec):
                 f"for {self.__class__.__name__}")
         self.output_invocation_dir = output_invocation_dir
 
-    def get_compression_params(self, original_path, compressed_path,
-                               original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str,
+                               original_file_info: _Row | None) -> str:
         """Return a string (shell style) with the parameters to be passed to
         the compressor.
 
@@ -84,8 +95,8 @@ class WrapperCodec(AbstractCodec):
         """
         raise NotImplementedError()
 
-    def get_decompression_params(self, compressed_path, reconstructed_path,
-                                 original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str,
+                                 original_file_info: _Row | None) -> str:
         """Return a string (shell style) with the parameters to be passed to
         the decompressor. Same parameter semantics as
         :meth:`AbstractCodec.decompress()`.
@@ -95,7 +106,8 @@ class WrapperCodec(AbstractCodec):
         """
         raise NotImplementedError()
 
-    def compress(self, original_path: str, compressed_path: str, original_file_info=None):
+    def compress(self, original_path: str, compressed_path: str,
+                 original_file_info: _Row | None = None) -> CompressionResults | None:
         compression_params = self.get_compression_params(
             original_path=original_path,
             compressed_path=compressed_path,
@@ -144,8 +156,8 @@ class WrapperCodec(AbstractCodec):
 
         return compression_results
 
-    def decompress(self, compressed_path, reconstructed_path,
-                   original_file_info=None):
+    def decompress(self, compressed_path: str, reconstructed_path: str,
+                   original_file_info: _Row | None = None) -> DecompressionResults | None:
         decompression_params = self.get_decompression_params(
             compressed_path=compressed_path,
             reconstructed_path=reconstructed_path,
@@ -197,7 +209,7 @@ class WrapperCodec(AbstractCodec):
 
     @staticmethod
     @functools.lru_cache(maxsize=2)
-    def get_binary_signature(binary_path):
+    def get_binary_signature(binary_path: str) -> str:
         """Return a string with a (hopefully) unique signature for the
         contents of binary_path. By default, the first 5 digits of the
         sha-256 hexdigest are returned.
@@ -208,7 +220,7 @@ class WrapperCodec(AbstractCodec):
         return hasher.hexdigest()[:5]
 
     @property
-    def name(self):
+    def name(self) -> str:
         """Return the codec's name and parameters, also including the encoder
         and decoder hash summaries (so that changes in the reference binaries
         can be easily detected)
@@ -239,7 +251,7 @@ class QuantizationWrapperCodec(NearLosslessCodec):
     a wrapped codec instance. Midpoint reconstruction is used in the dequantization stage.
     """
 
-    def __init__(self, codec: AbstractCodec, qstep: int):
+    def __init__(self, codec: AbstractCodec, qstep: int) -> None:
         """
         :param codec: The codec instance used to compress and decompress the quantized data.
         :param qstep: The quantization interval length
@@ -249,7 +261,8 @@ class QuantizationWrapperCodec(NearLosslessCodec):
         super().__init__(param_dict=dict(codec_name=codec.name, qstep=qstep))
         self.codec = codec
 
-    def compress(self, original_path: str, compressed_path: str, original_file_info=None):
+    def compress(self, original_path: str, compressed_path: str,
+                 original_file_info: _Row | None = None) -> CompressionResults | None:
         with tempfile.TemporaryDirectory(dir=options.base_tmp_dir) as tmp_dir:
             # Read original data
             array = isets.load_array_bsq(original_path)
@@ -267,7 +280,8 @@ class QuantizationWrapperCodec(NearLosslessCodec):
             isets.dump_array_bsq(array, output_quantized_path)
             self.codec.compress(output_quantized_path, compressed_path, original_file_info)
 
-    def decompress(self, compressed_path, reconstructed_path, original_file_info=None):
+    def decompress(self, compressed_path: str, reconstructed_path: str,
+                   original_file_info: _Row | None = None) -> DecompressionResults | None:
         with tempfile.TemporaryDirectory(dir=options.base_tmp_dir) as tmp_dir:
             output_quantized_path = os.path.join(tmp_dir, os.path.basename(reconstructed_path))
             self.codec.decompress(compressed_path, output_quantized_path, original_file_info)
@@ -286,13 +300,13 @@ class QuantizationWrapperCodec(NearLosslessCodec):
             isets.dump_array_bsq(array, reconstructed_path)
 
     @property
-    def name(self):
+    def name(self) -> str:
         """Return the original codec name and the quantization parameter
         """
         return f"{self.codec.name}_qstep={self.param_dict['qstep']}"
 
     @property
-    def label(self):
+    def label(self) -> str:
         """Return the original codec label and the quantization parameter.
         """
         return f"{self.codec.label}, Q$_\\mathrm{{step}}=${self.param_dict['qstep']}"
@@ -306,7 +320,7 @@ class JavaWrapperCodec(WrapperCodec):
     initialization based on the params to `__init__`.
     """
 
-    def __init__(self, compressor_jar, decompressor_jar, param_dict=None):
+    def __init__(self, compressor_jar: str, decompressor_jar: str, param_dict: Mapping[str, Any] | None = None) -> None:
         assert shutil.which("java") is not None, \
             f"The 'java' program was not found in the path, but is required by " \
             f"{self.__class__.__name__}. " \
@@ -330,7 +344,8 @@ class LittleEndianWrapper(WrapperCodec):
     flagged as big endian.
     """
 
-    def compress(self, original_path: str, compressed_path: str, original_file_info=None):
+    def compress(self, original_path: str, compressed_path: str,
+                 original_file_info: _Row | None = None) -> CompressionResults | None:
         if original_file_info["big_endian"] and original_file_info["bytes_per_sample"] > 1:
             with tempfile.NamedTemporaryFile(
                     dir=options.base_tmp_dir,
@@ -360,8 +375,8 @@ class LittleEndianWrapper(WrapperCodec):
                 compressed_path=compressed_path,
                 original_file_info=original_file_info)
 
-    def decompress(self, compressed_path, reconstructed_path,
-                   original_file_info=None):
+    def decompress(self, compressed_path: str, reconstructed_path: str,
+                   original_file_info: _Row | None = None) -> DecompressionResults | None:
         if original_file_info["big_endian"] and original_file_info["bytes_per_sample"] > 1:
             with tempfile.NamedTemporaryFile(
                     dir=options.base_tmp_dir,
@@ -406,11 +421,12 @@ class ReindexWrapper(AbstractCodec):
     Note that only integer input samples are currently supported.
     """
 
-    def __init__(self, codec: AbstractCodec, width_bytes: int):
+    def __init__(self, codec: AbstractCodec, width_bytes: int) -> None:
         super().__init__(param_dict={"width_bytes": width_bytes})
         self.codec = codec
 
-    def compress(self, original_path: str, compressed_path: str, original_file_info=None) -> CompressionResults:
+    def compress(self, original_path: str, compressed_path: str,
+                 original_file_info: _Row | None = None) -> CompressionResults | None:
         with tempfile.TemporaryDirectory(dir=options.base_tmp_dir) as tmp_dir:
             # Find the unique values and store them as side information
             array = enb.isets.load_array_bsq(original_path)
@@ -472,7 +488,7 @@ class ReindexWrapper(AbstractCodec):
             return compression_results
 
     def decompress(self, compressed_path: str, reconstructed_path: str,
-                   original_file_info=None) -> DecompressionResults:
+                   original_file_info: _Row | None = None) -> DecompressionResults | None:
         with tempfile.TemporaryDirectory(dir=options.base_tmp_dir) as tmp_dir:
             # Extract the tarlite package
             tarlite.untarlite_files(input_tarlite_path=compressed_path, output_dir_path=tmp_dir)
@@ -505,13 +521,13 @@ class ReindexWrapper(AbstractCodec):
             enb.isets.dump_array_bsq(array=data.astype(side_info["original_dtype"]), file_or_path=reconstructed_path)
 
     @property
-    def name(self):
+    def name(self) -> str:
         """Return the original codec name and the quantization parameter
         """
         return f"{self.codec.name}_reindex{self.param_dict['width_bytes']}B"
 
     @property
-    def label(self):
+    def label(self) -> str:
         """Return the original codec label and the quantization parameter.
         """
         return f"Reindex {self.param_dict['width_bytes']}B + {self.codec.label}"

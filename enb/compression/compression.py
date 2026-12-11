@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Data compression tools common to any compression modality.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2020/04/01"
 
+from typing import TYPE_CHECKING
 import os
 import re
 import filecmp
@@ -25,6 +29,16 @@ import enb.isets
 import enb.tcall
 from enb.config import options
 
+if TYPE_CHECKING:
+    from typing import TypeAlias
+    from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+    from typing import Any
+    import pandas as pd
+    from enb.compression.codec import AbstractCodec
+    from enb.declarative import Cohort, Dataset
+    from enb.experiment import TaskFamily
+    _Row: TypeAlias = pd.Series | Mapping[str, Any]
+
 
 class CompressionResults:
     """Base class that defines the minimal fields that are returned by a call
@@ -34,11 +48,11 @@ class CompressionResults:
 
     # pylint: disable=too-few-public-methods
 
-    def __init__(self, codec_name=None, codec_param_dict=None,
-                 original_path=None,
-                 compressed_path=None,
-                 compression_time_seconds=None,
-                 maximum_memory_kb=None):
+    def __init__(self, codec_name: str | None = None, codec_param_dict: Mapping[str, Any] | None = None,
+                 original_path: str | None = None,
+                 compressed_path: str | None = None,
+                 compression_time_seconds: float | None = None,
+                 maximum_memory_kb: float | None = None) -> None:
         """
         :param codec_name: codec's reported_name
         :param codec_param_dict: dictionary of parameters to the codec
@@ -65,11 +79,11 @@ class DecompressionResults:
 
     # pylint: disable=too-few-public-methods
 
-    def __init__(self, codec_name=None, codec_param_dict=None,
-                 compressed_path=None,
-                 reconstructed_path=None,
-                 decompression_time_seconds=None,
-                 maximum_memory_kb=None):
+    def __init__(self, codec_name: str | None = None, codec_param_dict: Mapping[str, Any] | None = None,
+                 compressed_path: str | None = None,
+                 reconstructed_path: str | None = None,
+                 decompression_time_seconds: float | None = None,
+                 maximum_memory_kb: float | None = None) -> None:
         """
         :param codec_name: codec's reported_name
         :param codec_param_dict: dictionary of parameters to the codec
@@ -93,8 +107,8 @@ class CompressionException(Exception):
     """Base class for exceptions occurred during a compression instance
     """
 
-    def __init__(self, original_path=None, compressed_path=None, file_info=None,
-                 status=None, output=None):
+    def __init__(self, original_path: str | None = None, compressed_path: str | None = None,
+                 file_info: _Row | None = None, status: int | None = None, output: str | None = None) -> None:
         # pylint: disable=too-many-arguments
         super().__init__(f"status={status}, output={output}")
         self.original_path = original_path
@@ -108,8 +122,8 @@ class DecompressionException(Exception):
     """Base class for exceptions occurred during a decompression instance
     """
 
-    def __init__(self, compressed_path=None, reconstructed_path=None,
-                 file_info=None, status=None, output=None):
+    def __init__(self, compressed_path: str | None = None, reconstructed_path: str | None = None,
+                 file_info: _Row | None = None, status: int | None = None, output: str | None = None) -> None:
         # pylint: disable=too-many-arguments
         super().__init__(f"status={status}, output={output}")
         self.reconstructed_path = reconstructed_path
@@ -152,9 +166,9 @@ class CompressionExperiment(enb.experiment.Experiment):
         be defined independently without needing to compress and decompress for each one.
         """
 
-        def __init__(self, file_path, codec, image_info_row,
-                     reconstructed_copy_dir=None,
-                     compressed_copy_dir=None):
+        def __init__(self, file_path: str, codec: AbstractCodec, image_info_row: _Row,
+                     reconstructed_copy_dir: str | None = None,
+                     compressed_copy_dir: str | None = None) -> None:
             """
             :param file_path: path to the original image being compressed
             :param codec: AbstractCodec instance to be used for compression/decompression
@@ -361,7 +375,7 @@ class CompressionExperiment(enb.experiment.Experiment):
             return self._decompression_results
 
         @property
-        def numpy_dtype(self):
+        def numpy_dtype(self) -> str:
             """Get the numpy dtype corresponding to the original image's data
             format
             """
@@ -369,7 +383,7 @@ class CompressionExperiment(enb.experiment.Experiment):
             return enb.isets.iproperties_row_to_numpy_dtype(
                 self.image_info_row)
 
-        def __del__(self):
+        def __del__(self) -> None:
             if self._compression_results is not None:
                 try:
                     os.remove(self._compression_results.compressed_path)
@@ -381,17 +395,14 @@ class CompressionExperiment(enb.experiment.Experiment):
                 except OSError:
                     pass
 
-    def __init__(self, codecs,
-                 dataset_paths=None,
-                 csv_experiment_path=None,
-                 csv_dataset_path=None,
-                 dataset_info_table=None,
-                 overwrite_file_properties=False,
-                 reconstructed_dir_path=None,
-                 compressed_copy_dir_path=None,
-                 task_families=None,
-                 ram_fraction=None, input_ram_scale=None, skip_decompression=False,
-                 min_ram_scale=None, dataset=None):
+    def __init__(self, codecs: Iterable[AbstractCodec], dataset_paths: Iterable[str] | Dataset | Cohort | None = None,
+                 csv_experiment_path: str | None = None, csv_dataset_path: str | None = None,
+                 dataset_info_table: enb.sets.FilePropertiesTable | type[enb.sets.FilePropertiesTable] | None = None,
+                 overwrite_file_properties: bool | None = False, reconstructed_dir_path: str | None = None,
+                 compressed_copy_dir_path: str | None = None, task_families: Sequence[TaskFamily] | None = None,
+                 ram_fraction: float | None = None, input_ram_scale: float | None = None,
+                 skip_decompression: bool = False, min_ram_scale: float | None = None,
+                 dataset: Dataset | Cohort | None = None) -> None:
         """
         :param dataset: the input files, as an :class:`enb.Dataset` or one of its cohorts. It is the preferred
           name of `dataset_paths`; give only one of them (otherwise a ValueError is raised). Giving a dataset
@@ -491,18 +502,18 @@ class CompressionExperiment(enb.experiment.Experiment):
             self.ignored_columns = sorted(set(self.ignored_columns) | set(self.DECOMPRESSION_DEPENDENT_COLUMNS))
 
     @property
-    def codecs(self):
+    def codecs(self) -> Collection[AbstractCodec]:
         """:return: an iterable of defined codecs
         """
         return self.tasks_by_name.values()
 
     @codecs.setter
-    def codecs(self, new_codecs):
+    def codecs(self, new_codecs: Iterable[AbstractCodec]) -> None:
         self.tasks_by_name = collections.OrderedDict({
             codec.name: codec for codec in new_codecs})
 
     @property
-    def codecs_by_name(self):
+    def codecs_by_name(self) -> dict[str, AbstractCodec]:
         """Alias for :py:attr:`tasks_by_name`
         """
         return self.tasks_by_name
@@ -526,7 +537,9 @@ class CompressionExperiment(enb.experiment.Experiment):
         """
         return self.codec_results.decompression_results if self.codec_results else None
 
-    def compute_one_row(self, filtered_df, index, loc, column_fun_tuples, overwrite):
+    def compute_one_row(self, filtered_df: pd.DataFrame, index, loc: str,
+                        column_fun_tuples: list[tuple[str, Callable]],
+                        overwrite: bool | int | None) -> pd.Series | enb.atable.ColumnFailedError:
         # pylint: disable=too-many-arguments
         # Prepare a new column with a self.CodecRowWrapper instance that
         # allows automatic, lazy computation of compression and decompression
@@ -574,7 +587,7 @@ class CompressionExperiment(enb.experiment.Experiment):
     @enb.atable.column_function("compressed_size_bytes",
                                 label="Compressed data size (Bytes)",
                                 plot_min=0)
-    def set_compressed_data_size(self, index, row):
+    def set_compressed_data_size(self, index: tuple[str, str], row: pd.Series) -> None:
         row[_column_name] = os.path.getsize(
             self.codec_results.compression_results.compressed_path)
 
@@ -600,7 +613,7 @@ class CompressionExperiment(enb.experiment.Experiment):
                                     label="Decompression memory usage (KB)",
                                     plot_min=0),
     ])
-    def set_comparison_results(self, index, row):
+    def set_comparison_results(self, index: tuple[str, str], row: pd.Series) -> None:
         """Perform a compression-decompression cycle and store the comparison
         results
         """
@@ -643,7 +656,7 @@ class CompressionExperiment(enb.experiment.Experiment):
 
     @enb.atable.column_function("bpppc", label="Compressed data rate (bpppc)",
                                 plot_min=0)
-    def set_bpppc(self, index, row):
+    def set_bpppc(self, index: tuple[str, str], row: pd.Series) -> None:
         file_path, codec_name = self.index_to_path_task(index)
         row.image_info_row = self.dataset_table_df.loc[
             enb.atable.indices_to_internal_loc(file_path)]
@@ -657,7 +670,7 @@ class CompressionExperiment(enb.experiment.Experiment):
     @enb.atable.column_function("compression_ratio_dr",
                                 label="Compression ratio",
                                 plot_min=0)
-    def set_compression_ratio_dr(self, index, row):
+    def set_compression_ratio_dr(self, index: tuple[str, str], row: pd.Series) -> None:
         """Set the compression ratio calculated based on the dynamic range of
         the input samples, as opposed to 8*bytes_per_sample.
         """
@@ -673,7 +686,7 @@ class CompressionExperiment(enb.experiment.Experiment):
             name=f"compression_efficiency_{B}byte_entropy",
             labytesel=f"Compression efficiency ({B}bytes entropy)",
             plot_min=0, plot_max=B) for B in (1, 2, 4)])
-    def set_efficiency(self, index, row):
+    def set_efficiency(self, index: tuple[str, str], row: pd.Series) -> None:
         file_path, codec_name = self.index_to_path_task(index)
         row.image_info_row = self.dataset_table_df.loc[
             enb.atable.indices_to_internal_loc(file_path)]
@@ -704,7 +717,7 @@ class LosslessCompressionExperiment(CompressionExperiment):
     """
 
     @enb.atable.redefines_column
-    def set_comparison_results(self, index, row):
+    def set_comparison_results(self, index: tuple[str, str], row: pd.Series) -> None:
         path, task = self.index_to_path_task(index)
         super().set_comparison_results(index=index, row=row)
         if not row["lossless_reconstruction"]:
@@ -727,7 +740,7 @@ class GenericFilePropertiesTable(enb.isets.ImagePropertiesTable):
                                     label="Min sample value (byte samples)"),
         enb.atable.ColumnProperties(name="sample_max",
                                     label="Max sample value (byte samples)")])
-    def set_sample_stats(self, file_path, row):
+    def set_sample_stats(self, file_path: str, row: pd.Series) -> None:
         """Set basic file statistics (unique count, min, max)
         """
         with open(file_path, "rb") as input_file:
@@ -739,7 +752,7 @@ class GenericFilePropertiesTable(enb.isets.ImagePropertiesTable):
     @enb.atable.column_function("bytes_per_sample",
                                 label="Bytes per sample",
                                 plot_min=0)
-    def set_bytes_per_sample(self, file_path, row):
+    def set_bytes_per_sample(self, file_path: str, row: pd.Series) -> None:
         row[_column_name] = 1
 
     @enb.atable.column_function([
@@ -753,7 +766,7 @@ class GenericFilePropertiesTable(enb.isets.ImagePropertiesTable):
         enb.atable.ColumnProperties(name="big_endian"),
         enb.atable.ColumnProperties(name="float"),
     ])
-    def set_image_geometry(self, file_path, row):
+    def set_image_geometry(self, file_path: str, row: pd.Series) -> None:
         """Obtain the image's geometry (width, height and number of
         components) based on the filename tags (and possibly its size)
         """

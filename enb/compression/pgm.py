@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Module to handle PGM (P5) and PPM (P6) images
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2020/04/08"
 
+from typing import TYPE_CHECKING
 import os
 import sys
 import re
@@ -16,6 +20,14 @@ import enb
 from enb.compression.png import PNGCurationTable
 from enb.compression.wrapper import WrapperCodec
 
+if TYPE_CHECKING:
+    from typing import TypeAlias
+    from collections.abc import Mapping
+    from typing import Any
+    import pandas as pd
+    from enb.compression import CompressionResults, DecompressionResults
+    _Row: TypeAlias = pd.Series | Mapping[str, Any]
+
 
 class PGMWrapperCodec(WrapperCodec):
     """Raw images are coded into PNG before compression with the wrapper,
@@ -24,7 +36,8 @@ class PGMWrapperCodec(WrapperCodec):
 
     # pylint: disable=abstract-method
 
-    def compress(self, original_path: str, compressed_path: str, original_file_info=None):
+    def compress(self, original_path: str, compressed_path: str,
+                 original_file_info: _Row | None = None) -> CompressionResults | None:
         assert original_file_info["component_count"] == 1, \
             "PGM only supported for 1-component images"
         assert original_file_info["bytes_per_sample"] in [1, 2], \
@@ -56,8 +69,8 @@ class PGMWrapperCodec(WrapperCodec):
             crs.maximum_memory_kb = compression_results.maximum_memory_kb
             return crs
 
-    def decompress(self, compressed_path, reconstructed_path,
-                   original_file_info=None):
+    def decompress(self, compressed_path: str, reconstructed_path: str,
+                   original_file_info: _Row | None = None) -> DecompressionResults | None:
         with tempfile.NamedTemporaryFile(suffix=".pgm") as tmp_file:
             decompression_results = super().decompress(
                 compressed_path=compressed_path,
@@ -81,7 +94,8 @@ class PAMWrapperCodec(WrapperCodec):
     During decompression, the decompressed PAM file is read and stored back in raw format.
     """
 
-    def compress(self, original_path: str, compressed_path: str, original_file_info=None):
+    def compress(self, original_path: str, compressed_path: str,
+                 original_file_info: _Row | None = None) -> CompressionResults | None:
         assert original_file_info["bytes_per_sample"] in [1, 2], \
             "PAM only supported for 8 or 16 bit images"
         assert original_file_info["big_endian"], \
@@ -103,8 +117,8 @@ class PAMWrapperCodec(WrapperCodec):
             crs.maximum_memory_kb = compression_results.maximum_memory_kb
             return crs
 
-    def decompress(self, compressed_path, reconstructed_path,
-                   original_file_info=None):
+    def decompress(self, compressed_path: str, reconstructed_path: str,
+                   original_file_info: _Row | None = None) -> DecompressionResults | None:
         with tempfile.NamedTemporaryFile(suffix=".pam", mode="wb+", dir=enb.config.options.base_tmp_dir) as tmp_file:
             decompression_results = super().decompress(
                 compressed_path=compressed_path,
@@ -136,7 +150,7 @@ class PPMCurationTable(PNGCurationTable):
     dataset_files_extension = "ppm"
 
 
-def read_pgm(input_path, byteorder='>'):
+def read_pgm(input_path: str, byteorder: str = '>') -> np.ndarray:
     """Return image data from a raw PGM file as numpy array.
     Format specification: http://netpbm.sourceforge.net/doc/pgm.html
 
@@ -161,7 +175,7 @@ def read_pgm(input_path, byteorder='>'):
         offset=len(header)).reshape((int(width), int(height)), order="F")
 
 
-def write_pgm(array, bytes_per_sample, output_path, byteorder=">"):
+def write_pgm(array: np.ndarray, bytes_per_sample: int, output_path: str, byteorder: str = ">") -> None:
     """Write a 2D array indexed with [x,y] into output_path with PGM format.
     """
     assert bytes_per_sample in [1, 2], \
@@ -182,7 +196,7 @@ def write_pgm(array, bytes_per_sample, output_path, byteorder=">"):
             output_file)
 
 
-def read_ppm(input_path, byteorder='>'):
+def read_ppm(input_path: str, byteorder: str = '>') -> np.ndarray:
     """Return image data from a raw PGM file as numpy array.
     Format specification: http://netpbm.sourceforge.net/doc/pgm.html
 
@@ -208,7 +222,7 @@ def read_ppm(input_path, byteorder='>'):
                                     order="F").swapaxes(0, 2).swapaxes(0, 1)
 
 
-def write_ppm(array, bytes_per_sample, output_path):
+def write_ppm(array: np.ndarray, bytes_per_sample: int, output_path: str) -> None:
     """Write a 3-component 3D array indexed with [x,y,z] into output_path
     with PPM format.
     """
@@ -234,7 +248,7 @@ def write_ppm(array, bytes_per_sample, output_path):
             array=array, file_or_path=output_file, dtype=np.uint8)
 
 
-def read_pam(input_path, byteorder='>'):
+def read_pam(input_path: str, byteorder: str = '>') -> np.ndarray:
     """Return image data from a raw PAM file as a numpy array."""
     with open(input_path, 'rb') as input_file:
         buffer = input_file.read()
@@ -279,7 +293,7 @@ def read_pam(input_path, byteorder='>'):
     return img.reshape((int(depth), int(height), int(width)), order="F").swapaxes(0, 2).swapaxes(0, 1)
 
 
-def write_pam(array, bytes_per_sample, output_path, byteorder=">"):
+def write_pam(array: np.ndarray, bytes_per_sample: int, output_path: str, byteorder: str = ">") -> None:
     """
     Write a 3D array indexed with [height, width, channels] into output_path with PAM format.
     Supports up to 4 channels (Grayscale, RGB, RGBA).

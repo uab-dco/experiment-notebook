@@ -2,11 +2,15 @@
 """FITS format manipulation tools.
 See https://fits.gsfc.nasa.gov/fits_documentation.html.
 """
+
+from __future__ import annotations
+
 __author__ = "Òscar Maireles"
 __since__ = "2020/04/01"
 
 # pylint: disable=no-self-use
 
+from typing import TYPE_CHECKING
 import os
 import tempfile
 
@@ -16,6 +20,14 @@ from enb.atable import get_all_input_files, redefines_column
 from enb.sets import FileVersionTable, FilePropertiesTable
 from enb.isets import load_array_bsq, dump_array_bsq
 from enb.compression.wrapper import WrapperCodec
+
+if TYPE_CHECKING:
+    from typing import TypeAlias
+    from collections.abc import Mapping
+    from typing import Any
+    import pandas as pd
+    from enb.compression import CompressionResults, DecompressionResults
+    _Row: TypeAlias = pd.Series | Mapping[str, Any]
 
 
 def astropy_fits():
@@ -40,7 +52,7 @@ class FITSVersionTable(FileVersionTable, FilePropertiesTable):
 
     # No need to set  dataset_files_extension here,
     # because get_default_target_indices is overwritten.
-    def __init__(self, original_base_dir, version_base_dir):
+    def __init__(self, original_base_dir: str, version_base_dir: str) -> None:
         """:param version_base_dir: path to the versioned base directory
           (versioned directories preserve names and structure within
           the base dir)
@@ -56,14 +68,14 @@ class FITSVersionTable(FileVersionTable, FilePropertiesTable):
             version_name=self.version_name,
             check_generated_files=False)
 
-    def get_default_target_indices(self):
+    def get_default_target_indices(self) -> list[str]:
         indices = []
         for ext in self.allowed_extensions:
             indices.extend(get_all_input_files(
                 ext=ext, base_dataset_dir=self.original_base_dir))
         return indices
 
-    def original_to_versioned_path(self, original_path):
+    def original_to_versioned_path(self, original_path: str) -> str:
         if original_path.lower().endswith(".fit"):
             input_ext = "fit"
         elif original_path.lower().endswith(".fits"):
@@ -80,13 +92,13 @@ class FITSVersionTable(FileVersionTable, FilePropertiesTable):
                 f".{input_ext}", ".raw"))
 
     @redefines_column
-    def set_version_repetitions(self, file_path, row):
+    def set_version_repetitions(self, file_path: str, row: pd.Series) -> None:
         """Set the number of times the versioning process is performed.
         """
         # pylint: disable=unused-argument
         row[_column_name] = 1
 
-    def version(self, input_path, output_path, row):
+    def version(self, input_path: str, output_path: str, row: pd.Series) -> None:
         # pylint: disable=too-many-branches,too-many-statements,too-many-locals
         if not input_path.lower().endswith(".fit") \
                 and not input_path.lower().endswith(".fits"):
@@ -214,7 +226,8 @@ class FITSWrapperCodec(WrapperCodec):
 
     # pylint: disable=abstract-method
 
-    def compress(self, original_path: str, compressed_path: str, original_file_info=None):
+    def compress(self, original_path: str, compressed_path: str,
+                 original_file_info: _Row | None = None) -> CompressionResults | None:
         img = load_array_bsq(
             file_or_path=original_path, image_properties_row=original_file_info)
         with tempfile.NamedTemporaryFile(suffix=".fits") as tmp_file:
@@ -235,8 +248,8 @@ class FITSWrapperCodec(WrapperCodec):
             crs.maximum_memory_kb = compression_results.maximum_memory_kb
             return crs
 
-    def decompress(self, compressed_path, reconstructed_path,
-                   original_file_info=None):
+    def decompress(self, compressed_path: str, reconstructed_path: str,
+                   original_file_info: _Row | None = None) -> DecompressionResults | None:
 
         with tempfile.NamedTemporaryFile(suffix=".fits") as tmp_file:
             os.remove(tmp_file.name)

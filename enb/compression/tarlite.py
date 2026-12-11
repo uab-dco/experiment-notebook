@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
 """Lite archiving format to write several files into a single one.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2020/04/08"
 
+from typing import TYPE_CHECKING
 import os
 import collections
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 
 class TarliteWriter:
@@ -17,19 +24,19 @@ class TarliteWriter:
     all input paths point to different files.
     """
 
-    def __init__(self, initial_input_paths=None):
+    def __init__(self, initial_input_paths: Iterable[str] | None = None) -> None:
         self.input_paths = []
         for path in (initial_input_paths if initial_input_paths else []):
             self.add_file(path)
 
-    def add_file(self, input_path):
+    def add_file(self, input_path: str) -> None:
         """Add a file path to the list of pending ones. Note that files are
         not read until the write() method is invoked.
         """
         assert os.path.isfile(input_path), f"Input path {input_path} does not exist."
         self.input_paths.append(input_path)
 
-    def write(self, output_path):
+    def write(self, output_path: str) -> None:
         """Save the current list of input paths into output_path.
         """
         assert all(os.path.isfile(p) for p in self.input_paths), \
@@ -51,10 +58,10 @@ class TarliteReader:
 
     # pylint: disable=too-few-public-methods
 
-    def __init__(self, tarlite_path):
+    def __init__(self, tarlite_path: str) -> None:
         self.input_path = tarlite_path
 
-    def extract_all(self, output_dir_path):
+    def extract_all(self, output_dir_path: str) -> None:
         """Extract all files to `output_dir_path`.
         """
         bn_count = collections.defaultdict(int)
@@ -73,7 +80,7 @@ class TarliteReader:
                     output_file.write(input_file.read(file_size))
 
 
-def tarlite_files(input_paths, output_tarlite_path):
+def tarlite_files(input_paths: Iterable[str], output_tarlite_path: str) -> None:
     """Take a list of input paths and combine them into a single tarlite file.
     
     """
@@ -81,7 +88,7 @@ def tarlite_files(input_paths, output_tarlite_path):
     writer.write(output_path=output_tarlite_path)
 
 
-def untarlite_files(input_tarlite_path, output_dir_path):
+def untarlite_files(input_tarlite_path: str, output_dir_path: str) -> None:
     """Take a tarlite file and output the contents into the given directory.
     The file names are preserved.
     """

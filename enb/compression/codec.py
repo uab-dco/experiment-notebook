@@ -4,22 +4,33 @@ as well as a `name` and `label` to identify and represent them.
 A `param_dict` is passed on initialization that describes the configuration of each codec instance.
 Codecs may choose the number of parameters and their names.  
 """
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 import shutil
 from enb.experiment import ExperimentTask
 from enb.compression import CompressionResults, DecompressionResults
+
+if TYPE_CHECKING:
+    from typing import TypeAlias
+    from collections.abc import Mapping
+    from typing import Any
+    import pandas as pd
+    _Row: TypeAlias = pd.Series | Mapping[str, Any]
 
 class AbstractCodec(ExperimentTask):
     """Base class for all codecs.
     """
 
-    def __init__(self, param_dict=None):
+    def __init__(self, param_dict: Mapping[str, Any] | None = None) -> None:
         """
         :param param_dict: dictionary of parameters for this codec instance.
         """
         super().__init__(param_dict=param_dict)
 
     @property
-    def name(self):
+    def name(self) -> str:
         """Name of the codec. Subclasses are expected to yield different
         values when different parameters are used. By default, the class name
         is folled by all elements in self.param_dict sorted alphabetically
@@ -32,13 +43,14 @@ class AbstractCodec(ExperimentTask):
         return name
 
     @property
-    def label(self):
+    def label(self) -> str:
         """Label to be displayed for the codec. May not be strictly unique
         nor fully informative. By default, self's class name is returned.
         """
         return self.__class__.__name__
 
-    def compress(self, original_path: str, compressed_path: str, original_file_info=None) -> CompressionResults:
+    def compress(self, original_path: str, compressed_path: str,
+                 original_file_info: _Row | None = None) -> CompressionResults | None:
         """Compress original_path into compress_path using param_dict as params.
         :param original_path: path to the original file to be compressed
         :param compressed_path: path to the compressed file to be created
@@ -49,7 +61,8 @@ class AbstractCodec(ExperimentTask):
         """
         raise NotImplementedError()
 
-    def decompress(self, compressed_path, reconstructed_path, original_file_info=None):
+    def decompress(self, compressed_path: str, reconstructed_path: str,
+                   original_file_info: _Row | None = None) -> DecompressionResults | None:
         """Decompress compressed_path into reconstructed_path using param_dict
         as params (if needed).
 
@@ -64,7 +77,7 @@ class AbstractCodec(ExperimentTask):
         """
         raise NotImplementedError()
 
-    def compression_results_from_paths(self, original_path, compressed_path):
+    def compression_results_from_paths(self, original_path: str, compressed_path: str) -> CompressionResults:
         """Get the default CompressionResults instance corresponding to
         the compression of original_path into compressed_path
         """
@@ -76,7 +89,7 @@ class AbstractCodec(ExperimentTask):
             compression_time_seconds=None)
 
     def decompression_results_from_paths(
-            self, compressed_path, reconstructed_path):
+            self, compressed_path: str, reconstructed_path: str) -> DecompressionResults:
         """Return a enb.icompression.DecompressionResults instance given
         the compressed and reconstructed paths.
         """
@@ -87,7 +100,7 @@ class AbstractCodec(ExperimentTask):
             reconstructed_path=reconstructed_path,
             decompression_time_seconds=None)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<{self.__class__.__name__}(" \
             + ', '.join(repr(param) + '=' + repr(value)
                         for param, value in self.param_dict.items()) \
@@ -110,11 +123,11 @@ class NearLosslessCodec(LossyCodec):  # pylint: disable=abstract-method
 class PassthroughCodec(LosslessCodec):
     """Codec that simply copies the input into the output in both compression and decompression.
     """
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
     
-    def compress(self, original_path: str, compressed_path: str, original_file_info=None):
+    def compress(self, original_path: str, compressed_path: str, original_file_info: _Row | None = None) -> None:
         shutil.copyfile(original_path, compressed_path)
         
-    def decompress(self, compressed_path, reconstructed_path, original_file_info=None):
+    def decompress(self, compressed_path: str, reconstructed_path: str, original_file_info: _Row | None = None) -> None:
         shutil.copyfile(compressed_path, reconstructed_path)

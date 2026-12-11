@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """PNG manipulation (e.g., curation) tools.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2023/02/12"
 
+from typing import TYPE_CHECKING
 import os
 import subprocess
 import tempfile
@@ -19,11 +23,21 @@ from enb.compression.wrapper import WrapperCodec
 from enb.compression.codec import LosslessCodec
 from enb.isets import load_array_bsq
 
+if TYPE_CHECKING:
+    from typing import TypeAlias
+    from collections.abc import Mapping
+    from typing import Any
+    import pandas as pd
+    from enb.compression import CompressionResults, DecompressionResults
+    _Row: TypeAlias = pd.Series | Mapping[str, Any]
+
 class PNGCodec(LosslessCodec):
-    def compress(self, original_path: str, compressed_path: str, original_file_info=None):
+    def compress(self, original_path: str, compressed_path: str,
+                 original_file_info: _Row | None = None) -> CompressionResults | None:
         raw_path_to_png(raw_path=original_path, png_path=compressed_path, image_properties_row=original_file_info)
 
-    def decompress(self, compressed_path: str, reconstructed_path: str, original_file_info=None):
+    def decompress(self, compressed_path: str, reconstructed_path: str,
+                   original_file_info: _Row | None = None) -> DecompressionResults | None:
         png_to_raw(input_path=compressed_path, output_path=reconstructed_path, adjust_output_path=False)
 
 class PNGWrapperCodec(WrapperCodec):
@@ -33,7 +47,8 @@ class PNGWrapperCodec(WrapperCodec):
 
     # pylint: disable=abstract-method
 
-    def compress(self, original_path: str, compressed_path: str, original_file_info=None):
+    def compress(self, original_path: str, compressed_path: str,
+                 original_file_info: _Row | None = None) -> CompressionResults | None:
         img = load_array_bsq(
             file_or_path=original_path, image_properties_row=original_file_info)
 
@@ -50,8 +65,8 @@ class PNGWrapperCodec(WrapperCodec):
             crs.maximum_memory_kb = compression_results.maximum_memory_kb
             return crs
 
-    def decompress(self, compressed_path, reconstructed_path,
-                   original_file_info=None):
+    def decompress(self, compressed_path: str, reconstructed_path: str,
+                   original_file_info: _Row | None = None) -> DecompressionResults | None:
         with tempfile.NamedTemporaryFile(suffix=".png") as tmp_file:
             decompression_results = super().decompress(
                 compressed_path=compressed_path,
@@ -90,8 +105,8 @@ class PNGCurationTable(FileVersionTable):
     """
     dataset_files_extension = "png"
 
-    def __init__(self, original_base_dir, version_base_dir,
-                 csv_support_path=None):
+    def __init__(self, original_base_dir: str, version_base_dir: str,
+                 csv_support_path: str | None = None) -> None:
         """
         :param original_base_dir: path to the original directory
           (it must contain all indices requested later with self.get_df()).
@@ -112,14 +127,14 @@ class PNGCurationTable(FileVersionTable):
                          check_generated_files=False,
                          csv_support_path=csv_support_path)
 
-    def version(self, input_path, output_path, row):
+    def version(self, input_path: str, output_path: str, row: pd.Series) -> None:
         """Transform PNG files into raw images with name tags
         recognized by isets.
         """
         png_to_raw(input_path, output_path)
 
 
-def render_array_png(img, png_path):
+def render_array_png(img: np.ndarray, png_path: str) -> None:
     """Render an uint8 or uint16 image with 1, 3 or 4 components.
     :param img: image array indexed by [x,y,z].
     :param png_path: path where the png file is to be stored.
@@ -149,7 +164,7 @@ def render_array_png(img, png_path):
     imageio.imwrite(png_path, img.swapaxes(0, 1), format="png")
 
 
-def raw_path_to_png(raw_path, png_path, image_properties_row=None):
+def raw_path_to_png(raw_path: str, png_path: str, image_properties_row: _Row | None = None) -> None:
     """Render an uint8 or uint16 raw image with 1, 3 or 4 components.
 
     :param raw_path: path to the image in raw format to render in png.
@@ -163,7 +178,7 @@ def raw_path_to_png(raw_path, png_path, image_properties_row=None):
     img = load_array_bsq(file_or_path=raw_path, image_properties_row=image_properties_row)
     render_array_png(img=img, png_path=png_path)
 
-def png_to_raw(input_path, output_path, adjust_output_path=True) -> [str | os.PathLike]:
+def png_to_raw(input_path: str, output_path: str, adjust_output_path: bool = True) -> str:
     """Read a png image from `input_path` 
     and write it to `<output_path without '.raw'>-<data_type>-ZxYxX.raw`,
     where `data_type` can be u8be or u16be, depending on the image contents.
@@ -200,14 +215,14 @@ class PDFToPNG(FileVersionTable):
     """
     dataset_files_extension = "pdf"
 
-    def __init__(self, input_pdf_dir, output_png_dir, csv_support_path=None):
+    def __init__(self, input_pdf_dir: str, output_png_dir: str, csv_support_path: str | None = None) -> None:
         super().__init__(version_name="pdf_to_png",
                          original_base_dir=input_pdf_dir,
                          version_base_dir=output_png_dir,
                          csv_support_path=csv_support_path,
                          check_generated_files=True)
 
-    def version(self, input_path, output_path, row):
+    def version(self, input_path: str, output_path: str, row: pd.Series) -> None:
         with enb.logger.info_context(
                 f"{self.__class__.__name__}: {input_path} -> {output_path}...\n"):
             os.makedirs(os.path.dirname(output_path), exist_ok=True)
@@ -216,7 +231,7 @@ class PDFToPNG(FileVersionTable):
             imgs[0].save(output_path)
 
 
-def pdf_to_png(input_dir, output_dir):
+def pdf_to_png(input_dir: str, output_dir: str) -> None:
     """Take all .pdf files in input dir and save them as .png files into
     output_dir, maintining the relative folder structure.
 

@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Image compression experiment module.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2020/04/01"
 
+from typing import TYPE_CHECKING
 import os
 import re
 import filecmp
@@ -27,13 +31,21 @@ from enb.compression import *
 from enb.compression.codec import *
 from enb.compression.wrapper import *
 
+if TYPE_CHECKING:
+    from typing import TypeAlias
+    from collections.abc import Mapping
+    from typing import Any
+    import pandas as pd
+    _Row: TypeAlias = pd.Series | Mapping[str, Any]
+    from collections.abc import Sequence
+
 
 class LossyCompressionExperiment(CompressionExperiment):
     """Lossy compression of raw image files.
     """
 
     @column_function("mse", label="MSE", plot_min=0)
-    def set_MSE(self, index, row):
+    def set_MSE(self, index: tuple[str, str], row: pd.Series) -> None:
         """Set the mean squared error of the reconstructed image.
         """
         original_array = np.fromfile(
@@ -47,7 +59,7 @@ class LossyCompressionExperiment(CompressionExperiment):
             ((original_array - reconstructed_array) ** 2))
 
     @column_function("pae", label="PAE", plot_min=0)
-    def set_PAE(self, index, row):
+    def set_PAE(self, index: tuple[str, str], row: pd.Series) -> None:
         """Set the peak absolute error (maximum absolute pixelwise
         difference) of the reconstructed image.
         """
@@ -61,7 +73,7 @@ class LossyCompressionExperiment(CompressionExperiment):
         row[_column_name] = np.max(np.abs(original_array - reconstructed_array))
 
     @column_function("psnr_bps", label="PSNR (dB)", plot_min=0)
-    def set_PSNR_nominal(self, index, row):
+    def set_PSNR_nominal(self, index: tuple[str, str], row: pd.Series) -> None:
         """Set the PSNR assuming nominal dynamic range given by
         bytes_per_sample.
         """
@@ -76,7 +88,7 @@ class LossyCompressionExperiment(CompressionExperiment):
                 if row["mse"] > 0 else float("inf")
 
     @column_function("psnr_dr", label="PSNR (dB)", plot_min=0)
-    def set_PSNR_dynamic_range(self, index, row):
+    def set_PSNR_dynamic_range(self, index: tuple[str, str], row: pd.Series) -> None:
         """Set the PSNR assuming dynamic range given by dynamic_range_bits.
         """
         file_path, codec_name = self.index_to_path_task(index)
@@ -100,7 +112,7 @@ class StructuralSimilarity(CompressionExperiment):
         ColumnProperties(name="ssim", label="SSIM", plot_max=1),
         ColumnProperties(name="ms_ssim", label="MS-SSIM",
                          plot_max=1)])
-    def set_StructuralSimilarity(self, index, row):
+    def set_StructuralSimilarity(self, index: tuple[str, str], row: pd.Series) -> None:
         file_path, codec_name = self.index_to_path_task(index)
         row.image_info_row = self.dataset_table_df.loc[
             indices_to_internal_loc(file_path)]
@@ -124,8 +136,9 @@ class StructuralSimilarity(CompressionExperiment):
         row["ssim"] = self.compute_SSIM(original_array, reconstructed_array)
         row["ms_ssim"] = self.cumpute_MSSIM(original_array, reconstructed_array)
 
-    def cumpute_MSSIM(self, img1, img2, max_val=255, filter_size=11,
-                      filter_sigma=1.5, k1=0.01, k2=0.03, weights=None):
+    def cumpute_MSSIM(self, img1: np.ndarray, img2: np.ndarray, max_val: float = 255, filter_size: int = 11,
+                      filter_sigma: float = 1.5, k1: float = 0.01, k2: float = 0.03,
+                      weights: Sequence[float] | np.ndarray | None = None) -> float:
         """Return the MS-SSIM score between `img1` and `img2`.
 
         This function implements Multi-Scale Structural Similarity (MS-SSIM) Image
@@ -183,8 +196,9 @@ class StructuralSimilarity(CompressionExperiment):
         return np.prod(mcs[0:levels - 1] ** weights[0:levels - 1]) * (
                 mssim[levels - 1] ** weights[levels - 1])
 
-    def compute_SSIM(self, img1, img2, max_val=255, filter_size=11,
-                     filter_sigma=1.5, k1=0.01, k2=0.03, full=False):
+    def compute_SSIM(self, img1: np.ndarray, img2: np.ndarray, max_val: float = 255, filter_size: int = 11,
+                     filter_sigma: float = 1.5, k1: float = 0.01, k2: float = 0.03,
+                     full: bool = False):
         """Return the Structural Similarity Map between `img1` and `img2`.
 
         This function attempts to match the functionality of ssim_index_new.m
@@ -257,7 +271,7 @@ class StructuralSimilarity(CompressionExperiment):
             return ssim, cs
         return ssim
 
-    def _FSpecialGauss(self, size, sigma):
+    def _FSpecialGauss(self, size: int, sigma: float) -> np.ndarray:
 
         radius = size // 2
         offset = 0.0
@@ -279,7 +293,7 @@ class SpectralAngleTable(LossyCompressionExperiment):
     automatically add the data columns defined here
     """
 
-    def get_spectral_angles_deg(self, index, row):
+    def get_spectral_angles_deg(self, index: tuple[str, str], row: pd.Series) -> list[float]:
         """Return a sequence of spectral angles (in degrees),
         one per (x,y) position in the image, flattened in raster order.
         """
@@ -331,7 +345,7 @@ class SpectralAngleTable(LossyCompressionExperiment):
         ColumnProperties("max_spectral_angle_deg",
                          label="Max spectral angle (deg)",
                          plot_min=0, plot_max=None)])
-    def set_spectral_distances(self, index, row):
+    def set_spectral_distances(self, index: tuple[str, str], row: pd.Series) -> None:
         spectral_angles = self.get_spectral_angles_deg(index=index, row=row)
 
         for angle in spectral_angles:
@@ -348,7 +362,7 @@ class GiciLibHelper:
     the GiciLibs (see gici.uab.cat/GiciWebPage/downloads.php).
     """
 
-    def file_info_to_data_str(self, original_file_info):
+    def file_info_to_data_str(self, original_file_info: _Row) -> str:
         if original_file_info["bytes_per_sample"] == 1:
             data_type_str = "1"
         elif original_file_info["bytes_per_sample"] == 2:
@@ -368,10 +382,10 @@ class GiciLibHelper:
                 f"{self.__class__.__name__}: {original_file_info}")
         return data_type_str
 
-    def file_info_to_endianness_str(self, original_file_info):
+    def file_info_to_endianness_str(self, original_file_info: _Row) -> str:
         return "0" if original_file_info["big_endian"] else "1"
 
-    def get_gici_geometry_str(self, original_file_info):
+    def get_gici_geometry_str(self, original_file_info: _Row) -> str:
         """Get a string to be passed to the -ig or -og parameters. The '-ig'
         or '-og' part is not included in the returned string.
         """

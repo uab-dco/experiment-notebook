@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Image sets information tables
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2020/04/01"
 
+from typing import TYPE_CHECKING
 import os
 import math
 import re
@@ -12,6 +16,15 @@ import json
 import enb
 from enb import atable
 from enb import sets
+
+if TYPE_CHECKING:
+    from typing import TypeAlias
+    from collections.abc import Mapping, MutableMapping
+    from typing import IO, Any
+    import pandas as pd
+    from numpy.typing import ArrayLike, DTypeLike
+    _Row: TypeAlias = pd.Series | Mapping[str, Any]
+    _MutableRow: TypeAlias = pd.Series | MutableMapping[str, Any]
 
 # Data type tags used in filename by enb. 
 # Different parts of the library may support only a subset of these types.
@@ -26,7 +39,7 @@ _dtype_tag_regex = re.compile(
 
 # pylint: disable=no-self-use
 
-def entropy(data):
+def entropy(data: ArrayLike) -> float:
     """Compute the zero-order entropy of the provided data
     """
     try:
@@ -38,7 +51,7 @@ def entropy(data):
     return -sum(p * math.log2(p) for p in probabilities)
 
 
-def mutual_information(data1, data2):
+def mutual_information(data1: np.ndarray, data2: np.ndarray) -> float:
     """Compute the mutual information between two vectors of identical length
     after flattening. Implemented following
     https://en.wikipedia.org/wiki/Mutual_information#Definition
@@ -70,7 +83,7 @@ def mutual_information(data1, data2):
     return entropy_x + entropy_y - entropy_xy
 
 
-def kl_divergence(data1, data2):
+def kl_divergence(data1: np.ndarray, data2: np.ndarray) -> tuple[float, float]:
     """Return KL(P||Q), KL(Q||P) KL is the KL divergence in bits per sample,
     P is the sample probability distribution of data1, Q is the sample
     probability distribution of data2.
@@ -108,8 +121,8 @@ def kl_divergence(data1, data2):
     return kl_pq, kl_qp
 
 
-def file_path_to_geometry_dict(file_path, existing_dict=None,
-                               verify_file_size=True):
+def file_path_to_geometry_dict(file_path: str, existing_dict: _MutableRow | None = None,
+                               verify_file_size: bool = True) -> _MutableRow:
     """Return a dict with basic geometry dict based on the file path and the
     file size. The basename of the file should contain something like
     u8be-3x1000x2000, where u8be is the data format (unsigned, 8 bits per
@@ -154,7 +167,7 @@ def file_path_to_geometry_dict(file_path, existing_dict=None,
     return row
 
 
-def _file_path_to_datatype_dict(file_path, existing_dict=None):
+def _file_path_to_datatype_dict(file_path: str, existing_dict: _MutableRow | None = None) -> _MutableRow:
     """Given a file path, try to extract the data type properties from
     the name tag."""
     # pylint: disable=too-many-statements,too-many-branches
@@ -245,7 +258,7 @@ class ImageGeometryTable(sets.FilePropertiesTable):
     # Data type columns
     @atable.column_function("bytes_per_sample", label="Bytes per sample",
                             plot_min=0)
-    def set_bytes_per_sample(self, file_path, row):
+    def set_bytes_per_sample(self, file_path: str, row: pd.Series) -> None:
         """Infer the number of bytes per sample based from the file path.
         """
         if any(s in file_path for s in ("u8be", "u8le", "s8be", "s8le")):
@@ -268,7 +281,7 @@ class ImageGeometryTable(sets.FilePropertiesTable):
                 f"for more information.")
 
     @atable.column_function("float", label="Floating point data?")
-    def set_float(self, file_path, row):
+    def set_float(self, file_path: str, row: pd.Series) -> None:
         """Infer whether the data are floating point from the file path.
         """
         if any(s in os.path.basename(file_path) for s in
@@ -284,7 +297,7 @@ class ImageGeometryTable(sets.FilePropertiesTable):
             row[_column_name] = False
 
     @atable.column_function("signed", label="Signed samples")
-    def set_signed(self, file_path, row):
+    def set_signed(self, file_path: str, row: pd.Series) -> None:
         """Infer whether the data are signed from the file path.
         """
         if any(s in file_path for s in
@@ -300,7 +313,7 @@ class ImageGeometryTable(sets.FilePropertiesTable):
             row[_column_name] = False
 
     @atable.column_function("big_endian", label="Big endian?")
-    def set_big_endian(self, file_path, row):
+    def set_big_endian(self, file_path: str, row: pd.Series) -> None:
         """Infer whether the data are big endian from the file path.
         """
         if any(s in file_path for s in
@@ -317,7 +330,7 @@ class ImageGeometryTable(sets.FilePropertiesTable):
             row[_column_name] = False
 
     @atable.column_function("dtype", label="Numpy dtype")
-    def set_column_dtype(self, file_path, row):
+    def set_column_dtype(self, file_path: str, row: pd.Series) -> None:
         """Infer numpy's data type from the file path.
         """
         # pylint: disable=unused-argument
@@ -330,7 +343,7 @@ class ImageGeometryTable(sets.FilePropertiesTable):
                                 f"{row['bytes_per_sample']}"
 
     @atable.column_function("type_name", label="Type name usable in file names")
-    def set_type_name(self, file_path, row):
+    def set_type_name(self, file_path: str, row: pd.Series) -> None:
         """Set the type name usable in file names
         """
         # pylint: disable=unused-argument
@@ -344,7 +357,7 @@ class ImageGeometryTable(sets.FilePropertiesTable):
 
     # Image dimension columns
     @atable.column_function("samples", label="Sample count", plot_min=0)
-    def set_samples(self, file_path, row):
+    def set_samples(self, file_path: str, row: pd.Series) -> None:
         """Set the number of samples in the image
         """
         # pylint: disable=unused-argument
@@ -357,7 +370,7 @@ class ImageGeometryTable(sets.FilePropertiesTable):
         atable.ColumnProperties(name="component_count", label="Components",
                                 plot_min=1),
     ])
-    def set_image_geometry(self, file_path, row):
+    def set_image_geometry(self, file_path: str, row: pd.Series) -> None:
         """Obtain the image's geometry (width, height and number of components)
         based on the filename tags (and possibly its size)
         """
@@ -377,7 +390,7 @@ class ImagePropertiesTable(ImageGeometryTable):
                                 label="Number of different sample values"),
         atable.ColumnProperties(name="sample_min", label="Min sample value"),
         atable.ColumnProperties(name="sample_max", label="Max sample value")])
-    def set_sample_stats(self, file_path, row):
+    def set_sample_stats(self, file_path: str, row: pd.Series) -> None:
         """Set the sample extrema (minimum and maximum values) as well as the number 
         of different (unique) sample values.
         """
@@ -393,7 +406,7 @@ class ImagePropertiesTable(ImageGeometryTable):
             row["sample_max"] = int(row["sample_max"])
 
     @atable.column_function("dynamic_range_bits", label="Dynamic range (bits)")
-    def set_dynamic_range_bits(self, file_path, row):
+    def set_dynamic_range_bits(self, file_path: str, row: pd.Series) -> int:
         """Set minimum number of bits per sample that can be used to store
         the data (without compression). Until v0.4.4, this value was obtained
         based on the number of bits needed to represent max-min (where min and max
@@ -417,7 +430,7 @@ class ImagePropertiesTable(ImageGeometryTable):
                                 label=f"Entropy (bits, {bytes_per_sample}-byte samples)",
                                 plot_min=0, plot_max=8 * bytes_per_sample)
         for bytes_per_sample in (1, 2, 4)])
-    def set_file_entropy(self, file_path, row):
+    def set_file_entropy(self, file_path: str, row: pd.Series) -> None:
         """Set the zero-order entropy of the data in file_path for 1, 2 and 4
         bytes per sample in entropy_1B_bps, entropy_2B_bps and
         entropy_4B_bps, respectively. If the file is not a multiple of those
@@ -441,7 +454,7 @@ class SampleDistributionTable(ImageGeometryTable):
                                      label="Sample probability distribution",
                                      plot_min=0, plot_max=1,
                                      has_dict_values=True)])
-    def set_sample_distribution(self, file_path, row):
+    def set_sample_distribution(self, file_path: str, row: pd.Series) -> None:
         """Compute the data probability distribution of the data in file_path
         and store it as a dictionary of observed probability indexed by sample value.
         """
@@ -463,7 +476,7 @@ class HistogramFullnessTable1Byte(atable.ATable):
     @atable.column_function(
         "histogram_fullness_1byte", label="Histogram usage fraction (1 byte)",
         plot_min=0, plot_max=1)
-    def set_histogram_fullness_1byte(self, file_path, row):
+    def set_histogram_fullness_1byte(self, file_path: str, row: pd.Series) -> None:
         """Set the fraction of the histogram (of all possible values that can
         be represented) is actually present in file_path, considering
         unsigned 1-byte samples.
@@ -481,7 +494,7 @@ class HistogramFullnessTable2Bytes(atable.ATable):
     @atable.column_function(
         "histogram_fullness_2bytes", label="Histogram usage fraction (2 bytes)",
         plot_min=0, plot_max=1)
-    def set_histogram_fullness_2bytes(self, file_path, row):
+    def set_histogram_fullness_2bytes(self, file_path: str, row: pd.Series) -> None:
         """Set the fraction of the histogram (of all possible values that can
         be represented) is actually present in file_path, considering
         unsigned 2-byte samples.
@@ -499,7 +512,7 @@ class HistogramFullnessTable4Bytes(atable.ATable):
     @atable.column_function(
         "histogram_fullness_4bytes", label="Histogram usage fraction (4 bytes)",
         plot_min=0, plot_max=1)
-    def set_histogram_fullness_4bytes(self, file_path, row):
+    def set_histogram_fullness_4bytes(self, file_path: str, row: pd.Series) -> None:
         """Set the fraction of the histogram (of all possible values that can
         be represented) is actually present in file_path, considering 4-byte
         samples.
@@ -515,7 +528,7 @@ class BandEntropyTable(ImageGeometryTable):
 
     @atable.column_function("entropy_per_band", label="Entropy per band",
                             has_dict_values=True)
-    def set_entropy_per_band(self, file_path, row):
+    def set_entropy_per_band(self, file_path: str, row: pd.Series) -> None:
         """Store a dictionary indexed by band index (zero-indexed) with values
         being entropy in bits per sample.
         """
@@ -530,10 +543,10 @@ class ImageVersionTable(sets.FileVersionTable, ImageGeometryTable):
     # pylint: disable=abstract-method
     dataset_files_extension = "raw"
 
-    def __init__(self, version_base_dir, version_name,
-                 original_base_dir=None, csv_support_path=None,
-                 check_generated_files=True,
-                 original_properties_table=None):
+    def __init__(self, version_base_dir: str, version_name: str,
+                 original_base_dir: str | None = None, csv_support_path: str | None = None,
+                 check_generated_files: bool = True,
+                 original_properties_table: sets.FilePropertiesTable | None = None) -> None:
         # pylint: disable=too-many-arguments
         if original_properties_table is None:
             original_properties_table = ImageGeometryTable(base_dir=original_base_dir)
@@ -555,9 +568,9 @@ class BIPToBSQ(ImageVersionTable):
     dataset_files_extension = "bip"
     array_order = "bip"
 
-    def __init__(self, version_base_dir,
-                 original_base_dir=None, csv_support_path=None,
-                 original_properties_table=None):
+    def __init__(self, version_base_dir: str,
+                 original_base_dir: str | None = None, csv_support_path: str | None = None,
+                 original_properties_table: sets.FilePropertiesTable | None = None) -> None:
         super().__init__(version_base_dir=version_base_dir,
                          version_name=self.__class__.__name__,
                          original_base_dir=original_base_dir,
@@ -565,7 +578,7 @@ class BIPToBSQ(ImageVersionTable):
                          check_generated_files=False,
                          original_properties_table=original_properties_table)
 
-    def version(self, input_path, output_path, row):
+    def version(self, input_path: str, output_path: str, row: pd.Series) -> None:
         if input_path.endswith(f".{self.dataset_files_extension}"):
             output_path = output_path[:-4] + ".raw"
         dump_array_bsq(load_array(file_or_path=input_path,
@@ -587,10 +600,10 @@ class QuantizedImageVersion(ImageVersionTable):
     """
     dataset_files_extension = "raw"
 
-    def __init__(self, version_base_dir, qstep,
-                 original_base_dir=None, csv_support_path=None,
-                 check_generated_files=True,
-                 original_properties_table=None):
+    def __init__(self, version_base_dir: str, qstep: int,
+                 original_base_dir: str | None = None, csv_support_path: str | None = None,
+                 check_generated_files: bool = True,
+                 original_properties_table: sets.FilePropertiesTable | None = None) -> None:
         """
         :param version_base_dir: path to the versioned base directory
           (versioned directories preserve names and structure within
@@ -622,7 +635,7 @@ class QuantizedImageVersion(ImageVersionTable):
                                    original_properties_table=original_properties_table)
         self.qstep = qstep
 
-    def version(self, input_path, output_path, row):
+    def version(self, input_path: str, output_path: str, row: pd.Series) -> None:
         """Apply uniform quantization and store the results.
         """
         img = load_array_bsq(file_or_path=input_path, image_properties_row=row)
@@ -640,11 +653,11 @@ class DivisibleSizeVersion(ImageVersionTable):
     """
 
     def __init__(self,
-                 version_base_dir,
-                 dimension_size_multiple,
-                 original_base_dir=None,
-                 csv_support_path=None,
-                 original_properties_table=None):
+                 version_base_dir: str,
+                 dimension_size_multiple: int,
+                 original_base_dir: str | None = None,
+                 csv_support_path: str | None = None,
+                 original_properties_table: sets.FilePropertiesTable | None = None) -> None:
         """
         :param version_base_dir: path to the versioned base directory
           (versioned directories preserve names and structure within
@@ -672,7 +685,7 @@ class DivisibleSizeVersion(ImageVersionTable):
         assert dimension_size_multiple > 0, dimension_size_multiple
         self.dimension_size_multiple = dimension_size_multiple
 
-    def version(self, input_path, output_path, row):
+    def version(self, input_path: str, output_path: str, row: pd.Series) -> None:
         img = enb.isets.load_array_bsq(file_or_path=input_path)
         width, height, component_count = img.shape
         if min(height, width) < self.dimension_size_multiple:
@@ -709,11 +722,11 @@ class ReindexedVersion(ImageVersionTable):
     """
 
     def __init__(self,
-                 version_base_dir,
-                 width_bytes,
-                 version_name="reindex",
-                 original_base_dir=None, csv_support_path=None,
-                 original_properties_table=None):
+                 version_base_dir: str,
+                 width_bytes: int,
+                 version_name: str = "reindex",
+                 original_base_dir: str | None = None, csv_support_path: str | None = None,
+                 original_properties_table: sets.FilePropertiesTable | None = None) -> None:
         """       
         :param version_base_dir: path to the output dir where the versioned data is to be stored
         :param width_bytes: number of bytes per output index
@@ -728,7 +741,7 @@ class ReindexedVersion(ImageVersionTable):
         assert width_bytes in [1, 2, 4], f"Invalid output index word width in bytes"
         self.width_bytes = width_bytes
 
-    def get_reindex_path(self, input_path):
+    def get_reindex_path(self, input_path: str) -> str:
         """Return the path of the reindexed version of input_path, assuming that it is written in the same
         form as original_base_dir: it is in the same place of the version dir as input_path is in the original dir
         (only the leading original_base_dir is replaced), with the data type tag of its name replaced
@@ -736,7 +749,7 @@ class ReindexedVersion(ImageVersionTable):
         return self.reindexed_name_path(
             sets._replace_base_dir(input_path, self.original_base_dir, self.version_base_dir))
 
-    def reindexed_name_path(self, versioned_path):
+    def reindexed_name_path(self, versioned_path: str) -> str:
         """Replace the first data type tag in the name of versioned_path (as a whole token, delimited by
         non-alphanumeric characters or the ends of the name) with the tag of the output indices."""
         name = os.path.basename(versioned_path)
@@ -747,7 +760,7 @@ class ReindexedVersion(ImageVersionTable):
             os.path.dirname(versioned_path),
             name[:match.start()] + f"u{8 * self.width_bytes}be" + name[match.end():])
 
-    def version(self, input_path, output_path, row):
+    def version(self, input_path: str, output_path: str, row: pd.Series) -> None:
         # Load data and reindex it
         array = load_array_bsq(file_or_path=input_path, image_properties_row=row)
         reindex_array = np.zeros(shape=array.shape, dtype=f">u{self.width_bytes}")
@@ -770,9 +783,9 @@ class ReindexedVersion(ImageVersionTable):
                          unique_values=str(list(unique_values)))))
 
 
-def load_array(file_or_path, image_properties_row=None,
-               width=None, height=None, component_count=None, dtype=None,
-               order="bsq"):
+def load_array(file_or_path: str | os.PathLike | IO[bytes], image_properties_row: _Row | None = None,
+               width: int | None = None, height: int | None = None, component_count: int | None = None,
+               dtype: DTypeLike | None = None, order: str = "bsq") -> np.ndarray:
     """Load a numpy array indexed by [x,y,z] from file_or_path using
     the geometry information in image_properties_row.
 
@@ -861,8 +874,9 @@ def load_array(file_or_path, image_properties_row=None,
         f"Invalid order {repr(order)}. It must be 'bsq', 'bil' or 'bip'.")
 
 
-def load_array_bsq(file_or_path, image_properties_row=None,
-                   width=None, height=None, component_count=None, dtype=None):
+def load_array_bsq(file_or_path: str | os.PathLike | IO[bytes], image_properties_row: _Row | None = None,
+                   width: int | None = None, height: int | None = None, component_count: int | None = None,
+                   dtype: DTypeLike | None = None) -> np.ndarray:
     """Load an array in BSQ order. See `enb.isets.load_array`.
     """
     # pylint: disable=too-many-arguments
@@ -873,8 +887,9 @@ def load_array_bsq(file_or_path, image_properties_row=None,
                       dtype=dtype, order="bsq")
 
 
-def load_array_bil(file_or_path, image_properties_row=None,
-                   width=None, height=None, component_count=None, dtype=None):
+def load_array_bil(file_or_path: str | os.PathLike | IO[bytes], image_properties_row: _Row | None = None,
+                   width: int | None = None, height: int | None = None, component_count: int | None = None,
+                   dtype: DTypeLike | None = None) -> np.ndarray:
     """Load an array in BIL order. See `enb.isets.load_array`.
     """
     # pylint: disable=too-many-arguments
@@ -885,8 +900,9 @@ def load_array_bil(file_or_path, image_properties_row=None,
                       dtype=dtype, order="bil")
 
 
-def load_array_bip(file_or_path, image_properties_row=None,
-                   width=None, height=None, component_count=None, dtype=None):
+def load_array_bip(file_or_path: str | os.PathLike | IO[bytes], image_properties_row: _Row | None = None,
+                   width: int | None = None, height: int | None = None, component_count: int | None = None,
+                   dtype: DTypeLike | None = None) -> np.ndarray:
     """Load an array in BIP order. See `enb.isets.load_array`.
     """
     # pylint: disable=too-many-arguments
@@ -897,7 +913,8 @@ def load_array_bip(file_or_path, image_properties_row=None,
                       dtype=dtype, order="bip")
 
 
-def dump_array(array, file_or_path, mode="wb", dtype=None, order="bsq"):
+def dump_array(array: np.ndarray, file_or_path: str | os.PathLike | IO[bytes], mode: str = "wb",
+               dtype: DTypeLike | None = None, order: str = "bsq") -> None:
     """Dump a raw array array indexed in [x,y,z] order into BSQ, BIL or BIP
     order. BSQ is the concatenation of each component (z axis),
     each component in raster order. Parent folders are created if not already
@@ -952,7 +969,8 @@ def dump_array(array, file_or_path, mode="wb", dtype=None, order="bsq"):
         file_or_path.close()
 
 
-def dump_array_bsq(array, file_or_path, mode="wb", dtype=None):
+def dump_array_bsq(array: np.ndarray, file_or_path: str | os.PathLike | IO[bytes], mode: str = "wb",
+                   dtype: DTypeLike | None = None) -> None:
     """Dump a 2D of 3D numpy array into a raw file format using band sequential (BSQ)
     sample ordering. See :meth:`enb.isets.dump_array` for more details.
     """
@@ -960,7 +978,8 @@ def dump_array_bsq(array, file_or_path, mode="wb", dtype=None):
                       mode=mode, dtype=dtype, order="bsq")
 
 
-def dump_array_bil(array, file_or_path, mode="wb", dtype=None):
+def dump_array_bil(array: np.ndarray, file_or_path: str | os.PathLike | IO[bytes], mode: str = "wb",
+                   dtype: DTypeLike | None = None) -> None:
     """Dump a 2D of 3D numpy array into a raw file format using band interleaved line (BIL)
     sample ordering. See :meth:`enb.isets.dump_array` for more details.
     """
@@ -968,7 +987,8 @@ def dump_array_bil(array, file_or_path, mode="wb", dtype=None):
                       mode=mode, dtype=dtype, order="bil")
 
 
-def dump_array_bip(array, file_or_path, mode="wb", dtype=None):
+def dump_array_bip(array: np.ndarray, file_or_path: str | os.PathLike | IO[bytes], mode: str = "wb",
+                   dtype: DTypeLike | None = None) -> None:
     """Dump a 2D of 3D numpy array into a raw file using band interleaved pixel (BIP)
     sample ordering. See :meth:`enb.isets.dump_array` for more details.
     """
@@ -976,7 +996,7 @@ def dump_array_bip(array, file_or_path, mode="wb", dtype=None):
                       mode=mode, dtype=dtype, order="bip")
 
 
-def iproperties_row_to_numpy_dtype(image_properties_row):
+def iproperties_row_to_numpy_dtype(image_properties_row: _Row) -> str:
     """Return a string that identifies the most simple numpy dtype needed
     to represent an image with properties as defined in
     image_properties_row
@@ -990,7 +1010,7 @@ def iproperties_row_to_numpy_dtype(image_properties_row):
         + str(image_properties_row["bytes_per_sample"])
 
 
-def iproperties_row_to_sample_type_tag(image_properties_row):
+def iproperties_row_to_sample_type_tag(image_properties_row: _Row) -> str:
     """Return a sample type name tag as recognized by isets (e.g., u16be),
     given an object similar to an ImageGeometryTable row.
     """
@@ -1003,7 +1023,7 @@ def iproperties_row_to_sample_type_tag(image_properties_row):
         + ("be" if image_properties_row["big_endian"] else "le")
 
 
-def iproperties_row_to_geometry_tag(image_properties_row):
+def iproperties_row_to_geometry_tag(image_properties_row: _Row) -> str:
     """Return an image geometry name tag recognized by isets (e.g., 3x600x800
     for an 800x600, 3 component image),
     given an object similar to an ImageGeometryTable row.
@@ -1013,8 +1033,8 @@ def iproperties_row_to_geometry_tag(image_properties_row):
            f"x{image_properties_row['width']}"
 
 
-def iproperties_to_name_tag(width, height, component_count, big_endian,
-                            bytes_per_sample, signed):
+def iproperties_to_name_tag(width: int, height: int, component_count: int, big_endian: bool,
+                            bytes_per_sample: int, signed: bool) -> str:
     """Return a full name tag (including sample type and dimension information),
     recognized by isets.
     """
