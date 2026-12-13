@@ -3,7 +3,8 @@
 
 The persistence of a table is a folder that contains immutable *block files* (Apache Parquet, zstd) and a small
 *manifest* (`_manifest.json`) that lists the live block files. Rows are stored in the order in which they were added,
-in blocks of at most `block_rows` rows (2**15 by default, so that files stay small enough to be synced by e.g. Dropbox).
+in blocks of at most `block_rows` rows (2**15 by default) and of about `MAX_BLOCK_BYTES` bytes, so that files stay
+small enough to be synced by e.g. Dropbox. Neighbouring blocks that are small enough to be one are joined.
 
 Principles:
 
@@ -74,7 +75,7 @@ MANIFEST_NAME = "_manifest.json"
 LOCK_NAME = "_writer.lock"
 #: Default maximum number of rows of a block
 DEFAULT_BLOCK_ROWS = 2 ** 15
-#: A written block larger than this is split, and the maximum rows per block lowered accordingly
+#: A written block larger than this is split (unless it holds one row), and neighbouring smaller ones are joined
 MAX_BLOCK_BYTES = 4 * 1024 ** 2
 #: Decoded blocks kept in memory (the most recently used ones), so that consecutive chunks that read the same stored block
 #: do not decode it again
@@ -483,11 +484,6 @@ class ParquetStore:
         manifest = self._refresh()
         return manifest.get("csv_export_version") if manifest else None
 
-    def effective_block_rows(self) -> int:
-        manifest = self._refresh()
-        limit = manifest.get("block_rows") if manifest else None
-        return min(self.block_rows, limit) if limit else self.block_rows
-
     def block_path(self, entry: Mapping[str, Any]) -> str:
         return os.path.join(self.folder, entry["file"])
 
@@ -766,29 +762,71 @@ class ParquetStore:
         finally:
             os.close(file_descriptor)
 
-    def _write_blocks(self, table: pa.Table, new_files: list[str],
-                      limits: dict[str, int]) -> list[tuple[dict[str, Any], pa.Table]]:
-        """Write the rows of table as blocks of at most the effective block rows (lowered, and recorded in
-        limits["block_rows"], if a block turns out larger than MAX_BLOCK_BYTES). Return the pairs (new entry, table)."""
+    def _write_blocks(self, table: pa.Table, new_files: list[str]) -> list[tuple[dict[str, Any], pa.Table]]:
+        """Write the rows of table as blocks of at most `block_rows` rows and MAX_BLOCK_BYTES bytes (a row that is larger
+        on its own makes a block). The number of rows per block follows the size of the rows, up and down: a large row
+        does not make the blocks that come after it smaller. Return the pairs (new entry, table)."""
         entries = []   # (entry, table)
-        cap = min(limits["block_rows"], self.block_rows)
+        cap = self.block_rows
         start = 0
         while start < table.num_rows:
             piece = table.slice(start, cap)
             while True:
                 entry = self._write_file(piece)
                 new_files.append(entry["file"])
+                fitting_rows = max(1, int(piece.num_rows * MAX_BLOCK_BYTES / entry["bytes"] * 0.9))
                 if entry["bytes"] <= MAX_BLOCK_BYTES or piece.num_rows <= 1:
                     break
-                # Too large: use fewer rows per block (also for the next blocks)
                 os.remove(os.path.join(self.folder, entry["file"]))
                 new_files.remove(entry["file"])
-                cap = max(1, int(piece.num_rows * MAX_BLOCK_BYTES / entry["bytes"] * 0.9))
-                limits["block_rows"] = min(limits["block_rows"], cap)
-                piece = table.slice(start, cap)
+                piece = table.slice(start, min(fitting_rows, piece.num_rows - 1))
             entries.append((entry, piece))
             start += piece.num_rows
+            cap = min(self.block_rows, fitting_rows)
         return entries
+
+    def _join_small_blocks(self, entries: list[dict[str, Any]], new_files: list[str],
+                           obsolete: list[str]) -> tuple[list[dict[str, Any]], list[tuple[dict[str, Any], pa.Table]]]:
+        """Rewrite each run of neighbouring blocks that fit in one as one block (the order of the rows does not change).
+
+        Return the entries of the table and the pairs (new entry, table) that were written; the files that are not used
+        any more are added to `obsolete`.
+        """
+        target = 0.9 * MAX_BLOCK_BYTES
+        # The size of a very small file is mostly its own description: what such files take once joined is measured
+        # on the ones already joined
+        small, ratio = MAX_BLOCK_BYTES // 8, 1.0
+        joined, written = [], []
+        start = 0
+        while start < len(entries):
+            end, rows, size = start, 0, 0.0
+            while end < len(entries):
+                entry = entries[end]
+                estimate = entry["bytes"] * (ratio if entry["bytes"] < small else 1.0)
+                if end > start and (size + estimate > target or rows + entry["rows"] > self.block_rows):
+                    break
+                end, rows, size = end + 1, rows + entry["rows"], size + estimate
+            group = entries[start:end]
+            start = end
+            if len(group) == 1:
+                joined.extend(group)
+                continue
+            # Read without filling the cache: there can be very many of them
+            tables = [self._block_cache[entry["file"]] if entry["file"] in self._block_cache
+                      else pq.read_table(self.block_path(entry)) for entry in group]
+            table = pa.concat_tables(tables).combine_chunks()
+            pieces = self._write_blocks(table, new_files)
+            joined.extend(entry for entry, _ in pieces)
+            written.extend(pieces)
+            obsolete.extend(entry["file"] for entry in group)
+            if all(entry["bytes"] < small for entry in group):
+                ratio = min(1.0, sum(entry["bytes"] for entry, _ in pieces) / sum(entry["bytes"] for entry in group))
+        return joined, written
+
+    def compact(self) -> None:
+        """Join the neighbouring small block files of the table. Every :meth:`commit` does it too."""
+        if self.exists():
+            self.commit(self.columns)
 
     def _publish(self, manifest: dict[str, Any]) -> None:
         """Atomically make `manifest` the live manifest."""
@@ -895,8 +933,6 @@ class ParquetStore:
             arrays.extend(cast_array(table[c], table_kinds[c], new_kinds[c]) for c in columns)
             return pa.table(arrays, names=[key_column] + columns)
 
-        limits = dict(block_rows=min(self.block_rows, old.get("block_rows") or self.block_rows)
-                      if old else self.block_rows)
         last_id = len(old_blocks) - 1
         new_files, new_entries, obsolete = [], [], []
         written = []   # (entry, table) of the blocks written, in order
@@ -904,7 +940,7 @@ class ParquetStore:
 
         def write(table: pa.Table) -> None:
             table = table.combine_chunks()
-            for entry, piece in self._write_blocks(table, new_files, limits):
+            for entry, piece in self._write_blocks(table, new_files):
                 new_entries.append(entry)
                 written.append((entry, piece))
 
@@ -945,6 +981,7 @@ class ParquetStore:
                 obsolete.append(entry["file"])
             if len(appends) > 0 and not old_blocks:
                 write(aligned(append_table, append_kinds))
+            new_entries, joined = self._join_small_blocks(new_entries, new_files, obsolete)
             self._fault("blocks_written")
         except BaseException:
             self._delete_files(new_files)
@@ -961,7 +998,6 @@ class ParquetStore:
                         key_column=key_column, columns=columns,
                         kinds={c: new_kinds[c] for c in columns},
                         nulls=nulls,
-                        block_rows=limits["block_rows"] if limits["block_rows"] < self.block_rows else None,
                         blocks=new_entries,
                         csv_export_version=old.get("csv_export_version") if old else None)
         try:
@@ -982,8 +1018,9 @@ class ParquetStore:
             if new_entries else []
         for name in obsolete:
             self._block_cache.pop(name, None)
-        if written and new_entries and written[-1][0] is new_entries[-1]:
-            self._cache_block(written[-1][0]["file"], written[-1][1])
+        for entry, table in written + joined:
+            if entry is new_entries[-1]:
+                self._cache_block(entry["file"], table)
 
     def _manifest_is(self, manifest: Mapping[str, Any]) -> bool:
         """True if the manifest on disk is the given one (a swap that raised after os.replace)."""
@@ -1123,7 +1160,6 @@ class ParquetStore:
 
         # Pass 2: write the blocks
         text_dtypes = {key_column: str, **{c: str for c, k in kinds.items() if k in (KIND_STRING, KIND_BINARY)}}
-        limits = dict(block_rows=self.block_rows)
         new_files, entries = [], []
         nulls = {c: 0 for c in columns}
         row_number = 0
@@ -1151,14 +1187,13 @@ class ParquetStore:
                     nulls[column] += array.null_count
                     arrays.append(array)
                 table = pa.table(arrays, names=[key_column] + columns)
-                for entry, _ in self._write_blocks(table, new_files, limits):
+                for entry, _ in self._write_blocks(table, new_files):
                     entries.append(entry)
             self._fault("blocks_written")
         except BaseException:
             self._delete_files(new_files)
             raise
         manifest = dict(version=1, key_column=key_column, columns=columns, kinds=kinds, nulls=nulls,
-                        block_rows=limits["block_rows"] if limits["block_rows"] < self.block_rows else None,
                         blocks=entries, csv_export_version=1)
         self._publish(manifest)
         self._pos = self._starts = None

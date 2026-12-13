@@ -2,6 +2,9 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Fix (stored results, one file per row):** a row larger than a result file may be (4 MB) lowered the rows per file
+  of its table for good, down to one. The rows per file now follow the size of the rows, and neighbouring small files
+  are joined at each save (stores that are split already are regrouped the next time they are written).
 - **Plain tables and `enb.Analysis`:** `dataset=` also takes any collection of values (`MyTable(dataset=range(2, 100))`),
   and `enb.Analysis(table)` works for a plain table, also right after `table.get_df(target_indices=...)`.
 - **BREAKING CHANGE (module layout and class names; stored results are kept):** the modules were reorganized into packages and three classes were renamed. The former names are gone, with no aliases (the other entries of this version use them). Stored results are loaded as before: nothing is computed again, and no other class was renamed (persistence folders are named after the table classes). Importing `enb` is enough to use any public name below.
