@@ -74,9 +74,11 @@ atexit.register(shutdown_pool)
 def parallel(*args, **kwargs) -> Callable[[Callable], Any]:
     """Decorator for methods intended to run in parallel.
 
-    When ray is available, the .remote() call is performed on the ray
+    When a ray cluster is selected, the .remote() call is performed on the ray
     decorated function. When it is not, a fallback parallelization method is
-    used.
+    used. This is decided in each call to `start`, so that it follows
+    enb.config.options.ssh_cluster_csv_path also if it changes after the
+    function is decorated, and each id is collected by the engine that made it.
 
     To run a parallel method `f`, call `f.start` with the arguments you want
     to pass to f. An id object is returned immediately. The result can then
@@ -86,9 +88,34 @@ def parallel(*args, **kwargs) -> Callable[[Callable], Any]:
     variables. The main exception is enb.config.options, which can be read
     from parallel calls.
     """
-    if _ray.is_ray_enabled():
-        return _ray.parallel_decorator(*args, **kwargs)
-    return fallback_parallel_decorator(*args, **kwargs)
+    def wrapper(fun: F) -> F:
+        fun.start = _Starter(fun, args, kwargs)
+        return fun
+
+    return wrapper
+
+
+class _Starter:
+    """The `start` attribute of a function decorated with :func:`parallel`: it starts a call with ray or in the local
+    pool, whichever is selected at that moment."""
+
+    def __init__(self, fun: Callable, decorator_args: tuple, decorator_kwargs: dict[str, Any]) -> None:
+        self.fun, self.decorator_args, self.decorator_kwargs = fun, decorator_args, decorator_kwargs
+        self._ray_start = None  # made on first use
+
+    def __call__(self, *args, **kwargs):
+        if _ray.is_ray_enabled():
+            if self._ray_start is None:
+                self._ray_start = _ray.parallel_decorator(*self.decorator_args, **self.decorator_kwargs)(self.fun).start
+            return self._ray_start(*args, **kwargs)
+        # Where and how to run the task, only meaningful with ray
+        kwargs.pop("_ray_resources", None)
+        kwargs.pop("_ray_shared", None)
+        return FallbackFuture(fun=self.fun, args=args, kwargs=kwargs)
+
+    def __getstate__(self) -> dict[str, Any]:
+        # A function defined in a script is sent to the workers with its attributes
+        return dict(self.__dict__, _ray_start=None)
 
 
 def get(ids: Sequence, **kwargs) -> list:
@@ -97,7 +124,10 @@ def get(ids: Sequence, **kwargs) -> list:
     If timeout is part of kwargs, at most those many seconds are waited.
     Otherwise, this is a blocking call.
     """
-    if _ray.is_ray_enabled():
+    if _ray.is_ray_id(ids):  # ray also takes a single one
+        return _ray.get(ids, **kwargs)
+    ids = list(ids)
+    if _are_ray_ids(ids):
         return _ray.get(ids, **kwargs)
     return fallback_get(ids, **kwargs)
 
@@ -107,9 +137,15 @@ def get_completed_pending_ids(ids: Sequence, timeout: float = 0) -> tuple[list, 
     first one with the input ids that are ready, and the second one with the
     input ids that are not.
     """
-    if _ray.is_ray_enabled():
+    ids = list(ids)
+    if _are_ray_ids(ids):
         return _ray.get_completed_pending_ids(ids, timeout=timeout)
     return fallback_get_completed_pending_ids(ids, timeout=timeout)
+
+
+def _are_ray_ids(ids: Sequence) -> bool:
+    """True if the ids returned by `start` calls are those of ray."""
+    return bool(ids) and _ray.is_ray_id(ids[0])
 
 
 class FallbackFuture:
@@ -145,20 +181,6 @@ class FallbackFuture:
 
     def __hash__(self) -> int:
         return hash(self.current_id)
-
-
-def fallback_parallel_decorator(*decorator_args, **decorator_kwargs) -> Callable[[Callable], Any]:
-    """Decorator for methods intended to run in parallel in the local machine.
-    """
-
-    # pylint: disable=unused-argument
-
-    def wrapper(fun: F) -> F:
-        fun.start = lambda *_args, **_kwargs: FallbackFuture(
-            fun=fun, args=_args, kwargs=_kwargs)
-        return fun
-
-    return wrapper
 
 
 def fallback_get(ids: Iterable[FallbackFuture], **kwargs) -> list:

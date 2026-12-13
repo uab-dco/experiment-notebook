@@ -2,6 +2,10 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Fix (cluster selected or deselected by the script):** setting `enb.config.options.ssh_cluster_csv_path` after
+  `import enb` (e.g., to `None` to run on this computer a script whose `enb.ini` selects a cluster) failed with
+  `AttributeError: 'ray.ObjectRef' object has no attribute 'ready'`. Whether rows go to ray or to the local pool is now
+  decided when they are started, and their results are collected by the engine that computes them.
 - **New (progress box, `-vv`: rows computed by each host):** the line of each host (this computer, and each node of a
   ray cluster) shows how many rows it has computed, and once done also their share of all the computed rows and the
   average time of one there (`Rows: 600 (75%) | 1.2s/row`), to compare the computers. Rows loaded from persistence are

@@ -54,7 +54,7 @@ class SecondColumnTable(DispatchTable):
 class TestDispatch(unittest.TestCase):
     def test_serialized_context_flag(self):
         # ray is not enabled in the test battery, so the local engine path is used
-        self.assertEqual(enb.tables.table._SERIALIZE_ROW_CONTEXT_ONCE, not enb.parallel.is_ray_enabled())
+        self.assertEqual(enb.tables.table._serialize_row_context_once(), not enb.parallel.is_ray_enabled())
 
     def test_rows_and_fresh_copies(self):
         global GLOBAL_OFFSET

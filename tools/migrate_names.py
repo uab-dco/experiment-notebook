@@ -63,7 +63,7 @@ NAMES = {
         "enb.tables._chunks": ("AdaptiveChunker MAX_ADAPTIVE_CHUNK_SIZE _FinishedRowSaver _chunk_size_deprecation_warned "
             "_progress_activity get_default_workers iter_chunks resolve_chunking"),
         "enb.tables.keys": "_NUMPY_NUMBER_IN_LOC _key_elements _plain_key_value",
-        "enb.tables.table": ("SLOW_STEP_MIN_ROWS _SERIALIZE_ROW_CONTEXT_ONCE _TableRegistry _declared_tables _index_path "
+        "enb.tables.table": ("SLOW_STEP_MIN_ROWS _TableRegistry _declared_tables _index_path "
             "_persistence_scope_depths _select_loaded_rows _serialize_row_context _set_cohort_column "
             "_write_row_context_file parallel_compute_one_row parallel_compute_one_row_serialized "
             "with_persistence_scope"),
@@ -185,7 +185,7 @@ NAMES = {
     },
     "enb.parallel": {
         "enb.parallel": ("FallbackFuture ProgressiveGetter fallback_get fallback_get_completed_pending_ids fallback_init "
-            "fallback_parallel_decorator get get_completed_pending_ids init parallel parallel_fix_dill_crash "
+            "get get_completed_pending_ids init parallel parallel_fix_dill_crash "
             "share shutdown_pool"),
     },
     "enb.parallel_ray": {

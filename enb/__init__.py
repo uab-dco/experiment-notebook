@@ -155,15 +155,16 @@ if not _parallel_ray.is_parallel_process():
         _project_root = config.aoptions.resolve_project_root(config.options.project_root)
         _os.chdir(_project_root if _os.path.isdir(_project_root) else calling_script_dir)
 
+    # A script may select (or deselect) a cluster after importing enb, so these two are needed in any case:
+    # ray is stopped at exit if it was started, and the list of modules loaded so far is passed to any possible
+    # ray remote nodes so that they don't attempt to load them again.
+    _atexit.register(_parallel_ray.stop_ray)
+    # pylint: disable=protected-access
+    config.options._initial_module_names = list(
+        m.__name__ for m in _sys.modules.values() if
+        hasattr(m, "__name__"))
     if _parallel_ray.is_ray_enabled():
         logger.info(f"Using ray for parallelization (CPU limit: {config.options.cpu_limit})\n")
-        _atexit.register(_parallel_ray.stop_ray)
-        # The list of modules loaded so far passed to any possible ray remote
-        # nodes so that they don't attempt to load them again.
-        # pylint: disable=protected-access
-        config.options._initial_module_names = list(
-            m.__name__ for m in _sys.modules.values() if
-            hasattr(m, "__name__"))
     else:
         logger.info(f"Using pathos for parallelization (CPU limit: {config.options.cpu_limit})\n")
 

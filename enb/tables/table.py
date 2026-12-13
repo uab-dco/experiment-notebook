@@ -1884,7 +1884,7 @@ class Table(metaclass=MetaTable):
 
         with _progress_activity(progress_tracker, enb._console.reporting.Status.PREPARING, f"{len(target_indices)} rows"):
             # Start computation of new and updated rows in parallel_decorator
-            if _SERIALIZE_ROW_CONTEXT_ONCE:
+            if _serialize_row_context_once():
                 # The table and its column functions are serialized once for all rows,
                 # instead of once per row (which dominated the run time with cheap columns).
                 # Workers still deserialize a fresh copy for every row, as before.
@@ -2792,11 +2792,11 @@ def parallel_compute_one_row(atable_instance: Table, filtered_df: pd.DataFrame, 
         overwrite=overwrite))
 
 
-#: True if rows are computed with the local (fallback) engine, which serializes every
-#: task argument with dill. In that case the row computation context (the table and its
-#: column functions) is serialized once per chunk instead of once per row.
-#: This uses the same decision that enb.parallel.parallel() makes when decorating.
-_SERIALIZE_ROW_CONTEXT_ONCE = not enb.parallel._ray.is_ray_enabled()
+def _serialize_row_context_once() -> bool:
+    """True if rows are computed with the local (fallback) engine, which serializes every task argument with dill. In
+    that case the row computation context (the table and its column functions) is serialized once per chunk instead
+    of once per row. This is the decision that the `start` of a parallel function makes when it is called."""
+    return not enb.parallel._ray.is_ray_enabled()
 
 
 def _write_row_context_file(serialized_context: bytes) -> tuple[str, str] | tuple[None, None]:

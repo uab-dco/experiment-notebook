@@ -685,6 +685,11 @@ def parallel_decorator(*args, **kwargs) -> Callable[[Callable], Any]:
     return ray_remote_wrapper
 
 
+def is_ray_id(value: object) -> bool:
+    """True if `value` is the id returned by ray for a task."""
+    return _ray_present and isinstance(value, ray.ObjectRef)
+
+
 def get(ids: Sequence, **kwargs) -> list:
     """Call ray's get method with the given arguments.
     """
