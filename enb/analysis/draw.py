@@ -20,6 +20,7 @@ import matplotlib
 import matplotlib.cm
 import matplotlib.lines
 import matplotlib.patches
+import matplotlib.path
 import matplotlib.patheffects
 import matplotlib.ticker
 import matplotlib.transforms
@@ -270,6 +271,69 @@ class ScatterData(PlottableData2D):
                      **self._plot_kwargs())
         self.render_axis_labels(axes=axes)
         if self.label is not None and self.legend_column_count != 0:
+            self.render_legend(axes=axes)
+
+
+class _DotBlocks(PlottableData2D):
+    """The dots of a scatter plot whose rows fall on the same spots (true/false values, labels, positions or keys):
+    each spot shows a block of dots, five per line, one dot per row (or per `rows_per_dot` rows, with a partly filled
+    dot for the remainder), and the number of rows of the spot is written beside it. All dots have the same size.
+    """
+    dots_per_line = 5
+    #: Diameter of a dot, and distance between the centers of two dots, in points
+    dot_size = 4.2
+    dot_step = 5.4
+
+    def __init__(self, x_values: _Values, y_values: _Values, counts: Sequence[int], starts: Sequence[int],
+                 totals: Sequence[int], slots: Sequence[int], written: Sequence[bool], rows_per_dot: int = 1,
+                 **kwargs) -> None:
+        """
+        :param x_values: x of each spot
+        :param y_values: y of each spot
+        :param counts: rows of this element (i.e., of its group) in each spot
+        :param starts: first dot of each spot's block that belongs to this element
+        :param totals: rows of each spot, of all groups
+        :param slots: dots of each spot's block, of all groups
+        :param written: True in the spots where this element writes the total
+        """
+        # pylint: disable=too-many-arguments
+        super().__init__(x_values=list(x_values), y_values=list(y_values), **kwargs)
+        self.counts, self.starts, self.totals = list(counts), list(starts), list(totals)
+        self.slots, self.written, self.rows_per_dot = list(slots), list(written), rows_per_dot
+
+    def render(self, axes: _Axes | None = None) -> None:
+        # pylint: disable=too-many-locals
+        axes = plt.gca() if axes is None or axes is plt else axes
+        color = self.color if self.color is not None else "C0"
+        dots: dict[tuple[float, float, float], list] = {}
+        for x, y, count, start, total, slots, written in zip(self.x_values, self.y_values, self.counts, self.starts,
+                                                             self.totals, self.slots, self.written):
+            used = min(slots, self.dots_per_line)
+            line_count = math.ceil(slots / self.dots_per_line)
+            for index in range(math.ceil(count / self.rows_per_dot)):
+                line, column = divmod(start + index, self.dots_per_line)
+                fraction = min(1.0, (count - index * self.rows_per_dot) / self.rows_per_dot)
+                offset = ((column - (used - 1) / 2) * self.dot_step, ((line_count - 1) / 2 - line) * self.dot_step)
+                dots.setdefault((*offset, fraction), []).append((x, y))
+            if written:
+                axes.annotate(str(total), xy=(x, y), xytext=((used - 1) / 2 * self.dot_step + self.dot_size, 0),
+                              textcoords="offset points", ha="left", va="center", fontsize="x-small")
+        area = self.dot_size ** 2
+        for (x_offset, y_offset, fraction), points in dots.items():
+            transform = matplotlib.transforms.offset_copy(axes.transData, fig=axes.figure, x=x_offset, y=y_offset,
+                                                          units="points")
+            x_values, y_values = zip(*points)
+            if fraction >= 1:
+                axes.scatter(x_values, y_values, s=area, marker="o", color=color, linewidths=0, transform=transform,
+                             zorder=3)
+            else:
+                # An empty dot with the filled part that corresponds to the rows that it stands for
+                axes.scatter(x_values, y_values, s=area, marker="o", facecolors="none", edgecolors=color,
+                             linewidths=0.6, transform=transform, zorder=3)
+                axes.scatter(x_values, y_values, s=area, marker=matplotlib.path.Path.wedge(90 - 360 * fraction, 90),
+                             color=color, linewidths=0, transform=transform, zorder=3)
+        if self.label is not None and self.legend_column_count != 0:
+            axes.scatter([], [], s=area, marker="o", color=color, label=self.label)
             self.render_legend(axes=axes)
 
 
@@ -2860,6 +2924,8 @@ def _update_ticks_and_grid(column_properties: ColumnProperties, combine_groups: 
             plt.minorticks_on()
             plt.tick_params(which="minor", bottom=False)
             subgrid_axis = "y"
+        else:
+            plt.tick_params(which="minor", bottom=False, left=False)
 
         plt.tick_params(which="both", direction=tick_direction)
 

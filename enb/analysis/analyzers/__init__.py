@@ -8,3 +8,4 @@ from .dict_numeric import DictNumericAnalyzer, DictNumericSummary, HistogramKeyB
 from .colormap import ScalarNumeric2DAnalyzer, ScalarNumeric2DSummary
 from .surface import ScalarNumeric3DAnalyzer, ScalarNumeric3DSummary
 from .joint import ScalarNumericJointAnalyzer, ScalarNumericJointSummary
+from .values import CellValueAnalyzer

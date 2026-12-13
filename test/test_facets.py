@@ -400,7 +400,7 @@ class TestDeclarativeFacets(unittest.TestCase):
 
     def test_line_with_facets(self):
         analysis = self.run_analysis(
-            enb.analysis.Line("rate", "psnr", group_by="codec", facet_by="corpus", facet_columns=3, modify=self.modify),
+            enb.analysis.Line("rate", "psnr", group_by="codec", facet_by="corpus", facet_columns=3, extra=enb.analysis.Custom(self.modify)),
             style="ieee")
         calls = sorted(self.calls(), key=lambda c: c["title"])
         self.assertEqual(["(a) corpus = corp0", "(b) corpus = corp1", "(c) corpus = corp2"],
@@ -411,7 +411,7 @@ class TestDeclarativeFacets(unittest.TestCase):
 
     def test_boxplot_where_and_baseline(self):
         spec = enb.analysis.Boxplot("rate", group_by="codec", facet_by="corpus", where="corpus != 'corp1'",
-                           baseline="codec0", modify=self.modify, fig_width=3.5, facet_columns=1)
+                           baseline="codec0", extra=enb.analysis.Custom(self.modify), fig_width=3.5, facet_columns=1)
         self.run_analysis(spec, style="ieee")
         calls = sorted(self.calls(), key=lambda c: c["title"])
         self.assertEqual(["(a) corpus = corp0", "(b) corpus = corp2"], [c["title"] for c in calls])
@@ -422,7 +422,7 @@ class TestDeclarativeFacets(unittest.TestCase):
         self.df["rate_dict"] = [dict(a=1.0, b=2.0)] * len(self.df)
         for spec in (enb.analysis.Scatter("rate", "psnr", group_by="codec", facet_by="corpus"),
                      enb.analysis.Histogram("rate", group_by="codec", facet_by="corpus"),
-                     enb.analysis.DictLine("d", group_by="codec", facet_by="corpus", key_to_x=dict(a=1, b=2, c=3))):
+                     enb.analysis.Line("d", group_by="codec", facet_by="corpus", key_to_x=dict(a=1, b=2, c=3))):
             self.assertEqual("corpus", spec.facet_by)
         self.assertIsNone(enb.analysis.Line("rate", "psnr").facet_by)
 

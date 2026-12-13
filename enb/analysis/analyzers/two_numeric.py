@@ -467,17 +467,22 @@ class TwoNumericSummary(ScalarNumericSummary):
 
         plds_this_case = []
         if render_mode == "scatter":
-            plds_this_case.append(draw.ScatterData(
-                x_values=[row[f"{x_column_name}_avg"]],
-                y_values=[row[f"{y_column_name}_avg"]],
-                alpha=_self.analyzer.main_alpha,
-                marker_size=5 * _self.analyzer.main_marker_size))
+            # A plot declared without standard deviations is one point per row, without the average
+            average = _self.analyzer._declared is None or _self.analyzer.show_x_std or _self.analyzer.show_y_std \
+                or not _self.analyzer.show_individual_samples
+            if average:
+                plds_this_case.append(draw.ScatterData(
+                    x_values=[row[f"{x_column_name}_avg"]],
+                    y_values=[row[f"{y_column_name}_avg"]],
+                    alpha=_self.analyzer.main_alpha,
+                    marker_size=5 * _self.analyzer.main_marker_size))
             if self.analyzer.show_individual_samples:
                 plds_this_case.append(draw.ScatterData(
                     x_values=x_column_series.values,
                     y_values=y_column_series.values,
                     alpha=_self.analyzer.main_alpha,
-                    marker_size=5 * _self.analyzer.secondary_marker_size,
+                    marker_size=5 * (_self.analyzer.secondary_marker_size if average
+                                     else _self.analyzer.main_marker_size),
                     extra_kwargs=dict(linewidths=0)))
             if self.analyzer.show_x_std:
                 plds_this_case.append(draw.ErrorLines(

@@ -90,7 +90,7 @@ class TestOptionsWithoutEffect(Env):
             lambda: enb.analysis.Scatter("x", "y", group_by="group", main_line_width=3),
             lambda: enb.analysis.Line("x", "y", group_by="group", show_linear_regression=True),
             lambda: enb.analysis.CDF("size", group_by="group", show_individual_samples=True),
-            lambda: enb.analysis.Bars("size", group_by="group", y_min=1),
+            lambda: enb.analysis.MeanBars("size", group_by="group", y_min=1),
             lambda: enb.analysis.Boxplot("size", group_by="group", combine_groups=False),
             lambda: enb.analysis.Surface("x", "y", "z", semilog_y=True),
             lambda: enb.analysis.Contour("x", "y", "z", show_grid=True),
@@ -108,7 +108,7 @@ class TestOptionsWithoutEffect(Env):
         for spec in (enb.analysis.Boxplot("size", group_by="group", combine_groups=True, x_min=0),
                      enb.analysis.Scatter("x", "y", group_by="group", main_line_width=2),
                      enb.analysis.Histogram("size", group_by="group", show_individual_samples=False),
-                     enb.analysis.Bars("size", group_by="group", x_min=0, fig_height=2)):
+                     enb.analysis.MeanBars("size", group_by="group", x_min=0, fig_height=2)):
             with self.subTest(spec=spec):
                 self.declare(spec)
 

@@ -35,7 +35,8 @@ import os
 import enb
 from enb import _stages
 from enb.config import options
-from enb.analysis import _naming
+from enb.analysis import _inputs, _naming
+from enb.analysis._inputs import BOOL, DICT, LIST, NUMBER, TEXT, InputTypeError
 
 if TYPE_CHECKING:
     from typing import TypeAlias
@@ -94,6 +95,8 @@ def known_plot_options(analyzer_name: str) -> frozenset[str]:
 _SET_BY_THE_PLOT = {
     "selected_render_modes": "the kind of plot is the class that you use (e.g. enb.Boxplot, enb.Histogram, enb.CDF).",
     "column_to_properties": "enb takes the properties of the columns from the table.",
+    "modify": "it was removed: use extra=enb.analysis.Custom(function).",
+    "modify_axes": "it was removed from the plots: use extra=enb.analysis.Custom(function).",
 }
 
 
@@ -144,17 +147,17 @@ def _default_of(analyzer_name: str, name: str):
 
 
 class PlotSpec:
-    """What to plot: the columns, how to group them and the options of the plot. Subclasses are the kinds of plot
-    (:class:`Scatter`, :class:`Line`, :class:`Boxplot`, :class:`Histogram`, :class:`CDF`, :class:`Bars`, :class:`Colormap`,
-    :class:`Surface`, :class:`Contour`, :class:`Table`, :class:`DictLine`). Any other keyword is an option of the
-    analyzer or of the figure (e.g.
-    `legend_column_count=3`). Two keywords add things to the figure: `extra=` is one or a list of the elements of
-    :mod:`enb.analysis.draw` (e.g. `enb.analysis.draw.HorizontalLine(1.0)`, `enb.analysis.draw.ScatterData(x_values=[1], y_values=[2])`)
-    that are drawn in every subplot, and `modify=` is a function that is called with every matplotlib axes of the
-    figure when it is done, to do anything else (`lambda ax: ax.annotate(...)`). Several plots can be put in one figure
-    with :class:`Grid`."""
+    """What to plot: the columns, how to group them and the options of the plot. Subclasses are the kinds of plot, each
+    named after what it draws (:class:`Scatter`, :class:`Line`, :class:`MeanBars`, :class:`Boxplot`,
+    :class:`Histogram`, :class:`CDF`, :class:`Colormap`, :class:`Surface`, :class:`Contour`, :class:`JointTable`,
+    :class:`Image`, :class:`Grid`). Each one accepts some types of cells (numbers, true/false, text, lists,
+    dictionaries, pictures) and refuses the others with an error. Any other keyword is an option of the analyzer or of
+    the figure (e.g. `legend_column_count=3`). `extra=` adds one or a list of the elements of
+    :mod:`enb.analysis.draw` to every subplot, e.g. `enb.analysis.HorizontalLine(1.0)`, `enb.analysis.Callout("max")`
+    or `enb.analysis.Custom(function)`, which calls a function of yours with the matplotlib axes. Several plots can be
+    put in one figure with :class:`Grid`."""
 
-    #: Name of the analyzer class (in enb.analysis) and render mode that draw this kind of plot
+    #: Name of the analyzer class (in enb.analysis) and render mode that draw this kind of plot (of numbers)
     analyzer_name = "ScalarNumericAnalyzer"
     render_mode = None
     #: Number of columns that the spec takes: 1 (each is plotted on its own), 2 (x, y) or 3 (x, y, color)
@@ -162,6 +165,8 @@ class PlotSpec:
     #: Only Scatter draws linear fits (see its documentation)
     fit = False
     show_r = False
+    #: The parameters of the plot that say how to read the cells (those given), see input_parameters()
+    inputs: dict = {}
 
     def __init__(self, *columns: str | Sequence[str],
                  group_by: str | Sequence[str] | Sequence[TaskFamily] | Callable | None = None,
@@ -194,16 +199,18 @@ class PlotSpec:
         if self.column_count > 1 and len(columns) != self.column_count:
             raise ValueError(f"{type(self).__name__} takes exactly {self.column_count} columns, got {len(columns)}.")
         self.columns = list(columns)
-        # Plain names for the two ways of adding things to a plot (see the class docstring)
+        # A plain name for the way of adding things to a plot (see the class docstring)
         if "extra" in options:
             extra = options.pop("extra")
             options["extra_plds"] = [extra] if hasattr(extra, "render") else list(extra)
-        if "modify" in options:
-            options["modify_axes"] = options.pop("modify")
         self.group_by, self.baseline, self.where, self.options = group_by, baseline, where, options
         self.facet_by = facet_by
         self.name = _check_name(name)
         self.x_label, self.y_label = x_label, y_label
+
+    def input_parameters(self, **parameters) -> None:
+        """Keep the parameters that say how the cells are read (mode=, order=...) that were given."""
+        self.inputs = {name: value for name, value in parameters.items() if value is not None}
 
     def group_columns(self) -> list[str]:
         """The names of the columns that `group_by` refers to (none if it is a function or task families)."""
@@ -268,53 +275,111 @@ class PlotSpec:
 
 
 class Scatter(PlotSpec):
-    """Two columns against each other, with a color per group. With `fit=True`, the linear fit of the samples (of each
-    group) is drawn; `show_r=True` also writes its correlation coefficient r in the legend."""
+    """Points. With two columns (x, y), one point per row: x holds numbers, true/false or text (labels), y numbers or
+    true/false. With one column of lists or dictionaries, every value of every row is a point, at its position or key.
+    Where positions are labels, positions or keys and several rows fall on the same spot, they are shown as countable
+    blocks of dots with their number. With `fit=True` (two columns of numbers), the linear fit of the samples (of each
+    group) is drawn; `show_r=True` also writes its correlation coefficient r in the legend. `order=` gives the order of
+    labels (default, that of appearance)."""
     analyzer_name, render_mode, column_count = "TwoNumericAnalyzer", "scatter", 2
 
-    def __init__(self, *columns: str, fit: bool = False, show_r: bool = False, **kwargs) -> None:
+    def __init__(self, *columns: str, fit: bool = False, show_r: bool = False, order: Sequence | None = None,
+                 **kwargs) -> None:
+        if len(columns) == 1:
+            self.analyzer_name, self.column_count = "CellValueAnalyzer", 1
         super().__init__(*columns, **kwargs)
+        self.input_parameters(order=order)
         self.fit = bool(fit)
         self.show_r = bool(show_r)
         if self.show_r and not self.fit:
             raise ValueError("Scatter: show_r=True is the r of the linear fit, so it needs fit=True.")
+        if self.fit and self.column_count == 1:
+            raise ValueError("Scatter: fit=True needs two columns of numbers.")
 
 
 class Line(PlotSpec):
-    """Two columns, joined by lines, one line per group."""
+    """Lines, one per group. With two columns (x, y), the rows are joined in x order: x holds numbers, true/false or
+    text (labels), y numbers or true/false. With one column of lists or dictionaries (of numbers or true/false), the
+    average per position or key over the rows that have it. `order=` gives the order of labels (default, that of
+    appearance); numbers are placed at their value."""
     analyzer_name, render_mode, column_count = "TwoNumericAnalyzer", "line", 2
 
-
-class DictLine(PlotSpec):
-    """A column whose cells are dictionaries (declare it with `enb.tables.ColumnProperties(name, has_dict_values=True)`)
-    of numbers: the value of each key, one line per group (the average of the dictionaries of the group)."""
-    analyzer_name, render_mode = "DictNumericAnalyzer", "line"
+    def __init__(self, *columns: str, order: Sequence | None = None, **kwargs) -> None:
+        if len(columns) == 1:
+            self.analyzer_name, self.column_count = "DictNumericAnalyzer", 1
+        super().__init__(*columns, **kwargs)
+        self.input_parameters(order=order)
 
 
 class Boxplot(PlotSpec):
-    """The distribution of a column per group, as boxplots."""
+    """The distribution of a column of numbers per group, as boxplots; of a column of lists or dictionaries, one box
+    per position or key."""
     analyzer_name, render_mode = "ScalarNumericAnalyzer", "boxplot"
+
+    def __init__(self, *columns: str, order: Sequence | None = None, **kwargs) -> None:
+        super().__init__(*columns, **kwargs)
+        self.input_parameters(order=order)
 
 
 class Histogram(PlotSpec):
-    """The distribution of a column, per group."""
+    """The distribution of a column, per group: of numbers (in `bins=` bins, 50 by default, or bins of `bin_width=`),
+    of true/false or text (each value is counted), of lists (their values are pooled) or of dictionaries.
+
+    With dictionaries, `mode="counts"` (cells are value -> count) or `mode="pairs"` (cells are key -> value) is
+    required. The rows of a group are pooled; a key missing in a row counts as 0. `show` is "frequency" (default, the
+    share), "sum" or "mean" (per row). `style` is "bars" (default), "stacked" or "heatmap"; dictionaries of
+    dictionaries (mode="counts") are a heatmap with the shares within each outer key. `order=` gives the order of
+    labels."""
     analyzer_name, render_mode = "ScalarNumericAnalyzer", "histogram"
+
+    def __init__(self, *columns: str, mode: str | None = None, show: str | None = None, bins: int | None = None,
+                 bin_width: float | None = None, style: str | None = None, order: Sequence | None = None,
+                 **kwargs) -> None:
+        super().__init__(*columns, **kwargs)
+        for option, value, valid in (("mode", mode, ("counts", "pairs")), ("show", show, ("frequency", "sum", "mean")),
+                                     ("style", style, ("bars", "stacked", "heatmap"))):
+            if value is not None and value not in valid:
+                raise ValueError(f"Histogram: {option}={value!r} is not valid; it must be one of "
+                                 f"{', '.join(map(repr, valid))}.")
+        if bins is not None and bin_width is not None:
+            raise ValueError("Histogram: give bins= or bin_width=, not both.")
+        self.input_parameters(mode=mode, show=show, bins=bins, bin_width=bin_width, style=style, order=order)
 
 
 class CDF(PlotSpec):
     """The empirical cumulative distribution of a column (fraction of the samples that are at most each value),
-    one curve per group, all in the same subplot."""
+    one curve per group, all in the same subplot. The values of lists are pooled; dictionaries need `mode="counts"`
+    (value -> count)."""
     analyzer_name, render_mode = "ScalarNumericAnalyzer", "cdf"
 
+    def __init__(self, *columns: str, mode: str | None = None, **kwargs) -> None:
+        super().__init__(*columns, **kwargs)
+        if mode not in (None, "counts"):
+            raise ValueError(f'CDF: mode={mode!r} is not valid; dictionaries are only accepted with mode="counts".')
+        self.input_parameters(mode=mode)
 
-class Bars(PlotSpec):
-    """The mean of a column per group, as horizontal bars."""
+
+class MeanBars(PlotSpec):
+    """The mean of a column per group, as bars with the value written: of numbers (horizontal bars), of true/false
+    (the share of true), or of lists or dictionaries (the mean per position or key). `show_values=False` does not write
+    the values."""
     analyzer_name, render_mode = "ScalarNumericAnalyzer", "hbar"
+
+    def __init__(self, *columns: str, order: Sequence | None = None, show_values: bool = True, **kwargs) -> None:
+        super().__init__(*columns, **kwargs)
+        self.input_parameters(order=order, show_values=None if show_values else False)
 
 
 class Colormap(PlotSpec):
-    """A column (the third) as a function of two others (x, y), as a colormap."""
+    """A column (the third) as a function of two others (x, y), as a colormap; or a column of dictionaries with (x, y)
+    keys, whose values are averaged per key."""
     analyzer_name, render_mode, column_count = "ScalarNumeric2DAnalyzer", "colormap", 3
+
+    def __init__(self, *columns: str, order: Sequence | None = None, **kwargs) -> None:
+        if len(columns) == 1:
+            self.analyzer_name, self.column_count = "CellValueAnalyzer", 1
+        super().__init__(*columns, **kwargs)
+        self.input_parameters(order=order)
 
 
 class Surface(PlotSpec):
@@ -335,7 +400,8 @@ class Contour(PlotSpec):
 
 
 class JointTable(PlotSpec):
-    """Summary tables (csv and LaTeX) of the columns, per group."""
+    """Summary tables (csv and LaTeX) of a column of numbers or true/false (the share of true) by the categories of two
+    others, per group."""
     analyzer_name, render_mode, column_count = "ScalarNumericJointAnalyzer", "table", 3
 
 
@@ -356,7 +422,7 @@ class Image(PlotSpec):
     as a cell of a :class:`Grid`."""
     analyzer_name, render_mode = None, "image"
     #: The options that a picture has, besides the common arguments
-    valid_options = ("plot_title", "modify_axes", "extra_plds", "fig_width", "fig_height", "png_dpi", "style_list",
+    valid_options = ("plot_title", "extra_plds", "fig_width", "fig_height", "png_dpi", "style_list",
                      "output_formats", "output_plot_dir")
 
     def __init__(self, column: str, where: str | Callable[[pd.DataFrame], pd.DataFrame] | None = None,
@@ -367,7 +433,9 @@ class Image(PlotSpec):
         found = []
         for option in [n for n, v in (("group_by", self.group_by), ("baseline", self.baseline),
                                       ("facet_by", self.facet_by)) if v is not None] + list(self.options):
-            if option not in self.valid_options:
+            if option in ("modify", "modify_axes"):
+                found.append(f"Image: the option {option!r} cannot be given, {_SET_BY_THE_PLOT[option]}")
+            elif option not in self.valid_options:
                 found.append(f"Image: the option {option!r} does not apply to pictures."
                              f"{_did_you_mean(option, self.valid_options)}")
         return found
@@ -405,7 +473,7 @@ class Grid(PlotSpec):
         self.rows = [list(row) for row in rows]
         self.name = _check_name(name)
         self.x_label, self.y_label = x_label, y_label
-        self.columns, self.options = [], {}
+        self.columns, self.options, self.inputs = [], {}, {}
         self.group_by = self.baseline = self.where = self.facet_by = None
 
     def cells(self) -> list[tuple[int, int, PlotSpec]]:
@@ -718,7 +786,12 @@ class Analysis:
                 continue
             df = self._selected(spec, self.get_df(transform))
             for selection, output in zip(spec.target_columns, outputs):
-                analyzer, request = self._plan(spec, selection, output.stem, df, properties)
+                try:
+                    analyzer, request = self._plan(spec, selection, output.stem, df, properties)
+                except InputTypeError as ex:  # the other plots are drawn anyway
+                    enb.logger.error(f"Error preparing {spec!r}: {ex}")
+                    failures.append((repr(spec), str(ex)))
+                    continue
                 self.requests.append(request)
                 analyzers.append(analyzer)
         self._ran = len(self.plots)
@@ -735,14 +808,25 @@ class Analysis:
 
     def _plan(self, spec: PlotSpec, selection: str | tuple, stem: str, df: pd.DataFrame,
               properties: dict | None, in_grid: bool = False) -> tuple:
-        """An analyzer set up for one figure of a plot, and its request."""
-        analyzer = getattr(enb.analysis, spec.analyzer_name)()
+        """An analyzer set up for one figure of a plot, and its request. Which analyzer draws it depends on the type
+        of the cells of its columns."""
+        route = _inputs_route(spec, selection, df, properties)
+        analyzer = getattr(enb.analysis, route.analyzer_name)()
         analyzer._declared = enb.analysis._plotjob.Declared(  # pylint: disable=protected-access
-            stem=stem, x_label=spec.x_label, y_label=spec.y_label, fit=spec.fit, show_r=spec.show_r)
+            stem=stem, x_label=spec.x_label if spec.x_label is not None else route.x_label,
+            y_label=spec.y_label if spec.y_label is not None else route.y_label, fit=spec.fit, show_r=spec.show_r)
         if in_grid:
             analyzer.show_count = False  # the legend is shared by plots with different counts
-        render_kwargs = {}
+        for key, value in route.attributes.items():
+            setattr(analyzer, key, value)
+        render_kwargs = dict(route.render_kwargs)
         for key, value in spec.options.items():
+            if route.analyzer_name != spec.analyzer_name and key not in known_plot_options(route.analyzer_name):
+                if _safe_equal(value, _default_of(spec.analyzer_name, key)):
+                    continue
+                raise InputTypeError(f"{type(spec).__name__}: the option {key!r} has no effect on the plot of "
+                                     f"{', '.join(map(repr, spec.columns))} because of the type of its values; "
+                                     f"remove it.")
             # The figure size is always an option of the figure: the attribute of the analyzer is only the default
             # of the plots that do not give it
             if (hasattr(analyzer, key) and not callable(getattr(analyzer, key))
@@ -758,8 +842,8 @@ class Analysis:
         if in_grid:
             render_kwargs.update(combine_groups=True, group_layout="flat")
         return analyzer, analyzer.plan(
-            full_df=df, target_columns=[selection], group_by=spec.group_by, reference_group=spec.baseline,
-            selected_render_modes=[spec.render_mode], column_to_properties=properties, **render_kwargs)
+            full_df=route.df, target_columns=[route.selection], group_by=spec.group_by, reference_group=spec.baseline,
+            selected_render_modes=[route.render_mode], column_to_properties=route.properties, **render_kwargs)
 
     def _figure_of_cells(self, figure: Grid | Image, transform: _Step | Sequence[_Step] | None,
                          output: _naming.Output, properties: dict | None):
@@ -775,7 +859,8 @@ class Analysis:
         # Histograms of the same column have the same bins, so that their frequencies can be compared
         bins = {}
         for (_, _, spec), df in zip(cells, selected):
-            if isinstance(spec, Histogram) and spec.baseline is None and spec.columns[0] in df.columns:
+            if isinstance(spec, Histogram) and spec.baseline is None and spec.columns[0] in df.columns \
+                    and pandas_is_numeric(df[spec.columns[0]]):
                 values = df[spec.columns[0]].replace([float("inf"), float("-inf")], float("nan")).dropna()
                 if len(values):
                     low, high = bins.get(spec.columns[0], (values.min(), values.max()))
@@ -793,11 +878,11 @@ class Analysis:
                 grid_cells.append(_grid.GridCell(
                     row, column, image=_grid.read_image(df[spec.columns[0]].iloc[0]), x_label=spec.x_label,
                     y_label=spec.y_label, title=spec.options.get("plot_title"),
-                    modify_axes=spec.options.get("modify_axes"), extra_plds=tuple(spec.options.get("extra_plds", ()))))
+                    extra_plds=tuple(spec.options.get("extra_plds", ()))))
                 continue
             analyzer, request = self._plan(spec, spec.target_columns[0], stem, df, properties, in_grid=True)
             analyzer._queue.remove(request)
-            if spec.render_mode == "histogram" and spec.baseline is None and spec.columns[0] in bins:
+            if request.selected_render_modes == ["histogram"] and spec.baseline is None and spec.columns[0] in bins:
                 analyzer._facet_ranges = {spec.columns[0]: bins[spec.columns[0]]}
             cell_dir = os.path.join(analysis_dir, output.stem) if analysis_dir else analysis_dir
             if cell_dir:
@@ -841,12 +926,13 @@ class Analysis:
                 features["baseline"] = (_naming.fingerprint(spec.baseline), f"baseline_{_naming.slug(spec.baseline)}")
             if where is not None:
                 features["where"] = (_naming.fingerprint(where), _where_words(where))
-            for key, value in sorted(spec.options.items()):
+            for key, value in sorted([*spec.options.items(), *spec.inputs.items()]):
                 features[key] = (_naming.fingerprint(value), _option_words(key, value))
             outputs.append(_naming.Output(
                 folder="", base=_short_name(spec, spec.target_columns[0]), features=features,
                 identity=_naming.fingerprint((type(spec).__name__, spec.columns, spec.group_by, spec.baseline,
-                                              spec.where, spec.options, spec.x_label, spec.y_label, spec.fit, spec.show_r))))
+                                              spec.where, spec.options, spec.x_label, spec.y_label, spec.fit,
+                                              spec.show_r, spec.inputs))))
         _naming.assign(outputs)
         return [output.stem for output in outputs]
 
@@ -904,7 +990,7 @@ class Analysis:
             add("where", common("where"), _where_words(common("where")))
         if spec.fit:
             add("fit", True, "fit")
-        for key, value in sorted(spec.options.items()):
+        for key, value in sorted([*spec.options.items(), *spec.inputs.items()]):
             add(key, value, _option_words(key, value))
         for label in ("x_label", "y_label"):
             if getattr(spec, label) is not None:
@@ -917,7 +1003,7 @@ class Analysis:
         declaration = [functions, source, self.style, spec.x_label, spec.y_label,
                        [(r, c) for r, c, _ in spec.cells()] if isinstance(spec, Grid) else None]
         declaration += [(type(s).__name__, s.columns, s.group_by, s.baseline, s.facet_by, s.where, s.options,
-                         s.x_label, s.y_label, s.fit, s.show_r) for s in specs]
+                         s.x_label, s.y_label, s.fit, s.show_r, s.inputs) for s in specs]
         identity = _naming.fingerprint(declaration)
         selections = spec.target_columns
         outputs = []
@@ -986,7 +1072,8 @@ class Analysis:
                     stems = [(output.stem, spec) for output in outputs]
                 for stem, cell in stems:
                     # Pictures have no table; line plots only a csv; facets write one table per panel, in folders
-                    if isinstance(cell, (Image, Line)) or cell.facet_by is not None:
+                    if isinstance(cell, Image) or isinstance(cell, Line) and len(cell.columns) == 2 \
+                            or cell.facet_by is not None:
                         continue
                     tables.append(dict(title=f"{title} (table)", tex=os.path.join(
                         os.path.abspath(analysis_dir), f"{stem}.tex")))
@@ -995,6 +1082,215 @@ class Analysis:
                               columns=", ".join(columns), group_by=group_by, folder=None, figures=figures,
                               tables=tables))
         return plots
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Which analyzer draws a plot, according to the type of the cells
+
+@dataclasses.dataclass
+class _Route:
+    """How one figure of a plot is made: the analyzer, its render mode and settings, and the data it is given."""
+    analyzer_name: str
+    render_mode: str
+    selection: str | tuple
+    df: pd.DataFrame
+    properties: dict | None
+    attributes: dict = dataclasses.field(default_factory=dict)
+    render_kwargs: dict = dataclasses.field(default_factory=dict)
+    x_label: str | None = None
+    y_label: str | None = None
+
+
+def pandas_is_numeric(series: pd.Series) -> bool:
+    """True if the column holds numbers (and not true/false)."""
+    import pandas  # pylint: disable=import-outside-toplevel
+    return pandas.api.types.is_numeric_dtype(series.dtype) and not pandas.api.types.is_bool_dtype(series.dtype)
+
+
+def _column_label_of(properties: dict | None, column: str) -> str:
+    try:
+        return properties[column].label
+    except (KeyError, TypeError, AttributeError):
+        return enb.tables.clean_column_name(column)
+
+
+def _as_numbers(df: pd.DataFrame, column: str) -> pd.DataFrame:
+    """A copy of the table with the true/false values of a column as 1 and 0 (missing values stay missing)."""
+    values = [float("nan") if _inputs.is_missing(v) else float(v) for v in df[column]]
+    return df.assign(**{column: values})
+
+
+def _inputs_route(spec: PlotSpec, selection: str | tuple, df: pd.DataFrame, properties: dict | None) -> _Route:
+    """The analyzer and settings for one figure of a plot, or an InputTypeError if the plot does not accept the type
+    of the cells."""
+    # pylint: disable=too-many-return-statements,too-many-branches
+    name = type(spec).__name__
+    columns = [selection] if isinstance(selection, str) else list(selection)
+    usual = _Route(spec.analyzer_name, spec.render_mode, selection, df, properties)
+    if any(column not in df.columns for column in columns):
+        return usual  # the analyzer says what is missing
+    kinds = [_inputs.column_kind(df[column], column, name) for column in columns]
+    inputs = spec.inputs
+    values_route = _Route("CellValueAnalyzer", enb.analysis.analyzers.values.MODES.get(name.lower(), ""), selection, df,
+                          properties,
+                          attributes={f"_input_{key}": value for key, value in inputs.items() if key != "show_values"})
+    if inputs.get("show_values") is False:
+        values_route.attributes["show_values"] = False
+
+    def only_numbers_have_no(option: str) -> None:
+        if inputs.get(option) is not None:
+            raise InputTypeError(f"{name}: {option}= does not apply to a column of {_inputs.describe_types([kinds[-1]])}.")
+
+    if isinstance(spec, (Scatter, Line)):
+        if len(columns) == 2:
+            for column, kind, accepted in zip(columns, kinds, ((NUMBER, BOOL, TEXT), (NUMBER, BOOL))):
+                if kind not in accepted:
+                    detail = " in two columns (lists and dictionaries are plotted alone)" if kind in (LIST, DICT) \
+                        else " as y (text is only accepted as x)" if kind == TEXT else ""
+                    raise _inputs.refuse(name, column, kind, accepted, detail)
+            if kinds == [NUMBER, NUMBER]:
+                only_numbers_have_no("order")
+                if isinstance(spec, Scatter):
+                    # One point per row, whole also at the ends of the axes; the average of each group and its
+                    # standard deviations are drawn when show_x_std or show_y_std is given
+                    usual.attributes = dict(show_x_std=False, show_y_std=False)
+                    usual.render_kwargs = {option: 0.05 for option in ("horizontal_margin", "vertical_margin")
+                                           if option not in spec.options}
+                return usual
+            if spec.fit:
+                raise InputTypeError(f"{name}: fit=True needs two columns of numbers.")
+            return values_route
+        if kinds[0] not in (LIST, DICT):
+            raise InputTypeError(f"{name}: the column {columns[0]!r} holds {_inputs.describe_types(kinds)}; with one "
+                                 f"column, {name} needs lists or dictionaries (give two columns, x and y, otherwise).")
+        if isinstance(spec, Scatter):
+            return values_route
+        return _dictionary_line_route(spec, columns[0], kinds[0], df, properties)
+
+    if isinstance(spec, Colormap):
+        if len(columns) == 1:
+            if kinds[0] != DICT:
+                raise InputTypeError(f"{name}: with one column, {name} needs dictionaries with (x, y) keys, and "
+                                     f"{columns[0]!r} holds {_inputs.describe_types(kinds)}.")
+            return values_route
+    if isinstance(spec, (Colormap, Surface, Contour)):
+        for column, kind in zip(columns, kinds):
+            if kind != NUMBER:
+                raise _inputs.refuse(name, column, kind, (NUMBER,))
+        return usual
+
+    if isinstance(spec, JointTable):
+        for column, kind in zip(columns[:2], kinds[:2]):
+            if kind not in (NUMBER, BOOL, TEXT):
+                raise _inputs.refuse(name, column, kind, (NUMBER, BOOL, TEXT))
+        if kinds[2] not in (NUMBER, BOOL):
+            raise _inputs.refuse(name, columns[2], kinds[2], (NUMBER, BOOL), " as the value of the cells")
+        if kinds[2] == BOOL:
+            usual.df = _as_numbers(df, columns[2])
+        return usual
+
+    # One column: MeanBars, Boxplot, Histogram, CDF
+    column, kind = columns[0], kinds[0]
+    accepted = {MeanBars: (NUMBER, BOOL, LIST, DICT), Boxplot: (NUMBER, LIST, DICT),
+                Histogram: (NUMBER, BOOL, TEXT, LIST, DICT), CDF: (NUMBER, LIST, DICT)}.get(type(spec))
+    if accepted is None:
+        return usual  # a kind of plot of the user's own
+    if kind not in accepted:
+        raise _inputs.refuse(name, column, kind, accepted)
+
+    if isinstance(spec, MeanBars) and kind in (NUMBER, BOOL):
+        only_numbers_have_no("order")
+        usual.attributes = dict(hbar_from_zero=True, hbar_value_labels=inputs.get("show_values", True))
+        if kind == BOOL:
+            usual.df = _as_numbers(df, column)
+            usual.attributes.update(hbar_value_format="{:.0%}", show_x_std=False)
+            usual.render_kwargs = {k: v for k, v in dict(x_min=0, x_max=1.15).items() if k not in spec.options}
+            usual.x_label = f"Share of true: {_column_label_of(properties, column)}"
+        return usual
+    if kind == NUMBER:
+        if isinstance(spec, Histogram):
+            if "mode" in inputs:
+                raise InputTypeError(f"{name}: mode= only applies to dictionary columns.")
+            if inputs.get("style") not in (None, "bars"):
+                raise InputTypeError(f'{name}: a column of numbers is only shown with style="bars".')
+            if inputs.get("show") == "mean":
+                raise InputTypeError(f'{name}: show="mean" needs lists or dictionaries (the mean per row).')
+            only_numbers_have_no("order")
+            if inputs.get("bins") is not None:
+                usual.attributes["histogram_bin_count"] = inputs["bins"]
+            if inputs.get("bin_width") is not None:
+                usual.attributes["histogram_bin_width"] = inputs["bin_width"]
+            if inputs.get("show") == "sum":
+                usual.attributes["histogram_show_counts"] = True
+        else:
+            for option in ("order", "mode"):
+                only_numbers_have_no(option)
+        return usual
+    if spec.fit:
+        raise InputTypeError(f"{name}: fit=True needs two columns of numbers.")
+    # histogram_bin_count was the only way of giving the bins
+    if isinstance(spec, Histogram) and "histogram_bin_count" in spec.options and "bins" not in inputs:
+        values_route.attributes["_input_bins"] = spec.options["histogram_bin_count"]
+    return values_route
+
+
+def _dictionary_line_route(spec: PlotSpec, column: str, kind: str, df: pd.DataFrame,
+                           properties: dict | None) -> _Route:
+    """Line of one column of lists or dictionaries: the lists become dictionaries position -> value and the
+    DictNumericAnalyzer draws the average per key."""
+    keys, cells, kinds = {}, [], set()
+    for cell in df[column]:
+        if _inputs.is_missing(cell):
+            cells.append(None)
+            continue
+        pairs = cell.items() if kind == DICT else enumerate(cell)
+        found = {}
+        for key, value in pairs:
+            if _inputs.is_missing(value):
+                continue
+            if _inputs.value_kind(value) not in (NUMBER, BOOL):
+                raise InputTypeError(f"Line of {column!r}: the value {value!r:.40} is not accepted: the values must be "
+                                     f"numbers or true/false.")
+            kinds.add(_inputs.value_kind(value))
+            keys[key] = None
+            found[key] = float(value)
+        cells.append(found)
+    present = [cell is not None and len(cell) > 0 for cell in cells]
+    if not any(present):
+        raise InputTypeError(f"Line of {column!r}: there is no value to plot.")
+    df = df.assign(**{column: cells})[present]
+
+    number_keys = all(_inputs.value_kind(k) == NUMBER for k in keys)
+    order = spec.inputs.get("order")
+    key_order = None
+    if number_keys:
+        if order is not None:
+            raise InputTypeError("Line: order= gives the order of labels, but the keys are numbers, which are placed "
+                                 "at their value.")
+    else:
+        key_order = list(keys)
+        if all(_inputs.value_kind(k) == BOOL for k in key_order):
+            key_order.sort()
+        if order is not None:
+            wanted = [str(o) for o in order]
+            key_order.sort(key=lambda k: wanted.index(str(k)) if str(k) in wanted else len(wanted))
+
+    column_properties = dict(properties or {})
+    if column in column_properties:
+        column_properties[column] = _without_function(column_properties[column])
+        column_properties[column].has_dict_values = True
+    else:
+        column_properties[column] = enb.tables.ColumnProperties(column, has_dict_values=True)
+    label = column_properties[column].label
+    attributes = dict(show_global=False, combine_groups=True, show_individual_samples=False, show_y_std=False,
+                      show_legend=spec.group_by is not None, x_by_key_value=number_keys, key_order=key_order,
+                      main_alpha=0.75)
+    share = f"Share of true: {label}" if kinds == {BOOL} else label
+    # Room around the lines, so that the markers at the ends are whole
+    margins = {name: 0.05 for name in ("horizontal_margin", "vertical_margin") if name not in spec.options}
+    return _Route("DictNumericAnalyzer", "line", column, df, column_properties, attributes=attributes,
+                  render_kwargs=margins,
+                  x_label="Position" if kind == LIST else "", y_label=share)
 
 
 def _inputs_of(table: Table) -> object:
@@ -1030,18 +1326,20 @@ def _axis_keys(spec: PlotSpec, job) -> tuple[tuple | None, tuple | None]:
     y_extra = (limits("y_min"), limits("y_max"), bool(limits("semilog_y")))
     columns, baseline = spec.columns, str(spec.baseline)
     ticks = tuple(map(str, job.x_tick_label_list or ()))
+    if job.render_mode.startswith("values_"):
+        return None, None
+    if isinstance(spec, Line) and len(columns) == 1:
+        return ("keys", columns[0], ticks, x_extra), ("values", columns[0], baseline, y_extra)
     if isinstance(spec, (Scatter, Line)):
         return ("column", columns[0], baseline if isinstance(spec, Scatter) else "None", x_extra), \
                ("column", columns[1], baseline, y_extra)
-    if isinstance(spec, DictLine):
-        return ("keys", columns[0], ticks, x_extra), ("values", columns[0], baseline, y_extra)
     if isinstance(spec, (Colormap, Contour)):
         return ("column", columns[0], ticks, x_extra), \
                ("column", columns[1], tuple(map(str, job.y_tick_label_list or ())), y_extra)
     if isinstance(spec, Surface):
         return None, None
     x_key = ("column", columns[0], baseline, x_extra)
-    if isinstance(spec, (Boxplot, Bars)):
+    if isinstance(spec, (Boxplot, MeanBars)):
         # One row per group: the same rows in the same order
         return x_key, ("rows", tuple(map(str, job.y_tick_label_list or ())))
     return x_key, (type(spec).__name__, y_extra)

@@ -274,6 +274,18 @@ class TestMigrateNames(unittest.TestCase):
         self.assert_rewrite("import enb\nenb.Table.add_column_function(A, f, 'c')\n",
                             "import enb\nenb.Table.add_column_function(A, f, 'c')\n")
 
+    def test_renamed_plots_and_elements(self):
+        self.assert_rewrite("import enb\nfrom enb.analysis import Bars, DictLine\nBars('a')\nDictLine('d')\n",
+                            "import enb\nfrom enb.analysis import MeanBars, Line\nMeanBars('a')\nLine('d')\n")
+        self.assert_rewrite("import enb\nenb.analysis.HorizontalLines(y_positions=[1, 2], alpha=0.5)\n",
+                            'import enb\nenb.analysis.HorizontalLine(y_position=[1, 2], alpha=0.5, color="black")\n')
+        self.assert_rewrite("from enb.analysis.draw import PlottableData, Histogram2D\n"
+                            "class A(PlottableData):\n    pass\nHistogram2D()\n",
+                            "from enb.analysis.draw import Element, MatrixData\n"
+                            "class A(Element):\n    pass\nMatrixData()\n")
+        remarks = migrate_names.rewrite_python("import enb\nenb.analysis.Line('x', 'y', modify=f)\n")[1]
+        self.assertIn("extra=[enb.analysis.Custom(function)]", remarks[0][1])
+
     def test_what_cannot_be_rewritten_is_reported(self):
         source = "import enb\nenb.atable.nothing_like_this\n"
         new, remarks = migrate_names.rewrite_python(source)

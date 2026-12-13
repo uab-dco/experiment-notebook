@@ -14,7 +14,7 @@ import pandas as pd
 import test_all  # pylint: disable=unused-import
 import enb
 from enb import _stages
-from enb.analysis import Bars, Boxplot, Grid, Histogram, Image, JointTable, Line, Scatter, _grid, _naming, draw
+from enb.analysis import Boxplot, Grid, Histogram, Image, JointTable, Line, MeanBars, Scatter, _grid, _naming, draw
 from enb.config import options
 
 
@@ -259,7 +259,7 @@ class TestFigures(Base):
                      Line("bpp", "psnr", x_label="Rate", y_label="Quality"),
                      Boxplot("psnr", x_label="Rate", y_label="Quality"),
                      Histogram("psnr", x_label="Rate", y_label="Quality"),
-                     Bars("psnr", group_by="codec", x_label="Rate", y_label="Quality")):
+                     MeanBars("psnr", group_by="codec", x_label="Rate", y_label="Quality")):
             _stages._registry["analyses"].clear()
             figure = self.draw(spec)
             labels = [t.get_text() for t in figure.texts] + [

@@ -13,9 +13,11 @@ from .analyzers import (Analyzer, AnalyzerSummary, PlotRequest, WorkerOutcome, r
                         get_groupby_str, columnname_to_labels, ScalarNumericAnalyzer, ScalarNumericSummary,
                         TwoNumericAnalyzer, TwoNumericSummary, DictNumericAnalyzer, DictNumericSummary,
                         HistogramKeyBinner, ScalarNumeric2DAnalyzer, ScalarNumeric2DSummary, ScalarNumeric3DAnalyzer,
-                        ScalarNumeric3DSummary, ScalarNumericJointAnalyzer, ScalarNumericJointSummary)
+                        ScalarNumeric3DSummary, ScalarNumericJointAnalyzer, ScalarNumericJointSummary,
+                        CellValueAnalyzer)
+from ._inputs import InputTypeError
 from ._plotjob import PlotJob, PlotConfig, FacetConfig, PlotResult, PlotBatchError
 from . import _grid
 from .latex import LatexColumn, write_latex_table, LATEX_TABLE_STATISTICS
-from .plots import (Analysis, PlotSpec, Scatter, Line, DictLine, Boxplot, Histogram, CDF, Bars, Colormap, Surface,
-                    Contour, JointTable, Image, Grid, known_plot_options)
+from .plots import (Analysis, PlotSpec, Scatter, Line, Boxplot, Histogram, CDF, MeanBars, Colormap, Surface, Contour,
+                    JointTable, Image, Grid, known_plot_options)

@@ -130,8 +130,7 @@ class FacetConfig:
 @dataclasses.dataclass
 class Declared:
     """What a plot declared with :class:`enb.analysis.Analysis` asks of the analyzer that computes it (in the
-    attribute `_declared` of the analyzer, None when the analyzer is used directly). Its curves also get a note when
-    an upper y limit cuts them."""
+    attribute `_declared` of the analyzer, None when the analyzer is used directly)."""
     # Name of the files (plot and analysis tables), without extension
     stem: str
     # Axis labels given by the user (None: the usual ones)
