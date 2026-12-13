@@ -56,7 +56,7 @@ def fallback_init() -> None:
     each parallelization, or globals used in the pool might be updated.
     """
     if FallbackFuture.pathos_pool is not None:
-        if _lost_tasks.found:
+        if _LostTasks.found:
             shutdown_pool()  # the orderly end would wait forever for the results of the tasks that were lost
         else:
             FallbackFuture.pathos_pool.clear()
@@ -69,12 +69,13 @@ def shutdown_pool() -> None:
     """
     if FallbackFuture.pathos_pool is not None:
         pool, FallbackFuture.pathos_pool = FallbackFuture.pathos_pool, None
-        _lost_tasks.found = False
+        _LostTasks.found = False
         _interrupt.shutdown_pool(pool)
 
 
 def _remove_worker_records() -> None:
-    _lost_tasks.remove_folder()
+    """Remove the folder where the workers note their tasks (see _LostTasks)."""
+    _LostTasks.remove_folder()
 
 
 # Registered here, when enb is imported, and not when the folder is made: that may happen while the exit hooks run (the
@@ -175,42 +176,47 @@ def is_lost_error(error: BaseException) -> bool:
 
 class _LostTasks:
     """Which tasks of the pool were running in workers that died, which the pool itself does not tell (their results
-    never arrive). Each worker writes, in a file named after its process id, the number of the task that it starts."""
+    never arrive). Each worker writes, in a file named after its process id, the number of the task that it starts.
+
+    All the state is in class attributes: when enb is not installed, what the workers send back may carry their copy
+    of the globals of this module, which replaces those of this process. Classes are taken by name."""
     #: Seconds between two looks for dead workers
     CHECK_PERIOD = 0.5
     #: Seconds given to the result of a task of a dead worker to arrive (it may have been sent before dying)
     GRACE = 2
 
-    def __init__(self) -> None:
-        self.folder = None
-        self.owner = None  # the process that made the folder
-        self.last_check = 0.0
-        #: task number -> time since when its worker is known to be dead
-        self.tasks = {}
-        #: True if the pool has tasks whose results will never arrive
-        self.found = False
+    folder = None
+    owner = None  # the process that made the folder
+    last_check = 0.0
+    #: task number -> time since when its worker is known to be dead
+    tasks = {}
+    #: True if the pool has tasks whose results will never arrive
+    found = False
 
-    def record_folder(self) -> str:
+    @classmethod
+    def record_folder(cls) -> str:
         """The folder where the workers write which task they run (made on the first use)."""
-        if self.folder is None or self.owner != os.getpid() or not os.path.isdir(self.folder):
+        if cls.folder is None or cls.owner != os.getpid() or not os.path.isdir(cls.folder):
             folder = options.base_tmp_dir if options.base_tmp_dir and os.path.isdir(options.base_tmp_dir) else None
-            self.folder, self.owner = tempfile.mkdtemp(prefix="enb_workers_", dir=folder), os.getpid()
-        return self.folder
+            cls.folder, cls.owner = tempfile.mkdtemp(prefix="enb_workers_", dir=folder), os.getpid()
+        return cls.folder
 
-    def remove_folder(self) -> None:
+    @classmethod
+    def remove_folder(cls) -> None:
         """Remove the folder of this process, if it made one."""
-        if self.folder is not None and self.owner == os.getpid():
-            shutil.rmtree(self.folder, ignore_errors=True)
-            self.folder = None
+        if cls.folder is not None and cls.owner == os.getpid():
+            shutil.rmtree(cls.folder, ignore_errors=True)
+            cls.folder = None
 
-    def check(self) -> None:
+    @classmethod
+    def check(cls) -> None:
         """Look (at most every CHECK_PERIOD seconds) for workers that died."""
         now = time.monotonic()
-        if self.folder is None or now - self.last_check < self.CHECK_PERIOD:
+        if cls.folder is None or now - cls.last_check < cls.CHECK_PERIOD:
             return
-        self.last_check = now
+        cls.last_check = now
         try:
-            names = os.listdir(self.folder)
+            names = os.listdir(cls.folder)
         except OSError:
             return
         for name in names:
@@ -221,22 +227,20 @@ class _LostTasks:
                 pass
             except (OSError, ValueError):
                 continue
-            path = os.path.join(self.folder, name)
+            path = os.path.join(cls.folder, name)
             try:
                 with open(path) as record:
-                    self.tasks.setdefault(int(record.read()), now)
+                    cls.tasks.setdefault(int(record.read()), now)
                 os.remove(path)
             except (OSError, ValueError):
                 continue
 
-    def lost(self, task: int) -> bool:
+    @classmethod
+    def lost(cls, task: int) -> bool:
         """True if the worker of the task died and its result did not arrive in time."""
-        self.check()
-        since = self.tasks.get(task)
-        return since is not None and time.monotonic() - since >= self.GRACE
-
-
-_lost_tasks = _LostTasks()
+        cls.check()
+        since = cls.tasks.get(task)
+        return since is not None and time.monotonic() - since >= cls.GRACE
 
 
 def _run_recorded(folder: str, task: int, fun: Callable, args: tuple, kwargs: dict[str, Any]) -> Any:
@@ -267,7 +271,7 @@ class FallbackFuture:
         self.kwargs = kwargs
         self.current_id = self.__class__.current_id
         self.__class__.current_id += 1
-        self.pathos_result = self.pathos_pool.apipe(_run_recorded, _lost_tasks.record_folder(), self.current_id,
+        self.pathos_result = self.pathos_pool.apipe(_run_recorded, _LostTasks.record_folder(), self.current_id,
                                                     fun, args, kwargs)
 
     def get(self, timeout: float | None = None):
@@ -293,8 +297,8 @@ class FallbackFuture:
         """
         if self.pathos_result.ready():
             return True
-        if _lost_tasks.lost(self.current_id):
-            _lost_tasks.found = True
+        if _LostTasks.lost(self.current_id):
+            _LostTasks.found = True
             return True
         return False
 

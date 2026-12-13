@@ -304,6 +304,13 @@ def _is_test_runner() -> bool:
     return name in ("unittest.__main__", "pytest.__main__") or script in ("pytest", "py.test")
 
 
+def _exit_now() -> None:
+    """End with a failing status from an exit handler, which cannot change it otherwise: the handlers that are still to
+    run are skipped, so their temporary files are removed here."""
+    enb.parallel._remove_worker_records()  # pylint: disable=protected-access
+    os._exit(1)
+
+
 def _at_exit() -> None:
     """Called when the main process ends: report the check, or run what is pending, unless the script failed.
 
@@ -320,7 +327,7 @@ def _at_exit() -> None:
             sys.stdout.write(line + "\n")
         sys.stdout.flush()
         if not ok:
-            os._exit(1)
+            _exit_now()
         return
     if _is_test_runner():
         return
@@ -333,7 +340,7 @@ def _at_exit() -> None:
             traceback.print_exc()
             sys.stdout.flush()
             sys.stderr.flush()
-            os._exit(1)
+            _exit_now()
 
 
 def install() -> None:

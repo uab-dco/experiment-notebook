@@ -224,6 +224,33 @@ class TestScripts(unittest.TestCase):
         with open(os.path.join(self.tmp.name, "times")) as times:
             self.assertEqual("xxxx", times.read())
 
+    def test_a_death_is_seen_after_a_failed_row_and_no_worker_records_are_left(self):
+        # The results of a failed row used to replace the record of which tasks run where
+        os.makedirs(os.path.join(self.tmp.name, "tmp"))
+        status, output = self.run_script("""
+            import os, signal, enb
+
+            class Raises(enb.Table):
+                def column_size(self, index, row):
+                    if "bad" in index:
+                        raise ValueError("unreadable")
+                    return os.path.getsize(index)
+
+            class Dies(enb.Table):
+                def column_length(self, index, row):
+                    if "bad" in index and not os.path.exists("died"):
+                        open("died", "w").close()
+                        os.kill(os.getpid(), signal.SIGKILL)
+                    return len(os.path.basename(index))
+
+            data = enb.Dataset("datasets")
+            Raises(dataset=data).get_df()
+            print("GOT", list(Dies(dataset=data).get_df()["length"]))
+            """, "--base_tmp_dir=tmp")
+        self.assertIn("GOT [5, 7, 5]", output)
+        self.assertEqual(1, status, output)
+        self.assertEqual([], os.listdir(os.path.join(self.tmp.name, "tmp")))
+
 
 class FakeRay:
     """The exceptions of ray that tell what happened to a task."""
