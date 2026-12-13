@@ -12,7 +12,6 @@ import math
 import warnings
 import numpy as np
 import pandas as pd
-import scipy.stats
 from enb.analysis.analyzers.base import Analyzer, AnalyzerSummary, _check_render_mode, _new_summary
 from enb.analysis import draw
 import enb
@@ -302,6 +301,7 @@ class DictNumericSummary(AnalyzerSummary):
         including min, max, avg, standard deviation and median.
         """
         # pylint: disable=too-many-locals
+        import scipy.stats  # pylint: disable=import-outside-toplevel
         _self, group_label, row = args
         column_name = kwargs["column_selection"]
         group_df = _self.label_to_df[group_label]

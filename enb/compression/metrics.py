@@ -10,8 +10,6 @@ __since__ = "2020/04/01"
 
 from typing import TYPE_CHECKING
 import numpy as np
-from scipy import signal
-from scipy.ndimage.filters import convolve
 from enb.tables.columns import ColumnProperties, column_function
 from enb.datasets.images import load_array_bsq
 from enb.compression.experiments import CompressionExperiment, LossyCompressionExperiment
@@ -89,6 +87,7 @@ class StructuralSimilarity(CompressionExperiment):
           calculation (0.03 in the original paper).
         """
         # pylint: disable=too-many-arguments
+        from scipy.ndimage.filters import convolve  # pylint: disable=import-outside-toplevel
         if img1.shape != img2.shape:
             raise RuntimeError(
                 'Input images must have the same shape (%s vs. %s).',
@@ -142,6 +141,7 @@ class StructuralSimilarity(CompressionExperiment):
           the SSIM calculation (0.03 in the original paper).
         """
         # pylint: disable=too-many-arguments
+        from scipy import signal  # pylint: disable=import-outside-toplevel
         if img1.shape != img2.shape:
             raise RuntimeError(
                 'Input images must have the same shape (%s vs. %s).',

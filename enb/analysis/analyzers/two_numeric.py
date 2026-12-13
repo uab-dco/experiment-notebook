@@ -13,7 +13,6 @@ import os
 import warnings
 import numpy as np
 import pandas as pd
-import scipy.stats
 from enb.analysis.analyzers.base import (Analyzer, AnalyzerSummary, _analysis_csv_path, _check_render_mode,
     _check_target_column, _column_properties, _new_summary, _set_default_axis_limits, is_family_grouping)
 from enb.analysis.analyzers.scalar import ScalarNumericSummary
@@ -399,6 +398,7 @@ class TwoNumericSummary(ScalarNumericSummary):
             target_columns=target_columns, reference_group=reference_group,
             group_by=group_by, include_all_group=include_all_group)
         self.apply_reference_bias()
+        import scipy.stats  # pylint: disable=import-outside-toplevel
 
         # Add columns that compute the summary information
         self.column_to_stat_description = {}
@@ -596,6 +596,7 @@ class TwoNumericSummary(ScalarNumericSummary):
             finite_series_x = self.remove_nans(full_series_x)
             full_series_y = _self.label_to_df[group_label][y_column_name]
             finite_series_y = self.remove_nans(full_series_y)
+            import scipy.stats  # pylint: disable=import-outside-toplevel
             with warnings.catch_warnings():
                 warnings.filterwarnings("error")
                 try:

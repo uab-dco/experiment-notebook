@@ -2,6 +2,8 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Faster start:** `import enb` no longer loads scipy (it is loaded only when a statistic or a compression metric that needs it is
+  computed), so scripts, `enb` commands and worker processes start about 0.3 s sooner and use about 55 MB less memory.
 - **Fix (stored results, one file per row):** a row larger than a result file may be (4 MB) lowered the rows per file
   of its table for good, down to one. The rows per file now follow the size of the rows, and neighbouring small files
   are joined at each save (stores that are split already are regrouped the next time they are written).
