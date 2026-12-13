@@ -2397,6 +2397,10 @@ class Table(metaclass=MetaTable):
             self._import_old_csv(store=store, csv_support_path=self.csv_support_path)
         columns = self._persistent_columns()
         computed_df = computed_df[columns]
+        special = self._special_columns()
+        for column in columns:
+            if column not in special:
+                enb.tables._encoding.check_plain_column(computed_df[column], type(self).__name__, column)
         is_update = computed_df.index.isin(list(stored_locs))
         kept_columns = []
         if options.keep_removed_columns and store.exists():

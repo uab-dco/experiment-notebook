@@ -2,6 +2,14 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Fix (what a column may return):** a column that returns a numpy array made `get_df` fail with an obscure message
+  about the "truth value of an array". It is now refused, in any column, with an error that names the table and the
+  column (declared columns: the column and the value) and says to return a scalar, or a list (`array.tolist()`) in a
+  column declared with `has_iterable_values=True`.
+- **Fix (a column with values of different types):** a column that returned, e.g., numbers in some rows and text in
+  others (or `True` and numbers) gave the original values the first time and text after being stored. It is now refused
+  when the rows are stored, with an error that names the table, the column and the types. `int` and `float` together
+  are fine.
 - **Fix (stored results, one file per row):** a row larger than a result file may be (4 MB) lowered the rows per file
   of its table for good, down to one. The rows per file now follow the size of the rows, and neighbouring small files
   are joined at each save (stores that are split already are regrouped the next time they are written).
