@@ -136,6 +136,7 @@ from . import plugins
 from . import _stages
 from ._console import settings as _settings
 from ._console.settings import Settings, settings
+from ._console.boxes import report_table
 from .datasets import Dataset
 from .tables import Table
 from .experiments import Experiment

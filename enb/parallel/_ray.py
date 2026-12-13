@@ -451,7 +451,7 @@ class HeadNode:
     def start(self) -> None:
         """Start or restart a ray head node.
         """
-        with logger.info_context("Stoping any previous instance of ray..."):
+        with logger.debug_context("Stoping any previous instance of ray..."):
             invocation = "ray stop --force"
             status, output = subprocess.getstatusoutput(invocation)
             if status != 0:
@@ -462,7 +462,7 @@ class HeadNode:
         clean_stale_sessions(options.ray_temp_dir)
         warn_if_low_space(options.ray_temp_dir)
         managed = managed_head_ip()
-        with logger.info_context(f"Starting ray on port {self.ray_port}"):
+        with logger.debug_context(f"Starting ray on port {self.ray_port}"):
             filters = cluster_filters() if managed else []
             row_cpus = int(os.environ.get(CLUSTER_HEAD_CPUS_VARIABLE) or 0) or None
             head_cpus = options.ray_head_cpus if managed and options.ray_head_cpus is not None \
@@ -477,7 +477,7 @@ class HeadNode:
                                    f"Command: {repr(invocation)}.\n"
                                    f"Output:{repr(output)}")
 
-        with logger.info_context(f"Initializing ray client on local port {self.ray_port}"):
+        with logger.debug_context(f"Initializing ray client on local port {self.ray_port}"):
             # pylint: disable=protected-access
             # A list of modules imported after initializing enb is passed to the
             # remote workers so that they can replicate the imports.
@@ -525,14 +525,14 @@ class HeadNode:
         take part from the start. Missing nodes are not waited for: `enb run` keeps trying to join them, and the
         progress box shows their state. Report the cluster."""
         started = time.time()
-        with logger.info_context(f"Waiting for the {expected} remote node(s) of the cluster to join"):
+        with logger.debug_context(f"Waiting for the {expected} remote node(s) of the cluster to join"):
             joined, absent = wait_until_nodes_joined(
                 self._joined_nodes, lambda: count_absent_nodes(cluster_node_states(), time.time() - started),
                 expected)
         if joined < expected:
             logger.debug(f"enb cluster: {joined} of {expected} remote node(s) joined so far "
                          f"({absent} missing).")
-        logger.verbose(self.status_str)
+        logger.debug(self.status_str)
 
     def stop(self) -> None:
         """Stop the ray head node. The remote nodes are stopped by `enb run`.
@@ -600,7 +600,7 @@ def init_ray() -> None:
             _head_node.stop()
 
         # Initialize cluster of workers
-        logger.info(f"Initializing ray cluster [CPUlimit={options.cpu_limit}]...")
+        logger.debug(f"Initializing ray cluster [CPUlimit={options.cpu_limit}]...")
         if not options.disable_swap:
             # From https://github.com/ray-project/ray/issues/10895
             # - allow using swap memory when needed,

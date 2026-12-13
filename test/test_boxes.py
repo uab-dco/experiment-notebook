@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""Tests for the boxes of the console: the settings shown at the start and `enb.report_table` (enb/_console/boxes.py).
+"""
+__author__ = "Miguel Hernández-Cabronero"
+__since__ = "2026/12/13"
+
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import numpy as np
+
+import enb
+from enb._console import boxes, reporting
+
+ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+STAGE = "s3.4_performance_runs_landsat"
+
+MOCKUP = """\
+╭─ enb · s3.4_performance_runs_landsat ────────────────────────────╮
+│ datasets     /data/paper123_datasets (all files)                 │
+│ persistence  /data/paper123_exp/final/persistence · every 300 s  │
+│ outputs      plots/… · analysis/…                                │
+│ computing    20 CPUs · RAM 0% · cohort all                       │
+├─ cluster · 3 of 3 machines · 32 CPUs ────────────────────────────┤
+│ 198.51.100.3     20 CPUs    head       all datasets                │
+│ 198.51.100.1      4 CPUs    joined     7 dataset groups            │
+│ 198.51.100.4      8 CPUs    joined     6 dataset groups            │
+╰──────────────────────────────────────────────────────────────────╯"""
+
+FILTERS = [dict(node_ip="198.51.100.1", pattern="a|b|c|d|e|f|g"), dict(node_ip="198.51.100.4", pattern="h|i|j|k|l|m")]
+
+
+def settings_data(**changes):
+    data = dict(
+        stage=f"{STAGE}.py", project=".", datasets={"/data/paper123_datasets": {"all files": None}},
+        persistence=dict(folder="/data/paper123_exp/final/persistence", save_period_s=300),
+        outputs=dict(plots=f"plots/{STAGE}", analysis=f"analysis/{STAGE}"),
+        computing=dict(cpu_limit=20, ram_fraction=0, cluster="cluster.csv"),
+        run=dict(quick="off", force=False, render_only=False, cohort="all"))
+    data.update(changes)
+    return data
+
+
+def ray_snapshot():
+    return [dict(node_id="h", ip="198.51.100.3", hostname="head-host", name="head-host", head=True, cpus=20, running=0),
+            dict(node_id="a", ip="198.51.100.1", hostname="a", name="198.51.100.1", head=False, cpus=4, running=0),
+            dict(node_id="b", ip="198.51.100.4", hostname="b", name="198.51.100.4", head=False, cpus=8, running=0)]
+
+
+def node_states(**changes):
+    return [dict(dict(name=node["ip"], ip=node["ip"], state="joined", since=None, error=None, next_retry=None),
+                 **changes.get(node["node_id"], {}))
+            for node in ray_snapshot()[1:]]
+
+
+def with_filters(filters=FILTERS):
+    return mock.patch.dict(os.environ, {enb.parallel._ray.CLUSTER_FILTERS_VARIABLE: json.dumps(filters)})
+
+
+class Recorder(reporting.Reporter):
+    def __init__(self, log_level="debug"):
+        self.log_level = log_level
+        self.messages = []
+
+    def on_log(self, message):
+        self.messages.append(message)
+
+
+class RecorderCase(unittest.TestCase):
+    def recorder(self, log_level="debug"):
+        recorder = Recorder(log_level)
+        reporting.Reporters.log.append(recorder)
+        self.addCleanup(reporting.Reporters.log.remove, recorder)
+        return recorder
+
+
+class TestStartupBox(unittest.TestCase):
+    def test_the_box_of_a_cluster(self):
+        with with_filters():
+            nodes = reporting.merge_nodes(ray_snapshot(), node_states())
+        data = dict(kind="startup", settings=settings_data(), nodes=nodes)
+        self.assertEqual(MOCKUP, boxes.box_text(data, width=68))
+
+    def test_without_a_cluster_there_is_no_cluster_section(self):
+        text = boxes.box_text(dict(kind="startup", settings=settings_data(), nodes=[]))
+        self.assertNotIn("cluster", text)
+        self.assertEqual([80] * 6, [len(line) for line in text.split("\n")])
+        self.assertNotIn("\x1b", text)
+
+    def test_settings_that_are_not_the_default_ones_are_shown(self):
+        settings = settings_data(project="sub/dir", run=dict(quick=2, force=True, render_only=True, cohort="scenes"),
+                                 datasets={"data": {"scenes": 2, "masks": 1}, "other": {"all": 4}})
+        text = boxes.box_text(dict(kind="startup", settings=settings, nodes=[]), width=100)
+        for expected in ("project      sub/dir", "datasets     data: scenes 2, masks 1", "             other: all 4",
+                         "cohort scenes · quick 2 · force · render only", f"enb · {STAGE} "):
+            self.assertIn(expected, text)
+
+    def test_missing_nodes(self):
+        with with_filters():
+            nodes = reporting.merge_nodes(ray_snapshot()[:2], node_states(b=dict(state="down", error="No route")))
+        text = boxes.box_text(dict(kind="startup", settings=settings_data(), nodes=nodes))
+        self.assertIn("cluster · 2 of 3 machines · 24 CPUs", text)
+        self.assertRegex(text, r"10\.46\.64\.4 +- +down +6 dataset groups")
+
+    def test_a_narrow_box_keeps_the_width(self):
+        with with_filters():
+            nodes = reporting.merge_nodes(ray_snapshot(), node_states())
+        text = boxes.box_text(dict(kind="startup", settings=settings_data(), nodes=nodes), width=44)
+        self.assertEqual({44}, {len(line) for line in text.split("\n")})
+
+    def test_the_filters_of_the_nodes(self):
+        with with_filters():
+            nodes = reporting.merge_nodes(ray_snapshot(), node_states())
+        self.assertEqual([".*", "a|b|c|d|e|f|g", "h|i|j|k|l|m"], [node["datasets"] for node in nodes])
+        for pattern, shown in ((".*", "all datasets"), (None, "all datasets"), ("mhdc", "only mhdc"),
+                               ("raw/(a|b)", "only raw/(a|b)"), ("x[|]y|z", "2 dataset groups"),
+                               ("cohort:scenes", "cohort scenes"), ("cohort:a|b", "cohorts a, b"),
+                               ("cohort:a|b|c|d", "4 cohorts")):
+            self.assertEqual(shown, boxes.describe_filter(pattern), pattern)
+
+
+class TestShowOnce(RecorderCase):
+    def show(self, **ray):
+        enb._console.settings._shown = False
+        self.addCleanup(setattr, enb._console.settings, "_shown", True)
+        recorder = self.recorder()
+        for name, value in ray.items():
+            patch = mock.patch.object(enb.parallel._ray, name, return_value=value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        with with_filters(), contextlib.redirect_stdout(io.StringIO()):
+            enb._console.settings.show_once()
+            enb._console.settings.show_once()
+        return [message for message in recorder.messages if message.data]
+
+    def test_once_with_the_data_of_the_box(self):
+        messages = self.show(nodes_snapshot=ray_snapshot(), cluster_node_states=node_states())
+        self.assertEqual(1, len(messages))
+        message = messages[0]
+        self.assertEqual("verbose", message.level)
+        data = json.loads(json.dumps(message.data))  # plain values only
+        self.assertEqual("startup", data["kind"])
+        self.assertEqual(data["settings"], json.loads(json.dumps(enb.settings().as_dict())))
+        self.assertEqual(["head-host", "198.51.100.1", "198.51.100.4"], [node["name"] for node in data["nodes"]])
+        self.assertEqual(message.text, boxes.box_text(message.data))
+        self.assertIn("32 CPUs", message.text)
+
+    def test_nothing_in_a_worker(self):
+        self.assertEqual([], self.show(is_parallel_process=True))
+
+
+class TestRayStartMessages(RecorderCase):
+    """What was printed while ray was started goes to the debug log, as the box of the settings tells it."""
+
+    def test_only_debug_messages(self):
+        _ray = enb.parallel._ray
+        ray = mock.MagicMock()
+        ray.is_initialized.return_value = False
+        ray.nodes.return_value = [dict(Alive=True, NodeManagerAddress=ip, Resources=dict(CPU=4))
+                                  for ip in ("10.0.0.1", "10.0.0.2")]
+        ray.cluster_resources.return_value = dict(CPU=8)
+        recorder = self.recorder()
+        environment = {_ray.CLUSTER_HEAD_IP_VARIABLE: "10.0.0.1", _ray.CLUSTER_NODES_VARIABLE: "1"}
+        options = mock.MagicMock(ray_port=11000, ray_port_count=500, ray_temp_dir=None, ray_head_cpus=None,
+                                 cpu_limit=None, ray_object_store_gb=None, disable_swap=True,
+                                 _initial_module_names=list(sys.modules))
+        with mock.patch.dict(os.environ, environment), \
+                mock.patch.object(_ray, "ray", ray, create=True), \
+                mock.patch.object(_ray, "is_ray_enabled", return_value=True), \
+                mock.patch.object(_ray, "clean_stale_sessions"), mock.patch.object(_ray, "warn_if_low_space"), \
+                mock.patch.object(_ray.subprocess, "getstatusoutput", return_value=(0, "")), \
+                mock.patch.object(_ray, "_head_node", None), \
+                mock.patch.object(_ray, "options", options), \
+                contextlib.redirect_stdout(io.StringIO()):
+            _ray.init_ray()
+        texts = [message.text for message in recorder.messages]
+        for expected in ("Initializing ray cluster", "Stoping any previous", "Starting ray",
+                         "Initializing ray client", "Waiting for the 1 remote", "cluster consists of 2"):
+            self.assertTrue(any(expected in text for text in texts), (expected, texts))
+        self.assertEqual({"debug"}, {message.level for message in recorder.messages})
+
+
+class TestReportTable(RecorderCase):
+    def report(self, title, rows):
+        recorder = self.recorder(log_level=None)
+        output = io.StringIO()
+        with mock.patch.object(enb._console.progress.ConsoleReporter, "console", None), \
+                contextlib.redirect_stdout(output):
+            enb.report_table(title, rows)
+        return recorder.messages, output.getvalue()
+
+    def test_it_is_printed_and_reported_as_data(self):
+        rows = [dict(codec="JPEG-LS [b]", ratio=np.float64(2.5), ok=True), dict(codec="CCSDS", n=np.int32(3))]
+        messages, output = self.report("Summary [x]", rows)
+        self.assertEqual(1, len(messages))
+        self.assertEqual("message", messages[0].level)  # that of print
+        self.assertEqual(dict(kind="table", title="Summary [x]",
+                              rows=[dict(codec="JPEG-LS [b]", ratio=2.5, ok=True), dict(codec="CCSDS", n=3)]),
+                         json.loads(json.dumps(messages[0].data)))
+        self.assertIs(float, type(messages[0].data["rows"][0]["ratio"]))
+        lines = output.rstrip("\n").split("\n")
+        self.assertEqual(5, len(lines), output)
+        self.assertIn("╭─ Summary [x] ", lines[0])
+        self.assertEqual(["│", "codec", "ratio", "ok", "n", "│"], lines[1].split())
+        self.assertEqual(["│", "JPEG-LS", "[b]", "2.5", "True", "│"], lines[2].split())
+        self.assertEqual(["│", "CCSDS", "3", "│"], lines[3].split())
+
+    def test_long_cells_wrap_and_many_columns_become_lines(self):
+        data = dict(kind="table", title="t", rows=[dict(note="word " * 40, n=1)])
+        text = boxes.box_text(data, width=60)
+        self.assertEqual(40, text.count("word"))
+        self.assertEqual({60}, {len(line) for line in text.split("\n")})
+        data["rows"] = [{f"column_{i:02d}": 100 + i for i in range(14)}]
+        text = boxes.box_text(data)
+        self.assertEqual(16, len(text.split("\n")), text)
+        self.assertRegex(text, r"column_13 +113")
+
+    def test_empty_and_wrong_rows(self):
+        self.assertIn("(no rows)", self.report("Nothing", [])[1])
+        with self.assertRaises(TypeError):
+            enb.report_table("t", [[1, 2]])
+
+
+SCRIPT = """
+import enb
+
+class Squares(enb.Table):
+    def column_square(self, index, row):
+        return index * index
+
+for _ in range(2):
+    Squares(index="i", persist=False).get_df(target_indices=[1, 2, 3])
+enb.report_table("Squares", [dict(i=2, square=4)])
+"""
+
+
+class TestScripts(unittest.TestCase):
+    def run_script(self, *args):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "s1_squares.py")
+            with open(path, "w", encoding="utf-8") as file:
+                file.write(SCRIPT)
+            environment = dict(os.environ, PYTHONPATH=ENB_ROOT, COLUMNS="80")
+            result = subprocess.run([sys.executable, path, *args], cwd=folder, env=environment, capture_output=True,
+                                    text=True, encoding="utf-8", timeout=120)
+        self.assertEqual(0, result.returncode, result.stdout[-800:] + result.stderr[-800:])
+        return result.stdout
+
+    def test_the_box_comes_once_before_the_progress_with_v(self):
+        for flags in (["-v"], ["-vv"]):
+            output = self.run_script(*flags)
+            self.assertEqual(1, output.count("╭─ enb · s1_squares "), output)
+            self.assertLess(output.index("╭─ enb · s1_squares "), output.index("╭─ Squares"), output)
+            box = output[output.index("╭─ enb · "):]
+            box = box[:box.index("╯")]
+            self.assertNotIn("\x1b", box)  # not a terminal: no colors
+            self.assertIn("persistence  persistence · every", box)
+
+    def test_report_table_starts_its_own_line(self):
+        for flags in ([], ["-v"]):
+            output = self.run_script(*flags)
+            start = output.rindex("╭─ Squares")
+            self.assertTrue(start == 0 or output[start - 1] == "\n", repr(output[max(0, start - 100):start + 20]))
+
+    def test_no_box_without_v(self):
+        output = self.run_script()
+        self.assertNotIn("enb · ", output)
+        self.assertIn("╭─ Squares ─", output)
+
+
+if __name__ == "__main__":
+    unittest.main()
