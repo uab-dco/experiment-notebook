@@ -555,7 +555,7 @@ def ensure_image(node: ClusterNode, local_engine: str, image: str) -> bool:
     if status == 0 and remote_id.strip() == local_id.strip():
         return False
     previous_id = remote_id.strip() if status == 0 else None
-    enb.logger.info(f"enb cluster: sending the image {image} to {node.address}")
+    enb.logger.debug(f"enb cluster: sending the image {image} to {node.address}")
     status, output = run(ssh_command(node, remote_command([node.engine, "load"])),
                          input_pipe_from=[local_engine, "save", image])
     if status != 0:
