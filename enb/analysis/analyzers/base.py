@@ -49,6 +49,17 @@ if TYPE_CHECKING:
     _ColumnToProperties: TypeAlias = MutableMapping[str, enb.tables.ColumnProperties]
 
 
+def _rows_by_group(summaries: Sequence[pd.DataFrame]) -> dict[str, int]:
+    """Group -> rows of the group in all the panels, from the summaries of the panels."""
+    counts: dict[str, int] = {}
+    for summary in summaries:
+        if "group_label" in summary.columns and "group_size" in summary.columns:
+            for name, size in summary[["group_label", "group_size"]].drop_duplicates("group_label").itertuples(
+                    index=False):
+                counts[name] = counts.get(name, 0) + int(size)
+    return counts
+
+
 @dataclasses.dataclass(eq=False)
 class PlotRequest:
     """One queued analysis, created by :meth:`Analyzer.plan`. The arguments are those of
@@ -768,9 +779,10 @@ class Analyzer(enb.tables.Table):
             options.analysis_dir = analysis_dir
             self._facet_ranges = None
         merged_jobs = []
+        group_counts = _rows_by_group(summaries) if show_count else None
         for panel_jobs in zip(*jobs_by_value.values()):
             merged_jobs.append(self._merge_facet_jobs(
-                dict(zip(values, panel_jobs)), facet_by, facet, group_name_order, render_kwargs))
+                dict(zip(values, panel_jobs)), facet_by, facet, group_name_order, render_kwargs, group_counts))
         return pd.concat(summaries), merged_jobs
 
     def _facet_column_ranges(self, request: PlotRequest, full_df: pd.DataFrame, share_x: bool) -> dict:
@@ -780,9 +792,11 @@ class Analyzer(enb.tables.Table):
         return {}
 
     def _merge_facet_jobs(self, jobs_by_value: dict[Any, PlotJob], facet_by: str, facet: FacetConfig,
-                          group_name_order: Sequence | None, render_kwargs: dict[str, Any]) -> PlotJob:
+                          group_name_order: Sequence | None, render_kwargs: dict[str, Any],
+                          group_counts: Mapping[str, int] | None = None) -> PlotJob:
         """Combine the jobs that draw the same figure for each value of the facet column into one job with all the
-        panels, whose groups are in the same order in all of them, with the limits of the shared axes merged."""
+        panels, whose groups are in the same order in all of them, with the limits of the shared axes merged.
+        If group_counts is given (group -> rows in all the panels), the legend shows them."""
         # pylint: disable=too-many-arguments,too-many-locals
         values, jobs = list(jobs_by_value), list(jobs_by_value.values())
         first = jobs[0]
@@ -794,6 +808,10 @@ class Analyzer(enb.tables.Table):
         labels = {}
         for job in reversed(jobs):
             labels.update(job.y_labels_by_group_name or {})
+        if group_counts is not None:
+            # The legend is shared by the panels, which have different numbers of rows: it shows those of the figure
+            labels = {name: f"{name} ({group_counts[name]})" if name in group_counts else label
+                      for name, label in labels.items()}
         limits = {value: {key: getattr(job.config, key) for key in ("x_min", "x_max", "y_min", "y_max")
                           if _is_finite_number(getattr(job.config, key))}
                   for value, job in jobs_by_value.items()}

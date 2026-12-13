@@ -2,6 +2,10 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Fix (`show_count` in plots):** `show_count=True` or `False` now writes or hides the number of rows of each group
+  ("A (369)") in every kind of plot with groups, as documented in `enb.analysis.Scatter` and the others. Before, it was
+  refused in `Scatter` and `Line` of two columns, and ignored with `facet_by` (there, the legend shows the rows of the
+  group in all the panels). What is shown when the option is not given does not change.
 - **Fix (`enb.analysis.Histogram` of numbers, one row per group):** the y label now says "Relative frequency" (or "Count"), like the histogram of dictionaries, instead of "Histogram".
 - **Fix (`enb.analysis.Line` of a column of dictionaries):** the x axis, which shows the keys, is now labeled "Key" (it had no label).
 - **Fix (plots with `facet_by`):** without `fig_width` and `fig_height`, the panels are now 3/4 as tall as wide

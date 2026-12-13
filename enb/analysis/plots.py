@@ -196,7 +196,11 @@ class PlotSpec:
           `panel_labels` (True for "(a) corpus = X", a format string with the fields `letter`, `index`, `value` and
           `column`, a function value -> title, or False), `facet_order` (list with the order of the panel values;
           default, natural order) and `facet_legend` ("shared", "each" or None). At most 12 panels.
-        :param options: other options of the analyzer or of the figure.
+        :param options: other options of the analyzer or of the figure. `show_count=True` or `False` writes, or not,
+          the number of rows of each group after its name in the legend or the row labels, e.g. "A (369)", in
+          every kind of plot that has groups (with `facet_by`, the rows of the group in all the panels). When it is
+          not given, :class:`Scatter` and :class:`Line` of two columns and the plots with `facet_by` do not show it
+          and the others do.
         """
         if not columns:
             raise ValueError(f"{type(self).__name__} needs at least one column.")
@@ -250,8 +254,6 @@ class PlotSpec:
             listed |= set(_NO_EFFECT_IN_FACETS)
         if kind != ("ScalarNumericJointAnalyzer", "table"):
             listed.add("global_group_name")
-        if self.render_mode in ("scatter", "line") and self.analyzer_name == "TwoNumericAnalyzer":
-            listed.add("show_count")
         if kind in (("ScalarNumericAnalyzer", "boxplot"), ("ScalarNumericAnalyzer", "hbar"),
                     ("ScalarNumericAnalyzer", "cdf")):
             listed.add("combine_groups")
@@ -895,7 +897,8 @@ class Analysis:
             render_kwargs.update(combine_groups=True, group_layout="flat")
         return analyzer, analyzer.plan(
             full_df=route.df, target_columns=[route.selection], group_by=spec.group_by, reference_group=spec.baseline,
-            selected_render_modes=[route.render_mode], column_to_properties=route.properties, **render_kwargs)
+            selected_render_modes=[route.render_mode], column_to_properties=route.properties,
+            show_count=spec.options.get("show_count"), **render_kwargs)
 
     def _figure_of_cells(self, figure: Grid | Image, transform: _Step | Sequence[_Step] | None,
                          output: _naming.Output, properties: dict | None):
