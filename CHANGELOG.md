@@ -2,6 +2,9 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Fix (CSV export of bytes):** `export_csv` failed on a column whose cells are plain bytes. They are now written as the
+  Python text of the bytes (e.g., `b'\x01\x01'`, readable with `ast.literal_eval`). Reading such a CSV file back
+  gives that text, not bytes. `enb csv` still expects the encoded cells of dict/list/object columns only.
 - **Fix (stored results, one file per row):** a row larger than a result file may be (4 MB) lowered the rows per file
   of its table for good, down to one. The rows per file now follow the size of the rows, and neighbouring small files
   are joined at each save (stores that are split already are regrouped the next time they are written).

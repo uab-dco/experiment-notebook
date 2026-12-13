@@ -367,6 +367,11 @@ def _binary_to_csv_text(series: pd.Series) -> pd.Series:
     return series.map(lambda b: np.nan if _is_null_value(b) else repr(_encoding.safe_loads(b)))
 
 
+def bytes_to_csv_text(series: pd.Series) -> pd.Series:
+    """Text of the cells of a column of plain bytes in a CSV file: the Python literal of the bytes, e.g. b'\\x01\\x01'."""
+    return series.map(lambda b: np.nan if _is_null_value(b) else repr(bytes(b)))
+
+
 def get_open_store(folder: str) -> ParquetStore | None:
     """Return the (per process) ParquetStore instance of a folder if it was opened, or None."""
     return _open_stores.get(os.path.realpath(os.path.abspath(folder)))

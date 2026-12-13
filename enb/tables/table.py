@@ -2443,6 +2443,10 @@ class Table(metaclass=MetaTable):
         encoders = {
             c: functools.partial(enb.tables._encoding.stored_to_csv_text, column=c, properties=p)
             for c, p in self._special_columns().items()}
+        for column, kind in store.kinds.items():
+            if kind == enb.tables._storage.KIND_BINARY and column not in encoders:
+                # A column of plain bytes: its cells are not pickles, they are written as the repr of the bytes
+                encoders[column] = enb.tables._storage.bytes_to_csv_text
         with enb.logger.debug_context(
                 msg=f"Exporting {store.row_count} entries to CSV file {self.csv_support_path}",
                 msg_after=" exported"):
