@@ -57,6 +57,7 @@ Quick API reference
 
 * Other
     * :mod:`enb.reports`: :func:`enb.build_report`.
+    * :func:`enb.report_table`: a small table of results shown in a box in the console.
     * :mod:`enb.plugins`: installation of plugins and templates.
     * :mod:`enb.parallel`: multiprocess parallelization with pathos (default) or ray.
     * :mod:`enb.tools`: timed program calls and helpers for plugins.

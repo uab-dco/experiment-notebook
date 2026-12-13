@@ -161,6 +161,10 @@ class DeflateExperiment(enb.Experiment):
 
 ## Reading the progress box
 
+With `-v` a first box titled `enb · <stage>` tells the datasets, persistence, outputs and computing limits of the run
+(and the computers of a cluster). `enb.report_table(title, rows)` shows a table of your own results, a list of dicts,
+in a box of the same style (at any verbosity, like `print`).
+
 With `-v` each table being computed shows a box titled with the table class: the `Rows: x/y` bar with percentage,
 speed and ETA. With `-vv` there is also one line per host: `Jobs` (running/CPUs, or a word such as `loading`,
 `measuring`, `saving`), CPU, RAM, swap and disk. On local runs the RAM bar reads `RAM (x4.4): 40%`, where `x4.4` is
