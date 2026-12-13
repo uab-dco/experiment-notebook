@@ -682,12 +682,21 @@ class Analysis:
         self.plots.append((spec, transform))
         return self
 
+    def compute_table(self) -> None:
+        """Compute the table of the plots that have not been drawn yet, if they need it."""
+        if any(not isinstance(spec, (Grid, Image)) for spec, _ in self.plots[self._ran:]):
+            _ = self.df
+
     def run(self) -> list[PlotRequest]:
         """Draw the plots that have not been drawn yet: compute the table if needed, plan the figures and render them
         in one batch. Plots declared after a previous run are drawn by the next one."""
         _stages.stop_if_checking()
         pending = self.plots[self._ran:]
         if not pending:
+            return self.requests
+        self.compute_table()
+        if enb.tables._failures.skip_outputs():  # some rows failed: no plots
+            self._ran = len(self.plots)
             return self.requests
         analyzers, jobs, failures = [], [], []
         properties = getattr(self.experiment, "column_to_properties", None)

@@ -17,6 +17,17 @@ import appdirs as _appdirs
 import numpy as _np
 import builtins as _builtins
 
+
+def _end_with_failed_rows() -> None:
+    """Exit hook: if rows failed, list them and make the script fail (see enb.tables.failed_rows)."""
+    failures = _sys.modules.get("enb.tables._failures")
+    if failures is not None:
+        failures.at_exit()
+
+
+# Registered before any other hook of enb, so that it runs after all of them
+_atexit.register(_end_with_failed_rows)
+
 # Make all warnings errors
 _np.seterr(all="raise")
 _warnings.simplefilter('error', UserWarning)

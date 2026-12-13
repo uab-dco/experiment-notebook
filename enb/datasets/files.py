@@ -47,6 +47,15 @@ def _is_inside_dir(path: str, base: str) -> bool:
     return path == base or path.startswith(base + os.sep)
 
 
+def _file_stamp(path: str) -> tuple[int, int] | None:
+    """What changes when a file is written: its size and modification time, or None if it does not exist."""
+    try:
+        status = os.stat(path)
+    except OSError:
+        return None
+    return status.st_size, status.st_mtime_ns
+
+
 def _replace_base_dir(path: str, old_base: str, new_base: str) -> str:
     """Replace the leading directory old_base of path with new_base (only if path is inside old_base,
     and only the leading occurrence). Otherwise path is returned unchanged."""
@@ -315,15 +324,22 @@ class FileVersionTable(FilePropertiesTable):
         """
         output_path = self.original_to_versioned_path(original_path=file_path)
         os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+        previous = _file_stamp(output_path)
         time_before = time.time_ns()
-        self.version(
-            input_path=file_path,
-            output_path=output_path,
-            row=row)
-        if self.check_generated_files and (
-                not os.path.exists(output_path) or os.path.getsize(output_path) == 0):
-            raise Exception(f"Function {self.version} did not produce a "
-                            f"versioned path {file_path}->{output_path}")
+        try:
+            self.version(
+                input_path=file_path,
+                output_path=output_path,
+                row=row)
+            if self.check_generated_files and (
+                    not os.path.exists(output_path) or os.path.getsize(output_path) == 0):
+                raise Exception(f"Function {self.version} did not produce a "
+                                f"versioned path {file_path}->{output_path}")
+        except BaseException:
+            # The script goes on after a failed row: what was half written must not be read as a versioned file
+            if os.path.isfile(output_path) and _file_stamp(output_path) != previous:
+                os.remove(output_path)
+            raise
         row[_column_name] = (time.time_ns() - time_before) / 1e9
 
     def column_version_name(self, file_path: str, row: pd.Series) -> str:

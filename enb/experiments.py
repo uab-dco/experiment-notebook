@@ -352,6 +352,7 @@ class Experiment(enb.tables.Table):
 
         enb.logger.info(f"Computing {self.__class__.__name__} ({len(self.column_to_properties)} columns)...")
         enb.logger.debug(f"({len(self.tasks)} tasks, {len(target_indices)} indices)")
+        self._note_rows_of_failed_files(target_indices)
 
         # A chunk is the unit of task computation and checkpointing
         fixed_size, adaptive = enb.tables._chunks.resolve_chunking(chunk_size)
@@ -419,6 +420,21 @@ class Experiment(enb.tables.Table):
         enb.logger.info("")
 
         return df
+
+    def _note_rows_of_failed_files(self, target_indices: Sequence[tuple[str, str]]) -> None:
+        """The rows of the files whose properties could not be computed fail too: they are not computed."""
+        if not enb.tables.has_failed_rows():
+            return
+        info = self.dataset_info_table
+        files = sorted(set(path for path, _ in target_indices))
+        failed = {path for path, loc in zip(files, info._stored_locs(info._canonicalize_indices(files)))
+                  if enb.tables._failures.is_failed(info, loc)}
+        if not failed:
+            return
+        for index, loc in zip(target_indices, self._stored_locs(target_indices)):
+            if index[0] in failed:
+                enb.tables._failures.note_failure(self, loc, index,
+                                                  f"the row of {index[0]} in {type(info).__name__} failed")
 
     def _join_dataset_columns(self, df: pd.DataFrame, dataset_df: pd.DataFrame, file_column: str) -> pd.DataFrame:
         """df (the experiment table) with the columns of the dataset table added."""

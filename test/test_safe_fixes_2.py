@@ -203,11 +203,13 @@ class TestSystemExitInAColumn(WithDataset):
                     sys.exit(3)
 
             T(dataset=enb.Dataset("datasets")).get_df()
-            print("NOT REACHED")
+            print("THE SCRIPT GOES ON")
             """)
-        self.assertNotEqual(0, result.returncode)
-        self.assertNotIn("NOT REACHED", result.stdout)
-        self.assertIn("ColumnFailedError", result.stderr + result.stdout)
+        output = result.stderr + result.stdout
+        self.assertNotEqual(0, result.returncode, output)
+        self.assertIn("THE SCRIPT GOES ON", output)
+        self.assertIn("SystemExit(3)", output)
+        self.assertIn("row(s) failed", output)
 
 
 if __name__ == "__main__":

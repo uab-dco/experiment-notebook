@@ -89,13 +89,14 @@ class TestCheckGeneratedFiles(TmpDatasetCase):
     def test_missing_output_fails_by_default(self):
         """check_generated_files (True by default) was stored but never checked."""
         path = enb.tables.get_canonical_path(self.make_file("a.raw"))
+        self.addCleanup(enb.tables.forget_failed_rows)
         old_verbose = options.verbose
         options.verbose = -1
         try:
-            with self.assertRaises(enb.tables.ColumnFailedError):
-                self.table(NoOutputVersionTable).get_df(target_indices=[path])
+            self.assertEqual(0, len(self.table(NoOutputVersionTable).get_df(target_indices=[path])))
         finally:
             options.verbose = old_verbose
+        self.assertEqual([path], [row.index for row in enb.tables.failed_rows()])
 
     def test_missing_output_is_accepted_when_not_checking(self):
         path = enb.tables.get_canonical_path(self.make_file("a.raw"))

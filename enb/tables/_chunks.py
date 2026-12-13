@@ -48,17 +48,17 @@ class _FinishedRowSaver:
         self.clock = clock
         self.last_store = clock()
         self.waiting = []  # completed futures whose results are not stored yet
-        self._seen = set()
+        self._seen = {}  # id -> future: kept, so that no other one gets the same id
 
     def add(self, completed: Iterable) -> None:
         """Take note of completed futures (those already given are ignored) and store the waiting results if `period`
         seconds passed since the last time."""
         for future in completed:
             if id(future) not in self._seen:
-                self._seen.add(id(future))
+                self._seen[id(future)] = future
                 self.waiting.append(future)
         if self.waiting and self.clock() - self.last_store >= self.period:
-            results = enb.parallel.get(self.waiting)
+            results = enb.tables._failures.collect(self.waiting)
             self.waiting = []
             # Failed rows are reported when all the rows of the chunk are done
             self.store_results([r for r in results if not isinstance(r, Exception)])
@@ -70,25 +70,18 @@ class _NodeRowCounter:
 
     def __init__(self, progress_tracker: TableProgress) -> None:
         self.progress_tracker = progress_tracker
-        self._seen = set()
+        self._seen = {}  # id -> future: kept, so that no other one gets the same id
 
     def add(self, completed: Iterable) -> None:
         """Take note of completed futures (those already given are ignored)."""
         new = [future for future in completed if id(future) not in self._seen]
         if not new:
             return
-        self._seen.update(id(future) for future in new)
-        try:
-            results = enb.parallel.get(new)
-        except Exception:  # pylint: disable=broad-except
-            # A row raised: that is reported when all the rows of the chunk are done. Its node is not known
-            results = []
-            for future in new:
-                try:
-                    results += enb.parallel.get([future])
-                except Exception:  # pylint: disable=broad-except
-                    pass
-        for result in results:
+        self._seen.update((id(future), future) for future in new)
+        # Failures are reported when all the rows of the chunk are done. The node of a row that raised is not known
+        for result in enb.tables._failures.collect(new):
+            if isinstance(result, BaseException) and not isinstance(result, enb.tables.ColumnFailedError):
+                continue  # lost, or raised
             node, seconds = enb.tables._ram_budget.row_origin(result)
             self.progress_tracker.add_computed_row(node, seconds, failed=isinstance(result, BaseException))
 

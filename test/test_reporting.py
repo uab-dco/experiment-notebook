@@ -254,13 +254,13 @@ class TestRowsOfEachHost(ReportingCase):
     def test_failed_rows_are_counted_apart(self):
         self.addCleanup(setattr, options, "verbose", options.verbose)
         options.verbose = -1  # the errors of the rows are not printed
+        self.addCleanup(enb.tables.forget_failed_rows)
         for ram_fraction in (0.9, 0):
             recorder = Watching()
             table = type("T", (OddFails,), {"recorder": recorder})(
                 index="i", csv_support_path=os.path.join(self._tmp.name, f"f{ram_fraction}.csv"),
                 ram_fraction=ram_fraction)
-            with self.assertRaises(enb.tables.ColumnFailedError):
-                table.get_df(target_indices=list(range(6)), chunk_size=-1)
+            self.assertEqual(3, len(table.get_df(target_indices=list(range(6)), chunk_size=-1)))
             self.check(recorder, 3, failed=3)
 
     def test_nothing_is_counted_if_no_reporter_keeps_the_summary(self):

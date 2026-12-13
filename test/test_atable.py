@@ -2,7 +2,6 @@
 
 import os
 import glob
-import pickle
 import unittest
 import string
 import tempfile
@@ -123,23 +122,19 @@ class TestATable(unittest.TestCase):
 
 class TestFailingTable(unittest.TestCase):
     def test_always_failing_column(self):
+        self.addCleanup(enb.tables.forget_failed_rows)
         ft = FailingTable()
         target_indices = string.ascii_letters
         original_verbose = enb.config.options.verbose
 
         try:
             enb.config.options.verbose = -1
-            ft.get_df(target_indices=target_indices)
-            enb.config.options.verbose = original_verbose
-            raise RuntimeError("The previous call should have failed")
-        except enb.tables.ColumnFailedError as ex:
-            # The rows are processed in chunks: the error is raised after the first chunk that fails
-            assert 0 < len(ex.exception_list) <= len(target_indices)
-            pass
-        except (NotImplementedError, pickle.PickleError):
-            pass
+            df = ft.get_df(target_indices=target_indices)
         finally:
             enb.config.options.verbose = original_verbose
+        # A failed row does not stop the others: every row of every chunk was tried
+        self.assertEqual(0, len(df))
+        self.assertEqual(len(target_indices), len(enb.tables.failed_rows()))
 
 
 class FailingTable(enb.Table):

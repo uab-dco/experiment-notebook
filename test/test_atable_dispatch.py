@@ -117,13 +117,15 @@ class TestDispatch(unittest.TestCase):
                     raise ValueError("expected failure")
                 return index
 
+        self.addCleanup(enb.tables.forget_failed_rows)
         verbose = enb.config.options.verbose
         enb.config.options.verbose = -1
         try:
-            with self.assertRaises(enb.tables.ColumnFailedError):
-                FailingTable(index="i", persist=False).get_df(target_indices=list(range(6)))
+            df = FailingTable(index="i", persist=False).get_df(target_indices=list(range(6)))
         finally:
             enb.config.options.verbose = verbose
+        self.assertEqual([0, 1, 2, 4, 5], list(df["fails"]))
+        self.assertEqual([3], [row.index for row in enb.tables.failed_rows()])
 
 
 class IsolationTable(enb.Table):

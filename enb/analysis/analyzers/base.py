@@ -176,6 +176,8 @@ def render_all(analyzers: Iterable[Analyzer | tuple[Analyzer, list[PlotRequest]]
         if requests is None:
             requests, analyzer._queue = list(analyzer._queue), []
         work.append((analyzer, list(requests)))
+    if enb.tables._failures.skip_outputs():  # some rows failed: no plots, tables nor summaries
+        return [[] for _ in work]
     flat = [(analyzer, request) for analyzer, requests in work for request in requests]
 
     failures = list(extra_failures)
@@ -574,6 +576,8 @@ class Analyzer(enb.tables.Table):
         """Take a just planned request out of the queue, render it alone (strictly: its own exception is raised
         if it fails) and return its summary dataframe. Used by :meth:`get_df` and its overrides."""
         self._queue.remove(request)
+        if enb.tables._failures.skip_outputs():  # some rows failed: no plots, tables nor summaries
+            return pd.DataFrame()
         try:
             return render_all([(self, [request])], strict=True)[0][0]
         finally:

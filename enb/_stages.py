@@ -62,7 +62,11 @@ def run_stage() -> None:
     """Run what the script declared and has not run yet: the analyses (computing their experiments if needed).
     Calling it is optional: it is called automatically when the script ends normally."""
     from enb.analysis.plots import Analysis  # pylint: disable=import-outside-toplevel
-    for analysis in [a for a in _registry["analyses"] if isinstance(a, Analysis)]:
+    analyses = [a for a in _registry["analyses"] if isinstance(a, Analysis)]
+    for analysis in analyses:
+        # All the tables first: if some row fails, no plot is drawn (see enb.tables.failed_rows)
+        analysis.compute_table()
+    for analysis in analyses:
         analysis.run()
 
 

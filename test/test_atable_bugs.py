@@ -52,10 +52,12 @@ class TestColumnFunctionClassmethod(unittest.TestCase):
 
         self.assertIs(set_b.__name__, "set_b")
         self.assertEqual(T.column_to_properties["b"].label, "B label")
+        self.addCleanup(enb.tables.forget_failed_rows)
         with QuietErrors():
-            with self.assertRaises(enb.tables.ColumnFailedError):
-                # d is never set
-                T(index="i").get_df(target_indices=["x"])
+            # d is never set
+            self.assertEqual(0, len(T(index="i", persist=False).get_df(target_indices=["x"])))
+        self.assertTrue(enb.tables.has_failed_rows())
+        enb.tables.forget_failed_rows()
         del T.column_to_properties["d"]
         df = T(index="i").get_df(target_indices=["x", "y"])
         self.assertEqual(list(df["b"]), [2, 2])
@@ -99,13 +101,11 @@ class TestColumnFailedErrorMessage(unittest.TestCase):
             def column_a(self, index, row):
                 raise RuntimeError("boom")
 
+        self.addCleanup(enb.tables.forget_failed_rows)
         with QuietErrors():
-            with self.assertRaises(enb.tables.ColumnFailedError) as cm:
-                T(index="i", persist=False).get_df(target_indices=["x"])
-        self.assertIn("Error setting 1/1 indices", cm.exception.msg)
-        self.assertIsInstance(cm.exception.atable, T)
-        self.assertEqual(len(cm.exception.exception_list), 1)
-        self.assertIn("Error setting", str(cm.exception))
+            T(index="i", persist=False).get_df(target_indices=["x"])
+        row, = enb.tables.failed_rows()
+        self.assertEqual(("T", "x", "column 'a': RuntimeError('boom')"), (row.table, row.index, row.reason))
 
 
 class TestCheckUniqueIndices(unittest.TestCase):

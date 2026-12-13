@@ -10,8 +10,11 @@ __since__ = "2022/01/02"
 from typing import TYPE_CHECKING
 import atexit
 import os
+import shutil
+import tempfile
 import time
 import datetime
+import multiprocess
 import pathos
 import dill
 
@@ -53,8 +56,11 @@ def fallback_init() -> None:
     each parallelization, or globals used in the pool might be updated.
     """
     if FallbackFuture.pathos_pool is not None:
-        FallbackFuture.pathos_pool.clear()
-        FallbackFuture.pathos_pool = None
+        if _lost_tasks.found:
+            shutdown_pool()  # the orderly end would wait forever for the results of the tasks that were lost
+        else:
+            FallbackFuture.pathos_pool.clear()
+            FallbackFuture.pathos_pool = None
 
 
 def shutdown_pool() -> None:
@@ -63,6 +69,7 @@ def shutdown_pool() -> None:
     """
     if FallbackFuture.pathos_pool is not None:
         pool, FallbackFuture.pathos_pool = FallbackFuture.pathos_pool, None
+        _lost_tasks.found = False
         _interrupt.shutdown_pool(pool)
 
 
@@ -148,6 +155,88 @@ def _are_ray_ids(ids: Sequence) -> bool:
     return bool(ids) and _ray.is_ray_id(ids[0])
 
 
+class WorkerLostError(Exception):
+    """The worker process of the pool that was running a task died (e.g., it was killed for using too much memory):
+    there will be no result. The task itself did not fail."""
+
+
+def is_lost_error(error: BaseException) -> bool:
+    """True if the exception raised when getting the result of a task tells that the process or machine running it was
+    lost (the task can be run again), not that the task failed."""
+    return isinstance(error, WorkerLostError) or _ray.is_lost_task_error(error)
+
+
+class _LostTasks:
+    """Which tasks of the pool were running in workers that died, which the pool itself does not tell (their results
+    never arrive). Each worker writes, in a file named after its process id, the number of the task that it starts."""
+    #: Seconds between two looks for dead workers
+    CHECK_PERIOD = 0.5
+    #: Seconds given to the result of a task of a dead worker to arrive (it may have been sent before dying)
+    GRACE = 2
+
+    def __init__(self) -> None:
+        self.folder = None
+        self.owner = None  # the process that made the folder
+        self.last_check = 0.0
+        #: task number -> time since when its worker is known to be dead
+        self.tasks = {}
+        #: True if the pool has tasks whose results will never arrive
+        self.found = False
+
+    def record_folder(self) -> str:
+        """The folder where the workers write which task they run (made on the first use)."""
+        if self.folder is None or self.owner != os.getpid() or not os.path.isdir(self.folder):
+            folder = options.base_tmp_dir if options.base_tmp_dir and os.path.isdir(options.base_tmp_dir) else None
+            self.folder, self.owner = tempfile.mkdtemp(prefix="enb_workers_", dir=folder), os.getpid()
+            atexit.register(shutil.rmtree, self.folder, ignore_errors=True)
+        return self.folder
+
+    def check(self) -> None:
+        """Look (at most every CHECK_PERIOD seconds) for workers that died."""
+        now = time.monotonic()
+        if self.folder is None or now - self.last_check < self.CHECK_PERIOD:
+            return
+        self.last_check = now
+        try:
+            names = os.listdir(self.folder)
+        except OSError:
+            return
+        for name in names:
+            try:
+                os.kill(int(name), 0)
+                continue  # alive
+            except ProcessLookupError:
+                pass
+            except (OSError, ValueError):
+                continue
+            path = os.path.join(self.folder, name)
+            try:
+                with open(path) as record:
+                    self.tasks.setdefault(int(record.read()), now)
+                os.remove(path)
+            except (OSError, ValueError):
+                continue
+
+    def lost(self, task: int) -> bool:
+        """True if the worker of the task died and its result did not arrive in time."""
+        self.check()
+        since = self.tasks.get(task)
+        return since is not None and time.monotonic() - since >= self.GRACE
+
+
+_lost_tasks = _LostTasks()
+
+
+def _run_recorded(folder: str, task: int, fun: Callable, args: tuple, kwargs: dict[str, Any]) -> Any:
+    """In a worker of the pool: note which task starts (see _LostTasks), and run it."""
+    try:
+        with open(os.path.join(folder, str(os.getpid())), "w") as record:
+            record.write(str(task))
+    except OSError:
+        pass
+    return fun(*args, **kwargs)
+
+
 class FallbackFuture:
     """The fallback future is invoked when get is called.
     """
@@ -166,18 +255,36 @@ class FallbackFuture:
         self.kwargs = kwargs
         self.current_id = self.__class__.current_id
         self.__class__.current_id += 1
-        self.pathos_result = self.pathos_pool.apipe(fun, *args, **kwargs)
+        self.pathos_result = self.pathos_pool.apipe(_run_recorded, _lost_tasks.record_folder(), self.current_id,
+                                                    fun, args, kwargs)
 
-    def get(self, **kwargs):
-        """Blocking get of the return of the parallelized function.
+    def get(self, timeout: float | None = None):
+        """Blocking get of the return of the parallelized function. Raise WorkerLostError if the worker running it
+        died, and multiprocess.TimeoutError if there is no result after `timeout` seconds.
         """
-        return self.pathos_result.get(**kwargs)
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while not self.ready():
+            if deadline is not None and time.monotonic() >= deadline:
+                raise multiprocess.TimeoutError()
+            self.wait(0.5 if deadline is None else max(0.0, min(0.5, deadline - time.monotonic())))
+        if not self.pathos_result.ready():
+            raise WorkerLostError("the process computing it died (e.g., it was killed for using too much memory)")
+        return self.pathos_result.get()
+
+    def wait(self, timeout: float) -> None:
+        """Wait up to `timeout` seconds for the result."""
+        self.pathos_result.wait(timeout=timeout)
 
     def ready(self) -> bool:
         """Return True if the result has been received from the parallelized
-        function.
+        function, or if it will never be because its worker died (then get raises WorkerLostError).
         """
-        return self.pathos_result.ready()
+        if self.pathos_result.ready():
+            return True
+        if _lost_tasks.lost(self.current_id):
+            _lost_tasks.found = True
+            return True
+        return False
 
     def __hash__(self) -> int:
         return hash(self.current_id)
@@ -212,7 +319,7 @@ def fallback_get_completed_pending_ids(ids: Iterable[FallbackFuture],
         if remaining <= 0:
             break
         # Wake up as soon as the oldest pending task is done (or after at most 0.1s)
-        pending[0].pathos_result.wait(timeout=min(0.1, remaining))
+        pending[0].wait(min(0.1, remaining))
         # Tasks tend to be completed in submission order: drop the completed ones at the front,
         # and look at the whole pending list only every 0.1s
         first_pending = 0

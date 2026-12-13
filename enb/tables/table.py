@@ -1284,9 +1284,11 @@ class Table(metaclass=MetaTable):
           must be None and `fill` must be explicitly False, i.e., `get_df(fill=False, all=True)` is the only
           accepted form (ValueError otherwise). If False (default), the behavior
           is the one described above.
-        :return: a DataFrame instance containing the requested data
-        :raises: CorruptedTableError, ColumnFailedError, when an error is
-          encountered processing the data.
+        :return: a DataFrame instance containing the requested data. A row that fails (a column function raises or
+          does not set its value) does not stop the others: it is not in the returned DataFrame, it is listed when
+          the script ends (which then fails) and no plots nor summaries are made (see
+          :func:`enb.tables.failed_rows`). A later run computes only those rows.
+        :raises: CorruptedTableError, when an error is encountered processing the data.
         """
         if all:
             if target_indices is not None:
@@ -1428,7 +1430,7 @@ class Table(metaclass=MetaTable):
             df = load_complete_table(progress_tracker)
 
         if fill or overwrite:
-            assert len(df) == len(target_indices), (
+            assert len(df) + self._failed_count(target_indices) == len(target_indices), (
                 len(df), len(target_indices), target_indices, df)
             enb.logger.debug(
                 f"[{self.__class__.__name__}:get_df] "
@@ -1463,6 +1465,12 @@ class Table(metaclass=MetaTable):
         finally:
             self._fill_only = False
 
+    def _failed_count(self, target_indices: Sequence) -> int:
+        """How many of the rows of these indices failed (see enb.tables.failed_rows)."""
+        if not enb.tables._failures.has_failed_rows():
+            return 0
+        return sum(enb.tables._failures.is_failed(self, loc) for loc in self._stored_locs(target_indices))
+
     def get_all_input_indices(self, ext: str | None = None, base_dataset_dir: str | None = None) -> list:
         """Get a list of all input indices (recursively) contained in base_dataset_dir.
         By default, the global function enb.tables.get_all_input_files is called.
@@ -1491,8 +1499,7 @@ class Table(metaclass=MetaTable):
           of this call, or None if None is being used, or False if no progress tracker is
           to be employed.
 
-        :return: a DataFrame instance containing the requested data
-        :raises ColumnFailedError: an error was encountered while computing the data.
+        :return: a DataFrame instance containing the requested data (without the rows that failed)
         """
         # pylint: disable=too-many-arguments,too-many-locals
         # Target index values are marshalled into unique strings,
@@ -1540,6 +1547,8 @@ class Table(metaclass=MetaTable):
             (f"Error: Duplicated target indices? "
              f"|target_df| = {len(target_df)}, |target_locs| = {len(target_locs)}")
 
+        filled = bool(fill_needed or overwrite)  # if so, the rows that failed are not returned
+
         # Find the rows that have a null value in any of the requested columns.
         # All locs in target_df are in target_locs (inner join above).
         null_locs = set(target_df[self._rows_with_missing_values(target_df, target_columns)].index)
@@ -1556,6 +1565,9 @@ class Table(metaclass=MetaTable):
             indices_to_compute = list(target_indices) if overwrite \
                 else self._in_target_order(target_indices, target_locs,
                                            null_locs.union(loc for loc in target_locs if loc not in target_df.index))
+            # Those that failed earlier in this run are not tried again until the next one
+            indices_to_compute = [index for index in indices_to_compute
+                                  if not enb.tables._failures.is_failed(self, self._loc_of(index))]
             computed_count = len(indices_to_compute)
         if progress_tracker:
             progress_tracker.update_chunk_stored_rows(len(target_indices) - computed_count)
@@ -1589,10 +1601,12 @@ class Table(metaclass=MetaTable):
             self.__dict__.pop("_store_partial", None)  # for subclasses that compute the rows their own way
 
             # Insert or update rows
-            target_df = pd.concat([df for df in (target_df, computed_df) if not df.empty])
+            parts = [df for df in (target_df, computed_df) if not df.empty]
+            target_df = pd.concat(parts) if parts else computed_df
             target_df = target_df[~target_df.index.duplicated(keep="last")]
-            assert len(target_df) == len(target_indices), (
-                len(target_df), len(target_indices), target_indices, target_df)
+            if not enb.tables._failures.has_failed_rows():
+                assert len(target_df) == len(target_indices), (
+                    len(target_df), len(target_indices), target_indices, target_df)
 
             # Not all columns might have been requested
             if self.ignored_columns:
@@ -1612,6 +1626,11 @@ class Table(metaclass=MetaTable):
 
         if progress_tracker:
             progress_tracker.update_chunk_completed_rows(computed_count)
+
+        if filled and enb.tables._failures.has_failed_rows():
+            # The rows that failed are not returned (what is stored of them is kept)
+            failed_locs = [loc for loc in target_locs if enb.tables._failures.is_failed(self, loc)]
+            target_df = target_df[~target_df.index.isin(failed_locs)]
 
         return self._nan_columns_to_float(target_df)
 
@@ -1847,8 +1866,9 @@ class Table(metaclass=MetaTable):
           (i.e., following this class' column defintion). Each row corresponds to
           one element in target_indices, maintaining the same order.
 
-        :raises ColumnFailedError: if any of the column-setting functions crashes
-          or fails to set a value to their assigned table cell.
+        Rows for which a column-setting function crashes or fails to set a value are not in the returned DataFrame:
+        they are noted as failed (see :func:`enb.tables.failed_rows`), and the other rows are computed. A row whose
+        machine or worker process died is computed again, up to 3 times in 12 hours.
 
         If :meth:`get_df_one_chunk` set a function to store results (`_store_partial`), it is called every
         `options.save_period` seconds while the rows are computed with a DataFrame (like the one returned) of the rows
@@ -1962,60 +1982,77 @@ class Table(metaclass=MetaTable):
                 input_sizes = [self.row_input_bytes(index) for index in target_indices]
                 ram_keys = [self.row_ram_key(index) for index in target_indices]
                 self.__dict__.pop("_input_size_cache", None)  # not part of the table that workers receive
-        if ram_target is None:
-            pending_ids = []
-            with _progress_activity(progress_tracker, enb._console.reporting.Status.SUBMITTING, f"0/{len(starters)}"):
-                for starter in starters:
-                    pending_ids.append(starter())
-                    if progress_tracker:
-                        # Handing a row can take long (e.g., serializing it for ray): show how many are
-                        getattr(progress_tracker, "update_status_detail", lambda detail: None)(
-                            f"{len(pending_ids)}/{len(starters)}")
-        else:
-            pending_ids = None
+        def run_rows(positions: list[int], done_before: int) -> list:
+            """Start the rows at these positions of target_indices, wait until all are complete and return their
+            results (an exception in the place of those that failed or were lost)."""
+            if ram_target is None:
+                pending_ids = []
+                with _progress_activity(progress_tracker, enb._console.reporting.Status.SUBMITTING,
+                                        f"0/{len(positions)}"):
+                    for position in positions:
+                        pending_ids.append(starters[position]())
+                        if progress_tracker:
+                            # Handing a row can take long (e.g., serializing it for ray): show how many are
+                            getattr(progress_tracker, "update_status_detail", lambda detail: None)(
+                                f"{len(pending_ids)}/{len(positions)}")
+            else:
+                enb.logger.debug(f"RAM target: {ram_target / 2 ** 20:.0f} MiB "
+                                 f"(ram_fraction={self.ram_fraction}, min_ram_scale={self.min_ram_scale}); "
+                                 f"largest input: {max(input_sizes, default=0) / 2 ** 20:.0f} MiB")
+                pending_ids = enb.tables._ram_budget.dispatch_within_budget(
+                    [starters[p] for p in positions], [input_sizes[p] for p in positions], ram_target,
+                    keys=[ram_keys[p] for p in positions], min_scale=self.min_ram_scale,
+                    state=self.__dict__.setdefault("_ram_state", {}),
+                    on_completed=(lambda n: progress_tracker.update_chunk_completed_rows(done_before + n))
+                    if progress_tracker else None,
+                    on_running=progress_tracker.update_running_jobs if progress_tracker else None,
+                    on_calibration=getattr(progress_tracker, "update_calibration", None) if progress_tracker else None,
+                    on_finished=rows_finished if saver or counter else None,
+                    workers=options.cpu_limit if options.cpu_limit and options.cpu_limit > 0 else os.cpu_count())
+            progressive_getter = enb.parallel.ProgressiveGetter(
+                id_list=pending_ids,
+                iteration_period=self.progress_report_period,
+                alive_bar=None)
+            if progress_tracker:
+                # Shown at once; the loop below only refreshes it once per progress_report_period
+                progress_tracker.update_running_jobs(len(progressive_getter.pending_ids))
+            for _ in progressive_getter:
+                rows_finished(progressive_getter.completed_ids)
+                if not progress_tracker:
+                    enb.logger.debug(progressive_getter.report())
+                else:
+                    progress_tracker.update_chunk_completed_rows(done_before + len(progressive_getter.completed_ids))
+                    progress_tracker.update_running_jobs(len(progressive_getter.pending_ids))
+            if counter:
+                counter.add(pending_ids)  # those that finished after the last look
+            if progress_tracker:
+                progress_tracker.update_running_jobs(0)
+                with progress_tracker.activity("collecting", f"{len(pending_ids)} results"):
+                    return enb.tables._failures.collect(pending_ids)
+            return enb.tables._failures.collect(pending_ids)
 
+        computed_series = [None] * len(starters)
         try:
-            # Iterating a progressive getter continues until all rows are obtained
             with enb.logger.debug_context(
                     f"Parallel computation of {len(starters)} "
                     f"rows using {self.__class__.__name__} [CPU limit: {enb.config.options.cpu_limit}]",
                     sep="...\n"):
-                if pending_ids is None:
-                    enb.logger.debug(f"RAM target: {ram_target / 2 ** 20:.0f} MiB "
-                                     f"(ram_fraction={self.ram_fraction}, min_ram_scale={self.min_ram_scale}); "
-                                     f"largest input: {max(input_sizes, default=0) / 2 ** 20:.0f} MiB")
-                    pending_ids = enb.tables._ram_budget.dispatch_within_budget(
-                        starters, input_sizes, ram_target, keys=ram_keys, min_scale=self.min_ram_scale,
-                        state=self.__dict__.setdefault("_ram_state", {}),
-                        on_completed=(lambda n: progress_tracker.update_chunk_completed_rows(n))
-                        if progress_tracker else None,
-                        on_running=progress_tracker.update_running_jobs if progress_tracker else None,
-                        on_calibration=getattr(progress_tracker, "update_calibration", None) if progress_tracker else None,
-                        on_finished=rows_finished if saver or counter else None,
-                        workers=options.cpu_limit if options.cpu_limit and options.cpu_limit > 0
-                        else os.cpu_count())
-                progressive_getter = enb.parallel.ProgressiveGetter(
-                    id_list=pending_ids,
-                    iteration_period=self.progress_report_period,
-                    alive_bar=None)
-                if progress_tracker:
-                    # Shown at once; the loop below only refreshes it once per progress_report_period
-                    progress_tracker.update_running_jobs(len(progressive_getter.pending_ids))
-                for _ in progressive_getter:
-                    rows_finished(progressive_getter.completed_ids)
-                    if not progress_tracker:
-                        enb.logger.debug(progressive_getter.report())
-                    else:
-                        progress_tracker.update_chunk_completed_rows(len(progressive_getter.completed_ids))
-                        progress_tracker.update_running_jobs(len(progressive_getter.pending_ids))
-                if counter:
-                    counter.add(pending_ids)  # those that finished after the last look
-                if progress_tracker:
-                    progress_tracker.update_running_jobs(0)
-                    with progress_tracker.activity("collecting", f"{len(pending_ids)} results"):
-                        computed_series = enb.parallel.get(pending_ids)
-                else:
-                    computed_series = enb.parallel.get(pending_ids)
+                positions = list(range(len(starters)))
+                while positions:
+                    lost = []
+                    for position, result in zip(positions, run_rows(positions, len(starters) - len(positions))):
+                        if isinstance(result, enb.tables._failures.RowLost):
+                            index = target_indices[position]
+                            times = enb.tables._failures.note_loss(self, self._loc_of(index))
+                            if times <= enb.tables._failures.MAX_ROW_LOSSES:
+                                lost.append(position)
+                                continue
+                            result = enb.tables._failures.RowLost(f"lost {times} times, the last one: {result}")
+                        computed_series[position] = result
+                    if lost:
+                        enb.logger.warn(f"{len(lost)} row(s) of {self.__class__.__name__} were lost with the machine "
+                                        "or process computing them: they are computed again.")
+                    positions = lost
         except KeyboardInterrupt:
             enb.parallel.shutdown_pool()
             raise
@@ -2027,15 +2064,12 @@ class Table(metaclass=MetaTable):
                 except OSError:
                     pass
 
-        # Verify that everything went well
-        found_exceptions = [e for e in computed_series if
-                            isinstance(e, Exception)]
-        if found_exceptions:
-            raise ColumnFailedError(
-                atable=self,
-                msg=f"Error setting {len(found_exceptions)}/{len(target_indices)} indices"
-                f" with {self.__class__.__name__}",
-                exception_list=found_exceptions)
+        # The rows that failed are noted (they make the script end with a failure), and only the others returned
+        failures = [(self._loc_of(index), index, result) for index, result in zip(target_indices, computed_series)
+                    if isinstance(result, Exception)]
+        if failures:
+            enb.tables._failures.record_failures(self, failures, len(target_indices))
+            computed_series = [r for r in computed_series if not isinstance(r, Exception)]
 
         # Return the dataframe with the requested rows and columns, without attempting to updated
         # the loaded dataframe (that is done by methods calling this one)
@@ -2679,6 +2713,8 @@ class SummaryTable(Table):
         :return: the summary dataframe with all columns defined for self's class.
         """
         # pylint: disable=arguments-differ
+        if enb.tables._failures.skip_outputs():  # a summary of incomplete data would be misleading
+            return pd.DataFrame(columns=list(self.column_to_properties))
         if hasattr(self, "label_to_df"):
             raise RuntimeError(
                 "self.label_to_df should not be defined externally")
@@ -2778,18 +2814,27 @@ def check_unique_indices(df: pd.DataFrame) -> None:
         raise CorruptedTableError(atable=None, msg=msg)
 
 
-@enb.parallel.parallel()
+# enb itself computes again the rows that are lost (see enb.tables._failures): ray must not
+@enb.parallel.parallel(max_retries=0)
 def parallel_compute_one_row(atable_instance: Table, filtered_df: pd.DataFrame, index: object, loc: str,
                              column_fun_tuples: list[tuple[str, Callable]], overwrite: bool | int | None):
     """Ray wrapper for :meth:`Table.process_row`
     """
     # pylint: disable=too-many-arguments
-    return enb.tables._ram_budget.run_measured(lambda: atable_instance.compute_one_row(
-        filtered_df=filtered_df,
-        index=index,
-        loc=loc,
-        column_fun_tuples=column_fun_tuples,
-        overwrite=overwrite))
+    def compute():
+        try:
+            result = atable_instance.compute_one_row(filtered_df=filtered_df, index=index, loc=loc,
+                                                     column_fun_tuples=column_fun_tuples, overwrite=overwrite)
+        except Exception as ex:
+            result = ex
+        # In a node of a cluster of `enb run` that lost the project folder of the head, it is not the row that failed
+        if isinstance(result, Exception) and enb.parallel._ray.project_mount_broken():
+            return enb.tables._failures.RowLost(f"the node lost the mount of the project folder ({result!r})")
+        if isinstance(result, Exception) and not isinstance(result, ColumnFailedError):
+            raise result
+        return result
+
+    return enb.tables._ram_budget.run_measured(compute)
 
 
 def _serialize_row_context_once() -> bool:

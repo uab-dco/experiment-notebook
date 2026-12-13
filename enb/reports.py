@@ -535,6 +535,8 @@ def build_report(*names: str, manifest: Mapping[str, Any] | None = None, project
       plot, what is found in the plots and analysis folders.
     - `project_root`: the project folder (by default, that of the script).
     """
+    if enb.tables._failures.skip_outputs():  # some rows failed: the documents would show incomplete data
+        return []
     project_root = os.path.abspath(project_root or enb._stages._project_folder())  # pylint: disable=protected-access
     if manifest is None:
         manifest = enb._stages.report_manifest()
