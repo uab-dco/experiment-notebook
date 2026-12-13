@@ -675,7 +675,7 @@ class TestRowsByNode(unittest.TestCase):
         # much narrower, with shorter labels
         lines = self.lines(tracker, 40)
         self.assertTrue(all(len(line) <= 40 for line in lines), lines)
-        self.assertIn(" 250 62% ", "".join(lines))
+        self.assertIn(" Rows: 250 (62%) ", "".join(lines))
 
     def test_a_node_whose_use_was_never_read_still_has_its_line(self):
         tracker = self.box(nodes_read=())
