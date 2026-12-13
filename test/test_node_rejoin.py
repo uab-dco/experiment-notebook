@@ -10,6 +10,7 @@ __since__ = "2026/12/13"
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -413,6 +414,19 @@ class TestNodesChecked(LinkTest):
         self.mounts.fail = "Cannot mount the project in node4 with sshfs: no fuse"
         self.assertIn("no fuse", self.check()[0][1])
 
+    def test_an_interrupted_check_unmounts_the_project(self):
+        stop_event = threading.Event()
+        cluster_module._Commands.context.stop_event = stop_event
+        self.addCleanup(setattr, cluster_module._Commands.context, "stop_event", None)
+        with mock.patch.object(cluster_module, "check_command", side_effect=cluster_module.Cancelled), \
+                mock.patch.object(cluster_module, "unmount_project") as unmount:
+            stop_event_seen = []
+            unmount.side_effect = lambda *a: stop_event_seen.append(cluster_module._Commands.context.stop_event)
+            with self.assertRaises(cluster_module.Cancelled):
+                self.make().check_one_node(self.node)
+        self.assertEqual([None], stop_event_seen)
+        self.mounts.made[0].stop.assert_called_once_with()
+
     def test_missing_data_of_a_link_is_a_wrong_set_up(self):
         wrong = self.check(mounts=[("/big/data", "/big/data")])
         self.assertIn("/big/data is not in node4", wrong[0][1])
@@ -479,6 +493,10 @@ class TestProjectMount(unittest.TestCase):
             time.sleep(0.02)
         self.assertIn("got back-to-client", mount.error_output())
         self.assertTrue(mount.alive())
+        for process in mount.processes:  # Ctrl-C does not end them
+            process.send_signal(signal.SIGINT)
+        time.sleep(0.2)
+        self.assertTrue(mount.alive())
         mount.stop()
         self.assertFalse(mount.alive())
 
@@ -521,7 +539,7 @@ class TestProjectMount(unittest.TestCase):
         with mock.patch.object(cluster_module, "run", run), \
                 mock.patch.object(cluster_module, "sftp_server_path", return_value="/sftp-server"), \
                 mock.patch.object(cluster_module.subprocess, "Popen", popen):
-            cluster_module.mount_project(self.NODE, "/home/u/proj")
+            cluster_module.mount_project(self.NODE, "/home/u/proj").stop()
         unmount = next(i for i, c in enumerate(commands) if "fusermount3 -uz" in c)
         mkdir = next(i for i, c in enumerate(commands) if c.startswith("mkdir -p"))
         self.assertLess(unmount, mkdir)

@@ -617,10 +617,11 @@ class ProjectMount:
         try:
             for command, stdin, stdout in ((server_command, to_server[0], to_client[1]),
                                            (client_command, to_client[0], to_server[1])):
-                # A session of its own: Ctrl-C does not stop them before the containers that read them
+                # They ignore Ctrl-C, which must not stop them before the containers that read them, but they are in
+                # the terminal's process group: closing it ends them, so that nothing is left serving the project
                 # pylint: disable=consider-using-with
-                self.processes.append(subprocess.Popen(command, stdin=stdin, stdout=stdout, stderr=self.errors,
-                                                       start_new_session=True))
+                self.processes.append(subprocess.Popen(["sh", "-c", 'trap "" INT; exec "$@"', "sh", *command],
+                                                       stdin=stdin, stdout=stdout, stderr=self.errors))
         except OSError:
             self.stop()
             raise
@@ -643,13 +644,13 @@ class ProjectMount:
         """End the two processes."""
         for process in self.processes:
             if process.poll() is None:
-                with contextlib.suppress(ProcessLookupError, PermissionError):
-                    os.killpg(process.pid, signal.SIGTERM)
+                process.terminate()
         for process in self.processes:
             try:
                 process.wait(timeout=10)
             except subprocess.TimeoutExpired:
-                _kill(process)
+                process.kill()
+                process.wait()
         self.errors.close()
 
 
@@ -1056,8 +1057,13 @@ class Cluster:
             return enb.parallel._ray.NODE_ERROR, str(ex)
         finally:
             if mount is not None:
-                unmount_project(found, self.project_dir)
-                mount.stop()
+                # Also when the check is interrupted (stop_event set): the node must not stay mounted
+                stop_event, _Commands.context.stop_event = getattr(_Commands.context, "stop_event", None), None
+                try:
+                    unmount_project(found, self.project_dir)
+                finally:
+                    _Commands.context.stop_event = stop_event
+                    mount.stop()
         return None
 
     def alive_nodes(self, now: float) -> set[str] | None:
