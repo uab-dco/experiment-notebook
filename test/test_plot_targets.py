@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Tests of the line plots whose points stand for several rows: `targets=` with `tolerance=`, `target_param=`. The plotted values are compared with those computed here from the table.
+"""Tests of the line plots whose points stand for several rows: `targets=` with `tolerance=`, `target_param=`, and the
+rows with the same x of plain lines. The plotted values are compared with those computed here from the table.
 Run with `cd test && python -m unittest test_plot_targets`.
 """
 __author__ = "Miguel Hernández-Cabronero"
@@ -242,6 +243,39 @@ class TestDeclarationErrors(Env):
                 enb.Analysis(df=self.df).plot(A.Line("bpppc", "psnr", **spec))
         with self.assertRaisesRegex(ValueError, "no effect on Scatter"):
             enb.Analysis(df=self.df).plot(A.Scatter("bpppc", "psnr", targets=[1], tolerance=0.1))
+
+
+class TestPlainLine(Env):
+    def test_rows_with_the_same_x_are_one_point_with_a_bar(self):
+        df = self.df[self.df.task_label != "lossless"].assign(aim=lambda d: d.param_dict.map(lambda p: p["target"]))
+        job, _ = self.draw(A.Line("aim", "psnr", group_by="task_label"), df)
+        for codec in "AB":
+            stats = df[df.task_label == codec].groupby("aim").psnr.agg(["mean", "std"])
+            line, bars = job.pds_by_group_name[codec]
+            np.testing.assert_allclose(line.x_values, stats.index)
+            np.testing.assert_allclose(line.y_values, stats["mean"])
+            self.assertTrue(bars.vertical)
+            np.testing.assert_allclose(bars.err_pos, stats["std"])
+            self.assertGreaterEqual(job.config.y_max, (stats["mean"] + stats["std"]).max())
+
+    def test_distinct_x_is_unchanged(self):
+        job, _ = self.draw(A.Line("bpppc", "psnr", group_by="task_label"), self.df[self.df.task_label == "A"])
+        rows = self.df[self.df.task_label == "A"].sort_values("bpppc")
+        line, = job.pds_by_group_name["A"]
+        np.testing.assert_allclose(line.x_values, rows.bpppc)
+        np.testing.assert_allclose(line.y_values, rows.psnr)
+        self.assertAlmostEqual(rows.psnr.max(), job.config.y_max)
+
+    def test_all_the_rows_if_asked_and_in_the_older_call(self):
+        df = pd.DataFrame(dict(x=[1, 1, 2], y=[5.0, 7.0, 8.0]))
+        job, _ = self.draw(A.Line("x", "y", average_identical_x=False), df)
+        line, = next(iter(job.pds_by_group_name.values()))
+        self.assertEqual([1, 1, 2], list(line.x_values))
+        analyzer = A.TwoNumericAnalyzer()
+        request = analyzer.plan(full_df=df, target_columns=[("x", "y")], selected_render_modes="line")
+        analyzer.render()
+        line, = next(iter(request.jobs[0].pds_by_group_name.values()))
+        self.assertEqual([1, 1, 2], list(line.x_values))
 
 
 #: A compression experiment with a lossy codec that only approximates its target rate, run twice (the second time, the

@@ -291,6 +291,9 @@ class Scatter(PlotSpec):
 class Line(PlotSpec):
     """Two columns, joined by lines, one line per group.
 
+    The rows of a group with the same x make one point, at the mean of their y, with a bar for their standard
+    deviation (`average_identical_x=False` joins all the rows instead).
+
     When the x of the rows is only near the value that was aimed at (e.g., the bit rate of a lossy codec with a target
     rate), give one of these, and each group has one point per target, at the mean x and mean y of its rows, with bars
     for the standard deviation of both:
@@ -304,7 +307,7 @@ class Line(PlotSpec):
     (bars), and `show_individual_samples=True` to also draw the rows, faintly.
     """
     analyzer_name, render_mode, column_count = "TwoNumericAnalyzer", "line", 2
-    analyzer_defaults = {"show_individual_samples": False}
+    analyzer_defaults = {"average_identical_x": True, "show_individual_samples": False}
 
     def _with_targets(self) -> bool:
         return any(self.options.get(name) is not None for name in ("targets", "tolerance", "target_param"))
@@ -315,6 +318,10 @@ class Line(PlotSpec):
                      "secondary_line_width"}
         if self._with_targets():
             return (unused - of_points - {"show_x_std"}) | {"average_identical_x"}
+        if self.options.get("average_identical_x", True) and not (
+                self.group_by is not None and not isinstance(self.group_by, str)
+                and enb.analysis.is_family_grouping(self.group_by)):
+            return unused - of_points
         return unused
 
     def unknown_options(self) -> list[str]:

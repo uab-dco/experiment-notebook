@@ -243,8 +243,9 @@ class TwoNumericAnalyzer(Analyzer):
             show_global=show_global, show_count=show_count,
             **column_kwargs)
 
-        # Combine samples in the same x position (plots with targets gather their rows when the plottable data are made)
-        if self.average_identical_x and render_mode == "line" and not self.uses_targets():
+        # Combine samples in the same x position (declared plots and plots with targets gather their rows when the
+        # plottable data are made, with their spread)
+        if self.average_identical_x and render_mode == "line" and self._declared is None and not self.uses_targets():
             # pylint: disable=unused-variable
             for group_name, group_pds in column_kwargs[
                 "pds_by_group_name"].items():
@@ -292,6 +293,10 @@ class TwoNumericAnalyzer(Analyzer):
                                  is_difference=bool(reference_group) and "scatter" in self.selected_render_modes)
         _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, y_column_name, "y",
                                  is_difference=bool(reference_group))
+
+        if render_mode == "line" and self._declared is not None and not self.uses_targets():
+            # Room for the bars of the rows with the same x
+            _set_limits_to_data(column_kwargs, properties, given_limits, widen=True)
 
         if len(summary_df) >= 5 and "group_row_margin" not in column_kwargs:
             column_kwargs["group_row_margin"] = 0.2 * len(summary_df)
@@ -721,6 +726,10 @@ class TwoNumericSummary(ScalarNumericSummary):
 
             if _self.analyzer.uses_targets():
                 plds_this_case.extend(self._target_plds(group_df, x_column_name, y_column_name))
+            elif _self.analyzer._declared is not None and _self.analyzer.average_identical_x \
+                    and not is_family_grouping(group_by=group_by) \
+                    and pd.api.types.is_numeric_dtype(y_column_series):
+                plds_this_case.extend(_point_plds(_self.analyzer, _points.same_x(x_column_series, y_column_series)))
             elif is_family_grouping(group_by=group_by):
                 # Family line plots look into the task names and produce
                 # one marker per task, linking same-family tasks with a line.

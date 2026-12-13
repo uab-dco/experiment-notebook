@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The points of the line plots that stand for several rows, each with the mean and the standard deviation of its rows:
-the rows whose x is near a target value (`targets=` and `tolerance=`) or the rows of the tasks with the same value of
-a parameter (`target_param=`).
+the rows whose x is near a target value (`targets=` and `tolerance=`), the rows of the tasks with the same value of a
+parameter (`target_param=`) or, in plain lines, the rows with the same x.
 """
 
 from __future__ import annotations
@@ -160,6 +160,24 @@ def gather(x_series: pd.Series, y_series: pd.Series, targets: Iterable, toleranc
     return {"points": points, "rows": (x_values[used > 0], y_values[used > 0]), "total": len(x_values),
             "not_finite": int((~finite).sum()), "without_value": int((finite & ~has_key).sum()),
             "outside": int((finite & has_key & (used == 0)).sum()), "repeated": int((used > 1).sum())}
+
+
+def same_x(x_series: pd.Series, y_series: pd.Series) -> dict[str, Any]:
+    """The points of a plain line: one per distinct x, sorted by x, with the mean and standard deviation of the y of its
+    rows. Rows without x or without a finite y are not used. Same format as :func:`gather` (only `points` and `rows`)."""
+    y_values = y_series.to_numpy(dtype=float, na_value=np.nan)
+    if pd.api.types.is_numeric_dtype(x_series):
+        valid = np.isfinite(x_series.to_numpy(dtype=float, na_value=np.nan))
+    else:
+        valid = x_series.notna().to_numpy()
+    valid &= np.isfinite(y_values)
+    frame = pd.DataFrame({"x": x_series.to_numpy()[valid], "y": y_values[valid]})
+    points = []
+    for x_value, group in frame.groupby("x", sort=True):
+        point = _point(None, group["y"].to_numpy(), group["y"].to_numpy())
+        point.update(x_avg=x_value, x_std=0.0)
+        points.append(point)
+    return {"points": points, "rows": (frame["x"].to_numpy(), frame["y"].to_numpy())}
 
 
 def report_lines(report_by_group: Mapping[str, Mapping[str, Any]], target_param: str | None) -> list[str]:
