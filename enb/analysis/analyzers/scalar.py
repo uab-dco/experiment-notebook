@@ -11,7 +11,6 @@ import math
 import warnings
 import numpy as np
 import pandas as pd
-import scipy.stats
 from enb.analysis.analyzers.base import (Analyzer, AnalyzerSummary, _check_render_mode, _check_target_column,
     _group_avg_tuples, _new_summary, _set_default_axis_limits, _set_default_bar_labels, _set_group_row_axis)
 from enb.analysis._plotjob import PlotJob
@@ -822,6 +821,7 @@ class ScalarNumericSummary(AnalyzerSummary):
             _self._warn_no_finite_data(render_mode, column_name, group_label)
             row[_column_name] = []
             return
+        import scipy.stats  # pylint: disable=import-outside-toplevel
         with warnings.catch_warnings():
             warnings.filterwarnings("error")
             np.seterr(all="raise")

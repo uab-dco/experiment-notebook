@@ -7,7 +7,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
-import scipy.stats
 from enb.analysis.analyzers.base import (Analyzer, AnalyzerSummary, _check_render_mode, _check_target_column,
     _column_label, _new_summary)
 from enb.analysis.analyzers.scalar import ScalarNumericAnalyzer, ScalarNumericSummary
@@ -180,6 +179,7 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
             reference_group=reference_group, group_by=group_by,
             include_all_group=include_all_group)
         self.column_to_min_max = {}
+        import scipy.stats  # pylint: disable=import-outside-toplevel
 
         for column_tuple in target_columns:
             for column_name in column_tuple:

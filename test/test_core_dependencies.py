@@ -24,6 +24,16 @@ class TestCoreDependencies(unittest.TestCase):
         last_line = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout).strip().splitlines()[-1]
         self.assertEqual("[]", last_line, result.stdout)
 
+    def test_import_enb_does_not_import_scipy(self):
+        code = ("import sys; sys.argv = ['x']; import enb; "
+                "print(sorted(m for m in sys.modules if m.split('.')[0] == 'scipy'))")
+        env = dict(os.environ, PYTHONPATH=ENB_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
+        result = subprocess.run([sys.executable, "-c", code], cwd=ENB_ROOT, env=env, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, check=False)
+        self.assertEqual(0, result.returncode, result.stdout)
+        last_line = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout).strip().splitlines()[-1]
+        self.assertEqual("[]", last_line, result.stdout)
+
     def test_setup_does_not_require_them(self):
         with open(os.path.join(ENB_ROOT, "setup.py")) as setup_file:
             text = setup_file.read()

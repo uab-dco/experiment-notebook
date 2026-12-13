@@ -17,7 +17,6 @@ import os
 
 import numpy as np
 import pandas as pd
-import scipy.stats.mstats
 
 import enb
 from enb.config import options
@@ -634,6 +633,7 @@ class CellValueAnalyzer(Analyzer):
         figure.series(pds)
 
     def _build_boxplot(self, layout: dict, groups: list, figure: "_Figure") -> None:
+        import scipy.stats.mstats  # pylint: disable=import-outside-toplevel
         # pylint: disable=too-many-locals
         column, x_axis = layout["columns"][0], layout["x_axis"]
         self._key_labels(layout, figure)
