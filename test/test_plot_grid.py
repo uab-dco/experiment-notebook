@@ -218,6 +218,18 @@ class TestSpecs(Base):
 
 
 class TestFigures(Base):
+    def test_stacked_cells_with_the_same_x_axis_stay_together(self):
+        figure = self.draw(Grid([
+            [Line("bpp", "psnr", group_by="codec"), Boxplot("seconds", group_by="codec")],
+            [Scatter("bpp", "seconds", group_by="codec"), Image("picture")]]))
+        top, _, bottom, picture = figure.axes[:4]
+        self.assertEqual(top.get_xlim(), bottom.get_xlim())
+        self.assertEqual(list(top.get_xticks()), list(bottom.get_xticks()))
+        # The labels that the other column needs between its rows do not separate these two
+        gap = (top.get_position().y0 - bottom.get_position().y1) * figure.get_figheight()
+        self.assertLess(gap, 0.2)
+        self.assertGreater(picture.get_position().height, 0)
+
     def test_grid_shares_labels_axes_and_legend(self):
         figure = self.draw(Grid([
             [Line("bpp", "psnr", group_by="codec", where="corpus == 'a'"),

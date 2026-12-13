@@ -245,6 +245,30 @@ def _draw_xyz(axes: Axes, cell: GridCell, color: str) -> None:
             axes.grid(which="major", axis="both", alpha=config.grid_alpha)
 
 
+def _column_grids(fig, cells: dict[tuple[int, int], GridCell], row_count: int, column_count: int,
+                  heights: list[float]) -> list:
+    """Return the gridspec of each column of the figure, to be indexed by row.
+
+    Cells stacked in a column that share the x axis are next to each other, without its tick labels in between. If some
+    column needs room for labels where another one does not, each column is laid out on its own, so that the room of one
+    does not separate the cells of the other. Otherwise there is one gridspec, which keeps the rows aligned.
+    """
+    def shares(row, column):
+        above, below = cells.get((row, column)), cells.get((row + 1, column))
+        return above is not None and below is not None and above.x_key is not None and above.x_key == below.x_key
+
+    mixed = any(len({shares(row, column) for column in range(column_count)}) > 1 for row in range(row_count - 1))
+    if not mixed:
+        grid = fig.add_gridspec(row_count, column_count, height_ratios=heights)
+        return [[grid[row, column] for row in range(row_count)] for column in range(column_count)]
+    columns = fig.add_gridspec(1, column_count)
+    result = []
+    for column in range(column_count):
+        inner = columns[0, column].subgridspec(row_count, 1, height_ratios=heights, hspace=0)
+        result.append([inner[row, 0] for row in range(row_count)])
+    return result
+
+
 def _share_axes(cells: dict[tuple[int, int], GridCell], axes: dict[tuple[int, int], Axes]) -> dict[str, set]:
     """Give the same limits to the x axes of the cells of a column with the same x_key, and to the y axes of the cells
     of a row with the same y_key, and hide the tick labels that repeat those of the neighbor. Return, for "x" and "y",
@@ -261,8 +285,9 @@ def _share_axes(cells: dict[tuple[int, int], GridCell], axes: dict[tuple[int, in
                 continue
             limits = [getattr(axes[p], f"get_{direction}lim")() for p in positions]
             low, high = min(l[0] for l in limits), max(l[1] for l in limits)
-            for position in positions:
-                getattr(axes[position], f"set_{direction}lim")(low, high)
+            for position in positions[1:]:
+                getattr(axes[position], f"share{direction}")(axes[positions[0]])
+            getattr(axes[positions[0]], f"set_{direction}lim")(low, high)
             for row, column in positions:
                 # x labels go in the lowest cell of a run of neighbors, y labels in the leftmost one
                 neighbor = (row + 1, column) if direction == "x" else (row, column - 1)
@@ -333,13 +358,13 @@ def render_grid(job: PlotJob) -> None:
         draw._apply_styles(style_list=config.style_list)
         size, heights = _figure_size(layout.cells, row_count, column_count, config.fig_width, config.fig_height)
         fig = plt.figure(figsize=size, layout="constrained")
-        grid = fig.add_gridspec(row_count, column_count, height_ratios=heights)
+        column_grids = _column_grids(fig, cells, row_count, column_count, heights)
         colors = draw._get_color_by_group_name(None, names)
         # Data without groups do not get the color of one of the groups
         neutral = "0.35" if names else draw.color_cycle[0]
         axes, drawn = {}, {}
         for position, cell in sorted(cells.items()):
-            axes[position] = fig.add_subplot(grid[position], projection="3d" if cell.kind == "surface" else None)
+            axes[position] = fig.add_subplot(column_grids[position[1]][position[0]], projection="3d" if cell.kind == "surface" else None)
             if cell.kind == "image":
                 _draw_image(axes[position], cell.image)
                 for pld in cell.extra_plds:
