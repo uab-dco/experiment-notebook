@@ -12,6 +12,9 @@ A script only declares what it needs; enb runs it, at the end of the script or w
     # or, without naming it:
     analysis.plot(enb.Scatter("bpppc", "compression_time_seconds"), transform=lambda df: df[df.type_name == "u8be"])
     analysis.plot(enb.Boxplot("bpppc", group_by="task_label", baseline="LZMA level 5"))
+    # several plots in one figure
+    analysis.plot(enb.analysis.Grid([[enb.analysis.Image("preview_path", where="psnr > 40"),
+                                      enb.analysis.Line("bpp", "psnr", group_by="codec")]]))
 
 The table of an experiment can also be obtained at any point with ``experiment.get_df()``, which computes it right
 there: what was computed that way is not computed again by the analyses or at exit.
@@ -32,6 +35,7 @@ import os
 import enb
 from enb import _stages
 from enb.config import options
+from enb.analysis import _naming
 
 if TYPE_CHECKING:
     from typing import TypeAlias
@@ -147,22 +151,29 @@ class PlotSpec:
     `legend_column_count=3`). Two keywords add things to the figure: `extra=` is one or a list of the elements of
     :mod:`enb.analysis.draw` (e.g. `enb.analysis.draw.HorizontalLine(1.0)`, `enb.analysis.draw.ScatterData(x_values=[1], y_values=[2])`)
     that are drawn in every subplot, and `modify=` is a function that is called with every matplotlib axes of the
-    figure when it is done, to do anything else (`lambda ax: ax.annotate(...)`)."""
+    figure when it is done, to do anything else (`lambda ax: ax.annotate(...)`). Several plots can be put in one figure
+    with :class:`Grid`."""
 
     #: Name of the analyzer class (in enb.analysis) and render mode that draw this kind of plot
     analyzer_name = "ScalarNumericAnalyzer"
     render_mode = None
     #: Number of columns that the spec takes: 1 (each is plotted on its own), 2 (x, y) or 3 (x, y, color)
     column_count = 1
+    #: Only Scatter draws linear fits (see its documentation)
+    fit = False
 
     def __init__(self, *columns: str | Sequence[str],
                  group_by: str | Sequence[str] | Sequence[TaskFamily] | Callable | None = None,
                  baseline: Hashable | None = None, where: str | Callable[[pd.DataFrame], pd.DataFrame] | None = None,
-                 facet_by: str | None = None, name: str | None = None, **options) -> None:
+                 facet_by: str | None = None, name: str | None = None, x_label: str | None = None,
+                 y_label: str | None = None, **options) -> None:
         """
-        :param name: if not None, a name for this plot: its files go to a folder with that name inside the plots and
-          analysis folders of the script. Plots whose files would otherwise have the same name (e.g., that differ only
-          in `where` or in the transformation) get a folder automatically, so that none overwrites another.
+        :param name: if not None, the name of the files of this plot (without extension), in the plots folder of the
+          script (and in the analysis folder, for its tables). By default the name says what is plotted, e.g.
+          ``line_psnr_vs_bpp_by_codec``; plots that would write the same file (e.g., that differ only in `where`) get
+          what tells them apart added to it.
+        :param x_label: label of the x axis (by default, that of the column).
+        :param y_label: label of the y axis (by default, that of the column).
         :param columns: names of the column(s) to plot.
         :param group_by: name of the column that defines the groups (e.g. "task_label").
         :param baseline: name of the group that the others are compared to.
@@ -190,9 +201,8 @@ class PlotSpec:
             options["modify_axes"] = options.pop("modify")
         self.group_by, self.baseline, self.where, self.options = group_by, baseline, where, options
         self.facet_by = facet_by
-        if name is not None and not (isinstance(name, str) and name and os.sep not in name and name not in (".", "..")):
-            raise ValueError(f"The name of a plot must be a non-empty file name (no path separators), not {name!r}.")
-        self.name = name
+        self.name = _check_name(name)
+        self.x_label, self.y_label = x_label, y_label
 
     def group_columns(self) -> list[str]:
         """The names of the columns that `group_by` refers to (none if it is a function or task families)."""
@@ -201,12 +211,6 @@ class PlotSpec:
         if isinstance(self.group_by, (list, tuple)) and all(isinstance(g, str) for g in self.group_by):
             return list(self.group_by)
         return []
-
-    def signature(self) -> tuple:
-        """What determines the default name of the files of the plot: two plots with the same signature would write
-        the same files."""
-        return (self.analyzer_name, self.render_mode, tuple(map(str, self.columns)), repr(self.group_by),
-                repr(self.baseline), repr(self.facet_by))
 
     def unknown_options(self) -> list[str]:
         """The options of this plot that no analyzer or figure understands, as a list of error messages."""
@@ -249,6 +253,9 @@ class PlotSpec:
                          f"another kind of plot).")
         if self.options.get("show_reference_group") is False and self.baseline is None:
             found.append(f"{type(self).__name__}: show_reference_group has no effect without a baseline.")
+        if kind == ("ScalarNumericJointAnalyzer", "table"):
+            found.extend(f"{type(self).__name__}: {label!r} has no effect on {type(self).__name__} plots; remove it."
+                         for label in ("x_label", "y_label") if getattr(self, label) is not None)
         return found
 
     @property
@@ -260,8 +267,13 @@ class PlotSpec:
 
 
 class Scatter(PlotSpec):
-    """Two columns against each other, with a color per group."""
+    """Two columns against each other, with a color per group. With `fit=True`, the linear fit of the samples (of each
+    group) is drawn, and its correlation coefficient r is written in the plot."""
     analyzer_name, render_mode, column_count = "TwoNumericAnalyzer", "scatter", 2
+
+    def __init__(self, *columns: str, fit: bool = False, **kwargs) -> None:
+        super().__init__(*columns, **kwargs)
+        self.fit = bool(fit)
 
 
 class Line(PlotSpec):
@@ -323,6 +335,171 @@ class JointTable(PlotSpec):
     analyzer_name, render_mode, column_count = "ScalarNumericJointAnalyzer", "table", 3
 
 
+def _check_name(name: str | None) -> str | None:
+    """The `name=` of a plot as the name of its files (without extension)."""
+    if name is None:
+        return None
+    if isinstance(name, str) and name.lower().endswith((".pdf", ".png")):
+        name = name[:-4]
+    if not (isinstance(name, str) and name and os.sep not in name and name not in (".", "..")):
+        raise ValueError(f"The name of a plot must be a non-empty file name (no path separators), not {name!r}.")
+    return name
+
+
+class Image(PlotSpec):
+    """A picture of the table: the column holds the path of an image file, or a 2D or 3D array indexed as in enb,
+    [x, y] or [x, y, z] (1, 3 or 4 components). The first row is shown, or the first one selected by `where`. Alone or
+    as a cell of a :class:`Grid`."""
+    analyzer_name, render_mode = None, "image"
+    #: The options that a picture has, besides the common arguments
+    valid_options = ("plot_title", "modify_axes", "extra_plds", "fig_width", "fig_height", "png_dpi", "style_list",
+                     "output_formats", "output_plot_dir")
+
+    def __init__(self, column: str, where: str | Callable[[pd.DataFrame], pd.DataFrame] | None = None,
+                 name: str | None = None, x_label: str | None = None, y_label: str | None = None, **options) -> None:
+        super().__init__(column, where=where, name=name, x_label=x_label, y_label=y_label, **options)
+
+    def unknown_options(self) -> list[str]:
+        found = []
+        for option in [n for n, v in (("group_by", self.group_by), ("baseline", self.baseline),
+                                      ("facet_by", self.facet_by)) if v is not None] + list(self.options):
+            if option not in self.valid_options:
+                found.append(f"Image: the option {option!r} does not apply to pictures."
+                             f"{_did_you_mean(option, self.valid_options)}")
+        return found
+
+
+#: Options of a plot that make no sense in a cell of a grid, because they are about the whole figure
+_NOT_IN_A_GRID = ("fig_width", "fig_height", "style_list", "legend_position", "legend_column_count", "output_formats",
+                  "png_dpi", "deterministic_output", "title_y", "group_row_margin", "left_y_label", "group_layout",
+                  "output_plot_dir", "output_analysis_dir", "plot_config", "facet_order") \
+    + ("facet_columns", "share_x", "share_y", "panel_labels", "facet_legend")
+
+
+class Grid(PlotSpec):
+    """Several plots in one figure, arranged as given: ``Grid([[a, b], [c, d]])`` has two rows of two plots. Shared
+    axis labels and the legend appear once, and the axes are shared by the cells of a column with the same x and by
+    those of a row with the same y. Each cell is an ordinary plot (with its own `where`, `group_by`, `y_max`...);
+    the same group has the same color in all of them."""
+    analyzer_name, render_mode = None, "grid"
+
+    def __init__(self, rows: Sequence[Sequence[PlotSpec]], name: str | None = None, x_label: str | None = None,
+                 y_label: str | None = None) -> None:
+        """
+        :param rows: list of rows, each a list of plots such as ``enb.analysis.Line("bpp", "psnr")``. The figure has
+          as many columns as the longest row.
+        :param name: name of the files of the figure (without extension); by default it says what is plotted.
+        :param x_label: label of the x axis of the whole grid, written once.
+        :param y_label: label of the y axis of the whole grid, written once.
+        """
+        # pylint: disable=super-init-not-called
+        if not (isinstance(rows, (list, tuple)) and rows
+                and all(isinstance(row, (list, tuple)) and row for row in rows)
+                and all(isinstance(cell, PlotSpec) and not isinstance(cell, Grid) for row in rows for cell in row)):
+            raise TypeError("A Grid takes a list of rows, each a list of plots, e.g. "
+                            "Grid([[enb.analysis.Line('bpp', 'psnr'), enb.analysis.Image('preview')]]).")
+        self.rows = [list(row) for row in rows]
+        self.name = _check_name(name)
+        self.x_label, self.y_label = x_label, y_label
+        self.columns, self.options = [], {}
+        self.group_by = self.baseline = self.where = self.facet_by = None
+
+    def cells(self) -> list[tuple[int, int, PlotSpec]]:
+        """(row, column, plot) of every cell."""
+        return [(r, c, spec) for r, row in enumerate(self.rows) for c, spec in enumerate(row)]
+
+    def unknown_options(self) -> list[str]:
+        found = []
+        for row, column, spec in self.cells():
+            where = f"Grid row {row + 1}, column {column + 1}: "
+            problems = []
+            if isinstance(spec, JointTable):
+                problems.append("a table of numbers cannot be a cell of a Grid.")
+            if len(spec.target_columns) != 1:
+                problems.append(f"a cell shows one plot: give one {type(spec).__name__} per column.")
+            if spec.name is not None:
+                problems.append("cells have no name=: name the Grid.")
+            if spec.facet_by is not None:
+                problems.append("facet_by cannot be used in a cell: add a cell with where= for each value.")
+            if spec.group_by is not None and spec.analyzer_name in ("ScalarNumeric2DAnalyzer",
+                                                                   "ScalarNumeric3DAnalyzer"):
+                problems.append(f"{type(spec).__name__} cells take no group_by.")
+            problems.extend(f"the option {option!r} is about the whole figure and cannot be given to a cell."
+                            for option in spec.options if option in _NOT_IN_A_GRID)
+            if spec.options.get("combine_groups") is False:
+                problems.append("the groups of a cell are always drawn together.")
+            found.extend(where + problem for problem in problems)
+            if not problems:
+                found.extend(where + problem for problem in spec.unknown_options())
+        return found
+
+    @property
+    def target_columns(self) -> list:
+        return [None]
+
+    def __repr__(self) -> str:
+        return "Grid([" + ", ".join("[" + ", ".join(map(repr, row)) + "]" for row in self.rows) + "])"
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Names of the files
+
+def _group_words(group_by: object) -> str:
+    """The grouping of a plot, as words of a file name."""
+    if group_by is None:
+        return ""
+    if isinstance(group_by, str):
+        return _naming.slug(group_by)
+    if enb.analysis.is_family_grouping(group_by):
+        return "family"
+    if isinstance(group_by, (list, tuple)) and all(isinstance(g, str) for g in group_by):
+        return "_".join(map(_naming.slug, group_by))
+    return (_naming.function_name(group_by) if callable(group_by) else "") or "group"
+
+
+def _x_and_what(spec: PlotSpec, selection: str | tuple) -> tuple[str, str]:
+    """(x, what is shown) of a column selection, as words of a file name ("" for x if there is only one column)."""
+    if isinstance(selection, str):
+        return "", _naming.slug(selection)
+    if spec.column_count == 2:
+        return _naming.slug(selection[0]), _naming.slug(selection[1])
+    return "_".join(map(_naming.slug, selection[:-1])), _naming.slug(selection[-1])
+
+
+def _short_name(spec: PlotSpec, selection: str | tuple) -> str:
+    """The name of a plot when nothing else has the same one: <kind>_<y>_vs_<x>[_by_<group>]."""
+    kind = "table" if isinstance(spec, JointTable) else type(spec).__name__.lower()
+    x, what = _x_and_what(spec, selection)
+    group = _group_words(spec.group_by)
+    return f"{kind}_{what}" + (f"_vs_{x}" if x else "") + (f"_by_{group}" if group else "")
+
+
+def _short_grid_name(grid: Grid) -> str:
+    found_x, found_what, found_groups = {}, {}, {}
+    for _, _, spec in grid.cells():
+        for selection in spec.target_columns:
+            x, what = _x_and_what(spec, selection)
+            found_what[what] = None
+            if x:
+                found_x[x] = None
+        if spec.group_by is not None:
+            found_groups[_group_words(spec.group_by)] = None
+    name = "grid_" + "_".join(found_what) + (f"_vs_{'_'.join(found_x)}" if found_x else "") \
+        + (f"_by_{'_'.join(found_groups)}" if found_groups else "")
+    return name if len(name) <= 60 else f"grid_{next(iter(found_what))}_and_more"
+
+
+def _option_words(name: str, value: object) -> str:
+    if value is True:
+        return _naming.slug(name)
+    if value is False:
+        return _naming.slug(f"no_{name}")
+    if isinstance(value, (int, float, str)):
+        words = _naming.slug(f"{name}_{value}")
+        return words if len(words) <= _naming.MAX_PART_LENGTH else ""
+    return ""
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # Analysis
 
@@ -369,11 +546,13 @@ class Analysis:
             raise ValueError("An Analysis needs an experiment or a DataFrame.")
         self.experiment = experiment
         self._df = df
+        self._given_df = df
+        self._source_cache = None
         self.style = style
         self.transforms = {}
         self.plots = []
         self._ran = 0  # how many of the plots have been drawn already
-        self._folders = []  # the output folder (None: the default one) of each plot drawn
+        self._written = {}  # index of each plot drawn -> the names of its files (see enb.analysis._naming)
         self.requests = []
         with _stages._lock:
             _stages._registry["analyses"].append(self)
@@ -433,7 +612,10 @@ class Analysis:
         table does not have (only when no transformation can have added them)."""
         found = spec.unknown_options()
         columns = self.available_columns()
-        if columns is not None and not transform:
+        if columns is not None and not transform and isinstance(spec, Grid):
+            for _, _, cell in spec.cells():
+                found.extend(p for p in self.problems(cell) if "is not a column" in p and p not in found)
+        elif columns is not None and not transform:
             wanted = [c for column in spec.columns for c in ([column] if isinstance(column, str) else column)]
             wanted += spec.group_columns() + ([spec.facet_by] if isinstance(spec.facet_by, str) else [])
             for column in dict.fromkeys(wanted):
@@ -487,6 +669,12 @@ class Analysis:
         errors = self.problems(spec, transform)
         if errors:
             raise ValueError("\n".join(errors))
+        if spec.name is not None:
+            for other, other_transform in self.plots:
+                if other.name == spec.name and [o.identity for o in self._outputs_of(other, other_transform)] \
+                        != [o.identity for o in self._outputs_of(spec, transform)]:
+                    raise ValueError(f"Two different plots have name={spec.name!r}, and they would write the same "
+                                     f"files: give each its own name (or none).")
         self.plots.append((spec, transform))
         return self
 
@@ -497,127 +685,350 @@ class Analysis:
         pending = self.plots[self._ran:]
         if not pending:
             return self.requests
-        analyzers = []
+        analyzers, jobs, failures = [], [], []
         properties = getattr(self.experiment, "column_to_properties", None)
         if properties is not None:
             # Plots need labels and limits, not the functions that compute the columns (whose globals may be the
             # whole script, and would be sent to every worker with each figure)
             properties = {name: _without_function(column) for name, column in properties.items()}
-        base_plot_dir, base_analysis_dir = options.plot_dir, options.analysis_dir
-        for spec, transform in pending:
-            df = self.get_df(transform)
-            if spec.where is not None:
-                df = spec.where(df) if callable(spec.where) else df.query(spec.where)
-            analyzer = getattr(enb.analysis, spec.analyzer_name)()
-            render_kwargs = {}
-            for key, value in spec.options.items():
-                # The figure size is always an option of the figure: the attribute of the analyzer is only the default
-                # of the plots that do not give it
-                if (hasattr(analyzer, key) and not callable(getattr(analyzer, key))
-                        and key not in _OPTIONS_OF_THE_FIGURE):
-                    setattr(analyzer, key, value)
-                else:
-                    render_kwargs[key] = value
-            if self.style:
-                render_kwargs.setdefault("style_list", list(self.style) if isinstance(self.style, (list, tuple))
-                                         else [self.style])
-            if spec.facet_by is not None:
-                render_kwargs["facet_by"] = spec.facet_by
-            folder = self._output_folder(spec, transform)
-            self._folders.append(folder)
-            if folder:
-                render_kwargs.setdefault("output_plot_dir", os.path.join(base_plot_dir, folder))
-                render_kwargs.setdefault("output_analysis_dir", os.path.join(base_analysis_dir, folder))
-            self.requests.append(analyzer.plan(
-                full_df=df, target_columns=spec.target_columns, group_by=spec.group_by,
-                reference_group=spec.baseline, selected_render_modes=[spec.render_mode],
-                column_to_properties=properties, **render_kwargs))
-            analyzers.append(analyzer)
+        with _stages._lock:
+            named = self._named_outputs()
+        for number, (spec, transform) in enumerate(pending, start=self._ran):
+            outputs = named[(id(self), number)]
+            self._written[number] = [dataclasses.replace(o, written=o.stem) for o in outputs]
+            if isinstance(spec, (Grid, Image)):
+                try:
+                    jobs.append(self._figure_of_cells(spec, transform, outputs[0], properties))
+                except Exception as ex:  # pylint: disable=broad-except
+                    enb.logger.error(f"Error preparing {spec!r}: {ex!r}")
+                    failures.append((repr(spec), repr(ex)))
+                continue
+            df = self._selected(spec, self.get_df(transform))
+            for selection, output in zip(spec.target_columns, outputs):
+                analyzer, request = self._plan(spec, selection, output.stem, df, properties)
+                self.requests.append(request)
+                analyzers.append(analyzer)
         self._ran = len(self.plots)
-        if analyzers:
-            enb.analysis.render_all(analyzers)
+        if analyzers or jobs or failures:
+            enb.analysis.render_all(analyzers, extra_jobs=jobs, extra_failures=failures)
         return self.requests
 
     @staticmethod
-    def _assign_folder(spec: PlotSpec, transform: _Step | Sequence[_Step] | None,
-                       taken_by_signature: dict[tuple, set]) -> str | None:
-        """The subfolder of the plots and analysis folders for a plot, given the folders that earlier plots with the same
-        files took (`taken_by_signature`, updated): its `name`, None for the first plot with those files, else the name
-        of its transformation or a number."""
-        if spec.name:
-            return spec.name
-        label = "_".join(step if isinstance(step, str) else getattr(step, "__name__", "") for step in
-                         Analysis._steps(transform)).replace("<lambda>", "").strip("_") or None
-        taken = taken_by_signature.setdefault(spec.signature(), set())
-        if None not in taken:
-            taken.add(None)
-            return None
-        folder, number = label or "2", 2
-        while folder in taken:
-            number += 1
-            folder = f"{label or ''}_{number}" if label else str(number)
-        taken.add(folder)
-        return folder
+    def _selected(spec: PlotSpec, df: pd.DataFrame) -> pd.DataFrame:
+        """The rows of the plot (its `where`)."""
+        if spec.where is None:
+            return df
+        return spec.where(df) if callable(spec.where) else df.query(spec.where)
 
-    def _output_folder(self, spec: PlotSpec, transform: _Step | Sequence[_Step] | None) -> str | None:
-        """The folder that :meth:`_assign_folder` gives to a plot that is about to be drawn (it keeps what each plot of
-        the script took, so that none of them overwrites another)."""
-        with _stages._lock:
-            folder = self._assign_folder(spec, transform, _stages._registry.setdefault("output_folders", {}))
-        if folder and not spec.name:
-            enb.logger.info(f"{spec!r} has the same files as an earlier plot: its files go to the folder {folder!r}. "
-                            f"Give the plot a name= to choose it.")
-        return folder
-
-    def _planned_files(self) -> list[tuple[PlotSpec, str | None, list[str]]]:
-        """For each plot, in the order of `plots`: `(spec, folder, pdf paths)`, where `folder` is the subfolder of the
-        plots and analysis folders that the plot uses (None if it has none), without drawing anything."""
-        with _stages._lock:
-            taken = {signature: set(folders) for signature, folders in _stages._registry.get("output_folders", {}).items()}
-        found = []
-        for number, (spec, transform) in enumerate(self.plots):
-            if number < len(self._folders):
-                folder = self._folders[number]  # drawn already: the folder it got is known
+    def _plan(self, spec: PlotSpec, selection: str | tuple, stem: str, df: pd.DataFrame,
+              properties: dict | None, in_grid: bool = False) -> tuple:
+        """An analyzer set up for one figure of a plot, and its request."""
+        analyzer = getattr(enb.analysis, spec.analyzer_name)()
+        analyzer._declared = enb.analysis._plotjob.Declared(  # pylint: disable=protected-access
+            stem=stem, x_label=spec.x_label, y_label=spec.y_label, fit=spec.fit)
+        if in_grid:
+            analyzer.show_count = False  # the legend is shared by plots with different counts
+        render_kwargs = {}
+        for key, value in spec.options.items():
+            # The figure size is always an option of the figure: the attribute of the analyzer is only the default
+            # of the plots that do not give it
+            if (hasattr(analyzer, key) and not callable(getattr(analyzer, key))
+                    and key not in _OPTIONS_OF_THE_FIGURE):
+                setattr(analyzer, key, value)
             else:
-                folder = self._assign_folder(spec, transform, taken)
-            analyzer = getattr(enb.analysis, spec.analyzer_name)()
-            analyzer._was_get_df_called = True  # pylint: disable=protected-access
-            plot_dir = os.path.join(options.plot_dir, folder) if folder else options.plot_dir
-            found.append((spec, folder, [analyzer.get_output_pdf_path(
-                column_selection=column, group_by=spec.group_by, reference_group=spec.baseline,
-                output_plot_dir=plot_dir, render_mode=spec.render_mode) for column in spec.target_columns]))
+                render_kwargs[key] = value
+        if self.style:
+            render_kwargs.setdefault("style_list", list(self.style) if isinstance(self.style, (list, tuple))
+                                     else [self.style])
+        if spec.facet_by is not None:
+            render_kwargs["facet_by"] = spec.facet_by
+        if in_grid:
+            render_kwargs.update(combine_groups=True, group_layout="flat")
+        return analyzer, analyzer.plan(
+            full_df=df, target_columns=[selection], group_by=spec.group_by, reference_group=spec.baseline,
+            selected_render_modes=[spec.render_mode], column_to_properties=properties, **render_kwargs)
+
+    def _figure_of_cells(self, figure: Grid | Image, transform: _Step | Sequence[_Step] | None,
+                         output: _naming.Output, properties: dict | None):
+        """The PlotJob of a Grid, or of an Image (a grid of one cell). The cells are computed here (their analysis
+        tables go to a folder with the name of the figure), and drawn together by the job."""
+        # pylint: disable=import-outside-toplevel,protected-access,too-many-locals
+        from enb.analysis import _grid
+        cells = figure.cells() if isinstance(figure, Grid) else [(0, 0, figure)]
+        table = self.get_df(transform)
+        selected = [self._selected(spec, table) for _, _, spec in cells]
+        stems = self._cell_stems(figure)
+
+        # Histograms of the same column have the same bins, so that their frequencies can be compared
+        bins = {}
+        for (_, _, spec), df in zip(cells, selected):
+            if isinstance(spec, Histogram) and spec.baseline is None and spec.columns[0] in df.columns:
+                values = df[spec.columns[0]].replace([float("inf"), float("-inf")], float("nan")).dropna()
+                if len(values):
+                    low, high = bins.get(spec.columns[0], (values.min(), values.max()))
+                    bins[spec.columns[0]] = (min(low, values.min()), max(high, values.max()))
+
+        analysis_dir = options.analysis_dir
+        grid_cells, style_list = [], None
+        for (row, column, spec), df, stem in zip(cells, selected, stems):
+            where = f"row {row + 1}, column {column + 1} ({spec!r}): " if isinstance(figure, Grid) else ""
+            if len(df) == 0:
+                raise ValueError(f"{where}where= selects no row.")
+            if isinstance(spec, Image):
+                if spec.columns[0] not in df.columns:
+                    raise ValueError(f"{where}{spec.columns[0]!r} is not a column of the table.")
+                grid_cells.append(_grid.GridCell(
+                    row, column, image=_grid.read_image(df[spec.columns[0]].iloc[0]), x_label=spec.x_label,
+                    y_label=spec.y_label, title=spec.options.get("plot_title"),
+                    modify_axes=spec.options.get("modify_axes"), extra_plds=tuple(spec.options.get("extra_plds", ()))))
+                continue
+            analyzer, request = self._plan(spec, spec.target_columns[0], stem, df, properties, in_grid=True)
+            analyzer._queue.remove(request)
+            if spec.render_mode == "histogram" and spec.baseline is None and spec.columns[0] in bins:
+                analyzer._facet_ranges = {spec.columns[0]: bins[spec.columns[0]]}
+            cell_dir = os.path.join(analysis_dir, output.stem) if analysis_dir else analysis_dir
+            if cell_dir:
+                os.makedirs(cell_dir, exist_ok=True)
+            analyzer._normalize_request(request)
+            try:
+                options.analysis_dir = cell_dir
+                _, (job,) = analyzer._reduce_request(request)
+            finally:
+                options.analysis_dir = analysis_dir
+            style_list = style_list or job.config.style_list
+            grid_cells.append(_grid.GridCell(row, column, job=job, grouped=spec.group_by is not None,
+                                             x_label=spec.x_label, y_label=spec.y_label,
+                                             **dict(zip(("x_key", "y_key"), _axis_keys(spec, job)))))
+
+        own = figure.options if isinstance(figure, Image) else {}
+        if style_list is None and self.style:
+            style_list = list(self.style) if isinstance(self.style, (list, tuple)) else [self.style]
+        config = enb.analysis.PlotConfig(**{
+            "style_list": style_list or (),
+            **{key: own[key] for key in ("style_list", "fig_width", "fig_height", "png_dpi", "output_formats")
+               if key in own}})
+        is_grid = isinstance(figure, Grid)
+        return enb.analysis.PlotJob(
+            output_path=os.path.join(output.folder, f"{output.stem}.pdf"), pds_by_group_name={},
+            column_properties=None, global_x_label=None, global_y_label=None, config=config, label=output.stem,
+            render_mode=figure.render_mode,
+            grid=_grid.GridLayout(grid_cells, x_label=figure.x_label if is_grid else None,
+                                  y_label=figure.y_label if is_grid else None))
+
+    @staticmethod
+    def _cell_stems(figure: Grid | Image) -> list[str]:
+        """The names of the analysis tables of the cells of a grid, inside its folder (an Image has none)."""
+        if not isinstance(figure, Grid):
+            return [""]
+        outputs = []
+        for _, _, spec in figure.cells():
+            where = spec.where
+            features = {}
+            if spec.baseline is not None:
+                features["baseline"] = (_naming.fingerprint(spec.baseline), f"baseline_{_naming.slug(spec.baseline)}")
+            if where is not None:
+                features["where"] = (_naming.fingerprint(where), _where_words(where))
+            for key, value in sorted(spec.options.items()):
+                features[key] = (_naming.fingerprint(value), _option_words(key, value))
+            outputs.append(_naming.Output(
+                folder="", base=_short_name(spec, spec.target_columns[0]), features=features,
+                identity=_naming.fingerprint((type(spec).__name__, spec.columns, spec.group_by, spec.baseline,
+                                              spec.where, spec.options, spec.x_label, spec.y_label, spec.fit))))
+        _naming.assign(outputs)
+        return [output.stem for output in outputs]
+
+    def _source(self) -> tuple[str, str]:
+        """(fingerprint of where the data come from, words for it in a file name)."""
+        if self._source_cache is None:
+            experiment = self.experiment
+            if self._given_df is not None:
+                try:
+                    import pandas
+                    rows = pandas.util.hash_pandas_object(self._given_df).values.tobytes()
+                except TypeError:  # cells that cannot be hashed (dicts, arrays)
+                    rows = self._given_df.to_csv().encode()
+                self._source_cache = (_naming.fingerprint(
+                    (list(map(str, self._given_df.columns)), _naming.short_hash(rows.hex()))), "")
+            else:
+                try:
+                    inputs = _inputs_of(experiment)
+                except Exception:  # pylint: disable=broad-except
+                    inputs = None  # e.g. a missing dataset folder, which is reported where it is needed
+                self._source_cache = (_naming.fingerprint(
+                    (type(experiment).__qualname__, [str(t.name) for t in getattr(experiment, "tasks", ())], inputs)),
+                    _naming.slug(type(experiment).__name__))
+        return self._source_cache
+
+    def _outputs_of(self, spec: PlotSpec, transform: _Step | Sequence[_Step] | None) -> list[_naming.Output]:
+        """What a plot writes, to be named: one output per figure."""
+        steps = self._steps(transform)
+        functions = [step if callable(step) else self.transforms.get(step, step) for step in steps]
+        words = "_".join(filter(None, (_naming.slug(s) if isinstance(s, str) else _naming.function_name(s)
+                                       for s in steps)))
+        source, source_words = self._source()
+        folder = os.path.abspath(spec.options.get("output_plot_dir") or options.plot_dir)
+        table_folder = spec.options.get("output_analysis_dir", options.analysis_dir)
+        table_folder = f"{os.path.abspath(table_folder)}{os.sep}" if table_folder else ""
+        specs = [cell for _, _, cell in spec.cells()] if isinstance(spec, Grid) else [spec]
+        features = {}
+
+        def common(attribute: str):
+            """The value of an attribute if all the plots of the figure with data have the same one."""
+            values = [getattr(s, attribute) for s in specs if not (len(specs) > 1 and isinstance(s, Image))]
+            same = len({_naming.fingerprint(v) for v in values}) == 1
+            return values[0] if same else None
+
+        def add(key: str, value: object, text: str) -> None:
+            features[key] = (_naming.fingerprint(value), text)
+
+        if spec.facet_by is not None:
+            add("facet_by", spec.facet_by, f"per_{_naming.slug(spec.facet_by)}")
+        if common("baseline") is not None:
+            add("baseline", common("baseline"), f"baseline_{_naming.slug(common('baseline'))}")
+        if functions:
+            add("transform", functions, words)
+        if common("where") is not None:
+            add("where", common("where"), _where_words(common("where")))
+        if spec.fit:
+            add("fit", True, "fit")
+        for key, value in sorted(spec.options.items()):
+            add(key, value, _option_words(key, value))
+        for label in ("x_label", "y_label"):
+            if getattr(spec, label) is not None:
+                add(label, getattr(spec, label), "")
+        if self.style:
+            add("style", self.style, _naming.slug("_".join(
+                [self.style] if isinstance(self.style, str) else map(str, self.style))))
+        add("source", source, source_words)
+
+        declaration = [functions, source, self.style, spec.x_label, spec.y_label,
+                       [(r, c) for r, c, _ in spec.cells()] if isinstance(spec, Grid) else None]
+        declaration += [(type(s).__name__, s.columns, s.group_by, s.baseline, s.facet_by, s.where, s.options,
+                         s.x_label, s.y_label, s.fit) for s in specs]
+        identity = _naming.fingerprint(declaration)
+        selections = spec.target_columns
+        outputs = []
+        for selection in selections:
+            if spec.name is not None:
+                base = spec.name if len(selections) == 1 else f"{spec.name}_{_x_and_what(spec, selection)[1]}"
+            else:
+                base = _short_grid_name(spec) if isinstance(spec, Grid) else _short_name(spec, selection)
+            outputs.append(_naming.Output(folder=folder, base=base, features=features, named=spec.name is not None,
+                                          identity=_naming.fingerprint((identity, selection)), stem=base,
+                                          table_folder=table_folder))
+        return outputs
+
+    def _named_outputs(self) -> dict[tuple[int, int], list[_naming.Output]]:
+        """(id of the analysis, index of the plot) -> the outputs of the plot with their names, for every plot of every
+        analysis of the script: all of them write in the same folders, so they are named together."""
+        analyses = [a for a in _stages._registry["analyses"] if isinstance(a, Analysis)]
+        if not any(a is self for a in analyses):
+            analyses.append(self)
+        found = {}
+        for analysis in analyses:
+            for number, (spec, transform) in enumerate(analysis.plots):
+                if number in analysis._written:
+                    found[(id(analysis), number)] = [dataclasses.replace(o) for o in analysis._written[number]]
+                elif number >= analysis._ran:  # (else marked as done without being drawn)
+                    found[(id(analysis), number)] = analysis._outputs_of(spec, transform)
+        _naming.assign([output for outputs in found.values() for output in outputs])
         return found
+
+    def _planned_files(self) -> list[tuple[PlotSpec, list[_naming.Output]]]:
+        """For each plot, in the order of `plots`: `(spec, outputs)`, without drawing anything."""
+        with _stages._lock:
+            named = self._named_outputs()
+        return [(spec, named.get((id(self), number)) or self._outputs_of(spec, transform))
+                for number, (spec, transform) in enumerate(self.plots)]
 
     def figure_paths(self) -> list[list[str]]:
         """The PDF files that :meth:`run` writes for each plot (a list of lists, in the order of `plots`), without
         drawing anything. The PNG of each figure is written next to it."""
-        return [paths for _, _, paths in self._planned_files()]
+        return [[os.path.join(output.folder, f"{output.stem}.pdf") for output in outputs]
+                for _, outputs in self._planned_files()]
 
     def report_plots(self) -> list[dict[str, Any]]:
         """What each plot writes, as the data that `enb report` needs (absolute paths, whether they exist or not): a
         list, in the order of `plots`, of dicts with the `title` of the plot (its name, or the plot itself), its
         `analyzer`, `columns` (a text), `group_by`, `folder`, its `figures` (one dict per figure, with its `title` and
-        `pdf`) and its `tables` (one dict, with its `title` and the `tex` of its analysis table)."""
+        `pdf`) and its `tables` (dicts with their `title` and the `tex` of an analysis table)."""
 
         def column_text(column: object) -> str:
             return " vs ".join(map(str, column)) if isinstance(column, (tuple, list)) else str(column)
 
         plots = []
-        for spec, folder, paths in self._planned_files():
+        for (spec, outputs), paths in zip(self._planned_files(), self.figure_paths()):
             title = spec.name or repr(spec)
-            figures = [dict(title=title if len(paths) == 1 else f"{title}: {column_text(column)}", pdf=pdf)
-                       for column, pdf in zip(spec.target_columns, paths)]
+            cells = [cell for _, _, cell in spec.cells()] if isinstance(spec, Grid) else [spec]
+            columns = [column_text(c) for cell in cells for c in cell.target_columns]
+            figures = [dict(title=title if len(paths) == 1 else f"{title}: {column}", pdf=pdf)
+                       for column, pdf in zip(columns, paths)]
             tables = []
-            if options.analysis_dir:
-                analyzer = getattr(enb.analysis, spec.analyzer_name)()
-                analyzer._was_get_df_called = True  # pylint: disable=protected-access
-                analysis_dir = os.path.join(options.analysis_dir, folder) if folder else options.analysis_dir
-                tex = analyzer.get_output_pdf_path(
-                    column_selection=spec.target_columns, group_by=spec.group_by, reference_group=spec.baseline,
-                    output_plot_dir=analysis_dir, render_mode=spec.render_mode)[:-len(".pdf")] + ".tex"
-                tables.append(dict(title=f"{title} (table)", tex=tex))
+            analysis_dir = spec.options.get("output_analysis_dir") or options.analysis_dir
+            if analysis_dir:
+                if isinstance(spec, Grid):
+                    stems = [(os.path.join(outputs[0].stem, stem), cell)
+                             for stem, cell in zip(self._cell_stems(spec), cells)]
+                else:
+                    stems = [(output.stem, spec) for output in outputs]
+                for stem, cell in stems:
+                    # Pictures have no table; line plots only a csv; facets write one table per panel, in folders
+                    if isinstance(cell, (Image, Line)) or cell.facet_by is not None:
+                        continue
+                    tables.append(dict(title=f"{title} (table)", tex=os.path.join(
+                        os.path.abspath(analysis_dir), f"{stem}.tex")))
             group_by = spec.group_by if isinstance(spec.group_by, str) else ", ".join(spec.group_columns()) or None
-            plots.append(dict(title=title, analyzer=spec.analyzer_name, columns=", ".join(
-                column_text(c) for c in spec.target_columns), group_by=group_by, folder=folder, figures=figures,
+            plots.append(dict(title=title, analyzer=spec.analyzer_name or type(spec).__name__,
+                              columns=", ".join(columns), group_by=group_by, folder=None, figures=figures,
                               tables=tables))
         return plots
+
+
+def _inputs_of(table: Table) -> object:
+    """What tells the input data of a table apart from those of another, for the names of files. It must not change
+    when files are added to the dataset, nor from one machine to another."""
+
+    def relative(path: object) -> str:
+        return os.path.relpath(str(path), options.project_root) if os.path.isabs(str(path)) else str(path)
+
+    dataset = getattr(table, "_dataset_given", None) or getattr(table, "dataset", None)
+    if dataset is not None and hasattr(dataset, "files"):
+        cohort = dataset if hasattr(dataset, "dataset") else None  # a cohort, or a whole enb.Dataset
+        if cohort is None:
+            return relative(dataset.root)
+        patterns = getattr(cohort, "_source", None)
+        return (relative(cohort.dataset.root), cohort.name,
+                [relative(p) for p in patterns] if isinstance(patterns, list) else None)
+    paths = getattr(table, "target_file_paths", dataset)
+    return sorted(map(relative, paths)) if isinstance(paths, (list, tuple)) else None
+
+
+def _where_words(where: str | Callable) -> str:
+    if isinstance(where, str):
+        words = _naming.condition_slug(where)
+        return f"where_{words}" if words else ""
+    return _naming.function_name(where)
+
+
+def _axis_keys(spec: PlotSpec, job) -> tuple[tuple | None, tuple | None]:
+    """What the x and y axes of a cell of a grid show: cells with equal keys can share the axis."""
+    limits = spec.options.get
+    x_extra = (limits("x_min"), limits("x_max"))
+    y_extra = (limits("y_min"), limits("y_max"), bool(limits("semilog_y")))
+    columns, baseline = spec.columns, str(spec.baseline)
+    ticks = tuple(map(str, job.x_tick_label_list or ()))
+    if isinstance(spec, (Scatter, Line)):
+        return ("column", columns[0], baseline if isinstance(spec, Scatter) else "None", x_extra), \
+               ("column", columns[1], baseline, y_extra)
+    if isinstance(spec, DictLine):
+        return ("keys", columns[0], ticks, x_extra), ("values", columns[0], baseline, y_extra)
+    if isinstance(spec, (Colormap, Contour)):
+        return ("column", columns[0], ticks, x_extra), \
+               ("column", columns[1], tuple(map(str, job.y_tick_label_list or ())), y_extra)
+    if isinstance(spec, Surface):
+        return None, None
+    x_key = ("column", columns[0], baseline, x_extra)
+    if isinstance(spec, (Boxplot, Bars)):
+        # One row per group: the same rows in the same order
+        return x_key, ("rows", tuple(map(str, job.y_tick_label_list or ())))
+    return x_key, (type(spec).__name__, y_extra)

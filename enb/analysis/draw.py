@@ -1588,6 +1588,8 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
                         modified.append(group_axes)
                         modify_axes(group_axes)
 
+            _annotate_curves(groupname_axis_tuples, pds_by_group_name)
+
             _save_figure(output_plot_path, output_formats=output_formats, png_dpi=png_dpi,
                          deterministic_output=deterministic_output)
 
@@ -1894,6 +1896,7 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
                 legend_position = "best"
             legend_labels = {}
             panel_axes = []
+            drawn_panels = []
             show_grid = show_grid if show_grid is not None \
                 else enb.config.ini.get_key("enb.analysis.Analyzer", "show_grid")
             show_subgrid = show_subgrid if show_subgrid is not None \
@@ -1922,6 +1925,7 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
                         elif legend_column_count:
                             pld.legend_column_count = legend_column_count
                 axis_tuples = [(name, axis) for name in sorted_group_names]
+                drawn_panels.append((axis_tuples, panel_pds))
                 _render_plottable_data(
                     color_by_group_name=colors, combine_groups=True, extra_plds=extra_plds,
                     force_monochrome_group=force_monochrome_group, groupname_axis_tuples=axis_tuples,
@@ -1975,6 +1979,8 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
             if modify_axes is not None:
                 for axis in panel_axes:
                     modify_axes(axis)
+            for axis_tuples, panel_pds in drawn_panels:
+                _annotate_curves(axis_tuples, panel_pds)
             _save_figure(output_plot_path, output_formats=output_formats, png_dpi=png_dpi,
                          deterministic_output=deterministic_output)
             plt.close(fig)
@@ -2693,6 +2699,96 @@ def _adjust_subplot_position(group_row_margin: float | None, pds_by_group_name: 
             "to your Analyzer get_df() or adjusting the figure height with `fig_height`.")
     if group_row_margin is not None:
         plt.subplots_adjust(hspace=group_row_margin)
+
+
+def _annotate_curves(groupname_axis_tuples: list[tuple[str, Axes]], pds_by_group_name: _PdsByGroup) -> None:
+    """Private to the renderers. Write in each axes, once its limits are final, what its curves ask for: the
+    correlation of the linear fits (attribute `fit_r`) and how high go the curves that the upper y limit cuts
+    (attribute `report_clipping`)."""
+    drawn = {}
+    for group_name, axes in groupname_axis_tuples:
+        drawn.setdefault(id(axes), (axes, []))[1].extend(
+            (group_name, pld) for pld in pds_by_group_name.get(group_name, []))
+    # enb raises numpy errors: points outside a logarithmic scale must not stop the figure
+    with np.errstate(all="ignore"):
+        for axes, items in drawn.values():
+            _write_correlations(axes, items)
+            _write_clipped_maxima(axes, items)
+
+
+def _axes_fraction(axes: Axes, x_values: np.ndarray, y_values: np.ndarray) -> np.ndarray:
+    """Data coordinates as fractions of the width and height of the axes (also for logarithmic scales)."""
+    points = np.column_stack((x_values, y_values))
+    return axes.transAxes.inverted().transform(axes.transData.transform(points))
+
+
+def _write_correlations(axes: Axes, items: list[tuple[str, PlottableData]]) -> None:
+    """Private to _annotate_curves. One line "r = ..." per linear fit, in the color of its group, in the corner of
+    the axes that has the fewest samples."""
+    fits = [(name, pld) for name, pld in items if getattr(pld, "fit_r", None) is not None]
+    if not fits:
+        return
+    samples = [np.column_stack((np.asarray(pld.x_values, dtype=float), np.asarray(pld.y_values, dtype=float)))
+               for _, pld in items if isinstance(pld, enb.analysis.draw.ScatterData)]
+    samples = np.concatenate(samples) if samples else np.empty((0, 2))
+    samples = samples[np.isfinite(samples).all(axis=1)]
+    positions = _axes_fraction(axes, samples[:, 0], samples[:, 1]) if len(samples) else samples
+    height = min(0.08 * len(fits) + 0.02, 0.6)
+
+    def crowding(corner: tuple[int, int]) -> int:
+        if not len(positions):
+            return 0
+        inside_x = positions[:, 0] < 0.4 if corner[0] == 0 else positions[:, 0] > 0.6
+        inside_y = positions[:, 1] > 1 - height if corner[1] == 1 else positions[:, 1] < height
+        return int((inside_x & inside_y).sum())
+
+    right, top = min(((0, 1), (1, 0), (1, 1), (0, 0)), key=crowding)
+    for index, (name, pld) in enumerate(fits):
+        text = f"r = {pld.fit_r:.3f}"
+        if len(fits) > 1:
+            text = f"{name}: {text}"
+        offset = -(4 + 11 * index) if top else 4 + 11 * (len(fits) - 1 - index)
+        axes.annotate(text, xy=(right, top), xycoords="axes fraction", xytext=(-5 if right else 5, offset),
+                      textcoords="offset points", ha="right" if right else "left", va="top" if top else "bottom",
+                      fontsize="small", color=pld.color if pld.color is not None else "black", zorder=5)
+
+
+def _write_clipped_maxima(axes: Axes, items: list[tuple[str, PlottableData]]) -> None:
+    """Private to _annotate_curves. For each curve that goes above the axes, a small note at the top, where it
+    leaves them, with the highest value that it reaches."""
+    x_low, x_high = sorted(axes.get_xlim())
+    y_low, y_high = sorted(axes.get_ylim())
+    notes = []
+    for _, pld in items:
+        if not getattr(pld, "report_clipping", False):
+            continue
+        x_values = np.asarray(pld.x_values, dtype=float)
+        y_values = np.asarray(pld.y_values, dtype=float)
+        shown = np.isfinite(x_values) & np.isfinite(y_values) & (x_values >= x_low) & (x_values <= x_high)
+        x_values, y_values = x_values[shown], y_values[shown]
+        above = np.flatnonzero(y_values > y_high + 1e-9 * (y_high - y_low))
+        if not len(above):
+            continue
+        first = above[0]
+        x_position = x_values[first]
+        # The note goes beside the curve: left of one that rises into the top, right of the others
+        rising = first > 0
+        if first > 0:
+            # Where the segment crosses the top
+            fraction = (y_high - y_values[first - 1]) / (y_values[first] - y_values[first - 1])
+            x_position = x_values[first - 1] + fraction * (x_values[first] - x_values[first - 1])
+        top = float(y_values.max())
+        notes.append((float(_axes_fraction(axes, [x_position], [y_high])[0, 0]),
+                      f"{top:.0f}" if 1000 <= abs(top) < 1e7 else f"{top:.3g}", pld.color, rising))
+    levels = []  # x position of the last note of each line of notes
+    for x_position, text, color, rising in sorted(notes, key=lambda note: note[0]):
+        level = next((i for i, last in enumerate(levels) if x_position - last >= 0.17), len(levels))
+        levels[level:level + 1] = [x_position]
+        left_of_curve = x_position > 0.85 or (rising and x_position > 0.15)
+        axes.annotate(f"\u2191 {text}", xy=(x_position, 1), xycoords="axes fraction",
+                      xytext=(-5 if left_of_curve else 5, -3 - 11 * level), textcoords="offset points", va="top",
+                      ha="right" if left_of_curve else "left", fontsize="x-small", color=color if color is not None else "black", zorder=5,
+                      bbox=dict(boxstyle="square,pad=0.15", facecolor=(1, 1, 1, 0.8), edgecolor="none"))
 
 
 def _save_figure(output_plot_path: str, output_formats: Iterable[str] | None = None, png_dpi: int = 300,

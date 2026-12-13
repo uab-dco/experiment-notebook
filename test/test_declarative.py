@@ -445,19 +445,33 @@ open("count.txt", "w").write(str(len(data)))
         self.assertNotEqual(0, result.returncode)
         self.assertIn("ERROR Boxplot: 'sise' is not a column", result.stdout)
 
-    def test_plots_that_would_overwrite_each_other_get_their_own_folders(self):
+    def test_plots_that_would_overwrite_each_other_get_different_names(self):
         extra = ('analysis.plot(enb.analysis.Boxplot("size", group_by="kind", where="size < 5000"))\n'
                  'analysis.plot(enb.analysis.Boxplot("size", group_by="kind", where="size < 3500"))\n'
                  'analysis.plot(enb.analysis.Boxplot("size", group_by="kind", where="size < 3500", name="small"))')
         result = run_script(self.folder, SCRIPT % ("", extra))
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
-        folders = sorted({os.path.relpath(base, os.path.join(self.folder, "plots", "script"))
-                          for base, _, names in os.walk(os.path.join(self.folder, "plots"))
-                          for name in names if name.endswith(".png") and "Scalar" in name and "boxplot" in name})
-        self.assertEqual([".", "2", "small"], folders)
-        analysis_folders = sorted(d for d in os.listdir(os.path.join(self.folder, "analysis", "script"))
-                                  if os.path.isdir(os.path.join(self.folder, "analysis", "script", d)))
-        self.assertEqual(["2", "small"], analysis_folders)
+        # The script already has a boxplot of these columns, with a baseline
+        expected = ["boxplot_size_by_kind_baseline_scene", "boxplot_size_by_kind_where_size_lt_3500",
+                    "boxplot_size_by_kind_where_size_lt_5000", "small"]
+        found = sorted(name[:-4] for name in os.listdir(os.path.join(self.folder, "plots", "script"))
+                       if name.endswith(".png") and (name.startswith("boxplot_size") or name == "small.png"))
+        self.assertEqual(expected, found)
+        tables = os.listdir(os.path.join(self.folder, "analysis", "script"))
+        self.assertTrue(all(f"{name}.csv" in tables for name in expected), tables)
+
+    def test_grid_in_a_script_and_in_check_mode(self):
+        extra = ('analysis.plot(enb.analysis.Grid([[enb.analysis.Histogram("size", group_by="kind"),\n'
+                 '    enb.analysis.Line("size", "half", group_by="kind", y_max=1000, where=lambda df: df)]]))')
+        figure = os.path.join("plots", "script", "grid_size_half_vs_size_by_kind.pdf")
+        result = run_script(self.folder, SCRIPT % ("", extra))
+        self.assertEqual(0, result.returncode, result.stderr[-2000:])
+        self.assertTrue(os.path.exists(os.path.join(self.folder, figure)), self.figures())
+        os.remove(os.path.join(self.folder, figure))
+        result = run_script(self.folder, SCRIPT % ("", extra), env={enb._stages.CHECK_ENV: "1"})
+        self.assertEqual(0, result.returncode, result.stdout[-2000:] + result.stderr[-2000:])
+        self.assertIn(figure, result.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.folder, figure)))
 
     def test_plots_declared_after_run_stage_are_drawn_at_exit(self):
         later = 'enb.run_stage()\nanalysis.plot(enb.analysis.Boxplot("half", name="late"))'

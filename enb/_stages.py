@@ -238,9 +238,9 @@ def check_report() -> tuple[list[str], bool]:
         except Exception as error:  # pylint: disable=broad-except
             lines.append(f"Table {type(table).__name__}: its persistence could not be read ({error}).")
     for analysis in [a for a in _registry["analyses"] if isinstance(a, Analysis)]:
-        for spec, transform in analysis.plots:
+        for (spec, _), paths in zip(analysis.plots, analysis.figure_paths()):
             lines.append(f"Plot {spec!r}" + (f" group_by={spec.group_by!r}" if spec.group_by else "") +
-                         (f" in the folder {spec.name!r}" if spec.name else ""))
+                         " -> " + ", ".join(map(_short_path, paths)))
         for spec, transform in analysis.plots:
             for problem in analysis.problems(spec, transform):
                 ok = False

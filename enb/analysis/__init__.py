@@ -15,6 +15,7 @@ from .analyzers import (Analyzer, AnalyzerSummary, PlotRequest, WorkerOutcome, r
                         HistogramKeyBinner, ScalarNumeric2DAnalyzer, ScalarNumeric2DSummary, ScalarNumeric3DAnalyzer,
                         ScalarNumeric3DSummary, ScalarNumericJointAnalyzer, ScalarNumericJointSummary)
 from ._plotjob import PlotJob, PlotConfig, FacetConfig, PlotResult, PlotBatchError
+from . import _grid
 from .latex import LatexColumn, write_latex_table, LATEX_TABLE_STATISTICS
 from .plots import (Analysis, PlotSpec, Scatter, Line, DictLine, Boxplot, Histogram, CDF, Bars, Colormap, Surface,
-                    Contour, JointTable, known_plot_options)
+                    Contour, JointTable, Image, Grid, known_plot_options)

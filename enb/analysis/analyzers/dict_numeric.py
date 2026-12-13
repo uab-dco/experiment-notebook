@@ -407,6 +407,7 @@ class DictNumericSummary(AnalyzerSummary):
                 line_width=_self.analyzer.main_line_width,
                 marker=_self.analyzer.main_marker,
                 marker_size=_self.analyzer.main_marker_size, ))
+            row[_column_name][-1].report_clipping = _self.analyzer._declared is not None
             if _self.analyzer.show_y_std:
                 _, std_values = zip(*sorted(row[f"{column_name}_std"].items()))
                 assert len(_) == len(x_values)

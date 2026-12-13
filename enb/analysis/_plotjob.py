@@ -128,6 +128,20 @@ class FacetConfig:
 
 
 @dataclasses.dataclass
+class Declared:
+    """What a plot declared with :class:`enb.analysis.Analysis` asks of the analyzer that computes it (in the
+    attribute `_declared` of the analyzer, None when the analyzer is used directly). Its curves also get a note when
+    an upper y limit cuts them."""
+    # Name of the files (plot and analysis tables), without extension
+    stem: str
+    # Axis labels given by the user (None: the usual ones)
+    x_label: str | None = None
+    y_label: str | None = None
+    # Draw the linear fit of each group of a scatter plot, and write its correlation
+    fit: bool = False
+
+
+@dataclasses.dataclass
 class PlotResult:
     """Outcome of drawing one job (returned by the worker, which never raises)."""
     label: str
@@ -203,6 +217,9 @@ class PlotJob:
     panel_limits: dict | None = None
     # Render mode that produced the data (informative; e.g. "boxplot")
     render_mode: str | None = None
+    # If not None, the job draws several plots in one figure (an enb.analysis._grid.GridLayout), and
+    # pds_by_group_name is empty
+    grid: typing.Any = None
 
     @classmethod
     def from_render_kwargs(cls, render_kwargs: Mapping[str, Any], label: str = "") -> PlotJob:
@@ -244,6 +261,8 @@ class PlotJob:
 
     def weight(self) -> int:
         """Rough relative cost, used to start the most expensive figures first."""
+        if self.grid is not None:
+            return 1 + sum(cell.job.weight() for cell in self.grid.cells if cell.job is not None)
         total = 1
         groups = [self.pds_by_group_name] if self.pds_by_panel is None else list(self.pds_by_panel.values())
         for pds_by_group_name in groups:
@@ -275,7 +294,9 @@ class PlotJob:
                 os.chdir(os.path.expanduser(enb.parallel._ray.remote_project_path()))
             else:
                 os.chdir(options.project_root)
-            if self.pds_by_panel is None:
+            if self.grid is not None:
+                enb.analysis._grid.render_grid(self)
+            elif self.pds_by_panel is None:
                 enb.analysis.draw.render_plds_by_group(**self.render_kwargs())
             else:
                 enb.analysis.draw.render_plds_by_panel(**self.render_kwargs())

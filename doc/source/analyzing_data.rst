@@ -780,6 +780,62 @@ then one can use f as the reference group, which results in plotting f(x)-f(x), 
 
 .. figure:: _static/analysis_gallery/TwoNumericAnalyzer-functions-line-withreference.png
 
+.. _sec_grids:
+
+One figure, several plots; labels, fits and file names
+------------------------------------------------------
+
+Five things to remember about the plots of ``enb.Analysis``:
+
+.. code-block:: python
+
+    from enb.analysis import Grid, Image, Line, Scatter
+
+    analysis = enb.Analysis(experiment)
+
+    # 1. Grid: rows of ordinary plots, drawn in one figure
+    analysis.plot(Grid([[Image("preview_path", where="corpus == 'aerial'"), Line("bpp", "psnr", group_by="codec")],
+                        [Scatter("bpp", "seconds", group_by="codec"),      Line("bpp", "ssim", group_by="codec")]]))
+
+    # 2. Image: a picture of the table (also alone)
+    analysis.plot(Image("preview_path", where="psnr > 40"))
+
+    # 3. x_label= and y_label=, on any plot and on Grid
+    analysis.plot(Line("bpp", "psnr", x_label="Rate (bpp)", y_label="PSNR (dB)"))
+
+    # 4. fit=True on Scatter: the linear fit, and r written in the plot
+    analysis.plot(Scatter("bpp", "seconds", fit=True))
+
+    # 5. name= is the name of the files, when the default one is not what you want
+    analysis.plot(Line("bpp", "psnr", group_by="codec", name="rate_distortion"))
+
+**Grid.** The legend and the axis labels shared by the cells appear once, a group has the same color in every cell,
+the cells of a column with the same x share that axis, and those of a row with the same y share theirs. Each cell
+keeps its own `where`, `group_by`, `baseline`, `y_max`, etc.; what concerns the whole figure (size, style, legend)
+cannot be given to a cell. Tables, `facet_by` and specs with several columns are not cells. The size follows the number
+of rows and columns.
+
+**Image.** The column holds the path of a picture (any format of Pillow, or a ``.raw`` file with its geometry in the
+name) or a 2D or 3D array indexed as everywhere in enb, ``[x, y]`` or ``[x, y, z]``, with 1, 3 or 4 components. The
+first row is shown, or the first one selected by `where`.
+
+**Curves cut by y_max.** Nothing to do: when `y_max` leaves part of a curve of a ``Line`` or ``DictLine`` plot out, a
+note in its color says how high it goes.
+
+**File names.** The files go to ``plots/<script>/`` (png and pdf), and their tables to ``analysis/<script>/``, with
+the same name, which says what is plotted::
+
+    line_psnr_vs_bpp_by_codec        scatter_seconds_vs_bpp        boxplot_psnr_by_codec
+    image_preview_path               grid_preview_path_psnr_seconds_ssim_vs_bpp_by_codec
+
+Nothing is overwritten: only when two plots would have the same name, what tells them apart is added, e.g.
+``line_psnr_vs_bpp_by_codec_where_corpus_eq_aerial`` or ``..._y_max_40``; if it cannot be said in words (a lambda), a
+short hash. Names do not depend on the order of the declarations, but declaring a second plot of the same columns can
+lengthen the name of the first one: give `name=` to the figures that a document includes. ``enb check`` lists the
+files that each plot writes. The tables of the cells of a grid are in ``analysis/<script>/<name of the grid>/``.
+These names are only those of ``enb.Analysis``: ``get_df`` and ``plan`` of the analyzers name their files as before.
+
+
 .. _sec_facets:
 
 Facets: a grid of panels

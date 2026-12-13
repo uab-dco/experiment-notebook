@@ -32,7 +32,7 @@ class TestStyleList(unittest.TestCase):
                 analysis = enb.Analysis(df=df, style=style)
                 analysis.plot(enb.analysis.Line("x", "y", group_by="g", name=f"style_{index}"))
                 analysis.run()
-                found = glob.glob(os.path.join(self.tmp, "plots", "**", f"style_{index}", "*.png"), recursive=True)
+                found = glob.glob(os.path.join(self.tmp, "plots", "**", f"style_{index}.png"), recursive=True)
                 self.assertTrue(found, os.listdir(self.tmp))
 
 

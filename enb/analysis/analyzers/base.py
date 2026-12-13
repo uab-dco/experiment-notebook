@@ -146,7 +146,8 @@ def parallel_reduce_and_render(payload_bytes: bytes) -> WorkerOutcome:
 
 
 def render_all(analyzers: Iterable[Analyzer | tuple[Analyzer, list[PlotRequest]]],
-               strict: bool = False) -> list[list[pd.DataFrame]]:
+               strict: bool = False, extra_jobs: Iterable[PlotJob] = (),
+               extra_failures: Iterable[tuple[str, str]] = ()) -> list[list[pd.DataFrame]]:
     """Render the queued requests of several analyzers at once: compute them and draw all their figures in a single
     parallel batch, with no global state: the queues live in the analyzer instances.
 
@@ -163,6 +164,8 @@ def render_all(analyzers: Iterable[Analyzer | tuple[Analyzer, list[PlotRequest]]
     :param strict: if True, the first failing request raises its own exception right away, and a failing figure
       raises :class:`enb.analysis.PlotBatchError` after the batch. If False (default), failures are
       collected and one :class:`PlotBatchError` is raised at the end, after everything else was produced.
+    :param extra_jobs: figures already prepared, drawn in the same batch.
+    :param extra_failures: (label, message) of what failed while preparing them, reported with the other failures.
     :return: a list with, for each analyzer, the list of summary dataframes of its requests (in the order planned;
       failed requests are omitted).
     """
@@ -175,8 +178,8 @@ def render_all(analyzers: Iterable[Analyzer | tuple[Analyzer, list[PlotRequest]]
         work.append((analyzer, list(requests)))
     flat = [(analyzer, request) for analyzer, requests in work for request in requests]
 
-    failures = []
-    main_jobs = []
+    failures = list(extra_failures)
+    main_jobs = list(extra_jobs)
     all_results = []
 
     def fail(analyzer: Analyzer, request: PlotRequest, message: str, exception: BaseException | None = None) -> None:
@@ -394,6 +397,8 @@ class Analyzer(enb.tables.Table):
     _facet_ranges = None
     # Whether the `facet_by` option (a grid of panels) is available
     _supports_facets = True
+    # An enb.analysis._plotjob.Declared if enb.analysis.Analysis uses this instance for one of its plots
+    _declared = None
 
     # Main title to be displayed
     plot_title = None
@@ -707,12 +712,20 @@ class Analyzer(enb.tables.Table):
         facet_order = render_kwargs.pop("facet_order", None)
         try:
             if facet_by is not None:
-                return self._reduce_facets(request, full_df, facet_by, facet_order, render_kwargs)
-            return self._reduce_request_df(
-                full_df, request.target_columns, request.selected_render_modes,
-                request.output_plot_dir, request.group_by, request.reference_group,
-                request.column_to_properties, request.show_global, request.show_count,
-                **render_kwargs)
+                summary_df, jobs = self._reduce_facets(request, full_df, facet_by, facet_order, render_kwargs)
+            else:
+                summary_df, jobs = self._reduce_request_df(
+                    full_df, request.target_columns, request.selected_render_modes,
+                    request.output_plot_dir, request.group_by, request.reference_group,
+                    request.column_to_properties, request.show_global, request.show_count,
+                    **render_kwargs)
+            if self._declared is not None:
+                for job in jobs:
+                    if self._declared.x_label is not None:
+                        job.global_x_label = self._declared.x_label
+                    if self._declared.y_label is not None:
+                        job.global_y_label = self._declared.y_label
+            return summary_df, jobs
         finally:
             self._stats_scope_token = None
             self._finish_request(request)
@@ -790,7 +803,8 @@ class Analyzer(enb.tables.Table):
             first.config, fig_width=render_kwargs.get("fig_width"), fig_height=render_kwargs.get("fig_height"))
         stem, extension = os.path.splitext(first.output_path)
         merged = dataclasses.replace(
-            first, output_path=f"{stem}-facetby__{facet_by}{extension}", config=config,
+            first, config=config,
+            output_path=first.output_path if self._declared is not None else f"{stem}-facetby__{facet_by}{extension}",
             label=f"{first.label} facet {facet_by}", pds_by_group_name={},
             pds_by_panel={value: job.pds_by_group_name for value, job in jobs_by_value.items()},
             facet_column=facet_by, facet=facet, panel_limits=limits, group_name_order=names, y_labels_by_group_name=labels)
@@ -1200,6 +1214,9 @@ class Analyzer(enb.tables.Table):
         parameter selection.
         """
         # pylint: disable=too-many-arguments
+        if self._declared is not None:
+            # enb.analysis.Analysis names its files (see enb.analysis._naming)
+            return os.path.join(output_plot_dir, f"{self._declared.stem}.pdf")
         if self._group_levels is not None:
             reference_group = self._group_levels.to_raw(reference_group)
         if isinstance(column_selection, str):

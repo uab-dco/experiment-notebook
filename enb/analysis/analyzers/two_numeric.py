@@ -27,6 +27,27 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
 
 
+def _linear_fit(x_series: pd.Series, y_series: pd.Series, **line_options) -> draw.LineData | None:
+    """The least squares line of the samples that have both values, from the first to the last x, with the Pearson
+    correlation in its attribute `fit_r`. None if there is no line (less than two different x values)."""
+    x_values = np.asarray(x_series.values, dtype=float)
+    y_values = np.asarray(y_series.values, dtype=float)
+    finite = np.isfinite(x_values) & np.isfinite(y_values)
+    x_values, y_values = x_values[finite], y_values[finite]
+    if len(x_values) < 2 or x_values.min() == x_values.max():
+        enb.logger.warn("fit=True: no line can be fitted to less than two different x values.")
+        return None
+    x_delta, y_delta = x_values - x_values.mean(), y_values - y_values.mean()
+    slope = float((x_delta * y_delta).sum() / (x_delta ** 2).sum())
+    ends = [float(x_values.min()), float(x_values.max())]
+    line = draw.LineData(x_values=ends, y_values=[float(y_values.mean() + slope * (x - x_values.mean())) for x in ends],
+                         marker="", marker_size=0, **line_options)
+    # Without any variation of y there is no correlation to speak of
+    line.fit_r = None if y_values.min() == y_values.max() else float(
+        (x_delta * y_delta).sum() / math.sqrt((x_delta ** 2).sum() * (y_delta ** 2).sum()))
+    return line
+
+
 @enb.config.aini.managed_attributes
 class TwoNumericAnalyzer(Analyzer):
     """Analyze pairs of columns containing scalar, numeric values. Compute
@@ -478,7 +499,12 @@ class TwoNumericSummary(ScalarNumericSummary):
                     err_pos_values=[row[f"{y_column_name}_std"]],
                     line_width=_self.analyzer.secondary_line_width,
                     vertical=True))
-            if self.analyzer.show_linear_regression:
+            if _self.analyzer._declared is not None and _self.analyzer._declared.fit:
+                fit = _linear_fit(x_column_series, y_column_series,
+                                  alpha=0.9, line_width=1.2 * _self.analyzer.secondary_line_width)
+                if fit is not None:
+                    plds_this_case.append(fit)
+            elif self.analyzer.show_linear_regression:
                 x_min, x_max = row[f"{x_column_name}_min"], row[
                     f"{x_column_name}_max"]
                 slope = row[f"{x_column_name}_{y_column_name}_linear_lse_slope"]
@@ -529,6 +555,7 @@ class TwoNumericSummary(ScalarNumericSummary):
                 # Only a width set on purpose is used: the default of lines is thinner than main_line_width
                 line_width=(_self.analyzer.main_line_width if "main_line_width" in vars(_self.analyzer) else 1.5),
                 marker_size=_self.analyzer.main_marker_size - 1))
+            plds_this_case[-1].report_clipping = _self.analyzer._declared is not None
         else:
             raise SyntaxError(
                 f"Invalid render mode {repr(render_mode)} not within the "

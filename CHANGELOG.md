@@ -2,6 +2,19 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Several plots in one figure:** `enb.analysis.Grid([[a, b], [c, d]], name=None, x_label=None, y_label=None)` draws
+  ordinary plot specs in that arrangement, with one legend, shared axis labels written once and axes shared by columns
+  with the same x and rows with the same y. `enb.analysis.Image("column")` shows a picture (an image path or an array)
+  of the table, alone or as a cell.
+- Every plot spec accepts `x_label=` and `y_label=`; `Scatter(..., fit=True)` draws the linear fit and writes r; when
+  `y_max` cuts a curve of a `Line` or `DictLine` plot, a note says how high it goes.
+- **BREAKING CHANGE (file names of `enb.Analysis`):** files are now short and say what is plotted,
+  `plots/<script>/<kind>_<y>_vs_<x>[_by_<group>].pdf` (and `.png`; tables in `analysis/<script>/` with the same name).
+  Plots that would collide get what tells them apart (or a short hash). The numbered subfolders (`2/`, `3/`) are gone,
+  `name=` now sets the file name instead of a subfolder (two different plots of one analysis cannot have the same one),
+  and specs with several columns write one table per column. Update the `\includegraphics` of your documents (or give
+  `name=`) and delete the old figures; `enb check` lists the new paths. The files written by the analyzers' own
+  `get_df` and `plan` keep their names.
 - **Plain tables and `enb.Analysis`:** `dataset=` also takes any collection of values (`MyTable(dataset=range(2, 100))`),
   and `enb.Analysis(table)` works for a plain table, also right after `table.get_df(target_indices=...)`.
 - **BREAKING CHANGE (module layout and class names; stored results are kept):** the modules were reorganized into packages and three classes were renamed. The former names are gone, with no aliases (the other entries of this version use them). Stored results are loaded as before: nothing is computed again, and no other class was renamed (persistence folders are named after the table classes). Importing `enb` is enough to use any public name below.

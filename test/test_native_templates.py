@@ -213,7 +213,9 @@ class TestWithoutToolchain(unittest.TestCase):
             status, output = run([sys.executable, *script.split()], cwd=target)
             self.assertEqual(0, status, output)
         self.assertIn("native library is not built", output)
-        self.assertNotIn("native (c)", "".join(os.listdir(os.path.join(target, "plots", "s1_kernels", "hamming"))))
+        self.assertTrue(os.path.isfile(os.path.join(target, "plots", "s1_kernels", "hamming.pdf")))
+        with open(os.path.join(target, "analysis", "s1_kernels", "hamming.csv"), encoding="utf-8") as file:
+            self.assertNotIn("native (c)", file.read())
 
     def test_missing_library_can_be_required(self):
         target, _ = self.install_without_tools("native-c")

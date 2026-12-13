@@ -27,7 +27,7 @@ my_experiment/
     enb.ini            project options (optional; `enb install enb.ini .`)
     datasets/          inputs (symbolic links to the originals are fine)
     persistence/       written by enb: <Table>.parquet/ per table. Never edit, move or delete it by hand
-    plots/<script>/    figures of each script (png and pdf)
+    plots/<script>/    figures of each script (png and pdf), named after what they show
     analysis/<script>/ csv and tex tables of each script
 ```
 
@@ -88,6 +88,14 @@ class DeflateExperiment(enb.Experiment):
   `elev=`, `azim=`) and `enb.analysis.Contour(x, y, z)` (iso-lines with labelled levels; `levels=` a number or a list, `filled=True`);
   z over scattered or gridded (x, y). Each takes `group_by=`, `baseline=` (a group to compare against), `where=` (a pandas
   query string or a function DataFrame -> DataFrame) and any analyzer option (e.g. `legend_column_count=3`).
+- Every spec also takes `x_label=` and `y_label=`. `Scatter(x, y, fit=True)` draws the linear fit and writes r. Curves
+  cut by `y_max` get a note with their maximum on their own.
+- `enb.analysis.Image("column")` shows a picture: an image path or an array [x, y(, z)] of the first row (of `where=`).
+- `enb.analysis.Grid([[a, b], [c, d]])` draws those plots in one figure (one legend, shared labels and axes); it takes
+  only `name=`, `x_label=` and `y_label=`, and each cell keeps its own `where=` etc.
+- File names are automatic and never overwrite each other: `plots/<script>/<kind>_<y>_vs_<x>[_by_<group>].pdf` (and
+  `analysis/<script>/` with the same name); what differs is added only to plots that would collide. Set `name=` for the
+  figures that a document includes. `enb check` lists the files.
 - `analysis.transform("name", fn)` registers a DataFrame -> DataFrame function; plots select it with
   `transform="name"` (or a list of names). `enb.Analysis(experiment, style="ieee")` sets the style of every plot;
   `enb.Analysis(df=...)` plots any DataFrame.
