@@ -538,7 +538,7 @@ class ScalarNumericSummary(AnalyzerSummary):
 
         stat_dict["count"] = len(finite_series)
 
-        if len(np.unique(finite_series.values)) > 2:
+        if len(np.unique(finite_series.values)) > 1:
             description_df = finite_series.describe()
             stat_dict["min"] = description_df["min"]
             stat_dict["max"] = description_df["max"]

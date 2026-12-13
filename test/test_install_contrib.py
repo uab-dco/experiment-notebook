@@ -25,7 +25,7 @@ class TestContribHashes(unittest.TestCase):
                              enb.plugins.Installable._file_sha256(path))
 
     def test_jpegxl_url_points_to_the_dev_branch_of_the_project(self):
-        from enb.plugin.plugin_jpeg_xl.__plugin__ import JPEGXLPlugin as Plugin  # pylint: disable=import-outside-toplevel
+        from enb.plugins.plugin_jpeg_xl.__plugin__ import JPEGXLPlugin as Plugin  # pylint: disable=import-outside-toplevel
         for url, _ in Plugin.contrib_download_url_name:
             self.assertIn("miguelinux314/experiment-notebook/blob/dev/", url)
 
