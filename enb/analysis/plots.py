@@ -106,7 +106,9 @@ _SCALAR_STD_AND_SIZE = ("show_individual_samples", "main_marker_size", "secondar
 #: Options that a kind of plot accepts but that have no effect on it, by (analyzer name, render mode): giving them a
 #: value other than their default is an error (before, they were silently ignored)
 _NO_EFFECT = {
-    ("TwoNumericAnalyzer", "scatter"): ("main_line_width", "average_identical_x"),
+    ("TwoNumericAnalyzer", "scatter"): ("main_line_width", "average_identical_x", "targets", "tolerance",
+                                        "target_param"),
+    # (Line.options_without_effect removes from these what the plot does use)
     ("TwoNumericAnalyzer", "line"): ("show_x_std", "show_y_std", "show_individual_samples", "show_linear_regression",
                                       "secondary_alpha", "secondary_marker_size", "secondary_line_width"),
     ("DictNumericAnalyzer", "line"): ("show_x_std", "secondary_line_width", "secondary_marker_size"),
@@ -159,6 +161,8 @@ class PlotSpec:
     render_mode = None
     #: Number of columns that the spec takes: 1 (each is plotted on its own), 2 (x, y) or 3 (x, y, color)
     column_count = 1
+    #: Attributes of the analyzer that this kind of plot sets, unless given as options
+    analyzer_defaults = {}
     #: Only Scatter draws linear fits (see its documentation)
     fit = False
     show_r = False
@@ -225,12 +229,16 @@ class PlotSpec:
         found.extend(self.options_without_effect())
         return found
 
+    def _unused_by_kind(self) -> set[str]:
+        """The names of the options that this plot does not use because of its kind."""
+        return set(_NO_EFFECT.get((self.analyzer_name, self.render_mode), ()))
+
     def options_without_effect(self) -> list[str]:
         """The options of this plot that are known but that this kind of plot does not use, as error messages (an
         option with the value that it has by default is not reported)."""
         found = []
         kind = (self.analyzer_name, self.render_mode)
-        listed = set(_NO_EFFECT.get(kind, ()))
+        listed = self._unused_by_kind()
         if self.facet_by is not None:
             listed |= set(_NO_EFFECT_IN_FACETS)
         if kind != ("ScalarNumericJointAnalyzer", "table"):
@@ -281,8 +289,50 @@ class Scatter(PlotSpec):
 
 
 class Line(PlotSpec):
-    """Two columns, joined by lines, one line per group."""
+    """Two columns, joined by lines, one line per group.
+
+    The rows of a group with the same x make one point, at the mean of their y, with a bar for their standard
+    deviation (`average_identical_x=False` joins all the rows instead).
+
+    When the x of the rows is only near the value that was aimed at (e.g., the bit rate of a lossy codec with a target
+    rate), give one of these, and each group has one point per target, at the mean x and mean y of its rows, with bars
+    for the standard deviation of both:
+
+    - `targets=[0.5, 1, 2]` and `tolerance=`: the point of a target gathers the rows whose x is within the tolerance:
+      a number in the units of x (0.1), or a percentage of each target ("10%").
+    - `target_param="target_bpppc"`: the rows are gathered by the value of that parameter of their task (in its
+      `param_dict`), or of the column of that name, whatever their x is. No tolerance; `targets=` selects values.
+
+    Rows that are in no point and targets without rows are reported. Other options: `show_x_std` and `show_y_std`
+    (bars), and `show_individual_samples=True` to also draw the rows, faintly.
+    """
     analyzer_name, render_mode, column_count = "TwoNumericAnalyzer", "line", 2
+    analyzer_defaults = {"average_identical_x": True, "show_individual_samples": False}
+
+    def _with_targets(self) -> bool:
+        return any(self.options.get(name) is not None for name in ("targets", "tolerance", "target_param"))
+
+    def _unused_by_kind(self) -> set[str]:
+        unused = super()._unused_by_kind()
+        of_points = {"show_y_std", "show_individual_samples", "secondary_alpha", "secondary_marker_size",
+                     "secondary_line_width"}
+        if self._with_targets():
+            return (unused - of_points - {"show_x_std"}) | {"average_identical_x"}
+        if self.options.get("average_identical_x", True) and not (
+                self.group_by is not None and not isinstance(self.group_by, str)
+                and enb.analysis.is_family_grouping(self.group_by)):
+            return unused - of_points
+        return unused
+
+    def unknown_options(self) -> list[str]:
+        found = super().unknown_options()
+        # pylint: disable=import-outside-toplevel
+        from enb.analysis.analyzers import _points
+        found.extend(f"{type(self).__name__}: {error}" for error in _points.option_errors(
+            *(self.options.get(name) for name in ("targets", "tolerance", "target_param"))))
+        if self._with_targets() and self.baseline is not None:
+            found.append(f"{type(self).__name__}: baseline cannot be used with targets nor target_param.")
+        return found
 
 
 class DictLine(PlotSpec):
@@ -742,6 +792,8 @@ class Analysis:
         if in_grid:
             analyzer.show_count = False  # the legend is shared by plots with different counts
         render_kwargs = {}
+        for key, value in spec.analyzer_defaults.items():
+            setattr(analyzer, key, value)
         for key, value in spec.options.items():
             # The figure size is always an option of the figure: the attribute of the analyzer is only the default
             # of the plots that do not give it

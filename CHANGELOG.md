@@ -4,6 +4,17 @@
 # Current development version v2.0.0-dev
 - **Change (progress box, several computers):** with a ray cluster, the line of each computer, with the rows it has
   computed so far, is shown from `-v` (before, from `-vv`).
+- **New (lines with target values):** `enb.analysis.Line(x, y, targets=[0.5, 1, 2], tolerance="10%", group_by=...)`
+  draws, for each group and target, one point at the mean x and y of the rows whose x is within the tolerance (a number
+  in x units, or a percentage of the target), with bars for the standard deviation on both axes.
+  `target_param="target_bpppc"` gathers instead the rows by that parameter of their task (`param_dict`) or column, with
+  no tolerance. Rows that are in no point, targets without rows and points that average different numbers of rows are
+  reported.
+- **Changed (`enb.analysis.Line` with repeated x):** the rows of a group with the same x are one point at their mean y,
+  with a bar for its standard deviation, instead of a zigzag through all of them (`average_identical_x=False` for the
+  zigzag). The older analyzer calls (`TwoNumericAnalyzer`) are not changed.
+- **Fix (line plots of task families):** a row of a task that is in no family (e.g., a lossless codec) made the plot
+  fail; those rows are now left out, and the experiment does not need `task_families` for these plots.
 - **BREAKING CHANGE (a failed row no longer raises):** when a column function raises (or does not set its value), the
   other rows of all chunks are computed and saved, and `get_df` returns the table without the failed rows instead of
   raising `ColumnFailedError`. A script with failed rows makes no plots, summaries nor reports, lists the failed rows
