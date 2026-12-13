@@ -178,7 +178,7 @@ class ScalarNumericAnalyzer(Analyzer):
 
         if "global_y_label" not in column_kwargs:
             if self.main_alpha > 0 and self.bar_width_fraction > 0:
-                column_kwargs["global_y_label"] = "Count" if self.histogram_show_counts else "Histogram"
+                column_kwargs["global_y_label"] = "Count" if self.histogram_show_counts else "Relative frequency"
                 if self.secondary_alpha != 0:
                     column_kwargs["global_y_label"] += ", average" \
                         if self.show_x_std else " and average"

@@ -92,7 +92,8 @@ class PlotInputsTest(unittest.TestCase):
         text = lambda label: "" if label is None else label.get_text()
         # The global y label is held by an extra transparent axes, which modify_axes does not see
         return (next((a.get_xlabel() for a in figure.axes if a.get_xlabel()), text(figure._supxlabel)),
-                next((a.get_ylabel() for a in figure.axes if a.get_ylabel()), text(figure._supylabel)))
+                next((a.get_ylabel() for a in figure.axes if a.get_ylabel() and not a.get_frame_on()),
+                     text(figure._supylabel)))
 
     def assertRefused(self, spec, message, **columns):
         analysis = Analysis(df=pd.DataFrame(columns))
@@ -220,6 +221,17 @@ class TestHistogram(PlotInputsTest):
     def test_order_of_labels(self):
         request = self.draw(Histogram("winner", order=["tie", "B", "A"]), winner=["A", "A", "B", "tie"])
         self.assertEqual(["tie", "B", "A"], [row[0] for row in self.table(request)])
+
+    def test_the_y_label_of_a_histogram_of_numbers_says_what_the_bars_are(self):
+        data = dict(psnr=[30, 31, 33, 35, 36, 40, 41, 42], g=list("aabbccdd"))
+        request = self.draw(Histogram("psnr", group_by="g"), **data)
+        label = self.axis_labels(request)[1]
+        self.assertTrue(label.startswith("Relative frequency"), label)
+        self.assertNotIn("Histogram", label)
+        # The average and deviation are named only if they are drawn
+        self.assertEqual("average" in label, len(self.elements(request, enb.analysis.draw.ScatterData)) > 0, label)
+        request = self.draw(Histogram("psnr", group_by="g", show="sum"), **data)
+        self.assertTrue(self.axis_labels(request)[1].startswith("Count"))
 
     def test_dictionary_of_counts(self):
         counts = cells([{0: 90, 1: 10}, {0: 200, 1: 800}])

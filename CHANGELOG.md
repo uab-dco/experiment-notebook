@@ -2,6 +2,7 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Fix (`enb.analysis.Histogram` of numbers, one row per group):** the y label now says "Relative frequency" (or "Count"), like the histogram of dictionaries, instead of "Histogram".
 - **Fix (`enb.analysis.Line` of a column of dictionaries):** the x axis, which shows the keys, is now labeled "Key" (it had no label).
 - **Fix (plots with `facet_by`):** without `fig_width` and `fig_height`, the panels are now 3/4 as tall as wide
   whatever the size of the legend, titles and labels (before, with a legend of several rows they were squashed).
