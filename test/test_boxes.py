@@ -190,6 +190,12 @@ class TestRayStartMessages(RecorderCase):
 
 
 class TestReportTable(RecorderCase):
+    def test_no_table_after_a_failed_row(self):
+        with mock.patch.object(enb.tables, "has_failed_rows", return_value=True), \
+                mock.patch.object(boxes, "log_box") as log_box:
+            enb.report_table("Summary", [dict(a=1)])
+        log_box.assert_not_called()
+
     def report(self, title, rows):
         recorder = self.recorder(log_level=None)
         output = io.StringIO()

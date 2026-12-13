@@ -172,7 +172,7 @@ def record_failures(table: Table, failures: Sequence[tuple[str, object, BaseExce
 def summary_lines() -> list[str]:
     """The list of the failed rows, as told when the script ends."""
     rows = failed_rows()
-    lines = [f"{len(rows)} row(s) failed. No plots nor summaries were made after the first failure; run again to "
+    lines = [f"{len(rows)} row(s) failed. No plots, summaries nor report tables were made after the first failure; run again to "
              "compute only these rows:"]
     lines += [f"  {row.table} {row.index!r}: {row.reason}" for row in rows[:MAX_LISTED_ROWS]]
     if len(rows) > MAX_LISTED_ROWS:

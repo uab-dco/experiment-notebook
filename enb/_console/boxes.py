@@ -285,7 +285,9 @@ def _plain(value: object) -> object:
 
 
 def report_table(title: str, rows: Iterable[Mapping[str, Any]]) -> None:
-    """Show a small table in a box like the progress one. It is shown with the same verbosity levels as `print`.
+    """Show a small table in a box like the progress one. It is shown with the same verbosity levels as `print`, and not
+    at all once a row has failed for good (see :func:`enb.tables.has_failed_rows`): like plots and summaries, it would
+    be made from incomplete data.
 
     :param title: the title of the box.
     :param rows: one dictionary per row, from column name to value. The columns are all the keys, in the order in which
@@ -300,4 +302,6 @@ def report_table(title: str, rows: Iterable[Mapping[str, Any]]) -> None:
         if not isinstance(row, collections.abc.Mapping):
             raise TypeError(f"report_table needs a list of dictionaries, not of {type(row).__name__}")
         plain.append({str(column): _plain(value) for column, value in row.items()})
+    if enb.tables.has_failed_rows():
+        return
     log_box(dict(kind="table", title=str(title), rows=plain), enb.logger.level_message)

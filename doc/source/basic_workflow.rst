@@ -237,6 +237,8 @@ To read results that are already stored, without computing anything, use
 
     df = table.load_saved_df(keys=["data/wiki/m_curie.txt"], columns=["line_count"])
 
+After a row has failed, :func:`enb.report_table` shows nothing, like plots and summaries.
+
 To show a few results of your own in a box like the other ones, use :func:`enb.report_table` with a title and one
 dictionary per row. It is shown with the same verbosity levels as ``print``:
 

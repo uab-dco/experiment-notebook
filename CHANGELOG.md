@@ -65,7 +65,7 @@
   machine with its CPUs, state and dataset filter. The messages about ray are in the debug log.
   `TableProgress.nodes` has a new key, `datasets` (the dataset filter of the node). Other reporters get the box as a
   `LogMessage` whose `data` holds what it shows.
-- **New (`enb.report_table(title, rows)`):** shows a list of dictionaries as a table in a box of the same style, with
+- **New (`enb.report_table(title, rows)`):** (nothing is shown after a failed row) shows a list of dictionaries as a table in a box of the same style, with
   the same verbosity levels as `print`; other reporters get it as data.
 - **Fix (progress box, output that is not a terminal):** what was printed after a progress box started on the line of
   its bottom border.
