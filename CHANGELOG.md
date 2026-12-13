@@ -11,6 +11,8 @@
 - **Changed (`enb.analysis.Line` with repeated x):** the rows of a group with the same x are one point at their mean y,
   with a bar for its standard deviation, instead of a zigzag through all of them (`average_identical_x=False` for the
   zigzag). The older analyzer calls (`TwoNumericAnalyzer`) are not changed.
+- **Fix (line plots of task families):** a row of a task that is in no family (e.g., a lossless codec) made the plot
+  fail; those rows are now left out, and the experiment does not need `task_families` for these plots.
 - **BREAKING CHANGE (a failed row no longer raises):** when a column function raises (or does not set its value), the
   other rows of all chunks are computed and saved, and `get_df` returns the table without the failed rows instead of
   raising `ColumnFailedError`. A script with failed rows makes no plots, summaries nor reports, lists the failed rows

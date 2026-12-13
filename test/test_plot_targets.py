@@ -203,7 +203,8 @@ class TestTargetParameter(Env):
 
     def test_families_and_other_tasks(self):
         for spec in (A.Line("bpppc", "psnr", group_by=families(), target_param="target"),
-                     A.Line("bpppc", "psnr", group_by=families(), targets=TARGETS, tolerance="10%")):
+                     A.Line("bpppc", "psnr", group_by=families(), targets=TARGETS, tolerance="10%"),
+                     A.Line("bpppc", "psnr", group_by=families())):
             with self.subTest(spec=spec.options):
                 job, log = self.draw(spec)
                 self.assertEqual(["Family A", "Family B"], sorted(job.pds_by_group_name))

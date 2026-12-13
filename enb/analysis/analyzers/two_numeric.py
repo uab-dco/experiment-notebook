@@ -215,7 +215,7 @@ class TwoNumericAnalyzer(Analyzer):
                     request.full_df = request.full_df.assign(
                         **{_points.KEY_COLUMN: _points.parameter_values(request.full_df, self.target_param)})
             group_by = request.group_by
-            if self.uses_targets() and group_by and not isinstance(group_by, str) and is_family_grouping(group_by) \
+            if group_by and not isinstance(group_by, str) and is_family_grouping(group_by) \
                     and "task_name" in request.full_df.columns:
                 request.full_df = _rows_of_families(request.full_df, group_by)
         super()._normalize_request(request)
