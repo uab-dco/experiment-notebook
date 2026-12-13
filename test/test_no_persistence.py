@@ -43,6 +43,26 @@ class TestNoPersistence(unittest.TestCase):
             self.assertFalse(table.export_csv())
         self.assertTrue(os.path.exists(os.devnull) and os.path.getsize(os.devnull) == 0)
 
+    def test_rows_computed_once_in_several_chunks(self):
+        """Without persistence, the rows of all the chunks are joined at the end: none is computed again."""
+        computed = []
+        original = enb.Table.compute_target_rows
+
+        def counting(table, *args, **kwargs):
+            computed.append(len(kwargs["target_indices"]))
+            return original(table, *args, **kwargs)
+
+        enb.Table.compute_target_rows = counting
+        try:
+            for chunk_size in (3, 4):
+                computed.clear()
+                df = Squares(index="i", persist=False).get_df(target_indices=list(range(10)), chunk_size=chunk_size)
+                self.assertEqual(list(df.index), list(range(10)))
+                self.assertEqual(list(df["square"]), [i * i for i in range(10)])
+                self.assertEqual(sum(computed), 10, computed)
+        finally:
+            enb.Table.compute_target_rows = original
+
     def test_existing_empty_file_and_new_directory(self):
         with tempfile.TemporaryDirectory() as tmp:
             empty = os.path.join(tmp, "empty.csv")

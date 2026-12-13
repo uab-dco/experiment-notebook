@@ -1354,6 +1354,9 @@ class Table(metaclass=MetaTable):
         # Split in chunks and add/update the persistent storage
         df = None
         complete_table_loaded = False
+        # Without persistence there is nothing to load at the end: the rows of the chunks are kept and joined instead
+        # (loading would compute all the rows again)
+        chunk_dfs = [] if self.persistence_folder is None else None
 
         def load_complete_table(tracker: TableProgress | Literal[False] | None) -> pd.DataFrame:
             """Return the df of all the target rows, showing in the progress of `tracker` that it is being loaded."""
@@ -1397,10 +1400,15 @@ class Table(metaclass=MetaTable):
                             overwrite=overwrite,
                             run_sanity_checks=False,
                             progress_tracker=tracker)
+                        if chunk_dfs is not None:
+                            chunk_dfs.append(df)
                         tracker.complete_chunk(rows=len(chunk))
                     # Loaded before the progress box is closed, so that it tells what is going on
                     if not self._fill_only and (chunk_count > 1 or df is None):
-                        df = load_complete_table(tracker)
+                        if chunk_dfs and chunk_count > 1:
+                            df = pd.concat([d for d in chunk_dfs if not d.empty] or chunk_dfs[-1:])
+                        else:
+                            df = load_complete_table(tracker)
                         complete_table_loaded = True
             else:
                 rows_before = 0
@@ -1422,13 +1430,18 @@ class Table(metaclass=MetaTable):
                         overwrite=overwrite,
                         run_sanity_checks=False,
                         progress_tracker=progress_tracker or False)
+                    if chunk_dfs is not None:
+                        chunk_dfs.append(df)
 
         if self._fill_only:
             return None  # type: ignore[return-value]  # only fill() gets this, and it returns nothing
 
         # Get the target df again
         if not complete_table_loaded and (chunk_count > 1 or df is None):
-            df = load_complete_table(progress_tracker)
+            if chunk_dfs and chunk_count > 1:
+                df = pd.concat([d for d in chunk_dfs if not d.empty] or chunk_dfs[-1:])
+            else:
+                df = load_complete_table(progress_tracker)
 
         if fill or overwrite:
             assert len(df) + self._failed_count(target_indices) == len(target_indices), (
