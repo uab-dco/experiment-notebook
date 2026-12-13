@@ -21,7 +21,7 @@ What it gives you
   mounts the project folder and starts everything. The Python and the libraries of the nodes do not matter.
 - **There is only one project folder**, that of the head: the nodes mount it. Results are stored there as they would
   be after a run on one computer, and running again resumes it.
-- **You see every computer.** With the information level (``-vv``) the progress box has one line per computer, the
+- **You see every computer.** From ``-v`` the progress box has one line per computer, the
   head and each node, with its jobs, CPU, RAM, swap and disk, and the rows it computed (see :doc:`experiments`).
 
 Requirements
@@ -160,7 +160,7 @@ What happens
 
 The rows are sent to the least used computer, so every node works from the start. Parallelism applies to the rows
 computed by |Table| subclasses (``get_df``), as on one computer. With ``-v``, a box at the start lists the computers
-with their CPUs, state and dataset filter. With ``-vv`` the progress box shows one line per
+with their CPUs, state and dataset filter. From ``-v`` the progress box shows one line per
 computer, labeled with the hostname of the head and the ``address`` of each node. When the table is done, each line
 tells how many rows that computer computed and its share, to compare the computers (see
 :ref:`live-progress-and-reports`).

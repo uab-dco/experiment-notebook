@@ -162,16 +162,13 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         self.row_task_id = self.upper_progress.add_task("Rows", total=progress.row_count, pulse=False)
         self.lower_progress.add_task("Chunk", total=None)
 
-        # Display the rows bar; with the info level, below it one line per host (this machine, and the remote nodes of a
-        # ray cluster) with (with several hosts, its name and) all its bars: jobs, CPU, RAM, swap and disk. Once done,
-        # these lines have the average jobs and CPU and the peak RAM of each host
-        rows = [self.upper_progress]
-        if enb.logger.level_active(enb.logger.level_info.name):
-            rows.append(self.lower_progress)
-            rows.append(_NodeBlocks(self))
-        else:
-            rows.append(_NodeBlocks(self, missing_only=True))
-        self.group = rich.console.Group(*rows)
+        # Display the rows bar and, below it, one line per host (this machine, and the remote nodes of a ray cluster)
+        # with (with several hosts, its name and) all its bars: jobs, CPU, RAM, swap and disk. Once done, these lines
+        # have the average jobs and CPU and the peak RAM of each host. With only one host, its line needs the info level
+        lower = self.lower_progress
+        if not enb.logger.level_active(enb.logger.level_info.name):
+            lower = _WithSeveralHosts(progress, lower)
+        self.group = rich.console.Group(self.upper_progress, lower, _NodeBlocks(self))
 
         title = (f"[{self._instance_to_title_style(atable)}]"
                  f"{atable.__class__.__name__}"
@@ -208,11 +205,10 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         ConsoleReporter._current_instance_stack.append(self)
 
     def on_start(self, progress: reporting.TableProgress) -> None:
-        """Show the box. With the info level, also what the nodes of a ray cluster do, and once it is done, the summary
-        of what each host did. Without it, only the nodes that are missing."""
+        """Show the box: also what the nodes of a ray cluster do and, once it is done, the summary of what each host
+        did."""
         progress.watch_nodes()
-        if enb.logger.level_active(enb.logger.level_info.name):
-            progress.watch_summary()
+        progress.watch_summary()
         self.start()
 
     def on_change(self, progress: reporting.TableProgress) -> None:
@@ -823,15 +819,27 @@ def node_note(tracker: ConsoleReporter, node: Mapping[str, Any], width: int, ind
             f"[{tracker.style_text_label}]{rich.markup.escape(shown_error)}[/{tracker.style_text_label}]")
 
 
+class _WithSeveralHosts:
+    """Show `renderable` only while there are lines for several hosts (the nodes of a ray cluster)."""
+
+    def __init__(self, progress: reporting.TableProgress, renderable: rich.console.RenderableType) -> None:
+        self.progress = progress
+        self.renderable = renderable
+
+    def __rich_console__(self, console: rich.console.Console,
+                         options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
+        if len(self.progress.nodes) > 1:
+            yield self.renderable
+
+
 class _NodeBlocks:
     """The lines of the remote nodes of a ray cluster, below that of the head, one per node, with the same bars (see
     `host_line`), and for those that are not as they should, their state (see `node_note`): instead of the bars if
-    ray does not have the node, below them if it does. With `missing_only`, only those notes are shown. Nothing is
+    ray does not have the node, below them if it does. Nothing is
     shown until there are remote nodes. All about a node is read from its dict in `TableProgress.nodes`."""
 
-    def __init__(self, progress_tracker: ConsoleReporter, missing_only: bool = False) -> None:
+    def __init__(self, progress_tracker: ConsoleReporter) -> None:
         self.progress_tracker = progress_tracker
-        self.missing_only = missing_only
 
     def lines(self, width: int, now: float | None = None) -> list[str]:
         """The markup of the lines, for a panel `width` characters wide."""
@@ -848,9 +856,7 @@ class _NodeBlocks:
                 continue
             entry = entries.pop(node["name"], None)
             bars = None
-            if self.missing_only:
-                pass
-            elif entry is not None:
+            if entry is not None:
                 bars = summary_line(tracker, entry["name"], entry, width, indent=indent)
             elif node["cpus"] or node.get("state", "joined") == "joined":
                 bars = host_line(tracker, node["name"], node["running"], node["cpus"],
@@ -861,9 +867,8 @@ class _NodeBlocks:
             if node.get("state", "joined") != "joined" or node.get("error"):
                 lines.append(node_note(tracker, node, width, indent, None if bars else node["name"], now,
                                        stopped=progress.stopped))
-        if not self.missing_only:
-            for entry in entries.values():
-                lines += summary_line(tracker, entry["name"], entry, width, indent=indent).split("\n")
+        for entry in entries.values():
+            lines += summary_line(tracker, entry["name"], entry, width, indent=indent).split("\n")
         return lines
 
     def __rich_console__(self, console: rich.console.Console,

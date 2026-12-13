@@ -496,7 +496,7 @@ class TestNodeBlocks(unittest.TestCase):
         self.assertNotIn("host-a", row)
         self.assertIn(" Jobs: 13/20 ", row)
 
-    def test_the_rows_are_part_of_the_panel_at_the_info_level_only(self):
+    def test_the_rows_are_part_of_the_panel_at_the_info_level(self):
         tracker = self.tracker()
         console = rich.console.Console(width=120, color_system=None, force_terminal=False, record=True,
                                        file=__import__("io").StringIO())
@@ -506,12 +506,20 @@ class TestNodeBlocks(unittest.TestCase):
         self.assertEqual(1, text.count("host-a "))
         self.assertNotIn("head ", text)
         self.assertEqual(0, text.count("MScale"))
-        # without it, only the notes of the nodes that are missing
-        self.assertEqual([True], [row.missing_only for row in self.verbose_tracker().group.renderables
-                                  if isinstance(row, enb._console.progress._NodeBlocks)])
 
-    def verbose_tracker(self):
-        return new_box(10, info=False)
+    def test_with_several_hosts_their_lines_are_shown_from_the_verbose_level(self):
+        def text_of(tracker):
+            console = rich.console.Console(width=120, color_system=None, force_terminal=False, record=True,
+                                           file=__import__("io").StringIO())
+            console.print(tracker.panel)
+            return console.export_text()
+
+        tracker = new_box(10, info=False)
+        self.assertNotIn(" Jobs: ", text_of(tracker))
+        tracker.progress.nodes = self.tracker().progress.nodes
+        text = text_of(tracker)
+        for name in ("host-a ", "node-c ", "host-b "):
+            self.assertEqual(1, text.count(name), text)
 
 
 class TestSummary(unittest.TestCase):

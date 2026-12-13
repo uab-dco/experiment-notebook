@@ -827,15 +827,12 @@ class TestBox(BoxTest):
         self.assertIn("Jobs: 5/8", lines[position])
         self.assertIn("error 3m05s: Permission denied", lines[position + 1])
 
-    def test_without_the_info_level_only_the_missing_nodes_are_shown(self):
+    def test_the_lines_of_the_nodes_are_shown_without_the_info_level(self):
         tracker = self.box(info=False)
         self.poll(tracker, self.SNAPSHOT, self.STATES)
         text = self.render(tracker)
-        self.assertIn("node-c", text)
-        self.assertNotIn("node-b", text)
-        self.assertNotIn("Jobs", text)
-        self.poll(tracker, self.SNAPSHOT, [self.STATES[0]])
-        self.assertEqual(3, len(self.render(tracker).splitlines()))
+        for part in ("host-a", "node-b", "node-c", "Jobs"):
+            self.assertIn(part, text)
 
     def test_the_done_box_tells_which_nodes_are_missing(self):
         clock = [1000.0]

@@ -2,6 +2,8 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Change (progress box, several computers):** with a ray cluster, the line of each computer, with the rows it has
+  computed so far, is shown from `-v` (before, from `-vv`).
 - **BREAKING CHANGE (a failed row no longer raises):** when a column function raises (or does not set its value), the
   other rows of all chunks are computed and saved, and `get_df` returns the table without the failed rows instead of
   raising `ColumnFailedError`. A script with failed rows makes no plots, summaries nor reports, lists the failed rows
@@ -43,7 +45,7 @@
   `import enb` (e.g., to `None` to run on this computer a script whose `enb.ini` selects a cluster) failed with
   `AttributeError: 'ray.ObjectRef' object has no attribute 'ready'`. Whether rows go to ray or to the local pool is now
   decided when they are started, and their results are collected by the engine that computes them.
-- **New (progress box, `-vv`: rows computed by each host):** the line of each host (this computer, and each node of a
+- **New (progress box, `-v`: rows computed by each host):** the line of each host (this computer, and each node of a
   ray cluster) shows how many rows it has computed, and once done also their share of all the computed rows. This is shown only with several computers
   (`Rows: 600 (75%)`), to compare them. Rows loaded from persistence are
   not counted, and rows with a failing column are counted apart (`| 2 failed`). Other reporters that call

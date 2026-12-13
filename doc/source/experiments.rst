@@ -351,7 +351,8 @@ done with the speed and the time left, and the time elapsed in the top right cor
 
 With the information level (``-vv``, or ``-v`` if your ``enb.ini`` already has ``verbose = 1``) the box also has one
 line per computer with its jobs (CPUs in use over CPUs), CPU, RAM, swap and disk. When a ray cluster is used
-(see :doc:`cluster_setup`), the head and each remote node have their line, starting with the name of the host. While
+(see :doc:`cluster_setup`), the head and each remote node have their line from ``-v``, starting with the name of the
+host. While
 rows are computed, each line ends with ``Rows``, the number computed there so far. When the computation ends, these
 lines show the average jobs and CPU, the peak RAM and the rows of each host, for instance with two computers
 (``…`` stands for the bars)::
