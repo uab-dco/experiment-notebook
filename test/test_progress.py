@@ -648,7 +648,7 @@ class TestRowsByNode(unittest.TestCase):
             self.assertIn(f" Rows: {count} ", line)
             self.assertNotIn("Disk", line)
 
-    def test_the_summary_has_the_rows_share_and_time_per_row_of_each_node(self):
+    def test_the_summary_has_the_rows_and_share_of_each_node(self):
         tracker = self.box()
         tracker.progress.__exit__(None, None, None)
         summary = tracker.progress.summary
@@ -657,9 +657,9 @@ class TestRowsByNode(unittest.TestCase):
         self.assertEqual(summary, tracker.progress.snapshot().summary)
         lines = self.lines(tracker, 150)
         self.assertEqual(3, len(lines), lines)
-        self.assertIn(" Rows: 100 (25%) | 1.0s/row ", lines[0])
-        self.assertIn(" Rows: 250 (62%) | 500ms/row ", lines[1])
-        self.assertIn(" Rows: 50 (12%) | 1m15s/row | 1 failed ", lines[2])
+        self.assertIn(" Rows: 100 (25%) ", lines[0])
+        self.assertIn(" Rows: 250 (62%) ", lines[1])
+        self.assertIn(" Rows: 50 (12%) | 1 failed ", lines[2])
         self.assertTrue(all("Avg. Jobs" in line and "Peak RAM" in line and len(line) == 150 for line in lines), lines)
 
     def test_a_narrow_summary_has_the_rows_in_a_second_line(self):
@@ -685,7 +685,7 @@ class TestRowsByNode(unittest.TestCase):
         self.assertEqual([None] * 3, [e["jobs"] for e in summary])
         lines = self.lines(tracker, 150)
         self.assertIn(" Avg. Jobs: - ", lines[1])
-        self.assertIn(" Rows: 250 (62%) | ", lines[1])
+        self.assertIn(" Rows: 250 (62%) ", lines[1])
 
     def test_short_times(self):
         expected = {0.0004: "0.4ms", 0.0085: "8.5ms", 0.085: "85ms", 1.24: "1.2s", 45.2: "45s", 59.7: "1m00s",

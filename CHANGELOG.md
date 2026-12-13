@@ -7,8 +7,8 @@
   `AttributeError: 'ray.ObjectRef' object has no attribute 'ready'`. Whether rows go to ray or to the local pool is now
   decided when they are started, and their results are collected by the engine that computes them.
 - **New (progress box, `-vv`: rows computed by each host):** the line of each host (this computer, and each node of a
-  ray cluster) shows how many rows it has computed, and once done also their share of all the computed rows and the
-  average time of one there (`Rows: 600 (75%) | 1.2s/row`), to compare the computers. Rows loaded from persistence are
+  ray cluster) shows how many rows it has computed, and once done also their share of all the computed rows. This is shown only with several computers
+  (`Rows: 600 (75%)`), to compare them. Rows loaded from persistence are
   not counted, and rows with a failing column are counted apart (`| 2 failed`). Other reporters that call
   `TableProgress.watch_summary` get `rows`, `failed_rows` and `row_seconds` in `TableProgress.summary`, and
   `TableProgress.node_rows`.

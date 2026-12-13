@@ -236,24 +236,22 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
             return None
         hosts = progress.node_rows
         total = sum(host["rows"] for host in hosts)
-        if head and len(progress.nodes) < 2:
-            return total, total
+        if len(progress.nodes) < 2:
+            return None  # a single computer: the count of the table says it all
         return sum(host["rows"] for host in hosts if (host["head"] if head else host["name"] == name)), total
 
     def summary_rows_labels(self, entry: Mapping[str, Any]) -> list[str] | None:
         """The labels of the rows of a host in the summary, the longest one first: rows computed there, their share of
-        those of all the hosts, the average time of one and the failed ones. None if no row was computed or failed."""
+        those of all the hosts and the failed ones. None with a single host, or if no row was computed or failed."""
         summary = self.progress.summary
         total = sum(other["rows"] for other in summary)
-        if not total and not any(other["failed_rows"] for other in summary):
+        if len(summary) < 2 or (not total and not any(other["failed_rows"] for other in summary)):
             return None
         rows = entry["rows"]
         share = f"{100 * rows / total if total else 0:.0f}%"
-        seconds = entry["row_seconds"]
-        each = "-" if seconds is None else format_duration(seconds)
         failed = f" | {entry['failed_rows']} failed" if entry["failed_rows"] else ""
-        return [f" Rows: {rows} ({share}) | {each}/row{failed} ", f" {rows} ({share}) | {each}/row{failed} ",
-                f" {rows} {share} {each}{failed} ", f" {rows} {each} ", f" {rows} "]
+        return [f" Rows: {rows} ({share}){failed} ", f" {rows} ({share}){failed} ", f" {rows} {share}{failed} ",
+                f" {rows} "]
 
     def summary_rows_width(self) -> int:
         """Width of the rows bar of the summary, the same for all the hosts, so that their bars line up."""

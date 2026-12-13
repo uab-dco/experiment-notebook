@@ -356,12 +356,11 @@ rows are computed, each line ends with ``Rows``, the number computed there so fa
 lines show the average jobs and CPU, the peak RAM and the rows of each host, for instance with two computers
 (``…`` stands for the bars)::
 
-    workstation  … Avg. Jobs: 7/8 …    … Avg. CPU: 91% …  … Peak RAM: 40% …  … Rows: 600 (75%) | 1.2s/row …
-    laptop       … Avg. Jobs: 4/4 …    … Avg. CPU: 88% …  … Peak RAM: 55% …  … Rows: 200 (25%) | 2.4s/row …
+    workstation  … Avg. Jobs: 7/8 …    … Avg. CPU: 91% …  … Peak RAM: 40% …  … Rows: 600 (75%) …
+    laptop       … Avg. Jobs: 4/4 …    … Avg. CPU: 88% …  … Peak RAM: 55% …  … Rows: 200 (25%) …
 
-``Rows: 600 (75%) | 1.2s/row`` means that this host computed 600 rows, 75% of those computed by all the hosts, and
-that one of them took 1.2 s there on average. The count and the share depend on the number of jobs of each host and on
-when it joined; the time per row compares how fast one job of each host is. Only the rows computed in this run are
+``Rows: 600 (75%)`` means that this host computed 600 rows, 75% of those computed by all the hosts. They depend on
+the number of jobs of each host and on when it joined. Only the rows computed in this run are
 counted, not those loaded from persistence. A row with a failing column is not part of these figures: the line adds
 ``| 2 failed``. A row that ray runs again (e.g., its worker died) counts once, for the host that finished it. In
 narrow terminals the rows go in a second line under each host.

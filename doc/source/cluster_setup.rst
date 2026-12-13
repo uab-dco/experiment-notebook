@@ -154,7 +154,7 @@ What happens
 The rows are sent to the least used computer, so every node works from the start. Parallelism applies to the rows
 computed by |Table| subclasses (``get_df``), as on one computer. With ``-vv`` the progress box shows one line per
 computer, labeled with the hostname of the head and the ``address`` of each node. When the table is done, each line
-tells how many rows that computer computed, its share and its average time per row, to compare the computers (see
+tells how many rows that computer computed and its share, to compare the computers (see
 :ref:`live-progress-and-reports`).
 
 With ``--dry-run`` nothing is run: |enb| prints the ssh, rsync and container commands it would run, the dataset filter of
