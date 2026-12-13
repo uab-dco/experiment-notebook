@@ -3,7 +3,7 @@
 them in the enb parallel pool. Users reach these classes through :class:`enb.analysis.Analyzer`
 (`plan`/`render`), as `enb.analysis.PlotJob`, `PlotConfig`, `PlotResult` and `PlotBatchError`.
 
-A :class:`PlotJob` holds the already reduced data of one figure (the :class:`enb.analysis.draw.PlottableData` instances
+A :class:`PlotJob` holds the already reduced data of one figure (the :class:`enb.analysis.draw.Element` instances
 of each group), its :class:`PlotConfig` and the output path. It holds no reference to the analyzer nor to the
 dataframe that was analyzed, so it can be sent to any worker cheaply.
 
@@ -130,8 +130,7 @@ class FacetConfig:
 @dataclasses.dataclass
 class Declared:
     """What a plot declared with :class:`enb.analysis.Analysis` asks of the analyzer that computes it (in the
-    attribute `_declared` of the analyzer, None when the analyzer is used directly). Its curves also get a note when
-    an upper y limit cuts them."""
+    attribute `_declared` of the analyzer, None when the analyzer is used directly)."""
     # Name of the files (plot and analysis tables), without extension
     stem: str
     # Axis labels given by the user (None: the usual ones)
@@ -182,7 +181,7 @@ class PlotJob:
     """Everything needed to draw one figure, picklable and independent of the analyzer that made it."""
     # Path of the main output (a PDF; the PNG is written next to it, as always)
     output_path: str
-    # Reduced data: group name -> list of PlottableData
+    # Reduced data: group name -> list of Element
     pds_by_group_name: dict
     column_properties: typing.Any
     global_x_label: str
@@ -209,7 +208,7 @@ class PlotJob:
     grouped_legend: dict | None = None
     row_clusters: list | None = None
     # -- facets: if pds_by_panel is not None, the job draws a grid of panels (see enb.analysis.draw.render_plds_by_panel)
-    # and pds_by_group_name is empty. Panel value -> {group name -> list of PlottableData}, in display order
+    # and pds_by_group_name is empty. Panel value -> {group name -> list of Element}, in display order
     pds_by_panel: dict | None = None
     # Name of the column that defines the panels, and the options of the grid
     facet_column: str | None = None

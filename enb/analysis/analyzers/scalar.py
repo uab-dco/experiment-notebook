@@ -17,6 +17,7 @@ from enb.analysis.analyzers.base import (Analyzer, AnalyzerSummary, _check_rende
 from enb.analysis._plotjob import PlotJob
 from enb.tables import clean_column_name
 from enb.analysis import draw
+from .values import histogram_edges
 import enb
 
 if TYPE_CHECKING:
@@ -59,6 +60,16 @@ class ScalarNumericAnalyzer(Analyzer):
     # Specific analyzer attributes:
     # Number of vertical bars in the displayed histograms.
     histogram_bin_count = 50
+    # If not None, the histograms have bins of this width instead (the last one narrower if needed).
+    histogram_bin_width = None
+    # If True, the bars of the histograms are the number of samples, instead of their fraction.
+    histogram_show_counts = False
+    # If True, the horizontal bars start at zero (unless the column or the plot give other limits).
+    hbar_from_zero = False
+    # If True, the value of each horizontal bar is written at its end.
+    hbar_value_labels = False
+    # Format of those values, e.g. "{:.0%}" (None: three significant digits).
+    hbar_value_format = None
     # Fraction between 0 and 1 of the bar width for histogram.
     # Adjust for thinner or thicker vertical bars. Set to 0 to disable.
     bar_width_fraction = 1
@@ -167,7 +178,7 @@ class ScalarNumericAnalyzer(Analyzer):
 
         if "global_y_label" not in column_kwargs:
             if self.main_alpha > 0 and self.bar_width_fraction > 0:
-                column_kwargs["global_y_label"] = "Histogram"
+                column_kwargs["global_y_label"] = "Count" if self.histogram_show_counts else "Histogram"
                 if self.secondary_alpha != 0:
                     column_kwargs["global_y_label"] += ", average" \
                         if self.show_x_std else " and average"
@@ -189,6 +200,10 @@ class ScalarNumericAnalyzer(Analyzer):
 
         # Calculate axis limits
         _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_selection, "x")
+        # Bars start at zero, also when no bin is empty
+        if self.main_alpha > 0 and self.bar_width_fraction > 0 and "y_min" not in column_kwargs \
+                and column_to_properties[column_selection].hist_min is None:
+            column_kwargs["y_min"] = 0
 
         # Adjust a common scale for all subplots
         if self.common_group_scale and (
@@ -221,7 +236,7 @@ class ScalarNumericAnalyzer(Analyzer):
                     if isinstance(pld, draw.BarData):
                         pld.pattern = pattern
 
-            column_kwargs["global_y_label"] = "Relative frequency"
+            column_kwargs["global_y_label"] = "Count" if self.histogram_show_counts else "Relative frequency"
 
         # Add the reference vertical line at x=0 if needed
         if reference_group:
@@ -245,6 +260,8 @@ class ScalarNumericAnalyzer(Analyzer):
         _set_default_bar_labels(column_kwargs, column_to_properties, column_selection, reference_group)
 
         # Calculate axis limits
+        if self.hbar_from_zero:
+            self._set_limits_from_zero(column_kwargs, column_to_properties, column_selection)
         _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_selection, "x")
 
         column_kwargs["combine_groups"] = True
@@ -278,6 +295,21 @@ class ScalarNumericAnalyzer(Analyzer):
                 column_kwargs["pds_by_group_name"])
 
         return column_kwargs
+
+    def _set_limits_from_zero(self, column_kwargs: dict[str, Any], column_to_properties: _ColumnToProperties | None,
+                              column_name: str) -> None:
+        """Set the x limits of the horizontal bars so that they start at zero, with room for their values, unless the
+        column or the plot give them."""
+        values = [float(v) for plds in column_kwargs["pds_by_group_name"].values() for pld in plds
+                  if isinstance(pld, draw.BarData) for v in pld.y_values if np.isfinite(v)]
+        if not values:
+            return
+        low, high = min(0.0, *values), max(0.0, *values)
+        span = (high - low) or 1.0
+        for key, limit, value in (("x_min", "plot_min", low - 0.15 * span if low < 0 else 0.0),
+                                  ("x_max", "plot_max", high + 0.15 * span if high > 0 else 0.0)):
+            if key not in column_kwargs and getattr(column_to_properties[column_name], limit) is None:
+                column_kwargs[key] = value
 
     def update_render_kwargs_one_case_boxplot(
             self, column_selection: str | Sequence,
@@ -570,7 +602,7 @@ class ScalarNumericSummary(AnalyzerSummary):
 
     def compute_plottable_data_one_case(self, *args, **kwargs):
         """Column-setting function that computes a list of
-        `enb.analysis.draw.PlottableData elements` for this case
+        `enb.analysis.draw.Element elements` for this case
         (group, column, render_mode).
 
         See `enb.analysis.AnalyzerSummary.compute_plottable_data_one_case`
@@ -588,7 +620,7 @@ class ScalarNumericSummary(AnalyzerSummary):
         raise ValueError(f"Invalid render mode {kwargs['render_mode']}")
 
     def compute_histogram_plottable_one_case(self, *args, **kwargs):
-        """Compute the list of `enb.analysis.draw.PlottableData elements` for
+        """Compute the list of `enb.analysis.draw.Element elements` for
         a single render mode.
         """
         # pylint: disable=unused-argument,too-many-locals,too-many-branches
@@ -634,9 +666,12 @@ class ScalarNumericSummary(AnalyzerSummary):
             finite_reference = self.remove_nans(self.reference_df[column_name])
             analysis_range = (finite_reference.min(), finite_reference.max())
 
+        bins = _self.analyzer.histogram_bin_count
+        if _self.analyzer.histogram_bin_width is not None:
+            bins = histogram_edges(*analysis_range, None, _self.analyzer.histogram_bin_width)
         hist_y_values, bin_edges = np.histogram(
             finite_only_series,
-            bins=_self.analyzer.histogram_bin_count,
+            bins=bins,
             range=analysis_range,
             density=False)
 
@@ -676,8 +711,9 @@ class ScalarNumericSummary(AnalyzerSummary):
             # (hence the warning(s) above)
             histogram_sum = hist_y_values.sum()
             hist_x_values = 0.5 * (bin_edges[:-1] + bin_edges[1:])
-            hist_y_values = hist_y_values / histogram_sum \
-                if histogram_sum != 0 else hist_y_values
+            if not _self.analyzer.histogram_show_counts:
+                hist_y_values = hist_y_values / histogram_sum \
+                    if histogram_sum != 0 else hist_y_values
 
             marker_y_position = 0.5 * (
                     hist_y_values.max() + hist_y_values.min())
@@ -692,7 +728,8 @@ class ScalarNumericSummary(AnalyzerSummary):
                 alpha=_self.analyzer.main_alpha,
                 extra_kwargs=dict(
                     width=_self.analyzer.bar_width_fraction * (
-                            bin_edges[1] - bin_edges[0]))))
+                            np.diff(bin_edges) if _self.analyzer.histogram_bin_width is not None
+                            else bin_edges[1] - bin_edges[0]))))
 
         # Add markers at the average points
         row[_column_name].append(draw.ScatterData(
@@ -714,7 +751,7 @@ class ScalarNumericSummary(AnalyzerSummary):
                 vertical=False))
 
     def compute_hbar_plottable_one_case(self, *args, **kwargs):
-        """Compute the list of `enb.analysis.draw.PlottableData elements` for
+        """Compute the list of `enb.analysis.draw.Element elements` for
         a single render mode.
         """
         _self, group_label, row = args
@@ -731,10 +768,17 @@ class ScalarNumericSummary(AnalyzerSummary):
             _self._warn_no_finite_data(render_mode, column_name, group_label)
             row[_column_name] = []
             return
+        mean = finite_only_series.mean()
+        value_labels = None
+        if _self.analyzer.hbar_value_labels:
+            number_format = _self.analyzer.hbar_value_format
+            value_labels = [number_format.format(mean) if number_format
+                            else draw._format_value(mean)]  # pylint: disable=protected-access
         row[_column_name] = [draw.BarData(
             x_values=(0,),
-            y_values=(finite_only_series.mean(),),
+            y_values=(mean,),
             vertical=False,
+            value_labels=value_labels,
             alpha=_self.analyzer.main_alpha), ]
 
     def compute_cdf_plottable_one_case(self, *args, **kwargs):
@@ -761,7 +805,7 @@ class ScalarNumericSummary(AnalyzerSummary):
             extra_kwargs=dict(linewidth=_self.analyzer.main_line_width / 2))]
 
     def compute_boxplot_plottable_one_case(self, *args, **kwargs):
-        """Compute the list of `enb.analysis.draw.PlottableData elements` for
+        """Compute the list of `enb.analysis.draw.Element elements` for
         a single render mode.
         """
         _self, group_label, row = args

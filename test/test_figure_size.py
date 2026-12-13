@@ -40,7 +40,7 @@ SPECS = {
     "boxplot": lambda **o: enb.analysis.Boxplot("size", group_by="group", **o),
     "histogram": lambda **o: enb.analysis.Histogram("size", group_by="group", **o),
     "cdf": lambda **o: enb.analysis.CDF("size", group_by="group", **o),
-    "bars": lambda **o: enb.analysis.Bars("size", group_by="group", **o),
+    "bars": lambda **o: enb.analysis.MeanBars("size", group_by="group", **o),
     "scatter": lambda **o: enb.analysis.Scatter("x", "y", group_by="group", **o),
     "line": lambda **o: enb.analysis.Line("x", "y", group_by="group", **o),
     "colormap": lambda **o: enb.analysis.Colormap("grid_x", "grid_y", "z", **o),

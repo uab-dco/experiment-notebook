@@ -73,7 +73,6 @@ def _line_of_points(analyzer: Analyzer, x_values: Sequence, y_values: Sequence) 
         # Only a width set on purpose is used: the default of lines is thinner than main_line_width
         line_width=(analyzer.main_line_width if "main_line_width" in vars(analyzer) else 1.5),
         marker_size=analyzer.main_marker_size - 1)
-    line.report_clipping = analyzer._declared is not None
     return line
 
 
@@ -640,7 +639,7 @@ class TwoNumericSummary(ScalarNumericSummary):
 
     def compute_plottable_data_one_case(self, *args, **kwargs):
         """Column-setting function that computes a list of
-        `enb.analysis.draw.PlottableData elements` for this case (group, column,
+        `enb.analysis.draw.Element elements` for this case (group, column,
         render_mode).
 
         See `enb.analysis.AnalyzerSummary.compute_plottable_data_one_case`
@@ -658,17 +657,22 @@ class TwoNumericSummary(ScalarNumericSummary):
 
         plds_this_case = []
         if render_mode == "scatter":
-            plds_this_case.append(draw.ScatterData(
-                x_values=[row[f"{x_column_name}_avg"]],
-                y_values=[row[f"{y_column_name}_avg"]],
-                alpha=_self.analyzer.main_alpha,
-                marker_size=5 * _self.analyzer.main_marker_size))
+            # A plot declared without standard deviations is one point per row, without the average
+            average = _self.analyzer._declared is None or _self.analyzer.show_x_std or _self.analyzer.show_y_std \
+                or not _self.analyzer.show_individual_samples
+            if average:
+                plds_this_case.append(draw.ScatterData(
+                    x_values=[row[f"{x_column_name}_avg"]],
+                    y_values=[row[f"{y_column_name}_avg"]],
+                    alpha=_self.analyzer.main_alpha,
+                    marker_size=5 * _self.analyzer.main_marker_size))
             if self.analyzer.show_individual_samples:
                 plds_this_case.append(draw.ScatterData(
                     x_values=x_column_series.values,
                     y_values=y_column_series.values,
                     alpha=_self.analyzer.main_alpha,
-                    marker_size=5 * _self.analyzer.secondary_marker_size,
+                    marker_size=5 * (_self.analyzer.secondary_marker_size if average
+                                     else _self.analyzer.main_marker_size),
                     extra_kwargs=dict(linewidths=0)))
             if self.analyzer.show_x_std:
                 plds_this_case.append(draw.ErrorLines(

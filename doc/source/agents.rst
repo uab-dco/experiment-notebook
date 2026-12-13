@@ -98,7 +98,7 @@ The stage declares the experiment and its plots:
   has an automatic ``cohort`` column (``group_by="cohort"``): one row per file, so a file in several cohorts gets the first
   one declared; it follows later redefinitions of the cohorts (only that column is recomputed).
 - Plot specifications: ``enb.analysis.Scatter(x, y)``, ``enb.analysis.Line(x, y)``, ``enb.analysis.Boxplot(column)``, ``enb.analysis.Histogram(column)``,
-  ``enb.analysis.Bars(column)``, ``enb.analysis.CDF(column)``, ``enb.analysis.Colormap(x, y, value)``, ``enb.analysis.Surface(x, y, z)`` (3D;
+  ``enb.analysis.MeanBars(column)``, ``enb.analysis.CDF(column)``, ``enb.analysis.Colormap(x, y, value)``, ``enb.analysis.Surface(x, y, z)`` (3D;
   ``kind="surface"|"wireframe"|"scatter"``, ``elev=``, ``azim=``) and ``enb.analysis.Contour(x, y, z)`` (iso-lines;
   ``levels=``, ``filled=True``). All take ``group_by=``, ``baseline=`` (the group the others
   are compared to), ``where=`` (a pandas query string or a function DataFrame → DataFrame) and any analyzer option,

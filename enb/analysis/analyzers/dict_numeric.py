@@ -58,6 +58,9 @@ class DictNumericAnalyzer(Analyzer):
     # False: the keys are plotted next to each other, in order, whatever their values. True: numeric keys are placed
     # at their value, so that the distances between them are to scale (ignored if a key_to_x mapping is given).
     x_by_key_value = False
+    # If not None, the order of the keys that are labels (those in it first, then the others), instead of sorted
+    # order: the lines follow it, and there is a tick per key.
+    key_order = None
     # Columns of dictionaries are not stored in the shared Arrow data (they would be turned into structs):
     # requests are always reduced in the main process.
     serial_summary = True
@@ -161,8 +164,18 @@ class DictNumericAnalyzer(Analyzer):
                     lambda d: tuple(d.keys())).unique():
                 for k in key_set:
                     self.column_name_to_keys[column_name].add(k)
-            self.column_name_to_keys[column_name] = sorted(self.column_name_to_keys[column_name])
+            if self.key_order is None:
+                self.column_name_to_keys[column_name] = sorted(self.column_name_to_keys[column_name])
+            else:
+                found = self.column_name_to_keys[column_name]
+                ordered = [k for k in self.key_order if k in found]
+                self.column_name_to_keys[column_name] = ordered + self.key_order_rest(found, ordered)
         return combined_df
+
+    @staticmethod
+    def key_order_rest(found: set, ordered: list) -> list:
+        """The keys found that are not in the given order, sorted."""
+        return sorted(found.difference(ordered))
 
     def _finish_request(self, request: PlotRequest) -> None:
         # pylint: disable=attribute-defined-outside-init
@@ -217,6 +230,10 @@ class DictNumericAnalyzer(Analyzer):
         numeric_axis = self.x_by_key_value and not self.key_to_x and not any(isinstance(k, str) for k in keys)
         if not numeric_axis:
             tick_keys = [keys[0], keys[len(keys) // 2], keys[-1]]
+            if self.key_order is not None and len(keys) <= 20:
+                tick_keys = list(keys)
+                column_kwargs.setdefault("x_min", -0.5)
+                column_kwargs.setdefault("x_max", len(keys) - 0.5)
             if self.key_to_x:
                 tick_keys = [k for k in tick_keys if k in self.key_to_x]
             if "x_tick_list" not in column_kwargs:
@@ -371,7 +388,7 @@ class DictNumericSummary(AnalyzerSummary):
 
     def compute_plottable_data_one_case(self, *args, **kwargs):
         """Column-setting function that computes a list of
-        `enb.analysis.draw.PlottableData elements` for this case (group, column,
+        `enb.analysis.draw.Element elements` for this case (group, column,
         render_mode).
 
         See `enb.analysis.AnalyzerSummary.compute_plottable_data_one_case`
@@ -389,7 +406,14 @@ class DictNumericSummary(AnalyzerSummary):
         if not row[f"{column_name}_avg"]:
             return
 
-        key_values, avg_values = zip(*sorted(row[f"{column_name}_avg"].items()))
+        def in_order(statistic: dict) -> list:
+            """The items of a statistic by key, in the order of the keys."""
+            if _self.analyzer.key_order is None:
+                return sorted(statistic.items())
+            keys = _self.analyzer.column_name_to_keys[column_name]
+            return sorted(statistic.items(), key=lambda item: keys.index(item[0]))
+
+        key_values, avg_values = zip(*in_order(row[f"{column_name}_avg"]))
 
         x_values = _self.analyzer.key_positions(column_name, key_values)
 
@@ -407,9 +431,8 @@ class DictNumericSummary(AnalyzerSummary):
                 line_width=_self.analyzer.main_line_width,
                 marker=_self.analyzer.main_marker,
                 marker_size=_self.analyzer.main_marker_size, ))
-            row[_column_name][-1].report_clipping = _self.analyzer._declared is not None
             if _self.analyzer.show_y_std:
-                _, std_values = zip(*sorted(row[f"{column_name}_std"].items()))
+                _, std_values = zip(*in_order(row[f"{column_name}_std"]))
                 assert len(_) == len(x_values)
                 row[_column_name].append(draw.ErrorLines(
                     x_values=x_values, y_values=avg_values,

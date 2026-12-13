@@ -131,7 +131,7 @@ class TestDataset(unittest.TestCase):
 class TestPlotSpecs(unittest.TestCase):
     def test_columns_are_validated(self):
         with self.assertRaises(ValueError):
-            enb.analysis.Scatter("x")
+            enb.analysis.Scatter("x", "y", "z")
         with self.assertRaises(ValueError):
             enb.analysis.Colormap("x", "y")
         with self.assertRaises(ValueError):
@@ -243,7 +243,7 @@ class TestRunningScripts(unittest.TestCase):
         self.assertNotEqual(0, result.returncode)
         self.assertEqual([], self.figures())
 
-    def test_dict_lines_with_extra_elements_and_a_modify_function(self):
+    def test_dict_lines_with_extra_elements_and_a_custom_function(self):
         text = """
 import enb
 
@@ -261,10 +261,10 @@ def modify(ax):  # runs in a worker process, one call per subplot
         file.write("x")
     ax.annotate("note", xy=(1, 3), xytext=(2, 4), arrowprops=dict(arrowstyle="->"))
     ax.figure.savefig("modified.png")
-analysis.plot(enb.analysis.DictLine("profile", group_by="kind",
-                           extra=[enb.analysis.HorizontalLine(2.0),
-                                  enb.analysis.ScatterData(x_values=[1, 2], y_values=[3, 1], label="marks")],
-                           modify=modify))
+analysis.plot(enb.analysis.Line("profile", group_by="kind", combine_groups=False,
+                        extra=[enb.analysis.HorizontalLine(2.0),
+                               enb.analysis.ScatterData(x_values=[1, 2], y_values=[3, 1], label="marks"),
+                               enb.analysis.Custom(modify)]))
 enb.run_stage()
 """
         result = run_script(self.folder, text)

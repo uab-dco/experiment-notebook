@@ -150,7 +150,7 @@ NAMES = {
             "_documents _failed _format_bytes _is_test_runner _lock _project_folder _registry _short_path "
             "_write_report_manifest check_report checklist install is_check_mode report_manifest run_stage "
             "stop_if_checking table_report_lines"),
-        "enb.analysis": ("Analysis Bars Boxplot CDF Colormap Contour DictLine Histogram Line PlotSpec Scatter Surface "
+        "enb.analysis": ("Analysis Bars=MeanBars Boxplot CDF Colormap Contour DictLine=Line Histogram Line PlotSpec Scatter Surface "
             "Table=JointTable known_plot_options"),
         "enb.analysis.plots": ("_FIGURE_OPTIONS_OF_3D _NO_EFFECT _NO_EFFECT_IN_FACETS _NotSent _OPTIONS_OF_THE_FIGURE "
             "_SCALAR_STD_AND_SIZE _SET_BY_THE_PLOT _default_of _did_you_mean _not_sent _safe_equal "
@@ -211,9 +211,9 @@ NAMES = {
             "install_sigterm_exit join_kinds pandas_dtype_name series_to_arrow with_large_types"),
     },
     "enb.plotdata": {
-        "enb.analysis": ("AxisTicks BarData ContourData ErrorLines Histogram2D HorizontalBand HorizontalLine HorizontalLines "
-            "LineData LineSegment ParetoFront PlottableData PlottableData2D PlottableDataXYZ Rectangle "
-            "ScatterData StepData SurfaceData Table=TableData VerticalLine VerticalLines get_available_styles "
+        "enb.analysis": ("AxisTicks BarData ContourData ErrorLines Histogram2D=MatrixData HorizontalBand HorizontalLine HorizontalLines=HorizontalLine "
+            "LineData LineSegment ParetoFront PlottableData=Element PlottableData2D PlottableDataXYZ Rectangle "
+            "ScatterData StepData SurfaceData Table=TableData VerticalLine VerticalLines=VerticalLine get_available_styles "
             "get_local_styles get_matlab_styles"),
         "enb.analysis.draw": "_LevelFormatter",
     },
@@ -382,7 +382,7 @@ DEFINED_IN = {
         "enb.compression.wrappers": "JavaWrapperCodec LittleEndianWrapper QuantizationWrapperCodec ReindexWrapper WrapperCodec",
     },
     "enb.declarative": {
-        "enb.analysis.plots": ("Analysis Bars Boxplot CDF Colormap Contour DictLine Histogram Line PlotSpec Scatter Surface "
+        "enb.analysis.plots": ("Analysis Bars=MeanBars Boxplot CDF Colormap Contour DictLine=Line Histogram Line PlotSpec Scatter Surface "
             "Table=JointTable known_plot_options"),
         "enb.datasets.dataset": "Cohort Dataset DatasetError declared_datasets",
     },
@@ -404,9 +404,9 @@ DEFINED_IN = {
         "enb.parallel._ray": "chdir_project_root is_parallel_process is_ray_enabled is_remote_node remote_project_path",
     },
     "enb.plotdata": {
-        "enb.analysis.draw": ("AxisTicks BarData ContourData ErrorLines Histogram2D HorizontalBand HorizontalLine HorizontalLines "
-            "LineData LineSegment ParetoFront PlottableData PlottableData2D PlottableDataXYZ Rectangle "
-            "ScatterData StepData SurfaceData Table=TableData VerticalLine VerticalLines get_available_styles "
+        "enb.analysis.draw": ("AxisTicks BarData ContourData ErrorLines Histogram2D=MatrixData HorizontalBand HorizontalLine HorizontalLines=HorizontalLine "
+            "LineData LineSegment ParetoFront PlottableData=Element PlottableData2D PlottableDataXYZ Rectangle "
+            "ScatterData StepData SurfaceData Table=TableData VerticalLine VerticalLines=VerticalLine get_available_styles "
             "get_local_styles get_matlab_styles"),
     },
     "enb.plugin.installable": {
@@ -431,8 +431,20 @@ DEFINED_IN = {
     },
 }
 
+#: Names of the plots and of their elements that changed, in the modules of RENAMED_IN
+RENAMED = {"Bars": "MeanBars", "DictLine": "Line", "PlottableData": "Element", "Histogram2D": "MatrixData",
+           "HorizontalLines": "HorizontalLine", "VerticalLines": "VerticalLine"}
+RENAMED_IN = ("enb.analysis", "enb.analysis.draw", "enb.analysis.plots")
+
+#: Elements of several lines that are now elements of one or several: they were black by default
+PLURAL_LINES = {"HorizontalLines": "y_positions", "VerticalLines": "x_positions"}
+
 #: What `enb.<name>` gave for these names: modules of enb.compression
 TOP_MODULES = {name: f"enb.compression.{name}" for name in ("icompression", "fits", "png", "jpg", "pgm", "tarlite")}
+
+#: Kinds of plot whose modify= parameter was removed
+PLOT_KINDS = frozenset(("Scatter", "Line", "DictLine", "Boxplot", "Histogram", "CDF", "Bars", "MeanBars", "Colormap",
+                        "Surface", "Contour", "JointTable", "Image"))
 
 #: Plot kinds that `enb` exported (`Table`, which is now the table class, is handled apart)
 TOP_PLOT_KINDS = frozenset(("Scatter", "Line", "DictLine", "Boxplot", "Histogram", "CDF", "Bars", "Colormap",
@@ -517,12 +529,31 @@ def _is_private(path: str) -> bool:
     return any(part.startswith("_") and not part.startswith("__") for part in path.split("."))
 
 
+def _renamed(path: str) -> str:
+    """The path with the present name of a plot or element that was renamed."""
+    for module in RENAMED_IN:
+        if path.startswith(module + "."):
+            name, dot, tail = path[len(module) + 1:].partition(".")
+            if name in RENAMED:
+                return f"{module}.{RENAMED[name]}{dot}{tail}"
+    return path
+
+
 def resolve(path: str, assigned: bool = False) -> tuple[str, str | None] | None:
     """The new form of an old dotted path that starts with `enb.`, and a remark about it (or None). Return None if the
     path is not an old one.
 
     :param assigned: True if the path is assigned or patched: the module that defines the name is then needed.
     """
+    result = _resolve_modules(path, assigned)
+    if result is not None:
+        return _renamed(result[0]), result[1]
+    renamed = _renamed(path)
+    return None if renamed == path else (renamed, None)
+
+
+def _resolve_modules(path: str, assigned: bool) -> tuple[str, str | None] | None:
+    """resolve() for the names that moved from one module to another."""
     parts = path.split(".")
     if len(parts) < 2 or parts[0] != "enb":
         return None
@@ -642,6 +673,10 @@ class PythonRewriter:
         self.lazy_needed: set[str] = set()
         #: Local names to be renamed: {old: new}
         self.renames: dict[str, str] = {}
+        #: Local name of an imported element of several lines -> its former name
+        self.plural_lines: dict[str, str] = {}
+        #: Names imported from enb (local names)
+        self.imported: dict[str, str] = {}
         self.needs_enb = False
         self.enb_name = None
 
@@ -705,6 +740,7 @@ class PythonRewriter:
             n in top_level and "import enb" in (self.import_statements(n) if isinstance(n, ast.Import)
                                                 else self.from_statements(n, used))[0] for n in nodes)
         self.aliases, self.kept_aliases, self.renames, self.remarks, self.needs_enb = {}, set(), {}, [], False
+        self.plural_lines, self.imported = {}, {}
         for node in nodes:
             if isinstance(node, ast.Import):
                 statements, changed = self.import_statements(node)
@@ -755,6 +791,9 @@ class PythonRewriter:
                 self.aliases[asname or "enb"] = "enb"
             old = name.startswith("enb.") and (name in OLD_MODULES or name == "enb.settings") \
                 and not (name in UNCHANGED_PACKAGES)
+            if name in RENAMED_IN and asname:
+                self.aliases[asname] = name
+                self.kept_aliases.add(asname)
             if not old:
                 statements.append(f"import {name}" + (f" as {asname}" if asname else ""))
                 continue
@@ -790,8 +829,8 @@ class PythonRewriter:
             if module == "enb" and name == "settings":
                 groups.setdefault("enb", []).append(local if local == name else f"{name} as {local}")
                 continue
-            # A package that stays: it is still the way to reach its former modules
-            if full in UNCHANGED_PACKAGES:
+            # A package that stays: it is still the way to reach its former modules (or renamed names)
+            if full in UNCHANGED_PACKAGES or full in RENAMED_IN:
                 self.aliases[local] = full
                 self.kept_aliases.add(local)
             # A module of the old layout
@@ -839,7 +878,11 @@ class PythonRewriter:
                         # `from` imports take the name from its public package, not from the `enb` shortcut
                         if f"{new_module}.{new_name}" in SHORTCUTS.values():
                             new_module, new_name = NEW_PLACES[module][name]
+            new_name = _renamed(f"{new_module}.{new_name}").rsplit(".", 1)[1]
             changed = changed or (new_module, new_name) != (module, name)
+            self.imported[local] = name
+            if name in PLURAL_LINES:
+                self.plural_lines[local] = name
             if new_name != name and not asname:
                 if new_name in used or new_name in self.renames.values():
                     self.remark(node, f"{name} is now {new_name}, which this file already uses: it is imported as {name}")
@@ -969,6 +1012,36 @@ class PythonRewriter:
                 new_path = "enb.tables.Table"
             self.replace_node(node, names, new_path)
 
+    def rewrite_calls(self) -> None:
+        """The arguments that changed in the calls of plots and elements."""
+        for node in ast.walk(self.tree):
+            names = _chain(node.func) if isinstance(node, ast.Call) else None
+            if not names:
+                continue
+            if len(names) == 1:
+                name = self.plural_lines.get(names[0]) or self.imported.get(names[0])
+            else:
+                name = names[-1] if names[0] == "enb" or names[0] in self.aliases else None
+            if name in PLOT_KINDS:
+                for keyword in node.keywords:
+                    if keyword.arg in ("modify", "modify_axes"):
+                        self.remark(node, f"{keyword.arg}= was removed: give the function as "
+                                          f"extra=[enb.analysis.Custom(function)]; it runs after everything else")
+            if name not in PLURAL_LINES:
+                continue
+            for keyword in node.keywords:
+                if keyword.arg == PLURAL_LINES[name]:
+                    start = self.span(keyword)[0]
+                    self.edits.append((start, start + len(keyword.arg), keyword.arg[:-1]))
+            if len(node.args) > 1:
+                self.remark(node, f"{name} is now {RENAMED[name]}, whose arguments after the first have another "
+                                  f"order: give them by name")
+            arguments = [*node.args, *(keyword.value for keyword in node.keywords)]
+            if arguments and len(node.args) < 6 and not any(k.arg in (None, "color") for k in node.keywords):
+                # They were black by default
+                end = max(self.span(argument)[1] for argument in arguments)
+                self.edits.append((end, end, ', color="black"'))
+
     def rewrite_strings_and_comments(self) -> None:
         text_lines = self.source.split("\n")
 
@@ -1028,6 +1101,7 @@ class PythonRewriter:
     def run(self) -> str:
         self.rewrite_imports()
         self.rewrite_uses()
+        self.rewrite_calls()
         self.rewrite_strings_and_comments()
         self.ensure_import()
         data = self.data
