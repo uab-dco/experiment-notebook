@@ -243,7 +243,9 @@ The project in the nodes
 
 The nodes read and write the **live project folder** of the head, through the network: there is no copy of the code
 taken when the run starts, so **do not edit the scripts while a stage runs** (a node that joins later would run other
-code than the rest). The containers of the nodes do not write ``__pycache__`` files in it.
+code than the rest). The containers of the nodes do not write ``__pycache__`` files in it. The nodes can write in it
+(e.g., the files of a versioning table), but tables are stored by the head: do not make a column function compute a
+persisted table, or several computers would write it at once.
 
 .. warning::
 
