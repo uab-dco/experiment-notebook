@@ -2,6 +2,9 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Fix (plots of an empty table or selection):** a plot whose table has no rows, or whose `where=` selects none, now
+  fails with a message that names the plot and says so (before, an error from the statistics appeared). The other
+  plots of the run are drawn as before.
 - **Fix (`show_count` in plots):** `show_count=True` or `False` now writes or hides the number of rows of each group
   ("A (369)") in every kind of plot with groups, as documented in `enb.analysis.Scatter` and the others. Before, it was
   refused in `Scatter` and `Line` of two columns, and ignored with `facet_by` (there, the legend shows the rows of the

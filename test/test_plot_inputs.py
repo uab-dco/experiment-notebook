@@ -324,6 +324,31 @@ class TestSeveralColumns(PlotInputsTest):
         analysis.run()
         self.assertGreater(os.path.getsize(analysis.figure_paths()[0][0]), 0)
 
+    def test_empty_table_is_one_clear_error_for_every_plot(self):
+        columns = dict(a=[], b=[], c=[])
+        for spec in (Scatter("a", "b"), Line("a", "b"), Histogram("a"), Boxplot("a"), MeanBars("a"), CDF("a"),
+                     Colormap("a", "b", "c"), Surface("a", "b", "c"), Contour("a", "b", "c"),
+                     JointTable("a", "b", "c"), Scatter("a", "b", group_by="c"), Scatter("a", "b", facet_by="c")):
+            with self.subTest(spec=repr(spec)):
+                self.assertRefused(spec, f"{type(spec).__name__} has nothing to plot: the table has no rows",
+                                   **columns)
+
+    def test_a_selection_without_rows_is_one_clear_error(self):
+        self.assertRefused(Scatter("a", "b", where="a > 10"), r"Scatter has nothing to plot: where='a > 10' selects no row",
+                           a=[1, 2], b=[3, 4])
+        self.assertRefused(Boxplot("a", where=lambda df: df[df.a > 10]), "Boxplot has nothing to plot: where=",
+                           a=[1, 2])
+
+    def test_the_other_plots_are_drawn_when_one_has_no_rows(self):
+        analysis = Analysis(df=pd.DataFrame(dict(a=[1, 2, 3], b=[3, 4, 6])))
+        analysis.plot(Scatter("a", "b", where="a > 10"))
+        analysis.plot(Scatter("b", "a"))
+        with self.assertRaisesRegex(enb.analysis.PlotBatchError, "(?s)1 plot.*failed.*has nothing to plot"):
+            analysis.run()
+        (empty,), (drawn,) = analysis.figure_paths()
+        self.assertFalse(os.path.exists(empty))
+        self.assertGreater(os.path.getsize(drawn), 0)
+
     def test_the_error_is_a_value_error(self):
         self.assertTrue(issubclass(InputTypeError, ValueError))
 

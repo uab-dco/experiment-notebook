@@ -457,6 +457,13 @@ class JointTable(PlotSpec):
     analyzer_name, render_mode, column_count = "ScalarNumericJointAnalyzer", "table", 3
 
 
+def _no_rows_message(spec: PlotSpec, table: pd.DataFrame) -> str:
+    """Why a plot has nothing to draw: the table has no rows, or its `where=` selects none."""
+    if len(table) == 0:
+        return f"{type(spec).__name__} has nothing to plot: the table has no rows."
+    return f"{type(spec).__name__} has nothing to plot: where={spec.where!r} selects no row of the table."
+
+
 def _check_name(name: str | None) -> str | None:
     """The `name=` of a plot as the name of its files (without extension)."""
     if name is None:
@@ -836,7 +843,13 @@ class Analysis:
                     enb.logger.error(f"Error preparing {spec!r}: {ex!r}")
                     failures.append((repr(spec), repr(ex)))
                 continue
-            df = self._selected(spec, self.get_df(transform))
+            table = self.get_df(transform)
+            df = self._selected(spec, table)
+            if len(df) == 0:  # the other plots are drawn anyway
+                message = _no_rows_message(spec, table)
+                enb.logger.error(f"Error preparing {spec!r}: {message}")
+                failures.append((repr(spec), message))
+                continue
             for selection, output in zip(spec.target_columns, outputs):
                 try:
                     analyzer, request = self._plan(spec, selection, output.stem, df, properties)
@@ -926,7 +939,7 @@ class Analysis:
         for (row, column, spec), df, stem in zip(cells, selected, stems):
             where = f"row {row + 1}, column {column + 1} ({spec!r}): " if isinstance(figure, Grid) else ""
             if len(df) == 0:
-                raise ValueError(f"{where}where= selects no row.")
+                raise ValueError(f"{where}{_no_rows_message(spec, table)}")
             if isinstance(spec, Image):
                 if spec.columns[0] not in df.columns:
                     raise ValueError(f"{where}{spec.columns[0]!r} is not a column of the table.")
