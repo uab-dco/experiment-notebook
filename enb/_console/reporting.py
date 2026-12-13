@@ -125,7 +125,8 @@ class ProgressSnapshot:
     ram_reserved: Optional[float]
     #: Use of the CPU, RAM, swap and disk of this machine, see `host_usage`
     usage: dict
-    #: With a ray cluster with remote nodes (and if `watch_nodes` was called), one dict per node, the head first
+    #: With a ray cluster with remote nodes (and if `watch_nodes` was called), one dict per node of the cluster, the
+    #: head first, also those that are missing: see :attr:`TableProgress.nodes`
     nodes: list
     #: What each host did so far (if `watch_summary` was called), see :attr:`TableProgress.summary`
     summary: list
@@ -338,8 +339,7 @@ class TableProgress:
         self._activity = None  # (Status, detail) while the main process is busy with a step
         #: What the RAM dispatcher knows (see :func:`enb.tables._ram_budget.dispatch_within_budget`)
         self.calibration = {}
-        #: With a ray cluster with remote nodes, what each node is doing (see `watch_nodes`), the head first
-        self.nodes = []
+        self._nodes = []  # see `nodes` and `update_nodes`
         self._nodes_thread = None
         self._ram_reserved = False  # not computed yet
         self._started_at = time.monotonic()
@@ -493,11 +493,37 @@ class TableProgress:
         return host
 
     def update_nodes(self, nodes: list[dict[str, Any]]) -> None:
-        """Set what the nodes of the cluster are doing."""
+        """Set what the nodes of the cluster are doing (see `nodes`)."""
         self.nodes = nodes
         self._notify("on_change")
 
     # What the reporters read
+
+    @property
+    def nodes(self) -> list[dict[str, Any]]:
+        """With a ray cluster with remote nodes (and if `watch_nodes` was called), one dict per node of the cluster
+        CSV, the head first, also those that are not in the cluster now; else an empty list. All that is known of a
+        node is in its dict:
+
+        - `name` (the address in the cluster CSV; the host name for the head), `head` (True or False), `ip`.
+        - `state`: one of enb.parallel._ray.NODE_STATES ("connecting", "joining", "joined", "down", "error"), `since`
+          (seconds since the epoch, or None), `error` (the last one, or None) and `next_retry` (when it is tried again,
+          or None). The head is always "joined".
+        - `cpus`, `running` (jobs), `cpu` (fraction, or None) and `usage` (see :func:`system_usage`, or None), as ray
+          sees them now: 0 and None if ray does not have the node.
+        - `rows`, `failed_rows` and `row_seconds` computed there by this get_df (see `node_rows`): they are kept while
+          the node is away.
+
+        (And `node_id` and `hostname`, those of ray, or None.)"""
+        for node in self._nodes:
+            host = self._host_rows.get(None if node.get("head") else node["name"])
+            node.update(rows=host.rows if host else 0, failed_rows=host.failed_rows if host else 0,
+                        row_seconds=host.as_dict()["row_seconds"] if host else None)
+        return self._nodes
+
+    @nodes.setter
+    def nodes(self, nodes: list[dict[str, Any]]) -> None:
+        self._nodes = nodes
 
     @property
     def status(self) -> Status | None:
@@ -599,6 +625,8 @@ class TableProgress:
             if not any(key is not None for key in self._host_use) and None in self._host_use:
                 self._host_use[None].forget_jobs()  # they were those of the whole cluster
             for node in nodes:
+                if not node["cpus"] and node.get("state", "joined") != "joined":
+                    continue  # it is not in the cluster: that time is not part of its averages
                 key = None if node["head"] else node["name"]
                 use = self._host_use.setdefault(key, _HostUse(node["name"], node["head"]))
                 use.add(seconds, node["running"] * seconds, node["cpus"], node.get("cpu"), node.get("usage"))
@@ -766,11 +794,33 @@ def _get_node_monitor_class():
     return _Readings.node_monitor_class[0]
 
 
+def merge_nodes(snapshot: list[dict[str, Any]], states: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return one dict per node of the cluster, the head first and then by name, with what ray knows of each
+    (`snapshot`, see enb.parallel._ray.nodes_snapshot) and what `enb run` knows (`states`, see
+    enb.parallel._ray.cluster_node_states). A node that `enb run` started and ray does not have yet is "joining"."""
+    joined = dict(state=enb.parallel._ray.NODE_JOINED, since=None, error=None, next_retry=None)
+    head = [dict(node, **joined) for node in snapshot if node["head"]]
+    others = {node["ip"]: node for node in snapshot if not node["head"]}
+    if not states:
+        nodes = [dict(node, **joined) for node in others.values()]
+    else:
+        nodes = []
+        for state in states:
+            node = others.get(state["ip"])
+            merged = dict(node or dict(node_id=None, ip=state["ip"], hostname=None, head=False, cpus=0, running=0,
+                                       cpu=None, usage=None), **state)
+            if node is None and merged["state"] == enb.parallel._ray.NODE_JOINED:
+                merged["state"] = enb.parallel._ray.NODE_JOINING
+            nodes.append(merged)
+    return head + sorted(nodes, key=lambda node: node["name"])
+
+
 class _NodesThread(threading.Thread):
     """Daemon thread of a TableProgress that, every few seconds while the ray cluster has remote nodes, reads what
-    each node is doing (see `enb.parallel._ray.nodes_snapshot`, and `node_sample` through one small actor per remote
-    node) and sets it in the `nodes` of the progress (the head first), or an empty list if there are no remote nodes. It only
-    keeps a weak reference to the tracker, so it does not keep it alive."""
+    each node is doing (see `enb.parallel._ray.nodes_snapshot`, `node_sample` through one small actor per remote
+    node, and the states that `enb run` writes) and sets it in the `nodes` of the progress (the head first), or an
+    empty list if there are no remote nodes. It only keeps a weak reference to the tracker, so it does not keep it
+    alive."""
 
     #: Seconds between two readings
     PERIOD = 2.0
@@ -798,10 +848,12 @@ class _NodesThread(threading.Thread):
             self.kill_actors()
 
     def poll(self) -> list[dict[str, Any]]:
-        """Return the list of nodes (dicts, see `enb.parallel._ray.nodes_snapshot`) with their `cpu` and `usage`."""
+        """Return the list of nodes of the cluster (dicts, see :attr:`TableProgress.nodes`)."""
         snapshot = enb.parallel._ray.nodes_snapshot()
-        if not snapshot or len(snapshot) < 2:
+        states = enb.parallel._ray.cluster_node_states() if snapshot else []
+        if not snapshot or (len(snapshot) < 2 and not states):
             return []
+        self.forget_actors({self.actor_key(node) for node in snapshot})
         stats = self.remote_stats([node for node in snapshot if not node["head"]])
         for node in snapshot:
             if node["head"]:
@@ -809,28 +861,45 @@ class _NodesThread(threading.Thread):
             else:
                 sample = stats.get(node["ip"]) or {}
                 node.update(cpu=sample.get("cpu"), usage=sample.get("usage"))
-        return snapshot
+        return merge_nodes(snapshot, states)
+
+    @staticmethod
+    def actor_key(node: Mapping[str, Any]) -> str:
+        """What tells apart the ray node: its id, as a node that comes back has a new one (with the same ip)."""
+        return node.get("node_id") or node["ip"]
+
+    def forget_actors(self, keys: set[str]) -> None:
+        """Kill the actors of the nodes that are not among `keys` (see `actor_key`)."""
+        for key in set(self.actors) - keys:
+            actor = self.actors.pop(key)
+            try:
+                import ray  # pylint: disable=import-outside-toplevel
+                ray.kill(actor)
+            except Exception:  # pylint: disable=broad-except
+                pass
 
     def remote_stats(self, remote_nodes: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
         """Return a dict ip -> `node_sample` of the nodes that answered in time."""
         import ray  # pylint: disable=import-outside-toplevel
         references = {}
         for node in remote_nodes:
-            actor = self.actors.get(node["ip"])
+            key = self.actor_key(node)
+            actor = self.actors.get(key)
             if actor is None:
-                actor = self.actors[node["ip"]] = _get_node_monitor_class().options(
+                actor = self.actors[key] = _get_node_monitor_class().options(
                     resources={f"node:{node['ip']}": 0.001}).remote()
-            references[node["ip"]] = actor.sample.remote()
+            references[node["ip"]] = (key, actor.sample.remote())
         if not references:
             return {}
-        ready, _ = ray.wait(list(references.values()), num_returns=len(references), timeout=self.TIMEOUT)
+        ready, _ = ray.wait([reference for _, reference in references.values()], num_returns=len(references),
+                            timeout=self.TIMEOUT)
         stats = {}
-        for ip, reference in references.items():
+        for ip, (key, reference) in references.items():
             if reference in ready:
                 try:
                     stats[ip] = ray.get(reference)
                 except Exception:  # pylint: disable=broad-except
-                    pass
+                    self.actors.pop(key, None)  # the actor died: another one is made next time
         return stats
 
     def kill_actors(self) -> None:

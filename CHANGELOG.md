@@ -2,6 +2,13 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **New (`enb run` clusters: missing nodes join again):** a node that is off at the start, rebooted, unreachable or
+  cannot be set up no longer stops `enb run` nor is left out: while the stage runs it is tried again every
+  `ray_rejoin_seconds` (new option, 60; 0: once per stage), and the nodes that joined are checked so that drops are
+  noticed. Nothing is printed while a stage runs: the progress box shows the state of each missing node (`-v` or `-vv`).
+  `TableProgress.nodes` now has one dict per node of the cluster CSV, also the missing ones, with `state`, `since`,
+  `error`, `next_retry`, `rows`, `failed_rows` and `row_seconds` besides what it had. ssh connections and the other
+  commands of `enb run` have time limits.
 - **Fix (cluster selected or deselected by the script):** setting `enb.config.options.ssh_cluster_csv_path` after
   `import enb` (e.g., to `None` to run on this computer a script whose `enb.ini` selects a cluster) failed with
   `AttributeError: 'ray.ObjectRef' object has no attribute 'ready'`. Whether rows go to ray or to the local pool is now

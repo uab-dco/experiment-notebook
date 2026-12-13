@@ -76,12 +76,12 @@ NAMES = {
             "show_error show_help subcommands syntax_title"),
     },
     "enb.cluster": {
-        "enb.parallel._cluster": ("CONTAINER_PROJECT_DIR Cluster ClusterDefinition ClusterNode DEFAULT_NODE_ENGINE FAILED_FILE_NAME "
+        "enb.parallel._cluster": ("CONTAINER_PROJECT_DIR Cluster ClusterDefinition ClusterNode DEFAULT_NODE_ENGINE "
             "FORMER_FORMAT_COLUMNS HEAD_WAIT_SECONDS HOME_PREFIX MAX_PARALLEL_SSH MOUNT_WAIT_SECONDS "
             "NODE_OOM_SCORE_ADJ NODE_START_CHECK_SECONDS OPTIONAL_COLUMNS RAY_TOKEN_FILE_NAME "
             "RAY_TOKEN_IN_NODE_CONTAINER RAY_TOKEN_NODE_DIR REMOTE_ROOT REQUIRED_COLUMNS RESERVED_PORTS "
-            "RSYNC_EXCLUDES Raw SFTP_SERVER_CANDIDATES SSHFS_OPTIONS SSH_CONNECTION_FAILED_STATUS SSH_HELP "
-            "SSH_RETRIES SSH_RETRY_SECONDS STATUS_DIR_IN_CONTAINER UFW_COMMENT _home_mountpoint _node_from_row "
+            "RSYNC_EXCLUDES Raw SFTP_SERVER_CANDIDATES SSHFS_OPTIONS SSH_HELP "
+            "STATUS_DIR_IN_CONTAINER UFW_COMMENT _home_mountpoint _node_from_row "
             "absolute_cluster_option check_node check_ray_ports cluster_csv_path container_name data_mount_dir "
             "ensure_image existing_remote_paths filter_summary filters_json install_node_token local_addresses "
             "mount_data mount_data_command new_ray_token node_image node_start_command node_token_path "
@@ -190,7 +190,7 @@ NAMES = {
     },
     "enb.parallel_ray": {
         "enb.parallel": "chdir_project_root is_parallel_process is_ray_enabled is_remote_node remote_project_path",
-        "enb.parallel._ray": ("CLUSTER_FAILED_FILE_VARIABLE CLUSTER_FILTERS_VARIABLE CLUSTER_HEAD_CPUS_VARIABLE "
+        "enb.parallel._ray": ("CLUSTER_FILTERS_VARIABLE CLUSTER_HEAD_CPUS_VARIABLE "
             "CLUSTER_HEAD_IP_VARIABLE CLUSTER_NODES_VARIABLE COHORT_PREFIX DEFAULT_RAY_TEMP_DIR "
             "GROUP_RESOURCE_AMOUNT GROUP_RESOURCE_DEMAND GROUP_RESOURCE_PREFIX HeadNode LOW_SPACE_FRACTION "
             "LOW_SPACE_GB MANAGED_PROJECT_DIR MAX_FILTERED_NODES NODE_WAIT_SECONDS SPREAD_THRESHOLD_VARIABLE "

@@ -1240,8 +1240,11 @@ def _create_cluster(cluster_csv: str, script_args: Sequence[str], engine: str, p
     object_store = enb.parallel._cluster.script_option_value(script_args, ("--ray_object_store_gb",)) \
         or enb.config.options.ray_object_store_gb
     persistence = persistence_mount(project_dir, script_args)
+    rejoin = enb.parallel._cluster.script_option_value(script_args, ("--ray_rejoin_seconds",))
+    rejoin = enb.config.options.ray_rejoin_seconds if rejoin is None else float(rejoin)
     remote_cluster = enb.parallel._cluster.Cluster(nodes, engine, image_name(project_dir), project_dir, ray_port,
-                                         ray_port_count, mounts, forced_mounts=[persistence] if persistence else [])
+                                         ray_port_count, mounts, forced_mounts=[persistence] if persistence else [],
+                                         rejoin_seconds=rejoin)
     remote_cluster.object_store_gb = float(object_store) if object_store else None
     if dry_run:
         remote_cluster.status_dir = os.path.join(tempfile.gettempdir(), "enb_cluster_<random>")
@@ -1255,19 +1258,17 @@ def _create_cluster(cluster_csv: str, script_args: Sequence[str], engine: str, p
         extra_args += ["-e", f"{enb.parallel._ray.CLUSTER_HEAD_CPUS_VARIABLE}={definition.head.cpu_limit}"]
     extra_args += ["--network=host", "-e", f"{enb.parallel._ray.CLUSTER_HEAD_IP_VARIABLE}={remote_cluster.head_ip}",
                   "-e", f"{enb.parallel._ray.CLUSTER_NODES_VARIABLE}={len(nodes)}",
-                  "-e", f"{enb.parallel._ray.CLUSTER_FAILED_FILE_VARIABLE}="
-                        f"{enb.parallel._cluster.STATUS_DIR_IN_CONTAINER}/{enb.parallel._cluster.FAILED_FILE_NAME}",
+                  "-e", f"{enb.parallel._ray.CLUSTER_NODES_FILE_VARIABLE}="
+                        f"{enb.parallel._cluster.STATUS_DIR_IN_CONTAINER}/{enb.parallel._cluster.NODES_FILE_NAME}",
                   "-v", f"{remote_cluster.status_dir}:{enb.parallel._cluster.STATUS_DIR_IN_CONTAINER}",
                   *remote_cluster.head_options(),
                   "-v", f"{cluster_csv}:{cluster_csv}:ro"]
     return remote_cluster, extra_args
 
 
-def _call_with_cluster(command: Sequence[str], project_dir: str, remote_cluster: enb.parallel._cluster.Cluster,
-                       first_stage: bool) -> int:
+def _call_with_cluster(command: Sequence[str], project_dir: str,
+                       remote_cluster: enb.parallel._cluster.Cluster) -> int:
     """Run the command of a stage, with the remote nodes of the cluster joining its ray head while it runs."""
-    if first_stage:
-        remote_cluster.prepare()
     remote_cluster.start_when_head_is_up()
     try:
         return subprocess.call(command, cwd=project_dir)
@@ -1364,7 +1365,7 @@ def run_project(selector: str | None = None, project_dir: str = ".", engine: str
             if remote_cluster is None:
                 status = subprocess.call(command, cwd=project_dir)
             else:
-                status = _call_with_cluster(command, project_dir, remote_cluster, first_stage=index == 1)
+                status = _call_with_cluster(command, project_dir, remote_cluster)
             if status != 0:
                 enb.logger.error(f"enb run: {stage_names[index - 1]} failed (status {status})")
         if status != 0:

@@ -527,6 +527,16 @@ class RayOptions:
             raise ValueError(f"ray_object_store_gb must be greater than 0, not {value}.")
         return value
 
+    @OptionsBase.property(type=float)
+    def ray_rejoin_seconds(self, value) -> float:
+        """While a stage of a cluster run by `enb run` runs, a missing node (off, rebooted, unreachable or whose setup
+        failed) is tried again every this many seconds. 0: each node is only tried once per stage.
+        """
+        value = float(value)
+        if value < 0:
+            raise ValueError(f"ray_rejoin_seconds must be 0 or greater, not {value}.")
+        return value
+
     @OptionsBase.property(action="store_true")
     def disable_swap(self, value) -> bool:
         """If this flag is used, then swap memory will not be allowed by ray. By default, swap memory is enabled.

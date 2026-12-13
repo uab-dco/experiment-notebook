@@ -248,6 +248,15 @@ class Recorder:
         return [" ".join(c) for c, _ in self.calls]
 
 
+def join(remote_cluster):
+    """The first step of every node of a stage (one attempt to join it), as if the head were up."""
+    with mock.patch.object(enb.parallel._cluster, "wait_for_head", return_value=True):
+        links = remote_cluster.create_links()
+        for link in links:
+            link.step()
+    return links
+
+
 class TestCluster(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -268,10 +277,11 @@ class TestCluster(unittest.TestCase):
 
     def test_ssh_only_gets_the_address(self):
         command = enb.parallel._cluster.ssh_command(self.node, "true")
-        self.assertEqual(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "node4", "true"], command)
+        self.assertEqual(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15",
+                          "-o", "ServerAliveCountMax=3", "node4", "true"], command)
 
-    def test_prepare_sends_the_image_and_the_code(self):
-        self.make().prepare()
+    def test_joining_sends_the_image_and_the_code(self):
+        join(self.make())
         texts = self.recorder.texts()
         self.assertTrue(any(t.endswith("node4 true") for t in texts))
         load = [(c, p) for c, p in self.recorder.calls if c[-1] == "podman load"]
@@ -282,28 +292,29 @@ class TestCluster(unittest.TestCase):
         self.assertTrue(rsync[0][-1].startswith("node4:.config/enb/remote/-"))
         self.assertTrue(rsync[0][-1].endswith("-my proj/"))
         self.assertIn("--exclude=/run", rsync[0])
+        self.assertIn("ServerAliveInterval=15", rsync[0][rsync[0].index("-e") + 1])
 
     def test_replaced_image_of_the_node_is_removed(self):
-        self.make().prepare()
+        join(self.make())
         removed = [t for t in self.recorder.texts() if t.endswith("podman rmi sha256:old")]
         self.assertEqual(1, len(removed))
 
-    def test_prepare_does_not_send_an_image_the_node_has(self):
+    def test_an_image_the_node_has_is_not_sent(self):
         self.recorder.remote_id = self.recorder.local_id
-        self.make().prepare()
+        join(self.make())
         self.assertFalse(any(c[-1] == "podman load" for c, _ in self.recorder.calls))
 
-    def test_prepare_does_not_send_the_image_if_the_node_has_its_own(self):
+    def test_no_image_is_sent_if_the_node_has_its_own(self):
         node = enb.parallel._cluster.ClusterNode("node4", "192.0.2.2", "192.0.2.1", image="reg/x:1")
-        self.make(node).prepare()
+        join(self.make(node))
         self.assertFalse(any(c[-1] == "podman load" for c, _ in self.recorder.calls))
 
-    def test_prepare_fails_with_instructions_if_ssh_fails(self):
+    def test_refused_ssh_is_an_error_of_the_node_and_nothing_is_raised(self):
         def failing(command, input_pipe_from=None):
-            return 255, "Permission denied"
+            return 255, "user@node4: Permission denied (publickey)."
         with mock.patch.object(enb.parallel._cluster, "run", failing):
-            with self.assertRaisesRegex(RuntimeError, "node4 true.*without any interaction"):
-                self.make().prepare()
+            link, = join(self.make())
+        self.assertEqual(("error", "Permission denied (publickey)."), (link.state, link.error))
 
     def test_start_command(self):
         command = enb.parallel._cluster.node_start_command(self.node, "enb-run-p", self.project, 11000, 1000,
@@ -346,9 +357,7 @@ class TestCluster(unittest.TestCase):
                          + enb.parallel._cluster.RAY_TOKEN_FILE_NAME, "RAY_USAGE_STATS_ENABLED=0", "RAY_USAGE_STATS_PROMPT_ENABLED=0"):
             self.assertIn(expected, options)
         # The node gets it by standard input before its container starts, and the file is removed at the end
-        with mock.patch.object(enb.parallel._cluster, "wait_for_head", return_value=True):
-            remote_cluster.start_when_head_is_up()
-            remote_cluster._thread.join()
+        join(remote_cluster)
         self.assertEqual([remote_cluster.token], self.recorder.stdin_texts)
         texts = self.recorder.texts()
         install = [i for i, t in enumerate(texts) if "umask 077" in t and "cat >" in t]
@@ -365,31 +374,28 @@ class TestCluster(unittest.TestCase):
 
     def test_start_and_stop(self):
         remote_cluster = self.make(mounts=[("/data", "/data"), ("/gone", "/gone")])
-        with mock.patch.object(enb.parallel._cluster, "wait_for_head", return_value=True), \
-                mock.patch.object(enb.parallel._cluster, "mount_data", side_effect=RuntimeError("no dpipe")), \
+        with mock.patch.object(enb.parallel._cluster, "mount_data", side_effect=RuntimeError("no dpipe")), \
                 mock.patch.object(enb.parallel._cluster.enb.logger, "warn") as warn:
-            remote_cluster.start_when_head_is_up()
-            remote_cluster._thread.join()
-            self.assertEqual([self.node], remote_cluster.started)
-            self.assertTrue(any("/gone" in str(c) for c in warn.call_args_list))
+            link, = join(remote_cluster)
+            self.assertEqual("joined", link.state)
+            self.assertIn("/gone", link.error)
+            warn.assert_not_called()
         started = [t for t in self.recorder.texts() if "run -d" in t]
         self.assertEqual(1, len(started))
         self.assertIn("-v /data:/data", started[0])
         self.assertNotIn("/gone:/gone", started[0])
         remote_cluster.stop()
         self.assertTrue(self.recorder.texts()[-1].endswith("rm -f " + enb.parallel._cluster.container_name(self.project)))
-        self.assertEqual([], remote_cluster.started)
+        self.assertFalse(link.dirty)
 
 
 class TestDataMount(TestCluster):
     def test_missing_path_is_mounted_with_sshfs_and_bind_mounted(self):
         remote_cluster = self.make(mounts=[("/data", "/data"), ("/big/ds", "/big/ds")])
         process = mock.Mock()
-        with mock.patch.object(enb.parallel._cluster, "wait_for_head", return_value=True), \
-                mock.patch.object(enb.parallel._cluster, "mount_data", return_value=process) as mount, \
+        with mock.patch.object(enb.parallel._cluster, "mount_data", return_value=process) as mount, \
                 mock.patch.object(enb.parallel._cluster, "stop_process") as stop:
-            remote_cluster.start_when_head_is_up()
-            remote_cluster._thread.join()
+            join(remote_cluster)
             mount.assert_called_once_with(self.node, remote_cluster.project_dir, "/big/ds")
             started = [t for t in self.recorder.texts() if "run -d" in t][0]
             self.assertIn("-v /data:/data", started)
@@ -403,7 +409,7 @@ class TestDataMount(TestCluster):
         command = enb.parallel._cluster.mount_data_command(self.node, self.project, "/data/paper123_datasets")
         self.assertEqual("dpipe", command[0])
         self.assertEqual(["-R", "="], command[2:4])
-        self.assertEqual(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "node4"], command[4:10])
+        self.assertEqual(enb.parallel._cluster.ssh_command(self.node, "x")[:-1], command[4:-1])
         self.assertIn("sshfs :/data/paper123_datasets", command[-1])
         self.assertIn("slave,ro,", command[-1])
         self.assertIn("kernel_cache", command[-1])
@@ -659,11 +665,9 @@ class TestPersistenceOnNodes(unittest.TestCase):
                                              forced_mounts=[(os.path.join(tmp, "persistence"), "/work/persistence")])
             process = mock.Mock()
             with mock.patch.object(enb.parallel._cluster, "run", recorder), mock.patch.object(enb.parallel._cluster.time, "sleep", lambda *_: None), \
-                    mock.patch.object(enb.parallel._cluster, "wait_for_head", return_value=True), \
                     mock.patch.object(enb.parallel._cluster, "mount_data", return_value=process) as mount, \
                     mock.patch.object(enb.parallel._cluster, "stop_process"):
-                remote_cluster.start_when_head_is_up()
-                remote_cluster._thread.join()
+                join(remote_cluster)
                 mount.assert_called_once_with(node, remote_cluster.project_dir, os.path.join(tmp, "persistence"))
                 started = [t for t in recorder.texts() if "run -d" in t][0]
                 self.assertIn(":/work/persistence", started)

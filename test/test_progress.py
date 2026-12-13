@@ -506,7 +506,9 @@ class TestNodeBlocks(unittest.TestCase):
         self.assertEqual(1, text.count("host-a "))
         self.assertNotIn("head ", text)
         self.assertEqual(0, text.count("MScale"))
-        self.assertFalse(any(isinstance(row, enb._console.progress._NodeBlocks) for row in self.verbose_tracker().group.renderables))
+        # without it, only the notes of the nodes that are missing
+        self.assertEqual([True], [row.missing_only for row in self.verbose_tracker().group.renderables
+                                  if isinstance(row, enb._console.progress._NodeBlocks)])
 
     def verbose_tracker(self):
         return new_box(10, info=False)
