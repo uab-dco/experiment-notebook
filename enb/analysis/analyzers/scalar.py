@@ -570,7 +570,7 @@ class ScalarNumericSummary(AnalyzerSummary):
 
     def compute_plottable_data_one_case(self, *args, **kwargs):
         """Column-setting function that computes a list of
-        `enb.analysis.draw.PlottableData elements` for this case
+        `enb.analysis.draw.Element elements` for this case
         (group, column, render_mode).
 
         See `enb.analysis.AnalyzerSummary.compute_plottable_data_one_case`
@@ -588,7 +588,7 @@ class ScalarNumericSummary(AnalyzerSummary):
         raise ValueError(f"Invalid render mode {kwargs['render_mode']}")
 
     def compute_histogram_plottable_one_case(self, *args, **kwargs):
-        """Compute the list of `enb.analysis.draw.PlottableData elements` for
+        """Compute the list of `enb.analysis.draw.Element elements` for
         a single render mode.
         """
         # pylint: disable=unused-argument,too-many-locals,too-many-branches
@@ -714,7 +714,7 @@ class ScalarNumericSummary(AnalyzerSummary):
                 vertical=False))
 
     def compute_hbar_plottable_one_case(self, *args, **kwargs):
-        """Compute the list of `enb.analysis.draw.PlottableData elements` for
+        """Compute the list of `enb.analysis.draw.Element elements` for
         a single render mode.
         """
         _self, group_label, row = args
@@ -761,7 +761,7 @@ class ScalarNumericSummary(AnalyzerSummary):
             extra_kwargs=dict(linewidth=_self.analyzer.main_line_width / 2))]
 
     def compute_boxplot_plottable_one_case(self, *args, **kwargs):
-        """Compute the list of `enb.analysis.draw.PlottableData elements` for
+        """Compute the list of `enb.analysis.draw.Element elements` for
         a single render mode.
         """
         _self, group_label, row = args

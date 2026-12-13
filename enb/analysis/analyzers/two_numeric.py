@@ -449,7 +449,7 @@ class TwoNumericSummary(ScalarNumericSummary):
 
     def compute_plottable_data_one_case(self, *args, **kwargs):
         """Column-setting function that computes a list of
-        `enb.analysis.draw.PlottableData elements` for this case (group, column,
+        `enb.analysis.draw.Element elements` for this case (group, column,
         render_mode).
 
         See `enb.analysis.AnalyzerSummary.compute_plottable_data_one_case`
@@ -556,7 +556,6 @@ class TwoNumericSummary(ScalarNumericSummary):
                 # Only a width set on purpose is used: the default of lines is thinner than main_line_width
                 line_width=(_self.analyzer.main_line_width if "main_line_width" in vars(_self.analyzer) else 1.5),
                 marker_size=_self.analyzer.main_marker_size - 1))
-            plds_this_case[-1].report_clipping = _self.analyzer._declared is not None
         else:
             raise SyntaxError(
                 f"Invalid render mode {repr(render_mode)} not within the "

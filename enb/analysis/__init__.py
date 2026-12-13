@@ -4,9 +4,9 @@
 (:mod:`enb.analysis.analyzers`) do the work, and :mod:`enb.analysis.draw` renders the figures with matplotlib.
 """
 
-from .draw import (PlottableData, PlottableData2D, PlottableDataXYZ, LineData, ScatterData, BarData, StepData,
-                   ErrorLines, Rectangle, LineSegment, HorizontalBand, HorizontalLine, VerticalLine, VerticalLines,
-                   HorizontalLines, AxisTicks, ParetoFront, Histogram2D, TableData, SurfaceData, ContourData,
+from .draw import (Element, PlottableData2D, PlottableDataXYZ, LineData, ScatterData, BarData, StepData,
+                   ErrorLines, Rectangle, LineSegment, HorizontalBand, HorizontalLine, VerticalLine, AxisTicks,
+                   ParetoFront, MatrixData, TableData, SurfaceData, ContourData, Arrow, Text, Callout, Gap, Custom,
                    render_plds_by_group, render_plds_by_panel, get_available_styles, get_matlab_styles,
                    get_local_styles)
 from .analyzers import (Analyzer, AnalyzerSummary, PlotRequest, WorkerOutcome, render_all, is_family_grouping,

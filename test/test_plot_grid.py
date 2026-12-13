@@ -328,14 +328,17 @@ class TestFigures(Base):
         self.assertEqual([], [t.get_text() for t in figure.axes[0].texts])
 
     def test_note_of_the_curves_cut_by_y_max(self):
+        note = [enb.analysis.Callout(at="clipped")]
         figure = self.draw(Line("bpp", "psnr", group_by="codec", y_max=25))
+        self.assertEqual([], [t.get_text() for t in figure.axes[0].texts], "no note unless asked for")
+        _stages._registry["analyses"].clear()
+        figure = self.draw(Line("bpp", "psnr", group_by="codec", y_max=25, extra=note))
         self.assertEqual(["\u2191 40", "\u2191 41"], sorted(t.get_text() for t in figure.axes[0].texts))
-        for spec in (Line("bpp", "psnr", group_by="codec"), Line("bpp", "psnr", y_max=100),
-                     Scatter("bpp", "psnr", y_max=25)):
+        for spec in (Line("bpp", "psnr", group_by="codec", extra=note), Line("bpp", "psnr", y_max=100, extra=note)):
             _stages._registry["analyses"].clear()
             self.assertEqual([], [t.get_text() for t in self.draw(spec).axes[0].texts], spec)
         _stages._registry["analyses"].clear()
-        figure = self.draw(Grid([[Line("bpp", "psnr", y_max=25), Line("bpp", "psnr")]]))
+        figure = self.draw(Grid([[Line("bpp", "psnr", y_max=25, extra=note), Line("bpp", "psnr", extra=note)]]))
         self.assertEqual([1, 0], [len(axes.texts) for axes in figure.axes[:2]])
 
 

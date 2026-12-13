@@ -76,7 +76,7 @@ class TestOptionsThatWork(Env):
     def test_colormap_bad_data_color_reaches_the_map(self):
         job = self.requests(enb.analysis.Colormap("grid_x", "grid_y", "z", bad_data_color="green"))
         colormaps = [pld for plds in job.pds_by_group_name.values() for pld in plds
-                     if isinstance(pld, enb.analysis.Histogram2D)]
+                     if isinstance(pld, enb.analysis.MatrixData)]
         self.assertTrue(colormaps)
         self.assertTrue(all(c.bad_data_color == "green" for c in colormaps))
 

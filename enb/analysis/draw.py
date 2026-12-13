@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The matplotlib side of the plots: the elements that can be drawn (:class:`PlottableData` and its subclasses) and
+"""The matplotlib side of the plots: the elements that can be drawn (:class:`Element` and its subclasses) and
 :func:`render_plds_by_group`, which renders groups of them into figures.
 """
 
@@ -26,7 +26,6 @@ import matplotlib.transforms
 from matplotlib import pyplot as plt
 import natsort
 import numpy as np
-from scipy.stats import norm
 import enb
 from enb._misc import CircularList
 from enb.config import options
@@ -47,13 +46,13 @@ if TYPE_CHECKING:
     from enb.tables import ColumnProperties
     _Axes: TypeAlias = Axes | ModuleType
     _Values: TypeAlias = Sequence | np.ndarray | pd.Series
-    _PdsByGroup: TypeAlias = Mapping[str, Sequence[PlottableData]]
+    _PdsByGroup: TypeAlias = Mapping[str, Sequence[Element]]
 
 
-class PlottableData:
-    """Base class for plottable data elements. Subclasses are instantiated
-    by the analyzers to define sequences of plotting actions (with pyplot)
-    that result in the desired figure.
+class Element:
+    """Base class of everything that is drawn in a plot. Subclasses are instantiated by the analyzers to define
+    sequences of plotting actions (with pyplot) that result in the desired figure, and by users who add their own
+    elements to a plot with `extra=`.
     """
     # pylint: disable=too-many-instance-attributes
 
@@ -64,6 +63,8 @@ class PlottableData:
     # If "title", it is shown outside the plot, above it and centered.
     # Otherwise, it must be a matplotlib-recognized string
     legend_position = "title"
+    #: True if the element is drawn after all the others (see :meth:`finish`)
+    after_all = False
 
     def __init__(self, data=None, axis_labels: Sequence[str | None] | None = None, label: str | None = None,
                  extra_kwargs: dict[str, Any] | None = None, alpha: float | None = None,
@@ -91,6 +92,23 @@ class PlottableData:
           plt
         """
         raise NotImplementedError
+
+    def finish(self, axes: Axes, drawn: Sequence[tuple[str, Element]]) -> None:
+        """Called by the renderers once the figure is complete (all elements drawn, limits, ticks and titles set), for
+        the elements that need the final state of the axes or what else is drawn in them.
+
+        :param axes: the axes of one subplot.
+        :param drawn: (group name, element) for the elements of the data drawn in those axes.
+        """
+
+    def _plot_kwargs(self, **defaults) -> dict[str, Any]:
+        """The extra_kwargs of the element, with its color and the other given defaults (those that are not None)
+        for the keys that they do not have."""
+        kwargs = dict(self.extra_kwargs or {})
+        for name, value in dict(color=self.color, **defaults).items():
+            if value is not None and name not in kwargs:
+                kwargs[name] = value
+        return kwargs
 
     def render_axis_labels(self, axes: _Axes | None = None) -> None:
         """Add axis labels in current figure - don't show or write the result
@@ -125,7 +143,7 @@ class PlottableData:
         return f"{self.__class__.__name__}(color={repr(self.color)})"
 
 
-class PlottableData2D(PlottableData):
+class PlottableData2D(Element):
     """Base class for 2D plottable data.
     """
 
@@ -213,32 +231,24 @@ class LineData(PlottableData2D):
     """
 
     def __init__(self, marker: MarkerType | None = "o", marker_size: float | None = 5, line_width: float = 1.5,
-                 **kwargs) -> None:
+                 line_style: LineStyleType | None = None, **kwargs) -> None:
         super().__init__(marker=marker, marker_size=marker_size, **kwargs)
         self.line_width = line_width
+        self.line_style = line_style
 
     def render(self, axes: _Axes | None = None) -> None:
         axes = plt if axes is None else axes
-        try:
-            original_kwargs = self.extra_kwargs
-            extra_kwargs = dict(self.extra_kwargs)
+        extra_kwargs = self._plot_kwargs(linestyle=None if "ls" in (self.extra_kwargs or {}) else self.line_style)
+        marker_size = extra_kwargs.pop("ms", self.marker_size)
 
-            try:
-                marker_size = extra_kwargs["ms"]
-                del extra_kwargs["ms"]
-            except KeyError:
-                marker_size = self.marker_size
-
-            axes.plot(self.x_values, self.y_values, label=self.label,
-                      alpha=self.alpha,
-                      marker=self.marker, ms=marker_size,
-                      linewidth=self.line_width,
-                      **extra_kwargs)
-            self.render_axis_labels(axes=axes)
-            if self.label is not None and self.legend_column_count != 0:
-                self.render_legend(axes=axes)
-        finally:
-            self.extra_kwargs = original_kwargs
+        axes.plot(self.x_values, self.y_values, label=self.label,
+                  alpha=self.alpha,
+                  marker=self.marker, ms=marker_size,
+                  linewidth=self.line_width,
+                  **extra_kwargs)
+        self.render_axis_labels(axes=axes)
+        if self.label is not None and self.legend_column_count != 0:
+            self.render_legend(axes=axes)
 
 
 class ScatterData(PlottableData2D):
@@ -257,7 +267,7 @@ class ScatterData(PlottableData2D):
         axes.scatter(self.x_values, self.y_values, label=self.label,
                      alpha=self.alpha,
                      marker=self.marker,
-                     **self.extra_kwargs)
+                     **self._plot_kwargs())
         self.render_axis_labels(axes=axes)
         if self.label is not None and self.legend_column_count != 0:
             self.render_legend(axes=axes)
@@ -269,20 +279,28 @@ class BarData(PlottableData2D):
     pattern = None
     vertical = True
 
-    def __init__(self, pattern: str | None = None, vertical: bool = True, **kwargs) -> None:
+    def __init__(self, pattern: str | None = None, vertical: bool = True,
+                 value_labels: Sequence[str] | None = None, **kwargs) -> None:
+        """
+        :param value_labels: if not None, a text for each bar, written at its end
+        """
         super().__init__(**kwargs)
         self.pattern = pattern
         self.vertical = vertical
+        self.value_labels = value_labels
 
     def render(self, axes: _Axes | None = None) -> None:
         axes = plt if axes is None else axes
         plot_fun = axes.bar if self.vertical is True else axes.barh
-        plot_fun(self.x_values, self.y_values, label=self.label,
-                 alpha=self.alpha if not self.pattern else self.alpha * 0.75,
-                 hatch=self.pattern,
-                 edgecolor=matplotlib.colors.colorConverter.to_rgba(
-                     self.color, 0.9) if self.color else None,
-                 **self.extra_kwargs)
+        bars = plot_fun(self.x_values, self.y_values, label=self.label,
+                        alpha=self.alpha if not self.pattern else self.alpha * 0.75,
+                        hatch=self.pattern,
+                        edgecolor=matplotlib.colors.colorConverter.to_rgba(
+                            self.color, 0.9) if self.color else None,
+                        **self._plot_kwargs())
+        if self.value_labels is not None:
+            (plt.gca() if axes is plt else axes).bar_label(bars, labels=list(self.value_labels), padding=2,
+                                                            fontsize="x-small")
         self.render_axis_labels(axes=axes)
         if self.label is not None and self.legend_column_count != 0:
             self.render_legend(axes=axes)
@@ -302,11 +320,20 @@ class StepData(PlottableData2D):
     """
     where = "post"
 
+    def __init__(self, x_values: _Values, y_values: _Values, line_width: float | None = None,
+                 line_style: LineStyleType | None = None, **kwargs) -> None:
+        super().__init__(x_values=x_values, y_values=y_values, **kwargs)
+        self.line_width = line_width
+        self.line_style = line_style
+
     def render(self, axes: _Axes | None = None) -> None:
         axes = plt if axes is None else axes
+        given = self.extra_kwargs or {}
         axes.step(self.x_values, self.y_values, label=self.label,
                   alpha=self.alpha,
-                  where=self.where, **self.extra_kwargs)
+                  where=self.where, **self._plot_kwargs(
+                      linewidth=None if "lw" in given else self.line_width,
+                      linestyle=None if "ls" in given else self.line_style))
         self.render_axis_labels(axes=axes)
         if self.label is not None and self.legend_column_count != 0:
             self.render_legend(axes=axes)
@@ -321,7 +348,7 @@ class ErrorLines(PlottableData2D):
     def __init__(self, x_values: _Values, y_values: _Values, err_neg_values: Iterable[float],
                  err_pos_values: Iterable[float], vertical: bool = False, alpha: float | None = 0.5,
                  color: ColorType | None = None, marker_size: float | None = 1, cap_size: float = 2,
-                 line_width: float = 1, **kwargs) -> None:
+                 line_width: float = 1, line_style: LineStyleType | None = None, **kwargs) -> None:
         """
         :param x_values, y_values: centers of the error lines
         :param err_neg_values: list of lengths for the negative part of the error
@@ -339,6 +366,7 @@ class ErrorLines(PlottableData2D):
         self.vertical = vertical
         self.color = color
         self.alpha = alpha
+        self.line_style = line_style
         assert len(self.x_values) == len(self.y_values)
         assert len(self.x_values) == len(self.err_pos), (
             len(self.x_values), len(self.err_pos), self.x_values, self.err_pos)
@@ -354,20 +382,15 @@ class ErrorLines(PlottableData2D):
         err_argument = err_argument[:, :len(self.x_values)]
 
         try:
-            if self.vertical:
-                axes.errorbar(self.x_values, self.y_values, yerr=err_argument,
-                              fmt="-o", capsize=self.cap_size, capthick=0.5,
-                              lw=0, elinewidth=self.line_width,
-                              ms=self.marker_size,
-                              alpha=self.alpha,
-                              **self.extra_kwargs)
-            else:
-                axes.errorbar(self.x_values, self.y_values, xerr=err_argument,
-                              fmt="-o", capsize=self.cap_size, capthick=0.5,
-                              lw=0, elinewidth=self.line_width,
-                              ms=self.marker_size,
-                              alpha=self.alpha,
-                              **self.extra_kwargs)
+            bars = axes.errorbar(self.x_values, self.y_values, **{"yerr" if self.vertical else "xerr": err_argument},
+                                 fmt="-o", capsize=self.cap_size, capthick=0.5,
+                                 lw=0, elinewidth=self.line_width,
+                                 ms=self.marker_size,
+                                 alpha=self.alpha,
+                                 **self._plot_kwargs())
+            if self.line_style is not None:
+                for collection in bars.lines[2]:
+                    collection.set_linestyle(self.line_style)
         except UserWarning as ex:
             raise ValueError(
                 f"Error rendering {self}. x_values={repr(self.x_values)}, "
@@ -386,7 +409,7 @@ class Rectangle(PlottableData2D):
 
     def __init__(self, x_values: _Values, y_values: _Values, width: float, height: float, angle_degrees: float = 0,
                  fill: bool = False,
-                 line_width: float = 1, **kwargs) -> None:
+                 line_width: float = 1, line_style: LineStyleType = "-", **kwargs) -> None:
         """
         :param x_values: a list with a single element with the x position of
           the rectangle's center
@@ -405,6 +428,7 @@ class Rectangle(PlottableData2D):
         self.angle_degrees = angle_degrees
         self.fill = fill
         self.line_width = line_width
+        self.line_style = line_style
 
     def render(self, axes: _Axes | None = None) -> None:
         assert len(self.x_values) == 1, self.x_values
@@ -416,7 +440,9 @@ class Rectangle(PlottableData2D):
             width=self.width, height=self.height,
             angle=self.angle_degrees, fill=self.fill,
             color=self.color, alpha=self.alpha,
-            linewidth=self.line_width))
+            linewidth=self.line_width, linestyle=self.line_style, label=self.label))
+        if self.label is not None and self.legend_column_count != 0:
+            self.render_legend(axes=axes)
 
 
 class LineSegment(PlottableData2D):
@@ -426,7 +452,7 @@ class LineSegment(PlottableData2D):
     alpha = 0.5
 
     def __init__(self, x_values: _Values, y_values: _Values, length: float, vertical: bool = True,
-                 line_width: float = 1, **kwargs) -> None:
+                 line_width: float = 1, line_style: LineStyleType = "-", **kwargs) -> None:
         """
         :param x_values: a list with a single element with the x position of
           the rectangle's center
@@ -440,6 +466,7 @@ class LineSegment(PlottableData2D):
         assert line_width >= 0, line_width
         self.length = length
         self.line_width = line_width
+        self.line_style = line_style
         self.vertical = vertical
 
     @property
@@ -463,192 +490,159 @@ class LineSegment(PlottableData2D):
             y_values = [center[1], center[1]]
 
         axes.plot(x_values, y_values, color=self.color, alpha=self.alpha,
-                  linewidth=self.line_width)
+                  linewidth=self.line_width, linestyle=self.line_style)
 
 
 class HorizontalBand(PlottableData2D):
     """Colored band surrounding a line function given by the provided x,
-    y positions, with positive (up) and negative (down) widths.
+    y positions, with positive (up) and negative (down) heights.
+
+    With `style="solid"` the band goes from `y - neg_height` to `y + pos_height` with a uniform color. With
+    `style="gaussian"` the heights are one standard deviation: the color follows a gaussian, from full at the line to
+    nothing at 3 standard deviations.
     """
     alpha = 0.5
-    degradation_band_count = 25
+    #: Number of strips that draw the gradient of the gaussian style, on each side
+    degradation_band_count = 30
     show_bounding_lines = False
+    valid_styles = ("solid", "gaussian")
 
     def __init__(self, x_values: _Values, y_values: _Values, pos_height_values: _Values, neg_height_values: _Values,
                  show_bounding_lines: bool | None = None,
                  degradation_band_count: int | None = None,
-                 std_band_add_xmargin: bool = False,
+                 std_band_add_xmargin: bool = False, style: str = "solid",
+                 line_width: float = 0.5, line_style: LineStyleType = "-",
                  **kwargs) -> None:
         # pylint: disable=too-many-arguments
-        super().__init__(x_values=x_values, y_values=y_values,
-                         extra_kwargs=kwargs)
-        self.extra_kwargs["lw"] = 0
-        self.pos_height_values = np.array(pos_height_values)
-        self.neg_height_values = np.array(neg_height_values)
+        if style not in self.valid_styles:
+            raise ValueError(f"Invalid style {style!r}: it must be one of {', '.join(map(repr, self.valid_styles))}.")
+        super().__init__(x_values=x_values, y_values=y_values, **kwargs)
+        self.pos_height_values = np.array(pos_height_values, dtype=float)
+        self.neg_height_values = np.array(neg_height_values, dtype=float)
         self.show_bounding_lines = show_bounding_lines \
             if show_bounding_lines is not None else self.show_bounding_lines
         self.degradation_band_count = degradation_band_count \
             if degradation_band_count is not None \
             else self.degradation_band_count
         self.std_band_add_xmargin = std_band_add_xmargin
+        self.style = style
+        self.line_width = line_width
+        self.line_style = line_style
 
     def render(self, axes: _Axes | None = None) -> None:
         # pylint: disable=too-many-locals
-        axes = plt if axes is None else axes
-        for i in range(self.degradation_band_count):
-            band_fraction = i / self.degradation_band_count
-            next_band_fraction = (i + 1) / self.degradation_band_count
-            band_probability = \
-                1 - (norm.cdf(band_fraction) - norm.cdf(-band_fraction))
-            band_x_values = np.array(self.x_values)
-            band_y_values = np.array(self.y_values)
-            pos_height_values = np.array(self.pos_height_values)
-            neg_height_values = np.array(self.neg_height_values)
-            if self.std_band_add_xmargin:
-                new_x_values = []
-                new_y_values = []
-                new_pos_heights = []
-                new_neg_heights = []
-                for x_value, y_value, pos_height, neg_height in zip(
-                        band_x_values, band_y_values,
-                        pos_height_values, neg_height_values):
-                    new_x_values.extend([x_value - 0.5, x_value + 0.5])
-                    new_y_values.extend([y_value, y_value])
-                    new_pos_heights.extend([pos_height, pos_height])
-                    new_neg_heights.extend([neg_height, neg_height])
-                band_x_values = np.array(new_x_values)
-                band_y_values = np.array(new_y_values)
-                pos_height_values = np.array(new_pos_heights)
-                neg_height_values = np.array(new_neg_heights)
+        axes = plt.gca() if axes is None or axes is plt else axes
+        color = self.color if self.color is not None else "C0"
+        x_values = np.asarray(self.x_values, dtype=float)
+        y_values = np.asarray(self.y_values, dtype=float)
+        pos_heights = np.broadcast_to(self.pos_height_values, y_values.shape)
+        neg_heights = np.broadcast_to(self.neg_height_values, y_values.shape)
+        if self.std_band_add_xmargin:
+            x_values = np.ravel(np.column_stack((x_values - 0.5, x_values + 0.5)))
+            y_values, pos_heights, neg_heights = (np.repeat(v, 2) for v in (y_values, pos_heights, neg_heights))
 
-            # Fill top
-            axes.fill_between(
-                band_x_values,
-                band_y_values + pos_height_values * band_fraction,
-                band_y_values + pos_height_values * next_band_fraction,
-                alpha=self.alpha * band_probability,
-                color=self.color, edgecolor=None, facecolor=self.color, lw=0)
-            # Fill bottom
-            axes.fill_between(
-                band_x_values,
-                band_y_values - neg_height_values * next_band_fraction,
-                band_y_values - neg_height_values * band_fraction,
-                alpha=self.alpha * band_probability,
-                color=self.color, edgecolor=None, facecolor=self.color, lw=0)
+        def fill(low: np.ndarray, high: np.ndarray, alpha: float, label: str | None = None) -> None:
+            axes.fill_between(x_values, low, high, alpha=alpha, facecolor=color, edgecolor="none", linewidth=0,
+                              label=label)
+
+        if self.style == "solid":
+            fill(y_values - neg_heights, y_values + pos_heights, self.alpha, self.label)
+        else:
+            count, floor = self.degradation_band_count, math.exp(-4.5)
+            for i in range(count):
+                low_sigma, high_sigma = 3 * i / count, 3 * (i + 1) / count
+                middle = (low_sigma + high_sigma) / 2
+                alpha = self.alpha * (math.exp(-middle ** 2 / 2) - floor) / (1 - floor)
+                label = self.label if i == 0 else None
+                fill(y_values + pos_heights * low_sigma, y_values + pos_heights * high_sigma, alpha, label)
+                fill(y_values - neg_heights * high_sigma, y_values - neg_heights * low_sigma, alpha)
 
         if self.show_bounding_lines:
-            axes.plot(self.x_values, self.y_values + pos_height_values,
-                      linewidth=0.5, alpha=0.68 * self.alpha, color=self.color)
-            axes.plot(self.x_values, self.y_values - neg_height_values,
-                      linewidth=0.5, alpha=0.68 * self.alpha, color=self.color)
+            for bound in (y_values + pos_heights, y_values - neg_heights):
+                axes.plot(x_values, bound, linewidth=self.line_width, linestyle=self.line_style,
+                          alpha=0.68 * self.alpha, color=color)
 
         self.render_axis_labels(axes=axes)
         if self.label is not None and self.legend_column_count != 0:
-            plt.legend(loc="lower center", bbox_to_anchor=(0.5, 1),
-                       ncol=self.legend_column_count, facecolor=(1, 1, 1, 0))
+            self.render_legend(axes=axes)
 
 
 class HorizontalLine(PlottableData2D):
-    """Draw a horizontal line across the whole subplot.
+    """Draw one or more horizontal lines across the subplot, all with the same style, at the given y positions (data
+    coordinates). Each one spans the whole width of the subplot, or the part of it between `xmin` and `xmax`
+    (fractions of the width of the axes). Several instances with different styles can be given in `extra=`.
     """
 
-    def __init__(self, y_position: float, line_width: float = 1, line_style: LineStyleType = '-', **kwargs) -> None:
-        super().__init__(**kwargs, x_values=[0], y_values=[y_position])
-        self.y_position = y_position
-        self.line_width = line_width
-        self.line_style = line_style
-
-    def render(self, axes: _Axes | None = None) -> None:
-        axes = plt if axes is None else axes
-        axes.axhline(y=self.y_position, color=self.color,
-                     linestyle=self.line_style,
-                     lw=self.line_width, alpha=self.alpha)
-
-
-class VerticalLine(PlottableData2D):
-    """Draw a horizontal line across the whole subplot.
-    """
-
-    def __init__(self, x_position: float, line_width: float = 1, line_style: LineStyleType = '-', **kwargs) -> None:
-        super().__init__(**kwargs, x_values=[x_position], y_values=[0])
-        self.x_position = x_position
-        self.line_width = line_width
-        self.line_style = line_style
-
-    def render(self, axes: _Axes | None = None) -> None:
-        axes = plt if axes is None else axes
-        axes.axvline(x=self.x_position, color=self.color,
-                     linestyle=self.line_style,
-                     lw=self.line_width, alpha=self.alpha)
-
-
-class VerticalLines(PlottableData):
-    """Draw several vertical lines, all with the same style, at the given x positions (data coordinates).
-    Each one spans the whole height of the subplot, or the part of it between `ymin` and `ymax`
-    (fractions of the height of the axes). Several instances with different styles can be given in `extra_plds`.
-    """
-
-    def __init__(self, x_positions: Iterable[float], ymin: float = 0, ymax: float = 1, line_width: float = 1,
-                 line_style: LineStyleType = "-", color: ColorType | None = "black", alpha: float | None = 1,
-                 zorder: float | None = None, **kwargs) -> None:
+    def __init__(self, y_position: float | Iterable[float], line_width: float = 1, line_style: LineStyleType = '-',
+                 xmin: float = 0, xmax: float = 1, zorder: float | None = None, **kwargs) -> None:
         """
-        :param x_positions: positions of the lines in the x axis, in data units
-        :param ymin: where the lines start, as a fraction of the height of the axes (0 is the bottom)
-        :param ymax: where the lines end, as a fraction of the height of the axes (1 is the top)
+        :param y_position: a position of the y axis, in data units, or a list of them
         :param line_width: width of the lines, in points
         :param line_style: any matplotlib line style, e.g., "-", "--", ":" or "-."
-        :param color: any matplotlib color
-        :param alpha: opacity of the lines, between 0 and 1
+        :param xmin: where the lines start, as a fraction of the width of the axes (0 is the left)
+        :param xmax: where the lines end, as a fraction of the width of the axes (1 is the right)
         :param zorder: if not None, drawing order in the subplot (higher ones are drawn over lower ones)
         """
         # pylint: disable=too-many-arguments
-        super().__init__(color=color, alpha=alpha, **kwargs)
-        self.x_positions = list(x_positions)
-        self.ymin = ymin
-        self.ymax = ymax
+        positions = [y_position] if np.ndim(y_position) == 0 else list(y_position)
+        super().__init__(**kwargs, x_values=[0] * len(positions), y_values=positions)
+        self.y_position = y_position
         self.line_width = line_width
         self.line_style = line_style
-        self.zorder = zorder
-
-    def render(self, axes: _Axes | None = None) -> None:
-        axes = plt.gca() if axes is None else axes
-        axes.vlines(self.x_positions, self.ymin, self.ymax, transform=axes.get_xaxis_transform(),
-                    colors=self.color, linestyles=self.line_style, linewidths=self.line_width,
-                    alpha=self.alpha, **({} if self.zorder is None else dict(zorder=self.zorder)))
-
-
-class HorizontalLines(PlottableData):
-    """Draw several horizontal lines, all with the same style, at the given y positions (data coordinates).
-    Each one spans the whole width of the subplot, or the part of it between `xmin` and `xmax`
-    (fractions of the width of the axes). See :class:`VerticalLines`.
-    """
-
-    def __init__(self, y_positions: Iterable[float], xmin: float = 0, xmax: float = 1, line_width: float = 1,
-                 line_style: LineStyleType = "-", color: ColorType | None = "black", alpha: float | None = 1,
-                 zorder: float | None = None, **kwargs) -> None:
-        """
-        :param y_positions: positions of the lines in the y axis, in data units
-        :param xmin: where the lines start, as a fraction of the width of the axes (0 is the left)
-        :param xmax: where the lines end, as a fraction of the width of the axes (1 is the right)
-        :param line_width, line_style, color, alpha, zorder: see :class:`VerticalLines`
-        """
-        # pylint: disable=too-many-arguments
-        super().__init__(color=color, alpha=alpha, **kwargs)
-        self.y_positions = list(y_positions)
         self.xmin = xmin
         self.xmax = xmax
-        self.line_width = line_width
-        self.line_style = line_style
         self.zorder = zorder
 
     def render(self, axes: _Axes | None = None) -> None:
-        axes = plt.gca() if axes is None else axes
-        axes.hlines(self.y_positions, self.xmin, self.xmax, transform=axes.get_yaxis_transform(),
-                    colors=self.color, linestyles=self.line_style, linewidths=self.line_width,
-                    alpha=self.alpha, **({} if self.zorder is None else dict(zorder=self.zorder)))
+        axes = plt.gca() if axes is None or axes is plt else axes
+        # The position may have been changed after the construction
+        positions = [self.y_position] if np.ndim(self.y_position) == 0 else list(self.y_position)
+        for index, position in enumerate(positions):
+            axes.axhline(y=position, xmin=self.xmin, xmax=self.xmax, color=self.color, linestyle=self.line_style,
+                         lw=self.line_width, alpha=self.alpha, label=self.label if index == 0 else None,
+                         **({} if self.zorder is None else dict(zorder=self.zorder)))
+        if self.label is not None and self.legend_column_count != 0:
+            self.render_legend(axes=axes)
 
 
-class AxisTicks(PlottableData):
+class VerticalLine(PlottableData2D):
+    """Draw one or more vertical lines across the subplot, all with the same style, at the given x positions (data
+    coordinates). Each one spans the whole height of the subplot, or the part of it between `ymin` and `ymax`
+    (fractions of the height of the axes). Several instances with different styles can be given in `extra=`.
+    """
+
+    def __init__(self, x_position: float | Iterable[float], line_width: float = 1, line_style: LineStyleType = '-',
+                 ymin: float = 0, ymax: float = 1, zorder: float | None = None, **kwargs) -> None:
+        """
+        :param x_position: a position of the x axis, in data units, or a list of them
+        :param line_width: width of the lines, in points
+        :param line_style: any matplotlib line style, e.g., "-", "--", ":" or "-."
+        :param ymin: where the lines start, as a fraction of the height of the axes (0 is the bottom)
+        :param ymax: where the lines end, as a fraction of the height of the axes (1 is the top)
+        :param zorder: if not None, drawing order in the subplot (higher ones are drawn over lower ones)
+        """
+        # pylint: disable=too-many-arguments
+        positions = [x_position] if np.ndim(x_position) == 0 else list(x_position)
+        super().__init__(**kwargs, x_values=positions, y_values=[0] * len(positions))
+        self.x_position = x_position
+        self.line_width = line_width
+        self.line_style = line_style
+        self.ymin = ymin
+        self.ymax = ymax
+        self.zorder = zorder
+
+    def render(self, axes: _Axes | None = None) -> None:
+        axes = plt.gca() if axes is None or axes is plt else axes
+        positions = [self.x_position] if np.ndim(self.x_position) == 0 else list(self.x_position)
+        for index, position in enumerate(positions):
+            axes.axvline(x=position, ymin=self.ymin, ymax=self.ymax, color=self.color, linestyle=self.line_style,
+                         lw=self.line_width, alpha=self.alpha, label=self.label if index == 0 else None,
+                         **({} if self.zorder is None else dict(zorder=self.zorder)))
+        if self.label is not None and self.legend_column_count != 0:
+            self.render_legend(axes=axes)
+
+
+class AxisTicks(Element):
     """Draw short marks that start on one of the four sides (the axis line) of the subplot and go into it, at the
     given positions along that side, e.g., to mark special values (like the zero of a quantity) on the bottom axis.
     """
@@ -668,7 +662,7 @@ class AxisTicks(PlottableData):
           0.05 for a twentieth of the height with the bottom side), or "data" if it is in data units
         :param start: with length_units="data", the value (in data units, along the axis across the marks) where
           the side is, e.g., the lower y limit of the plot for the bottom side. Not used with "axes".
-        :param line_width, line_style, color, alpha, zorder: see :class:`VerticalLines`
+        :param line_width, line_style, color, alpha, zorder: see :class:`VerticalLine`
         """
         # pylint: disable=too-many-arguments
         if edge not in self.edges:
@@ -703,6 +697,275 @@ class AxisTicks(PlottableData):
         draw = axes.vlines if self.edge in ("bottom", "top") else axes.hlines
         draw(self.positions, first, last, colors=self.color, linestyles=self.line_style,
              linewidths=self.line_width, alpha=self.alpha, **kwargs)
+
+
+def _format_value(value: float) -> str:
+    """Short text of a value found in the data, for the notes of :class:`Callout`."""
+    value = float(value)
+    return f"{value:.0f}" if 1000 <= abs(value) < 1e7 else f"{value:.3g}"
+
+
+def _inside(axes: Axes, x: float, y: float) -> tuple[float, float]:
+    """(x, y) moved to the edge of the axes if it is outside them (e.g., cut by y_max), so that what points at it is
+    still drawn."""
+    return (float(np.clip(x, *sorted(axes.get_xlim()))), float(np.clip(y, *sorted(axes.get_ylim()))))
+
+
+def _data_points(element: Element) -> tuple[np.ndarray, np.ndarray]:
+    """The finite (x, y) points of an element, in the coordinates of its plot (also for horizontal bars)."""
+    try:
+        x_values = np.asarray(element.x_values, dtype=float)
+        y_values = np.asarray(element.y_values, dtype=float)
+    except (AttributeError, TypeError, ValueError):
+        return np.array([]), np.array([])
+    if isinstance(element, BarData) and not element.vertical:
+        x_values, y_values = y_values, x_values
+    if x_values.shape != y_values.shape:
+        return np.array([]), np.array([])
+    finite = np.isfinite(x_values) & np.isfinite(y_values)
+    return x_values[finite], y_values[finite]
+
+
+class Arrow(Element):
+    """An arrow from `start` to `end`, both (x, y) in data coordinates, with an optional text at its start."""
+
+    def __init__(self, start: Sequence[float], end: Sequence[float], text: str | None = None,
+                 color: ColorType = "black", line_width: float = 1, line_style: LineStyleType = "-",
+                 alpha: float = 1, font_size: float | str = "small") -> None:
+        # pylint: disable=too-many-arguments
+        super().__init__(color=color, alpha=alpha)
+        self.start, self.end, self.text = tuple(start), tuple(end), text
+        self.line_width, self.line_style, self.font_size = line_width, line_style, font_size
+
+    def render(self, axes: _Axes | None = None) -> None:
+        axes = plt.gca() if axes is None or axes is plt else axes
+        axes.annotate("", xy=self.end, xytext=self.start, zorder=5,
+                      arrowprops=dict(arrowstyle="->", color=self.color, linewidth=self.line_width,
+                                      linestyle=self.line_style, alpha=self.alpha, shrinkA=0, shrinkB=0))
+        if self.text:
+            # The text goes beyond the start of the arrow, away from where it points
+            horizontal = "right" if self.end[0] > self.start[0] else "left" if self.end[0] < self.start[0] \
+                else "center"
+            vertical = "top" if self.end[1] > self.start[1] else "bottom"
+            axes.text(*self.start, self.text, color=self.color, alpha=self.alpha, fontsize=self.font_size,
+                      ha=horizontal, va=vertical, zorder=5)
+
+
+class Text(Element):
+    """A text at a given position: (x, y) in data coordinates, or as fractions of the width and height of the axes
+    with `coordinates="axes"`."""
+
+    def __init__(self, x: float, y: float, text: str, color: ColorType = "black", alpha: float = 1,
+                 font_size: float | str = "small", horizontal_alignment: str = "center",
+                 vertical_alignment: str = "center", coordinates: str = "data") -> None:
+        # pylint: disable=too-many-arguments
+        if coordinates not in ("data", "axes"):
+            raise ValueError(f'Invalid coordinates {coordinates!r}: it must be "data" or "axes".')
+        super().__init__(color=color, alpha=alpha)
+        self.x, self.y, self.text = x, y, text
+        self.font_size, self.coordinates = font_size, coordinates
+        self.horizontal_alignment, self.vertical_alignment = horizontal_alignment, vertical_alignment
+
+    def render(self, axes: _Axes | None = None) -> None:
+        axes = plt.gca() if axes is None or axes is plt else axes
+        axes.text(self.x, self.y, self.text, color=self.color, alpha=self.alpha, fontsize=self.font_size,
+                  ha=self.horizontal_alignment, va=self.vertical_alignment, zorder=5,
+                  **(dict(transform=axes.transAxes) if self.coordinates == "axes" else {}))
+
+
+class Callout(Element):
+    """An arrow and a text at a point found in the data drawn in the subplot:
+
+    - `at="max"` and `at="min"`: the point with the largest or smallest y value.
+    - `at="clipped"`: where each curve leaves the subplot through the top (because of `y_max`), with the largest value
+      that it reaches.
+
+    `text` may use the fields `{x}`, `{y}` and `{group}` of the point, e.g., "best: {y:.2f}". With `group`, only the
+    data of that group are searched.
+    """
+    valid_positions = ("max", "min", "clipped")
+
+    def __init__(self, at: str = "max", text: str | None = None, group: str | None = None,
+                 offset: Sequence[float] | None = None, color: ColorType | None = None, line_width: float = 1,
+                 line_style: LineStyleType = "-", alpha: float = 1, font_size: float | str | None = None) -> None:
+        """
+        :param offset: position of the text with respect to the point, (x, y) in points (chosen if None)
+        """
+        # pylint: disable=too-many-arguments
+        if at not in self.valid_positions:
+            raise ValueError(f"Invalid position at={at!r}: it must be one of "
+                             f"{', '.join(map(repr, self.valid_positions))}.")
+        super().__init__(color=color, alpha=alpha)
+        self.at, self.text, self.group, self.offset = at, text, group, offset
+        self.line_width, self.line_style, self.font_size = line_width, line_style, font_size
+
+    def render(self, axes: _Axes | None = None) -> None:
+        """Nothing is drawn until the plot is complete, see :meth:`finish`."""
+
+    def finish(self, axes: Axes, drawn: Sequence[tuple[str, Element]]) -> None:
+        items = [(name, pld) for name, pld in drawn if self.group is None or str(name) == str(self.group)]
+        if not items:
+            if self.group is not None and drawn:
+                groups = ", ".join(sorted({repr(str(name)) for name, _ in drawn}))
+                raise ValueError(f"Callout: there is no group {self.group!r} in the subplot, only {groups}.")
+            return
+        # enb raises numpy errors: points outside a logarithmic scale must not stop the figure
+        with np.errstate(all="ignore"):
+            if self.at == "clipped":
+                self._write_clipped(axes, items)
+            else:
+                self._write_extreme(axes, items)
+
+    def _write_extreme(self, axes: Axes, items: list[tuple[str, Element]]) -> None:
+        curves = [(name, pld) for name, pld in items if isinstance(pld, (LineData, StepData, BarData))]
+        best = None
+        for name, pld in curves or items:
+            if not isinstance(pld, PlottableData2D):
+                continue
+            x_values, y_values = _data_points(pld)
+            if len(y_values) == 0:
+                continue
+            index = int(np.argmax(y_values) if self.at == "max" else np.argmin(y_values))
+            if best is None or (y_values[index] > best[1] if self.at == "max" else y_values[index] < best[1]):
+                best = x_values[index], y_values[index], name, pld
+        if best is None:
+            return
+        x, y, name, pld = best
+        text = _format_value(y) if self.text is None else self.text.format(x=x, y=y, group=name)
+        point = _inside(axes, x, y)
+        fraction_x, fraction_y = _axes_fraction(axes, np.array([point[0]]), np.array([point[1]]))[0]
+        offset = self.offset if self.offset is not None else (-30 if fraction_x > 0.6 else 30,
+                                                             -22 if fraction_y > 0.7 else 22)
+        color = self.color if self.color is not None else "black"
+        axes.annotate(text, xy=point, xytext=offset, textcoords="offset points", color=color, alpha=self.alpha,
+                      fontsize=self.font_size or "small", zorder=6,
+                      ha="right" if offset[0] < 0 else "left" if offset[0] > 0 else "center",
+                      va="top" if offset[1] < 0 else "bottom",
+                      bbox=dict(boxstyle="square,pad=0.15", facecolor=(1, 1, 1, 0.8), edgecolor="none"),
+                      arrowprops=dict(arrowstyle="->", color=color, linewidth=self.line_width,
+                                      linestyle=self.line_style, alpha=self.alpha, shrinkA=1, shrinkB=2))
+
+    def _write_clipped(self, axes: Axes, items: list[tuple[str, Element]]) -> None:
+        x_low, x_high = sorted(axes.get_xlim())
+        y_low, y_high = sorted(axes.get_ylim())
+        notes = []
+        for name, pld in items:
+            if not isinstance(pld, (LineData, StepData, ScatterData, BarData)):
+                continue
+            x_values, y_values = _data_points(pld)
+            shown = (x_values >= x_low) & (x_values <= x_high)
+            x_values, y_values = x_values[shown], y_values[shown]
+            above = np.flatnonzero(y_values > y_high + 1e-9 * (y_high - y_low))
+            if not len(above):
+                continue
+            first = above[0]
+            x_position = x_values[first]
+            # The note goes beside the curve: left of one that rises into the top, right of the others
+            rising = first > 0
+            if first > 0:
+                # Where the segment crosses the top
+                fraction = (y_high - y_values[first - 1]) / (y_values[first] - y_values[first - 1])
+                x_position = x_values[first - 1] + fraction * (x_values[first] - x_values[first - 1])
+            top = float(y_values.max())
+            text = f"\u2191 {_format_value(top)}" if self.text is None \
+                else self.text.format(x=x_position, y=top, group=name)
+            notes.append((float(_axes_fraction(axes, np.array([x_position]), np.array([y_high]))[0, 0]), text,
+                          self.color if self.color is not None else pld.color, rising))
+        levels = []  # x position of the last note of each line of notes
+        for x_position, text, color, rising in sorted(notes, key=lambda note: note[0]):
+            level = next((i for i, last in enumerate(levels) if x_position - last >= 0.17), len(levels))
+            levels[level:level + 1] = [x_position]
+            left_of_curve = x_position > 0.85 or (rising and x_position > 0.15)
+            axes.annotate(text, xy=(x_position, 1), xycoords="axes fraction",
+                          xytext=self.offset or (-5 if left_of_curve else 5, -3 - 11 * level),
+                          textcoords="offset points", va="top", ha="right" if left_of_curve else "left",
+                          fontsize=self.font_size or "x-small", color=color if color is not None else "black",
+                          alpha=self.alpha, zorder=5,
+                          bbox=dict(boxstyle="square,pad=0.15", facecolor=(1, 1, 1, 0.8), edgecolor="none"))
+
+
+class Gap(Element):
+    """The vertical distance between two curves of the subplot, drawn as a double arrow with its value.
+
+    The curves are those of the groups `first` and `second` (by default, the first two curves of the subplot), and the
+    distance is measured at `at`: an x value, or "max" or "min" for where the distance is largest or smallest. The curves
+    are interpolated linearly. `text` may use the fields `{gap}`, `{x}`, `{first}` and `{second}`; `gap` is the value
+    of the first curve minus that of the second.
+    """
+
+    def __init__(self, first: str | None = None, second: str | None = None, at: float | str = "max",
+                 text: str = "{gap:.3g}", color: ColorType = "black", line_width: float = 1,
+                 line_style: LineStyleType = "-", alpha: float = 1, font_size: float | str = "small") -> None:
+        # pylint: disable=too-many-arguments
+        if isinstance(at, str) and at not in ("max", "min"):
+            raise ValueError(f'Invalid position at={at!r}: it must be "max", "min" or an x value.')
+        super().__init__(color=color, alpha=alpha)
+        self.first, self.second, self.at, self.text = first, second, at, text
+        self.line_width, self.line_style, self.font_size = line_width, line_style, font_size
+
+    def render(self, axes: _Axes | None = None) -> None:
+        """Nothing is drawn until the plot is complete, see :meth:`finish`."""
+
+    def finish(self, axes: Axes, drawn: Sequence[tuple[str, Element]]) -> None:
+        curves = [(name, pld) for name, pld in drawn if isinstance(pld, (LineData, StepData))]
+        available = ", ".join(repr(str(name)) for name, _ in curves) or "none"
+
+        def pick(wanted: str | None, default: int) -> tuple[str, np.ndarray, np.ndarray]:
+            found = [c for c in curves if str(c[0]) == str(wanted)] if wanted is not None else curves[default:]
+            if not found:
+                raise ValueError(f"Gap: two curves of one subplot are needed; the curves of this one are: {available}.")
+            x_values, y_values = _data_points(found[0][1])
+            order = np.argsort(x_values, kind="stable")
+            return found[0][0], x_values[order], y_values[order]
+
+        first_name, first_x, first_y = pick(self.first, 0)
+        second_name, second_x, second_y = pick(self.second, 1)
+        if not len(first_x) or not len(second_x):
+            return
+        low, high = max(first_x[0], second_x[0]), min(first_x[-1], second_x[-1])
+        if isinstance(self.at, str):
+            positions = np.union1d(first_x, second_x)
+            positions = positions[(positions >= low) & (positions <= high)]
+        else:
+            positions = np.array([float(self.at)]) if low <= self.at <= high else np.array([])
+        if not len(positions):
+            raise ValueError(f"Gap: the curves of {str(first_name)!r} and {str(second_name)!r} have no common x "
+                             f"range{'' if isinstance(self.at, str) else f' that contains {self.at}'}.")
+        first_at = np.interp(positions, first_x, first_y)
+        second_at = np.interp(positions, second_x, second_y)
+        distances = np.abs(first_at - second_at)
+        index = int(np.argmin(distances) if self.at == "min" else np.argmax(distances))
+        x, top, bottom = positions[index], first_at[index], second_at[index]
+        # The arrow is cut at the edges of the axes, the value is that of the curves
+        upper, lower = _inside(axes, x, top), _inside(axes, x, bottom)
+        axes.annotate("", xy=upper, xytext=lower, zorder=5,
+                      arrowprops=dict(arrowstyle="<->", color=self.color, linewidth=self.line_width,
+                                      linestyle=self.line_style, alpha=self.alpha, shrinkA=0, shrinkB=0))
+        with np.errstate(all="ignore"):
+            left = _axes_fraction(axes, np.array([upper[0]]), np.array([upper[1]]))[0, 0] > 0.8
+        axes.annotate(self.text.format(gap=top - bottom, x=x, first=first_name, second=second_name),
+                      xy=(upper[0], (upper[1] + lower[1]) / 2), xytext=(-5 if left else 5, 0), textcoords="offset points",
+                      ha="right" if left else "left", va="center", color=self.color, alpha=self.alpha,
+                      fontsize=self.font_size, zorder=6,
+                      bbox=dict(boxstyle="square,pad=0.15", facecolor=(1, 1, 1, 0.8), edgecolor="none"))
+
+
+class Custom(Element):
+    """Run a function of yours on the matplotlib axes of each subplot, after everything else has been drawn, so that it
+    can add whatever matplotlib allows. The figure is `axes.figure`."""
+    after_all = True
+
+    def __init__(self, function: Callable[[Axes], object]) -> None:
+        if not callable(function):
+            raise TypeError(f"Custom needs a callable that receives the matplotlib axes, not {function!r}.")
+        super().__init__()
+        self.function = function
+
+    def render(self, axes: _Axes | None = None) -> None:
+        """Nothing is drawn until the plot is complete, see :meth:`finish`."""
+
+    def finish(self, axes: Axes, drawn: Sequence[tuple[str, Element]]) -> None:
+        self.function(axes)
 
 
 class ParetoFront(PlottableData2D):
@@ -780,8 +1043,8 @@ class ParetoFront(PlottableData2D):
             self.render_legend(axes=axes)
 
 
-class Histogram2D(PlottableData2D):
-    """Represent the result of a 2D histogram.
+class MatrixData(PlottableData2D):
+    """A matrix of values drawn as colored cells, e.g., the result of a 2D histogram.
     See https://matplotlib.org/stable/gallery/color/colormap_reference.html
     """
     # pylint: disable=too-many-instance-attributes
@@ -796,11 +1059,16 @@ class Histogram2D(PlottableData2D):
     show_cmap_bar = True
     no_data_color = (1, 1, 1, 0)
     bad_data_color = "magenta"
+    #: Text written in each cell, [x][y] like the values (None: no text)
+    cell_text = None
+    #: If True, the cells are drawn at their edges, in data units (they can have different sizes)
+    true_edges = False
 
     def __init__(self, x_edges: _Values, y_edges: _Values, matrix_values: np.ndarray,
                  color_map: str | Colormap | None = None, colormap_label: str | None = None, vmin: float | None = None,
                  vmax: float | None = None, no_data_color: ColorType = (1, 1, 1, 0),
-                 bad_data_color: ColorType = "magenta", **kwargs) -> None:
+                 bad_data_color: ColorType = "magenta", cell_text: Sequence[Sequence[str]] | None = None,
+                 true_edges: bool = False, **kwargs) -> None:
         """
         :param x_edges: the edges of the histogram along the x axis.
         :param y_edges: the edges of the histogram along the y axis.
@@ -810,13 +1078,18 @@ class Histogram2D(PlottableData2D):
         :param bad_data_color: color shown for the values above vmax
         :param vmin: minimum value considered in the histogram
         :param vmax: minimum value considered in the histogram
+        :param cell_text: if not None, the text written in each cell, indexed [x][y] as the values
+        :param true_edges: if True, the cells go from edge to edge in data units; by default they all have the same
+          size, and cell i is centered on i
         :param kwargs: additional parameters passed to the parent class
           initializer
         """
         # pylint: disable=too-many-arguments
-        super().__init__(x_values=tuple(x - 0.5 for x in range(len(x_edges))),
-                         y_values=tuple(y - 0.5 for y in range(len(y_edges))),
+        super().__init__(x_values=tuple(x_edges) if true_edges else tuple(x - 0.5 for x in range(len(x_edges))),
+                         y_values=tuple(y_edges) if true_edges else tuple(y - 0.5 for y in range(len(y_edges))),
                          **kwargs)
+        self.true_edges = true_edges
+        self.cell_text = cell_text
         self.x_edges = x_edges
         self.y_edges = y_edges
         self.matrix_values = matrix_values
@@ -836,11 +1109,19 @@ class Histogram2D(PlottableData2D):
         cmap.set_over(color=self.bad_data_color)
         cmap.set_bad(color=self.no_data_color)
 
-        axes_image = axes.imshow(self.matrix_values.swapaxes(0,1), cmap=cmap,
-                                 origin=self.origin,
-                                 interpolation=self.interpolation,
-                                 alpha=self.alpha, aspect=self.aspect,
-                                 vmin=self.vmin, vmax=self.vmax)
+        values = self.matrix_values.swapaxes(0, 1)
+        if self.true_edges:
+            axes_image = axes.pcolormesh(np.asarray(self.x_edges, dtype=float), np.asarray(self.y_edges, dtype=float),
+                                         np.ma.masked_invalid(values), cmap=cmap, alpha=self.alpha,
+                                         vmin=self.vmin, vmax=self.vmax, shading="flat")
+        else:
+            axes_image = axes.imshow(values, cmap=cmap,
+                                     origin=self.origin,
+                                     interpolation=self.interpolation,
+                                     alpha=self.alpha, aspect=self.aspect,
+                                     vmin=self.vmin, vmax=self.vmax)
+        if self.cell_text is not None:
+            self._write_cell_text(axes, axes_image)
         if self.show_cmap_bar:
             plt.colorbar(axes_image, label=self.colormap_label,
                          ticks=list(np.linspace(self.vmin, self.vmax, 5))
@@ -848,6 +1129,22 @@ class Histogram2D(PlottableData2D):
                          fraction=0.1, ax=axes)
         if self.y_label:
             axes.set_ylabel(self.y_label)
+
+    def _write_cell_text(self, axes: _Axes, image) -> None:
+        """Private to render. Write the text of each cell, in black or white according to the color of the cell."""
+        if self.true_edges:
+            x_centers = (np.asarray(self.x_edges[:-1], dtype=float) + np.asarray(self.x_edges[1:], dtype=float)) / 2
+            y_centers = (np.asarray(self.y_edges[:-1], dtype=float) + np.asarray(self.y_edges[1:], dtype=float)) / 2
+        else:
+            x_centers, y_centers = range(self.matrix_values.shape[0]), range(self.matrix_values.shape[1])
+        for (i, j), value in np.ndenumerate(self.matrix_values):
+            text = self.cell_text[i][j]
+            if not text:
+                continue
+            red, green, blue, _ = image.cmap(image.norm(value)) if np.isfinite(value) else (1, 1, 1, 0)
+            axes.text(x_centers[i], y_centers[j], text, ha="center", va="center", fontsize="small",
+                      color="white" if 0.299 * red + 0.587 * green + 0.114 * blue < 0.5 else "black")
+
 
 class TableData(PlottableData2D):
     """Display a 2D table of data.
@@ -941,7 +1238,7 @@ class TableData(PlottableData2D):
                             fontproperties=matplotlib.font_manager.FontProperties(weight='bold'))
 
 
-class PlottableDataXYZ(PlottableData):
+class PlottableDataXYZ(Element):
     """Base class of the elements that draw a numeric z over two continuous numeric columns x and y (a surface, a
     set of contour lines). The (x, y) samples do not need to lie on a grid: scattered samples are triangulated.
 
@@ -1170,7 +1467,7 @@ class ContourData(PlottableDataXYZ):
 
     def __init__(self, x_values: _Values, y_values: _Values, z_values: _Values, levels: int | Iterable[float] = 8,
                  filled: bool = False, label_levels: bool = True, label_format: str = "{:g}", line_width: float = 1.0,
-                 show_points: bool = False, **kwargs) -> None:
+                 show_points: bool = False, line_style: LineStyleType = "solid", **kwargs) -> None:
         """
         :param levels: a number of levels (rounded to "nice" values), or the list of the z values of the levels
         :param filled: if True, the regions between levels are filled with the colors of the colormap, and a
@@ -1187,6 +1484,7 @@ class ContourData(PlottableDataXYZ):
         self.label_levels = label_levels
         self.label_format = label_format
         self.line_width = line_width
+        self.line_style = line_style
         self.show_points = show_points
 
     @property
@@ -1221,7 +1519,8 @@ class ContourData(PlottableDataXYZ):
             else:
                 lines = axes.tricontour(triangulation, z_values, levels=levels,
                                         colors=[self.color if self.color is not None else "C0"],
-                                        linewidths=self.line_width, alpha=1, negative_linestyles="solid")
+                                        linewidths=self.line_width, linestyles=self.line_style, alpha=1,
+                                        negative_linestyles=self.line_style)
             if self.label_levels and len(lines.allsegs) and any(len(segs) for segs in lines.allsegs):
                 labels = axes.clabel(lines, inline=True, fontsize=7, fmt=_LevelFormatter(self.label_format))
                 if self.filled:
@@ -1262,7 +1561,7 @@ def get_local_styles() -> list[str]:
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Rendering of figures from groups of PlottableData instances
+# Rendering of figures from groups of Element instances
 
 matplotlib.use("Agg")
 
@@ -1325,7 +1624,7 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
                          y_tick_list: Sequence | None = None, y_tick_label_list: Sequence | None = None,
                          left_y_label: bool = False,
                          # Additional plottable data
-                         extra_plds: Iterable[PlottableData] = tuple(),
+                         extra_plds: Iterable[Element] = tuple(),
                          # A function called with each of the matplotlib axes (the subplots) once they are drawn
                          modify_axes: Callable[[Axes], object] | None = None,
                          # Groups defined by several columns (see below)
@@ -1344,7 +1643,7 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
                          output_formats: Iterable[str] | None = None, png_dpi: int = 300,
                          deterministic_output: bool = False,
                          **removed_options) -> None:
-    """Render lists of draw.PlottableData instances indexed by group
+    """Render lists of draw.Element instances indexed by group
     name. Each group is rendered in a row (subplot), with a shared X axis.
     Groups can also be combined into a single row (subplot), i.e., rending
     all plottable data into that single subplot.
@@ -1355,7 +1654,7 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
 
     Mandatory parameters:
 
-    :param pds_by_group_name: dictionary of lists of PlottableData instances
+    :param pds_by_group_name: dictionary of lists of Element instances
     :param output_plot_path: path to the file to be created with the plot
     :param column_properties: ColumnProperties instance for the column being plotted
     :param global_x_label: x-axis label shared by all subplots (there can be
@@ -1435,8 +1734,9 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
     :param modify_axes: if not None, a callable that is called with every matplotlib axes of the figure (one per
       group, or the only one if the groups are combined) after everything was drawn and just before saving it, so
       that it can add whatever matplotlib allows (annotations, lines, text). Its figure is `axes.figure`.
-    :param extra_plds: an iterable of additional PlottableData instances to
-      be rendered in all subplots.
+    :param extra_plds: an iterable of additional Element instances to
+      be rendered in all subplots (see :class:`Arrow`, :class:`Text`, :class:`Callout`, :class:`Gap` and
+      :class:`Custom`, among others).
 
     Groups defined by several columns (set by the analyzers when `group_by` has several columns):
 
@@ -1454,7 +1754,7 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
     :param title_y: y position of the title, when displayed. An attempt is made to
       automatically situate it without overlapping with the axes or the legend.
     :param show_legend: if True, legends are added to the plot when one or more
-      PlottableData instances contain a label
+      Element instances contain a label
     :param legend_position: position of the legend (if shown). It can be
       "title" to display it above the plot, or any matplotlib-recognized
       argument to the loc argument of legend().
@@ -1589,6 +1889,7 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
                         modify_axes(group_axes)
 
             _annotate_curves(groupname_axis_tuples, pds_by_group_name)
+            _finish_elements(groupname_axis_tuples, pds_by_group_name, extra_plds)
 
             _save_figure(output_plot_path, output_formats=output_formats, png_dpi=png_dpi,
                          deterministic_output=deterministic_output)
@@ -1631,7 +1932,7 @@ def _render_xyz_figure(pds_by_group_name: _PdsByGroup, output_plot_path: str, gl
                        vertical_margin: float | None = None, show_grid: bool | None = None, grid_alpha: float = 0.6,
                        tick_direction: str = "in", x_tick_list: Sequence | None = None,
                        x_tick_label_list: Sequence | None = None, y_tick_list: Sequence | None = None,
-                       y_tick_label_list: Sequence | None = None, extra_plds: Iterable[PlottableData] = tuple(),
+                       y_tick_label_list: Sequence | None = None, extra_plds: Iterable[Element] = tuple(),
                        modify_axes: Callable[[Axes], object] | None = None,
                        y_labels_by_group_name: Mapping[str, str] | None = None, plot_title: str | None = None,
                        title_y: float | None = None, show_legend: bool = True, legend_position: str | None = None,
@@ -1766,6 +2067,7 @@ def _render_xyz_figure(pds_by_group_name: _PdsByGroup, output_plot_path: str, gl
     if modify_axes is not None:
         for axes in panel_axes:
             modify_axes(axes)
+    _finish_elements(list(axes_of.items()), xyz, extra_plds)
     _save_figure(output_plot_path, output_formats=output_formats, png_dpi=png_dpi,
                  deterministic_output=deterministic_output)
     plt.close(fig)
@@ -1822,7 +2124,7 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
                          x_tick_list: Sequence | None = None, x_tick_label_list: Sequence | None = None,
                          x_tick_label_angle: float | None = 0,
                          y_tick_list: Sequence | None = None, y_tick_label_list: Sequence | None = None,
-                         extra_plds: Iterable[PlottableData] = tuple(),
+                         extra_plds: Iterable[Element] = tuple(),
                          modify_axes: Callable[[Axes], object] | None = None,
                          plot_title: str | None = None, show_legend: bool = True, legend_position: str | None = None,
                          style_list: Sequence[str] | None = ("default",),
@@ -1844,7 +2146,7 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
     panel. `combine_groups`, `group_row_margin`, `left_y_label`, `title_y`, `marker_by_group_name`, `grouped_legend` and
     `row_clusters` are accepted and ignored.
 
-    :param pds_by_panel: dict panel value -> dict group name -> list of PlottableData instances. The panels are
+    :param pds_by_panel: dict panel value -> dict group name -> list of Element instances. The panels are
       drawn in the order of the dictionary, row by row.
     :param facet_column: name of the column that defines the panels (used in the panel titles).
     :param panel_limits: optional dict panel value -> dict with some of the keys x_min, x_max, y_min and y_max,
@@ -1981,6 +2283,7 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
                     modify_axes(axis)
             for axis_tuples, panel_pds in drawn_panels:
                 _annotate_curves(axis_tuples, panel_pds, shared_r=len(drawn_panels) == 1)
+                _finish_elements(axis_tuples, panel_pds, extra_plds)
             _save_figure(output_plot_path, output_formats=output_formats, png_dpi=png_dpi,
                          deterministic_output=deterministic_output)
             plt.close(fig)
@@ -2080,7 +2383,7 @@ def _update_legend_count(legend_column_count: int | None, pds_by_group_name: _Pd
     """Private to render_plds_by_group.
     If None, update the legend_column_count using the ini
     configuration. Update the corresponding attribute
-    of the PlottableData instances.
+    of the Element instances.
     """
     legend_column_count = legend_column_count \
         if legend_column_count is not None \
@@ -2156,7 +2459,7 @@ def _combine_groups(combine_groups: bool, legend_position: str | None, pds_by_gr
                     marker_by_group_name: Mapping[str, MarkerType] | None = None,
                     vary_line_styles: bool = False) -> None:
     """Private to render_plds_by_group.
-    If combine_groups is True, update the PlottableData instances
+    If combine_groups is True, update the Element instances
     so that they can be plotted in the same axes and the legend box
     is marked when requested.
     """
@@ -2357,7 +2660,7 @@ def _get_global_extrema(column_properties: ColumnProperties, pds_by_group_name: 
 
 
 def _render_plottable_data(color_by_group_name: Mapping[str, ColorType] | None, combine_groups: bool,
-                           extra_plds: Iterable[PlottableData], force_monochrome_group: bool,
+                           extra_plds: Iterable[Element], force_monochrome_group: bool,
                            groupname_axis_tuples: list[tuple[str, Axes]], output_plot_path: str,
                            pds_by_group_name: _PdsByGroup) -> None:
     """Private to render_plds_by_group.
@@ -2403,7 +2706,7 @@ def _update_axes(column_properties: ColumnProperties, combine_groups: bool, glob
                  pds_by_group_name: _PdsByGroup, semilog_y_min_bound: float, grid_alpha: float,
                  subgrid_alpha: float) -> None:
     """Private to render_plds_by_group.
-    Update everything about the axes after rendering all PlottableData
+    Update everything about the axes after rendering all elements
     instances.
     """
     # pylint: disable=too-many-arguments,too-many-locals
@@ -2701,12 +3004,28 @@ def _adjust_subplot_position(group_row_margin: float | None, pds_by_group_name: 
         plt.subplots_adjust(hspace=group_row_margin)
 
 
+def _finish_elements(drawn_by_axes: Iterable[tuple[str | None, Axes]], pds_by_group_name: _PdsByGroup,
+                     extra_plds: Iterable[Element]) -> None:
+    """Private to the renderers. Once the figure is complete, call :meth:`Element.finish` for every element of each
+    axes, those that must run after the rest (:class:`Custom`) last."""
+    drawn = {}
+    for group_name, axes in drawn_by_axes:
+        drawn.setdefault(id(axes), (axes, []))[1].extend(
+            (group_name, pld) for pld in pds_by_group_name.get(group_name, []))
+    extra_plds = list(extra_plds)
+    for axes, items in drawn.values():
+        plt.sca(axes)
+        for after_all in (False, True):
+            for pld in [*(pld for _, pld in items), *extra_plds]:
+                if pld.after_all == after_all:
+                    pld.finish(axes, items)
+
+
 def _annotate_curves(groupname_axis_tuples: list[tuple[str, Axes]], pds_by_group_name: _PdsByGroup,
                      shared_r: bool = True) -> None:
-    """Private to the renderers. Write in each axes, once its limits are final, what its curves ask for: the
-    correlation of the linear fits (attribute `fit_r`) and how high go the curves that the upper y limit cuts
-    (attribute `report_clipping`). shared_r is False if the legend of the figure is shared by plots that each have
-    their own fits."""
+    """Private to the renderers. Write in each axes, once its limits are final, the correlation of the linear fits
+    that ask for it (attribute `fit_r`). shared_r is False if the legend of the figure is shared by plots that each
+    have their own fits."""
     drawn = {}
     for group_name, axes in groupname_axis_tuples:
         drawn.setdefault(id(axes), (axes, []))[1].extend(
@@ -2715,7 +3034,6 @@ def _annotate_curves(groupname_axis_tuples: list[tuple[str, Axes]], pds_by_group
     with np.errstate(all="ignore"):
         for axes, items in drawn.values():
             _write_correlations(axes, items, shared_r)
-            _write_clipped_maxima(axes, items)
 
 
 def _axes_fraction(axes: Axes, x_values: np.ndarray, y_values: np.ndarray) -> np.ndarray:
@@ -2724,7 +3042,7 @@ def _axes_fraction(axes: Axes, x_values: np.ndarray, y_values: np.ndarray) -> np
     return axes.transAxes.inverted().transform(axes.transData.transform(points))
 
 
-def _write_correlations(axes: Axes, items: list[tuple[str, PlottableData]], in_shared: bool) -> None:
+def _write_correlations(axes: Axes, items: list[tuple[str, Element]], in_shared: bool) -> None:
     """Private to _annotate_curves. Add the "r = ..." of the linear fits that ask for it (attribute `show_r`) to the
     legend. With in_shared, the legend entries of the groups get it (there is one value per group); otherwise, or if
     there is no such entry, the axes get a legend of their own with a line per fit."""
@@ -2747,44 +3065,6 @@ def _write_correlations(axes: Axes, items: list[tuple[str, PlottableData]], in_s
     legend.set_zorder(5)
     if previous is not None:
         axes.add_artist(previous)
-
-
-def _write_clipped_maxima(axes: Axes, items: list[tuple[str, PlottableData]]) -> None:
-    """Private to _annotate_curves. For each curve that goes above the axes, a small note at the top, where it
-    leaves them, with the highest value that it reaches."""
-    x_low, x_high = sorted(axes.get_xlim())
-    y_low, y_high = sorted(axes.get_ylim())
-    notes = []
-    for _, pld in items:
-        if not getattr(pld, "report_clipping", False):
-            continue
-        x_values = np.asarray(pld.x_values, dtype=float)
-        y_values = np.asarray(pld.y_values, dtype=float)
-        shown = np.isfinite(x_values) & np.isfinite(y_values) & (x_values >= x_low) & (x_values <= x_high)
-        x_values, y_values = x_values[shown], y_values[shown]
-        above = np.flatnonzero(y_values > y_high + 1e-9 * (y_high - y_low))
-        if not len(above):
-            continue
-        first = above[0]
-        x_position = x_values[first]
-        # The note goes beside the curve: left of one that rises into the top, right of the others
-        rising = first > 0
-        if first > 0:
-            # Where the segment crosses the top
-            fraction = (y_high - y_values[first - 1]) / (y_values[first] - y_values[first - 1])
-            x_position = x_values[first - 1] + fraction * (x_values[first] - x_values[first - 1])
-        top = float(y_values.max())
-        notes.append((float(_axes_fraction(axes, [x_position], [y_high])[0, 0]),
-                      f"{top:.0f}" if 1000 <= abs(top) < 1e7 else f"{top:.3g}", pld.color, rising))
-    levels = []  # x position of the last note of each line of notes
-    for x_position, text, color, rising in sorted(notes, key=lambda note: note[0]):
-        level = next((i for i, last in enumerate(levels) if x_position - last >= 0.17), len(levels))
-        levels[level:level + 1] = [x_position]
-        left_of_curve = x_position > 0.85 or (rising and x_position > 0.15)
-        axes.annotate(f"\u2191 {text}", xy=(x_position, 1), xycoords="axes fraction",
-                      xytext=(-5 if left_of_curve else 5, -3 - 11 * level), textcoords="offset points", va="top",
-                      ha="right" if left_of_curve else "left", fontsize="x-small", color=color if color is not None else "black", zorder=5,
-                      bbox=dict(boxstyle="square,pad=0.15", facecolor=(1, 1, 1, 0.8), edgecolor="none"))
 
 
 def _save_figure(output_plot_path: str, output_formats: Iterable[str] | None = None, png_dpi: int = 300,

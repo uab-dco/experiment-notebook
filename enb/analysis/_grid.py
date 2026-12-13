@@ -402,6 +402,13 @@ def render_grid(job: PlotJob) -> None:
         for position, tuples in drawn.items():
             pds = {name: cells[position].job.pds_by_group_name.get(name, []) for name, _ in tuples}
             draw._annotate_curves(tuples, pds, shared_r=len(with_r) == 1 and cells[position].grouped)
+            draw._finish_elements(tuples, pds, cells[position].job.extra_plds)
+        for position, cell in cells.items():
+            if position not in drawn:
+                extra_plds = cell.extra_plds if cell.job is None else cell.job.extra_plds
+                pds = {} if cell.job is None else cell.job.pds_by_group_name
+                draw._finish_elements([(name, axes[position]) for name in pds] or [(None, axes[position])], pds,
+                                      extra_plds)
         _center_labels(fig, labels, cells, axes)
 
         draw._save_figure(job.output_path, output_formats=config.output_formats, png_dpi=config.png_dpi,

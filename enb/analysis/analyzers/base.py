@@ -1572,7 +1572,7 @@ class AnalyzerSummary(enb.tables.SummaryTable):
     def compute_plottable_data_one_case(self, *args, **kwargs):
         """Column-setting function (after "partialing"-out "column_selection"
         and "render_mode"), that computes the list of
-        draw.PlottableData instances that represent one group,
+        draw.Element instances that represent one group,
         one target column and one render mode.
 
         Subclasses must implement this method.
@@ -1592,7 +1592,7 @@ class AnalyzerSummary(enb.tables.SummaryTable):
         raise SyntaxError(
             f"Subclasses must implement this method, "
             f"which should set row[_column_name] "
-            f"to a list of enb.analysis.draw.PlottableData instances. "
+            f"to a list of enb.analysis.draw.Element instances. "
             f"{self.__class__.__name__} did not "
             f"(group_label={group_label}, "
             f"column_selection={repr(column_selection)}, "

@@ -73,15 +73,15 @@ class ScalarNumeric2DAnalyzer(ScalarNumericAnalyzer):
 
         if render_mode == "colormap":
             for group_name, plds in column_kwargs["pds_by_group_name"].items():
-                # p and pd are PlottableData instances
+                # p and pd are Element instances
                 for plottable_data in (pld for pld in plds if
-                                       isinstance(pld, draw.Histogram2D)):
+                                       isinstance(pld, draw.MatrixData)):
                     plottable_data.colormap_label = _column_label(column_to_properties, column_selection[2])
 
             histogram_pds = list(
                 p for group_name, plds in
                 column_kwargs["pds_by_group_name"].items()
-                for p in plds if isinstance(p, draw.Histogram2D))
+                for p in plds if isinstance(p, draw.MatrixData))
             assert histogram_pds
 
             h2d = histogram_pds[0]
@@ -138,7 +138,7 @@ class ScalarNumeric2DAnalyzer(ScalarNumericAnalyzer):
                     "pds_by_group_name"].items():
                     for plottable_data in (p for p in pds
                                            if isinstance(p,
-                                                         draw.Histogram2D)):
+                                                         draw.MatrixData)):
                         plottable_data.colormap_label = \
                             f"{plottable_data.colormap_label}" \
                             + (
@@ -239,7 +239,7 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
 
     def compute_plottable_data_one_case(self, *args, **kwargs):
         """Column-setting function that computes a list of
-        `enb.analysis.draw.PlottableData elements` for this case (group, column,
+        `enb.analysis.draw.Element elements` for this case (group, column,
         render_mode).
 
         See `enb.analysis.AnalyzerSummary.compute_plottable_data_one_case`
@@ -251,7 +251,7 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
         raise ValueError(f"Invalid render mode {kwargs['render_mode']}")
 
     def compute_colormap_plottable_one_case(self, *args, **kwargs):
-        """Compute the list of `enb.analysis.draw.PlottableData elements` for
+        """Compute the list of `enb.analysis.draw.Element elements` for
         a single render mode.
         """
         # pylint: disable=too-many-locals
@@ -293,7 +293,7 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
         except (TypeError, KeyError):
             vmax = None
 
-        row[_column_name] = [draw.Histogram2D(
+        row[_column_name] = [draw.MatrixData(
             x_edges=x_edges, y_edges=y_edges, matrix_values=histogram,
             colormap_label=data_column_label,
             vmin=vmin,

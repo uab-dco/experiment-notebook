@@ -43,41 +43,36 @@ class TestLineSets(unittest.TestCase):
 
     def test_vertical_lines_span_the_axes_with_the_given_style(self):
         _, axes = axes_of_size()
-        P.VerticalLines([10, 20, 30], color="red", line_style=":", line_width=2, alpha=0.5, zorder=7).render(axes)
-        collection = axes.collections[-1]
-        segments = display_segments(axes, collection)
-        self.assertEqual(len(segments), 3)
-        bottom, top = axes.transAxes.transform((0, 0))[1], axes.transAxes.transform((0, 1))[1]
-        for position, segment in zip((10, 20, 30), segments):
-            self.assertAlmostEqual(segment[0][0], axes.transData.transform((position, 0))[0])
-            self.assertAlmostEqual(segment[0][1], bottom)
-            self.assertAlmostEqual(segment[1][1], top)
-        self.assertEqual(list(collection.get_linewidths()), [2])
-        self.assertEqual(matplotlib.colors.to_hex(collection.get_colors()[0]), "#ff0000")
-        self.assertEqual(collection.get_alpha(), 0.5)
-        self.assertEqual(collection.get_zorder(), 7)
+        P.VerticalLine([10, 20, 30], color="red", line_style=":", line_width=2, alpha=0.5, zorder=7).render(axes)
+        self.assertEqual(len(axes.lines), 3)
+        for position, line in zip((10, 20, 30), axes.lines):
+            self.assertEqual(list(line.get_xdata()), [position] * 2)
+            self.assertEqual(list(line.get_ydata()), [0, 1])
+            self.assertEqual(line.get_linewidth(), 2)
+            self.assertEqual(line.get_linestyle(), ":")
+            self.assertEqual(matplotlib.colors.to_hex(line.get_color()), "#ff0000")
+            self.assertEqual(line.get_alpha(), 0.5)
+            self.assertEqual(line.get_zorder(), 7)
 
     def test_vertical_lines_part_of_the_height(self):
         _, axes = axes_of_size()
-        P.VerticalLines([10], ymin=0.25, ymax=0.75).render(axes)
-        segment = display_segments(axes, axes.collections[-1])[0]
-        self.assertAlmostEqual(segment[0][1], axes.transAxes.transform((0, 0.25))[1])
-        self.assertAlmostEqual(segment[1][1], axes.transAxes.transform((0, 0.75))[1])
+        P.VerticalLine(10, ymin=0.25, ymax=0.75).render(axes)
+        self.assertEqual(list(axes.lines[-1].get_ydata()), [0.25, 0.75])
 
     def test_horizontal_lines(self):
         _, axes = axes_of_size()
-        P.HorizontalLines([2, 5], xmin=0.1, xmax=0.9, line_style="--").render(axes)
-        segments = display_segments(axes, axes.collections[-1])
-        self.assertEqual(len(segments), 2)
-        for position, segment in zip((2, 5), segments):
-            self.assertAlmostEqual(segment[0][1], axes.transData.transform((0, position))[1])
-            self.assertAlmostEqual(segment[0][0], axes.transAxes.transform((0.1, 0))[0])
-            self.assertAlmostEqual(segment[1][0], axes.transAxes.transform((0.9, 0))[0])
+        P.HorizontalLine([2, 5], xmin=0.1, xmax=0.9, line_style="--").render(axes)
+        self.assertEqual(len(axes.lines), 2)
+        for position, line in zip((2, 5), axes.lines):
+            self.assertEqual(list(line.get_ydata()), [position] * 2)
+            self.assertEqual(list(line.get_xdata()), [0.1, 0.9])
+            self.assertEqual(line.get_linestyle(), "--")
 
     def test_no_positions(self):
         _, axes = axes_of_size()
-        P.VerticalLines([]).render(axes)
-        P.HorizontalLines([]).render(axes)
+        P.VerticalLine([]).render(axes)
+        P.HorizontalLine([]).render(axes)
+        self.assertEqual(len(axes.lines), 0)
 
 
 class TestAxisTicks(unittest.TestCase):
@@ -171,8 +166,8 @@ class TestThroughTheAnalyzer(unittest.TestCase):
         return analyzer
 
     def test_all_the_options_reach_the_figure(self):
-        extras = [P.VerticalLines([-6, -3], line_style=":", color="#999999"),
-                  P.VerticalLines([-4], line_style="--", color="#444444", line_width=0.8),
+        extras = [P.VerticalLine([-6, -3], line_style=":", color="#999999"),
+                  P.VerticalLine([-4], line_style="--", color="#444444", line_width=0.8),
                   P.AxisTicks([-7, 0], 0.07, line_width=1.4, zorder=4)]
         colors = {"geometric": "#2a78d6", "laplacian": "#eb6834"}
         analyzer = self.analyzer()
