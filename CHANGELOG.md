@@ -2,10 +2,26 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
-- **New (`enb run` clusters: missing nodes join again):** a node that is off at the start, rebooted, unreachable or
-  cannot be set up no longer stops `enb run` nor is left out: while the stage runs it is tried again every
-  `ray_rejoin_seconds` (new option, 60; 0: once per stage), and the nodes that joined are checked so that drops are
-  noticed. Nothing is printed while a stage runs: the progress box shows the state of each missing node (`-v` or `-vv`).
+- **BREAKING CHANGE (a failed row no longer raises):** when a column function raises (or does not set its value), the
+  other rows of all chunks are computed and saved, and `get_df` returns the table without the failed rows instead of
+  raising `ColumnFailedError`. A script with failed rows makes no plots, summaries nor reports, lists the failed rows
+  at the end and exits with status 1 (so `enb run` stops before the next stage); running it again computes only those
+  rows. New: `enb.tables.failed_rows()`, `has_failed_rows()` and `forget_failed_rows()` (for interactive sessions,
+  where failed rows are not tried again until then). Before, the good rows of the failing chunk were lost.
+- **Fix (rows lost with their worker or node):** a worker process that died (e.g., killed for using too much memory)
+  left the table waiting forever. Now the row is computed again, locally and with ray (where enb, not ray's retry
+  limit, does it), and fails for good when it is lost more than 3 times within 12 hours.
+- **BREAKING CHANGE (`enb run` clusters: the project is mounted, not copied):** each node mounts the head's project
+  folder, read and write, with sshfs in `~/.config/enb/mounts/` (`rsync` and `dpipe`/`vde2` are not needed anymore;
+  `sshfs` is now needed in every node). Nothing else is mounted from the head: links that point outside the project are
+  resolved in the node's own filesystem, so each node needs its copy of the linked data that it uses. The copies that
+  earlier versions left in `~/.config/enb/remote/` of the nodes can be removed by hand.
+- **New (`enb run` clusters: nodes are checked before the first stage):** a node that answers but is set up wrong stops
+  the run before any stage, with the reason; one that does not answer is left out and retried.
+- **New (`enb run` clusters: missing nodes join again):** a node that is off at the start, rebooted or unreachable,
+  or that breaks during a stage, no longer stops `enb run` nor is left out: it is tried again after
+  `ray_rejoin_seconds` (new option, 60; 0: once per stage), a wait that doubles up to 30 minutes. Whether a node is
+  still there is what ray tells the head. Nothing is printed while a stage runs: the progress box shows the state of each missing node (`-v` or `-vv`).
   `TableProgress.nodes` now has one dict per node of the cluster CSV, also the missing ones, with `state`, `since`,
   `error`, `next_retry`, `rows`, `failed_rows` and `row_seconds` besides what it had. ssh connections and the other
   commands of `enb run` have time limits.

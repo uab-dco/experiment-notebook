@@ -99,6 +99,9 @@ class DeflateExperiment(enb.Experiment):
 - `analysis.transform("name", fn)` registers a DataFrame -> DataFrame function; plots select it with
   `transform="name"` (or a list of names). `enb.Analysis(experiment, style="ieee")` sets the style of every plot;
   `enb.Analysis(df=...)` plots any DataFrame.
+- A row whose column function raises does not stop the others: they are all computed and saved, but then no plots
+  or summaries are made, and the script ends listing the failed rows, with status 1. Fix the cause and run again: only
+  those rows are computed. `enb.tables.failed_rows()` lists them.
 - What was declared runs when the script ends normally (a plot that fails then makes the script exit with status 1);
   `enb.run_stage()` runs it earlier, e.g. before other code that needs the figures.
 - `experiment.get_df()` returns the table at any point; the analysis then reuses it instead of computing it again.

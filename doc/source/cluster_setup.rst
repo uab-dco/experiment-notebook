@@ -16,11 +16,11 @@ What it gives you
   and decides what is computed where. The other computers (the *nodes*) join the head while the stage runs, and
   are removed when it ends.
 - **Computers can come and go.** A node that is off at the start, is rebooted or loses the connection is joined again
-  while the stage runs (see `Missing nodes`_).
-- **No manual setup of the nodes** besides ``ssh`` and a container engine: |enb| sends the container image, copies the
-  code of the project and starts everything. The Python and the libraries of the nodes do not matter.
-- **Results stay in the project folder of the head.** Only the head writes ``persistence/``, ``plots/`` and
-  ``analysis/``, so the project is as it would be after a run on one computer, and running again resumes it.
+  while the stage runs (see `Missing nodes`_), and the rows it was computing are computed again.
+- **Little manual setup of the nodes**: ``ssh``, a container engine and ``sshfs``. |enb| sends the container image,
+  mounts the project folder and starts everything. The Python and the libraries of the nodes do not matter.
+- **There is only one project folder**, that of the head: the nodes mount it. Results are stored there as they would
+  be after a run on one computer, and running again resumes it.
 - **You see every computer.** With the information level (``-vv``) the progress box has one line per computer, the
   head and each node, with its jobs, CPU, RAM, swap and disk, and the rows it computed (see :doc:`experiments`).
 
@@ -31,11 +31,9 @@ In the head (the computer where you run ``enb run``):
 
 - Linux or MacOS (``ray`` is not supported on Windows), and what ``enb run`` needs anyway: podman (rootless is enough)
   or docker.
-- ``ssh`` and ``rsync``.
+- ``ssh`` and the sftp server of openssh (package ``openssh-sftp-server``).
 - ``ray`` listed in the ``dependencies.txt`` of the project, so that it is in the container image (|enb| warns that
   ``ray`` cannot be found otherwise).
-- Only if some data has to be mounted in the nodes (see `Data in the nodes`_): ``dpipe`` (package ``vde2``) and
-  the sftp server of openssh.
 
 In each node:
 
@@ -43,18 +41,19 @@ In each node:
   ssh with ``BatchMode=yes`` and passes only the address: the host name, port, user and key are what your
   ``~/.ssh/config`` says for that address (use a ``Host`` alias). If your key has a passphrase, unlock it (or your ssh
   agent) before running; |enb| never unlocks anything.
-- ``rsync`` (to receive the code of the project).
 - podman (rootless is enough) or docker. By default |enb| uses the podman of the node and, if it has none, its docker;
   the ``engine`` column selects another.
-- ``sshfs`` (package ``sshfs``), only for the read-only mounts of `Data in the nodes`_.
+- ``sshfs`` (package ``sshfs``), to mount the project of the head. With docker, also ``user_allow_other`` in
+  ``/etc/fuse.conf`` (the docker daemon has to read the mount).
+- The data that the project links to outside its folder, if the node needs it (see `Data in the nodes`_).
 - The ray ports open between the head and the node, in both directions (see `Firewall`_).
 
-The nodes do **not** need |enb|, Python, the datasets (see below) or the project in any particular place: they run the
-same image as the head, and |enb| copies the code of the project, without ``.git``, ``run/``, ``persistence/``,
-``plots/`` and ``analysis/``, into ``~/.config/enb/remote/<project path>/`` of the node, which the container sees as
-``/work``, as in the head. If the node does not have the image (or has another version of it), |enb| sends it with
-``<engine> save | ssh <address> <engine> load``; the image it replaces is removed. If the ``image`` column names an
-image, that image of the node is used instead and nothing is sent.
+The nodes do **not** need |enb|, Python or a copy of the project: they run the same image as the head, and |enb|
+mounts the project folder of the head, read and write, with ``sshfs`` in ``~/.config/enb/mounts/<project path>/`` of
+the node, which the container sees as ``/work``, as in the head. The head starts that connection, so the node does not
+need to be able to ``ssh`` to the head. If the node does not have the image (or has another version of it), |enb|
+sends it with ``<engine> save | ssh <address> <engine> load``; the image it replaces is removed. If the ``image``
+column names an image, that image of the node is used instead and nothing is sent.
 
 The cluster CSV
 ---------------
@@ -143,15 +142,21 @@ level, see :doc:`command_line_interface`).
 What happens
 ++++++++++++
 
-1. The stage starts in a container of the head, with host networking, which is the ray head.
-2. At the same time, and for every node on its own, |enb| checks it (``ssh <address> true`` and the container engine),
-   sends the image if needed and copies the code of the project.
-3. When the head accepts connections, |enb| mounts the data that the node lacks and starts the same image, with host
-   networking, in a container of the node (``ray start --address <head ip>:<ray port>``). Before computing rows, the
-   head waits for the nodes that are being set up (up to 5 minutes; a node that does not answer is only waited for a
-   few seconds) and shows the nodes and CPUs of the cluster with ``-v``.
-4. While the stage runs, |enb| watches the nodes and joins again those that are missing (see `Missing nodes`_).
-5. When the stage ends, the containers of the nodes are removed. The next stage starts them again.
+1. After the image is built, and before the first stage, |enb| checks every node: it connects to it, sends the image,
+   mounts the project, looks for the data it needs and starts a container that reads the project and reaches the head.
+   A node that does not answer (off, unreachable) is left out for the moment and the run starts without it. A node
+   that answers but is set up wrong (``ssh`` refuses the connection, there is no container engine or ``sshfs``, the
+   image cannot be sent, the project cannot be mounted, needed data is missing, the head cannot be reached...) **stops
+   the run before the first stage**, with a message that tells what is wrong.
+2. The stage starts in a container of the head, with host networking, which is the ray head.
+3. At the same time, and for every node on its own, |enb| sends the image if needed, mounts the project and, when the
+   head accepts connections, starts the same image, with host networking, in a container of the node
+   (``ray start --address <head ip>:<ray port>``). Before computing rows, the head waits for the nodes that are being
+   set up (up to 5 minutes; a node that does not answer is only waited for a few seconds) and shows the nodes and CPUs
+   of the cluster with ``-v``.
+4. While the stage runs, |enb| joins again the nodes that are missing (see `Missing nodes`_).
+5. When the stage ends, the containers of the nodes are removed and the project is unmounted. The next stage starts
+   them again.
 
 The rows are sent to the least used computer, so every node works from the start. Parallelism applies to the rows
 computed by |Table| subclasses (``get_df``), as on one computer. With ``-vv`` the progress box shows one line per
@@ -159,29 +164,30 @@ computer, labeled with the hostname of the head and the ``address`` of each node
 tells how many rows that computer computed and its share, to compare the computers (see
 :ref:`live-progress-and-reports`).
 
-With ``--dry-run`` nothing is run: |enb| prints the ssh, rsync and container commands it would run, the dataset filter of
+With ``--dry-run`` nothing is run: |enb| prints the ssh, sshfs and container commands it would run, the dataset filter of
 each node (if there are filters) and the firewall commands described below.
 
 Missing nodes
 +++++++++++++
 
-No node is required: the stage runs with the computers that can take part at each moment, at least the head (unless
-``--ray_head_cpus 0``, in which case the rows wait for a node).
+No node is required: once the run has started, the stage runs with the computers that can take part at each moment,
+at least the head (unless ``--ray_head_cpus 0``, in which case the rows wait for a node).
 
-- A node that is off, unreachable or cannot be set up does not stop ``enb run``. While the stage runs, it is tried
-  again every 60 seconds: change it with ``--ray_rejoin_seconds`` (``ray_rejoin_seconds`` in an ``enb.ini``);
-  ``0`` tries each node only once per stage.
-- A node that joined is checked every 15 seconds. It is taken as missing if its container is gone (e.g. it was
-  rebooted), if the data mounted from the head is lost, or if ``ssh`` fails twice in a row. If only ``ssh`` was lost
-  and the container is still there when it is back, it is not restarted.
-- A node that comes back gets everything it got the first time: image, code, token, data mounts (dead ones are
-  removed first) and a new ray container. The code is copied as it is then, so do not edit it while a stage runs.
-- The rows that were running on a lost node are computed again by ray on another computer. Ray retries each row a
-  limited number of times (3 by default): a row whose computer is lost more times than that fails.
-- Nothing is printed about it while the stage runs. The progress box shows it: below the head, one line for every node
-  of the file that is missing, with its state, for how long, the rows it computed, when it is tried again and the
-  last error. This also happens with ``-v``, where the nodes that work have no line. Without ``-v`` there is no
-  progress box, and so nothing tells that a node is missing.
+- A node that is off or unreachable, or that breaks or turns out to be set up wrong while a stage runs, is left out
+  and tried again: first after 60 seconds, a wait that doubles with each failure up to 30 minutes, and starts over
+  once the node has joined. Change the first wait with ``--ray_rejoin_seconds`` (``ray_rejoin_seconds`` in an
+  ``enb.ini``); ``0`` tries each node only once per stage.
+- Whether a node that joined is still there is what ray tells the head: |enb| asks nothing to the node. It is also
+  taken as missing if the connection that serves its project mount ends.
+- A node that comes back gets everything it got the first time: image, project mount (what a reboot or a lost
+  connection left mounted is unmounted first), token and a new ray container.
+- The rows that were running on a lost node (or on a worker process that died, e.g. killed for using too much memory,
+  also on one computer) are computed again. A row that is lost more than 3 times within 12 hours fails (see
+  `Failed rows`_).
+- Nothing is printed about a missing node while the stage runs. The progress box shows it: below the head, one line
+  for every node of the file that is missing, with its state, for how long, the rows it computed, when it is tried
+  again and the last error. This also happens with ``-v``, where the nodes that work have no line. Without ``-v``
+  there is no progress box, and so nothing tells that a node is missing.
 
 .. code-block:: text
 
@@ -201,11 +207,24 @@ The states are:
     It cannot be reached, or it stopped being part of the cluster.
 
 ``error``
-    There is something to fix: ``ssh`` refuses the connection, there is no container engine, the image or the code
-    cannot be copied, the ray container stops at once... It is retried too, so it joins once fixed.
+    There is something to fix: ``ssh`` refuses the connection, there is no container engine, the image cannot be sent,
+    the project cannot be mounted, needed data is missing, the ray container stops at once or never joins... It is
+    retried too, so it joins once fixed.
 
-If ray still has a node that |enb| cannot reach, its bars are shown, with that line below them. The line is also shown
-below a node that joined if some data could not be mounted in it: the rows that read it will fail there.
+Failed rows
++++++++++++
+
+A row fails when a column function raises an exception (or does not set its value), or when it is lost more than 3
+times within 12 hours. This is so with and without a cluster:
+
+- The other rows are computed, in all chunks, and every good row is saved.
+- The stage goes on computing its tables, but makes **no plots and no summaries** (their data would be incomplete and
+  misleading). ``get_df`` returns the table without the failed rows.
+- The script ends with the list of failed rows and a failing exit status, so ``enb run`` stops before the next stage.
+- Running again computes only the failed rows.
+
+Note that a table computed from another one that has failed rows (e.g., one that averages it) is computed from the
+rows that there are: compute it again (``-f``) once the failed rows are fixed.
 
 Failures and stopping
 +++++++++++++++++++++
@@ -213,32 +232,42 @@ Failures and stopping
 - If the stage fails, ``enb run`` reports the status and stops, and the containers of the nodes are removed.
 - To stop, press Ctrl-C once, as with one computer: the stage ends, what was already saved is kept, and the
   containers of the nodes are removed. A second Ctrl-C forces the exit. Running again resumes the work.
-- Removing the containers is attempted in the nodes that answer; one that does not answer then is left as it is
-  (its container stops when it cannot reach the head, and the next run replaces it).
+- Removing the containers and unmounting the project is attempted in the nodes that answer; one that does not answer
+  then is left as it is (its container stops when it cannot reach the head, and the next run replaces it and unmounts
+  what is left).
 - Do not start two ``enb run`` of the same project at once. If a run was killed and left a container in a node
   (named ``enb-ray`` followed by the project path), the next run replaces it.
+
+The project in the nodes
+------------------------
+
+The nodes read and write the **live project folder** of the head, through the network: there is no copy of the code
+taken when the run starts, so **do not edit the scripts while a stage runs** (a node that joins later would run other
+code than the rest). The containers of the nodes do not write ``__pycache__`` files in it.
+
+.. warning::
+
+    While a stage runs, ``~/.config/enb/mounts/<project path>/`` of a node **is** the project folder of the head:
+    removing files there removes them in the head. |enb| never removes anything there; it only unmounts it.
+
+Earlier versions copied the code into ``~/.config/enb/remote/`` of the nodes. Those copies are not used nor removed
+anymore: delete them by hand if you wish.
 
 Data in the nodes
 -----------------
 
-Stages usually read the data from a folder outside the project, which the project has as a symbolic link
-(for instance ``datasets/corpus1`` pointing to ``/data/corpus1``). |enb| mounts the targets of those links in the
-containers at the same path (see :doc:`running_stages`). In a node, for each of them:
+Data in the project folder is read through the mount, over the network. Stages usually read big data from a folder
+outside the project, which the project has as a symbolic link (for instance ``datasets/corpus1`` pointing to
+``/data/corpus1``; see :doc:`running_stages`). Such a link is **resolved in the node's own filesystem**: the folder
+of the node at that path is mounted in its container. So each node needs its own copy (or a mount of yours) of the
+linked data that it uses. Nothing else is mounted from the head.
 
-- If the path **exists in the node** (e.g. a copy of the data at ``/data/corpus1``), it is used as it is. This is
-  the best choice for big datasets: nothing travels over the network, and a node can hold only a part of the data if its
-  ``datasets`` filter says so.
-- If it does **not exist**, the head makes it available there read only, with ``sshfs``, started from the head through
-  ``dpipe`` (so the node does not need to be able to ssh to the head), and cached in the RAM of the node. Every
-  file is then read through the network.
+A node that lacks a linked folder that it needs is set up wrong. A node with a ``datasets`` filter does not need a
+folder whose dataset entries all are excluded by its filter (with cohort filters, every linked folder is needed).
 
-The ``persistence/`` folder of the project is always mounted that way in the nodes, read only, as ``/work/persistence``,
-so rows can read the tables written by earlier stages; the head is the only writer. The nodes see the tables as they
-are when they read them, so do not change a table that the rows read while a stage runs. ``analysis/`` and
-``plots/`` are neither copied nor mounted: if the rows read them, put those files in a place that every node has.
-
-Beware of writing big files from the rows: what a node writes inside the project folder is not sent to the head.
-Rows should return their results, and the head stores them.
+The same applies to ``persistence/``, ``plots/`` and ``analysis/``: inside the project they are those of the head; as
+links to folders outside, the nodes resolve them in their own filesystem, so keep ``persistence/`` inside the project
+if the rows read tables of earlier stages.
 
 Firewall
 --------
@@ -280,11 +309,28 @@ These are the messages of |enb|, and what to do. Those about a node are shown in
 ``Neither podman nor docker can be run`` / ``The container engine <engine> cannot be run ...``
     Install one in the node (rootless podman needs no root to run), or fix the ``engine`` column.
 
-``Cannot copy the project with rsync``
-    Check that ``rsync`` is installed in the node and that the user can write in its home folder.
+``sshfs cannot be run`` / ``Cannot mount the project ... with sshfs`` / ``Cannot create the mount point``
+    Install ``sshfs`` in the node, and check that its user can use FUSE (with docker, ``user_allow_other`` in
+    ``/etc/fuse.conf``).
+
+``Something is still mounted in ~/.config/enb/mounts/...``
+    A previous mount could not be removed: unmount it in the node with ``fusermount3 -u <folder>``. Never delete what
+    is inside.
+
+``... is not in <node>: the project links to it and the node needs it``
+    Put the data in the node at that path, or restrict the node with the ``datasets`` column.
+
+``A container of <node> cannot run the image with the project mounted and reach the head``
+    The message shows the output of the container. Check the `Firewall`_ if the connection to the head timed out.
+
+``The sftp server of openssh is needed in this computer``
+    Install it in the head (package ``openssh-sftp-server``).
 
 ``Cannot send the image`` or ``The image ... does not exist locally``
     The image is sent from the head; run ``enb run`` once on the head to build it, or check the disk space of the node.
+
+``enb run: nothing was run. Fix <node> ...``
+    A node is set up wrong (the messages above it tell what). Fix it, or remove it from the cluster file.
 
 ``The cluster file ... has no column(s) ...``, ``... has a row (...) without a value for ...``, ``Invalid node_ip ...``, ``... has the same node_ip in several rows``
     The file does not follow `The cluster CSV`_.
@@ -320,9 +366,6 @@ These are the messages of |enb|, and what to do. Those about a node are shown in
 ``No node of the cluster can run the dataset entry ...``
     With ``--ray_head_cpus 0``, some dataset entry matches the ``datasets`` filter of no node, and would wait forever.
 
-``rows that read ... will fail: dpipe (package vde2) and the sftp server of openssh are needed in this host`` / ``rows that read ... will fail: Cannot mount ... with sshfs``
-    Install those in the head, and ``sshfs`` in the node (or put the data in the node, at the same path).
-
 ``'ray' could not be found in the path``
     Add ``ray`` to the ``dependencies.txt`` of the project and run again.
 
@@ -341,7 +384,7 @@ option ``no_remote_mount_needed``) is gone. To move your cluster:
 2. Move the ssh user, port and key of each node to ``~/.ssh/config`` under a ``Host`` alias, and use it as ``address``.
 3. Remove ``ssh_user``, ``ssh_port``, ``local_ssh_file``, ``head_ip``, ``node_interface`` and ``head_interface`` from
    the CSV, and add a row for the head with its ``node_ip``. The same file now works in every computer.
-4. Nodes no longer need |enb|, Python or ``ray`` installed: only ssh, rsync and podman or docker. The ray ports no longer
+4. Nodes no longer need |enb|, Python or ``ray`` installed: only ssh, sshfs and podman or docker. The ray ports no longer
    need to be open to everybody: allow the head and the nodes to reach each other with the commands that ``enb run``
    prints.
 5. Run ``enb run <stage> --ssh_csv cluster.csv`` (or set ``ssh_cluster_csv_path`` in the ``enb.ini``).

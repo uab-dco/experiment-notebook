@@ -530,7 +530,8 @@ class RayOptions:
     @OptionsBase.property(type=float)
     def ray_rejoin_seconds(self, value) -> float:
         """While a stage of a cluster run by `enb run` runs, a missing node (off, rebooted, unreachable or whose setup
-        failed) is tried again every this many seconds. 0: each node is only tried once per stage.
+        failed) is tried again after this many seconds, a wait that doubles with each failure up to 30 minutes.
+        0: each node is only tried once per stage.
         """
         value = float(value)
         if value < 0:

@@ -115,7 +115,7 @@ every selected stage, so any |enb| option can be given there:
    * - Option of ``enb run``
      - Meaning
    * - ``--dry-run``
-     - Only show the container commands that would be run (and, with a cluster, the ssh, rsync and firewall
+     - Only show the container commands that would be run (and, with a cluster, the ssh, sshfs and firewall
        commands).
    * - ``--engine E``
      - Container engine: ``podman`` (rootless is enough) or ``docker``. By default, podman if found, then docker.
