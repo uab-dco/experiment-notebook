@@ -2,6 +2,8 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Fix (wrong statistics):** a group with exactly two distinct values was summarized as if it were constant (e.g. the
+  average of 30, 40, 30, 40 was 30, with std 0). Earlier releases have this bug too: regenerate such analyses.
 - **Several plots in one figure:** `enb.analysis.Grid([[a, b], [c, d]], name=None, x_label=None, y_label=None)` draws
   ordinary plot specs in that arrangement, with one legend, shared axis labels written once and axes shared by columns
   with the same x and rows with the same y. `enb.analysis.Image("column")` shows a picture (an image path or an array)
