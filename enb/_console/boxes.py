@@ -141,6 +141,8 @@ def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
         text = f"{root} (all files)" if list(counts.values()) == [None] \
             else f"{root}: " + ", ".join(f"{name} {count}" for name, count in counts.items())
         rows.append(("" if rows and rows[-1][0] in ("datasets", "") else "datasets", text))
+    if settings["computing"]["cluster"] != "none":
+        rows.append(("cluster", settings["computing"]["cluster"]))
     persistence, outputs = settings["persistence"], settings["outputs"]
     rows.append(("persistence", f"{persistence['folder']} · every {persistence['save_period_s']:g} s"))
     rows.append(("outputs", f"{short(outputs['plots'])} · {short(outputs['analysis'])}"))
@@ -159,8 +161,10 @@ def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
 def _node_section(nodes: Sequence[Mapping[str, Any]]) -> tuple[rich.text.Text, rich.console.RenderableType]:
     """The section of the cluster: its title and one line per node."""
     joined = [node for node in nodes if node.get("state", "joined") == "joined"]
+    gpus = sum(node.get("gpus", 0) for node in joined)
     title = _title(f"cluster · {len(joined)} of {len(nodes)} machine{'s' if len(nodes) != 1 else ''} · "
-                   f"{sum(node['cpus'] for node in joined)} CPUs")
+                   f"{sum(node['cpus'] for node in joined)} CPUs"
+                   + (f" · {gpus} GPU{'s' if gpus != 1 else ''}" if gpus else ""))
     # The head is named by its host name, like in the progress box; the column of the state says which one it is
     names = [str(node["name"]) for node in nodes]
     name_width = min(MAX_NODE_NAME_WIDTH, max([NODE_NAME_WIDTH] + [len(name) for name in names]))

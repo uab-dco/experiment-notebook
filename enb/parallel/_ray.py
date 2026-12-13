@@ -889,6 +889,7 @@ def nodes_snapshot() -> list[dict[str, Any]] | None:
             free = float(available.get(node["NodeID"], {}).get("CPU", 0))
             hostname = node.get("NodeManagerHostname", "") or ip
             snapshot.append(dict(node_id=node["NodeID"], ip=ip, hostname=hostname, head=ip == head_ip, cpus=int(cpus),
+                                 gpus=int(float(node.get("Resources", {}).get("GPU", 0))),
                                  running=max(0, int(round(cpus - free))),
                                  name=hostname if ip == head_ip else names.get(ip) or hostname))
         snapshot.sort(key=lambda node: (not node["head"], node["name"]))

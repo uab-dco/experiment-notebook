@@ -121,6 +121,7 @@ lists the computers: CPUs, state and which part of the datasets each one may run
 
     ╭─ enb · s3_performance ───────────────────────────────────────────╮
     │ datasets     /data/datasets (all files)                          │
+    │ cluster      cluster.csv                                         │
     │ persistence  /data/experiment/persistence · every 300 s          │
     │ outputs      plots/… · analysis/…                                │
     │ computing    20 CPUs · RAM 90% · cohort all                      │

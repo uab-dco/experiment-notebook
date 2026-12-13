@@ -25,6 +25,7 @@ STAGE = "s3.4_performance_runs_landsat"
 MOCKUP = """\
 ╭─ enb · s3.4_performance_runs_landsat ────────────────────────────╮
 │ datasets     /data/paper123_datasets (all files)                 │
+│ cluster      cluster.csv                                         │
 │ persistence  /data/paper123_exp/final/persistence · every 300 s  │
 │ outputs      plots/… · analysis/…                                │
 │ computing    20 CPUs · RAM 0% · cohort all                       │
@@ -89,7 +90,8 @@ class TestStartupBox(unittest.TestCase):
         self.assertEqual(MOCKUP, boxes.box_text(data, width=68))
 
     def test_without_a_cluster_there_is_no_cluster_section(self):
-        text = boxes.box_text(dict(kind="startup", settings=settings_data(), nodes=[]))
+        settings = settings_data(computing=dict(cpu_limit=20, ram_fraction=0, cluster="none"))
+        text = boxes.box_text(dict(kind="startup", settings=settings, nodes=[]))
         self.assertNotIn("cluster", text)
         self.assertEqual([80] * 6, [len(line) for line in text.split("\n")])
         self.assertNotIn("\x1b", text)
