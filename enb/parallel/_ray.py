@@ -19,6 +19,7 @@ import builtins
 import ast
 import shlex
 import shutil
+import socket
 import string
 import subprocess
 import random
@@ -701,9 +702,40 @@ def cluster_cpu_count() -> int | None:
         return None
 
 
+def worker_node() -> tuple[str, str, str] | None:
+    """In a process of a ray cluster, return (node id, ip, host name) of the node where it runs. Return None if ray is
+    not in use in this process (e.g., a worker of the local pool) or cannot be asked."""
+    if not _ray_present or not ray.is_initialized():
+        return None
+    try:
+        return ray.get_runtime_context().get_node_id(), ray.util.get_node_ip_address(), socket.gethostname()
+    except Exception:  # pylint: disable=broad-except
+        return None
+
+
+def cluster_node_names() -> dict[str, str]:
+    """Return a dict ip -> address in the cluster CSV of the remote nodes, or an empty one if it cannot be read."""
+    try:
+        import enb.parallel._cluster  # pylint: disable=import-outside-toplevel,redefined-outer-name,reimported
+        return {node.node_ip: node.address
+                for node in enb.parallel._cluster.read_cluster_csv(options.ssh_cluster_csv_path)}
+    except Exception:  # pylint: disable=broad-except
+        return {}
+
+
+def identify_node(node_id: str, ip: str, hostname: str) -> tuple[bool, str]:
+    """In the head, return (True if it is the head, name) of the node that `worker_node` described, with the same
+    name that `nodes_snapshot` gives it."""
+    try:
+        head = node_id == ray.get_runtime_context().get_node_id()
+    except Exception:  # pylint: disable=broad-except
+        head = False
+    return head, hostname if head else cluster_node_names().get(ip) or hostname
+
+
 def nodes_snapshot() -> list[dict[str, Any]] | None:
-    """Return a list with a dict per alive node of the ray cluster, the head first (then by name): `ip`, `hostname`,
-    `name` (the address in the cluster CSV for the remote nodes, the host name for the head), `cpus`, `running` (CPUs in use
+    """Return a list with a dict per alive node of the ray cluster, the head first (then by name): `node_id`, `ip`,
+    `hostname`, `name` (the address in the cluster CSV for the remote nodes, the host name for the head), `cpus`, `running` (CPUs in use
     now, i.e. the jobs) and `head`. Return None if ray is not in use, not started yet, or cannot be asked."""
     if not _ray_present or not is_ray_enabled() or not ray.is_initialized():
         return None
@@ -711,12 +743,7 @@ def nodes_snapshot() -> list[dict[str, Any]] | None:
         import ray._private.state as ray_state  # pylint: disable=import-outside-toplevel
         head_ip = ray.util.get_node_ip_address()
         available = ray_state.available_resources_per_node()
-        names = {}
-        try:
-            import enb.parallel._cluster  # pylint: disable=import-outside-toplevel
-            names = {node.node_ip: node.address for node in enb.parallel._cluster.read_cluster_csv(options.ssh_cluster_csv_path)}
-        except Exception:  # pylint: disable=broad-except
-            pass
+        names = cluster_node_names()
         snapshot = []
         for node in ray.nodes():
             if not node.get("Alive"):
@@ -725,7 +752,7 @@ def nodes_snapshot() -> list[dict[str, Any]] | None:
             cpus = float(node.get("Resources", {}).get("CPU", 0))
             free = float(available.get(node["NodeID"], {}).get("CPU", 0))
             hostname = node.get("NodeManagerHostname", "") or ip
-            snapshot.append(dict(ip=ip, hostname=hostname, head=ip == head_ip, cpus=int(cpus),
+            snapshot.append(dict(node_id=node["NodeID"], ip=ip, hostname=hostname, head=ip == head_ip, cpus=int(cpus),
                                  running=max(0, int(round(cpus - free))),
                                  name=hostname if ip == head_ip else names.get(ip) or hostname))
         snapshot.sort(key=lambda node: (not node["head"], node["name"]))

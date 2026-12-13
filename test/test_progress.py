@@ -599,6 +599,100 @@ class TestSummary(unittest.TestCase):
         self.assertEqual([], model.summary)
 
 
+class TestRowsByNode(unittest.TestCase):
+    """The rows that each node of a cluster computed, with stand-in node data (no ray)."""
+
+    NODES = {"id-a": (True, "host-a"), "id-b": (False, "node-b"), "id-c": (False, "node-c")}
+
+    def box(self, nodes_read=("host-a", "node-b", "node-c"), rows=400):
+        from unittest import mock
+        patches = [
+            mock.patch.object(enb.parallel._ray, "is_ray_enabled", return_value=True),
+            mock.patch.object(enb.parallel._ray, "identify_node", side_effect=lambda i, ip, h: self.NODES[i]),
+            mock.patch.object(enb.parallel._ray, "cluster_cpu_count", return_value=12),
+            mock.patch.object(enb._console.reporting.socket, "gethostname", return_value="host-a")]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        tracker = new_box(rows, info=True)
+        model = tracker.progress
+        model.reporters = []
+        model.watch_summary()
+        model.start_counting_rows()
+        model.nodes = [dict(name=name, node_id=node_id, ip="10.0.0.1", hostname=name, head=head, cpus=4, running=4,
+                            cpu=0.5, usage=None)
+                       for node_id, (head, name) in self.NODES.items() if name in nodes_read]
+        for node_id, count, seconds in (("id-a", 100, 1.0), ("id-b", 250, 0.5), ("id-c", 50, 75.0)):
+            for _ in range(count):
+                model.add_computed_row((node_id, "10.0.0.1", "x"), seconds)
+        model.add_computed_row(("id-c", "10.0.0.1", "x"), 0.001, failed=True)
+        return tracker
+
+    @staticmethod
+    def lines(tracker, width):
+        head = plain(enb._console.progress._JobsProgressColumn(tracker).get_render_str(width))
+        return head.split("\n") + [plain(line) for line in enb._console.progress._NodeBlocks(tracker).lines(width)]
+
+    def test_the_live_line_of_each_node_has_its_count(self):
+        tracker = self.box()
+        lines = self.lines(tracker, 140)
+        self.assertEqual(3, len(lines))
+        for line, count in zip(lines, (100, 250, 50)):
+            self.assertIn(f" Rows: {count} ", line)
+            self.assertIn("Disk", line)
+        # all the lines have their bars at the same columns
+        self.assertEqual(1, len({line.index("Rows:") for line in (lines[1], lines[2])}), lines)
+        # in narrower lines the disk, swap and RAM bars are dropped before the rows
+        lines = self.lines(tracker, 70)
+        for line, count in zip(lines, (100, 250, 50)):
+            self.assertIn(f" Rows: {count} ", line)
+            self.assertNotIn("Disk", line)
+
+    def test_the_summary_has_the_rows_share_and_time_per_row_of_each_node(self):
+        tracker = self.box()
+        tracker.progress.__exit__(None, None, None)
+        summary = tracker.progress.summary
+        self.assertEqual([("host-a", 100, 0, 1.0), ("node-b", 250, 0, 0.5), ("node-c", 50, 1, 75.0)],
+                         [(e["name"], e["rows"], e["failed_rows"], e["row_seconds"]) for e in summary])
+        self.assertEqual(summary, tracker.progress.snapshot().summary)
+        lines = self.lines(tracker, 150)
+        self.assertEqual(3, len(lines), lines)
+        self.assertIn(" Rows: 100 (25%) | 1.0s/row ", lines[0])
+        self.assertIn(" Rows: 250 (62%) | 500ms/row ", lines[1])
+        self.assertIn(" Rows: 50 (12%) | 1m15s/row | 1 failed ", lines[2])
+        self.assertTrue(all("Avg. Jobs" in line and "Peak RAM" in line and len(line) == 150 for line in lines), lines)
+
+    def test_a_narrow_summary_has_the_rows_in_a_second_line(self):
+        tracker = self.box()
+        tracker.progress.__exit__(None, None, None)
+        lines = self.lines(tracker, 76)
+        self.assertEqual(6, len(lines), lines)
+        for first, second, rows in zip(lines[::2], lines[1::2], ("100 (25%)", "250 (62%)", "50 (12%)")):
+            self.assertIn("Avg. Jobs", first)
+            self.assertNotIn("Rows", first)
+            self.assertIn(f" Rows: {rows} | ", second)
+            self.assertLessEqual(len(second), 76)
+        # much narrower, with shorter labels
+        lines = self.lines(tracker, 40)
+        self.assertTrue(all(len(line) <= 40 for line in lines), lines)
+        self.assertIn(" 250 62% 500ms ", "".join(lines))
+
+    def test_a_node_whose_use_was_never_read_still_has_its_line(self):
+        tracker = self.box(nodes_read=())
+        tracker.progress.__exit__(None, None, None)
+        summary = tracker.progress.summary
+        self.assertEqual(["host-a", "node-b", "node-c"], [e["name"] for e in summary])
+        self.assertEqual([None] * 3, [e["jobs"] for e in summary])
+        lines = self.lines(tracker, 150)
+        self.assertIn(" Avg. Jobs: - ", lines[1])
+        self.assertIn(" Rows: 250 (62%) | ", lines[1])
+
+    def test_short_times(self):
+        expected = {0.0004: "0.4ms", 0.0085: "8.5ms", 0.085: "85ms", 1.24: "1.2s", 45.2: "45s", 59.7: "1m00s",
+                    185: "3m05s", 7800: "2h10m"}
+        self.assertEqual(expected, {s: enb._console.progress.format_duration(s) for s in expected})
+
+
 class TestNodesThread(unittest.TestCase):
     SNAPSHOT = [dict(name="hw", ip="10.0.0.1", hostname="hw", head=True, cpus=0, running=0),
                 dict(name="node-c", ip="10.0.0.2", hostname="s", head=False, cpus=8, running=5)]

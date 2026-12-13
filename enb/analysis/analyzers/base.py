@@ -1529,12 +1529,17 @@ class AnalyzerSummary(enb.tables.SummaryTable):
         # pylint: disable=too-many-arguments
         column_fun_tuples = [(c, self.column_to_properties[c].fun) for c in target_columns
                              if self.column_to_properties[c].fun is not None]
-        computed_series = [
-            self.compute_one_row(
+        count_rows = progress_tracker and getattr(progress_tracker, "start_counting_rows", lambda: False)()
+        computed_series = []
+        for index in target_indices:
+            started = time.perf_counter()
+            computed_series.append(self.compute_one_row(
                 filtered_df=target_df, index=index,
                 loc=self._loc_of(index),
-                column_fun_tuples=column_fun_tuples, overwrite=overwrite)
-            for index in target_indices]
+                column_fun_tuples=column_fun_tuples, overwrite=overwrite))
+            if count_rows:
+                progress_tracker.add_computed_row(None, time.perf_counter() - started,
+                                                  failed=isinstance(computed_series[-1], Exception))
         found_exceptions = [e for e in computed_series if isinstance(e, Exception)]
         if found_exceptions:
             raise enb.tables.ColumnFailedError(

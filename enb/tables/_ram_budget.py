@@ -273,8 +273,21 @@ class _RowMemorySampler:
 SAMPLER_ATTRIBUTE = "_enb_row_memory_sampler"
 
 
+#: Attribute of the result of a row (in its attrs, or of the exception returned for a failed row) with (node, seconds):
+#: the node where it was computed (see :func:`enb.parallel._ray.worker_node`) and how long that took
+ORIGIN_ATTRIBUTE = "enb_row_origin"
+
+
+def row_origin(result: object) -> tuple[tuple[str, str, str] | None, float | None]:
+    """Return (node, seconds) of the result of a row (see `run_measured`): the node of a ray cluster where it was
+    computed (None for this machine), and the seconds it took (None if not known)."""
+    attributes = result.__dict__ if isinstance(result, BaseException) else getattr(result, "attrs", {})
+    return attributes.get(ORIGIN_ATTRIBUTE, (None, None))
+
+
 def run_measured(compute: Callable[[], T]) -> T:
-    """Return `compute()`, the result of a row, with the RAM that computing it needed in its attributes (see
+    """Return `compute()`, the result of a row, with the node that computed it and the time it took (see `row_origin`),
+    and the RAM that computing it needed in its attributes (see
     `_RowMemorySampler.row_finished`), which are read by `dispatch_within_budget`. What the row needs and does not
     keep, e.g., its own copy of the table, should be created within `compute`. After the row, the memory that the
     worker freed is returned to the operating system (see :func:`enb._misc.release_free_memory`)."""
@@ -282,13 +295,20 @@ def run_measured(compute: Callable[[], T]) -> T:
     if sampler is None or sampler.pid != os.getpid():
         sampler = sys.__dict__[SAMPLER_ATTRIBUTE] = _RowMemorySampler()
     sampler.row_started()
+    started = time.perf_counter()
     try:
         result = compute()
     finally:
+        seconds = time.perf_counter() - started
         measured = sampler.row_finished(release=enb._misc.release_free_memory)
-    attributes = getattr(result, "attrs", None)
-    if isinstance(attributes, dict):
-        attributes.update(measured)
+    origin = {ORIGIN_ATTRIBUTE: (enb.parallel._ray.worker_node(), seconds)}
+    if isinstance(result, BaseException):
+        result.__dict__.update(origin)
+    else:
+        attributes = getattr(result, "attrs", None)
+        if isinstance(attributes, dict):
+            attributes.update(measured)
+            attributes.update(origin)
     return result
 
 

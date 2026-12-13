@@ -65,6 +65,34 @@ class _FinishedRowSaver:
             self.last_store = self.clock()
 
 
+class _NodeRowCounter:
+    """While the rows of a chunk are computed, tells the progress which node computed each of the finished ones."""
+
+    def __init__(self, progress_tracker: TableProgress) -> None:
+        self.progress_tracker = progress_tracker
+        self._seen = set()
+
+    def add(self, completed: Iterable) -> None:
+        """Take note of completed futures (those already given are ignored)."""
+        new = [future for future in completed if id(future) not in self._seen]
+        if not new:
+            return
+        self._seen.update(id(future) for future in new)
+        try:
+            results = enb.parallel.get(new)
+        except Exception:  # pylint: disable=broad-except
+            # A row raised: that is reported when all the rows of the chunk are done. Its node is not known
+            results = []
+            for future in new:
+                try:
+                    results += enb.parallel.get([future])
+                except Exception:  # pylint: disable=broad-except
+                    pass
+        for result in results:
+            node, seconds = enb.tables._ram_budget.row_origin(result)
+            self.progress_tracker.add_computed_row(node, seconds, failed=isinstance(result, BaseException))
+
+
 class AdaptiveChunker:
     """Decide how many rows each chunk of a get_df call has, so that each chunk (computation plus saving
     its results) takes about `save_period` seconds. A chunk is the unit of task computation and checkpointing.

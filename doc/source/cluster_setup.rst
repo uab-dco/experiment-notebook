@@ -20,7 +20,7 @@ What it gives you
 - **Results stay in the project folder of the head.** Only the head writes ``persistence/``, ``plots/`` and
   ``analysis/``, so the project is as it would be after a run on one computer, and running again resumes it.
 - **You see every computer.** With the information level (``-vv``) the progress box has one line per computer, the
-  head and each node, with its jobs, CPU, RAM, swap and disk (see :doc:`experiments`).
+  head and each node, with its jobs, CPU, RAM, swap and disk, and the rows it computed (see :doc:`experiments`).
 
 Requirements
 ------------
@@ -153,7 +153,9 @@ What happens
 
 The rows are sent to the least used computer, so every node works from the start. Parallelism applies to the rows
 computed by |Table| subclasses (``get_df``), as on one computer. With ``-vv`` the progress box shows one line per
-computer, labeled with the hostname of the head and the ``address`` of each node.
+computer, labeled with the hostname of the head and the ``address`` of each node. When the table is done, each line
+tells how many rows that computer computed, its share and its average time per row, to compare the computers (see
+:ref:`live-progress-and-reports`).
 
 With ``--dry-run`` nothing is run: |enb| prints the ssh, rsync and container commands it would run, the dataset filter of
 each node (if there are filters) and the firewall commands described below.

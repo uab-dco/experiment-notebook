@@ -241,7 +241,7 @@ from enb._misc import get_defining_class_name
 from enb.tables.columns import ColumnProperties, clean_column_name, get_class_that_defined_method
 from enb.tables.keys import (Sample, _key_elements, _plain_key_value, get_canonical_key_path, get_canonical_path,
     indices_to_internal_loc, normalize_numpy_locs, unpack_index_value)
-from enb.tables._chunks import _FinishedRowSaver, _progress_activity, iter_chunks, resolve_chunking
+from enb.tables._chunks import _FinishedRowSaver, _NodeRowCounter, _progress_activity, iter_chunks, resolve_chunking
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
@@ -1943,6 +1943,18 @@ class Table(metaclass=MetaTable):
 
                 saver = _FinishedRowSaver(options.save_period, store_results)
 
+            # Which node computes each row, if the progress keeps that count
+            counter = None
+            if progress_tracker and getattr(progress_tracker, "start_counting_rows", lambda: False)():
+                counter = _NodeRowCounter(progress_tracker)
+
+            def rows_finished(completed: list) -> None:
+                """Count and, now and then, store the rows of these completed futures."""
+                if counter:
+                    counter.add(completed)
+                if saver:
+                    saver.add(completed)
+
             # Rows are started right away, unless the RAM they use limits how many run at once
             ram_target = self._ram_target_bytes()
             input_sizes, ram_keys = None, None
@@ -1979,7 +1991,7 @@ class Table(metaclass=MetaTable):
                         if progress_tracker else None,
                         on_running=progress_tracker.update_running_jobs if progress_tracker else None,
                         on_calibration=getattr(progress_tracker, "update_calibration", None) if progress_tracker else None,
-                        on_finished=saver.add if saver else None,
+                        on_finished=rows_finished if saver or counter else None,
                         workers=options.cpu_limit if options.cpu_limit and options.cpu_limit > 0
                         else os.cpu_count())
                 progressive_getter = enb.parallel.ProgressiveGetter(
@@ -1990,13 +2002,14 @@ class Table(metaclass=MetaTable):
                     # Shown at once; the loop below only refreshes it once per progress_report_period
                     progress_tracker.update_running_jobs(len(progressive_getter.pending_ids))
                 for _ in progressive_getter:
-                    if saver:
-                        saver.add(progressive_getter.completed_ids)
+                    rows_finished(progressive_getter.completed_ids)
                     if not progress_tracker:
                         enb.logger.debug(progressive_getter.report())
                     else:
                         progress_tracker.update_chunk_completed_rows(len(progressive_getter.completed_ids))
                         progress_tracker.update_running_jobs(len(progressive_getter.pending_ids))
+                if counter:
+                    counter.add(pending_ids)  # those that finished after the last look
                 if progress_tracker:
                     progress_tracker.update_running_jobs(0)
                     with progress_tracker.activity("collecting", f"{len(pending_ids)} results"):

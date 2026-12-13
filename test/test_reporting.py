@@ -7,6 +7,7 @@ __since__ = "2026/11/25"
 import dataclasses
 import json
 import os
+import socket
 import tempfile
 import threading
 import unittest
@@ -193,6 +194,81 @@ class TestTableReporters(ReportingCase):
             with mock.patch.object(enb._console.progress, "options", mock.Mock(verbose=verbose, disable_progress_bar=disabled)):
                 progress = enb._console.reporting.create_progress(SquareTable(index="i"), 3, None)
             self.assertEqual(expected, 0 if progress is None else len(progress.reporters))
+
+
+class Watching(Recorder):
+    """A reporter that keeps the summary, as the console does with the info level."""
+
+    def on_start(self, progress):
+        super().on_start(progress)
+        progress.watch_summary()
+
+
+class OddFails(SquareTable):
+    def column_square(self, index, row):
+        if index % 2:
+            raise ValueError("odd")
+        return index * index
+
+
+class TestRowsOfEachHost(ReportingCase):
+    """Which rows of a get_df each host computed (all of them in this machine without a cluster)."""
+
+    def setUp(self):
+        super().setUp()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        enb._console.reporting.Reporters.progress_factories.clear()  # no console box
+
+    def get(self, indices, base=SquareTable, name="rows", **kwargs):
+        recorder = Watching()
+        table = type("T", (base,), {"recorder": recorder})(
+            index="i", csv_support_path=os.path.join(self._tmp.name, f"{name}.csv"), **kwargs.pop("table", {}))
+        table.get_df(target_indices=list(indices), **kwargs)
+        return recorder
+
+    def check(self, recorder, rows, failed=0):
+        hosts = recorder.last.node_rows
+        self.assertEqual([(socket.gethostname(), True, rows, failed)],
+                         [(h["name"], h["head"], h["rows"], h["failed_rows"]) for h in hosts])
+        if rows:
+            self.assertGreater(hosts[0]["row_seconds"], 0)
+        self.assertEqual((rows, failed), (recorder.last.summary[0]["rows"], recorder.last.summary[0]["failed_rows"]))
+
+    def test_only_the_rows_computed_by_this_call_are_counted(self):
+        for ram_fraction in (0.9, 0):
+            options = dict(table=dict(ram_fraction=ram_fraction), name=str(ram_fraction))
+            # several chunks, each with periodic saving of its finished rows
+            self.check(self.get(range(10), chunk_size=3, **options), 10)
+            options = dict(table=dict(ram_fraction=ram_fraction), name=str(ram_fraction))
+            self.check(self.get(range(15), **options), 5)
+            recorder = self.get(range(15), **dict(table={}, name=str(ram_fraction)))
+            self.assertEqual([], recorder.last.node_rows)  # all stored
+            self.assertEqual(0, recorder.last.summary[0]["rows"])
+
+    def test_rows_saved_while_the_others_are_computed_count_once(self):
+        self.addCleanup(setattr, options, "save_period", options.save_period)
+        options.save_period = 1e-9
+        self.check(self.get(range(12), chunk_size=-1), 12)
+
+    def test_failed_rows_are_counted_apart(self):
+        self.addCleanup(setattr, options, "verbose", options.verbose)
+        options.verbose = -1  # the errors of the rows are not printed
+        for ram_fraction in (0.9, 0):
+            recorder = Watching()
+            table = type("T", (OddFails,), {"recorder": recorder})(
+                index="i", csv_support_path=os.path.join(self._tmp.name, f"f{ram_fraction}.csv"),
+                ram_fraction=ram_fraction)
+            with self.assertRaises(enb.tables.ColumnFailedError):
+                table.get_df(target_indices=list(range(6)), chunk_size=-1)
+            self.check(recorder, 3, failed=3)
+
+    def test_nothing_is_counted_if_no_reporter_keeps_the_summary(self):
+        recorder = Recorder()
+        table = type("T", (SquareTable,), {"recorder": recorder})(
+            index="i", csv_support_path=os.path.join(self._tmp.name, "unwatched.csv"))
+        table.get_df(target_indices=list(range(4)))
+        self.assertEqual(([], []), (recorder.last.node_rows, recorder.last.summary))
 
 
 class TestModel(ReportingCase):

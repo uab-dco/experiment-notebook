@@ -129,6 +129,8 @@ class ProgressSnapshot:
     nodes: list
     #: What each host did so far (if `watch_summary` was called), see :attr:`TableProgress.summary`
     summary: list
+    #: The rows computed so far by each host (if `watch_summary` was called), see :attr:`TableProgress.node_rows`
+    node_rows: list = dataclasses.field(default_factory=list)
 
 
 class Reporter:
@@ -275,6 +277,29 @@ class _HostUse:
                     swap_peak=self.peaks["swap"], swap_total=self.totals["swap"])
 
 
+class _HostRows:
+    """The rows that a host computed."""
+
+    def __init__(self, name: str, head: bool) -> None:
+        self.name, self.head = name, head
+        self.rows = self.failed_rows = 0
+        self.seconds = 0.0  # of the rows (not the failed ones) whose time is known
+        self.timed_rows = 0
+
+    def add(self, seconds: float | None, failed: bool) -> None:
+        if failed:
+            self.failed_rows += 1
+            return
+        self.rows += 1
+        if seconds is not None:
+            self.seconds += seconds
+            self.timed_rows += 1
+
+    def as_dict(self) -> dict[str, Any]:
+        return dict(name=self.name, head=self.head, rows=self.rows, failed_rows=self.failed_rows,
+                    row_seconds=self.seconds / self.timed_rows if self.timed_rows else None)
+
+
 class TableProgress:
     """The model of the progress of the get_df call of a table: written by the table, read by the reporters."""
 
@@ -323,6 +348,10 @@ class TableProgress:
         self._jobs_changed_at = self._started_at
         self._host_use = None  # {None for this machine, or the name of a remote node: _HostUse}, if watched
         self._samples = collections.deque(maxlen=1000)  # (time, rows completed since the previous sample)
+        #: True once the table computes rows and which host computes each one is counted (see `node_rows`)
+        self.counts_rows = False
+        self._host_rows = {}  # {None for this machine, or the name of a remote node: _HostRows}
+        self._node_hosts = {}  # {node of a ray cluster (see add_computed_row): (key of _host_rows, name)}
 
     def __enter__(self) -> TableProgress:
         self._notify("on_start")
@@ -434,6 +463,34 @@ class TableProgress:
         self.completed_chunks += 1
         self._chunk_stored_rows = 0
         self._notify("on_change")
+
+    def start_counting_rows(self) -> bool:
+        """Called by the table before it computes rows. Return True if it must call :meth:`add_computed_row` for each
+        of them: when some reporter keeps the summary (see `watch_summary`)."""
+        self.counts_rows = self._host_use is not None
+        return self.counts_rows
+
+    def add_computed_row(self, node: tuple[str, str, str] | None, seconds: float | None, failed: bool = False) -> None:
+        """Count a row computed by this get_df (not those loaded from persistence). `node` is (id, ip, host name) of
+        the node of a ray cluster that computed it (see :func:`enb.parallel._ray.worker_node`), or None for this
+        machine, `seconds` the time it took there (or None) and `failed` is True if a column of the row failed.
+        Reporters are not told: the table reports the completed rows right after."""
+        key, name = self._host_of(node)
+        host = self._host_rows.get(key)
+        if host is None:
+            host = self._host_rows[key] = _HostRows(name, key is None)
+        host.add(seconds, failed)
+
+    def _host_of(self, node: tuple[str, str, str] | None) -> tuple[str | None, str]:
+        """Return (key, name) of the host of `node` (see `add_computed_row`), the key being None for this machine."""
+        if node is None or not enb.parallel._ray.is_ray_enabled():
+            return None, socket.gethostname()
+        host = self._node_hosts.get(node)
+        if host is None:
+            known = next((n for n in self.nodes if n.get("node_id") == node[0]), None)
+            head, name = (known["head"], known["name"]) if known else enb.parallel._ray.identify_node(*node)
+            host = self._node_hosts[node] = (None if head else name), name
+        return host
 
     def update_nodes(self, nodes: list[dict[str, Any]]) -> None:
         """Set what the nodes of the cluster are doing."""
@@ -560,10 +617,33 @@ class TableProgress:
     def summary(self) -> list[dict[str, Any]]:
         """What each host did since `watch_summary` was called (an empty list if it was not), this machine first: dicts
         with `name`, `head` (True for this machine), `cpus`, `jobs` (average of the running ones), `cpu` (average
-        fraction, or None), `ram_peak`, `ram_total`, `swap_peak` and `swap_total` (bytes, or None). The averages are
-        over time, and the peaks those of the readings, one every SUMMARY_PERIOD seconds at most."""
-        uses = list((self._host_use or {}).values())
-        return [use.as_dict() for use in sorted(uses, key=lambda use: (not use.head, use.name))]
+        fraction, or None), `ram_peak`, `ram_total`, `swap_peak` and `swap_total` (bytes, or None), and `rows`,
+        `failed_rows` and `row_seconds` (see :attr:`node_rows`). The averages are over time, and the peaks those of the
+        readings, one every SUMMARY_PERIOD seconds at most. A remote node that computed rows but whose use was never
+        read (e.g., all was done before the first reading) has `jobs` None, and so does this machine then."""
+        if self._host_use is None:
+            return []
+        entries = {key: use.as_dict() for key, use in self._host_use.items()}
+        for key, entry in entries.items():
+            entry.update(rows=0, failed_rows=0, row_seconds=None)
+        unread = [key for key in self._host_rows if key is not None and key not in entries]
+        if unread and None in entries and not any(key is not None for key in entries):
+            entries[None]["jobs"] = None  # what was read as jobs of this machine were those of the whole cluster
+        for key, host in list(self._host_rows.items()):
+            entry = entries.get(key)
+            if entry is None:
+                entry = entries[key] = dict(_HostUse(host.name, host.head).as_dict(), jobs=None)
+            entry.update({k: v for k, v in host.as_dict().items() if k not in ("name", "head")})
+        return sorted(entries.values(), key=lambda entry: (not entry["head"], entry["name"]))
+
+    @property
+    def node_rows(self) -> list[dict[str, Any]]:
+        """The rows that each host has computed so far, this machine first: dicts with `name`, `head` (True for this
+        machine), `rows` (computed ones), `failed_rows` (those with a failing column, not part of `rows`) and
+        `row_seconds` (average time of the computed rows on that host, or None). Rows loaded from persistence are not
+        counted. It is empty unless `watch_summary` was called before the rows were computed."""
+        hosts = list(self._host_rows.values())
+        return [host.as_dict() for host in sorted(hosts, key=lambda host: (not host.head, host.name))]
 
     def snapshot(self) -> ProgressSnapshot:
         """Return a :class:`ProgressSnapshot` of this moment."""
@@ -575,7 +655,7 @@ class TableProgress:
             status_detail=self.status_detail, rows_per_second=self.speed, remaining_seconds=self.time_remaining,
             elapsed_seconds=self.elapsed, finished=self.finished, ram_scale=self.ram_scale,
             ram_reserved=self.ram_reserved, usage=self.host_usage(), nodes=[dict(node) for node in self.nodes],
-            summary=self.summary)
+            summary=self.summary, node_rows=self.node_rows)
 
 
 # ---------------------------------------------------------------------------------------------------------------------

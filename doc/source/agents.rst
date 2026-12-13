@@ -180,10 +180,12 @@ Reading the progress box
 
 With ``-v``, the table being computed shows a box titled with its class and a ``Rows: x/y`` bar with percentage,
 speed and ETA. With ``-vv`` each host adds a line: ``Jobs`` (running over CPUs, or a word such as ``loading``,
-``measuring`` or ``saving``), CPU, RAM, swap and disk. On local runs the RAM bar reads ``RAM (x4.4): 40%``, where
+``measuring`` or ``saving``), CPU, RAM, swap and disk, and ``Rows``, those computed by that host. On local runs the RAM bar reads ``RAM (x4.4): 40%``, where
 ``x4.4`` is the RAM that the running rows are expected to need over the size of their inputs. When rows wait for RAM,
-the jobs count shows how many fit. When the box is done, the host lines show ``Avg. Jobs``, ``Avg. CPU`` and
-``Peak RAM``. A higher verbosity (debug) hides the box.
+the jobs count shows how many fit. When the box is done, the host lines show ``Avg. Jobs``, ``Avg. CPU``,
+``Peak RAM`` and ``Rows: 600 (75%) | 1.2s/row``: rows computed by the host (not those loaded from persistence), share
+of all the computed ones and average time of one there. Rows with a failing column are counted apart
+(``| 2 failed``). A higher verbosity (debug) hides the box.
 
 Common mistakes
 ---------------

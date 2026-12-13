@@ -2,6 +2,12 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **New (progress box, `-vv`: rows computed by each host):** the line of each host (this computer, and each node of a
+  ray cluster) shows how many rows it has computed, and once done also their share of all the computed rows and the
+  average time of one there (`Rows: 600 (75%) | 1.2s/row`), to compare the computers. Rows loaded from persistence are
+  not counted, and rows with a failing column are counted apart (`| 2 failed`). Other reporters that call
+  `TableProgress.watch_summary` get `rows`, `failed_rows` and `row_seconds` in `TableProgress.summary`, and
+  `TableProgress.node_rows`.
 - **Fix (wrong statistics):** a group with exactly two distinct values was summarized as if it were constant (e.g. the
   average of 30, 40, 30, 40 was 30, with std 0). Earlier releases have this bug too: regenerate such analyses.
 - **Several plots in one figure:** `enb.analysis.Grid([[a, b], [c, d]], name=None, x_label=None, y_label=None)` draws
