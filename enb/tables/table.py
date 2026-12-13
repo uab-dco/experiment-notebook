@@ -235,6 +235,7 @@ from typing import List
 import enb.config
 import enb.tables._encoding
 import enb.tables._storage
+import enb.tables._fingerprints
 import enb.tables._ram_budget
 from enb.config import options
 from enb._misc import get_defining_class_name
@@ -1323,6 +1324,8 @@ class Table(metaclass=MetaTable):
 
         overwrite = overwrite if overwrite is not None else options.force
         fill = fill if fill is not None else not options.no_new_results
+        if not overwrite and self.csv_support_path:
+            enb.tables._fingerprints.warn_if_stale(self, self._get_store(), target_columns)
 
         # Use the provided target indices or discover automatically from the dataset folder
         if target_indices is None:
@@ -1591,7 +1594,7 @@ class Table(metaclass=MetaTable):
             saved_locs = set()  # rows already stored while the others were computed
 
             def store_partial(partial_df: pd.DataFrame) -> None:
-                self._checkpoint(computed_df=partial_df, stored_locs=stored_locs)
+                self._checkpoint(computed_df=partial_df, stored_locs=stored_locs, overwrite=bool(overwrite))
                 saved_locs.update(partial_df.index)
                 stored_locs.update(partial_df.index)
 
@@ -1634,9 +1637,9 @@ class Table(metaclass=MetaTable):
             if self.csv_support_path and not (saved_locs and computed_df.empty):
                 if progress_tracker:
                     with progress_tracker.activity("saving", f"{len(computed_df)} rows to persistence"):
-                        self._checkpoint(computed_df=computed_df, stored_locs=stored_locs)
+                        self._checkpoint(computed_df=computed_df, stored_locs=stored_locs, overwrite=bool(overwrite))
                 else:
-                    self._checkpoint(computed_df=computed_df, stored_locs=stored_locs)
+                    self._checkpoint(computed_df=computed_df, stored_locs=stored_locs, overwrite=bool(overwrite))
 
         if progress_tracker:
             progress_tracker.update_chunk_completed_rows(computed_count)
@@ -2396,7 +2399,7 @@ class Table(metaclass=MetaTable):
                 df[column] = enb.tables._encoding.encode_special_column(df[column], column, properties)
         return df
 
-    def _checkpoint(self, computed_df: pd.DataFrame, stored_locs: Collection[str]) -> None:
+    def _checkpoint(self, computed_df: pd.DataFrame, stored_locs: Collection[str], overwrite: bool = False) -> None:
         """Atomically store the rows of computed_df: the ones whose loc is in stored_locs replace the stored
         values, the others are appended."""
         if self.persistence_folder is None:
@@ -2432,9 +2435,16 @@ class Table(metaclass=MetaTable):
             old_kinds = store.kinds
             forced_kinds.update({c: enb.tables._storage.KIND_BINARY for c in kept_columns
                                  if old_kinds.get(c) == enb.tables._storage.KIND_BINARY})
+        # The code of a column is recorded when the column is new (or has no value yet in the store), or is computed
+        # again for the rows of the call: otherwise the stored values keep the fingerprint of the code that computed them
+        stored_columns, stored_fingerprints = set(store.columns), store.fingerprints
+        row_count, nulls = store.row_count, store.nulls
+        fresh = [c for c in columns[:len(columns) - len(kept_columns)]
+                 if overwrite or c not in stored_columns or nulls.get(c, 0) >= row_count]
+        fingerprints = enb.tables._fingerprints.column_fingerprints(self, fresh)
         with enb.logger.debug_context(
                 msg=f"Storing {len(computed_df)} entries into {store.folder}", msg_after=" stored"):
-            store.commit(columns=columns,
+            store.commit(columns=columns, fingerprints=fingerprints,
                          updates=self._persistence_df_to_store_ready(computed_df[is_update]),
                          appends=self._persistence_df_to_store_ready(computed_df[~is_update]),
                          forced_kinds=forced_kinds, nan_columns=nan_columns)

@@ -29,6 +29,13 @@
   others (or `True` and numbers) gave the original values the first time and text after being stored. It is now refused
   when the rows are stored, with an error that names the table, the column and the types. `int` and `float` together
   are fine.
+- **New (warning for stored results of edited columns):** the stored results of a table remember a fingerprint of the
+  code of each column function. When a table is run and the code of a column has changed since its values were stored
+  (or another table class with the same name shares the folder), one warning names the changed columns and how to
+  compute them again (`-f`, or `--overwrite`); the stored values are still used, nothing is recomputed by itself.
+  Whitespace, blank lines and comments do not count as changes, nor does the code that a column function calls.
+  Stores written before this change have no fingerprints and never warn. Stores written now can still be read by
+  earlier versions.
 - **Fix (stored results, one file per row):** a row larger than a result file may be (4 MB) lowered the rows per file
   of its table for good, down to one. The rows per file now follow the size of the rows, and neighbouring small files
   are joined at each save (stores that are split already are regrouped the next time they are written).
