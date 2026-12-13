@@ -18,6 +18,9 @@
 - **Fix (plots with `facet_by`):** without `fig_width` and `fig_height`, the panels are now 3/4 as tall as wide
   whatever the size of the legend, titles and labels (before, with a legend of several rows they were squashed).
   Explicit sizes are respected exactly as before.
+- **Fix (CSV export of bytes):** `export_csv` failed on a column whose cells are plain bytes. They are now written as the
+  Python text of the bytes (e.g., `b'\x01\x01'`, readable with `ast.literal_eval`). Reading such a CSV file back
+  gives that text, not bytes. `enb csv` still expects the encoded cells of dict/list/object columns only.
 - **Fix (stored results, one file per row):** a row larger than a result file may be (4 MB) lowered the rows per file
   of its table for good, down to one. The rows per file now follow the size of the rows, and neighbouring small files
   are joined at each save (stores that are split already are regrouped the next time they are written).
