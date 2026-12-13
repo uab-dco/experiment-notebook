@@ -88,7 +88,7 @@ class DeflateExperiment(enb.Experiment):
   `elev=`, `azim=`) and `enb.analysis.Contour(x, y, z)` (iso-lines with labelled levels; `levels=` a number or a list, `filled=True`);
   z over scattered or gridded (x, y). Each takes `group_by=`, `baseline=` (a group to compare against), `where=` (a pandas
   query string or a function DataFrame -> DataFrame) and any analyzer option (e.g. `legend_column_count=3`).
-- Every spec also takes `x_label=` and `y_label=`. `Scatter(x, y, fit=True)` draws the linear fit and writes r. Curves
+- Every spec also takes `x_label=` and `y_label=`. `Scatter(x, y, fit=True)` draws the linear fit (`show_r=True` adds r to the legend). Curves
   cut by `y_max` get a note with their maximum on their own.
 - `enb.analysis.Image("column")` shows a picture: an image path or an array [x, y(, z)] of the first row (of `where=`).
 - `enb.analysis.Grid([[a, b], [c, d]])` draws those plots in one figure (one legend, shared labels and axes); it takes

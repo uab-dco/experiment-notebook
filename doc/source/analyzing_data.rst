@@ -803,8 +803,8 @@ Five things to remember about the plots of ``enb.Analysis``:
     # 3. x_label= and y_label=, on any plot and on Grid
     analysis.plot(Line("bpp", "psnr", x_label="Rate (bpp)", y_label="PSNR (dB)"))
 
-    # 4. fit=True on Scatter: the linear fit, and r written in the plot
-    analysis.plot(Scatter("bpp", "seconds", fit=True))
+    # 4. fit=True on Scatter: the linear fit; show_r=True also writes its r in the legend
+    analysis.plot(Scatter("bpp", "seconds", fit=True, show_r=True))
 
     # 5. name= is the name of the files, when the default one is not what you want
     analysis.plot(Line("bpp", "psnr", group_by="codec", name="rate_distortion"))

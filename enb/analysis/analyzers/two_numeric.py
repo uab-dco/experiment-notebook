@@ -503,6 +503,7 @@ class TwoNumericSummary(ScalarNumericSummary):
                 fit = _linear_fit(x_column_series, y_column_series,
                                   alpha=0.9, line_width=1.2 * _self.analyzer.secondary_line_width)
                 if fit is not None:
+                    fit.show_r = _self.analyzer._declared.show_r
                     plds_this_case.append(fit)
             elif self.analyzer.show_linear_regression:
                 x_min, x_max = row[f"{x_column_name}_min"], row[

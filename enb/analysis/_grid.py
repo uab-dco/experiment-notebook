@@ -396,9 +396,12 @@ def render_grid(job: PlotJob) -> None:
             modify_axes = cell.modify_axes if cell.job is None else cell.job.config.modify_axes
             if modify_axes is not None:
                 modify_axes(axes[position])
+        with_r = [position for position in drawn
+                  if any(getattr(pld, "show_r", False) for plds in cells[position].job.pds_by_group_name.values()
+                         for pld in plds)]
         for position, tuples in drawn.items():
             pds = {name: cells[position].job.pds_by_group_name.get(name, []) for name, _ in tuples}
-            draw._annotate_curves(tuples, pds)
+            draw._annotate_curves(tuples, pds, shared_r=len(with_r) == 1 and cells[position].grouped)
         _center_labels(fig, labels, cells, axes)
 
         draw._save_figure(job.output_path, output_formats=config.output_formats, png_dpi=config.png_dpi,

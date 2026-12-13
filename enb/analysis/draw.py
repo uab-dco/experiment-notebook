@@ -1980,7 +1980,7 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
                 for axis in panel_axes:
                     modify_axes(axis)
             for axis_tuples, panel_pds in drawn_panels:
-                _annotate_curves(axis_tuples, panel_pds)
+                _annotate_curves(axis_tuples, panel_pds, shared_r=len(drawn_panels) == 1)
             _save_figure(output_plot_path, output_formats=output_formats, png_dpi=png_dpi,
                          deterministic_output=deterministic_output)
             plt.close(fig)
@@ -2701,10 +2701,12 @@ def _adjust_subplot_position(group_row_margin: float | None, pds_by_group_name: 
         plt.subplots_adjust(hspace=group_row_margin)
 
 
-def _annotate_curves(groupname_axis_tuples: list[tuple[str, Axes]], pds_by_group_name: _PdsByGroup) -> None:
+def _annotate_curves(groupname_axis_tuples: list[tuple[str, Axes]], pds_by_group_name: _PdsByGroup,
+                     shared_r: bool = True) -> None:
     """Private to the renderers. Write in each axes, once its limits are final, what its curves ask for: the
     correlation of the linear fits (attribute `fit_r`) and how high go the curves that the upper y limit cuts
-    (attribute `report_clipping`)."""
+    (attribute `report_clipping`). shared_r is False if the legend of the figure is shared by plots that each have
+    their own fits."""
     drawn = {}
     for group_name, axes in groupname_axis_tuples:
         drawn.setdefault(id(axes), (axes, []))[1].extend(
@@ -2712,7 +2714,7 @@ def _annotate_curves(groupname_axis_tuples: list[tuple[str, Axes]], pds_by_group
     # enb raises numpy errors: points outside a logarithmic scale must not stop the figure
     with np.errstate(all="ignore"):
         for axes, items in drawn.values():
-            _write_correlations(axes, items)
+            _write_correlations(axes, items, shared_r)
             _write_clipped_maxima(axes, items)
 
 
@@ -2722,35 +2724,29 @@ def _axes_fraction(axes: Axes, x_values: np.ndarray, y_values: np.ndarray) -> np
     return axes.transAxes.inverted().transform(axes.transData.transform(points))
 
 
-def _write_correlations(axes: Axes, items: list[tuple[str, PlottableData]]) -> None:
-    """Private to _annotate_curves. One line "r = ..." per linear fit, in the color of its group, in the corner of
-    the axes that has the fewest samples."""
-    fits = [(name, pld) for name, pld in items if getattr(pld, "fit_r", None) is not None]
+def _write_correlations(axes: Axes, items: list[tuple[str, PlottableData]], in_shared: bool) -> None:
+    """Private to _annotate_curves. Add the "r = ..." of the linear fits that ask for it (attribute `show_r`) to the
+    legend. With in_shared, the legend entries of the groups get it (there is one value per group); otherwise, or if
+    there is no such entry, the axes get a legend of their own with a line per fit."""
+    fits = [(name, pld) for name, pld in items
+            if getattr(pld, "show_r", False) and getattr(pld, "fit_r", None) is not None]
     if not fits:
         return
-    samples = [np.column_stack((np.asarray(pld.x_values, dtype=float), np.asarray(pld.y_values, dtype=float)))
-               for _, pld in items if isinstance(pld, enb.analysis.draw.ScatterData)]
-    samples = np.concatenate(samples) if samples else np.empty((0, 2))
-    samples = samples[np.isfinite(samples).all(axis=1)]
-    positions = _axes_fraction(axes, samples[:, 0], samples[:, 1]) if len(samples) else samples
-    height = min(0.08 * len(fits) + 0.02, 0.6)
-
-    def crowding(corner: tuple[int, int]) -> int:
-        if not len(positions):
-            return 0
-        inside_x = positions[:, 0] < 0.4 if corner[0] == 0 else positions[:, 0] > 0.6
-        inside_y = positions[:, 1] > 1 - height if corner[1] == 1 else positions[:, 1] < height
-        return int((inside_x & inside_y).sum())
-
-    right, top = min(((0, 1), (1, 0), (1, 1), (0, 0)), key=crowding)
-    for index, (name, pld) in enumerate(fits):
-        text = f"r = {pld.fit_r:.3f}"
-        if len(fits) > 1:
-            text = f"{name}: {text}"
-        offset = -(4 + 11 * index) if top else 4 + 11 * (len(fits) - 1 - index)
-        axes.annotate(text, xy=(right, top), xycoords="axes fraction", xytext=(-5 if right else 5, offset),
-                      textcoords="offset points", ha="right" if right else "left", va="top" if top else "bottom",
-                      fontsize="small", color=pld.color if pld.color is not None else "black", zorder=5)
+    if in_shared:
+        legends = [*axes.figure.legends, *([axes.get_legend()] if axes.get_legend() else [])]
+        entries = {text.get_text(): text for legend in legends for text in legend.get_texts()}
+        if all(name in entries for name, _ in fits):
+            for name, pld in fits:
+                entries[name].set_text(f"{name} (r = {pld.fit_r:.3f})")
+            return
+    handles = [matplotlib.lines.Line2D([], [], color=pld.color if pld.color is not None else "black")
+               for _, pld in fits]
+    labels = [f"r = {pld.fit_r:.3f}" if len(fits) == 1 else f"{name}: r = {pld.fit_r:.3f}" for name, pld in fits]
+    previous = axes.get_legend()
+    legend = axes.legend(handles, labels, loc="best", fontsize="small", edgecolor=(0, 0, 0, 0.2))
+    legend.set_zorder(5)
+    if previous is not None:
+        axes.add_artist(previous)
 
 
 def _write_clipped_maxima(axes: Axes, items: list[tuple[str, PlottableData]]) -> None:

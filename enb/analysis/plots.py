@@ -161,6 +161,7 @@ class PlotSpec:
     column_count = 1
     #: Only Scatter draws linear fits (see its documentation)
     fit = False
+    show_r = False
 
     def __init__(self, *columns: str | Sequence[str],
                  group_by: str | Sequence[str] | Sequence[TaskFamily] | Callable | None = None,
@@ -268,12 +269,15 @@ class PlotSpec:
 
 class Scatter(PlotSpec):
     """Two columns against each other, with a color per group. With `fit=True`, the linear fit of the samples (of each
-    group) is drawn, and its correlation coefficient r is written in the plot."""
+    group) is drawn; `show_r=True` also writes its correlation coefficient r in the legend."""
     analyzer_name, render_mode, column_count = "TwoNumericAnalyzer", "scatter", 2
 
-    def __init__(self, *columns: str, fit: bool = False, **kwargs) -> None:
+    def __init__(self, *columns: str, fit: bool = False, show_r: bool = False, **kwargs) -> None:
         super().__init__(*columns, **kwargs)
         self.fit = bool(fit)
+        self.show_r = bool(show_r)
+        if self.show_r and not self.fit:
+            raise ValueError("Scatter: show_r=True is the r of the linear fit, so it needs fit=True.")
 
 
 class Line(PlotSpec):
@@ -725,7 +729,7 @@ class Analysis:
         """An analyzer set up for one figure of a plot, and its request."""
         analyzer = getattr(enb.analysis, spec.analyzer_name)()
         analyzer._declared = enb.analysis._plotjob.Declared(  # pylint: disable=protected-access
-            stem=stem, x_label=spec.x_label, y_label=spec.y_label, fit=spec.fit)
+            stem=stem, x_label=spec.x_label, y_label=spec.y_label, fit=spec.fit, show_r=spec.show_r)
         if in_grid:
             analyzer.show_count = False  # the legend is shared by plots with different counts
         render_kwargs = {}
@@ -833,7 +837,7 @@ class Analysis:
             outputs.append(_naming.Output(
                 folder="", base=_short_name(spec, spec.target_columns[0]), features=features,
                 identity=_naming.fingerprint((type(spec).__name__, spec.columns, spec.group_by, spec.baseline,
-                                              spec.where, spec.options, spec.x_label, spec.y_label, spec.fit))))
+                                              spec.where, spec.options, spec.x_label, spec.y_label, spec.fit, spec.show_r))))
         _naming.assign(outputs)
         return [output.stem for output in outputs]
 
@@ -904,7 +908,7 @@ class Analysis:
         declaration = [functions, source, self.style, spec.x_label, spec.y_label,
                        [(r, c) for r, c, _ in spec.cells()] if isinstance(spec, Grid) else None]
         declaration += [(type(s).__name__, s.columns, s.group_by, s.baseline, s.facet_by, s.where, s.options,
-                         s.x_label, s.y_label, s.fit) for s in specs]
+                         s.x_label, s.y_label, s.fit, s.show_r) for s in specs]
         identity = _naming.fingerprint(declaration)
         selections = spec.target_columns
         outputs = []

@@ -297,17 +297,31 @@ class TestFigures(Base):
                          [[os.path.basename(t["tex"]) for t in plot["tables"]] for plot in reported])
         self.assertTrue(all(os.path.exists(t["tex"]) for plot in reported for t in plot["tables"]))
 
-    def test_fit_draws_the_line_and_writes_r(self):
-        figure = self.draw(Scatter("bpp", "seconds", fit=True))
-        texts = [t.get_text() for t in figure.axes[0].texts]
+    def test_fit_draws_the_line_and_r_goes_in_the_legend(self):
         r = np.corrcoef(self.df.bpp, self.df.seconds)[0, 1]
-        self.assertEqual([f"r = {r:.3f}"], texts)
+        figure = self.draw(Scatter("bpp", "seconds", fit=True))
+        self.assertEqual([], [t.get_text() for t in figure.axes[0].texts])
+        self.assertIsNone(figure.axes[0].get_legend())
         _stages._registry["analyses"].clear()
-        figure = self.draw(Scatter("bpp", "seconds", group_by="codec", fit=True))
-        texts = sorted(t.get_text() for t in figure.axes[0].texts)
-        self.assertEqual(["one", "two"], [t.split(":")[0] for t in texts])
+        figure = self.draw(Scatter("bpp", "seconds", fit=True, show_r=True))
+        self.assertEqual([f"r = {r:.3f}"], [t.get_text() for t in figure.axes[0].get_legend().get_texts()])
         _stages._registry["analyses"].clear()
-        self.assertEqual([], [t.get_text() for t in self.draw(Scatter("bpp", "seconds")).axes[0].texts])
+        figure = self.draw(Scatter("bpp", "seconds", group_by="codec", fit=True, show_r=True))
+        texts = [t.get_text() for t in figure.axes[0].get_legend().get_texts()]
+        self.assertEqual(["one", "two"], [t.split(" (r = ")[0] for t in texts])
+        self.assertTrue(all(" (r = " in t for t in texts))
+        with self.assertRaisesRegex(ValueError, "fit=True"):
+            Scatter("bpp", "seconds", show_r=True)
+
+    def test_r_in_a_grid(self):
+        fit = dict(group_by="codec", fit=True, show_r=True)
+        figure = self.draw(Grid([[Scatter("bpp", "seconds", **fit), Line("bpp", "psnr", group_by="codec")]]))
+        self.assertTrue(all(" (r = " in t.get_text() for t in figure.legends[0].get_texts()))
+        _stages._registry["analyses"].clear()
+        figure = self.draw(Grid([[Scatter("bpp", "seconds", **fit), Scatter("bpp", "psnr", **fit)]]))
+        self.assertEqual(["one", "two"], [t.get_text() for t in figure.legends[0].get_texts()])
+        for axes in figure.axes[:2]:
+            self.assertTrue(all(": r = " in t.get_text() for t in axes.get_legend().get_texts()))
 
     def test_fit_without_two_different_x(self):
         figure = self.draw(Scatter("bpp", "seconds", where="bpp == 2", fit=True))

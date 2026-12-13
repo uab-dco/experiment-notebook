@@ -18,7 +18,7 @@
   ordinary plot specs in that arrangement, with one legend, shared axis labels written once and axes shared by columns
   with the same x and rows with the same y. `enb.analysis.Image("column")` shows a picture (an image path or an array)
   of the table, alone or as a cell.
-- Every plot spec accepts `x_label=` and `y_label=`; `Scatter(..., fit=True)` draws the linear fit and writes r; when
+- Every plot spec accepts `x_label=` and `y_label=`; `Scatter(..., fit=True)` draws the linear fit (`show_r=True` adds r to the legend); when
   `y_max` cuts a curve of a `Line` or `DictLine` plot, a note says how high it goes.
 - **BREAKING CHANGE (file names of `enb.Analysis`):** files are now short and say what is plotted,
   `plots/<script>/<kind>_<y>_vs_<x>[_by_<group>].pdf` (and `.png`; tables in `analysis/<script>/` with the same name).

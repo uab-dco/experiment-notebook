@@ -139,6 +139,7 @@ class Declared:
     y_label: str | None = None
     # Draw the linear fit of each group of a scatter plot, and write its correlation
     fit: bool = False
+    show_r: bool = False
 
 
 @dataclasses.dataclass
