@@ -6,6 +6,18 @@
   at the end (a table without persistence took about twice as long, and more for many rows). Each row is now computed once.
 - **Faster start:** `import enb` no longer loads scipy (it is loaded only when a statistic or a compression metric that needs it is
   computed), so scripts, `enb` commands and worker processes start about 0.3 s sooner and use about 55 MB less memory.
+- **Fix (plots of an empty table or selection):** a plot whose table has no rows, or whose `where=` selects none, now
+  fails with a message that names the plot and says so (before, an error from the statistics appeared). The other
+  plots of the run are drawn as before.
+- **Fix (`show_count` in plots):** `show_count=True` or `False` now writes or hides the number of rows of each group
+  ("A (369)") in every kind of plot with groups, as documented in `enb.analysis.Scatter` and the others. Before, it was
+  refused in `Scatter` and `Line` of two columns, and ignored with `facet_by` (there, the legend shows the rows of the
+  group in all the panels). What is shown when the option is not given does not change.
+- **Fix (`enb.analysis.Histogram` of numbers, one row per group):** the y label now says "Relative frequency" (or "Count"), like the histogram of dictionaries, instead of "Histogram".
+- **Fix (`enb.analysis.Line` of a column of dictionaries):** the x axis, which shows the keys, is now labeled "Key" (it had no label).
+- **Fix (plots with `facet_by`):** without `fig_width` and `fig_height`, the panels are now 3/4 as tall as wide
+  whatever the size of the legend, titles and labels (before, with a legend of several rows they were squashed).
+  Explicit sizes are respected exactly as before.
 - **Fix (stored results, one file per row):** a row larger than a result file may be (4 MB) lowered the rows per file
   of its table for good, down to one. The rows per file now follow the size of the rows, and neighbouring small files
   are joined at each save (stores that are split already are regrouped the next time they are written).

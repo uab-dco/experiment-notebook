@@ -81,6 +81,20 @@ class PlotInputsTest(unittest.TestCase):
         return [element for row in request.summary_df[column] for element in row
                 if type(element) is element_class]
 
+    def axis_labels(self, request):
+        """(x label, y label) of the first figure of a request, as drawn."""
+        axes = []
+        for job in request.jobs[:1]:
+            job.config.modify_axes = axes.append
+            result = job.render()
+            self.assertTrue(result.ok, result.traceback)
+        figure = axes[0].figure
+        text = lambda label: "" if label is None else label.get_text()
+        # The global y label is held by an extra transparent axes, which modify_axes does not see
+        return (next((a.get_xlabel() for a in figure.axes if a.get_xlabel()), text(figure._supxlabel)),
+                next((a.get_ylabel() for a in figure.axes if a.get_ylabel() and not a.get_frame_on()),
+                     text(figure._supylabel)))
+
     def assertRefused(self, spec, message, **columns):
         analysis = Analysis(df=pd.DataFrame(columns))
         analysis.plot(spec)
@@ -208,9 +222,31 @@ class TestHistogram(PlotInputsTest):
         request = self.draw(Histogram("winner", order=["tie", "B", "A"]), winner=["A", "A", "B", "tie"])
         self.assertEqual(["tie", "B", "A"], [row[0] for row in self.table(request)])
 
+    def test_the_y_label_of_a_histogram_of_numbers_says_what_the_bars_are(self):
+        data = dict(psnr=[30, 31, 33, 35, 36, 40, 41, 42], g=list("aabbccdd"))
+        request = self.draw(Histogram("psnr", group_by="g"), **data)
+        label = self.axis_labels(request)[1]
+        self.assertTrue(label.startswith("Relative frequency"), label)
+        self.assertNotIn("Histogram", label)
+        # The average and deviation are named only if they are drawn
+        self.assertEqual("average" in label, len(self.elements(request, enb.analysis.draw.ScatterData)) > 0, label)
+        request = self.draw(Histogram("psnr", group_by="g", show="sum"), **data)
+        self.assertTrue(self.axis_labels(request)[1].startswith("Count"))
+
     def test_dictionary_of_counts(self):
         counts = cells([{0: 90, 1: 10}, {0: 200, 1: 800}])
         self.assertValues({0: 290 / 1100, 1: 810 / 1100}, self.draw(Histogram("q", mode="counts"), q=counts))
+
+    def test_line_of_dictionaries_labels_its_axes(self):
+        from enb.analysis import Line
+        request = self.draw(Line("hist", group_by="g"), hist=cells(TEXT_KEYS), g=["a", "b"])
+        self.assertEqual(("Key", "Hist"), self.axis_labels(request))
+        request = self.draw(Line("hist", group_by="g"), hist=cells(NUMBER_KEYS), g=["a", "b"])
+        self.assertEqual(("Key", "Hist"), self.axis_labels(request))
+        request = self.draw(Line("hist", group_by="g"), hist=cells(LISTS), g=["a", "b"])
+        self.assertEqual(("Position", "Hist"), self.axis_labels(request))
+        request = self.draw(Line("hist", group_by="g", x_label="Bin"), hist=cells(NUMBER_KEYS), g=["a", "b"])
+        self.assertEqual("Bin", self.axis_labels(request)[0])
 
     def test_dictionary_of_pairs(self):
         for show, expected in (("frequency", .5), ("mean", 3), ("sum", 6)):
@@ -287,6 +323,31 @@ class TestSeveralColumns(PlotInputsTest):
         analysis.plot(Image("preview"))
         analysis.run()
         self.assertGreater(os.path.getsize(analysis.figure_paths()[0][0]), 0)
+
+    def test_empty_table_is_one_clear_error_for_every_plot(self):
+        columns = dict(a=[], b=[], c=[])
+        for spec in (Scatter("a", "b"), Line("a", "b"), Histogram("a"), Boxplot("a"), MeanBars("a"), CDF("a"),
+                     Colormap("a", "b", "c"), Surface("a", "b", "c"), Contour("a", "b", "c"),
+                     JointTable("a", "b", "c"), Scatter("a", "b", group_by="c"), Scatter("a", "b", facet_by="c")):
+            with self.subTest(spec=repr(spec)):
+                self.assertRefused(spec, f"{type(spec).__name__} has nothing to plot: the table has no rows",
+                                   **columns)
+
+    def test_a_selection_without_rows_is_one_clear_error(self):
+        self.assertRefused(Scatter("a", "b", where="a > 10"), r"Scatter has nothing to plot: where='a > 10' selects no row",
+                           a=[1, 2], b=[3, 4])
+        self.assertRefused(Boxplot("a", where=lambda df: df[df.a > 10]), "Boxplot has nothing to plot: where=",
+                           a=[1, 2])
+
+    def test_the_other_plots_are_drawn_when_one_has_no_rows(self):
+        analysis = Analysis(df=pd.DataFrame(dict(a=[1, 2, 3], b=[3, 4, 6])))
+        analysis.plot(Scatter("a", "b", where="a > 10"))
+        analysis.plot(Scatter("b", "a"))
+        with self.assertRaisesRegex(enb.analysis.PlotBatchError, "(?s)1 plot.*failed.*has nothing to plot"):
+            analysis.run()
+        (empty,), (drawn,) = analysis.figure_paths()
+        self.assertFalse(os.path.exists(empty))
+        self.assertGreater(os.path.getsize(drawn), 0)
 
     def test_the_error_is_a_value_error(self):
         self.assertTrue(issubclass(InputTypeError, ValueError))
