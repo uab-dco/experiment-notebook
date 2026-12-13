@@ -26,6 +26,9 @@ a class to import or call. Values that cannot be stored this way fail at write t
 loader before they are stored, so a table never holds a cell that it cannot read back. The first object of each
 encoded batch is also rebuilt with `from_dict` as a sanity check (all of them if `VERIFY_ALL_OBJECTS` is True).
 
+numpy scalars in dict/list/tuple columns are stored as Python scalars. numpy arrays are refused (in any column)
+when the rows are stored, with an error that says to return `array.tolist()`.
+
 CSV files: the export of the persistence store writes `repr(value)` for dict/list/tuple columns (as previous enb
 versions did) and `repr(dict)` of the dict form of the objects of object columns, and the import reads them with
 ``ast.literal_eval``. Old CSV files whose object cells are the `repr` of pickled bytes are never unpickled: those cells
@@ -124,6 +127,8 @@ def _error(column: str, properties: ColumnProperties, ex: Exception | str, value
     offending = find_non_literal(value) if value is not None else None
     detail = f" Offending part: {offending[0]} = {offending[1]!r} (type {type(offending[1]).__name__})." \
         if offending else ""
+    if offending and isinstance(offending[1], np.ndarray):
+        detail += " numpy arrays are not stored: return array.tolist() instead."
     if special_kind(properties) == "object":
         cls = properties.object_class
         return ColumnEncodingError(
@@ -295,3 +300,44 @@ def csv_text_to_stored(series: pd.Series, column: str, properties: ColumnPropert
         return encode_cell(value, column, properties)
 
     return series.map(convert)
+
+
+# Check of the cells of the columns that are not stored encoded
+
+_NUMBER_KINDS = {"int", "float"}
+
+
+def _cell_kind(python_type: type) -> str:
+    """Name of the kind of cell of the values of a python type: bool, int, float, str, bytes, ndarray or the type name."""
+    if issubclass(python_type, (bool, np.bool_)):
+        return "bool"
+    if issubclass(python_type, (int, np.integer)):
+        return "int"
+    if issubclass(python_type, (float, np.floating)):
+        return "float"
+    if issubclass(python_type, str):
+        return "str"
+    if issubclass(python_type, bytes):
+        return "bytes"
+    if issubclass(python_type, np.ndarray):
+        return "ndarray"
+    return python_type.__name__
+
+
+def check_plain_column(series: pd.Series, table: str, column: str) -> None:
+    """Fail with a ColumnEncodingError naming the table, the column and the types, if the cells of a column that is
+    not stored encoded are numpy arrays, or have different types (int and float together are fine) so that
+    they would not be the same after being stored and loaded."""
+    if series.dtype != object:
+        return
+    kinds = {_cell_kind(t) for t in set(map(type, series[series.notna()]))}
+    if "ndarray" in kinds:
+        raise ColumnEncodingError(
+            f"Table {table}, column {column!r}: the column function returned a numpy array, which cannot be stored "
+            f"in a column of numbers or text. Return a scalar, or a list (tolist()) and declare the column with "
+            f"enb.tables.ColumnProperties({column!r}, has_iterable_values=True).")
+    if len(kinds) > 1 and kinds != _NUMBER_KINDS:
+        raise ColumnEncodingError(
+            f"Table {table}, column {column!r}: the column function returned values of different types "
+            f"({', '.join(sorted(kinds))}), which would change type after being stored. All the rows of a column "
+            f"must return the same type (int and float together are fine): convert the values to one type.")
