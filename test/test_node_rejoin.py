@@ -489,9 +489,10 @@ class TestNodeData(BoxTest):
         nodes = self.poll(self.box(), self.SNAPSHOT, self.STATES)
         self.assertEqual(["host-a", "node-b", "node-c"], [node["name"] for node in nodes])
         keys = {"name", "head", "ip", "state", "since", "error", "next_retry", "cpus", "running", "cpu", "usage",
-                "rows", "failed_rows", "row_seconds", "node_id", "hostname"}
+                "rows", "failed_rows", "row_seconds", "node_id", "hostname", "datasets"}
         for node in nodes:
             self.assertEqual(keys, set(node))
+            self.assertEqual(".*", node["datasets"])  # no filter: all the datasets
         self.assertEqual(("joined", 8, 0.7), (nodes[1]["state"], nodes[1]["cpus"], nodes[1]["cpu"]))
         self.assertEqual(("down", 0, None, "No route to host"),
                          (nodes[2]["state"], nodes[2]["cpus"], nodes[2]["usage"], nodes[2]["error"]))
