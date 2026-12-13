@@ -25,7 +25,7 @@ The new way of writing experiments
      - ``enb.Analysis(experiment).plot(enb.analysis.Boxplot("column", group_by=...))`` (new; the analyzers keep working)
    * - ``TwoNumericAnalyzer`` (``scatter``, ``line``), ``ScalarNumericAnalyzer`` (``histogram``, ``hbar``,
        ``boxplot``), ``DictNumericAnalyzer``, ``ScalarNumeric2DAnalyzer``, ``ScalarNumericJointAnalyzer``
-     - ``Scatter``, ``Line``, ``Histogram``, ``Bars``, ``Boxplot``, ``DictLine``, ``Colormap``, ``JointTable``, and,
+     - ``Scatter``, ``Line``, ``Histogram``, ``MeanBars``, ``Boxplot``, ``Colormap``, ``JointTable``, and,
        new, ``CDF``, ``Surface``, ``Contour``, all in ``enb.analysis``
    * - ``analyzer.reference_group="..."``
      - ``baseline="..."``
@@ -39,8 +39,9 @@ The new way of writing experiments
    * - plots drawn when ``get_df`` is called
      - drawn when the script ends, or with ``enb.run_stage()``; ``enb check`` verifies datasets without computing
 
-Every plot specification also accepts ``extra=`` (elements such as :class:`enb.analysis.LineData`, drawn in each subplot) and
-``modify=`` (a function called with each matplotlib axes once the figure is drawn).
+Every plot specification also accepts ``extra=`` (elements such as :class:`enb.analysis.LineData` or
+:class:`enb.analysis.Callout`, drawn in each subplot). :class:`enb.analysis.Custom` calls a function of yours with the
+matplotlib axes once the figure is drawn. What each plot accepts is in :ref:`sec_plot_inputs`.
 
 Every plot specification also accepts ``facet_by="column"`` (a grid of panels, :ref:`sec_facets`), ``name="..."``
 (the name of its files), ``x_label=``, ``y_label=`` and, for several columns in ``group_by``, ``group_layout`` and

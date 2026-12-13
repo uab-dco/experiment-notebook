@@ -83,13 +83,20 @@ class DeflateExperiment(enb.Experiment):
   (`dataset_paths=` is the older name of that argument for experiments; give only one of them). `-q` is applied there.
   With cohorts, tables get a `cohort` column (`group_by="cohort"`): one row per file (a file in several cohorts gets the
   first declared), refreshed if the cohorts change.
-- Plot specs: `enb.analysis.Scatter(x, y)`, `enb.analysis.Line(x, y)`, `enb.analysis.Boxplot(col)`, `enb.analysis.Histogram(col)`, `enb.analysis.Bars(col)`,
+- Plot specs: `enb.analysis.Scatter(x, y)`, `enb.analysis.Line(x, y)`, `enb.analysis.Boxplot(col)`, `enb.analysis.Histogram(col)`, `enb.analysis.MeanBars(col)`,
   `enb.analysis.CDF(col)`, `enb.analysis.Colormap(x, y, value)`, `enb.analysis.Surface(x, y, z)` (3D axes; `kind="surface"|"wireframe"|"scatter"`,
   `elev=`, `azim=`) and `enb.analysis.Contour(x, y, z)` (iso-lines with labelled levels; `levels=` a number or a list, `filled=True`);
   z over scattered or gridded (x, y). Each takes `group_by=`, `baseline=` (a group to compare against), `where=` (a pandas
   query string or a function DataFrame -> DataFrame) and any analyzer option (e.g. `legend_column_count=3`).
-- Every spec also takes `x_label=` and `y_label=`. `Scatter(x, y, fit=True)` draws the linear fit (`show_r=True` adds r to the legend). Curves
-  cut by `y_max` get a note with their maximum on their own.
+- Every spec also takes `x_label=` and `y_label=`. `Scatter(x, y, fit=True)` draws the linear fit (`show_r=True` adds r to the legend). 
+- A plot takes numbers, true/false, text (x only), lists, dictionaries or pictures, or refuses them with an error that
+  says what it accepts. One column of lists or dictionaries: `Scatter(col)` every value, `Line(col)` and
+  `MeanBars(col)` the average per position or key, `Boxplot(col)`, `CDF(col)`, `Histogram(col, mode="counts"|"pairs",
+  show="frequency"|"sum"|"mean", bins=|bin_width=, style="bars"|"stacked"|"heatmap", order=)`; `Colormap(col)` takes
+  dictionaries with (x, y) keys. There is no `DictLine` nor `Bars`.
+- `extra=` adds elements to each subplot: `HorizontalLine`/`VerticalLine` (a position or a list), `HorizontalBand`,
+  `Arrow`, `Text`, `Callout(at="max"|"min"|"clipped")`, `Gap` (between two curves), `Custom(function)` (your matplotlib
+  code, run last; there is no `modify=`). Curves cut by `y_max` get a note only with `Callout(at="clipped")`.
 - `enb.analysis.Image("column")` shows a picture: an image path or an array [x, y(, z)] of the first row (of `where=`).
 - `enb.analysis.Grid([[a, b], [c, d]])` draws those plots in one figure (one legend, shared labels and axes); it takes
   only `name=`, `x_label=` and `y_label=`, and each cell keeps its own `where=` etc.

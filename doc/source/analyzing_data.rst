@@ -120,8 +120,8 @@ than calling `get_df` once per figure because the figures are drawn in parallel 
   By default, a pdf and a 300 dpi png are written, and pdf files carry no creation date, so that they are identical
   across runs (`deterministic_output=False` restores the date).
 * Extra elements for engineering-style plots are also keywords of `plan`/`get_df`: `extra_plds=[...]` takes
-  :class:`enb.analysis.VerticalLines` and :class:`enb.analysis.HorizontalLines` (many lines of one style at the given
-  positions; give one instance per style) and :class:`enb.analysis.AxisTicks` (short marks on a side of the plot, e.g., on
+  :class:`enb.analysis.VerticalLine` and :class:`enb.analysis.HorizontalLine` (one line, or many of one style at a list
+  of positions; give one instance per style) and :class:`enb.analysis.AxisTicks` (short marks on a side of the plot, e.g., on
   the bottom axis line). Fixed limits (`x_min`, `x_max`, `y_min`, `y_max`), tick positions and labels
   (`x_tick_list`, `x_tick_label_list`, `y_tick_list`, `y_tick_label_list`), `legend_position`, `plot_title` (`""` for
   none), `color_by_group_name` and `y_labels_by_group_name` are keywords too. In |DictNumericAnalyzer|, lines
@@ -215,8 +215,9 @@ More specifically,
 Columns with dictionaries
 -------------------------
 
-The |enb| library allows storing dictionaries with scalar entries. For columns with numeric values (integer or float),
-the |DictNumericAnalyzer| class can be used.
+The |enb| library allows storing dictionaries with scalar entries. In scripts, ``enb.analysis.Line("column")`` and the
+other plots of :ref:`sec_plot_inputs` take them. For columns with numeric values (integer or float), the
+|DictNumericAnalyzer| class can also be used directly.
 
 In the following example, the dataset
 contains a column `mode_count` where keys are the set of possible modes and the values are the number of times
@@ -782,6 +783,128 @@ then one can use f as the reference group, which results in plotting f(x)-f(x), 
 
 .. _sec_grids:
 
+.. _sec_plot_inputs:
+
+What each plot accepts
+----------------------
+
+A plot specification is named after what it draws, and reads the type of the cells of its columns. It draws them, or
+it raises ``enb.analysis.InputTypeError``, which names the column, its type and what the plot accepts.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Plot
+     - Numbers
+     - True/false
+     - Text
+     - Lists and dictionaries
+     - Pictures
+   * - ``Scatter``
+     - yes
+     - yes
+     - as x
+     - one column: every value
+     - no
+   * - ``Line``
+     - yes
+     - yes
+     - as x
+     - one column: average per position or key
+     - no
+   * - ``MeanBars``
+     - yes
+     - share of true
+     - no
+     - average per position or key
+     - no
+   * - ``Boxplot``
+     - yes
+     - no
+     - no
+     - one box per position or key
+     - no
+   * - ``Histogram``
+     - yes
+     - counted
+     - counted
+     - see below
+     - no
+   * - ``CDF``
+     - yes
+     - no
+     - no
+     - yes (``mode="counts"`` for value -> count)
+     - no
+   * - ``Colormap``
+     - three columns
+     - no
+     - no
+     - one column of dictionaries with (x, y) keys
+     - no
+   * - ``Surface``, ``Contour``
+     - three columns
+     - no
+     - no
+     - no
+     - no
+   * - ``JointTable``
+     - values
+     - yes
+     - categories
+     - no
+     - no
+   * - ``Image``
+     - no
+     - no
+     - path of a picture
+     - no
+     - yes
+
+.. code-block:: python
+
+    analysis.plot(enb.analysis.Scatter("method", "ok"))       # ok is True/False: one dot per row, in blocks
+    analysis.plot(enb.analysis.Line("bits_per_band"))         # {band: bits}: average bits of each band
+    analysis.plot(enb.analysis.MeanBars("ok_per_class"))      # {class: True/False}: share of true of each class
+
+True/false values and text are positions with their label, not numbers. Labels keep the order in which they appear, or
+that of ``order=[...]``; number keys are placed at their value. When several rows fall on the same spot of a
+``Scatter``, their dots are arranged in blocks with the count written; with large counts one dot stands for N rows,
+which the figure says.
+
+``Histogram`` pools the rows of each group. For a column of dictionaries it needs ``mode="counts"`` (the cells are
+value -> count) or ``mode="pairs"`` (the cells are key -> value; the values are added per key, and text or lists are
+counted per key). ``show=`` is ``"frequency"`` (default), ``"sum"`` or ``"mean"`` (per row); ``bins=`` (50 by default)
+or ``bin_width=`` set the bins of numbers, and a narrower last bar shows its true share; ``style=`` is ``"bars"``
+(default), ``"stacked"`` or ``"heatmap"``. Dictionaries of dictionaries (outer key -> inner key -> count) give a
+heatmap with the shares within each outer key:
+
+.. code-block:: python
+
+    analysis.plot(enb.analysis.Histogram("confusion", mode="counts", style="heatmap",
+                                         x_label="true", y_label="predicted"))
+
+Elements added with ``extra=``
+..............................
+
+``extra=`` takes one element of :mod:`enb.analysis.draw` or a list of them, drawn in every subplot.
+
+- ``HorizontalLine(y)`` and ``VerticalLine(x)`` (one position or a list), ``HorizontalBand`` (``style="solid"``, or
+  ``"gaussian"``: the band height is one sigma and it fades out by three).
+- ``Arrow((x0, y0), (x1, y1), text=None)`` and ``Text(x, y, "...")``, where you say.
+- ``Callout(at="max")``: an arrow and a text at a point found in the data (``"max"``, ``"min"``, or ``"clipped"``:
+  where the curves leave the plot because of ``y_max``). ``text="best: {y:.2f}"`` may use ``{x}``, ``{y}``, ``{group}``.
+- ``Gap("first group", "second group", at="max")``: the vertical distance between two curves, with its value.
+- ``Custom(function)``: calls ``function(axes)`` after everything else has been drawn.
+
+Lines and arrows take ``color``, ``line_width``, ``line_style`` and ``alpha``.
+
+.. code-block:: python
+
+    analysis.plot(enb.analysis.Line("bpp", "psnr", group_by="codec",
+                                    extra=[enb.analysis.Gap("new", "old"), enb.analysis.Callout("max")]))
+
+
 One figure, several plots; labels, fits and file names
 ------------------------------------------------------
 
@@ -819,7 +942,7 @@ of rows and columns.
 name) or a 2D or 3D array indexed as everywhere in enb, ``[x, y]`` or ``[x, y, z]``, with 1, 3 or 4 components. The
 first row is shown, or the first one selected by `where`.
 
-**Curves cut by y_max.** Nothing to do: when `y_max` leaves part of a curve of a ``Line`` or ``DictLine`` plot out, a
+**Curves cut by y_max.** With ``extra=enb.analysis.Callout(at="clipped")``, when `y_max` leaves part of a curve out, a
 note in its color says how high it goes.
 
 **File names.** The files go to ``plots/<script>/`` (png and pdf), and their tables to ``analysis/<script>/``, with
@@ -859,8 +982,8 @@ titled "(a) corpus = aerial", "(b) corpus = medical", and so on. In the declarat
 
    Output of ``doc/facets_example.py`` (synthetic data, `ieee` style, 7.16 in wide, three panels in one row).
 
-`facet_by` is accepted by ``enb.analysis.Scatter``, ``enb.analysis.Line``, ``enb.analysis.Boxplot``, ``enb.analysis.Histogram``, ``enb.analysis.Bars`` and
-``enb.analysis.DictLine`` and, with the same name, by the `plan` and `get_df` methods of |ScalarNumericAnalyzer|,
+`facet_by` is accepted by ``enb.analysis.Scatter``, ``enb.analysis.Line``, ``enb.analysis.Boxplot``, ``enb.analysis.Histogram`` and ``enb.analysis.MeanBars``
+and, with the same name, by the `plan` and `get_df` methods of |ScalarNumericAnalyzer|,
 |TwoNumericAnalyzer| and |DictNumericAnalyzer| (``analyzer.get_df(..., group_by="codec", facet_by="corpus")``). It
 combines with `where`, `baseline`, `extra` and `style`; `modify` is called once with the axes of each panel. The
 other options are:
@@ -895,10 +1018,10 @@ label (``"LZMA level 1, u8be"``) or as the text of the tuple.
 With ``group_layout="auto"`` (default) the groups are also distributed according to the kind of plot; the first column
 is the first level and the others, joined, the second level:
 
-- ``enb.analysis.Boxplot`` and ``enb.analysis.Bars``: the rows of a value of the first level form a cluster, with a gap between clusters
+- ``enb.analysis.Boxplot`` and ``enb.analysis.MeanBars``: the rows of a value of the first level form a cluster, with a gap between clusters
   and its name written once, centered on its rows. Rows are colored by the second level, so that the color means
   the same in all the clusters, and there is one legend for it.
-- ``enb.analysis.Scatter``, ``enb.analysis.Line`` and ``enb.analysis.DictLine``: all the groups are drawn in one subplot, colored by the first level and
+- ``enb.analysis.Scatter`` and ``enb.analysis.Line``: all the groups are drawn in one subplot, colored by the first level and
   with the marker of the second level; two legends above the plot show the levels separately.
 - ``enb.analysis.Histogram`` (when it is the only plot of the request and `group_by` has two columns): the values of the second
   level are the panels (see :ref:`sec_facets`) and the first level the groups of each panel.
@@ -947,7 +1070,7 @@ render mode ``"cdf"`` of :class:`enb.analysis.ScalarNumericAnalyzer`:
 
 Groups drawn in the same axes already get different markers; with ``vary_line_styles=True`` the lines also get
 different styles (solid, dashed, dotted, dash-dot, ...), so that the curves can be told apart when the paper is printed in
-grayscale or read with color-vision deficiency. It is an option of every plot of lines (``Line``, ``DictLine``,
+grayscale or read with color-vision deficiency. It is an option of every plot of lines (``Line``,
 ``CDF``), and, as any other option, it can be set for a whole project in an ``enb.ini`` file. It is off by default,
 so the existing figures do not change.
 
@@ -1073,7 +1196,7 @@ does the same for iso-lines.
 
    One panel per codec, with the position of the 400 samples of each.
 
-Both specs also work with ``extra=`` and ``modify=`` like any other plot, and in
+Both specs also work with ``extra=`` like any other plot, and in
 ``analyzer.get_df(full_df=df, target_columns=[("x", "y", "z")], selected_render_modes=["surface"])``. ``facet_by`` is not
 available for these two plots, and ``baseline=`` works as in ``enb.analysis.Colormap``: the mean ``z`` of the baseline group is
 subtracted from the ``z`` of all the groups. The two plottable data classes, :class:`enb.analysis.SurfaceData` and

@@ -2,6 +2,30 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **BREAKING CHANGE (plots: a class is named after what it draws):** every plot specification of `enb.Analysis` takes
+  numbers, true/false, text, lists, dictionaries or pictures, or refuses them with `enb.analysis.InputTypeError` (the
+  error names the column, its type and what is accepted). `DictLine` is removed (`Line("column")` draws a column of
+  lists or dictionaries: the average per position or key over the rows that have it) and `Bars` is renamed `MeanBars`
+  (also the start of its file names). The `...Analyzer` classes keep their names and behaviour.
+- **Plot inputs:** `Scatter` of one list or dictionary column draws every value of every row as its own point. True/false
+  and text are labelled positions (text only on x); rows on the same spot are countable blocks of dots with their number.
+  `MeanBars` of true/false is the share of true. `Histogram` takes `mode="counts"` or `"pairs"` (required for
+  dictionaries), `show="frequency"|"sum"|"mean"`, `bins=` or `bin_width=` (a narrower last bar shows its true share),
+  `style="bars"|"stacked"|"heatmap"` and `order=`. `Colormap` also takes one column of dictionaries with (x, y) keys.
+  `CDF` takes lists and `mode="counts"`. Pictures are refused by `Histogram` and `CDF`.
+- **BREAKING CHANGE (plots):** a `Scatter` of two numeric columns draws one point per row, without the average of each
+  group and its standard deviations (`show_x_std=True` or `show_y_std=True` brings them back). `MeanBars` start at zero
+  and have their values written (`show_values=False` removes them). Histogram bars start at zero.
+- **BREAKING CHANGE (plot elements):** `PlottableData` is renamed `Element`, `Histogram2D` is renamed `MatrixData`, and
+  `HorizontalLines`/`VerticalLines` are removed: `HorizontalLine` and `VerticalLine` take one position or a list (their
+  default color is not black). The `modify=` option of the plot specifications is removed: use
+  `extra=enb.analysis.Custom(function)`, which runs on each subplot after everything else.
+- **BREAKING CHANGE (no automatic note of clipped curves):** curves cut by `y_max` get no note unless asked for with
+  `extra=enb.analysis.Callout(at="clipped")`.
+- **New elements for `extra=`:** `Arrow`, `Text`, `Callout` (at="max", "min" or "clipped"), `Gap` (distance between
+  two curves) and `Custom`. `HorizontalBand(style="gaussian")` fades from 1 to 3 sigma. All lines and arrows take
+  `color`, `line_width`, `line_style` and `alpha`; `color=` is no longer ignored by some elements used in `extra=`.
+- `tools/migrate_names.py` also rewrites the renamed plots and elements, and lists the uses of `modify=`.
 - **BREAKING CHANGE (a failed row no longer raises):** when a column function raises (or does not set its value), the
   other rows of all chunks are computed and saved, and `get_df` returns the table without the failed rows instead of
   raising `ColumnFailedError`. A script with failed rows makes no plots, summaries nor reports, lists the failed rows
@@ -55,8 +79,7 @@
   ordinary plot specs in that arrangement, with one legend, shared axis labels written once and axes shared by columns
   with the same x and rows with the same y. `enb.analysis.Image("column")` shows a picture (an image path or an array)
   of the table, alone or as a cell.
-- Every plot spec accepts `x_label=` and `y_label=`; `Scatter(..., fit=True)` draws the linear fit (`show_r=True` adds r to the legend); when
-  `y_max` cuts a curve of a `Line` or `DictLine` plot, a note says how high it goes.
+- Every plot spec accepts `x_label=` and `y_label=`; `Scatter(..., fit=True)` draws the linear fit (`show_r=True` adds r to the legend).
 - **BREAKING CHANGE (file names of `enb.Analysis`):** files are now short and say what is plotted,
   `plots/<script>/<kind>_<y>_vs_<x>[_by_<group>].pdf` (and `.png`; tables in `analysis/<script>/` with the same name).
   Plots that would collide get what tells them apart (or a short hash). The numbered subfolders (`2/`, `3/`) are gone,

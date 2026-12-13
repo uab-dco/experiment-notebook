@@ -297,7 +297,7 @@ as shown in the full script below, then
     analysis.plot(enb.analysis.Histogram("word_count", group_by="status", show_global=False))
 
 draws one histogram per status. Other plots are declared in the same way (``enb.analysis.Scatter("line_count",
-"word_count")``, ``enb.analysis.Boxplot``, ``enb.analysis.Bars``, ``enb.analysis.Line``, ``enb.analysis.Colormap``, ``enb.analysis.JointTable``), and accept
+"word_count")``, ``enb.analysis.Boxplot``, ``enb.analysis.MeanBars``, ``enb.analysis.Line``, ``enb.analysis.Colormap``, ``enb.analysis.JointTable``), and accept
 ``baseline=`` (compare every group against one of them) and ``where=`` (a pandas query that selects the rows).
 
 Changing the dataframe before plotting is done with a named transformation, which is selected by name, so that

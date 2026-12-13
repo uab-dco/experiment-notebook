@@ -49,7 +49,7 @@ Write ``tour1.py``:
         codecs=[LZMA(), BZIP2()], dataset=data)
 
     analysis = enb.Analysis(experiment)
-    analysis.plot(enb.analysis.Bars("bpppc", group_by="task_label"))
+    analysis.plot(enb.analysis.MeanBars("bpppc", group_by="task_label"))
 
 and run it with ``python tour1.py``. There is no ``main``, no loop and no ``get_df()``: you declared *what* you want, and
 |enb| computes the table (every image with every codec, in parallel) and draws the figure when the script ends.

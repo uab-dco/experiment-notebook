@@ -157,7 +157,7 @@ df = Collatz().get_df(target_indices=range(30_000))
 '''),
     ("hbar", "Bars: the mean of a column for each group", "*hbar*", None, '''\
 analysis = enb.Analysis(experiment)
-analysis.plot(enb.analysis.Bars("bpppc", group_by="task_label"))
+analysis.plot(enb.analysis.MeanBars("bpppc", group_by="task_label"))
 '''),
     ("scatter", "Any two columns: rate against time, one color per codec", "*scatter*", None, '''\
 analysis = enb.Analysis(experiment)
@@ -227,12 +227,10 @@ class PixelValues(enb.Table):
 
 images = enb.Dataset("datasets", cohorts={"8bit": "*-u8be-*.raw"})["8bit"]
 analysis = enb.Analysis(PixelValues(dataset=images))
-analysis.plot(enb.analysis.DictLine("pixel_values", group_by="kind", combine_groups=True,
-                                    left_y_label="Pixels (%)", fig_width=8, x_by_key_value=True,  # keys to scale
-                                    extra=enb.analysis.HorizontalLine(6.25, line_style="--"),
-                                    modify=lambda ax: ax.annotate(
-                               "all values equally frequent", xy=(72, 6.25), xytext=(40, 33),
-                               arrowprops=dict(arrowstyle="->"))))
+analysis.plot(enb.analysis.Line("pixel_values", group_by="kind", fig_width=8,
+                                x_label="Pixel value", y_label="Pixels (%)",
+                                extra=[enb.analysis.HorizontalLine(6.25, line_style="--", color="black"),
+                                       enb.analysis.Arrow((130, 30), (72, 6.25), "all values equally frequent")]))
 '''),
     ("ieee", "Styles: the same plot for an IEEE paper", "*boxplot*", None, '''\
 analysis = enb.Analysis(experiment, style="ieee")
