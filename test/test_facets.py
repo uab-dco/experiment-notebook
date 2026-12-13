@@ -144,6 +144,16 @@ class TestLineFacets(Env):
         _, _, fixed = self.line(fig_width=7.16, fig_height=2.0)
         self.assertAlmostEqual(2.0, fixed[0].figure.get_size_inches()[1])
 
+    def test_the_default_panels_are_three_quarters_as_tall_as_wide(self):
+        for kwargs in (dict(fig_width=7.16), dict(fig_width=7.16, facet_columns=2), dict()):
+            _, _, axes = self.line(**kwargs)
+            width, height = axes[0].figure.get_size_inches()
+            box = axes[0].get_position()
+            self.assertAlmostEqual(0.75, (box.height * height) / (box.width * width), delta=0.03, msg=str(kwargs))
+        # An explicit height is respected exactly, whatever the shape of the panels
+        _, _, fixed = self.line(fig_width=7.16, fig_height=2.0)
+        self.assertEqual((7.16, 2.0), tuple(fixed[0].figure.get_size_inches()))
+
     def test_facet_columns_and_the_unused_cells(self):
         _, _, axes = self.line(facet_columns=2)
         self.assertEqual(3, len(axes))

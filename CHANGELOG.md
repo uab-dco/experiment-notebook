@@ -2,6 +2,9 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Fix (plots with `facet_by`):** without `fig_width` and `fig_height`, the panels are now 3/4 as tall as wide
+  whatever the size of the legend, titles and labels (before, with a legend of several rows they were squashed).
+  Explicit sizes are respected exactly as before.
 - **Fix (stored results, one file per row):** a row larger than a result file may be (4 MB) lowered the rows per file
   of its table for good, down to one. The rows per file now follow the size of the rows, and neighbouring small files
   are joined at each save (stores that are split already are regrouped the next time they are written).

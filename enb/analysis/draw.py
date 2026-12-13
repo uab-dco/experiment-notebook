@@ -2251,8 +2251,9 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
             nrows = math.ceil(len(panels) / ncols)
             fig_width = enb.config.ini.get_key(section="enb.analysis.Analyzer", name="fig_width") \
                 if fig_width is None else fig_width
-            if fig_height is None:
-                # Square-ish panels (3/4 as tall as wide), plus room for the legend and the labels
+            automatic_height = fig_height is None
+            if automatic_height:
+                # A first estimate; it is corrected below, once the legend, titles and labels are in place
                 fig_height = nrows * 0.75 * fig_width / ncols + 0.6
             fig, axes = plt.subplots(nrows, ncols, sharex=bool(share_x), sharey=bool(share_y), squeeze=False,
                                      figsize=(fig_width, fig_height), layout="constrained")
@@ -2348,9 +2349,24 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
             for axis_tuples, panel_pds in drawn_panels:
                 _annotate_curves(axis_tuples, panel_pds, shared_r=len(drawn_panels) == 1)
                 _finish_elements(axis_tuples, panel_pds, extra_plds)
+            if automatic_height:
+                _set_panel_aspect(fig, panel_axes, nrows)
             _save_figure(output_plot_path, output_formats=output_formats, png_dpi=png_dpi,
                          deterministic_output=deterministic_output)
             plt.close(fig)
+
+
+def _set_panel_aspect(fig: Figure, panel_axes: list[Axes], nrows: int, aspect: float = 0.75) -> None:
+    """Private to render_plds_by_panel.
+    Change the height of the figure so that the panels are `aspect` times as tall as wide, keeping the space that the
+    legend, titles and labels take (it does not depend on the height of the panels).
+    """
+    fig.canvas.draw()
+    width, height = (value / fig.dpi for value in panel_axes[0].get_window_extent().size)
+    missing = nrows * (aspect * width - height)
+    if abs(missing) > 1e-3:
+        fig.set_size_inches(fig.get_figwidth(), max(fig.get_figheight() + missing, 1.0))
+        fig.canvas.draw()
 
 
 def _shared_legend(fig: Figure, panel_axes: list[Axes], sorted_group_names: Sequence[str],
