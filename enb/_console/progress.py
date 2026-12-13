@@ -9,6 +9,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2024/01/01"
 
 from typing import TYPE_CHECKING
+import math
 import os
 import shutil
 import time
@@ -21,6 +22,7 @@ import rich.panel
 import rich.layout
 import rich.console
 import rich.progress_bar
+import rich.markup
 import rich.measure
 import rich.table
 import rich.text
@@ -167,6 +169,8 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         if enb.logger.level_active(enb.logger.level_info.name):
             rows.append(self.lower_progress)
             rows.append(_NodeBlocks(self))
+        else:
+            rows.append(_NodeBlocks(self, missing_only=True))
         self.group = rich.console.Group(*rows)
 
         title = (f"[{self._instance_to_title_style(atable)}]"
@@ -205,9 +209,9 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
 
     def on_start(self, progress: reporting.TableProgress) -> None:
         """Show the box. With the info level, also what the nodes of a ray cluster do, and once it is done, the summary
-        of what each host did."""
+        of what each host did. Without it, only the nodes that are missing."""
+        progress.watch_nodes()
         if enb.logger.level_active(enb.logger.level_info.name):
-            progress.watch_nodes()
             progress.watch_summary()
         self.start()
 
@@ -225,7 +229,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         """True if the lines of the hosts start with the name of the host (several hosts)."""
         progress = self.progress
         if progress.stopped and progress.summary:
-            return len(progress.summary) > 1
+            return len(progress.summary) > 1 or len(progress.nodes) > 1
         return len(progress.nodes) > 1
 
     def row_counts(self, name: str | None = None, head: bool = True) -> tuple[int, int] | None:
@@ -236,9 +240,10 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
             return None
         hosts = progress.node_rows
         total = sum(host["rows"] for host in hosts)
-        if head and len(progress.nodes) < 2:
-            return total, total
-        return sum(host["rows"] for host in hosts if (host["head"] if head else host["name"] == name)), total
+        nodes = progress.nodes
+        if len(nodes) < 2:
+            return (total if head else 0), total
+        return next((node["rows"] for node in nodes if (node["head"] if head else node["name"] == name)), 0), total
 
     def summary_rows_labels(self, entry: Mapping[str, Any]) -> list[str] | None:
         """The labels of the rows of a host in the summary, the longest one first: rows computed there, their share of
@@ -733,7 +738,8 @@ class _JobsProgressColumn(_ProgressTextColumn):
         # With remote nodes, this line is that of the head (the jobs and CPUs of the head), the others are below
         head = next((node for node in progress.nodes if node["head"]), None) if len(progress.nodes) > 1 else None
         running, allowed = (head["running"], head["cpus"]) if head else (progress.running_jobs, progress.max_jobs)
-        return host_line(tracker, head["name"] if head else None, running, allowed, progress.host_usage(), width,
+        usage = dict(head.get("usage") or {}, cpu=head.get("cpu")) if head else progress.host_usage()
+        return host_line(tracker, head["name"] if head else None, running, allowed, usage, width,
                          status=progress.status, detail=progress.status_detail,
                          ram_reserved=progress.ram_reserved, ram_scale=None if head else progress.ram_scale,
                          rows=tracker.row_counts())
@@ -773,28 +779,92 @@ class _RowProgressBar(_ProgressTextColumn):
                            tracker.style_bar_finished if task.finished else None)
 
 
+#: Color of the state of a node that is not as it should, in its note
+NODE_STATE_STYLES = {"connecting": "#3f7fff", "joining": "#3f7fff", "down": "#ff9f1c", "error": "#ff3b30",
+                     "joined": "#ff3b30"}
+
+
+def _short_wait(seconds: float) -> str:
+    """The time of a note about a node, in whole seconds while it is below a minute."""
+    return f"{seconds:.0f}s" if seconds < 59.5 else format_duration(seconds)
+
+
+def node_note(tracker: ConsoleReporter, node: Mapping[str, Any], width: int, indent: int, name: str | None,
+              now: float, stopped: bool = False) -> str:
+    """The line about a node that is not as it should (see `TableProgress.nodes`): its state and for how long, the rows
+    it computed (without bars above, `name` not None), when it is tried again (not once `stopped`) and the last error,
+    e.g. `down 3m05s, retry in 42s: No route to host`, cut to `width`. A node that joined only has a note if something
+    does not work in it (its error)."""
+    state = node.get("state", "joined")
+    parts = []
+    if state != "joined":
+        since = node.get("since")
+        parts.append(state if since is None else f"{state} {_short_wait(max(0, now - since))}")
+        if name is not None and node.get("rows"):
+            parts.append(f"{node['rows']} rows")
+        due = node.get("next_retry")
+        if due is not None and not stopped:
+            parts.append(f"retry in {_short_wait(math.ceil(due - now))}" if due > now else "retrying")
+    status = ", ".join(parts)
+    error = node.get("error") or ""
+    prefix = " " * indent + " " * HOST_NAME_WIDTH + " "
+    if name is not None:
+        prefix = " " * indent + f"{name[:HOST_NAME_WIDTH]:<{HOST_NAME_WIDTH}} "
+    text = f"{status}: {error}" if status and error else status or error
+    rest = max(0, width - len(prefix))
+    if len(text) > rest:
+        text = text[:max(0, rest - 1)] + "…"
+    shown_status, shown_error = text[:len(status)], text[len(status):]
+    style = NODE_STATE_STYLES.get(state, tracker.style_text_label)
+    if not status:
+        shown_status, shown_error = shown_error, ""
+    return (f"[{tracker.style_text_label}]{rich.markup.escape(prefix)}[/{tracker.style_text_label}]"
+            f"[{style}]{rich.markup.escape(shown_status)}[/{style}]"
+            f"[{tracker.style_text_label}]{rich.markup.escape(shown_error)}[/{tracker.style_text_label}]")
+
+
 class _NodeBlocks:
     """The lines of the remote nodes of a ray cluster, below that of the head, one per node, with the same bars (see
-    `host_line`). Nothing is shown until there are remote nodes."""
+    `host_line`), and for those that are not as they should, their state (see `node_note`): instead of the bars if
+    ray does not have the node, below them if it does. With `missing_only`, only those notes are shown. Nothing is
+    shown until there are remote nodes. All about a node is read from its dict in `TableProgress.nodes`."""
 
-    def __init__(self, progress_tracker: ConsoleReporter) -> None:
+    def __init__(self, progress_tracker: ConsoleReporter, missing_only: bool = False) -> None:
         self.progress_tracker = progress_tracker
+        self.missing_only = missing_only
 
-    def lines(self, width: int) -> list[str]:
+    def lines(self, width: int, now: float | None = None) -> list[str]:
         """The markup of the lines, for a panel `width` characters wide."""
         tracker = self.progress_tracker
+        progress = tracker.progress
+        now = time.time() if now is None else now
         indent = 2  # the leading separator column and the padding, as in the line of the head
-        summary = tracker.progress.summary if tracker.progress.stopped else []
-        if summary:
-            return [line for entry in summary[1:]
-                    for line in summary_line(tracker, entry["name"], entry, width, indent=indent).split("\n")]
-        nodes = tracker.progress.nodes
-        if len(nodes) < 2:
-            return []
-        return [host_line(tracker, node["name"], node["running"], node["cpus"],
-                          dict(node.get("usage") or {}, cpu=node.get("cpu")), width, indent=indent,
-                          rows=tracker.row_counts(node["name"], head=False))
-                for node in nodes if not node["head"]]
+        summary = progress.summary if progress.stopped else []
+        entries = {entry["name"]: entry for entry in summary[1:]}
+        nodes = progress.nodes
+        lines = []
+        for node in nodes if len(nodes) > 1 else []:
+            if node["head"]:
+                continue
+            entry = entries.pop(node["name"], None)
+            bars = None
+            if self.missing_only:
+                pass
+            elif entry is not None:
+                bars = summary_line(tracker, entry["name"], entry, width, indent=indent)
+            elif node["cpus"] or node.get("state", "joined") == "joined":
+                bars = host_line(tracker, node["name"], node["running"], node["cpus"],
+                                 dict(node.get("usage") or {}, cpu=node.get("cpu")), width, indent=indent,
+                                 rows=tracker.row_counts(node["name"], head=False))
+            if bars is not None:
+                lines += bars.split("\n")
+            if node.get("state", "joined") != "joined" or node.get("error"):
+                lines.append(node_note(tracker, node, width, indent, None if bars else node["name"], now,
+                                       stopped=progress.stopped))
+        if not self.missing_only:
+            for entry in entries.values():
+                lines += summary_line(tracker, entry["name"], entry, width, indent=indent).split("\n")
+        return lines
 
     def __rich_console__(self, console: rich.console.Console,
                          options: rich.console.ConsoleOptions) -> rich.console.RenderResult:

@@ -55,9 +55,14 @@ _ray_disabled_warning_issued = False
 #: Environment variable that `enb run` sets in the stage container when the remote nodes of the cluster are managed
 #: by the host (see enb.parallel._cluster): its value is the address that the head advertises.
 CLUSTER_HEAD_IP_VARIABLE = "ENB_CLUSTER_HEAD_IP"
-#: Number of remote nodes that `enb run` starts, and the file where it writes the addresses of those that could not
+#: Number of remote nodes of the cluster, and the file where `enb run` writes what each one is doing
 CLUSTER_NODES_VARIABLE = "ENB_CLUSTER_NODES"
-CLUSTER_FAILED_FILE_VARIABLE = "ENB_CLUSTER_FAILED_FILE"
+CLUSTER_NODES_FILE_VARIABLE = "ENB_CLUSTER_NODES_FILE"
+#: The states of a remote node, as `enb run` sees it (see enb.parallel._cluster.NodeLink)
+NODE_STATES = (NODE_CONNECTING, NODE_JOINING, NODE_JOINED, NODE_DOWN, NODE_ERROR) = (
+    "connecting", "joining", "joined", "down", "error")
+#: Seconds that the head waits at the start for the first answer of a node before going on without it
+CONTACT_WAIT_SECONDS = 5
 #: CPUs of the head, from the cpu_limit of its row in the cluster CSV (the option ray_head_cpus has priority)
 CLUSTER_HEAD_CPUS_VARIABLE = "ENB_CLUSTER_HEAD_CPUS"
 #: JSON list, one item per remote node in the order of the cluster CSV, with the "node_ip" of the node and the
@@ -94,6 +99,53 @@ def not_managed_message(csv_path: str) -> str:
             "of several hosts. Run it with `enb run <stage> --ssh_csv <file>` (the file has one row per node, the "
             "head included, with the columns address and node_ip), or deselect the cluster (remove the option, or "
             "set ssh_cluster_csv_path = None) to run on this computer only.")
+
+
+#: Parts of the messages that ray prints in the head when a node leaves the cluster
+NODE_LOSS_MESSAGES = ("the node it was running on is dead or unavailable", "has been marked dead",
+                      "Raylet is terminated")
+
+
+def quiet_node_loss_messages() -> None:
+    """In the head of a cluster of `enb run`, send what ray prints when a node leaves to the debug log: nodes come
+    and go there, and the progress box tells their state. Everything else that ray prints is left as it is."""
+    try:
+        import ray._private.worker as ray_worker  # pylint: disable=import-outside-toplevel
+        original = ray_worker.print_to_stdstream
+    except (ImportError, AttributeError):
+        return  # another version of ray: its messages are printed
+    if getattr(original, "enb_quiet", False):
+        return
+
+    def print_to_stdstream(data: Mapping[str, Any], *args, **kwargs) -> None:
+        lines = data.get("lines") or []
+        if data.get("pid") == "raylet" and any(part in str(line) for line in lines for part in NODE_LOSS_MESSAGES):
+            for line in lines:
+                logger.debug(f"(raylet) {line}")
+        else:
+            original(data, *args, **kwargs)
+
+    print_to_stdstream.enb_quiet = True
+    ray_worker.print_to_stdstream = print_to_stdstream
+
+
+def cluster_node_states() -> list[dict[str, Any]]:
+    """Return what `enb run` knows about each remote node: dicts with `name` (its address in the cluster CSV), `ip`,
+    `state` (one of NODE_STATES), `since` (when it entered that state, seconds since the epoch), `error` (the last one,
+    or None) and `next_retry` (seconds since the epoch, or None). An empty list if the cluster is not managed by
+    `enb run` or it cannot be read."""
+    try:
+        with open(os.environ[CLUSTER_NODES_FILE_VARIABLE]) as states_file:
+            return json.load(states_file)
+    except (KeyError, OSError, ValueError):
+        return []
+
+
+def count_absent_nodes(states: Sequence[Mapping[str, Any]], waited_seconds: float) -> int:
+    """The number of nodes that are not about to join: those down or in error, and those that did not answer the
+    first time within CONTACT_WAIT_SECONDS."""
+    return sum(1 for node in states if node["state"] in (NODE_DOWN, NODE_ERROR)
+               or (node["state"] == NODE_CONNECTING and waited_seconds >= CONTACT_WAIT_SECONDS))
 
 
 def wait_until_nodes_joined(count_joined: Callable[[], int], count_failed: Callable[[], int], expected: int,
@@ -438,6 +490,8 @@ class HeadNode:
             # Workers of nodes started by `enb run` do not have the environment of the head: the path of the project
             # in the nodes is computed here and sent, with the variable that tells that the nodes are managed
             project_path = remote_project_path()
+            if managed:
+                quiet_node_loss_messages()
             ray.init(address=f"{managed or 'localhost'}:{self.ray_port}",
                      runtime_env=dict(
                          env_vars=dict(
@@ -466,25 +520,18 @@ class HeadNode:
         """Number of nodes, besides the head, that are alive in the cluster."""
         return max(0, len([n for n in ray.nodes() if n.get("Alive")]) - 1)
 
-    @staticmethod
-    def _failed_nodes() -> int:
-        """Number of nodes that `enb run` could not start (it writes one address per line in a file)."""
-        try:
-            with open(os.environ[CLUSTER_FAILED_FILE_VARIABLE]) as failed_file:
-                return len([line for line in failed_file.read().splitlines() if line.strip()])
-        except (KeyError, OSError):
-            return 0
-
     def wait_for_managed_nodes(self, expected: int) -> None:
-        """Wait (up to NODE_WAIT_SECONDS) until the `expected` nodes that `enb run` starts joined the cluster, or
-        were reported as failed, so that no chunk is dispatched before them. Warn about the nodes that are not
-        there, and report the cluster."""
+        """Wait (up to NODE_WAIT_SECONDS) until the nodes that `enb run` is joining are in the cluster, so that they
+        take part from the start. Missing nodes are not waited for: `enb run` keeps trying to join them, and the
+        progress box shows their state. Report the cluster."""
+        started = time.time()
         with logger.info_context(f"Waiting for the {expected} remote node(s) of the cluster to join"):
-            joined, failed = wait_until_nodes_joined(self._joined_nodes, self._failed_nodes, expected)
+            joined, absent = wait_until_nodes_joined(
+                self._joined_nodes, lambda: count_absent_nodes(cluster_node_states(), time.time() - started),
+                expected)
         if joined < expected:
-            logger.warn(f"enb cluster: {joined} of {expected} remote node(s) joined "
-                        f"({failed} failed to start, {expected - joined - failed} did not join in "
-                        f"{NODE_WAIT_SECONDS} s). Going on without the rest.")
+            logger.debug(f"enb cluster: {joined} of {expected} remote node(s) joined so far "
+                         f"({absent} missing).")
         logger.verbose(self.status_str)
 
     def stop(self) -> None:
