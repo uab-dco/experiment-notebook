@@ -432,6 +432,40 @@ class TestBlockSize(StoreTestCase):
         self.assertLess(max(b["rows"] for b in self.store.blocks), self.block_rows)
         self.assertEqual(list(self.store.read_all()["v"]), big)
 
+    @staticmethod
+    def text(rng, size):
+        return "".join(map(chr, rng.integers(48, 120, size=size)))
+
+    def test_one_large_row_does_not_split_the_rows_after_it(self):
+        rng = np.random.default_rng(0)
+        values = [self.text(rng, 8_000_000)] + [self.text(rng, 100) for _ in range(2000)]
+        self.store.commit(["v"], appends=frame(["big"], v=values[:1]))
+        self.store.commit(["v"], appends=frame([f"r{i}" for i in range(2000)], v=values[1:]))
+        self.assertEqual([1, 2000], [b["rows"] for b in self.store.blocks])
+        self.assertEqual(list(self.store.read_all()["v"]), values)
+
+    def test_small_blocks_are_joined(self):
+        rng = np.random.default_rng(0)
+        keys = [f"r{i}" for i in range(300)]
+        values = [self.text(rng, 2000) for _ in keys]
+        numbers = list(range(300))
+        # One block per row, as written while the rows of a block were limited to 1
+        narrow = enb.tables._storage.ParquetStore(self.folder, "k", block_rows=1)
+        narrow.commit(["v", "n"], appends=frame(keys, v=values, n=numbers))
+        narrow.release_writer()
+        self.assertEqual(300, len(narrow.blocks))
+        kinds = narrow.kinds
+
+        store = enb.tables._storage.ParquetStore(self.folder, "k")
+        store.compact()
+        self.assertEqual(1, len(store.blocks))
+        self.assertEqual(kinds, store.kinds)
+        self.assertEqual(keys, list(store.keys()))
+        self.assertEqual(values, list(store.read_all()["v"]))
+        self.assertEqual(numbers, list(store.read_all()["n"]))
+        self.assertEqual([values[123]], list(store.read_rows(["r123"])["v"]))
+        self.assertEqual(1, len([f for f in os.listdir(self.folder) if f.endswith(".parquet")]))
+
 
 class TestCsvImportAndExport(StoreTestCase):
     def write_csv(self, text):

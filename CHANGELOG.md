@@ -2,6 +2,9 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Fix (stored results, one file per row):** a row larger than a result file may be (4 MB) lowered the rows per file
+  of its table for good, down to one. The rows per file now follow the size of the rows, and neighbouring small files
+  are joined at each save (stores that are split already are regrouped the next time they are written).
 - **Change (progress box, several computers):** with a ray cluster, the line of each computer, with the rows it has
   computed so far, is shown from `-v` (before, from `-vv`).
 - **New (lines with target values):** `enb.analysis.Line(x, y, targets=[0.5, 1, 2], tolerance="10%", group_by=...)`
