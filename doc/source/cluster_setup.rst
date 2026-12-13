@@ -15,6 +15,8 @@ What it gives you
 - **The same stages, on more computers.** The computer where you type ``enb run`` is the *head*: it runs the stage
   and decides what is computed where. The other computers (the *nodes*) join the head while the stage runs, and
   are removed when it ends.
+- **Computers can come and go.** A node that is off at the start, is rebooted or loses the connection is joined again
+  while the stage runs (see `Missing nodes`_).
 - **No manual setup of the nodes** besides ``ssh`` and a container engine: |enb| sends the container image, copies the
   code of the project and starts everything. The Python and the libraries of the nodes do not matter.
 - **Results stay in the project folder of the head.** Only the head writes ``persistence/``, ``plots/`` and
@@ -141,15 +143,15 @@ level, see :doc:`command_line_interface`).
 What happens
 ++++++++++++
 
-1. Before the first stage, |enb| checks every node (``ssh <address> true`` and the container engine), sends the image if
-   needed and copies the code of the project, with at most 10 ssh connections at a time. If an ``ssh`` connection
-   cannot be established it is tried again a few times, as the link may be down for a while. If any node fails
-   here, ``enb run`` stops before running the stage, with one message per failed node.
-2. The stage starts in a container of the head, with host networking, which is the ray head.
-3. When the head accepts connections, |enb| starts the same image, with host networking, in a container of every node
-   (``ray start --address <head ip>:<ray port>``). The head waits for the nodes to join (up to 5 minutes), shows
-   the nodes and CPUs of the cluster with ``-v``, and starts computing rows.
-4. When the stage ends, the containers of the nodes are removed. The next stage starts them again.
+1. The stage starts in a container of the head, with host networking, which is the ray head.
+2. At the same time, and for every node on its own, |enb| checks it (``ssh <address> true`` and the container engine),
+   sends the image if needed and copies the code of the project.
+3. When the head accepts connections, |enb| mounts the data that the node lacks and starts the same image, with host
+   networking, in a container of the node (``ray start --address <head ip>:<ray port>``). Before computing rows, the
+   head waits for the nodes that are being set up (up to 5 minutes; a node that does not answer is only waited for a
+   few seconds) and shows the nodes and CPUs of the cluster with ``-v``.
+4. While the stage runs, |enb| watches the nodes and joins again those that are missing (see `Missing nodes`_).
+5. When the stage ends, the containers of the nodes are removed. The next stage starts them again.
 
 The rows are sent to the least used computer, so every node works from the start. Parallelism applies to the rows
 computed by |Table| subclasses (``get_df``), as on one computer. With ``-vv`` the progress box shows one line per
@@ -160,17 +162,59 @@ tells how many rows that computer computed, its share and its average time per r
 With ``--dry-run`` nothing is run: |enb| prints the ssh, rsync and container commands it would run, the dataset filter of
 each node (if there are filters) and the firewall commands described below.
 
+Missing nodes
++++++++++++++
+
+No node is required: the stage runs with the computers that can take part at each moment, at least the head (unless
+``--ray_head_cpus 0``, in which case the rows wait for a node).
+
+- A node that is off, unreachable or cannot be set up does not stop ``enb run``. While the stage runs, it is tried
+  again every 60 seconds: change it with ``--ray_rejoin_seconds`` (``ray_rejoin_seconds`` in an ``enb.ini``);
+  ``0`` tries each node only once per stage.
+- A node that joined is checked every 15 seconds. It is taken as missing if its container is gone (e.g. it was
+  rebooted), if the data mounted from the head is lost, or if ``ssh`` fails twice in a row. If only ``ssh`` was lost
+  and the container is still there when it is back, it is not restarted.
+- A node that comes back gets everything it got the first time: image, code, token, data mounts (dead ones are
+  removed first) and a new ray container. The code is copied as it is then, so do not edit it while a stage runs.
+- The rows that were running on a lost node are computed again by ray on another computer. Ray retries each row a
+  limited number of times (3 by default): a row whose computer is lost more times than that fails.
+- Nothing is printed about it while the stage runs. The progress box shows it: below the head, one line for every node
+  of the file that is missing, with its state, for how long, the rows it computed, when it is tried again and the
+  last error. This also happens with ``-v``, where the nodes that work have no line. Without ``-v`` there is no
+  progress box, and so nothing tells that a node is missing.
+
+.. code-block:: text
+
+    host-a           ━━━ Jobs: 4/4 ━━━ ━ CPU: 62% ─ ━ RAM: 48% ─ ━ Rows: 80 ──
+    node-b           ━━━ Jobs: 5/8 ─── ━ CPU: 70% ─ ━ RAM: 48% ─ ━ Rows: 60 ──
+    node-c           down 3m05s, 20 rows, retry in 42s: No route to host
+
+The states are:
+
+``connecting``
+    Not reached yet in this run.
+
+``joining``
+    It answers, and it is being set up (sending the image can take a while).
+
+``down``
+    It cannot be reached, or it stopped being part of the cluster.
+
+``error``
+    There is something to fix: ``ssh`` refuses the connection, there is no container engine, the image or the code
+    cannot be copied, the ray container stops at once... It is retried too, so it joins once fixed.
+
+If ray still has a node that |enb| cannot reach, its bars are shown, with that line below them. The line is also shown
+below a node that joined if some data could not be mounted in it: the rows that read it will fail there.
+
 Failures and stopping
 +++++++++++++++++++++
 
-- A node that cannot start its ray container (for instance, because it cannot reach the head) is reported with
-  ``enb cluster: continuing without <address>: ...`` and the stage goes on without it. If a node does not join in
-  5 minutes, the head says ``enb cluster: x of y remote node(s) joined ... Going on without the rest.`` and goes on.
-- If a data folder cannot be mounted in a node (see below), |enb| warns that the rows that read it will fail on that
-  node.
 - If the stage fails, ``enb run`` reports the status and stops, and the containers of the nodes are removed.
 - To stop, press Ctrl-C once, as with one computer: the stage ends, what was already saved is kept, and the
   containers of the nodes are removed. A second Ctrl-C forces the exit. Running again resumes the work.
+- Removing the containers is attempted in the nodes that answer; one that does not answer then is left as it is
+  (its container stops when it cannot reach the head, and the next run replaces it).
 - Do not start two ``enb run`` of the same project at once. If a run was killed and left a container in a node
   (named ``enb-ray`` followed by the project path), the next run replaces it.
 
@@ -223,19 +267,23 @@ computer. With another firewall, allow the same traffic.
 Troubleshooting
 ---------------
 
-These are the messages of |enb|, and what to do.
+These are the messages of |enb|, and what to do. Those about a node are shown in its line of the progress box (see
+`Missing nodes`_), without its address.
 
-``Cannot connect to the cluster node <address> (ssh status ...)``
+``down ...: No route to host``, ``... Connection refused``, ``... Connection timed out``
+    The node is off or unreachable. Nothing to do if that is expected: it joins when it is back.
+
+``error ...: Permission denied``, ``... Host key verification failed``
     ``ssh <address> true`` does not work without interaction. Try it by hand from the head, fix the ``~/.ssh/config``
-    entry or the key, unlock your key or agent first, and run again.
+    entry or the key, or unlock your key or agent: the node joins at the next attempt.
 
-``Neither podman nor docker can be run in the cluster node <address>`` / ``The container engine <engine> cannot be run ...``
+``Neither podman nor docker can be run`` / ``The container engine <engine> cannot be run ...``
     Install one in the node (rootless podman needs no root to run), or fix the ``engine`` column.
 
-``Cannot copy the project to <address> with rsync``
+``Cannot copy the project with rsync``
     Check that ``rsync`` is installed in the node and that the user can write in its home folder.
 
-``Cannot send the image to <address>`` or ``The image ... does not exist locally``
+``Cannot send the image`` or ``The image ... does not exist locally``
     The image is sent from the head; run ``enb run`` once on the head to build it, or check the disk space of the node.
 
 ``The cluster file ... has no column(s) ...``, ``... has a row (...) without a value for ...``, ``Invalid node_ip ...``, ``... has the same node_ip in several rows``
@@ -262,7 +310,7 @@ These are the messages of |enb|, and what to do.
     You ran a stage script with ``python`` and a cluster selected (from the command line or an ``enb.ini``). Use
     ``enb run <stage> --ssh_csv <file>``, or deselect the cluster (``ssh_cluster_csv_path = None``) to use one computer.
 
-``The ray node of <address> stopped right after starting``
+``The ray node stopped right after starting``
     The message shows the last output of the container. Most often the node cannot reach the head (see `Firewall`_ and
     check that ``node_ip`` is reachable from the node) or has little memory.
 
@@ -272,7 +320,7 @@ These are the messages of |enb|, and what to do.
 ``No node of the cluster can run the dataset entry ...``
     With ``--ray_head_cpus 0``, some dataset entry matches the ``datasets`` filter of no node, and would wait forever.
 
-``dpipe (package vde2) and the sftp server of openssh are needed in this host`` / ``Cannot mount ... with sshfs``
+``rows that read ... will fail: dpipe (package vde2) and the sftp server of openssh are needed in this host`` / ``rows that read ... will fail: Cannot mount ... with sshfs``
     Install those in the head, and ``sshfs`` in the node (or put the data in the node, at the same path).
 
 ``'ray' could not be found in the path``
