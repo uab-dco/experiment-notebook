@@ -81,6 +81,19 @@ class PlotInputsTest(unittest.TestCase):
         return [element for row in request.summary_df[column] for element in row
                 if type(element) is element_class]
 
+    def axis_labels(self, request):
+        """(x label, y label) of the first figure of a request, as drawn."""
+        axes = []
+        for job in request.jobs[:1]:
+            job.config.modify_axes = axes.append
+            result = job.render()
+            self.assertTrue(result.ok, result.traceback)
+        figure = axes[0].figure
+        text = lambda label: "" if label is None else label.get_text()
+        # The global y label is held by an extra transparent axes, which modify_axes does not see
+        return (next((a.get_xlabel() for a in figure.axes if a.get_xlabel()), text(figure._supxlabel)),
+                next((a.get_ylabel() for a in figure.axes if a.get_ylabel()), text(figure._supylabel)))
+
     def assertRefused(self, spec, message, **columns):
         analysis = Analysis(df=pd.DataFrame(columns))
         analysis.plot(spec)
@@ -211,6 +224,17 @@ class TestHistogram(PlotInputsTest):
     def test_dictionary_of_counts(self):
         counts = cells([{0: 90, 1: 10}, {0: 200, 1: 800}])
         self.assertValues({0: 290 / 1100, 1: 810 / 1100}, self.draw(Histogram("q", mode="counts"), q=counts))
+
+    def test_line_of_dictionaries_labels_its_axes(self):
+        from enb.analysis import Line
+        request = self.draw(Line("hist", group_by="g"), hist=cells(TEXT_KEYS), g=["a", "b"])
+        self.assertEqual(("Key", "Hist"), self.axis_labels(request))
+        request = self.draw(Line("hist", group_by="g"), hist=cells(NUMBER_KEYS), g=["a", "b"])
+        self.assertEqual(("Key", "Hist"), self.axis_labels(request))
+        request = self.draw(Line("hist", group_by="g"), hist=cells(LISTS), g=["a", "b"])
+        self.assertEqual(("Position", "Hist"), self.axis_labels(request))
+        request = self.draw(Line("hist", group_by="g", x_label="Bin"), hist=cells(NUMBER_KEYS), g=["a", "b"])
+        self.assertEqual("Bin", self.axis_labels(request)[0])
 
     def test_dictionary_of_pairs(self):
         for show, expected in (("frequency", .5), ("mean", 3), ("sum", 6)):

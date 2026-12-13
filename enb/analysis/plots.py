@@ -1342,7 +1342,7 @@ def _dictionary_line_route(spec: PlotSpec, column: str, kind: str, df: pd.DataFr
     margins = {name: 0.05 for name in ("horizontal_margin", "vertical_margin") if name not in spec.options}
     return _Route("DictNumericAnalyzer", "line", column, df, column_properties, attributes=attributes,
                   render_kwargs=margins,
-                  x_label="Position" if kind == LIST else "", y_label=share)
+                  x_label="Position" if kind == LIST else "Key", y_label=share)
 
 
 def _inputs_of(table: Table) -> object:
