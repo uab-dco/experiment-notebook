@@ -73,6 +73,13 @@ def shutdown_pool() -> None:
         _interrupt.shutdown_pool(pool)
 
 
+def _remove_worker_records() -> None:
+    _lost_tasks.remove_folder()
+
+
+# Registered here, when enb is imported, and not when the folder is made: that may happen while the exit hooks run (the
+# tables of the plots of a script are computed then), when registering another one does nothing
+atexit.register(_remove_worker_records)
 # Registered when enb is imported: it runs before the multiprocess hooks, which cannot stop a pool that is busy, and
 # after the hook of enb._stages (which draws the plots of a script when it ends, and needs the pool).
 atexit.register(shutdown_pool)
@@ -188,8 +195,13 @@ class _LostTasks:
         if self.folder is None or self.owner != os.getpid() or not os.path.isdir(self.folder):
             folder = options.base_tmp_dir if options.base_tmp_dir and os.path.isdir(options.base_tmp_dir) else None
             self.folder, self.owner = tempfile.mkdtemp(prefix="enb_workers_", dir=folder), os.getpid()
-            atexit.register(shutil.rmtree, self.folder, ignore_errors=True)
         return self.folder
+
+    def remove_folder(self) -> None:
+        """Remove the folder of this process, if it made one."""
+        if self.folder is not None and self.owner == os.getpid():
+            shutil.rmtree(self.folder, ignore_errors=True)
+            self.folder = None
 
     def check(self) -> None:
         """Look (at most every CHECK_PERIOD seconds) for workers that died."""
