@@ -125,7 +125,7 @@ lists the computers: CPUs, state and which part of the datasets each one may run
     │ outputs      plots/… · analysis/…                                │
     │ computing    20 CPUs · RAM 90% · cohort all                      │
     ├─ cluster · 3 of 3 machines · 32 CPUs ────────────────────────────┤
-    │ 198.51.100.3     20 CPUs    head       all datasets                │
+    │ node-a       20 CPUs    head       all datasets                │
     │ 198.51.100.1      4 CPUs    joined     7 dataset groups            │
     │ 198.51.100.4      8 CPUs    joined     6 dataset groups            │
     ╰──────────────────────────────────────────────────────────────────╯

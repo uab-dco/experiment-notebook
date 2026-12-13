@@ -161,8 +161,8 @@ def _node_section(nodes: Sequence[Mapping[str, Any]]) -> tuple[rich.text.Text, r
     joined = [node for node in nodes if node.get("state", "joined") == "joined"]
     title = _title(f"cluster · {len(joined)} of {len(nodes)} machine{'s' if len(nodes) != 1 else ''} · "
                    f"{sum(node['cpus'] for node in joined)} CPUs")
-    # The head is shown with its address, like the other nodes (its name is the host name)
-    names = [str((node.get("ip") if node["head"] else None) or node["name"]) for node in nodes]
+    # The head is named by its host name, like in the progress box; the column of the state says which one it is
+    names = [str(node["name"]) for node in nodes]
     name_width = min(MAX_NODE_NAME_WIDTH, max([NODE_NAME_WIDTH] + [len(name) for name in names]))
     cpus = [f"{node['cpus']} CPUs" if node["cpus"] or node.get("state", "joined") == "joined" else "-"
             for node in nodes]
