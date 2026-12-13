@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Tests for the automatic rejoin of the nodes of a cluster of `enb run`: the state machine of the host
-(enb.parallel._cluster.NodeLink), what the head makes of it, and what the progress box shows. No ssh, container engine
-or ray is used: a fake replaces the processes and the clock.
+"""Tests for what `enb run` does with the nodes of a cluster: checking them before the first stage, mounting the
+project, joining them and joining them again when they are missing (enb.parallel._cluster), what the head tells and
+makes of it, and what the progress box shows. No ssh, sshfs, container engine or ray is used: fakes replace the
+processes, the mounts and the clock.
 """
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/12/13"
@@ -36,14 +37,14 @@ class World:
         self.refused = False
         self.container = False
         self.engine = True
-        self.rsync_fails = False
+        self.check_fails = False
+        #: Paths that exist in the node
+        self.paths = []
         self.commands = []
 
     def __call__(self, command, input_pipe_from=None, input_text=None):
         text = " ".join(command)
         self.commands.append(text)
-        if command[0] == "rsync":
-            return (23, "rsync: write failed: No space left on device") if self.rsync_fails else (0, "")
         if command[:3] == ["podman", "image", "inspect"]:
             return 0, "sha256:abc\n"
         if command[0] != "ssh":
@@ -56,6 +57,10 @@ class World:
             return (0, "podman 5") if self.engine else (127, "not found")
         if "image inspect" in text:
             return 0, "sha256:abc\n"
+        if " python -c " in text:
+            return (1, "PermissionError: /work") if self.check_fails else (0, "")
+        if "test -e" in text:
+            return 0, "\n".join(p for p in self.paths if p in text)
         if " run -d " in text:
             self.container = True
         elif " rm -f enb-ray" in text:
@@ -66,6 +71,24 @@ class World:
 
     def count(self, what):
         return sum(1 for command in self.commands if what in command)
+
+
+class Mounts:
+    """A fake of enb.parallel._cluster.mount_project."""
+
+    def __init__(self, world):
+        self.world = world
+        self.fail = None
+        self.made = []
+
+    def __call__(self, node, project_dir):
+        self.world.commands.append(f"mount {node.address} {project_dir}")
+        if self.fail:
+            raise RuntimeError(self.fail)
+        mount = mock.Mock()
+        mount.alive.return_value = True
+        self.made.append(mount)
+        return mount
 
 
 class Clock:
@@ -83,8 +106,9 @@ class LinkTest(unittest.TestCase):
         self.project = os.path.join(self.tmp.name, "project")
         os.makedirs(self.project)
         self.world, self.clock = World(), Clock()
+        self.mounts = Mounts(self.world)
         for target, value in (("run", self.world), ("wait_for_head", mock.Mock(return_value=True)),
-                              ("NODE_START_CHECK_SECONDS", 0)):
+                              ("mount_project", self.mounts), ("NODE_START_CHECK_SECONDS", 0)):
             patcher = mock.patch.object(cluster_module, target, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -96,8 +120,8 @@ class LinkTest(unittest.TestCase):
             self.addCleanup(patcher.stop)
         self.node = cluster_module.ClusterNode("node4", "192.0.2.2", "192.0.2.1")
 
-    def make(self, rejoin_seconds=60, **kwargs):
-        remote_cluster = cluster_module.Cluster([self.node], "podman", "img", self.project, 11000, 1000,
+    def make(self, rejoin_seconds=60, node=None, **kwargs):
+        remote_cluster = cluster_module.Cluster([node or self.node], "podman", "img", self.project, 11000, 1000,
                                                 rejoin_seconds=rejoin_seconds, **kwargs)
         remote_cluster.status_dir = self.tmp.name
         return remote_cluster
@@ -106,6 +130,11 @@ class LinkTest(unittest.TestCase):
         self.cluster = self.make(**kwargs)
         link, = self.cluster.create_links(self.clock)
         return link
+
+    def alive(self, *ips, age=0):
+        """What the head tells: the nodes that ray has."""
+        with open(os.path.join(self.tmp.name, ray_module.ALIVE_FILE_NAME), "w") as alive_file:
+            json.dump(dict(time=self.clock.now - age, alive=["192.0.2.1", *ips]), alive_file)
 
     def written(self):
         with open(os.path.join(self.tmp.name, cluster_module.NODES_FILE_NAME)) as states_file:
@@ -133,72 +162,103 @@ class TestStateMachine(LinkTest):
         link.step()
         self.assertEqual(1000, link.since)  # still down since the start
         self.world.reachable = True
-        self.clock.now = 1120
-        self.assertEqual(cluster_module.HEALTH_CHECK_SECONDS, link.step())
+        self.clock.now = 1180
+        self.assertEqual(cluster_module.WATCH_SECONDS, link.step())
         self.assertState(link, "joined")
-        self.assertEqual((1120, None, None), (link.since, link.error, link.next_retry))
+        self.assertEqual((1180, None, None), (link.since, link.error, link.next_retry))
         self.assertTrue(self.world.container)
-        self.assertEqual(1, self.world.count("rsync "))
+        self.assertEqual(1, self.world.count("mount node4"))
         self.assertEqual(1, self.world.count("umask 077"))
         self.assertEqual([], self.printed)
 
-    def test_a_rebooted_node_is_set_up_again(self):
+    def test_the_wait_doubles_up_to_half_an_hour_and_starts_over_after_a_join(self):
+        self.world.reachable = False
+        link = self.link()
+        self.assertEqual([60, 120, 240, 480, 960, 1800, 1800], [link.step() for _ in range(7)])
+        self.world.reachable = True
+        link.step()
+        self.alive("192.0.2.2")
+        link.step()
+        self.alive()
+        self.assertEqual(60, link.step())
+        self.assertState(link, "down", "left the ray cluster")
+
+    def test_a_joined_node_is_watched_without_asking_it_anything(self):
         link = self.link()
         link.step()
-        self.world.container = False  # reboot
+        commands = len(self.world.commands)
+        self.assertEqual(cluster_module.WATCH_SECONDS, link.step())  # the head tells nothing yet
+        self.alive("192.0.2.2")
+        for _ in range(100):
+            self.clock.now += 5
+            self.alive("192.0.2.2")
+            link.step()
+        self.assertState(link, "joined")
+        self.assertEqual(commands, len(self.world.commands))
+
+    def test_a_node_that_leaves_the_ray_cluster_is_set_up_again(self):
+        link = self.link()
+        link.step()
+        self.alive("192.0.2.2")
+        link.step()
         self.clock.now = 1200
+        self.alive()
         self.assertEqual(60, link.step())
-        self.assertState(link, "down", "container stopped")
+        self.assertState(link, "down", "left the ray cluster")
         self.assertEqual(1200, link.since)
         link.step()
         self.assertState(link, "joined")
         self.assertEqual(2, self.world.count(" run -d "))
-        self.assertEqual(2, self.world.count("umask 077"))
-        self.assertEqual(2, self.world.count("rsync "))
+        self.assertEqual(2, self.world.count("mount node4"))
+        self.mounts.made[0].stop.assert_called_once_with()
         self.assertEqual([], self.printed)
 
-    def test_one_missed_check_is_tolerated_and_a_lost_connection_does_not_restart_the_container(self):
+    def test_what_the_head_told_long_ago_says_nothing(self):
         link = self.link()
         link.step()
-        self.world.reachable = False
-        self.assertEqual(cluster_module.HEALTH_CHECK_SECONDS, link.step())
+        self.alive("192.0.2.2")
+        link.step()
+        self.clock.now += 100
+        self.alive(age=cluster_module.ALIVE_MAX_AGE_SECONDS + 1)
+        link.step()
         self.assertState(link, "joined")
-        self.world.reachable = True
+
+    def test_a_container_that_never_appears_in_ray_is_an_error(self):
+        link = self.link()
         link.step()
-        self.world.reachable = False
+        self.clock.now += cluster_module.JOIN_GRACE_SECONDS - 1
+        self.alive()
         link.step()
-        self.assertState(link, "joined")  # the misses have to be in a row
+        self.assertState(link, "joined")
+        self.clock.now += 1
+        self.alive()
         self.assertEqual(60, link.step())
-        self.assertState(link, "down", "No route to host")
-        self.world.reachable = True
+        self.assertState(link, "error", "did not join")
+        self.assertFalse(self.world.container)
+
+    def test_a_lost_mount_removes_the_container_and_sets_the_node_up_again(self):
+        link = self.link()
+        link.step()
+        self.mounts.made[0].alive.return_value = False
+        self.assertEqual(60, link.step())
+        self.assertState(link, "down", "lost the mount")
+        self.assertFalse(self.world.container)  # its rows run elsewhere
+        self.assertIsNone(link.mount)
         link.step()
         self.assertState(link, "joined")
-        self.assertEqual(1, self.world.count(" run -d "))  # its rows go on
 
-    def test_a_connection_that_drops_again_at_once_does_not_forget_the_running_container(self):
+    def test_a_lost_connection_is_told_as_such(self):
         link = self.link()
         link.step()
         self.world.reachable = False
+        self.mounts.made[0].alive.return_value = False
         link.step()
-        link.step()
-        original = self.world.__call__
-
-        def dropping_after_the_first_answer(command, input_pipe_from=None, input_text=None):
-            result = original(command, input_pipe_from, input_text)
-            self.world.reachable = False
-            return result
-
-        self.world.reachable = True
-        with mock.patch.object(cluster_module, "run", dropping_after_the_first_answer):
-            link.step()
-        self.assertState(link, "down")
-        self.world.reachable = True
-        link.step()
-        self.assertState(link, "joined")
-        self.assertEqual(1, self.world.count(" run -d "))
+        self.assertState(link, "down", "lost the connection")
+        self.assertEqual(0, self.world.count("fusermount"))  # not asked of a node that does not answer
+        self.mounts.made[0].stop.assert_called_once_with()
 
     def test_a_setup_problem_is_an_error_that_stays_shown_while_it_is_retried(self):
-        self.world.rsync_fails = True
+        self.mounts.fail = "Cannot mount the project in node4: No space left on device"
         link = self.link()
         self.assertEqual(60, link.step())
         self.assertState(link, "error", "No space left on device")
@@ -211,7 +271,7 @@ class TestStateMachine(LinkTest):
         link.step()
         self.assertNotIn("joining", states)
         self.assertEqual(since, link.since)
-        self.world.rsync_fails = False
+        self.mounts.fail = None
         link.step()
         self.assertState(link, "joined")
         self.assertIsNone(link.error)
@@ -227,15 +287,12 @@ class TestStateMachine(LinkTest):
 
     def test_a_connection_lost_during_the_setup_is_down_not_error(self):
         link = self.link()
-        original = self.world.__call__
 
-        def dropping(command, input_pipe_from=None, input_text=None):
-            if command[0] == "rsync":
-                self.world.reachable = False
-                return 255, "connection closed"
-            return original(command, input_pipe_from, input_text)
+        def dropping(node, project_dir):
+            self.world.reachable = False
+            raise RuntimeError("connection closed")
 
-        with mock.patch.object(cluster_module, "run", dropping):
+        with mock.patch.object(cluster_module, "mount_project", dropping):
             link.step()
         self.assertState(link, "down")
 
@@ -246,38 +303,12 @@ class TestStateMachine(LinkTest):
         self.assertIsNone(link.next_retry)
         self.world.reachable = True
         link = self.link(rejoin_seconds=0)
-        self.assertEqual(cluster_module.HEALTH_CHECK_SECONDS, link.step())  # drops are still detected
-        self.world.container = False
+        self.assertEqual(cluster_module.WATCH_SECONDS, link.step())  # drops are still detected
+        self.alive("192.0.2.2")
+        link.step()
+        self.alive()
         self.assertIsNone(link.step())
         self.assertState(link, "down")
-
-    def test_a_dead_data_mount_sets_the_node_up_again(self):
-        process = mock.Mock()
-        process.poll.return_value = None
-        with mock.patch.object(cluster_module, "mount_data", return_value=process), \
-                mock.patch.object(cluster_module, "stop_process") as stop:
-            link = self.link(mounts=[("/big", "/big")])
-            with mock.patch.object(cluster_module, "existing_remote_paths", return_value=[]):
-                link.step()
-                process.poll.return_value = 1
-                link.step()
-                self.assertState(link, "down", "lost the data mount of /big")
-                process.poll.return_value = None
-                link.step()
-        self.assertState(link, "joined")
-        stop.assert_called_once_with(process)
-        self.assertEqual(2, self.world.count(" run -d "))
-
-    def test_dead_mounts_are_unmounted_before_the_mount_point_is_made(self):
-        process = mock.Mock()
-        process.poll.return_value = None
-        with mock.patch.object(cluster_module.shutil, "which", return_value="/usr/bin/dpipe"), \
-                mock.patch.object(cluster_module, "sftp_server_path", return_value="/sftp-server"), \
-                mock.patch.object(cluster_module.subprocess, "Popen", return_value=process):
-            cluster_module.mount_data(self.node, self.project, "/big")
-        unmount = next(i for i, c in enumerate(self.world.commands) if "fusermount3 -uz" in c)
-        mkdir = next(i for i, c in enumerate(self.world.commands) if "mkdir -p" in c)
-        self.assertLess(unmount, mkdir)
 
     def test_the_end_of_a_stage_removes_what_was_put_in_the_nodes(self):
         self.world.reachable = False
@@ -288,18 +319,30 @@ class TestStateMachine(LinkTest):
         self.assertEqual(commands, len(self.world.commands))  # never reached: nothing to remove
         self.world.reachable = True
         link.step()
+        link.remove()
+        self.assertFalse(self.world.container)
+        self.assertEqual(1, self.world.count("fusermount3 -uz"))
+        self.mounts.made[0].stop.assert_called_once_with()
+        link = self.link()
+        link.step()
         self.world.reachable = False
         commands = len(self.world.commands)
         link.remove()
         self.assertEqual(commands + 1, len(self.world.commands))  # no answer: nothing else is tried
+        self.mounts.made[1].stop.assert_called_once_with()
 
     def test_a_node_missing_at_the_end_of_a_stage_starts_the_next_one_as_missing(self):
         self.world.reachable = False
         link = self.link()
         link.step()
+        self.alive("192.0.2.2")
         link, = self.cluster.create_links(self.clock)
-        self.assertEqual(("down", 1000.0, "No route to host"), (link.state, link.since, link.error))
+        self.assertEqual(("down", 1000.0, "No route to host", 1, 1060.0),
+                         (link.state, link.since, link.error, link.failures, link.next_retry))
+        self.assertIsNone(self.cluster.alive_nodes(self.clock()))  # what the previous head told is removed
         self.world.reachable = True
+        link.step()
+        self.alive("192.0.2.2")
         link.step()
         link, = self.cluster.create_links(self.clock)
         self.assertState(link, "connecting")
@@ -332,6 +375,188 @@ class TestStateMachine(LinkTest):
         self.assertLess(time.time() - started, 5)
         self.assertFalse(self.world.container)
         self.assertEqual([], self.printed)
+
+
+class TestNodesChecked(LinkTest):
+    """Before the first stage (Cluster.check_nodes)."""
+
+    def check(self, **kwargs):
+        self.cluster = self.make(**kwargs)
+        return [(node.address, message) for node, message in self.cluster.check_nodes()]
+
+    def test_a_node_that_is_fine_is_left_as_it_was(self):
+        self.assertEqual([], self.check())
+        self.assertEqual({}, self.cluster.absent)
+        self.assertEqual(1, self.world.count(" python -c "))
+        self.assertEqual(1, self.world.count("fusermount3 -uz"))
+        self.assertFalse(self.world.container)
+        self.mounts.made[0].stop.assert_called_once_with()
+
+    def test_a_node_that_does_not_answer_is_left_out_for_the_moment(self):
+        self.world.reachable = False
+        self.assertEqual([], self.check())
+        self.assertEqual({"192.0.2.2": ("down", "No route to host")}, self.cluster.absent)
+        link, = self.cluster.create_links(self.clock)
+        self.assertEqual(("down", "No route to host", 1060), (link.state, link.error, link.next_retry))
+
+    def test_nodes_that_answer_but_are_set_up_wrong(self):
+        for attribute, value, message in (("refused", True, "Permission denied"), ("engine", False, "podman"),
+                                          ("check_fails", True, "cannot run the image")):
+            with self.subTest(attribute):
+                previous = getattr(self.world, attribute)
+                setattr(self.world, attribute, value)
+                wrong = self.check()
+                setattr(self.world, attribute, previous)
+                self.assertEqual(["node4"], [address for address, _ in wrong])
+                self.assertIn(message, wrong[0][1])
+                self.assertEqual({}, self.cluster.absent)
+        self.mounts.fail = "Cannot mount the project in node4 with sshfs: no fuse"
+        self.assertIn("no fuse", self.check()[0][1])
+
+    def test_missing_data_of_a_link_is_a_wrong_set_up(self):
+        wrong = self.check(mounts=[("/big/data", "/big/data")])
+        self.assertIn("/big/data is not in node4", wrong[0][1])
+        self.world.paths = ["/big/data"]
+        self.assertEqual([], self.check(mounts=[("/big/data", "/big/data")]))
+        self.assertIn("-v /big/data:/big/data", [c for c in self.world.commands if " python -c " in c][-1])
+
+    def test_enb_run_stops_before_the_first_stage(self):
+        self.world.engine = False
+        self.assertFalse(enb._cli.project._check_cluster(self.make()))
+        self.assertIn("nothing was run", str(self.printed))
+        self.world.engine, self.world.reachable = True, False
+        del self.printed[:]
+        self.assertTrue(enb._cli.project._check_cluster(self.make()))
+        self.assertIn("does not answer", str(self.printed))
+
+    def test_the_head_is_listened_on_for_the_check(self):
+        with cluster_module.listening("127.0.0.1", 0) as is_listening:
+            self.assertTrue(is_listening)
+        with cluster_module.listening("203.0.113.1", 11000) as is_listening:  # not an address of this computer
+            self.assertFalse(is_listening)
+
+
+class TestLinkedPaths(LinkTest):
+    """The targets of the links of the project (Cluster.node_volumes)."""
+
+    def test_a_target_inside_the_project_is_the_mounted_one(self):
+        target = os.path.join(os.path.realpath(self.project), "data", "real")
+        volumes = self.make(mounts=[(target, "/abs/link")]).node_volumes(self.node)
+        source, container_path = volumes[0]
+        self.assertTrue(source.startswith("~/.config/enb/mounts/"))
+        self.assertTrue(source.endswith("-project/data/real"), source)
+        self.assertEqual("/abs/link", container_path)
+
+    def test_missing_data_that_the_filter_of_the_node_excludes_is_not_needed(self):
+        with tempfile.TemporaryDirectory() as outside:
+            outside = os.path.realpath(outside)
+            for name in ("big/a.raw", "other/b.raw"):
+                os.makedirs(os.path.join(outside, os.path.dirname(name)))
+                open(os.path.join(outside, name), "w").close()
+            os.makedirs(os.path.join(self.project, "datasets"))
+            os.symlink(os.path.join(outside, "big"), os.path.join(self.project, "datasets", "big"))
+            mounts = [(os.path.join(outside, "big"), "/x/big")]
+            node = cluster_module.ClusterNode("node4", "192.0.2.2", "192.0.2.1", datasets="other")
+            self.assertEqual([], self.make(node=node, mounts=mounts).node_volumes(node))
+            node = cluster_module.ClusterNode("node4", "192.0.2.2", "192.0.2.1", datasets="big")
+            with self.assertRaisesRegex(RuntimeError, "is not in node4"):
+                self.make(node=node, mounts=mounts).node_volumes(node)
+            # not a part of the dataset (e.g., a folder of binaries): always needed
+            node = cluster_module.ClusterNode("node4", "192.0.2.2", "192.0.2.1", datasets="other")
+            with self.assertRaisesRegex(RuntimeError, "is not in node4"):
+                self.make(node=node, mounts=[(os.path.join(outside, "other"), "/x/bin")]).node_volumes(node)
+
+
+class TestProjectMount(unittest.TestCase):
+    NODE = cluster_module.ClusterNode("node4", "192.0.2.2", "192.0.2.1")
+
+    def test_the_two_processes_are_connected_to_each_other(self):
+        mount = cluster_module.ProjectMount(["sh", "-c", "echo to-client; read x; echo got $x >&2; sleep 30"],
+                                            ["sh", "-c", "read x; echo back-$x; sleep 30"])
+        self.addCleanup(mount.stop)
+        deadline = time.time() + 10
+        while "got back-to-client" not in mount.error_output() and time.time() < deadline:
+            time.sleep(0.02)
+        self.assertIn("got back-to-client", mount.error_output())
+        self.assertTrue(mount.alive())
+        mount.stop()
+        self.assertFalse(mount.alive())
+
+    def test_the_project_is_mounted_read_and_write_where_older_enb_does_not_copy(self):
+        server, client = cluster_module.mount_commands(self.NODE, "/home/u/proj")
+        self.assertTrue(server[0].endswith("sftp-server"))
+        self.assertEqual(1, len(server))  # no -R: read and write
+        self.assertEqual(cluster_module.ssh_command(self.NODE, "x")[:-1], client[:-1])
+        self.assertIn('sshfs -f :/home/u/proj "$HOME"/.config/enb/mounts/-home-u-proj -o slave,', client[-1])
+        self.assertNotIn(",ro,", client[-1])
+
+    def test_options_of_the_sshfs_of_the_node(self):
+        with mock.patch.object(cluster_module, "run", return_value=(0, "  -o opt")):
+            self.assertEqual(cluster_module.SSHFS_OPTIONS, cluster_module.node_sshfs_options(self.NODE))
+        with mock.patch.object(cluster_module, "run", return_value=(0, " -o no_contain_symlinks")):
+            self.assertTrue(cluster_module.node_sshfs_options(self.NODE).endswith(",no_contain_symlinks"))
+        with mock.patch.object(cluster_module, "run", return_value=(0, " -o cache=BOOL")):
+            self.assertIn(",cache=no,", cluster_module.node_sshfs_options(self.NODE))
+        with mock.patch.object(cluster_module, "run", return_value=(0, "ENB_NO_SSHFS")):
+            with self.assertRaisesRegex(RuntimeError, "sshfs cannot be run"):
+                cluster_module.node_sshfs_options(self.NODE)
+
+    def test_a_stale_mount_is_unmounted_first_and_nothing_is_removed(self):
+        commands = []
+
+        def run(command, input_pipe_from=None, input_text=None):
+            commands.append(command[-1])
+            mounted = any("sshfs -f" in c for c in commands)
+            if command[-1].startswith("mountpoint"):
+                return (0, "") if mounted else (32, "")
+            return 0, ""
+
+        process = mock.Mock()
+        process.poll.return_value = None
+
+        def popen(command, **kwargs):
+            commands.append(" ".join(command))
+            return process
+
+        with mock.patch.object(cluster_module, "run", run), \
+                mock.patch.object(cluster_module, "sftp_server_path", return_value="/sftp-server"), \
+                mock.patch.object(cluster_module.subprocess, "Popen", popen):
+            cluster_module.mount_project(self.NODE, "/home/u/proj")
+        unmount = next(i for i, c in enumerate(commands) if "fusermount3 -uz" in c)
+        mkdir = next(i for i, c in enumerate(commands) if c.startswith("mkdir -p"))
+        self.assertLess(unmount, mkdir)
+        self.assertFalse([c for c in commands if "rm " in c or "--delete" in c])
+
+    def test_something_that_stays_mounted_is_an_error(self):
+        with mock.patch.object(cluster_module, "run", return_value=(0, "")), \
+                mock.patch.object(cluster_module, "sftp_server_path", return_value="/sftp-server"):
+            with self.assertRaisesRegex(RuntimeError, "still mounted"):
+                cluster_module.mount_project(self.NODE, "/home/u/proj")
+
+    def test_the_error_of_a_failing_sshfs_is_told(self):
+        with mock.patch.object(cluster_module, "run", lambda c, **k: (32 if "mountpoint" in c[-1] else 0, "")), \
+                mock.patch.object(cluster_module, "mount_commands",
+                                  return_value=(["cat"], ["sh", "-c", "echo fuse: no permission >&2; exit 1"])):
+            with self.assertRaisesRegex(RuntimeError, "fuse: no permission"):
+                cluster_module.mount_project(self.NODE, "/home/u/proj")
+
+
+class TestHeadTells(unittest.TestCase):
+    def test_the_nodes_of_ray_are_written_for_enb_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, ray_module.ALIVE_FILE_NAME)
+            ray_module.write_alive_nodes(path, [dict(NodeManagerAddress="10.0.0.1", Alive=True),
+                                                dict(NodeManagerAddress="10.0.0.2", Alive=False)], 12.0)
+            with open(path) as alive_file:
+                self.assertEqual(dict(time=12.0, alive=["10.0.0.1"]), json.load(alive_file))
+
+    def test_a_dead_project_mount_is_noticed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertTrue(ray_module.project_mount_broken(tmp))  # empty: not the project
+            open(os.path.join(tmp, "s0_a.py"), "w").close()
+            self.assertFalse(ray_module.project_mount_broken(tmp))
+            self.assertTrue(ray_module.project_mount_broken(os.path.join(tmp, "gone")))
+        self.assertFalse(ray_module.project_mount_broken())  # not in a node of a cluster
 
 
 class TestCommandsEnd(unittest.TestCase):

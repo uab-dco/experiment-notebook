@@ -1215,18 +1215,13 @@ def split_run_args(tokens: Iterable[str]) -> tuple[str | None, bool, str | None,
     return engine, dry_run, stage, tokens, engine_opts, symlink_depth
 
 
-def persistence_mount(project_dir: str, script_args: Sequence[str] = ()) -> tuple[str, str] | None:
-    """Return (host_path, container_path) of the persistence dir of the project, which the nodes of a cluster read
-    (e.g., the tables of earlier stages) through a read-only mount, or None if the folder does not exist or is outside
-    the project. The dir is --persistence_dir (script options or an enb.ini of the project) or `persistence/`."""
-    project_dir = os.path.abspath(project_dir)
-    value = enb.parallel._cluster.script_option_value(script_args, ("--persistence_dir",))
-    if not value and enb.config.options.persistence_dir != enb.default_persistence_dir:
-        value = enb.config.options.persistence_dir
-    path = os.path.abspath(os.path.join(project_dir, value or "persistence"))
-    if not os.path.isdir(path) or not _is_inside(path, project_dir) or path == project_dir:
-        return None
-    return path, os.path.join(CONTAINER_PROJECT_DIR, os.path.relpath(path, project_dir))
+def dataset_dir(project_dir: str, script_args: Sequence[str] = ()) -> str:
+    """Return the base dataset dir of the stages of the project: --base_dataset_dir (script options or an enb.ini of
+    the project) or `datasets/`."""
+    value = enb.parallel._cluster.script_option_value(script_args, ("--base_dataset_dir",))
+    if not value and enb.config.options.base_dataset_dir != enb.default_base_dataset_dir:
+        value = enb.config.options.base_dataset_dir
+    return os.path.abspath(os.path.join(project_dir, value or "datasets"))
 
 
 def _create_cluster(cluster_csv: str, script_args: Sequence[str], engine: str, project_dir: str,
@@ -1239,12 +1234,11 @@ def _create_cluster(cluster_csv: str, script_args: Sequence[str], engine: str, p
     ray_port, ray_port_count = enb.parallel._cluster.ray_ports(script_args)
     object_store = enb.parallel._cluster.script_option_value(script_args, ("--ray_object_store_gb",)) \
         or enb.config.options.ray_object_store_gb
-    persistence = persistence_mount(project_dir, script_args)
     rejoin = enb.parallel._cluster.script_option_value(script_args, ("--ray_rejoin_seconds",))
     rejoin = enb.config.options.ray_rejoin_seconds if rejoin is None else float(rejoin)
     remote_cluster = enb.parallel._cluster.Cluster(nodes, engine, image_name(project_dir), project_dir, ray_port,
-                                         ray_port_count, mounts, forced_mounts=[persistence] if persistence else [],
-                                         rejoin_seconds=rejoin)
+                                         ray_port_count, mounts, rejoin_seconds=rejoin,
+                                         dataset_dir=dataset_dir(project_dir, script_args))
     remote_cluster.object_store_gb = float(object_store) if object_store else None
     if dry_run:
         remote_cluster.status_dir = os.path.join(tempfile.gettempdir(), "enb_cluster_<random>")
@@ -1264,6 +1258,23 @@ def _create_cluster(cluster_csv: str, script_args: Sequence[str], engine: str, p
                   *remote_cluster.head_options(),
                   "-v", f"{cluster_csv}:{cluster_csv}:ro"]
     return remote_cluster, extra_args
+
+
+def _check_cluster(remote_cluster: enb.parallel._cluster.Cluster) -> bool:
+    """Before the first stage, check the nodes of the cluster. Return False, after telling what is wrong, if a node
+    answers but is set up wrong."""
+    enb.logger.verbose("enb run: checking the nodes of the cluster")
+    wrong = remote_cluster.check_nodes()
+    for ip, (state, message) in remote_cluster.absent.items():
+        address = next(node.address for node in remote_cluster.nodes if node.node_ip == ip)
+        enb.logger.warn(f"enb cluster: {address} does not answer ({message}). The run starts without it, and it is "
+                        "tried again while the stages run.")
+    for node, message in wrong:
+        enb.logger.error(f"enb cluster: the node {node.address} is set up wrong:\n{message}")
+    if wrong:
+        enb.logger.error(f"enb run: nothing was run. Fix {', '.join(node.address for node, _ in wrong)} (or remove "
+                         "it from the cluster file) and run `enb run` again.")
+    return not wrong
 
 
 def _call_with_cluster(command: Sequence[str], project_dir: str,
@@ -1362,6 +1373,8 @@ def run_project(selector: str | None = None, project_dir: str = ".", engine: str
                 remove_replaced_image(found_engine, previous_image_id, image_name(project_dir))
         else:
             enb.logger.verbose(f"enb run: running {stage_names[index - 1]}")
+            if index == 1 and remote_cluster is not None and not _check_cluster(remote_cluster):
+                return 1
             if remote_cluster is None:
                 status = subprocess.call(command, cwd=project_dir)
             else:

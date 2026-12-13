@@ -27,6 +27,8 @@ import platform
 import importlib
 import psutil
 import contextlib
+import errno
+import threading
 
 import enb
 from .. import config
@@ -80,6 +82,11 @@ MAX_FILTERED_NODES = 8
 NODE_WAIT_SECONDS = 300
 #: Where the project is mounted in the containers of all the nodes of a cluster managed by `enb run`
 MANAGED_PROJECT_DIR = "/work"
+#: File, next to the one of CLUSTER_NODES_FILE_VARIABLE, where the head writes which nodes ray has, so that `enb run`
+#: knows when a node is missing without asking the node
+ALIVE_FILE_NAME = "ray_alive.json"
+#: Seconds between two writes of that file
+ALIVE_PERIOD_SECONDS = 5
 
 
 def managed_head_ip() -> str | None:
@@ -139,6 +146,73 @@ def cluster_node_states() -> list[dict[str, Any]]:
             return json.load(states_file)
     except (KeyError, OSError, ValueError):
         return []
+
+
+def write_alive_nodes(path: str, nodes: Sequence[Mapping[str, Any]], now: float) -> None:
+    """Write in `path` the addresses of the nodes (as `ray.nodes()` describes them) that are alive, with the time."""
+    with open(path + ".tmp", "w") as alive_file:
+        json.dump(dict(time=now, alive=[n["NodeManagerAddress"] for n in nodes if n.get("Alive")]), alive_file)
+    os.replace(path + ".tmp", path)  # `enb run` never reads half a file
+
+
+class _AliveReporter(threading.Thread):
+    """In the head of a cluster of `enb run`, writes every few seconds which nodes ray has (see ALIVE_FILE_NAME)."""
+
+    def __init__(self, path: str) -> None:
+        super().__init__(daemon=True, name="enb-cluster-alive")
+        self.path = path
+        self.stopped = threading.Event()
+
+    def run(self) -> None:
+        while not self.stopped.is_set():
+            try:
+                write_alive_nodes(self.path, ray.nodes(), time.time())
+            except Exception as ex:  # pylint: disable=broad-except
+                logger.debug(f"Cannot write the nodes of the ray cluster: {ex!r}")
+            self.stopped.wait(ALIVE_PERIOD_SECONDS)
+
+    def stop(self) -> None:
+        self.stopped.set()
+        self.join(ALIVE_PERIOD_SECONDS)
+
+
+def is_lost_task_error(error: BaseException) -> bool:
+    """True if the exception that `ray.get` raised for a task tells that its machine or worker was lost (the task can be
+    run again elsewhere), not that the task failed."""
+    if not _ray_present:
+        return False
+    exceptions = ray.exceptions
+    if isinstance(error, exceptions.RayTaskError):
+        # The function raised: that is the loss of the machine only if the project folder mounted in it was lost
+        return _is_dead_mount_error(getattr(error, "cause", None))
+    if isinstance(error, (exceptions.TaskCancelledError, exceptions.TaskUnschedulableError)):
+        return False
+    return isinstance(error, exceptions.RayError)
+
+
+def _is_dead_mount_error(error: BaseException | None) -> bool:
+    """True if the exception (or one that caused it) is that of a dead FUSE mount."""
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, OSError) and error.errno == errno.ENOTCONN:
+            return True
+        error = error.__cause__ or error.__context__
+    return False
+
+
+def project_mount_broken(path: str | None = None) -> bool:
+    """In a worker of a remote node of a cluster of `enb run`, True if the project folder mounted from the head cannot
+    be read anymore (e.g., the connection with the head was lost)."""
+    if path is None:
+        if not (managed_head_ip() and is_remote_node()):
+            return False
+        path = MANAGED_PROJECT_DIR
+    try:
+        os.statvfs(path)
+        return not os.listdir(path)  # the project has at least the stage script
+    except OSError:
+        return True
 
 
 def count_absent_nodes(states: Sequence[Mapping[str, Any]], waited_seconds: float) -> int:
@@ -444,6 +518,8 @@ class HeadNode:
             ray_port, ray_port_count, ray_port + ray_port_count - 1)
         self.ray_port = int(ray_port)
         self.ray_port_count = int(ray_port_count)
+        #: While the head of a cluster of `enb run` runs, the thread that writes which nodes it has
+        self.alive_reporter = None
         self.session_password = ''.join(
             random.choices(string.ascii_letters, k=128))
         self.address = managed_head_ip() or self.get_node_ip()
@@ -510,6 +586,11 @@ class HeadNode:
                      ),
                      logging_level=logging.CRITICAL)
 
+        nodes_file = os.environ.get(CLUSTER_NODES_FILE_VARIABLE) if managed else None
+        if nodes_file:
+            self.alive_reporter = _AliveReporter(os.path.join(os.path.dirname(nodes_file), ALIVE_FILE_NAME))
+            self.alive_reporter.start()
+
         expected = int(os.environ.get(CLUSTER_NODES_VARIABLE, 0)) if managed else 0
         if expected:
             self.wait_for_managed_nodes(expected)
@@ -537,6 +618,9 @@ class HeadNode:
     def stop(self) -> None:
         """Stop the ray head node. The remote nodes are stopped by `enb run`.
         """
+        if self.alive_reporter is not None:
+            self.alive_reporter.stop()  # before ray stops, so that the nodes are not seen as gone
+            self.alive_reporter = None
         with logger.info_context("Disconnecting from ray"):
             ray.shutdown()
 

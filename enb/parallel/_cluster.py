@@ -9,17 +9,21 @@ of that node (podman, rootless, or docker). This module does the work of the hos
 - it connects to each node with ``ssh <address>`` (and nothing else: the host name, port, user and keys are
   whatever the user's ``~/.ssh/config`` resolves for that address; the user has to make
   ``ssh <address> true`` work without any interaction),
+- before the first stage, it checks every node (see :meth:`Cluster.check_nodes`): one that does not answer is left
+  out for the moment, one that answers but is set up wrong stops the run,
 - it sends the image (``<engine> save | ssh <address> <engine> load``) if the node does not have it already,
-- it copies the code of the project with rsync into ``~/.config/enb/remote/<project path with '-' as separator>/``
-  of the node, which is mounted as ``/work`` in the container of the node, just as in the head,
-- the folders that the project's symbolic links point to (e.g. datasets) that do not exist in a node are mounted
-  there, read only, with sshfs through ``dpipe`` (package vde2; the host starts it, so the node needs no ssh access
-  to the host) and cached in the RAM of the node, and bind-mounted in the container at the same path as in the head,
+- it mounts the project folder of the head, read and write, with sshfs in
+  ``~/.config/enb/mounts/<project path with '-' as separator>/`` of the node, which is mounted as ``/work`` in the
+  container of the node, just as in the head (see :class:`ProjectMount`; the host starts it, so the node needs no ssh
+  access to the host). Nothing is copied: the nodes read the live project folder,
+- the targets of the symbolic links of the project that point outside it (e.g. datasets) are those of the node's
+  own filesystem, bind-mounted in its container at the paths where the links point,
 - it starts ``ray start --address <head ip>:<port>`` in a container of the node once the head is up, and removes
   that container when the stage ends,
-- while a stage runs, it watches the nodes and joins again those that are missing (off, rebooted, unreachable, or
-  whose setup failed), see :class:`NodeLink`. It prints nothing then: the state of each node is written to a file
-  that the head reads, and the progress box shows it,
+- while a stage runs, it joins again the nodes that are missing (see :class:`NodeLink`). Which nodes are in the
+  cluster is what ray tells the head, which writes it in a folder shared with the host: ssh is only used to bring a
+  missing node back. The host prints nothing then: the state of each node is written to a file that the head reads,
+  and the progress box shows it,
 - it tells which firewall rules (ufw) the head and the nodes need, bound to the address of the peer.
 
 The cluster CSV is the same file in every node of the cluster. It has one row per node, the one that runs `enb run`
@@ -54,7 +58,6 @@ import os
 import re
 import secrets
 import shlex
-import shutil
 import signal
 import socket
 import subprocess
@@ -70,7 +73,7 @@ import enb
 
 if TYPE_CHECKING:
     import threading
-    from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 
 REQUIRED_COLUMNS = ("address", "node_ip")
 OPTIONAL_COLUMNS = ("engine", "image", "cpu_limit", "datasets")
@@ -82,17 +85,16 @@ RESERVED_PORTS = (4664, 4665)
 UFW_COMMENT = "enb-ray"
 #: Maximum number of simultaneous ssh connections started by enb (sshd limits unauthenticated ones, MaxStartups)
 MAX_PARALLEL_SSH = 10
-#: Folder of the node (relative to the home of its user) where the code of each project is copied
-REMOTE_ROOT = os.path.join(".config", "enb", "remote")
-#: Folders of the project that are not copied to the nodes: they do not hold code, and the head is the only
-#: process that reads or writes the persistence
-RSYNC_EXCLUDES = (".git", "run", "__pycache__", "persistence", "plots", "analysis")
+#: Folder of the node (relative to the home of its user) where the project of the head is mounted. It is not the one
+#: of earlier versions (.config/enb/remote), into which they copy with `rsync --delete`
+MOUNT_ROOT = os.path.join(".config", "enb", "mounts")
 CONTAINER_PROJECT_DIR = "/work"
 #: Options of every ssh connection: never ask anything, and give up on a node that does not answer
 SSH_OPTIONS = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15",
                "-o", "ServerAliveCountMax=3")
 #: Messages of ssh that tell that the node answers but does not let in: a configuration problem, not a node that is off
-SSH_REFUSED = ("Permission denied", "Host key verification failed", "REMOTE HOST IDENTIFICATION HAS CHANGED")
+SSH_REFUSED = ("Permission denied", "Host key verification failed", "REMOTE HOST IDENTIFICATION HAS CHANGED",
+               "Too many authentication failures")
 #: Seconds after which a command is killed: most of them, those that copy the image or the code, and those run when a
 #: stage ends
 COMMAND_TIMEOUT_SECONDS = 300
@@ -100,11 +102,16 @@ TRANSFER_TIMEOUT_SECONDS = 3600
 TEARDOWN_TIMEOUT_SECONDS = 30
 #: Status of a command killed because it did not end in time (that of the `timeout` command)
 TIMEOUT_STATUS = 124
-#: Seconds between two checks of a node that joined, and failed connections in a row after which it is missing
-HEALTH_CHECK_SECONDS = 15
-HEALTH_CHECK_MISSES = 2
-#: Default of the ray_rejoin_seconds option
+#: Seconds between two looks, at what ray tells the head, of a node that joined
+WATCH_SECONDS = 5
+#: Seconds that a node has, once its container runs, to appear in the cluster
+JOIN_GRACE_SECONDS = 90
+#: What the head wrote longer ago than this (seconds) says nothing about the nodes
+ALIVE_MAX_AGE_SECONDS = 30
+#: Default of the ray_rejoin_seconds option (the wait before the first retry, doubled after each failure)
 REJOIN_SECONDS = 60
+#: Longest wait between two retries of a node
+MAX_REJOIN_SECONDS = 1800
 #: Longest error message kept in the state of a node
 MAX_ERROR_LENGTH = 300
 HEAD_WAIT_SECONDS = 1800
@@ -112,10 +119,11 @@ NODE_START_CHECK_SECONDS = 5
 #: Where the sftp server of openssh is installed (the first existing one is used)
 SFTP_SERVER_CANDIDATES = ("/usr/lib/openssh/sftp-server", "/usr/lib/ssh/sftp-server",
                           "/usr/libexec/openssh/sftp-server", "/usr/libexec/sftp-server")
-#: Options of sshfs for the data that the nodes read through the head: read only, and cached for a long time in
-#: the RAM of the node (the data is not expected to change while a stage runs)
-SSHFS_OPTIONS = ("slave,ro,kernel_cache,auto_cache,cache_timeout=86400,attr_timeout=86400,entry_timeout=86400,"
-                 "negative_timeout=86400")
+#: Options of sshfs for the project folder: the head changes it while the nodes read it, so what is known about its
+#: files is only kept for a second, and not at all by sshfs itself (with its directory cache, files that the head
+#: changed were sometimes read cut at their former size). Their contents are kept while their size and modification
+#: time do not change
+SSHFS_OPTIONS = "slave,auto_cache,dir_cache=no,attr_timeout=1,entry_timeout=1"
 MOUNT_WAIT_SECONDS = 20
 #: oom_score_adj of the ray containers of the nodes: the kernel kills them before the services of the node
 NODE_OOM_SCORE_ADJ = 1000
@@ -412,11 +420,6 @@ def ssh_command(node: ClusterNode, command: str) -> list[str]:
     return ["ssh", *SSH_OPTIONS, node.address, command]
 
 
-def rsync_shell() -> str:
-    """The value of the `-e` option of rsync."""
-    return shlex.join(["ssh", *SSH_OPTIONS])
-
-
 def _kill(process: subprocess.Popen) -> None:
     """Kill the process and all those of its group (it has a session of its own)."""
     try:
@@ -435,8 +438,9 @@ def run(command: Sequence[str], input_pipe_from: Sequence[str] | None = None,
     stop_event = getattr(_Commands.context, "stop_event", None)
     if stop_event is not None and stop_event.is_set():
         raise Cancelled()
-    transfer = input_pipe_from is not None or command[0] == "rsync"
-    timeout = getattr(_Commands.context, "timeout", None) or (TRANSFER_TIMEOUT_SECONDS if transfer else COMMAND_TIMEOUT_SECONDS)
+    transfer = input_pipe_from is not None
+    timeout = getattr(_Commands.context, "timeout", None) \
+        or (TRANSFER_TIMEOUT_SECONDS if transfer else COMMAND_TIMEOUT_SECONDS)
     deadline = time.monotonic() + timeout
     with tempfile.TemporaryFile() as producer_errors:
         producer, processes, done = None, [], False
@@ -494,9 +498,9 @@ def container_name(project_dir: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]", "-", "enb-ray" + project_key(project_dir))
 
 
-def remote_project_dir(project_dir: str) -> str:
-    """The folder (relative to the home of the user) of the node where the project is copied."""
-    return os.path.join(REMOTE_ROOT, project_key(project_dir))
+def node_mount_dir(project_dir: str) -> str:
+    """The folder (relative to the home of the user of the node) where the project of the head is mounted."""
+    return os.path.join(MOUNT_ROOT, project_key(project_dir))
 
 
 def check_node(node: ClusterNode) -> ClusterNode:
@@ -518,23 +522,6 @@ def check_node(node: ClusterNode) -> ClusterNode:
         raise RuntimeError(f"The container engine {node.engine} cannot be run in the cluster node "
                            f"{node.address}: {output.strip()}\nInstall it there (rootless podman needs no root to run).")
     return node
-
-
-def sync_project(node: ClusterNode, project_dir: str) -> str:
-    """Copy the code of the project to the node with rsync, returning the folder, relative to the home of the user
-    of the node. Symbolic links are copied as such (they have to work in the node, mounted at the same path)."""
-    remote_dir = remote_project_dir(project_dir)
-    status, output = run_ssh(node, remote_command(["mkdir", "-p", remote_dir]))
-    if status != 0:
-        raise RuntimeError(f"Cannot create {remote_dir} in {node.address}: {output.strip()}")
-    command = ["rsync", "-a", "--delete", "-e", rsync_shell(),
-               *[f"--exclude=/{name}" for name in RSYNC_EXCLUDES],
-               os.path.abspath(project_dir).rstrip(os.sep) + os.sep, f"{node.address}:{remote_dir}/"]
-    status, output = run(command)
-    if status != 0:
-        raise RuntimeError(f"Cannot copy the project to {node.address} with rsync (status {status}): "
-                           f"{output.strip()}")
-    return remote_dir
 
 
 def node_image(node: ClusterNode, image: str) -> str:
@@ -578,16 +565,13 @@ def existing_remote_paths(node: ClusterNode, paths: Sequence[str]) -> list[str]:
     return [p for p in paths if p in found]
 
 
-def data_mount_dir(project_dir: str, path: str) -> str:
-    """The folder (with the prefix HOME_PREFIX: relative to the home of the user of the node) where `path` of the
-    head is mounted with sshfs in the node."""
-    return HOME_PREFIX + os.path.join(REMOTE_ROOT, project_key(project_dir) + "-data",
-                                      os.path.abspath(path).replace(os.sep, "-"))
+def _is_inside(path: str, directory: str) -> bool:
+    return path == directory or path.startswith(directory.rstrip(os.sep) + os.sep)
 
 
-def _home_mountpoint(project_dir: str, path: str) -> Raw:
-    """The mount point of `path` in the node, as a part of a remote command."""
-    return Raw(f'"$HOME"/{shlex.quote(data_mount_dir(project_dir, path)[len(HOME_PREFIX):])}')
+def _mountpoint(project_dir: str) -> Raw:
+    """The mount point of the project in the node, as a part of a remote command."""
+    return Raw(f'"$HOME"/{shlex.quote(node_mount_dir(project_dir))}')
 
 
 def sftp_server_path() -> str | None:
@@ -595,88 +579,190 @@ def sftp_server_path() -> str | None:
     return next((p for p in SFTP_SERVER_CANDIDATES if os.path.exists(p)), None)
 
 
-def mount_data_command(node: ClusterNode, project_dir: str, path: str) -> list[str]:
-    """Return the command (a list) that the host runs to make `path` of the host appear, read only, in the node
-    (see mount_data). The host's sftp server (read only) and the node's sshfs talk through ssh, which the host
-    initiates (the node does not need to be able to ssh to the host)."""
-    sshfs = remote_command(["sshfs", f":{os.path.abspath(path)}", _home_mountpoint(project_dir, path),
-                            "-o", SSHFS_OPTIONS])
-    return ["dpipe", sftp_server_path() or SFTP_SERVER_CANDIDATES[0], "-R", "=",
-            *ssh_command(node, sshfs)]
+def node_sshfs_options(node: ClusterNode) -> str:
+    """The options of sshfs for the node. Raise RuntimeError if it has no sshfs."""
+    status, output = run_ssh(node, "command -v sshfs >/dev/null || echo ENB_NO_SSHFS; sshfs -h 2>&1; true")
+    if status != 0 or "ENB_NO_SSHFS" in output:
+        raise RuntimeError(f"sshfs cannot be run in {node.address}: install it there (package sshfs). {output.strip()}")
+    options = SSHFS_OPTIONS
+    if "-o cache=BOOL" in output:  # sshfs 2 calls it that
+        options = options.replace("dir_cache=no", "cache=no")
+    if "contain_symlinks" in output:
+        # Newer sshfs refuse to read the links that are absolute or contain "..": the project has them (e.g., to
+        # datasets), and they are resolved in the filesystem of the node
+        options += ",no_contain_symlinks"
+    if os.path.basename(node.engine) == "docker":
+        options += ",allow_root"  # the docker daemon runs as root (needs user_allow_other in /etc/fuse.conf)
+    return options
 
 
-def mount_data(node: ClusterNode, project_dir: str, path: str) -> subprocess.Popen:
-    """Mount `path` (a folder of the host, e.g. a dataset that does not fit in the node) read only in the node, with
-    sshfs through dpipe (package vde2), and return the process that serves it (it has to stay alive). The path
-    to use in the node is data_mount_dir(project_dir, path)."""
-    if shutil.which("dpipe") is None or sftp_server_path() is None:
-        raise RuntimeError("dpipe (package vde2) and the sftp server of openssh are needed in this host to mount "
-                           f"{path} in {node.address}.")
-    # First: a dead mount left by a previous connection does not even let `mkdir -p` succeed
-    unmount_data(node, project_dir, path)
-    status, output = run_ssh(node, remote_command(["mkdir", "-p", _home_mountpoint(project_dir, path)]))
+def mount_commands(node: ClusterNode, project_dir: str, options: str = SSHFS_OPTIONS) -> tuple[list[str], list[str]]:
+    """Return the two commands that, connected to each other, make the project folder of the host appear in the node:
+    the sftp server of the host, and the sshfs of the node, run through ssh (which the host initiates: the node does
+    not need to be able to ssh to the host)."""
+    sshfs = remote_command(["sshfs", "-f", f":{os.path.abspath(project_dir)}", _mountpoint(project_dir),
+                            "-o", options])
+    return [sftp_server_path() or SFTP_SERVER_CANDIDATES[0]], ssh_command(node, sshfs)
+
+
+class ProjectMount:
+    """The project folder of the head mounted with sshfs in a node: the two processes of the host that serve it, with
+    the output of each one connected to the input of the other. The mount lasts as long as they do."""
+
+    def __init__(self, server_command: Sequence[str], client_command: Sequence[str]) -> None:
+        self.errors = tempfile.TemporaryFile()
+        self.processes = []
+        to_client = os.pipe()
+        to_server = os.pipe()
+        try:
+            for command, stdin, stdout in ((server_command, to_server[0], to_client[1]),
+                                           (client_command, to_client[0], to_server[1])):
+                # A session of its own: Ctrl-C does not stop them before the containers that read them
+                # pylint: disable=consider-using-with
+                self.processes.append(subprocess.Popen(command, stdin=stdin, stdout=stdout, stderr=self.errors,
+                                                       start_new_session=True))
+        except OSError:
+            self.stop()
+            raise
+        finally:
+            for descriptor in (*to_client, *to_server):
+                os.close(descriptor)
+
+    def alive(self) -> bool:
+        """True while both processes run."""
+        return len(self.processes) == 2 and all(process.poll() is None for process in self.processes)
+
+    def error_output(self) -> str:
+        """What the two processes wrote in their error output (nothing after stop)."""
+        if self.errors.closed:
+            return ""
+        self.errors.seek(0)
+        return self.errors.read().decode(errors="replace").strip()
+
+    def stop(self) -> None:
+        """End the two processes."""
+        for process in self.processes:
+            if process.poll() is None:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(process.pid, signal.SIGTERM)
+        for process in self.processes:
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                _kill(process)
+        self.errors.close()
+
+
+def mount_project(node: ClusterNode, project_dir: str) -> ProjectMount:
+    """Mount the project folder of the host, read and write, in node_mount_dir(project_dir) of the node, replacing
+    what a previous run or a lost connection may have left there. Raise RuntimeError if it cannot."""
+    if sftp_server_path() is None:
+        raise RuntimeError(f"The sftp server of openssh is needed in this computer to mount the project in "
+                           f"{node.address} (package openssh-sftp-server).")
+    options = node_sshfs_options(node)
+    mountpoint = _mountpoint(project_dir)
+    unmount_project(node, project_dir)  # first: a dead mount does not even let `mkdir -p` succeed
+    status, output = run_ssh(node, remote_command(["mkdir", "-p", mountpoint]))
     if status != 0:
-        raise RuntimeError(f"Cannot create the mount point of {path} in {node.address}: {output.strip()}")
-    # A process group of its own, to stop the whole pipe; not a session of its own: dpipe aborts with
-    # "cannot create pgrp" if it is a session leader
-    group = dict(process_group=0) if sys.version_info >= (3, 11) else dict(preexec_fn=os.setpgrp)
-    # pylint: disable=consider-using-with
-    process = subprocess.Popen(mount_data_command(node, project_dir, path), stdout=subprocess.DEVNULL,
-                               stderr=subprocess.PIPE, **group)
-    deadline = time.time() + MOUNT_WAIT_SECONDS
-    status = None
+        raise RuntimeError(f"Cannot create the mount point of the project in {node.address}: {output.strip()}")
+    if run_ssh(node, remote_command(["mountpoint", "-q", mountpoint]))[0] == 0:
+        raise RuntimeError(f"Something is still mounted in ~/{node_mount_dir(project_dir)} of {node.address} and "
+                           "cannot be unmounted: unmount it there (fusermount3 -u).")
+    mount = ProjectMount(*mount_commands(node, project_dir, options))
+    mounted = False
     try:
-        while time.time() < deadline:
-            status, _ = run_ssh(node, remote_command(["mountpoint", "-q", _home_mountpoint(project_dir, path)]))
-            if status == 0:
-                return process
-            if process.poll() is not None:
-                break
-            time.sleep(1)
-    except Cancelled:
-        stop_process(process)
-        raise
-    stop_process(process)
-    error_output = process.stderr.read().decode(errors="replace").strip()
-    raise RuntimeError(f"Cannot mount {path} in {node.address} with sshfs: dpipe exit status {process.returncode}, "
-                       f"`mountpoint -q` status {status} in the node. Output of dpipe/ssh: {error_output!r}")
+        deadline = time.monotonic() + MOUNT_WAIT_SECONDS
+        while time.monotonic() < deadline and mount.alive():
+            if run_ssh(node, remote_command(["mountpoint", "-q", mountpoint]))[0] == 0:
+                mounted = True
+                return mount
+            time.sleep(0.5)
+        time.sleep(0.5)  # let a failing command finish telling why
+        raise RuntimeError(f"Cannot mount the project in {node.address} with sshfs: {mount.error_output()!r}")
+    finally:
+        if not mounted:
+            mount.stop()
 
 
-def stop_process(process: subprocess.Popen) -> None:
-    """Terminate the (session of the) process started by mount_data."""
-    if process is not None and process.poll() is None:
-        try:
-            os.killpg(process.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-        try:
-            process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            _kill(process)
-
-
-def unmount_data(node: ClusterNode, project_dir: str, path: str) -> None:
-    """Unmount the folder of `path` in the node, if it is mounted."""
-    mountpoint = _home_mountpoint(project_dir, path)
+def unmount_project(node: ClusterNode, project_dir: str) -> None:
+    """Unmount the project in the node, if it is mounted. Nothing is ever removed there: what is below the mount point
+    is the project of the head."""
+    mountpoint = _mountpoint(project_dir)
     # Lazy (-z): a dead mount, or one still in use, is detached at once
-    status, output = run_ssh(node, f"fusermount3 -uz {mountpoint} || fusermount -uz {mountpoint} || true")
+    status, output = run_ssh(node, f"fusermount3 -uz {mountpoint} 2>/dev/null || "
+                                   f"fusermount -uz {mountpoint} 2>/dev/null || true")
     if status != 0:
-        enb.logger.debug(f"enb cluster: cannot unmount {path} in {node.address}: {output.strip()}")
+        enb.logger.debug(f"enb cluster: cannot unmount the project in {node.address}: {output.strip()}")
+
+
+def user_args(node: ClusterNode) -> list[str]:
+    """The options of `<engine> run` of a node that select the user of the container: with rootless podman, no
+    --userns=keep-id, so that root of the container is the user of the node, who owns the sshfs mount of the project
+    (with keep-id, crun cannot access it: "cannot stat /proc/self/fd/N: Permission denied")."""
+    return [] if os.path.basename(node.engine) == "podman" else ["--user", Raw('"$(id -u):$(id -g)"')]
+
+
+def volume_args(mounts: Iterable[tuple[str, str]]) -> list[str]:
+    """The -v options of `<engine> run` of a node for a list of (path, container_path), the path possibly relative to
+    the home of the user of the node (HOME_PREFIX)."""
+    parts = []
+    for path, container_path in mounts:
+        if path.startswith(HOME_PREFIX):
+            parts += ["-v", Raw(f'"$HOME"/{shlex.quote(path[len(HOME_PREFIX):])}:{shlex.quote(container_path)}')]
+        else:
+            parts += ["-v", f"{path}:{container_path}"]
+    return parts
+
+
+def check_command(node: ClusterNode, image: str, project_dir: str, mounts: Iterable[tuple[str, str]] = (),
+                  head: tuple[str, int] | None = None) -> str:
+    """Return the command line (a string) that the remote shell runs to check that a container of the node can run the
+    image with its mounts, has ray, reads the project and, with `head` (address, port), reaches the head."""
+    code = "import os, socket, ray\n" \
+           f"assert os.listdir({CONTAINER_PROJECT_DIR!r}), 'the project folder is empty in the container'"
+    if head:
+        code += f"\nsocket.create_connection(({head[0]!r}, {head[1]}), 15).close()"
+    # Not in the project folder (-w): a module of the project must not shadow one of python's
+    parts = [node.engine, "run", "--rm", "--network=host",
+             *user_args(node), *volume_args([(HOME_PREFIX + node_mount_dir(project_dir), CONTAINER_PROJECT_DIR)]),
+             *volume_args(mounts), node_image(node, image), "python", "-c", code]
+    return remote_command(parts)
+
+
+@contextlib.contextmanager
+def listening(address: str, port: int) -> Iterator[bool]:
+    """Listen for connections at address:port, so that the nodes can check that they reach the head before it runs.
+    Yield False (and do not listen) if it cannot be done, e.g., because the port is in use."""
+    try:
+        family = socket.AF_INET6 if ":" in address else socket.AF_INET
+        listener = socket.socket(family, socket.SOCK_STREAM)
+    except OSError:
+        yield False
+        return
+    try:
+        try:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind((address, port))
+            listener.listen(64)
+        except OSError:
+            yield False
+            return
+        yield True
+    finally:
+        listener.close()
 
 
 def node_start_command(node: ClusterNode, image: str, project_dir: str, head_port: int, port_count: int,
                        mounts: Iterable[tuple[str, str]] = (), resources: Mapping[str, float] | None = None,
                        object_store_gb: float | None = None) -> str:
     """Return the command line (a string) that the remote shell runs to start the ray node in a detached
-    container, with host networking, the same image and /work as in the head, and the given extra mounts, a list of
-    (path, container_path) that exist in the node."""
-    # Rootless podman: no --userns=keep-id, so that root of the container is the user of the node, who owns the sshfs
-    # mounts of the data (with keep-id, crun cannot access them: "cannot stat /proc/self/fd/N: Permission denied")
-    user_args = [] if os.path.basename(node.engine) == "podman" else ["--user", Raw('"$(id -u):$(id -g)"')]
+    container, with host networking, the same image as the head, the mounted project as /work, and the given extra
+    mounts, a list of (path, container_path) that exist in the node."""
     ram = Raw("--shm-size=$(awk '/MemTotal/ {printf \"%d\", $2 * 1024 * 0.9}' /proc/meminfo)")
-    work = Raw(f'"$HOME"/{shlex.quote(remote_project_dir(project_dir))}:{CONTAINER_PROJECT_DIR}')
+    # No bytecode files: the project folder is that of the head
     parts = [node.engine, "run", "-d", "--rm", "--name", container_name(project_dir), "--network=host",
-             f"--oom-score-adj={NODE_OOM_SCORE_ADJ}", *user_args, ram, "-e", "PYTHONUNBUFFERED=1"]
+             f"--oom-score-adj={NODE_OOM_SCORE_ADJ}", *user_args(node), ram, "-e", "PYTHONUNBUFFERED=1",
+             "-e", "PYTHONDONTWRITEBYTECODE=1"]
     # The RAY_* variables of the head's environment (e.g. RAY_local_fs_capacity_threshold) also apply to the nodes; the
     # ones enb sets itself below take precedence, being later on the command line
     for name in sorted(os.environ):
@@ -685,14 +771,10 @@ def node_start_command(node: ClusterNode, image: str, project_dir: str, head_por
     if not enb.config.options.disable_swap:
         # No preemptive kills of rows by ray while there is swap to absorb them
         parts += ["-e", "RAY_memory_monitor_refresh_ms=0"]
-    parts += ["-v", work]
+    parts += volume_args([(HOME_PREFIX + node_mount_dir(project_dir), CONTAINER_PROJECT_DIR)])
     parts += ["-v", Raw(f'"$HOME"/{shlex.quote(node_token_path(project_dir))}:{RAY_TOKEN_IN_NODE_CONTAINER}:ro'),
               *ray_environment(RAY_TOKEN_IN_NODE_CONTAINER)]
-    for path, container_path in mounts:
-        if path.startswith(HOME_PREFIX):
-            parts += ["-v", Raw(f'"$HOME"/{shlex.quote(path[len(HOME_PREFIX):])}:{shlex.quote(container_path)}')]
-        else:
-            parts += ["-v", f"{path}:{container_path}"]
+    parts += volume_args(mounts)
     parts += ["-w", CONTAINER_PROJECT_DIR, node_image(node, image), "ray", "start", "--block",
               f"--address={node.head_ip}:{head_port}", f"--node-ip-address={node.node_ip}",
               f"--node-manager-port={head_port + 2}", f"--object-manager-port={head_port + 3}",
@@ -706,11 +788,13 @@ def node_start_command(node: ClusterNode, image: str, project_dir: str, head_por
     return remote_command(parts)
 
 
-def stop_node(node: ClusterNode, project_dir: str) -> None:
-    """Remove the ray container of the project in the node, if there is one."""
+def stop_node(node: ClusterNode, project_dir: str) -> bool:
+    """Remove the ray container of the project in the node, if there is one. Return False if the node does not
+    answer."""
     status, output = run_ssh(node, remote_command([node.engine, "rm", "-f", container_name(project_dir)]))
     if status != 0:
         enb.logger.debug(f"enb cluster: cannot remove the container of {node.address}: {output.strip()}")
+    return status not in (255, TIMEOUT_STATUS)
 
 
 def query_node_container(node: ClusterNode, project_dir: str) -> tuple[int, str]:
@@ -774,12 +858,12 @@ def wait_for_head(head_ip: str, port: int, stop_event: threading.Event, timeout:
 
 
 class Cluster:
-    """The remote nodes of a project: while each stage runs, every node is joined to the head of ray (see
-    :class:`NodeLink`), and they are all removed when it ends."""
+    """The remote nodes of a project: they are checked before the first stage (:meth:`check_nodes`), while each stage
+    runs every node is joined to the head of ray (see :class:`NodeLink`), and they are all removed when it ends."""
 
     def __init__(self, nodes: Iterable[ClusterNode], local_engine: str, image: str, project_dir: str, ray_port: int,
                  ray_port_count: int, mounts: Iterable[tuple[str, str]] = (),
-                 forced_mounts: Iterable[tuple[str, str]] = (), rejoin_seconds: float = REJOIN_SECONDS) -> None:
+                 rejoin_seconds: float = REJOIN_SECONDS, dataset_dir: str | None = None) -> None:
         # pylint: disable=too-many-arguments
         check_ray_ports(ray_port, ray_port_count)
         self.nodes = list(nodes)
@@ -788,21 +872,23 @@ class Cluster:
         self.project_dir = os.path.abspath(project_dir)
         self.ray_port = ray_port
         self.ray_port_count = ray_port_count
+        #: (host_path, container_path) of the targets of the links of the project that point outside it
         self.mounts = list(mounts)
-        #: Like mounts, but always mounted (read only, with sshfs) in the nodes, even if the path exists there: e.g.,
-        #: the persistence dir of the head, which the rows may read (earlier stages' tables) and must never write
-        self.forced_mounts = list(forced_mounts)
+        #: The base dataset dir of the stages, to tell which data the filter of a node needs
+        self.dataset_dir = os.path.abspath(dataset_dir or os.path.join(self.project_dir, "datasets"))
         #: Size of the ray object store of the nodes in GB (ray's default if None)
         self.object_store_gb = None
-        #: Seconds between two attempts to join a missing node; 0: only one attempt per stage
+        #: Seconds before the first new attempt to join a missing node; 0: only one attempt per stage
         self.rejoin_seconds = rejoin_seconds
+        #: node_ip -> (state, message) of the nodes that did not answer when they were checked
+        self.absent = {}
         #: One NodeLink per node, those of the current stage (or of the last one)
         self.links = []
         self._threads = []
         self._stop_event = None
         self._states_lock = threading.Lock()
         #: Folder shared with the head (the stage container), where the state of the nodes is written
-        #: (NODES_FILE_NAME)
+        #: (NODES_FILE_NAME) and the head writes the nodes that ray has
         self.status_dir = None
         #: Authentication token of ray for this run (see RAY_TOKEN_FILE_NAME)
         self.token = new_ray_token()
@@ -849,40 +935,199 @@ class Cluster:
             return None
         return enb.parallel._ray.group_resources(len(self.nodes), self.nodes.index(node))
 
+    def node_volumes(self, node: ClusterNode) -> list[tuple[str, str]]:
+        """Return the (path in the node, container_path) of the targets of the links of the project that point outside
+        it, resolved in the filesystem of the node: the same path as in the head, or that of the link. Raise
+        RuntimeError if the node does not have one that it needs."""
+        project = os.path.realpath(self.project_dir)
+        volumes, candidates = [], []
+        for host_path, container_path in self.mounts:
+            if _is_inside(host_path, project):  # e.g., an absolute link to a folder of the project: the mounted one
+                relative = os.path.relpath(host_path, project)
+                source = os.path.normpath(os.path.join(node_mount_dir(self.project_dir), relative))
+                volumes.append((HOME_PREFIX + source, container_path))
+                continue
+            paths = [host_path]
+            if container_path != host_path and os.path.realpath(container_path) == host_path:
+                paths.insert(0, container_path)  # an absolute link: the node resolves it by itself
+            candidates.append((host_path, container_path, paths))
+        present = set(existing_remote_paths(node, [p for _, _, paths in candidates for p in paths]))
+        missing = []
+        for host_path, container_path, paths in candidates:
+            source = next((p for p in paths if p in present), None)
+            if source is not None:
+                volumes.append((source, container_path))
+            elif self.node_needs(node, host_path):
+                missing.append(paths[0])
+        if missing:
+            raise RuntimeError(f"{', '.join(missing)} is not in {node.address}: the project links to it and the node "
+                               "needs it (put it there, or restrict the node with the datasets column of the "
+                               "cluster file).")
+        return volumes
+
+    def node_needs(self, node: ClusterNode, path: str) -> bool:
+        """True unless `path` (the target of a link of the project) only holds dataset entries that the filter of the
+        node does not let it run."""
+        pattern = node.pattern
+        if enb.parallel._ray.default_pattern(pattern) or enb.parallel._ray.filter_cohorts(pattern) is not None:
+            return True  # which files are in a cohort is only known by the scripts
+        found, seen = False, set()
+        for folder, folders, files in os.walk(self.dataset_dir, followlinks=True):
+            real_folder = os.path.realpath(folder)
+            if real_folder in seen:
+                folders.clear()
+                continue
+            seen.add(real_folder)
+            for name in files:
+                entry = os.path.join(folder, name)
+                if _is_inside(os.path.realpath(entry), path):
+                    found = True
+                    relative = os.path.relpath(entry, self.dataset_dir).replace(os.sep, "/")
+                    if enb.parallel._ray.path_matches(relative, pattern):
+                        return True
+        return not found  # not a part of the dataset: needed
+
+    def check_nodes(self) -> list[tuple[ClusterNode, str]]:
+        """Before the first stage, set every node up as far as possible without the head: image, project mount, the
+        data it needs and a container. Return (node, what is wrong) of those that answer but are set up wrong: the
+        run must not start. Those that do not answer are noted in `absent` (and returned by nobody): they are tried
+        again while the stages run."""
+        results = {}
+        stop_event = threading.Event()
+        head = (self.head_ip, self.ray_port)
+
+        with listening(*head) as is_listening:
+            def check(node: ClusterNode) -> None:
+                _Commands.context.stop_event = stop_event
+                try:
+                    results[node.node_ip] = self.check_one_node(node, head if is_listening else None)
+                except Cancelled:
+                    pass
+                except Exception as ex:  # pylint: disable=broad-except
+                    results[node.node_ip] = (enb.parallel._ray.NODE_ERROR, repr(ex))
+                finally:
+                    _Commands.context.stop_event = None
+
+            threads = [threading.Thread(target=check, args=(node,), daemon=True) for node in self.nodes]
+            try:
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join()
+            except BaseException:  # e.g., Ctrl-C: the commands that run are killed
+                stop_event.set()
+                for thread in threads:
+                    thread.join(TEARDOWN_TIMEOUT_SECONDS)
+                raise
+
+        self.absent = {ip: result for ip, result in results.items()
+                       if result is not None and result[0] == enb.parallel._ray.NODE_DOWN}
+        return [(node, results[node.node_ip][1]) for node in self.nodes
+                if results.get(node.node_ip) is not None
+                and results[node.node_ip][0] == enb.parallel._ray.NODE_ERROR]
+
+    def check_one_node(self, node: ClusterNode, head: tuple[str, int] | None = None) -> tuple[str, str] | None:
+        """Check one node (see check_nodes). Return None if it is fine, else (state, message), the state being "down"
+        if it does not answer and "error" if it is set up wrong."""
+        status, output = run_ssh(node, "true")
+        if status != 0:
+            if any(text in output for text in SSH_REFUSED):
+                return (enb.parallel._ray.NODE_ERROR,
+                        f"ssh refuses the connection: {ssh_error(status, output)}\n"
+                        + SSH_HELP.format(address=node.address))
+            return enb.parallel._ray.NODE_DOWN, ssh_error(status, output)
+        mount, found = None, node
+        try:
+            found = check_node(node)
+            ensure_image(found, self.local_engine, self.image)
+            stop_node(found, self.project_dir)  # one left by a killed run would still be using the mount
+            mount = mount_project(found, self.project_dir)
+            volumes = self.node_volumes(found)
+            status, output = run_ssh(found, check_command(found, self.image, self.project_dir, volumes, head))
+            if status != 0:
+                raise RuntimeError(
+                    f"A container of {node.address} cannot run the image with the project mounted"
+                    + (f" and reach the head at {head[0]}:{head[1]} (check the firewall, see enb run --dry-run)"
+                       if head else "") + f". Status {status}, output:\n{output.strip()}")
+        except RuntimeError as ex:
+            status, output = run_ssh(node, "true")
+            if status != 0:
+                return enb.parallel._ray.NODE_DOWN, ssh_error(status, output)
+            return enb.parallel._ray.NODE_ERROR, str(ex)
+        finally:
+            if mount is not None:
+                unmount_project(found, self.project_dir)
+                mount.stop()
+        return None
+
+    def alive_nodes(self, now: float) -> set[str] | None:
+        """The addresses of the nodes that ray has, as the head last wrote them, or None if it did not lately."""
+        if not self.status_dir:
+            return None
+        try:
+            with open(os.path.join(self.status_dir, enb.parallel._ray.ALIVE_FILE_NAME)) as alive_file:
+                written = json.load(alive_file)
+            if now - written["time"] > ALIVE_MAX_AGE_SECONDS:
+                return None
+            return set(written["alive"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def retry_delay(self, failures: int) -> float | None:
+        """Seconds until the next attempt to join a node that failed `failures` times in a row, or None."""
+        if not self.rejoin_seconds:
+            return None
+        return min(self.rejoin_seconds * 2 ** min(failures - 1, 30), max(MAX_REJOIN_SECONDS, self.rejoin_seconds))
+
     def dry_run_commands(self) -> list[str]:
         """Return the list of the commands, as text, that enb run runs on the host (and in the nodes) for each node,
         for the --dry-run option."""
-        lines = [f"# while a stage runs, a missing node is tried again every {self.rejoin_seconds:g} s"
+        lines = ["# before the first stage each node is set up and checked: a node that does not answer is left out "
+                 "for the moment, one that is set up wrong stops the run",
+                 f"# while a stage runs, a missing node is tried again after {self.rejoin_seconds:g} s, a wait that "
+                 f"doubles with each failure up to {MAX_REJOIN_SECONDS / 60:g} minutes"
                  if self.rejoin_seconds else "# each node is tried once per stage (ray_rejoin_seconds is 0)"]
         for node in self.nodes:
             lines.append(shlex.join(ssh_command(node, "true")))
             if not node.image:
                 lines.append(f"{shlex.join([self.local_engine, 'save', self.image])} | "
                              + shlex.join(ssh_command(node, remote_command([node.engine, "load"]))))
-            lines.append(shlex.join(["rsync", "-a", "--delete", "-e", rsync_shell(),
-                                     *[f"--exclude=/{name}" for name in RSYNC_EXCLUDES],
-                                     self.project_dir.rstrip(os.sep) + os.sep,
-                                     f"{node.address}:{remote_project_dir(self.project_dir)}/"]))
-            for path, _ in self.mounts:
-                lines.append(f"# if {path} does not exist in {node.address}, it is mounted read only from here: "
-                             + shlex.join(mount_data_command(node, self.project_dir, path)))
-            for path, container_path in self.forced_mounts:
-                lines.append(f"# {path} is always mounted read only in {node.address} (as {container_path} in its "
-                             "container): " + shlex.join(mount_data_command(node, self.project_dir, path)))
+            lines.append(shlex.join(ssh_command(
+                node, f'mkdir -p "$HOME"/{shlex.quote(node_mount_dir(self.project_dir))}')))
+            server, client = mount_commands(node, self.project_dir)
+            lines.append(f"# the project is mounted in {node.address} by connecting to each other: "
+                         f"{shlex.join(server)} <-> {shlex.join(client)}")
+            volumes = []
+            for path, container_path in self.mounts:
+                lines.append(f"# {path} has to be in {node.address} (it is used from there, as {container_path} in "
+                             "its container)")
+                volumes.append((path, container_path))
+            lines.append(shlex.join(ssh_command(node, check_command(
+                node, self.image, self.project_dir, volumes, (self.head_ip, self.ray_port)))))
             lines.append(f"# the ray authentication token of this run (new, random, not shown) is sent to {node.address} "
                          "through the standard input of: "
                          + shlex.join(ssh_command(node, f'umask 077 && mkdir -p "$HOME"/{RAY_TOKEN_NODE_DIR} && '
                                                         f'cat > "$HOME"/{node_token_path(self.project_dir)}')))
             lines.append(shlex.join(ssh_command(node, node_start_command(
-                node, self.image, self.project_dir, self.ray_port, self.ray_port_count,
+                node, self.image, self.project_dir, self.ray_port, self.ray_port_count, volumes,
                 resources=self.node_resources(node), object_store_gb=self.object_store_gb))))
         return lines
 
     def create_links(self, clock: Callable[[], float] = time.time) -> list[NodeLink]:
         """Make the NodeLink of every node for a new stage (in self.links) and write their states. A node that was
-        missing at the end of the previous stage starts as such, so that the head does not wait for it."""
-        previous = {link.row.node_ip: (link.state, link.since, link.error) for link in self.links
+        missing at the end of the previous stage (or when the nodes were checked) starts as such, so that the head
+        does not wait for it, and is tried again when it was due."""
+        previous = {link.row.node_ip: (link.state, link.since, link.error, link.failures, link.next_retry)
+                    for link in self.links
                     if link.state in (enb.parallel._ray.NODE_DOWN, enb.parallel._ray.NODE_ERROR)}
+        if not self.links:
+            now = clock()
+            delay = self.retry_delay(1)
+            previous = {ip: (state, now, short_error(message), 1, None if delay is None else now + delay)
+                        for ip, (state, message) in self.absent.items()}
+        if self.status_dir:
+            with contextlib.suppress(OSError):  # what the head of the previous stage wrote says nothing now
+                os.remove(os.path.join(self.status_dir, enb.parallel._ray.ALIVE_FILE_NAME))
         self.links = [NodeLink(self, node, clock, previous.get(node.node_ip)) for node in self.nodes]
         self.write_states()
         return self.links
@@ -890,7 +1135,7 @@ class Cluster:
     def keep_joined(self, link: NodeLink, stop_event: threading.Event) -> None:
         """Run the steps of the link of a node until the stage ends (stop_event), or there is nothing else to do."""
         _Commands.context.stop_event = stop_event
-        delay = 0.0
+        delay = max(0.0, link.next_retry - link.clock()) if link.next_retry else 0.0
         try:
             while delay is not None and not stop_event.wait(delay):
                 try:
@@ -923,36 +1168,38 @@ class Cluster:
 
 
 class NodeLink:
-    """What the host does with one node of the cluster while a stage runs: join it to the head of ray, watch it, and
-    join it again when it is missing. `step` does what is due and tells how long to wait for the next call. The state
-    (see `as_dict`) is one of enb.parallel._ray.NODE_STATES:
+    """What the host does with one node of the cluster while a stage runs: join it to the head of ray, and join it
+    again when it is missing. `step` does what is due and tells how long to wait for the next call. The state (see
+    `as_dict`) is one of enb.parallel._ray.NODE_STATES:
 
     - "connecting": not reached yet in this run.
-    - "joining": it answers and is being set up (image, code, data mounts, ray container).
+    - "joining": it answers and is being set up (image, project mount, ray container).
     - "joined": its ray container runs.
-    - "down": it cannot be reached, or it stopped being part of the cluster.
+    - "down": it cannot be reached, or it left the ray cluster.
     - "error": it answers, or refuses the connection, but cannot be set up: something to fix.
+
+    Whether a node that joined is still there is what ray tells the head (:meth:`Cluster.alive_nodes`), and whether
+    its project mount is still served: nothing is asked to the node.
     """
 
     def __init__(self, remote_cluster: Cluster, node: ClusterNode, clock: Callable[[], float] = time.time,
-                 previous: tuple[str, float, str | None] | None = None) -> None:
-        """`previous` is (state, since, error) of the node at the end of the previous stage, if it was missing."""
+                 previous: tuple[str, float, str | None, int, float | None] | None = None) -> None:
+        """`previous` is (state, since, error, failures, next_retry) of a node that was missing."""
         self.cluster = remote_cluster
         #: The row of the cluster CSV, and the same with the engine that the node has, once it is known
         self.row = self.node = node
         self.clock = clock
-        self.state, self.since, self.error = previous or (enb.parallel._ray.NODE_CONNECTING, clock(), None)
-        #: When the next attempt to join is due (seconds since the epoch), or None
-        self.next_retry = None
-        #: True once something may be left in the node (ray container, token, mounts)
+        #: The state, when it was entered, the last error, failed attempts in a row, and when the next one is due
+        #: (seconds since the epoch), or None
+        self.state, self.since, self.error, self.failures, self.next_retry = \
+            previous or (enb.parallel._ray.NODE_CONNECTING, clock(), None, 0, None)
+        #: True once something may be left in the node (ray container, token, mount)
         self.dirty = False
-        #: True while the ray container is believed to run in the node
-        self.running = False
-        #: What does not work in a node that joined (e.g., data that could not be mounted)
-        self.problem = None
-        #: (path, process that serves it) of the data mounted with sshfs
-        self.mounts = []
-        self._misses = 0
+        #: The mount of the project in the node, or None
+        self.mount = None
+        #: When the container was started, and whether ray had the node afterwards
+        self.started = 0.0
+        self.seen = False
 
     def as_dict(self) -> dict[str, object]:
         """The state of the node, as read by the head."""
@@ -968,25 +1215,43 @@ class NodeLink:
     def fail(self, state: str, error: str) -> float | None:
         """Note that the node is missing (state "down" or "error"). Return the seconds until the next attempt, or
         None if there is none."""
-        delay = self.cluster.rejoin_seconds or None
+        self.failures += 1
+        delay = self.cluster.retry_delay(self.failures)
         self._set(state, error, None if delay is None else self.clock() + delay)
         return delay
 
     def step(self) -> float | None:
-        """Check the node if it joined, else try to join it. Return the seconds to wait before the next call, or
+        """Look at the node if it joined, else try to join it. Return the seconds to wait before the next call, or
         None if there is nothing else to do with this node in this stage."""
         return self._watch() if self.state == enb.parallel._ray.NODE_JOINED else self._join()
 
-    def _lost_mounts(self) -> list[str]:
-        """The paths whose data mount stopped being served."""
-        return [path for path, process in self.mounts if process.poll() is not None]
+    def _mount_lost(self) -> bool:
+        return self.mount is not None and not self.mount.alive()
 
-    def _still_running(self) -> bool:
-        """True if the node needs no set up: its container was running and still is, with its data mounts."""
-        if not self.running or self._lost_mounts():
-            return False
-        status, output = query_node_container(self.node, self.cluster.project_dir)
-        return status == 0 and bool(output.strip())
+    def _in_ray(self) -> bool | None:
+        """True or False if the head tells that ray has the node or not, None if it does not tell."""
+        alive = self.cluster.alive_nodes(self.clock())
+        return None if alive is None else self.row.node_ip in alive
+
+    def _watch(self) -> float | None:
+        if self._mount_lost():
+            # Its rows cannot read the project anymore: remove the container, so that they run elsewhere
+            reachable = stop_node(self.node, self.cluster.project_dir)
+            self._stop_mount(reachable)
+            return self.fail(enb.parallel._ray.NODE_DOWN,
+                             "lost the mount of the project folder" if reachable else "lost the connection with it")
+        in_ray = self._in_ray()
+        if in_ray:
+            self.seen, self.failures = True, 0
+        elif in_ray is not None:
+            if self.seen:  # ray does not take it back: it has to be started again
+                return self.fail(enb.parallel._ray.NODE_DOWN, "it left the ray cluster")
+            if self.clock() - self.started >= JOIN_GRACE_SECONDS:
+                stop_node(self.node, self.cluster.project_dir)  # it must not join when nobody looks
+                return self.fail(enb.parallel._ray.NODE_ERROR,
+                                 "its ray container did not join the cluster (see the firewall rules of "
+                                 "enb run --dry-run)")
+        return WATCH_SECONDS
 
     def _join(self) -> float | None:
         status, output = run_ssh(self.node, "true")
@@ -997,17 +1262,16 @@ class NodeLink:
         if self.state != enb.parallel._ray.NODE_ERROR:  # an error stays shown until the node joins
             self._set(enb.parallel._ray.NODE_JOINING, None)
         try:
-            # If only the connection had been lost, the container may still be there, computing rows
-            if not self._still_running():
-                self._set_up()
+            self._set_up()
         except RuntimeError as ex:
             status, output = run_ssh(self.node, "true")
+            self._stop_mount(reachable=status == 0)  # nothing is left mounted while it waits
             if status != 0:
                 return self.fail(enb.parallel._ray.NODE_DOWN, ssh_error(status, output))
             return self.fail(enb.parallel._ray.NODE_ERROR, short_error(ex, self.row))
-        self._misses = 0
-        self._set(enb.parallel._ray.NODE_JOINED, self.problem)
-        return HEALTH_CHECK_SECONDS
+        self.started, self.seen = self.clock(), False
+        self._set(enb.parallel._ray.NODE_JOINED, None)
+        return WATCH_SECONDS
 
     def _set_up(self) -> None:
         """Do all that is needed to have the ray container of the node running, raising RuntimeError if it cannot."""
@@ -1015,65 +1279,32 @@ class NodeLink:
         project_dir = remote_cluster.project_dir
         self.node = node = check_node(self.row)
         ensure_image(node, remote_cluster.local_engine, remote_cluster.image)
-        sync_project(node, project_dir)
+        self.dirty = True
+        stop_node(node, project_dir)  # one left by a killed run, or by the connection that was lost
+        self._stop_mount()
+        self.mount = mount_project(node, project_dir)
+        volumes = remote_cluster.node_volumes(node)
         stop_event = getattr(_Commands.context, "stop_event", None) or threading.Event()
         # A stage may use ray late (e.g., after a long step on the head alone): wait as long as it runs
         while not wait_for_head(remote_cluster.head_ip, remote_cluster.ray_port, stop_event):
             if stop_event.is_set():
                 raise Cancelled()
-        self.dirty = True
-        stop_node(node, project_dir)  # one left by a killed run, or by the connection that was lost
-        self.running = False
-        self._stop_mounts()
-        present = existing_remote_paths(node, [p for p, _ in remote_cluster.mounts])
-        volumes = [(p, c) for p, c in remote_cluster.mounts if p in present]
-        problems = []
-        for path, container_path in ([(p, c) for p, c in remote_cluster.mounts if p not in present]
-                                     + remote_cluster.forced_mounts):
-            try:
-                process = mount_data(node, project_dir, path)
-            except RuntimeError as ex:
-                problems.append(f"rows that read {path} will fail: {short_error(ex, self.row)}")
-                continue
-            self.mounts.append((path, process))
-            volumes.append((data_mount_dir(project_dir, path), container_path))
-        if problems and run_ssh(node, "true")[0] != 0:
-            raise RuntimeError(problems[0])  # the connection dropped meanwhile: it is not the data
         install_node_token(node, project_dir, remote_cluster.token)
         start_node(node, remote_cluster.image, project_dir, remote_cluster.ray_port, remote_cluster.ray_port_count,
                    volumes, remote_cluster.node_resources(self.row), remote_cluster.object_store_gb)
-        self.running = True
-        self.problem = "; ".join(problems) or None
 
-    def _watch(self) -> float | None:
-        """Check that the node that joined still has its ray container and its data mounts."""
-        status, output = query_node_container(self.node, self.cluster.project_dir)
-        lost = self._lost_mounts()
-        if status == 0 and output.strip() and not lost:
-            self._misses = 0
-            return HEALTH_CHECK_SECONDS
-        if status != 0:
-            self._misses += 1
-            if self._misses < HEALTH_CHECK_MISSES:
-                return HEALTH_CHECK_SECONDS
-            return self.fail(enb.parallel._ray.NODE_DOWN, ssh_error(status, output))
-        self.running = False  # it has to be set up again
-        return self.fail(enb.parallel._ray.NODE_DOWN,
-                         f"lost the data mount of {lost[0]}" if lost else "the ray container stopped")
-
-    def _stop_mounts(self) -> list[str]:
-        """Stop serving the data mounts, returning their paths."""
-        paths = []
-        for path, process in self.mounts:
-            stop_process(process)
-            paths.append(path)
-        self.mounts = []
-        return paths
+    def _stop_mount(self, reachable: bool = True) -> None:
+        """Unmount the project in the node (if it answers) and stop serving it."""
+        if self.mount is None:
+            return
+        if reachable:
+            unmount_project(self.node, self.cluster.project_dir)
+        self.mount.stop()
+        self.mount = None
 
     def remove(self) -> None:
         """When the stage ends: remove from the node what was put there for it (best effort, if it answers)."""
         if not self.dirty:
-            self._stop_mounts()
             return
         previous_timeout = getattr(_Commands.context, "timeout", None)
         _Commands.context.timeout = TEARDOWN_TIMEOUT_SECONDS
@@ -1081,9 +1312,7 @@ class NodeLink:
             reachable = remove_node_token(self.node, self.cluster.project_dir) not in (255, TIMEOUT_STATUS)
             if reachable:
                 stop_node(self.node, self.cluster.project_dir)
-            for path in self._stop_mounts():
-                if reachable:
-                    unmount_data(self.node, self.cluster.project_dir, path)
-            self.dirty = self.running = False
+            self._stop_mount(reachable)
+            self.dirty = False
         finally:
             _Commands.context.timeout = previous_timeout
