@@ -654,6 +654,42 @@ experiment that uses task families and produces plots like the one in the figure
 
 .. figure:: _static/lossy_experiment/TwoNumericAnalyzer_bpppc__psnr_dr_groupby-family_label_line.png
 
+.. _sec_target_lines:
+
+Lines with target values
+------------------------
+
+A lossy codec that aims at a bit rate does not reach it exactly, so the rows of one target have different x values.
+``enb.analysis.Line(x, y)`` can draw one point per group and target, at the mean x and mean y of its rows (not at the
+target), with bars for their standard deviation on both axes. There are two ways of saying which rows belong to a
+target:
+
+.. code-block:: python
+
+    # By value: the rows whose x is within the tolerance of each target
+    analysis.plot(enb.analysis.Line("bpppc", "psnr_dr", group_by="task_label",
+                                    targets=[0.25, 1, 2, 4], tolerance="10%"))
+
+    # By a parameter of the task, here each codec is created with param_dict=dict(target_bpppc=...)
+    analysis.plot(enb.analysis.Line("bpppc", "psnr_dr", group_by="task_label", target_param="target_bpppc"))
+
+* `tolerance` is a number, in the units of x (``0.1``), or a percentage of each target (``"10%"``). A row within two
+  windows counts in both points.
+* `target_param` is a key of the `param_dict` of the tasks, or a column of the table. No tolerance applies, and
+  `targets`, if given, only selects values.
+* `group_by` is a column (``"task_label"`` must then be the same for the tasks of a codec, e.g. with a `label`
+  attribute in the codec class), several columns, or |TaskFamily| instances. With families, the tasks that are in none
+  are left out, and the experiment does not need `task_families`.
+* A message says how many rows are in no point, which targets have no rows (and so no point) for which groups, and
+  which groups average different numbers of rows in their points (e.g. because a codec misses the target for some
+  image, so the means are not over the same images).
+* The table in the analysis folder has one row per group and target, with the number of rows and the means and standard
+  deviations. `show_individual_samples=True` also draws the rows, faintly; `show_x_std` and `show_y_std` control the
+  bars. `baseline` cannot be used.
+
+With the older analyzer call, set the attributes ``targets``, ``tolerance`` or ``target_param`` of the
+|TwoNumericAnalyzer| instance and use the `line` render mode.
+
 Combining groups
 ----------------
 

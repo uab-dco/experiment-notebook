@@ -103,6 +103,9 @@ The stage declares the experiment and its plots:
   ``levels=``, ``filled=True``). All take ``group_by=``, ``baseline=`` (the group the others
   are compared to), ``where=`` (a pandas query string or a function DataFrame → DataFrame) and any analyzer option,
   such as ``legend_column_count=3``.
+- Lossy codecs with target rates: ``Line("bpppc", "psnr_dr", group_by="task_label", targets=[1, 2], tolerance="10%")``
+  (or ``target_param="target_bpppc"``, a key of the tasks' ``param_dict``) draws one point per target, at the mean x and
+  y, with std bars (:ref:`sec_target_lines`).
 - ``analysis.transform("name", fn)`` registers a function DataFrame → DataFrame; a plot uses it with
   ``transform="name"`` (or a list of names). ``enb.Analysis(experiment, style="ieee")`` sets the style of every plot;
   ``enb.Analysis(df=...)`` plots any DataFrame.

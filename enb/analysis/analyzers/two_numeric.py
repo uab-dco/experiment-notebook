@@ -17,6 +17,7 @@ import scipy.stats
 from enb.analysis.analyzers.base import (Analyzer, AnalyzerSummary, _analysis_csv_path, _check_render_mode,
     _check_target_column, _column_properties, _new_summary, _set_default_axis_limits, is_family_grouping)
 from enb.analysis.analyzers.scalar import ScalarNumericSummary
+from enb.analysis.analyzers import _points
 from enb.analysis import draw
 import enb
 from enb.config import options
@@ -46,6 +47,102 @@ def _linear_fit(x_series: pd.Series, y_series: pd.Series, **line_options) -> dra
     line.fit_r = None if y_values.min() == y_values.max() else float(
         (x_delta * y_delta).sum() / math.sqrt((x_delta ** 2).sum() * (y_delta ** 2).sum()))
     return line
+
+
+def _rows_of_families(full_df: pd.DataFrame, families: Sequence) -> pd.DataFrame:
+    """The rows of the tasks of the families, with their label in the column family_label. It is read from the
+    families, so that the experiment does not need task_families, and other tasks (e.g., a lossless codec) are not
+    in the plot."""
+    family_of = {name: family.label for family in families for name in family.task_names}
+    labels = full_df["task_name"].map(family_of)
+    if not labels.notna().any():
+        raise ValueError("No row belongs to any of the task families of group_by.")
+    if labels.isna().any():
+        enb.logger.warn(f"{int(labels.isna().sum())} of {len(full_df)} rows belong to none of the task families of "
+                        f"group_by and are left out.")
+    if "family_label" in full_df.columns and labels.equals(full_df["family_label"]):
+        return full_df
+    return full_df[labels.notna()].assign(family_label=labels[labels.notna()])
+
+
+def _line_of_points(analyzer: Analyzer, x_values: Sequence, y_values: Sequence) -> draw.LineData:
+    line = draw.LineData(
+        x_values=x_values,
+        y_values=y_values,
+        alpha=analyzer.main_alpha,
+        # Only a width set on purpose is used: the default of lines is thinner than main_line_width
+        line_width=(analyzer.main_line_width if "main_line_width" in vars(analyzer) else 1.5),
+        marker_size=analyzer.main_marker_size - 1)
+    line.report_clipping = analyzer._declared is not None
+    return line
+
+
+def _point_plds(analyzer: Analyzer, gathered: dict[str, Any]) -> list:
+    """The plottable data of the points that have rows (see :mod:`enb.analysis.analyzers._points`), joined in the order
+    of their x: the line first (it gets the legend), then the bars of the points whose rows differ, and the rows."""
+    points = [p for p in gathered["points"] if p["rows"]]
+    if all(isinstance(p["x_avg"], float) for p in points):
+        points.sort(key=lambda p: p["x_avg"])
+    plds = [_line_of_points(analyzer, [p["x_avg"] for p in points], [p["y_avg"] for p in points])]
+    for axis, shown in (("x", analyzer.show_x_std), ("y", analyzer.show_y_std)):
+        spread = [p for p in points if p[f"{axis}_std"] > 0]
+        if shown and spread:
+            stds = [p[f"{axis}_std"] for p in spread]
+            plds.append(draw.ErrorLines(
+                x_values=[p["x_avg"] for p in spread], y_values=[p["y_avg"] for p in spread], marker_size=0,
+                alpha=analyzer.secondary_alpha, err_neg_values=stds, err_pos_values=stds,
+                line_width=analyzer.secondary_line_width, vertical=axis == "y"))
+    x_rows, y_rows = gathered["rows"]
+    if analyzer.show_individual_samples and len(x_rows):
+        plds.append(draw.ScatterData(x_values=x_rows, y_values=y_rows, alpha=0.5 * analyzer.secondary_alpha,
+                                     marker_size=5 * analyzer.secondary_marker_size,
+                                     extra_kwargs=dict(linewidths=0)))
+    return plds
+
+
+def _set_limits_to_data(column_kwargs: dict[str, Any], properties: dict, given: set[str], widen: bool) -> None:
+    """Set the limits of each axis (`x_min`, ...) that was not given and that the column does not define, to those of
+    the points, their bars and the rows drawn, with a small margin. With `widen`, the limits already set are only moved
+    so that no bar is cut (and only if there are bars)."""
+    for axis in ("x", "y"):
+        ends, bar_ends = [], []
+        for plds in column_kwargs["pds_by_group_name"].values():
+            for pld in plds:
+                values = getattr(pld, f"{axis}_values")
+                if isinstance(pld, draw.ErrorLines):
+                    if pld.vertical == (axis == "y"):
+                        bar_ends.extend(v - e for v, e in zip(values, pld.err_neg))
+                        bar_ends.extend(v + e for v, e in zip(values, pld.err_pos))
+                else:
+                    ends.extend(values)
+        if widen and not bar_ends:
+            continue
+        ends.extend(bar_ends)
+        if not ends or not all(isinstance(v, (int, float, np.number)) for v in ends):
+            continue
+        low, high = float(min(ends)), float(max(ends))
+        margin = 0.05 * ((high - low) or abs(high) or 1)
+        for name, end, extreme in ((f"{axis}_min", low - margin, min), (f"{axis}_max", high + margin, max)):
+            if name in given or getattr(properties[axis], f"plot_{name[-3:]}") is not None:
+                continue
+            if widen:
+                current = column_kwargs.get(name)
+                column_kwargs[name] = end if current is None else extreme(current, end)
+            else:
+                column_kwargs[name] = end
+
+
+def _save_target_table(path: str, summary_df: pd.DataFrame, column_pair: Sequence[str], render_mode: str) -> None:
+    """The analysis table of a line plot with targets: one row per group and target, also those without rows."""
+    x_name, y_name = column_pair
+    rows = []
+    for _, row in summary_df.iterrows():
+        plds = row[f"{repr(column_pair)}_render-{render_mode}"]
+        for point in plds[0].target_report["points"]:
+            rows.append({"group": row["group_label"], "target": point["target"], "rows": point["rows"],
+                         f"{x_name}_avg": point["x_avg"], f"{x_name}_std": point["x_std"],
+                         f"{y_name}_avg": point["y_avg"], f"{y_name}_std": point["y_std"]})
+    pd.DataFrame(rows).to_csv(path, index=False)
 
 
 @enb.config.aini.managed_attributes
@@ -89,6 +186,46 @@ class TwoNumericAnalyzer(Analyzer):
     # render mode
     show_linear_regression = False
 
+    # The next three apply only in the 'line' render mode. If targets or target_param is given, each group has one
+    # point per target, at the mean x and y of its rows, with bars for their standard deviation (show_x_std and
+    # show_y_std), and the rows themselves if show_individual_samples.
+    # List of values of x (e.g., target bit rates): the point of each one gathers the rows within the tolerance.
+    targets = None
+    # Largest distance to a target: a number in the units of x, or a percentage of the target, e.g. "10%"
+    tolerance = None
+    # Name of a task parameter (in param_dict) or of a column: the rows are gathered by its value, without tolerance.
+    # With targets too, only those values are plotted.
+    target_param = None
+
+    def uses_targets(self) -> bool:
+        """True if the lines have one point per target (`targets` or `target_param`)."""
+        return self.targets is not None or self.tolerance is not None or self.target_param is not None
+
+    def _normalize_request(self, request) -> None:
+        """In the line mode, keep the rows of the task families (if group_by has them), and with targets, check them and
+        add to the dataframe what the gathering of the rows needs."""
+        modes = request.selected_render_modes
+        modes = {modes} if isinstance(modes, str) else set(self.selected_render_modes if modes is None else modes)
+        if "line" in modes:
+            if self.uses_targets():
+                errors = _points.option_errors(self.targets, self.tolerance, self.target_param)
+                if errors:
+                    raise ValueError(" ".join(errors))
+                if self.target_param is not None:
+                    request.full_df = request.full_df.assign(
+                        **{_points.KEY_COLUMN: _points.parameter_values(request.full_df, self.target_param)})
+            group_by = request.group_by
+            if self.uses_targets() and group_by and not isinstance(group_by, str) and is_family_grouping(group_by) \
+                    and "task_name" in request.full_df.columns:
+                request.full_df = _rows_of_families(request.full_df, group_by)
+        super()._normalize_request(request)
+
+    def _needed_columns(self, request) -> set[str] | None:
+        columns = super()._needed_columns(request)
+        if columns is not None and _points.KEY_COLUMN in request.full_df.columns:
+            columns.add(_points.KEY_COLUMN)
+        return columns
+
     def update_render_kwargs_one_case(
             self, column_selection: str | Sequence, reference_group: str | tuple | None, render_mode: str,
             summary_df: pd.DataFrame, output_plot_dir: str | None,
@@ -106,8 +243,8 @@ class TwoNumericAnalyzer(Analyzer):
             show_global=show_global, show_count=show_count,
             **column_kwargs)
 
-        # Combine samples in the same x position
-        if self.average_identical_x and render_mode == "line":
+        # Combine samples in the same x position (plots with targets gather their rows when the plottable data are made)
+        if self.average_identical_x and render_mode == "line" and not self.uses_targets():
             # pylint: disable=unused-variable
             for group_name, group_pds in column_kwargs[
                 "pds_by_group_name"].items():
@@ -143,6 +280,13 @@ class TwoNumericAnalyzer(Analyzer):
                 (f" difference vs. {reference_group}"
                  if reference_group else "")
 
+        given_limits = set(column_kwargs)
+        properties = {"x": x_column_properties, "y": y_column_properties}
+        if render_mode == "line" and self.uses_targets():
+            self._report_targets(column_kwargs, x_column_name, y_column_name)
+            # The axes show the points and their bars, not the rows that are left out
+            _set_limits_to_data(column_kwargs, properties, given_limits, widen=False)
+
         # Calculate axis limits
         _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, x_column_name, "x",
                                  is_difference=bool(reference_group) and "scatter" in self.selected_render_modes)
@@ -153,6 +297,26 @@ class TwoNumericAnalyzer(Analyzer):
             column_kwargs["group_row_margin"] = 0.2 * len(summary_df)
 
         return column_kwargs
+
+    def _report_targets(self, column_kwargs: dict[str, Any], x_column_name: str, y_column_name: str) -> None:
+        """Say which rows and targets are not in the figure, and remove from it the groups without any point."""
+        plds_by_group = column_kwargs["pds_by_group_name"]
+        reports = {name: plds[0].target_report for name, plds in plds_by_group.items() if plds}
+        # The rows of the group with all of them (show_global) are not counted twice
+        counted = {name: report for name, report in reports.items()
+                   if len(reports) == 1 or name != self.global_group_name}
+        lines = _points.report_lines(counted, self.target_param)
+        empty = [name for name, report in reports.items() if not any(p["rows"] for p in report["points"])]
+        criterion = f"target_param={self.target_param!r}" if self.target_param is not None \
+            else f"targets={_points.target_list(self.targets)}, tolerance={self.tolerance!r}"
+        title = f"Line of {y_column_name!r} vs {x_column_name!r} with {criterion}"
+        if len(empty) == len(reports):
+            raise ValueError(f"{title}: there is no point to plot. " + " ".join(lines))
+        if lines:
+            enb.logger.warn("\n  - ".join([f"{title}:"] + lines))
+        column_kwargs["pds_by_group_name"] = {k: v for k, v in plds_by_group.items() if k not in empty}
+        if column_kwargs.get("group_name_order"):
+            column_kwargs["group_name_order"] = [n for n in column_kwargs["group_name_order"] if n not in empty]
 
     def build_summary_atable(self, full_df: pd.DataFrame, target_columns: _Columns, reference_group: str | tuple | None,
                              group_by: _GroupBy | None, include_all_group: bool | None,
@@ -191,6 +355,9 @@ class TwoNumericAnalyzer(Analyzer):
                         self, [column_pair], group_by, reference_group, render_mode)
                     os.makedirs(os.path.dirname(analysis_output_path),
                                 exist_ok=True)
+                    if self.uses_targets():
+                        _save_target_table(analysis_output_path, summary_df, column_pair, render_mode)
+                        continue
                     with open(analysis_output_path, "w", encoding="utf-8") \
                             as analysis_file:
                         for _, row in summary_df.iterrows():
@@ -267,6 +434,9 @@ class TwoNumericSummary(ScalarNumericSummary):
         if a reference group is selected, since the bias is applied differently
         for each mode.
         """
+        if self.reference_group is not None and self.analyzer.uses_targets() \
+                and "line" in self.analyzer.selected_render_modes:
+            raise ValueError("A baseline (reference group) cannot be used with targets nor target_param.")
         if self.reference_group is not None:
             if self.group_by is None:
                 raise ValueError(
@@ -447,6 +617,22 @@ class TwoNumericSummary(ScalarNumericSummary):
         for name, value in stats.items():
             row[f"{x_column_name}_{y_column_name}_{name}"] = value
 
+    def _target_plds(self, group_df: pd.DataFrame, x_column_name: str, y_column_name: str) -> list:
+        """The line of a group with one point per target. The line has the attribute `target_report`, with what
+        :func:`enb.analysis.analyzers._points.gather` found."""
+        analyzer = self.analyzer
+        if analyzer.target_param is None:
+            keys = None
+            targets = sorted(set(_points.target_list(analyzer.targets)))
+        else:
+            keys = group_df[_points.KEY_COLUMN]
+            targets = _points.parameter_targets(self.reference_df[_points.KEY_COLUMN], analyzer.targets)
+        gathered = _points.gather(group_df[x_column_name], group_df[y_column_name], targets,
+                                  tolerance=analyzer.tolerance, keys=keys)
+        plds = _point_plds(analyzer, gathered)
+        plds[0].target_report = {k: v for k, v in gathered.items() if k != "rows"}
+        return plds
+
     def compute_plottable_data_one_case(self, *args, **kwargs):
         """Column-setting function that computes a list of
         `enb.analysis.draw.PlottableData elements` for this case (group, column,
@@ -533,7 +719,9 @@ class TwoNumericSummary(ScalarNumericSummary):
             else:
                 group_by = self.group_by
 
-            if is_family_grouping(group_by=group_by):
+            if _self.analyzer.uses_targets():
+                plds_this_case.extend(self._target_plds(group_df, x_column_name, y_column_name))
+            elif is_family_grouping(group_by=group_by):
                 # Family line plots look into the task names and produce
                 # one marker per task, linking same-family tasks with a line.
                 x_values = []
@@ -549,14 +737,8 @@ class TwoNumericSummary(ScalarNumericSummary):
                 # Regular line plots are sorted by x values
                 x_values, y_values = zip(*sorted(zip(
                     x_column_series.values, y_column_series.values)))
-            plds_this_case.append(draw.LineData(
-                x_values=x_values,
-                y_values=y_values,
-                alpha=_self.analyzer.main_alpha,
-                # Only a width set on purpose is used: the default of lines is thinner than main_line_width
-                line_width=(_self.analyzer.main_line_width if "main_line_width" in vars(_self.analyzer) else 1.5),
-                marker_size=_self.analyzer.main_marker_size - 1))
-            plds_this_case[-1].report_clipping = _self.analyzer._declared is not None
+            if not plds_this_case:
+                plds_this_case.append(_line_of_points(_self.analyzer, x_values, y_values))
         else:
             raise SyntaxError(
                 f"Invalid render mode {repr(render_mode)} not within the "
