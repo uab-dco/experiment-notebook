@@ -79,15 +79,15 @@ NAMES = {
         "enb.parallel._cluster": ("CONTAINER_PROJECT_DIR Cluster ClusterDefinition ClusterNode DEFAULT_NODE_ENGINE "
             "FORMER_FORMAT_COLUMNS HEAD_WAIT_SECONDS HOME_PREFIX MAX_PARALLEL_SSH MOUNT_WAIT_SECONDS "
             "NODE_OOM_SCORE_ADJ NODE_START_CHECK_SECONDS OPTIONAL_COLUMNS RAY_TOKEN_FILE_NAME "
-            "RAY_TOKEN_IN_NODE_CONTAINER RAY_TOKEN_NODE_DIR REMOTE_ROOT REQUIRED_COLUMNS RESERVED_PORTS "
-            "RSYNC_EXCLUDES Raw SFTP_SERVER_CANDIDATES SSHFS_OPTIONS SSH_HELP "
-            "STATUS_DIR_IN_CONTAINER UFW_COMMENT _home_mountpoint _node_from_row "
-            "absolute_cluster_option check_node check_ray_ports cluster_csv_path container_name data_mount_dir "
+            "RAY_TOKEN_IN_NODE_CONTAINER RAY_TOKEN_NODE_DIR REQUIRED_COLUMNS RESERVED_PORTS "
+            "Raw SFTP_SERVER_CANDIDATES SSHFS_OPTIONS SSH_HELP "
+            "STATUS_DIR_IN_CONTAINER UFW_COMMENT _node_from_row "
+            "absolute_cluster_option check_node check_ray_ports cluster_csv_path container_name "
             "ensure_image existing_remote_paths filter_summary filters_json install_node_token local_addresses "
-            "mount_data mount_data_command new_ray_token node_image node_start_command node_token_path "
+            "new_ray_token node_image node_start_command node_token_path "
             "project_key ray_environment ray_ports read_cluster read_cluster_csv remote_command "
-            "remote_project_dir remove_node_token run run_ssh script_option_value sftp_server_path ssh_command "
-            "start_node stop_node stop_process sync_project ufw_message ufw_rules unmount_data wait_for_head"),
+            "remove_node_token run run_ssh script_option_value sftp_server_path ssh_command "
+            "start_node stop_node ufw_message ufw_rules wait_for_head"),
     },
     "enb.column_encoding": {
         "enb.tables._encoding": ("ColumnEncodingError LITERAL_ALLOWED_GLOBALS PROTOCOL SafeUnpickler VERIFY_ALL_OBJECTS "
@@ -252,7 +252,7 @@ NAMES = {
             "build_inputs_hash build_is_up_to_date clean_all_projects clean_project create_container_definition "
             "default_shm_size_args discard_previous_build find_engine gpu_args host_ram_bytes host_swap_bytes "
             "image_exists image_id image_name list_stages local_build_context local_build_dir manual_requirements "
-            "memory_args memory_limit_unavailable_reason merge_dependencies persistence_mount pinned_dependencies "
+            "memory_args memory_limit_unavailable_reason merge_dependencies pinned_dependencies "
             "project_run_dir prune_old_build_contexts refresh_enb_source remove_all_images remove_replaced_image "
             "run_build run_commands run_project select_stages short split_run_args stage_name symlink_mounts "
             "sync_project_dependencies touch_stages write_build_hash"),
