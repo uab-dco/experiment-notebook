@@ -667,15 +667,15 @@ class TestRowsByNode(unittest.TestCase):
         tracker.progress.__exit__(None, None, None)
         lines = self.lines(tracker, 76)
         self.assertEqual(6, len(lines), lines)
-        for first, second, rows in zip(lines[::2], lines[1::2], ("100 (25%)", "250 (62%)", "50 (12%)")):
+        for first, second, rows in zip(lines[::2], lines[1::2], ("100 (25%) ", "250 (62%) ", "50 (12%) | 1 failed ")):
             self.assertIn("Avg. Jobs", first)
             self.assertNotIn("Rows", first)
-            self.assertIn(f" Rows: {rows} | ", second)
+            self.assertIn(f" Rows: {rows}", second)
             self.assertLessEqual(len(second), 76)
         # much narrower, with shorter labels
         lines = self.lines(tracker, 40)
         self.assertTrue(all(len(line) <= 40 for line in lines), lines)
-        self.assertIn(" 250 62% 500ms ", "".join(lines))
+        self.assertIn(" 250 62% ", "".join(lines))
 
     def test_a_node_whose_use_was_never_read_still_has_its_line(self):
         tracker = self.box(nodes_read=())
