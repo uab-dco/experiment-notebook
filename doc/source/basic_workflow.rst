@@ -100,10 +100,9 @@ Three rules are worth knowing:
 
 The settings of a run report themselves: ``print(enb.settings())`` shows the stage, the datasets with their cohorts and
 number of files, the persistence folder and save period, the output folders, the computing limits and the run switches
-(``--quick``, ``--force``, ``--render_only``, ``--cohort``); ``enb.settings().as_dict()`` gives the same as data. With the
-information level (``-vv``) the summary is printed once, before the first table is computed. It shows the paths as they are
-used: relative to the project when inside it, ``~/...`` when in the home folder outside it, and never the user name, so
-it can be pasted into a report as it is::
+(``--quick``, ``--force``, ``--render_only``, ``--cohort``); ``enb.settings().as_dict()`` gives the same as data. It shows the
+paths as they are used: relative to the project when inside it, ``~/...`` when in the home folder outside it, and never
+the user name, so it can be pasted into a report as it is::
 
     enb settings
       stage         s1_search.py
@@ -113,6 +112,27 @@ it can be pasted into a report as it is::
       outputs       plots plots/s1_search, analysis analysis/s1_search
       computing     CPUs all, RAM 90%, cluster none
       run           quick off, force no, render only no, cohort all
+
+The box at the start
+____________________
+
+With ``-v`` or more, |enb| shows the same in a box, once, before the first progress box. With a ray cluster it also
+lists the computers: CPUs, state and which part of the datasets each one may run::
+
+    ╭─ enb · s3_performance ───────────────────────────────────────────╮
+    │ datasets     /data/datasets (all files)                          │
+    │ persistence  /data/experiment/persistence · every 300 s          │
+    │ outputs      plots/… · analysis/…                                │
+    │ computing    20 CPUs · RAM 90% · cohort all                      │
+    ├─ cluster · 3 of 3 machines · 32 CPUs ────────────────────────────┤
+    │ 198.51.100.3     20 CPUs    head       all datasets                │
+    │ 198.51.100.1      4 CPUs    joined     7 dataset groups            │
+    │ 198.51.100.4      8 CPUs    joined     6 dataset groups            │
+    ╰──────────────────────────────────────────────────────────────────╯
+
+The title is the stage, and a ``…`` in the outputs stands for the folder with its name. Lines for the project folder,
+``quick``, ``force`` and ``render only`` appear only when they are not the default. The messages about starting ray are
+in the debug log.
 
 Every table, including a plain |Table|, stores its rows automatically in ``persistence/<ClassName>.parquet``, so a
 rerun only computes what is missing. Pass ``persist=False`` to a table that must not be stored. Tables with the
@@ -215,6 +235,24 @@ To read results that are already stored, without computing anything, use
 .. code-block:: python
 
     df = table.load_saved_df(keys=["data/wiki/m_curie.txt"], columns=["line_count"])
+
+To show a few results of your own in a box like the other ones, use :func:`enb.report_table` with a title and one
+dictionary per row. It is shown with the same verbosity levels as ``print``:
+
+.. code-block:: python
+
+    summary = df.groupby("cohort")["line_count"].mean()
+    enb.report_table("Lines per file", [dict(cohort=name, lines=round(value, 1)) for name, value in summary.items()])
+
+::
+
+    ╭─ Lines per file ─────────────────────────────────────────────────╮
+    │ cohort   lines                                                   │
+    │ people    81.5                                                   │
+    │ all_txt   64.2                                                   │
+    ╰──────────────────────────────────────────────────────────────────╯
+
+The columns are all the keys of the rows. Values are written with ``str()``, so round or format them first.
 
 .. note::
     Calling `get_df()` yourself is optional. If the script only declares an :class:`enb.Analysis` of the table

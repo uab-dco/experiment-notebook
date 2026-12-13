@@ -183,6 +183,9 @@ class LogMessage:
     rule_options: dict = dataclasses.field(default_factory=dict)
     #: The stream it was sent to, or None for the standard output
     file: object = None
+    #: For a message that is a box (the settings at the start, `enb.report_table`), what it shows, as plain values (see
+    #: :mod:`enb._console.boxes`), else None. `text` is then the box without colors.
+    data: Optional[dict] = None
 
 
 def emit_log(message_factory: Callable[[], LogMessage], priority: int, level_priorities: dict[str, int],
@@ -511,6 +514,8 @@ class TableProgress:
           or None). The head is always "joined".
         - `cpus`, `running` (jobs), `cpu` (fraction, or None) and `usage` (see :func:`system_usage`, or None), as ray
           sees them now: 0 and None if ray does not have the node.
+        - `datasets`: the filter of the dataset entries that the node may run (a regular expression or `cohort:` list;
+          `.*` for all of them).
         - `rows`, `failed_rows` and `row_seconds` computed there by this get_df (see `node_rows`): they are kept while
           the node is away.
 
@@ -812,7 +817,24 @@ def merge_nodes(snapshot: list[dict[str, Any]], states: list[dict[str, Any]]) ->
             if node is None and merged["state"] == enb.parallel._ray.NODE_JOINED:
                 merged["state"] = enb.parallel._ray.NODE_JOINING
             nodes.append(merged)
+    patterns = {f["node_ip"]: f["pattern"] for f in enb.parallel._ray.cluster_filters()}
+    for node in head + nodes:
+        node["datasets"] = enb.parallel._ray.normalized_pattern(None if node["head"] else patterns.get(node.get("ip")))
     return head + sorted(nodes, key=lambda node: node["name"])
+
+
+def read_nodes() -> list[dict[str, Any]]:
+    """The nodes of the ray cluster now, as in :attr:`TableProgress.nodes` (without the use of their CPU and RAM nor
+    rows), or an empty list if ray is not in use."""
+    snapshot = enb.parallel._ray.nodes_snapshot()
+    if not snapshot:
+        return []
+    for node in snapshot:
+        node.update(cpu=None, usage=None)
+    nodes = merge_nodes(snapshot, enb.parallel._ray.cluster_node_states())
+    for node in nodes:
+        node.update(rows=0, failed_rows=0, row_seconds=None)
+    return nodes
 
 
 class _NodesThread(threading.Thread):

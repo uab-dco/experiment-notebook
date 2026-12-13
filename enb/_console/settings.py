@@ -3,7 +3,8 @@
 
 ``enb.settings()`` returns a :class:`Settings`: what the run will use (paths, datasets and their cohorts, computing
 limits, run switches). ``print(enb.settings())`` shows a short summary, ``.as_dict()`` gives the same as data. With
-``-vv`` (extra verbose) enb prints it once, before the first table is computed.
+``-v`` (verbose) or more, enb shows it in a box (see :mod:`enb._console.boxes`), together with the machines of the
+cluster if there is one, once, before the first table is computed.
 
 Paths are shown as they will be used, relative to the project root when they are inside it (or as `~/...` when they
 are in the home folder outside of it), and no host or user names are included, so the summary can be pasted
@@ -16,6 +17,8 @@ from typing import TYPE_CHECKING
 import os
 import sys
 import threading
+
+import multiprocess
 
 import enb
 from enb.config import options
@@ -142,11 +145,20 @@ def settings() -> Settings:
 
 
 def show_once() -> None:
-    """With `-vv` or more, log the settings the first time that this is called in the process."""
+    """With `-v` or more, show the box of the settings and of the cluster the first time that this is called in the main
+    process. Call it once ray is started, if it is used."""
     global _shown  # pylint: disable=global-statement
+    if enb.parallel._ray.is_parallel_process() or multiprocess.parent_process() is not None:
+        return  # a worker, e.g. of a table that a column function computes
     with _lock:
         if _shown:
             return
         _shown = True
-    if options.verbose >= 2:
-        enb.logger.info(str(settings()))
+    level = enb.logger.level_verbose
+    if not enb.logger.is_wanted(level):
+        return
+    try:
+        enb._console.boxes.log_box(
+            dict(kind="startup", settings=settings().as_dict(), nodes=enb._console.reporting.read_nodes()), level)
+    except Exception as ex:  # pylint: disable=broad-except
+        enb.logger.debug(f"Cannot show the settings of the run: {ex!r}")

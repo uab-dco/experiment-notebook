@@ -22,6 +22,20 @@
   or that breaks during a stage, no longer stops `enb run` nor is left out: it is tried again after
   `ray_rejoin_seconds` (new option, 60; 0: once per stage), a wait that doubles up to 30 minutes. Whether a node is
   still there is what ray tells the head. Nothing is printed while a stage runs: the progress box shows the state of each missing node (`-v` or `-vv`).
+- **New (one box at the start, `-v`):** what was printed when a run started (the `enb settings` block of `-vv`, and
+  the messages about starting ray and the machines of the cluster) is now a single box, shown once with `-v` or more,
+  before the first progress box: datasets, persistence, outputs, computing limits and, with a cluster, one line per
+  machine with its CPUs, state and dataset filter. The messages about ray are in the debug log.
+  `TableProgress.nodes` has a new key, `datasets` (the dataset filter of the node). Other reporters get the box as a
+  `LogMessage` whose `data` holds what it shows.
+- **New (`enb.report_table(title, rows)`):** shows a list of dictionaries as a table in a box of the same style, with
+  the same verbosity levels as `print`; other reporters get it as data.
+- **Fix (progress box, output that is not a terminal):** what was printed after a progress box started on the line of
+  its bottom border.
+- **New (`enb run` clusters: missing nodes join again):** a node that is off at the start, rebooted, unreachable or
+  cannot be set up no longer stops `enb run` nor is left out: while the stage runs it is tried again every
+  `ray_rejoin_seconds` (new option, 60; 0: once per stage), and the nodes that joined are checked so that drops are
+  noticed. Nothing is printed while a stage runs: the progress box shows the state of each missing node (`-v` or `-vv`).
   `TableProgress.nodes` now has one dict per node of the cluster CSV, also the missing ones, with `state`, `since`,
   `error`, `next_retry`, `rows`, `failed_rows` and `row_seconds` besides what it had. ssh connections and the other
   commands of `enb run` have time limits.
@@ -133,7 +147,7 @@
 - **New (plots are validated when they are declared):** `analysis.plot(...)` raises `ValueError` right away for an unknown option (`legend_colum_count`, with a "did you mean ..." suggestion) or a column (also in `group_by`) that the table does not have, instead of failing after the table was computed. `enb check` reports the same problems for plots added in other ways.
 - **New (plot `name=`):** every plot specification takes `name=`, the subfolder of the plots and analysis folders where its files go. Plots that would write the same files (e.g. two `Boxplot`s of the same column that differ in `where` or in `transform`) now get a folder of their own automatically (the name of the transformation or a number, logged at the info level) instead of silently overwriting each other.
 - **Fix (declarative scripts):** `enb.run_stage()` no longer prevents the plots declared after it from being drawn at exit; a script that ends with `sys.exit(<error code>)` no longer runs its pending analysis.
-- **`enb.settings()`:** the settings of a run as an object that reports itself (`print()`, `.as_dict()`): stage, datasets with their cohorts, persistence, outputs, computing limits and run switches. With `-vv` it is printed once before the first table. `Experiment(dataset=...)` and `FilePropertiesTable(dataset=...)` take the same `Dataset` or cohort as any other table.
+- **`enb.settings()`:** the settings of a run as an object that reports itself (`print()`, `.as_dict()`): stage, datasets with their cohorts, persistence, outputs, computing limits and run switches. With `-v` it is shown in a box once before the first table. `Experiment(dataset=...)` and `FilePropertiesTable(dataset=...)` take the same `Dataset` or cohort as any other table.
 - **Persistence is automatic for every table:** an `ATable` without `csv_support_path` now stores its rows in `<persistence_dir>/<ClassName>.parquet` (it used to store nothing), so rerunning computes only what is missing. `persist=False` (new argument) disables it; summary tables and analyzers are derived on the fly and are not stored by default. `csv_support_path` is no longer needed and stays for special cases.
 - Documentation: an alternative tour, "Tour B" (`walkthrough_b`): one compression project in five sessions, linked from the walkthrough page, to compare with the existing one.
 - **Plugins and the codec availability test:** a file taken from the download cache or from the network is checked against `contrib_sha256.csv` (looked up by the file name in its URL) and a bad one is discarded instead of used (a stale HTML page had been cached as the JPEG XL archive); the JPEG XL URL pointed to the wrong repository and branch; a plugin whose module cannot be imported no longer hides the whole plugin listing; `test-codecs` reports the plugins that failed to install, lists the codecs that cannot be created as never available, excludes LCFramework (its default combination is an exhaustive search) and draws taller rows with shorter y labels.

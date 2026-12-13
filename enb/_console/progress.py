@@ -224,6 +224,8 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
     def on_stop(self, progress: reporting.TableProgress) -> None:
         """Stop the live display."""
         self.stop()
+        if not self.console.is_terminal and not self.console.is_jupyter:
+            self.console.line()  # rich leaves the line of the bottom border open: what follows must not join it
 
     def shows_host_names(self) -> bool:
         """True if the lines of the hosts start with the name of the host (several hosts)."""

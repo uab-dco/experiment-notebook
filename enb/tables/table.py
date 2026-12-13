@@ -571,7 +571,6 @@ def with_persistence_scope(fun: F) -> F:
                 self.__dict__.pop("_cohort_cache", None)  # the cohorts are read again in every run
                 self._forget_key_lookups()
                 enb.tables._storage.install_sigterm_exit()
-                enb._console.settings.show_once()
             result = fun(self, *args, **kwargs)
             outermost = _persistence_scope_depths[key] == 1
             if outermost:
@@ -1315,6 +1314,8 @@ class Table(metaclass=MetaTable):
         # library is employed. See the parallel_decorator and enb.parallel._ray
         # modules for more information.
         enb.parallel.init()
+        # Once per process, before the first progress box and once ray knows the machines of the cluster
+        enb._console.settings.show_once()
 
         # All columns are computed, except the ignored ones (neither computed nor stored)
         target_columns = [c for c in self.column_to_properties.keys()

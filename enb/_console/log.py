@@ -80,6 +80,15 @@ class ConsoleLogReporter(reporting.Reporter):
         file = message.file or sys.stdout
         last_end, last_level = self.last_end, self.last_level
 
+        if message.data is not None:
+            # A box: it has no prefix and starts its own line
+            from . import boxes  # pylint: disable=import-outside-toplevel
+            if not (last_end or "\n").endswith("\n"):
+                file.write("\n")
+            boxes.print_box(message.data, file)
+            self.last_end, self.last_level = "\n", level
+            return
+
         forfeit_prefix = last_level is level and not (last_end or "").endswith("\n")
         forfeit_prefix = forfeit_prefix \
                          or (logger_instance.selected_log_level.priority
@@ -241,7 +250,7 @@ class Logger(metaclass=Singleton):
 
     def log(self, msg: object, level: LogLevel, end: str = "\n", file: IO[str] | None = None, markup: bool = False,
             highlight: bool = False, style: str | None = None, rule: bool = False,
-            rule_kwargs: dict[str, Any] | None = None) -> None:
+            rule_kwargs: dict[str, Any] | None = None, data: dict[str, Any] | None = None) -> None:
         """Conditionally log a message given its level. It only shares "end"
         with builtins.print as keyword argument.
 
@@ -255,13 +264,14 @@ class Logger(metaclass=Singleton):
         :param style: if not None, the level's current style is overwritten by this
         :param rule: should the message be displayed with console.rule()?
         :param rule_kwargs: if rule_kwargs is True, these parameters are passed to console.rule
+        :param data: for a message that is a box, what it shows (see :mod:`enb._console.boxes`)
         """
         # pylint: disable=too-many-arguments
         def make_message() -> reporting.LogMessage:
             return reporting.LogMessage(
                 text=f"{msg}", level=level.name, priority=level.priority, end=end, time=time.time(), markup=markup,
                 highlight=highlight, style=style or level.style, rule=rule, rule_options=dict(rule_kwargs or {}),
-                file=file)
+                file=file, data=data)
 
         reporting.emit_log(make_message, priority=level.priority,
                            level_priorities={name: lev.priority for name, lev in self.name_to_level.items()}
@@ -271,6 +281,12 @@ class Logger(metaclass=Singleton):
             # What log_context needs to word the message that ends a block
             self._last_end = end
             self._last_level = level
+
+    def is_wanted(self, level: LogLevel) -> bool:
+        """True if some reporter gets the messages of this level (the console or any other one)."""
+        return any(level.priority <= (self.selected_log_level.priority if reporter.log_level is None
+                                      else self.name_to_level[reporter.log_level].priority)
+                   for reporter in reporting.Reporters.log)
 
     def show_banner(self, level: LogLevel | None = None) -> None:
         """Shows the enb banner, including the current version.

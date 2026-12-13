@@ -159,7 +159,8 @@ What happens
    them again.
 
 The rows are sent to the least used computer, so every node works from the start. Parallelism applies to the rows
-computed by |Table| subclasses (``get_df``), as on one computer. With ``-vv`` the progress box shows one line per
+computed by |Table| subclasses (``get_df``), as on one computer. With ``-v``, a box at the start lists the computers
+with their CPUs, state and dataset filter. With ``-vv`` the progress box shows one line per
 computer, labeled with the hostname of the head and the ``address`` of each node. When the table is done, each line
 tells how many rows that computer computed and its share, to compare the computers (see
 :ref:`live-progress-and-reports`).
