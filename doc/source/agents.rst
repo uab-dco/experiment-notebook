@@ -183,7 +183,7 @@ Reading the progress box
 
 With ``-v``, a first box titled ``enb · <stage>`` tells the datasets, persistence, outputs and computing limits of the
 run (and the computers of a cluster); ``enb.report_table(title, rows)`` shows a table of your own results, given as a
-list of dictionaries, in a box of the same style (at any verbosity, like ``print``).
+list of dictionaries, in a box of the same style (from ``-v``).
 
 With ``-v``, the table being computed shows a box titled with its class and a ``Rows: x/y`` bar with percentage,
 speed and ETA. With ``-vv`` each host adds a line: ``Jobs`` (running over CPUs, or a word such as ``loading``,

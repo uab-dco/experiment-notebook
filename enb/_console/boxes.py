@@ -285,7 +285,7 @@ def _plain(value: object) -> object:
 
 
 def report_table(title: str, rows: Iterable[Mapping[str, Any]]) -> None:
-    """Show a small table in a box like the progress one. It is shown with the same verbosity levels as `print`, and not
+    """Show a small table in a box like the progress one. It is shown from `-v`, like the progress box, and not
     at all once a row has failed for good (see :func:`enb.tables.has_failed_rows`): like plots and summaries, it would
     be made from incomplete data.
 
@@ -304,4 +304,4 @@ def report_table(title: str, rows: Iterable[Mapping[str, Any]]) -> None:
         plain.append({str(column): _plain(value) for column, value in row.items()})
     if enb.tables.has_failed_rows():
         return
-    log_box(dict(kind="table", title=str(title), rows=plain), enb.logger.level_message)
+    log_box(dict(kind="table", title=str(title), rows=plain), enb.logger.level_verbose)

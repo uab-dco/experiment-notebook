@@ -240,7 +240,7 @@ To read results that are already stored, without computing anything, use
 After a row has failed, :func:`enb.report_table` shows nothing, like plots and summaries.
 
 To show a few results of your own in a box like the other ones, use :func:`enb.report_table` with a title and one
-dictionary per row. It is shown with the same verbosity levels as ``print``:
+dictionary per row. It is shown from ``-v``, like the progress box:
 
 .. code-block:: python
 

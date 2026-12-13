@@ -200,6 +200,7 @@ class TestReportTable(RecorderCase):
         recorder = self.recorder(log_level=None)
         output = io.StringIO()
         with mock.patch.object(enb._console.progress.ConsoleReporter, "console", None), \
+                mock.patch.object(enb.logger, "selected_log_level", enb.logger.level_verbose), \
                 contextlib.redirect_stdout(output):
             enb.report_table(title, rows)
         return recorder.messages, output.getvalue()
@@ -208,7 +209,7 @@ class TestReportTable(RecorderCase):
         rows = [dict(codec="JPEG-LS [b]", ratio=np.float64(2.5), ok=True), dict(codec="CCSDS", n=np.int32(3))]
         messages, output = self.report("Summary [x]", rows)
         self.assertEqual(1, len(messages))
-        self.assertEqual("message", messages[0].level)  # that of print
+        self.assertEqual("verbose", messages[0].level)  # that of print
         self.assertEqual(dict(kind="table", title="Summary [x]",
                               rows=[dict(codec="JPEG-LS [b]", ratio=2.5, ok=True), dict(codec="CCSDS", n=3)]),
                          json.loads(json.dumps(messages[0].data)))
@@ -272,15 +273,15 @@ class TestScripts(unittest.TestCase):
             self.assertIn("persistence  persistence · every", box)
 
     def test_report_table_starts_its_own_line(self):
-        for flags in ([], ["-v"]):
+        for flags in (["-v"], ["-vv"]):
             output = self.run_script(*flags)
             start = output.rindex("╭─ Squares")
             self.assertTrue(start == 0 or output[start - 1] == "\n", repr(output[max(0, start - 100):start + 20]))
 
-    def test_no_box_without_v(self):
+    def test_no_boxes_without_v(self):
         output = self.run_script()
         self.assertNotIn("enb · ", output)
-        self.assertIn("╭─ Squares ─", output)
+        self.assertNotIn("╭─ Squares ─", output)
 
 
 if __name__ == "__main__":
