@@ -421,8 +421,8 @@ The expected type of a column is, in this order (it does not depend on which row
    rows are computed again.
 3. The most common type among the computed rows; in a tie, that of the first of those rows, in the order of the
    table. If the rows are computed in several chunks (see ``save_period``), the first chunk that has values decides
-   it, and the later chunks follow. While a type is not decided, rows are stored as soon as more than half of the
-   rows of the chunk have one type.
+   it, and the later chunks follow. So that rows are saved while the others are computed, a type is decided as soon
+   as most of the finished rows with a value in the column have it, once there are 8 of them.
 
 So, if you change the type that a column returns, compute all its rows again with ``-f``. A column stored as text
 (e.g., one that was a number) stays stored as text: delete the stored table to start it anew. A column that cannot be

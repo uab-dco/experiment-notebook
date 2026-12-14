@@ -120,9 +120,51 @@ class TestMistypedRows(Base):
         self.assertGreater(len(saved), 1)
         for values in saved:
             self.assertFalse(any(isinstance(v, str) for v in values), saved)
-        # The first save had to wait for more than half of the rows
-        self.assertGreater(len(saved[0]), 6)
+        # The first save waited for enough rows: the three odd ones are not the most common of them
+        self.assertGreaterEqual(len(saved[0]), enb.tables._column_types.DECIDE_AFTER_ROWS - 3)
         self.assertEqual(9, sum(map(len, saved)))
+
+    def saved_sizes(self, table_class, rows, **kwargs):
+        """The number of rows of each save of a run of `rows` slow rows."""
+        options.save_period = 0.001
+        saved = []
+        original = table_class._checkpoint
+
+        def checkpoint(table, computed_df, stored_locs, overwrite=False):
+            saved.append(len(computed_df))
+            return original(table, computed_df=computed_df, stored_locs=stored_locs, overwrite=overwrite)
+
+        with mock.patch.object(table_class, "_checkpoint", checkpoint):
+            table_class(index="i", progress_report_period=0.01).get_df(
+                target_indices=list(range(rows)), chunk_size=-1, **kwargs)
+        return saved
+
+    def test_a_new_table_is_saved_long_before_half_of_its_rows_are_done(self):
+        class Slow(enb.Table):
+            def column_x(self, index, row):
+                time.sleep(0.02)
+                return index
+
+            def column_name(self, index, row):
+                return f"row {index}"
+
+        saved = self.saved_sizes(Slow, 200)
+        self.assertEqual(200, sum(saved))
+        self.assertLess(saved[0], 50, saved)
+
+    def test_text_stored_without_its_type_does_not_delay_the_saves(self):
+        """Persistence written by versions that did not record the types of the columns."""
+        class Named(enb.Table):
+            def column_name(self, index, row):
+                time.sleep(0.02)
+                return f"row {index}"
+
+        Named(index="i").get_df(target_indices=list(range(4)))
+        store_class = type(Named(index="i")._get_store())
+        with mock.patch.object(store_class, "value_types", property(lambda store: {})):
+            saved = self.saved_sizes(Named, 200)
+        self.assertEqual(196, sum(saved))
+        self.assertLess(saved[0], 50, saved)
 
     def test_a_tie_is_decided_by_the_first_row_in_order(self):
         class Tie(enb.Table):

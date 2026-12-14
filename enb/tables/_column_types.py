@@ -39,6 +39,8 @@ _DESCRIPTIONS = {NUMBER: "a number (int or float)", "bool": "a bool", "str": "te
                  "datetime": "a date and time", "timedelta": "a time difference"}
 MAX_SHOWN_VALUE = 80
 _MOST_COMMON = "the most common among the computed rows"
+#: Finished rows with a value in a column that are enough to decide its type while the computation goes on
+DECIDE_AFTER_ROWS = 8
 
 
 def value_type(value: object) -> str:
@@ -232,18 +234,24 @@ class RowTypes:
 
     def savable(self, rows: list) -> list:
         """Of these finished rows and those held before, the ones that can be stored already: their values fit the
-        types of their columns. While a type is not known, more than half of the rows of the computation need to have
-        one type for it to be decided, so that no later row can change it."""
+        types of their columns. A type that is not known yet is decided here when most of the finished rows with a value
+        in the column have it, once there are DECIDE_AFTER_ROWS of them (or they are more than half of the rows of the
+        computation). Until then those rows are held: they are few, so that rows are saved while the others run."""
         waiting = []
         for row in rows:
             values = self.computed_values(row)
             waiting.append((row, values))
             for column, value in values.items():
                 if self.types.expected(column) is None and self._countable(column, value):
-                    name = value_type(value)
-                    self.counts[column][name] += 1
-                    if name != NDARRAY and 2 * self.counts[column][name] > self.total:
-                        self.types.decided[column] = (name, _MOST_COMMON)
+                    self.counts[column][value_type(value)] += 1
+        for column, counts in self.counts.items():
+            if self.types.expected(column) is not None:
+                continue
+            name, count = counts.most_common(1)[0]
+            finished = sum(counts.values())
+            if name != NDARRAY and 2 * count > finished \
+                    and (finished >= DECIDE_AFTER_ROWS or 2 * count > self.total):
+                self.types.decided[column] = (name, _MOST_COMMON)
         result, held = [], []
         for row, values in self.held + waiting:
             if any(self.types.expected(column) is None for column in values):
