@@ -4,6 +4,7 @@ missing values and very few rows. The numbers are compared with values computed 
 """
 __author__ = "Miguel Hernández-Cabronero"
 
+import glob
 import unittest
 
 import pandas as pd
@@ -132,6 +133,26 @@ class EmptyNameBaselineTest(AnalyzerStatsTest):
         table, = elements(jobs[0].pds_by_group_name["All"], "TableData")
         self.assertNotIn("", table.x_values)
         self.assertIn("b", table.x_values)
+
+class EmptyNameCategoryTableTest(AnalyzerStatsTest):
+    """The empty string is a category of a joint table, and its CSV and LaTeX headers say so (not "All")."""
+
+    def test_headers_of_the_stored_tables(self):
+        enb.config.options.analysis_dir = f"{self.tmp.name}/analysis"
+        df = pd.DataFrame(dict(c=["", "", "b", "b"], r=["", "q", "", "q"], v=[1.0, 2, 4, 8]))
+        analyzer = ScalarNumericJointAnalyzer()
+        analyzer.show_global_row = analyzer.show_global_column = True
+        self.reduce(analyzer, df, [("c", "r", "v")])
+        with open(glob.glob(f"{self.tmp.name}/analysis/**/*-table.csv", recursive=True)[0]) as handle:
+            lines = handle.read().split("## Statistic: avg\n")[1].splitlines()
+        self.assertEqual([",,b,All", ",1.000,4.000,2.500", "q,2.000,8.000,5.000", "All,1.500,6.000,3.750"],
+                         lines[1:5])
+        with open(glob.glob(f"{self.tmp.name}/analysis/**/*-table.tex", recursive=True)[0]) as handle:
+            table = handle.read().split("% Statistic: avg\n")[1].split(r"\end{tabular}")[0]
+        rows = [[cell.strip() for cell in line.rstrip(" \\").split("&")] for line in table.splitlines() if "&" in line]
+        self.assertEqual([["", r"\textbf{}", r"\textbf{b}", r"\textbf{All}"], r"\textbf{}"],
+                         [rows[0], rows[1][0]])
+        self.assertEqual([r"\textbf{}", r"\textbf{q}", r"\textbf{All}"], [row[0] for row in rows[1:]])
 
 
 if __name__ == "__main__":

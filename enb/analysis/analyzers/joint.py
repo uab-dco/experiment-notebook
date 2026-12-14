@@ -269,10 +269,10 @@ class ScalarNumericJointAnalyzer(Analyzer):
                                 x_categories.append(None)
 
                             csv_file.write("," + ",".join(
-                                str(x or self.global_group_name) for x in x_categories) + "\n")
+                                self.global_group_name if x is None else str(x) for x in x_categories) + "\n")
                             number_format = self.number_format if stat != "count" else "{:d}"
                             for y_category in y_categories:
-                                csv_file.write(str(y_category or self.global_group_name))
+                                csv_file.write(self.global_group_name if y_category is None else str(y_category))
                                 for x_category in x_categories:
                                     try:
                                         csv_file.write("," + number_format.format(
@@ -346,7 +346,7 @@ class ScalarNumericJointAnalyzer(Analyzer):
                             latex_file.write(
                                 " " * longest_row_header + " & "
                                 + " & ".join(cell_format.format(
-                                    r"\textbf{" + str(x or self.global_group_name) + r"}")
+                                    r"\textbf{" + (self.global_group_name if x is None else str(x)) + r"}")
                                              for x in x_categories)
                                 + " \\\\\n")
                             latex_file.write("\\midrule\n")
@@ -354,7 +354,7 @@ class ScalarNumericJointAnalyzer(Analyzer):
                             # Write data rows (the "All" one, None, is written below, after a rule)
                             for y_category in (c for c in y_categories if c is not None):
                                 latex_file.write(row_header_format.format(
-                                    f"\\textbf{{{enb._misc.escape_latex(str(y_category or self.global_group_name))}}}"))
+                                    f"\\textbf{{{enb._misc.escape_latex(str(y_category))}}}"))
                                 for x_category in x_categories:
                                     highlight = self.should_highlight_cell(
                                         summary_dict=summary_dict, summary_table=summary_table,
