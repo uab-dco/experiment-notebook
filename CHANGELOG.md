@@ -28,6 +28,9 @@
   in horizontal bars and in joint tables with `show_reference_group` False.
 - **Fix (joint table category named with the empty string):** the CSV and LaTeX tables named the column or row of the
   category `""` "All", so it could not be told from the global one. It keeps its empty name, as in the figure.
+- **Fix (colormap without positions):** `ScalarNumeric2DAnalyzer` (colormap of three numeric columns) failed with a
+  `TypeError` without rows, or if x or y had no finite value. It now draws an empty matrix, as it does when the data
+  column has no value.
 - **Fix (boxplot of one numeric column):** for values of very small or very large magnitude (e.g. 1e-90 and 2e-90), or
   almost equal (e.g. 1e9 and 1e9 + 1e-6), the box, the median, the mean and the whiskers were all drawn at the first value
   of the group. A column that is only true or only false can now be drawn too, and drawing no longer leaves numpy set to

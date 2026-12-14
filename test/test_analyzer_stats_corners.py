@@ -7,9 +7,10 @@ __author__ = "Miguel Hernández-Cabronero"
 import glob
 import unittest
 
+import numpy as np
 import pandas as pd
 
-from analyzer_stats import NAN, AnalyzerStatsTest, column, elements, expected_statistics
+from analyzer_stats import INF, NAN, AnalyzerStatsTest, column, elements, expected_statistics
 import enb
 from enb.analysis import (CDF, DictNumericAnalyzer, Histogram, Line, ScalarNumeric2DAnalyzer, ScalarNumeric3DAnalyzer,
                           ScalarNumericAnalyzer, ScalarNumericJointAnalyzer, Scatter, TwoNumericAnalyzer)
@@ -153,6 +154,20 @@ class EmptyNameCategoryTableTest(AnalyzerStatsTest):
         self.assertEqual([["", r"\textbf{}", r"\textbf{b}", r"\textbf{All}"], r"\textbf{}"],
                          [rows[0], rows[1][0]])
         self.assertEqual([r"\textbf{}", r"\textbf{q}", r"\textbf{All}"], [row[0] for row in rows[1:]])
+
+class ColormapWithoutPositionsTest(AnalyzerStatsTest):
+    """A colormap without any sample that has a finite x and y is empty, it does not fail."""
+
+    def test_no_finite_x_or_y(self):
+        cases = {"no rows": [], "x all nan": [(NAN, 1.0, 2.0)], "y all nan": [(1.0, NAN, 2.0), (2.0, NAN, 3.0)],
+                 "x only infinite": [(INF, 1.0, 2.0), (-INF, 2.0, 3.0)], "all nan": [(NAN, NAN, NAN)] * 3,
+                 "no row has both": [(NAN, 1.0, 2.0), (1.0, NAN, 3.0)]}
+        for name, rows in cases.items():
+            df = pd.DataFrame(rows, columns=["x", "y", "z"], dtype=float)
+            _, jobs = self.reduce(ScalarNumeric2DAnalyzer(), df, [("x", "y", "z")])
+            matrix, = elements(jobs[0].pds_by_group_name["All"], "MatrixData")
+            self.assertTrue(np.all(np.isnan(np.asarray(matrix.matrix_values, dtype=float))), name)
+            self.draw(jobs)
 
 
 if __name__ == "__main__":

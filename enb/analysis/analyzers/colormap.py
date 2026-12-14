@@ -266,9 +266,10 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
 
         _check_render_mode(_self.analyzer, render_mode)
 
+        # Without any finite x (or y) there is no range: the matrix, which is empty, gets that of numpy
         common_range = np.array(
-            [list(self.column_to_min_max[x_column_name]),
-             list(self.column_to_min_max[y_column_name])])
+            [[0.0, 1.0] if None in self.column_to_min_max[name] else list(self.column_to_min_max[name])
+             for name in (x_column_name, y_column_name)])
 
         histogram, x_edges, y_edges = np.histogram2d(
             x=x_column_series, y=y_column_series, density=False,
