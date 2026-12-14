@@ -66,7 +66,11 @@ class _Axis:
 
     @property
     def names(self) -> list[str]:
-        return list(self.labels) if self.categorical else [_label(v) for v in self.values]
+        if self.categorical:
+            return list(self.labels)
+        names = [_label(v) for v in self.values]
+        # Numbers that differ only after the digits of the short labels are written in full
+        return names if len(set(names)) == len(names) else [repr(float(v)) for v in self.values]
 
     def limits(self, margin: float = 0.08) -> tuple[float, float]:
         if self.categorical:
@@ -707,7 +711,14 @@ class CellValueAnalyzer(Analyzer):
         column, counting = layout["columns"][0], layout["counting"]
         categories, edges = layout.get("categories"), layout.get("edges")
         size = len(edges) - 1 if edges is not None else len(categories.positions)
-        positions = None if edges is not None else {name: i for i, name in enumerate(categories.names)}
+        # Numbers are found by their value: the same number may be given as an integer, a float or true/false, and
+        # different numbers may have the same short label
+        positions = None if edges is not None else {
+            key: i for i, key in enumerate(categories.names if categories.categorical else categories.positions)}
+
+        def position(value: object) -> int:
+            return positions[_label(value) if categories.categorical else float(value)]
+
 
         def counted(values: list) -> np.ndarray:
             if edges is not None:
@@ -716,7 +727,7 @@ class CellValueAnalyzer(Analyzer):
             found = np.zeros(size)
             for value in values:
                 if _is_bool(value) or isinstance(value, str) or np.isfinite(value):
-                    found[positions[_label(value)]] += 1
+                    found[position(value)] += 1
             return found
 
         cells = group_df[column].tolist()
@@ -729,7 +740,7 @@ class CellValueAnalyzer(Analyzer):
             for cell in cells:
                 for key, value in _items(cell):
                     if np.isfinite(value):
-                        found[positions[_label(key)]] += value
+                        found[position(key)] += value
             return [""], found[None, :]
         matrix = np.zeros((len(layout["series"]), size))
         series = {name: i for i, name in enumerate(layout["series"])}
@@ -737,7 +748,7 @@ class CellValueAnalyzer(Analyzer):
             for cell in cells:
                 for outer, inner in _items(cell):
                     for key, count in _items(inner):
-                        matrix[series[_label(outer)], positions[_label(key)]] += count
+                        matrix[series[_label(outer)], position(key)] += count
         else:
             found = collections.defaultdict(list)
             for cell in cells:

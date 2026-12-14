@@ -116,6 +116,23 @@ class CellStatsTest(AnalyzerStatsTest):
                     bars, = self.plds(jobs)
                     self.assertNumbers(expected.values(), bars.y_values, name)
 
+    def test_histogram_of_numbers_of_long_or_mixed_writing(self):
+        # Integers written as floats, from a million on
+        summary_df = self.analyze(Histogram("v", show="sum"), v=[[1000000.0, 2000000.0], [1000000.0]])[0]
+        self.assertEqual({1000000: 2, 2000000: 1}, {int(float(r.key)): r.value for r in summary_df.itertuples()})
+        # True and false among numbers count as 1 and 0
+        summary_df = self.analyze(Histogram("v", show="sum"), v=[[True, 2], [1, False]])[0]
+        self.assertRows({"0": 1, "1": 2, "2": 1}, summary_df)
+        # Keys that the short labels do not tell apart
+        for keys in ((1000000.0, 1000001.0), (0.1, 0.1 + 1e-9)):
+            with self.subTest(keys=keys):
+                summary_df, jobs = self.analyze(Histogram("v", mode="counts", show="sum"),
+                                                v=[{keys[0]: 2, keys[1]: 3}])
+                self.assertEqual(2, len(set(summary_df.key)))
+                self.assertEqual({keys[0]: 2, keys[1]: 3},
+                                 {float(r.key): r.value for r in summary_df.itertuples()})
+                self.assertNumbers([2, 3], self.plds(jobs)[0].y_values)
+
     def test_histogram_bins_of_lists(self):
         cells = [[0.0, 0.5, 1.0], [2.5, 4.0], [4.0, INF, -INF]]
         summary_df, jobs = self.analyze(Histogram("v", bins=4, show="sum"), v=cells)

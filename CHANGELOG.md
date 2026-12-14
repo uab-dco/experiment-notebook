@@ -79,6 +79,9 @@
 - **Fix (`enb.analysis.Colormap` of dictionaries and `Histogram(style="heatmap")`):** they failed with an `AssertionError`
   whenever the matrix did not have as many columns as rows (e.g. three x keys and one y key), as did
   `enb.analysis.MatrixData` with such edges.
+- **Fix (`enb.analysis.Histogram` of lists and dictionaries):** integers of a million or more held as floats, and true or
+  false among numbers, raised a `KeyError`; keys that differ only after their sixth digit (e.g. 1000000 and 1000001 as
+  floats) were added into one of them, leaving the other at 0.
 - **Fix (legend of labeled extra elements):** the entry of a labeled `HorizontalLine`, `VerticalLine`, etc. in `extra=` now
   goes after the groups (before, it was listed between the first and the second one), and it is in the shared legend of
   `facet_by` and `enb.analysis.Grid` (before, each panel drew a legend of its own over its title, and the shared legend
