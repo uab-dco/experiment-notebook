@@ -287,11 +287,35 @@ class ExecutionOptions:
         """Default of the `ram_fraction` parameter of the tables (default 0.9): fraction of the RAM of the machine that
         may be in use while rows are computed (never more than 97%% of the memory limit of the container, if any). A row
         starts while the memory in use plus what it is expected to need, learned from the rows that finish, fits (a row
-        always runs if it is the only one running). 0 disables the limit. The limit is not applied when ray is used.
+        always runs if it is the only one running). 0 disables the limit. With ray, the rows are not planned like
+        this: in each node they wait while its available RAM is low (see `ram_gate` and `ram_gate_floor`).
         """
         value = float(value)
         if value < 0:
             raise ValueError(f"ram_fraction must not be negative, not {value}")
+        return value
+
+    @OptionsBase.property(type=_parse_bool, choices=[True, False])
+    def ram_gate(self, value) -> bool:
+        """With ray: if True (default), the rows of each node of the cluster wait, one decision at a time, while its
+        memory is low: its available RAM under the floor (see `ram_gate_floor`) or /dev/shm almost full. One row per
+        node always runs. If False (or with `ram_fraction` 0), rows start as soon as ray gives them a CPU. It has no
+        effect without ray, where `ram_fraction` limits the rows.
+        """
+        return _parse_bool(value)
+
+    @OptionsBase.property(type=float)
+    def ram_gate_floor(self, value) -> float | None:
+        """With ray and `ram_gate`: fraction of the RAM of a node (or of the memory limit of its container) that must
+        remain available for one more row to start there. Not set by default: it is then what `ram_fraction` leaves
+        free (0.1 with the default 0.9), and nothing if `ram_fraction` is 1 or more, so that the swap can be used.
+        0: the RAM is not looked at (only /dev/shm).
+        """
+        if value is None:
+            return None
+        value = float(value)
+        if not 0 <= value < 1:
+            raise ValueError(f"ram_gate_floor must be at least 0 and less than 1, not {value}")
         return value
 
     @OptionsBase.property(type=float)

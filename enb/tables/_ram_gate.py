@@ -1,0 +1,429 @@
+#!/usr/bin/env python3
+"""Node-wide admission of the rows of a ray cluster: in its worker, a row waits while the memory of its node is low.
+
+With ray, the head does not plan the RAM of the rows (see :mod:`enb.tables._ram_budget`, which does it with the local
+pool): ray runs one per CPU of each node, whatever the RAM they need. Instead, all the workers of a node agree among
+themselves through the files of a folder of the node (`/tmp/enb_ram_gate_<uid>`, private to its container), so that
+rows are admitted one at a time:
+
+- A row always starts if no other row is running in the node, so the computation cannot stop.
+- It waits while the free space of /dev/shm is under SHM_FLOOR_FRACTION of its size.
+- It waits while the available RAM of the node, minus what it is expected to need and what the running rows are still
+  expected to allocate, is under the floor (a fraction of the RAM, see :func:`floor_fraction`). Each running row writes
+  in its file the peak of its memory so far, so what it has not allocated yet is kept free for it.
+- What a row needs is estimated like with the local pool (:class:`enb.tables._ram_budget.MemoryModel`) from the rows
+  that finished in the node, and from the peaks of the running ones of its kind.
+- A row of a kind (and input size) that no finished row had is not known well: no other one starts until
+  SETTLE_SECONDS after it did (or it ends), so that its memory is seen, and only a few such rows run at once, a number
+  that doubles every RAMP_SECONDS.
+
+Every row holds a lock on its own file while it waits or runs, which the system releases if its worker dies, so a
+killed worker leaves nothing locked and is not counted.
+"""
+
+from __future__ import annotations
+
+__author__ = "Miguel Hernández-Cabronero"
+__since__ = "2026/12/14"
+
+from typing import TYPE_CHECKING
+import contextlib
+import json
+import os
+import random
+import stat
+import sys
+import tempfile
+import threading
+import time
+import uuid
+
+import enb
+from enb.config import options
+from enb.tables import _ram_budget
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from typing import Any
+
+#: A row that started less than this ago (seconds) may not have allocated its memory yet
+SETTLE_SECONDS = 2.0
+#: Seconds (at random in this range) between two looks of a waiting row
+POLL_SECONDS = (0.2, 0.4)
+#: The free space of /dev/shm below which rows wait, as a fraction of its size
+SHM_FLOOR_FRACTION = 0.05
+SHM_DIR = "/dev/shm"
+#: The memory of a running row applies to rows of its kind with inputs up to this many times its own
+SIMILAR_SIZE_RATIO = 2.0
+#: A running row writes its peak again when it grows by this much
+PEAK_STEP_BYTES = 2 ** 20
+#: Files with what was learned in previous runs are removed after this many seconds
+OLD_WEIGHTS_SECONDS = 7 * 24 * 3600
+#: A row that waits this long says so (with -v)
+REPORT_WAIT_SECONDS = 60
+#: Attributes of the sys module (not globals of this module, which unpickling with dill may replace) with the ticket
+#: of the row that this worker is computing, and with the name of this run in the head
+TICKET_ATTRIBUTE = "_enb_ram_gate_ticket"
+RUN_ATTRIBUTE = "_enb_ram_gate_run"
+_WAITING, _RUNNING = ".wait", ".run"
+
+
+def floor_fraction(ram_fraction: float) -> float | None:
+    """The fraction of the RAM of a node that must stay available for one more row to start, for a table with this
+    `ram_fraction`: the `ram_gate_floor` option or, if it is None, what `ram_fraction` leaves free (nothing if it is 1
+    or more: the user wants the swap to be used). 0 means that the RAM is not looked at (only /dev/shm is).
+    None if rows are never held back: the `ram_gate` option is False, or `ram_fraction` is 0 (no limits)."""
+    if not options.ram_gate or not ram_fraction:
+        return None
+    if options.ram_gate_floor is not None:
+        return float(options.ram_gate_floor)
+    return max(0.0, 1.0 - ram_fraction)
+
+
+def run_token() -> str:
+    """A name for this run of the head: what nodes learn about its rows is not used by other runs."""
+    token = sys.__dict__.get(RUN_ATTRIBUTE)
+    if token is None:
+        token = sys.__dict__[RUN_ATTRIBUTE] = uuid.uuid4().hex
+    return token
+
+
+def gate_folder() -> str:
+    """The folder of this node where its rows coordinate. It is not in /dev/shm, which may be what fills up."""
+    base = "/tmp" if os.path.isdir("/tmp") else tempfile.gettempdir()
+    return os.path.join(base, f"enb_ram_gate_{os.getuid()}")
+
+
+def _node_memory() -> tuple[int, int]:
+    """(available, total) bytes of RAM of this node, or of the cgroup of this process if it has a lower limit."""
+    meter = _ram_budget.MemoryMeter()
+    total = meter.host_total if meter.cgroup_limit is None else min(meter.host_total, meter.cgroup_limit)
+    return _ram_budget.available_ram_bytes(), total
+
+
+def _shm_usage() -> tuple[int, int] | None:
+    """(free, total) bytes of /dev/shm, or None if it cannot be read."""
+    try:
+        stats = os.statvfs(SHM_DIR)
+    except OSError:
+        return None
+    total = stats.f_blocks * stats.f_frsize
+    return (stats.f_bavail * stats.f_frsize, total) if total else None
+
+
+def _prepare(folder: str) -> None:
+    """Create the folder of the gate, private to this user."""
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    status = os.lstat(folder)
+    if not stat.S_ISDIR(status.st_mode) or status.st_uid != os.getuid():
+        raise PermissionError(f"{folder} is not a folder of this user")
+
+
+@contextlib.contextmanager
+def _locked(folder: str) -> Iterator[None]:
+    """Only one process of the node at a time runs the block. The system releases the lock of a process that dies."""
+    import fcntl  # pylint: disable=import-outside-toplevel
+    descriptor = os.open(os.path.join(folder, "lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(descriptor)
+
+
+def _is_alive(path: str, pid: int) -> bool:
+    """True if the process that made the file of a row still holds its lock. If not, the file is removed."""
+    import fcntl  # pylint: disable=import-outside-toplevel
+    try:
+        descriptor = os.open(path, os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            alive = False
+        except OSError:
+            alive = True
+        if alive:
+            # A process forked by the row holds the lock too, and may outlive a worker that was killed
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                alive = False
+            except OSError:
+                pass
+        if not alive:
+            with contextlib.suppress(OSError):
+                os.remove(path)
+        return alive
+    finally:
+        os.close(descriptor)
+
+
+def _rows(folder: str) -> list[tuple[str, str]]:
+    """(path, state) of the rows that are waiting or running in this node. Call with the folder locked."""
+    rows = []
+    for name in os.listdir(folder):
+        stem, state = os.path.splitext(name)
+        if state not in (_WAITING, _RUNNING):
+            continue
+        try:
+            pid = int(stem.split("-", 1)[0])
+        except ValueError:
+            continue
+        path = os.path.join(folder, name)
+        if _is_alive(path, pid):
+            rows.append((path, state))
+    return rows
+
+
+def waiting_count(folder: str | None = None) -> int:
+    """Number of rows that are waiting in this node."""
+    folder = folder or gate_folder()
+    if not os.path.isdir(folder):
+        return 0
+    try:
+        with _locked(folder):
+            return sum(1 for _, state in _rows(folder) if state == _WAITING)
+    except (OSError, ImportError):
+        return 0
+
+
+def _read_json(path: str) -> dict[str, Any]:
+    try:
+        with open(path) as json_file:
+            return json.load(json_file)
+    except (OSError, ValueError):
+        return {}
+
+
+def _weights_path(folder: str, run: str) -> str:
+    return os.path.join(folder, f"weights-{run}.json")
+
+
+def _load_model(folder: str, run: str) -> _ram_budget.MemoryModel:
+    """What the rows that finished in this node in this run needed."""
+    model = _ram_budget.MemoryModel()
+    data = _read_json(_weights_path(folder, run))
+    for kind, classes in data.get("keys", {}).items():
+        model.keys[kind] = {int(size_class): tuple(point) for size_class, point in classes.items()}
+    model._first_rows.update((kind, size_class) for kind, size_class in data.get("first", []))
+    return model
+
+
+def _save_model(folder: str, run: str, model: _ram_budget.MemoryModel) -> None:
+    """Write the model of a run. Call with the folder locked."""
+    path = _weights_path(folder, run)
+    with open(path + ".tmp", "w") as weights_file:
+        json.dump(dict(keys=model.keys, first=list(model._first_rows)), weights_file)
+    os.replace(path + ".tmp", path)
+
+
+class Ticket:
+    """The place of one row in the gate of its node: waiting until `try_admit` returns None, running afterwards, and
+    gone after `release`."""
+
+    def __init__(self, request: dict[str, Any], folder: str | None = None) -> None:
+        """
+        :param request: dict with `floor` (see `floor_fraction`), `run` (see `run_token`), `kind` (the kind of row,
+          see :meth:`enb.tables.Table.row_ram_key`), `size` (bytes of its input) and `min_scale` (the `min_ram_scale`
+          of its table).
+        """
+        self.request = request
+        self.folder = folder or gate_folder()
+        self.path = None
+        self.descriptor = None
+        self.pid = os.getpid()
+        #: Bytes that the row needed and True if it was the first one of its worker, set by the caller once computed
+        self.footprint, self.first = None, False
+        self._started = 0.0
+        self._peak = 0
+        #: Held while the file of the row is changed: the thread that measures the row writes in it too
+        self._lock = threading.Lock()
+        _prepare(self.folder)
+        with _locked(self.folder):
+            self._create(_WAITING)
+
+    def _create(self, state: str) -> None:
+        """Create and lock the file of the row. Call with the folder locked, so that it is not seen unlocked."""
+        import fcntl  # pylint: disable=import-outside-toplevel
+        self.path = os.path.join(self.folder, f"{self.pid}-{uuid.uuid4().hex}{state}")
+        self.descriptor = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+        fcntl.flock(self.descriptor, fcntl.LOCK_EX)
+
+    def _write(self) -> None:
+        """Write what the other rows need to know of this one. Call with the folder locked."""
+        data = json.dumps(dict(started=self._started, peak=self._peak, kind=self.request["kind"],
+                               size=self.request["size"], run=self.request["run"],
+                               min_scale=self.request["min_scale"])).encode()
+        os.ftruncate(self.descriptor, 0)
+        os.pwrite(self.descriptor, data, 0)
+
+    def try_admit(self) -> str | None:
+        """Start the row if it may: return None then, else why not ("memory" or "turn")."""
+        with self._lock, _locked(self.folder):
+            running = [row for row in (_read_json(path) for path, state in _rows(self.folder) if state == _RUNNING)
+                       if row]
+            if running:
+                reason = self._why_not(running)
+                if reason:
+                    return reason
+            self._started = time.monotonic()
+            self._write()
+            new_path = self.path[:-len(_WAITING)] + _RUNNING
+            os.rename(self.path, new_path)
+            self.path = new_path
+        return None
+
+    def _why_not(self, running: list[dict[str, Any]]) -> str | None:
+        """Why the row cannot start while these others run in the node, or None if it can."""
+        shm = _shm_usage()
+        if shm is not None and shm[0] < SHM_FLOOR_FRACTION * shm[1]:
+            return "memory"
+        floor = self.request["floor"]
+        if not floor:
+            return None
+        models = {}
+
+        def estimate(row: dict[str, Any]) -> tuple[float, bool]:
+            """The bytes that a row is expected to need, and True if rows like it finished."""
+            run = row["run"]
+            if run not in models:
+                models[run] = _load_model(self.folder, run)
+            kind, size = row["kind"], row["size"]
+            expected = models[run].estimate(kind, size, row["min_scale"])
+            # What the running rows of its kind use so far
+            for other in running:
+                if other["run"] == run and other["kind"] == kind and size <= SIMILAR_SIZE_RATIO * other["size"] + 1:
+                    expected = max(expected, other["peak"] * (max(1.0, size / other["size"]) if other["size"] else 1))
+            return expected, models[run].is_measured(kind, size)
+
+        needed, known = estimate(self.request)
+        expected = 0.0
+        if needed or not known:  # rows known to need nothing only look at what is available now
+            now = time.monotonic()
+            rows = [(row, *estimate(row)) for row in running]
+            # What a row of a kind not measured yet needs is not known until it is seen: one at a time. (Those of
+            # measured kinds do not hold the others: what they need is kept free for them, see below)
+            if any(not measured and now - row["started"] < SETTLE_SECONDS for row, _, measured in rows):
+                return "turn"
+            if not known:
+                unmeasured = [row["started"] for row, _, measured in rows if not measured]
+                if unmeasured and len(unmeasured) >= _ram_budget.PROBING_ROWS * 2 ** max(0, min(
+                        20, int((now - min(unmeasured)) / _ram_budget.RAMP_SECONDS))):
+                    return "turn"
+            # What this row and the running ones have not allocated yet. The margin of the estimates is for this row
+            # only: a running one that reached what its kind needed has nothing more to take
+            expected = needed + sum(max(0.0, need / _ram_budget.ESTIMATE_MARGIN - row["peak"])
+                                    for row, need, _ in rows)
+        available, total = _node_memory()
+        if available - expected < floor * total:
+            return "memory"
+        return None
+
+    def note_memory(self, peak: float) -> None:
+        """The running row has needed up to `peak` bytes so far: tell the other rows."""
+        with self._lock:
+            if self.descriptor is None or peak < self._peak + PEAK_STEP_BYTES or os.getpid() != self.pid:
+                return
+            self._peak = peak
+            with contextlib.suppress(OSError), _locked(self.folder):
+                self._write()
+
+    def release(self) -> None:
+        """The row ended (or gave up waiting): learn what it needed and remove it."""
+        with self._lock:
+            if self.descriptor is None:
+                return
+            try:
+                if self.footprint is not None:
+                    self._learn()
+            finally:
+                with contextlib.suppress(OSError):
+                    os.remove(self.path)
+                os.close(self.descriptor)
+                self.descriptor = None
+
+    def _learn(self) -> None:
+        run = self.request["run"]
+        with contextlib.suppress(OSError), _locked(self.folder):
+            if not os.path.exists(_weights_path(self.folder, run)):
+                self._remove_old_weights()
+            model = _load_model(self.folder, run)
+            model.observe(self.request["kind"], self.request["size"], self.footprint, first=self.first)
+            _save_model(self.folder, run, model)
+
+    def _remove_old_weights(self) -> None:
+        for name in os.listdir(self.folder):
+            path = os.path.join(self.folder, name)
+            with contextlib.suppress(OSError):
+                if name.startswith("weights-") and time.time() - os.path.getmtime(path) > OLD_WEIGHTS_SECONDS:
+                    os.remove(path)
+
+    @contextlib.contextmanager
+    def suspended(self) -> Iterator[None]:
+        """While the block runs, the row does not count as running: it waits for other rows or tasks, which must not
+        wait for it. It does nothing if it does not count already."""
+        with self._lock:
+            counted = self.descriptor is not None
+            if counted:
+                with contextlib.suppress(OSError):
+                    os.remove(self.path)
+                os.close(self.descriptor)
+                self.descriptor = None
+        try:
+            yield
+        finally:
+            if counted:
+                with self._lock, contextlib.suppress(OSError), _locked(self.folder):
+                    self._create(_RUNNING)
+                    self._started = 0.0
+                    self._write()
+
+
+def _wait_for_turn(request: dict[str, Any]) -> Ticket:
+    """Wait until the row may start and return its ticket."""
+    ticket = Ticket(request)
+    try:
+        started, told = time.monotonic(), False
+        while (reason := ticket.try_admit()) is not None:
+            if not told and reason == "memory" and time.monotonic() - started > REPORT_WAIT_SECONDS:
+                told = True
+                available, total = _node_memory()
+                enb.logger.verbose(f"A row has been waiting for {REPORT_WAIT_SECONDS} s for memory in this node: "
+                                   f"{available / 2 ** 30:.1f} of {total / 2 ** 30:.1f} GiB of RAM available, the floor "
+                                   f"is {request['floor'] * total / 2 ** 30:.1f} GiB (see the ram_gate_floor option).")
+            time.sleep(random.uniform(*POLL_SECONDS))
+        return ticket
+    except BaseException:
+        ticket.release()
+        raise
+
+
+@contextlib.contextmanager
+def admitted(request: dict[str, Any] | None) -> Iterator[Ticket | None]:
+    """Run the block (the computation of a row, in its worker) once the row may start in this node (see the module).
+    With a None request, or if the files of the gate cannot be used, it starts at once and None is yielded."""
+    ticket = None
+    if request is not None:
+        try:
+            ticket = _wait_for_turn(request)
+        except (OSError, ImportError) as ex:
+            enb.logger.warn(f"Rows are not held back when the memory of this node is low: {ex!r}")
+    previous = sys.__dict__.get(TICKET_ATTRIBUTE)
+    sys.__dict__[TICKET_ATTRIBUTE] = ticket
+    try:
+        yield ticket
+    finally:
+        sys.__dict__[TICKET_ATTRIBUTE] = previous
+        if ticket is not None:
+            ticket.release()
+
+
+def waiting_for_other_rows() -> contextlib.AbstractContextManager:
+    """The context of a row that waits for other tasks (e.g., it computes a table): see `Ticket.suspended`. It does
+    nothing outside a row (nor in a process forked by one)."""
+    ticket = sys.__dict__.get(TICKET_ATTRIBUTE)
+    if ticket is None or ticket.descriptor is None or ticket.pid != os.getpid():
+        return contextlib.nullcontext()
+    return ticket.suspended()

@@ -822,9 +822,11 @@ def is_ray_id(value: object) -> bool:
 
 
 def get(ids: Sequence, **kwargs) -> list:
-    """Call ray's get method with the given arguments.
+    """Call ray's get method with the given arguments. A row that calls it does not hold back the other rows of its
+    node meanwhile (see enb.tables._ram_gate): what it waits for may need them to end.
     """
-    return ray.get(ids, **kwargs)
+    with enb.tables._ram_gate.waiting_for_other_rows():
+        return ray.get(ids, **kwargs)
 
 
 def cluster_cpu_count() -> int | None:
@@ -902,7 +904,8 @@ def nodes_snapshot() -> list[dict[str, Any]] | None:
 def get_completed_pending_ids(ids: Sequence, timeout: float = 0) -> tuple[list, list]:
     """Return the list of completed and pending ids.
     """
-    return ray.wait(ids, num_returns=len(ids), timeout=timeout)
+    with enb.tables._ram_gate.waiting_for_other_rows() if timeout != 0 else contextlib.nullcontext():
+        return ray.wait(ids, num_returns=len(ids), timeout=timeout)
 
 def chdir_project_root() -> None:
     """When invoked, it changes the current working dir to the project's root. It will be

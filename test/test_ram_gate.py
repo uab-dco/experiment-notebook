@@ -1,0 +1,490 @@
+#!/usr/bin/env python3
+"""Tests for the node-wide admission of rows (enb.tables._ram_gate), with simulated memory: no test fills the RAM.
+"""
+__author__ = "Miguel Hernández-Cabronero"
+__since__ = "2026/12/14"
+
+import contextlib
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest import mock
+
+import enb
+import enb.tables._ram_budget
+import enb.tables._ram_gate as ram_gate
+from enb.config import options
+
+GB = 2 ** 30
+MB = 2 ** 20
+
+
+@contextlib.contextmanager
+def option(name, value):
+    """Set an option of enb while the block runs."""
+    previous = getattr(options, name)
+    setattr(options, name, value)
+    try:
+        yield
+    finally:
+        setattr(options, name, previous)
+
+
+def request(kind="kind", size=0, floor=0.1, run="run", min_scale=1.0):
+    return dict(floor=floor, kind=kind, size=size, run=run, min_scale=min_scale)
+
+
+class GateCase(unittest.TestCase):
+    """A gate in a temporary folder, on a node of 16 GB with `self.available` bytes available."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix="test_ram_gate_")
+        self.addCleanup(directory.cleanup)
+        self.folder = os.path.join(directory.name, "gate")
+        self.available, self.shm = 10 * GB, (8 * GB, 8 * GB)
+        for name, replacement in (("gate_folder", lambda: self.folder),
+                                  ("_node_memory", lambda: (self.available, 16 * GB)),
+                                  ("_shm_usage", lambda: self.shm),
+                                  ("POLL_SECONDS", (0.01, 0.02))):
+            patch = mock.patch.object(ram_gate, name, replacement)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.tickets = []
+        self.addCleanup(lambda: [ticket.release() for ticket in self.tickets])
+
+    def ticket(self, **kwargs):
+        ticket = ram_gate.Ticket(request(**kwargs))
+        self.tickets.append(ticket)
+        return ticket
+
+    def learn(self, footprint, kind="kind", size=0):
+        """A row of this kind finishes, having needed `footprint` bytes."""
+        ticket = self.ticket(kind=kind, size=size, floor=0)
+        self.assertIsNone(ticket.try_admit())
+        ticket.footprint = footprint
+        ticket.release()
+
+    def later(self, seconds):
+        """A context where the gate sees that many seconds more."""
+        now = time.monotonic() + seconds
+        return mock.patch.object(ram_gate.time, "monotonic", return_value=now)
+
+
+class TestFloor(unittest.TestCase):
+    def test_the_floor_follows_ram_fraction_and_the_options(self):
+        with option("ram_gate", True), option("ram_gate_floor", None):
+            self.assertAlmostEqual(0.1, ram_gate.floor_fraction(0.9))
+            self.assertAlmostEqual(0.4, ram_gate.floor_fraction(0.6))
+            self.assertEqual(0, ram_gate.floor_fraction(1.0))
+            self.assertEqual(0, ram_gate.floor_fraction(1.5))  # the swap is meant to be used
+            self.assertIsNone(ram_gate.floor_fraction(0))  # no limits
+        with option("ram_gate", True), option("ram_gate_floor", 0.25):
+            self.assertEqual(0.25, ram_gate.floor_fraction(0.9))
+            self.assertEqual(0.25, ram_gate.floor_fraction(1.5))
+            self.assertIsNone(ram_gate.floor_fraction(0))
+        with option("ram_gate", False):
+            self.assertIsNone(ram_gate.floor_fraction(0.9))
+
+    def test_invalid_floors_are_refused(self):
+        for value in (-0.1, 1, 2):
+            with self.assertRaises(ValueError):
+                options.ram_gate_floor = value
+
+
+class TestAdmission(GateCase):
+    def test_one_row_always_runs_and_the_next_waits_for_memory(self):
+        self.available = 0
+        self.shm = (0, 8 * GB)
+        first, second = self.ticket(), self.ticket()
+        self.assertEqual(2, ram_gate.waiting_count())
+        self.assertIsNone(first.try_admit())
+        self.assertEqual("memory", second.try_admit())
+        self.assertEqual(1, ram_gate.waiting_count())
+        first.release()
+        self.assertIsNone(second.try_admit())
+        self.assertEqual(0, ram_gate.waiting_count())
+
+    def test_rows_wait_while_memory_is_under_the_floor(self):
+        self.learn(0)
+        self.assertIsNone(self.ticket().try_admit())
+        second = self.ticket()
+        self.available = 1.5 * GB  # the floor is 1.6 of 16 GB
+        self.assertEqual("memory", second.try_admit())
+        self.available = 1.7 * GB
+        self.assertIsNone(second.try_admit())
+
+    def test_rows_wait_while_shared_memory_is_almost_full_even_with_no_floor(self):
+        self.assertIsNone(self.ticket(floor=0).try_admit())
+        second = self.ticket(floor=0)
+        self.shm = (0.04 * 8 * GB, 8 * GB)
+        self.assertEqual("memory", second.try_admit())
+        self.shm = (0.06 * 8 * GB, 8 * GB)
+        self.assertIsNone(second.try_admit())
+
+    def test_with_no_floor_the_ram_is_not_looked_at(self):
+        """ram_fraction >= 1: rows start at once, also when nothing is available."""
+        self.available = 0
+        for _ in range(12):
+            self.assertIsNone(self.ticket(floor=0).try_admit())
+
+    def test_rows_of_an_unknown_kind_start_one_after_another(self):
+        self.assertIsNone(self.ticket().try_admit())
+        second, third = self.ticket(), self.ticket()
+        self.assertEqual("turn", second.try_admit())
+        with self.later(ram_gate.SETTLE_SECONDS + 0.1):
+            self.assertIsNone(second.try_admit())
+            self.assertEqual("turn", third.try_admit())  # the second one has just started
+
+    def test_measured_rows_that_keep_starting_do_not_hold_an_unknown_one(self):
+        """A stream of short rows of a measured kind must not starve a row of a kind not measured yet."""
+        self.learn(MB, kind="light")
+        for _ in range(3):
+            self.assertIsNone(self.ticket(kind="light").try_admit())
+        self.assertIsNone(self.ticket(kind="heavy").try_admit())
+
+    def test_few_rows_of_an_unknown_kind_run_at_once_and_more_as_time_passes(self):
+        running = [self.ticket() for _ in range(5)]
+        self.assertIsNone(running[0].try_admit())
+        with self.later(3):
+            self.assertIsNone(running[1].try_admit())
+        with self.later(6):
+            self.assertEqual("turn", running[2].try_admit())  # two of them already
+        with self.later(enb.tables._ram_budget.RAMP_SECONDS + 1):
+            self.assertIsNone(running[2].try_admit())
+        with self.later(enb.tables._ram_budget.RAMP_SECONDS + 4):
+            self.assertIsNone(running[3].try_admit())
+        with self.later(enb.tables._ram_budget.RAMP_SECONDS + 7):
+            self.assertEqual("turn", running[4].try_admit())  # four of them now
+
+    def test_rows_that_need_no_memory_are_not_staggered(self):
+        self.learn(0)
+        for _ in range(12):
+            self.assertIsNone(self.ticket().try_admit())
+
+    def test_rows_that_need_no_memory_do_not_wait_for_a_row_being_measured(self):
+        self.learn(0, kind="light")
+        self.assertIsNone(self.ticket(kind="heavy").try_admit())
+        self.assertIsNone(self.ticket(kind="light").try_admit())
+
+    def test_what_the_rows_need_is_kept_free_while_they_start(self):
+        self.learn(3 * GB)
+        self.available = 8.5 * GB  # 6.9 above the floor: two rows of 3 GB (plus margin) may start together, not three
+        first, second, third = self.ticket(), self.ticket(), self.ticket()
+        self.assertIsNone(first.try_admit())
+        self.assertIsNone(second.try_admit())
+        self.assertEqual("memory", third.try_admit())
+        # What they have not allocated is kept for them, however long ago they started
+        with self.later(100):
+            self.assertEqual("memory", third.try_admit())
+        # Their memory shows now in what is available, and they say what they have allocated
+        self.available = 2.5 * GB
+        first.note_memory(3 * GB)
+        second.note_memory(3 * GB)
+        self.assertEqual("memory", third.try_admit())
+        self.available = 6 * GB  # the third one, and the margin of the other two
+        self.assertIsNone(third.try_admit())
+
+    def test_the_peak_of_a_running_row_tells_what_its_kind_needs(self):
+        """Before any row finished: what the running ones use is expected of the others."""
+        self.available = 6 * GB
+        first, second = self.ticket(), self.ticket()
+        self.assertIsNone(first.try_admit())
+        first.note_memory(5 * GB)
+        with self.later(ram_gate.SETTLE_SECONDS + 0.1):
+            self.assertEqual("memory", second.try_admit())  # 6 - 5 is under the floor
+            self.available = 7 * GB
+            self.assertIsNone(second.try_admit())
+
+    def test_a_big_input_of_an_unknown_kind_is_expected_to_need_several_times_its_size(self):
+        self.assertIsNone(self.ticket(kind="other").try_admit())
+        second = self.ticket(size=2.5 * GB)
+        with self.later(ram_gate.SETTLE_SECONDS + 0.1):
+            self.assertEqual("memory", second.try_admit())  # four times 2.5 GB do not fit in 10 GB minus the floor
+            self.available = 12 * GB
+            self.assertIsNone(second.try_admit())
+
+    def test_what_is_learned_from_a_running_row_applies_to_it(self):
+        first, second = self.ticket(), self.ticket()
+        self.assertIsNone(first.try_admit())
+        self.assertEqual("turn", second.try_admit())
+        self.learn(GB)  # another one of the kind finishes (they ran one at a time before)
+        self.assertIsNone(second.try_admit())
+
+    def test_a_much_larger_input_is_not_known(self):
+        self.learn(0, size=MB)
+        self.assertIsNone(self.ticket(size=MB).try_admit())
+        self.assertIsNone(self.ticket(size=2 * MB).try_admit())
+        big = [self.ticket(size=10 * MB), self.ticket(size=10 * MB)]
+        with self.later(ram_gate.SETTLE_SECONDS + 0.1):  # the memory of the two others shows by then
+            self.assertIsNone(big[0].try_admit())
+            self.assertEqual("turn", big[1].try_admit())
+
+    def test_what_was_learned_in_another_run_is_not_used(self):
+        self.learn(0)
+        self.assertIsNone(self.ticket(run="other").try_admit())
+        self.assertEqual("turn", self.ticket(run="other").try_admit())
+
+    def test_the_largest_need_of_a_kind_is_kept(self):
+        self.learn(2 * GB, size=MB)
+        self.learn(GB, size=MB)
+        with open(os.path.join(self.folder, "weights-run.json")) as weights_file:
+            self.assertEqual({"kind": {"20": [MB, 2 * GB]}}, json.load(weights_file)["keys"])
+
+    def test_the_folder_is_private(self):
+        self.ticket()
+        self.assertEqual(0o700, os.stat(self.folder).st_mode & 0o777)
+
+
+class TestAdmitted(GateCase):
+    def test_the_row_waits_until_there_is_memory(self):
+        self.learn(0)
+        self.assertIsNone(self.ticket().try_admit())
+        self.available = GB
+        started = threading.Event()
+
+        def row():
+            with ram_gate.admitted(request()):
+                started.set()
+
+        thread = threading.Thread(target=row, daemon=True)
+        thread.start()
+        self.assertFalse(started.wait(0.3))
+        self.assertEqual(1, ram_gate.waiting_count())
+        self.available = 4 * GB
+        self.assertTrue(started.wait(5))
+        thread.join(5)
+        self.assertEqual(0, ram_gate.waiting_count())
+
+    def test_the_row_is_removed_however_it_ends_or_while_it_waits(self):
+        def files():
+            return [name for name in os.listdir(self.folder) if name.endswith((".wait", ".run"))]
+
+        with self.assertRaises(KeyError):
+            with ram_gate.admitted(request()):
+                self.assertEqual(1, len(files()))
+                raise KeyError("row")
+        self.assertEqual([], files())
+        self.assertIsNone(self.ticket().try_admit())
+        with mock.patch.object(ram_gate.time, "sleep", side_effect=KeyboardInterrupt):  # stopped while waiting
+            with self.assertRaises(KeyboardInterrupt):
+                with ram_gate.admitted(request()):
+                    self.fail("it cannot start")
+        self.assertEqual(1, len(files()))
+
+    def test_without_request_or_folder_the_row_starts_at_once(self):
+        with ram_gate.admitted(None) as ticket:
+            self.assertIsNone(ticket)
+        self.assertFalse(os.path.exists(self.folder))
+        with open(self.folder, "w"):
+            pass  # a file where the folder should be
+        with mock.patch.object(enb.logger, "warn") as warn:
+            with ram_gate.admitted(request()) as ticket:
+                self.assertIsNone(ticket)
+        warn.assert_called_once()
+        self.assertEqual(0, ram_gate.waiting_count())
+
+    def test_a_row_that_waits_for_other_rows_does_not_hold_them(self):
+        """A row that computes a table: the rows that wait in the node must not wait for it."""
+        self.available = 0
+        with ram_gate.admitted(request()):
+            other = self.ticket()
+            self.assertEqual("turn", other.try_admit())
+            with ram_gate.waiting_for_other_rows():
+                self.assertIsNone(other.try_admit())
+                other.release()
+            third = self.ticket()
+            self.assertIsNotNone(third.try_admit())  # it counts as running again
+        self.assertIsNone(third.try_admit())
+        with ram_gate.waiting_for_other_rows():  # outside a row
+            pass
+
+    def test_two_threads_of_a_row_may_wait_at_once(self):
+        with ram_gate.admitted(request()) as ticket:
+            with ticket.suspended(), ticket.suspended():
+                self.assertEqual(["lock"], os.listdir(self.folder))
+            self.assertEqual(1, len([name for name in os.listdir(self.folder) if name.endswith(".run")]))
+
+
+class TestPeaks(GateCase):
+    def data(self):
+        name, = [name for name in os.listdir(self.folder) if name.endswith(".run")]
+        with open(os.path.join(self.folder, name)) as row_file:
+            return json.load(row_file)
+
+    def test_a_row_writes_its_peak_while_it_runs_and_nothing_afterwards(self):
+        ticket = self.ticket()
+        self.assertIsNone(ticket.try_admit())
+        ticket.note_memory(2 * GB)
+        self.assertEqual(2 * GB, self.data()["peak"])
+        ticket.note_memory(GB)  # it is the peak
+        self.assertEqual(2 * GB, self.data()["peak"])
+        with ticket.suspended():
+            ticket.note_memory(3 * GB)  # not running: nothing to write
+        self.assertEqual(2 * GB, self.data()["peak"])
+        ticket.release()
+        ticket.note_memory(4 * GB)
+        self.assertEqual(["lock"], os.listdir(self.folder))
+
+    def test_the_sampler_of_a_row_tells_what_it_needed_so_far(self):
+        told = []
+        sizes = iter([100 * MB, 400 * MB, 300 * MB])
+        with mock.patch.object(enb.tables._ram_budget, "process_tree_memory", lambda pid: next(sizes)), \
+                mock.patch.object(enb.tables._ram_budget, "SAMPLE_PERIOD", 3600):
+            sampler = enb.tables._ram_budget._RowMemorySampler()
+            sampler.row_started(told.append)
+            sampler._sample(sampler.started, periodic=True)
+            sampler._sample(sampler.started, periodic=True)
+        self.assertEqual([300 * MB, 300 * MB], told)
+
+    def test_a_row_that_waits_for_tasks_does_not_hold_the_others(self):
+        """enb.parallel.get in a row, with ray: what it waits for may need the waiting rows to end."""
+        self.available = 0
+        states = []
+
+        def look(*_, **__):
+            other = self.ticket()
+            states.append(other.try_admit())
+            other.release()
+            return []
+
+        fake_ray = mock.Mock(get=look, wait=look)
+        with mock.patch.object(enb.parallel._ray, "ray", fake_ray, create=True), ram_gate.admitted(request()):
+            enb.parallel._ray.get([])
+            enb.parallel._ray.get_completed_pending_ids([], timeout=1)
+            enb.parallel._ray.get_completed_pending_ids([], timeout=0)  # it does not wait
+        self.assertEqual([None, None, "memory"], states)
+
+
+#: What another process runs: a gate like that of GateCase with no memory available, in the folder of its argument
+CHILD_SETUP = """
+import os, sys, time
+import enb.tables._ram_gate as ram_gate
+folder = sys.argv[1]
+ram_gate.gate_folder = lambda: folder
+ram_gate._node_memory = lambda: (0, 16 * 2 ** 30)
+ram_gate._shm_usage = lambda: None
+ram_gate.POLL_SECONDS = (0.01, 0.02)
+request = dict(floor=0.1, kind="kind", size=0, run="run", min_scale=1.0)
+"""
+
+#: Take a place in the gate (running if asked to) and wait to be killed; with "fork", a child keeps the lock
+HOLD_A_PLACE = CHILD_SETUP + """
+ticket = ram_gate.Ticket(request)
+if "admit" in sys.argv:
+    assert ticket.try_admit() is None
+child = 0
+if "fork" in sys.argv:
+    child = os.fork()
+    if not child:
+        os.close(1)
+        time.sleep(60)
+        os._exit(0)
+sys.__stdout__.write(f"{child}\\n")  # enb replaces print
+sys.__stdout__.flush()
+time.sleep(60)
+"""
+
+#: One row of 0.2 s, which writes when it started and ended
+RUN_A_ROW = CHILD_SETUP + """
+with ram_gate.admitted(request):
+    start = time.monotonic()
+    time.sleep(0.2)
+    sys.__stdout__.write(f"SPAN {start} {time.monotonic()}\\n")
+    sys.__stdout__.flush()
+"""
+
+
+class TestOtherProcesses(GateCase):
+    def start(self, script, *arguments):
+        environment = dict(os.environ, PYTHONDONTWRITEBYTECODE="1",
+                           PYTHONPATH=os.path.dirname(os.path.dirname(os.path.abspath(enb.__file__))))
+        process = subprocess.Popen([sys.executable, "-c", script, self.folder, *arguments], env=environment,
+                                   cwd=os.path.dirname(self.folder), stdout=subprocess.PIPE, text=True)
+        self.addCleanup(process.communicate)
+        self.addCleanup(process.kill)
+        return process
+
+    @staticmethod
+    def kill(pid):
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+
+    def test_a_killed_worker_holds_nothing(self):
+        self.available = 0
+        for arguments in (("admit",), (), ("admit", "fork")):
+            with self.subTest(arguments=arguments):
+                process = self.start(HOLD_A_PLACE, *arguments)
+                child = int(process.stdout.readline())
+                if child:
+                    self.addCleanup(self.kill, child)
+                if "admit" in arguments:
+                    waiting = self.ticket()
+                    self.assertIsNotNone(waiting.try_admit())
+                else:
+                    self.assertEqual(1, ram_gate.waiting_count())
+                process.kill()
+                process.wait()
+                if "admit" in arguments:
+                    self.assertIsNone(waiting.try_admit())
+                    waiting.release()
+                self.assertEqual(0, ram_gate.waiting_count())
+                self.assertEqual(["lock"], os.listdir(self.folder))
+
+    def test_processes_with_no_memory_run_their_rows_one_at_a_time(self):
+        processes = [self.start(RUN_A_ROW) for _ in range(5)]
+        ordered = sorted(tuple(map(float, process.communicate(timeout=120)[0].split()[-2:])) for process in processes)
+        self.assertEqual(5, len(ordered))
+        for (_, end), (next_start, _) in zip(ordered, ordered[1:]):
+            self.assertLessEqual(end, next_start)
+
+
+class Numbers(enb.tables.Table):
+    def column_square(self, index, row):
+        return int(index) ** 2
+
+
+class TestRows(GateCase):
+    def test_the_head_tells_each_row_its_kind_and_floor(self):
+        table = Numbers(index="index", persist=False, ram_fraction=0.8)
+        with option("ram_gate", True), option("ram_gate_floor", None):
+            requests = table._ram_gate_requests([2, 3])
+            self.assertEqual(["Numbers:Numbers"] * 2, [r["kind"] for r in requests])
+            self.assertEqual([0, 0], [r["size"] for r in requests])
+            self.assertAlmostEqual(0.2, requests[0]["floor"])
+            self.assertEqual(requests[0]["run"], requests[1]["run"])
+            json.dumps(requests)
+            # the rows of a table computed within a row are not held back
+            with mock.patch.object(enb.parallel._ray, "is_parallel_process", return_value=True):
+                self.assertEqual([None, None], table._ram_gate_requests([2, 3]))
+        with option("ram_gate", False):
+            self.assertEqual([None, None], table._ram_gate_requests([2, 3]))
+
+    def test_the_time_of_a_row_does_not_include_the_wait(self):
+        table = Numbers(index="index", persist=False)
+        self.learn(0)
+        running = self.ticket()
+        self.assertIsNone(running.try_admit())
+        self.available = 0
+        timer = threading.Timer(0.6, running.release)
+        timer.start()
+        self.addCleanup(timer.cancel)
+        started = time.monotonic()
+        df = enb.tables.table.pd.DataFrame(columns=list(table.column_to_properties))
+        row = enb.tables.table.parallel_compute_one_row(
+            atable_instance=table, filtered_df=df, index=3, loc="3",
+            column_fun_tuples=[("square", table.column_to_properties["square"].fun)], overwrite=None,
+            gate=request())
+        self.assertGreaterEqual(time.monotonic() - started, 0.5)
+        self.assertEqual(9, row["square"])
+        _, seconds = enb.tables._ram_budget.row_origin(row)
+        self.assertLess(seconds, 0.4)
+
+
+if __name__ == '__main__':
+    unittest.main()

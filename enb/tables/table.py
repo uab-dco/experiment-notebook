@@ -237,6 +237,7 @@ import enb.tables._encoding
 import enb.tables._storage
 import enb.tables._fingerprints
 import enb.tables._ram_budget
+import enb.tables._ram_gate
 from enb.config import options
 from enb._misc import get_defining_class_name
 from enb.tables.columns import ColumnProperties, clean_column_name, get_class_that_defined_method
@@ -677,9 +678,10 @@ class Table(metaclass=MetaTable):
           than 97% of the memory limit of the container). A row starts while the memory in use plus what it is expected
           to need fits; what rows need is measured and learned while they run (see
           :func:`enb.tables._ram_budget.dispatch_within_budget`, :meth:`row_input_bytes` and :meth:`row_ram_key`). A row always
-          runs if it is the only one. If None, the `ram_fraction` option is used (0.9 by default); 0 disables the
-          limit. Only applies to the rows that are computed, not to those loaded from persistence, and it is not
-          applied when ray is used.
+          runs if it is the only one. With ray, the rows are not planned like this: in each node they wait while its
+          available RAM is under what `ram_fraction` leaves free (see the `ram_gate` and `ram_gate_floor` options).
+          If None, the `ram_fraction` option is used (0.9 by default); 0 disables the limit. Only applies to the rows
+          that are computed, not to those loaded from persistence.
         :param min_ram_scale: lower bound of the RAM that a row is expected to need, as a factor of the size returned by
           :meth:`row_input_bytes`: if None, the `min_ram_scale` option (1 by default). It only matters if it is larger
           than what is measured.
@@ -1953,14 +1955,17 @@ class Table(metaclass=MetaTable):
                     resources = enb.parallel._ray.row_resources(index)
                     return dict(_ray_resources=resources) if resources else {}
 
-                starters = [(lambda index=index: parallel_compute_one_row.start(
+                gates = self._ram_gate_requests(target_indices)
+                starters = [(lambda index=index, gate=gate: parallel_compute_one_row.start(
                     atable_instance=self,
+                    gate=gate,
                     filtered_df=target_df,
                     index=index, loc=self._loc_of(index),
                     column_fun_tuples=column_fun_tuples,
                     overwrite=overwrite, **row_scheduling(index),
                     # The same objects for all the rows: put in the object store once, not once per row
-                    _ray_shared=("atable_instance", "filtered_df", "column_fun_tuples"))) for index in target_indices]
+                    _ray_shared=("atable_instance", "filtered_df", "column_fun_tuples")))
+                    for index, gate in zip(target_indices, gates)]
 
             def results_df(results: list) -> pd.DataFrame:
                 """The DataFrame of the requested rows and columns, from the results of the rows."""
@@ -2053,7 +2058,7 @@ class Table(metaclass=MetaTable):
             with enb.logger.debug_context(
                     f"Parallel computation of {len(starters)} "
                     f"rows using {self.__class__.__name__} [CPU limit: {enb.config.options.cpu_limit}]",
-                    sep="...\n"):
+                    sep="...\n"), enb.tables._ram_gate.waiting_for_other_rows():
                 positions = list(range(len(starters)))
                 while positions:
                     lost = []
@@ -2120,10 +2125,27 @@ class Table(metaclass=MetaTable):
         if enb.parallel._ray.is_ray_enabled():
             if not enb.tables._ram_budget.ray_note_issued[0]:
                 enb.tables._ram_budget.ray_note_issued[0] = True
-                enb.logger.verbose("The RAM of the rows is not measured nor limited with ray: only the memory "
-                                   "limits of the containers apply.")
+                enb.logger.verbose("With ray, the RAM of the rows is not planned by the head: in each node, rows "
+                                   "wait while its memory is low (see the ram_gate option)." if options.ram_gate
+                                   else "With ray and ram_gate=False, the RAM of the rows is not limited: only the "
+                                        "memory limits of the containers apply.")
             return None
         return enb.tables._ram_budget.MemoryMeter().target(self.ram_fraction)
+
+    def _ram_gate_requests(self, indices: list) -> list[dict | None]:
+        """With ray, return what the node of each row needs to know to hold it back while its memory is low (see
+        :func:`enb.tables._ram_gate.admitted`), or None for rows that start at once. The rows of a table that is
+        computed within a row are not held back: that row waits for them."""
+        floor = None if enb.parallel._ray.is_parallel_process() \
+            else enb.tables._ram_gate.floor_fraction(self.ram_fraction)
+        if floor is None:
+            return [None] * len(indices)
+        run = enb.tables._ram_gate.run_token()
+        requests = [dict(floor=floor, run=run, kind=f"{self.__class__.__name__}:{self.row_ram_key(index)}",
+                         size=self.row_input_bytes(index), min_scale=self.min_ram_scale)
+                    for index in indices]
+        self.__dict__.pop("_input_size_cache", None)  # not part of the table that workers receive
+        return requests
 
     def compute_one_row(self, filtered_df: pd.DataFrame, index: object, loc: str,
                         column_fun_tuples: list[tuple[str, Callable]],
@@ -2849,8 +2871,10 @@ def check_unique_indices(df: pd.DataFrame) -> None:
 # enb itself computes again the rows that are lost (see enb.tables._failures): ray must not
 @enb.parallel.parallel(max_retries=0)
 def parallel_compute_one_row(atable_instance: Table, filtered_df: pd.DataFrame, index: object, loc: str,
-                             column_fun_tuples: list[tuple[str, Callable]], overwrite: bool | int | None):
-    """Ray wrapper for :meth:`Table.process_row`
+                             column_fun_tuples: list[tuple[str, Callable]], overwrite: bool | int | None,
+                             gate: dict | None = None):
+    """Ray wrapper for :meth:`Table.process_row`. With `gate` (see `Table._ram_gate_requests`), the row first waits
+    until the memory of the node allows it: that time is not part of the time of the row.
     """
     # pylint: disable=too-many-arguments
     def compute():
@@ -2866,7 +2890,13 @@ def parallel_compute_one_row(atable_instance: Table, filtered_df: pd.DataFrame, 
             raise result
         return result
 
-    return enb.tables._ram_budget.run_measured(compute)
+    with enb.tables._ram_gate.admitted(gate) as ticket:
+        result = enb.tables._ram_budget.run_measured(compute, on_memory=None if ticket is None else ticket.note_memory)
+        if ticket is not None:
+            attributes = getattr(result, "attrs", {})
+            ticket.footprint = attributes.get(enb.tables._ram_budget.FOOTPRINT_ATTRIBUTE)
+            ticket.first = attributes.get(enb.tables._ram_budget.FIRST_ROW_ATTRIBUTE, False)
+    return result
 
 
 def _serialize_row_context_once() -> bool:
