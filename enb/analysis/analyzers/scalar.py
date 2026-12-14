@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 import ast
 import functools
 import math
-import warnings
 import numpy as np
 import pandas as pd
 from enb.analysis.analyzers.base import (Analyzer, AnalyzerSummary, _check_render_mode, _check_target_column,
@@ -822,31 +821,11 @@ class ScalarNumericSummary(AnalyzerSummary):
             row[_column_name] = []
             return
         import scipy.stats  # pylint: disable=import-outside-toplevel
-        with warnings.catch_warnings():
-            warnings.filterwarnings("error")
-            np.seterr(all="raise")
-            try:
-                description = scipy.stats.describe(finite_only_series)
-                quartiles = scipy.stats.mstats.mquantiles(finite_only_series)
-            except (RuntimeWarning, FloatingPointError):
-                class Description:
-                    """Mimic the description object produced by scipy.stats
-                    for cases where automatic description cannot be obtained.
-                    """
-                    # pylint: disable=too-few-public-methods
-                    try:
-                        minmax = [finite_only_series.values[0]] * 2
-                        mean = finite_only_series.values[0]
-                    except IndexError:
-                        minmax = 0, 0
-                        mean = 0
-
-                description = Description()
-                try:
-                    quartiles = [finite_only_series.values[0]] * 3
-                except IndexError:
-                    quartiles = 0, 0, 0
-            np.seterr(all="warn")
+        # Each statistic on its own: the higher moments of scipy.stats.describe under- or overflow for values of
+        # tiny, huge or almost equal magnitude, which the quartiles and the mean do not
+        values = finite_only_series.to_numpy(dtype=float)
+        minimum, maximum, mean = values.min(), values.max(), values.mean()
+        quartiles = scipy.stats.mstats.mquantiles(values)
 
         q1_q3_box_width = quartiles[2] - quartiles[0]
         if q1_q3_box_width < 0:
@@ -874,10 +853,10 @@ class ScalarNumericSummary(AnalyzerSummary):
                 vertical=True),
             # Min-max span lines (centered around mean), secondary
             draw.ErrorLines(
-                x_values=(description.mean,),
+                x_values=(mean,),
                 y_values=(0,),
-                err_neg_values=(description.mean - description.minmax[0],),
-                err_pos_values=(description.minmax[1] - description.mean,),
+                err_neg_values=(mean - minimum,),
+                err_pos_values=(maximum - mean,),
                 vertical=False,
                 line_width=_self.analyzer.secondary_line_width,
                 marker_size=_self.analyzer.secondary_marker_size,

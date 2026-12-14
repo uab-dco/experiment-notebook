@@ -125,6 +125,31 @@ class ScalarStatsTest(AnalyzerStatsTest):
                                ("std", np.std(values, ddof=1)), ("median", np.median(values))):
             self.assertNumber(float(expected), row[f"v_{name}"], name)
 
+    def test_boxplot_of_tiny_huge_and_almost_equal_values(self):
+        for name, values in {"tiny": [1e-90, 2e-90], "huge": [1e90, 3e90], "almost equal": [1e9, 1e9 + 1e-6],
+                             "a few units in the last place apart": [1.0, 1.0 + 2 ** -50]}.items():
+            with self.subTest(name):
+                previous = np.geterr()
+                plds = self.analyze(pd.DataFrame(dict(v=values)),
+                                    selected_render_modes=["boxplot"])[0].iloc[0]["v_render-boxplot"]
+                q1, median, q3 = quartiles(values)
+                mean = math.fsum(values) / 2
+                line, = elements(plds, "LineSegment")
+                self.assertNumbers([median], line.x_values, "median")
+                box, = elements(plds, "Rectangle")
+                self.assertAlmostEqual(1, box.width / (q3 - q1), delta=1e-6)
+                span, = elements(plds, "ErrorLines")
+                self.assertNumbers([mean], span.x_values, "mean")
+                self.assertAlmostEqual(1, span.err_neg[0] / (mean - values[0]), delta=0.3)
+                self.assertAlmostEqual(1, span.err_pos[0] / (values[1] - mean), delta=0.3)
+                self.assertEqual(previous, np.geterr())
+
+    def test_boxplot_of_constant_true_false(self):
+        plds = self.analyze(pd.DataFrame(dict(v=[True, True])),
+                            selected_render_modes=["boxplot"])[0].iloc[0]["v_render-boxplot"]
+        line, = elements(plds, "LineSegment")
+        self.assertNumbers([1], line.x_values)
+
     def test_groups_of_different_sizes_and_all(self):
         df = pd.DataFrame(dict(g=list("abababbbb"), v=[10, 1, 20, 2, 60, 3, 4, 5, 9]))
         groups = {"a": [10, 20, 60], "b": [1, 2, 3, 4, 5, 9]}
