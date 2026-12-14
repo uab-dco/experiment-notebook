@@ -786,6 +786,8 @@ class TwoNumericSummary(ScalarNumericSummary):
                 point.append(row[f"{name}_avg"])
                 sides.append((row[f"{name}_std"], row[f"{name}_std"]) if shown else None)
         finite = not aggregated or all(math.isfinite(v) for v in point)
+        if not finite:
+            enb.logger.warn(f"The point of {str(row['group_label'])!r} has no finite value and is not drawn.")
 
         plds = []
         if average and finite:

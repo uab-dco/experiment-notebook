@@ -309,7 +309,8 @@ class Scatter(PlotSpec):
     - `spread_clip=`: where the bars that go to infinity end: a number (the upper end) or a pair (low, high). Without
       it, they go on to the edge of the axes, with an arrow head.
     - `draw_as={"Group": "markers"|"line"|"both", "*": ...}`: how each group is drawn ("markers" is the default of a
-      scatter; "line" joins its samples in x order). "*" is every group that is not named.
+      scatter). With "line" or "both", a scatter joins the samples of the group in x order, without the mean point and
+      bars of the options above. "*" is every group that is not named.
     """
     analyzer_name, render_mode, column_count = "TwoNumericAnalyzer", "scatter", 2
 

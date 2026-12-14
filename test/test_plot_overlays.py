@@ -483,6 +483,14 @@ class TestScatterSpread(Env):
             self.assertEqual(4, len(bar_segments(axis, False)))
 
 
+class TestScatterWithoutFiniteValues(Env):
+    def test_the_group_without_a_point_is_named(self):
+        df = pd.DataFrame(dict(g=list("aabb"), x=[1.0, 2.0, 3.0, 4.0], y=[np.inf, np.inf, 1.0, 2.0]))
+        with unittest.mock.patch.object(enb.logger, "warn") as warn:
+            self.declared(A.Scatter("x", "y", group_by="g", y_spread="minmax"), df)
+        self.assertTrue(any("'a' has no finite value" in str(call.args[0]) for call in warn.call_args_list))
+
+
 class TestLineSpread(Env):
     def spec(self, **kwargs):
         return A.Line("rate", "sqnr", group_by="fam", **kwargs)

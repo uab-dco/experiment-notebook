@@ -743,7 +743,8 @@ Markers for some groups, lines for others
 
 ``draw_as=`` is a dictionary group name -> ``"markers"``, ``"line"`` or ``"both"`` (``"*"`` is every other group), e.g.
 to draw a model curve over simulated or measured points. A ``Scatter`` draws markers unless told otherwise, and a
-``Line`` both; a group drawn as a line in a ``Scatter`` joins its samples in x order. A ``Line`` also averages the rows
+``Line`` both; a group drawn as ``"line"`` or ``"both"`` in a ``Scatter`` joins its samples in x order, and has no
+mean point nor bars. A ``Line`` also averages the rows
 with the same x of a group drawn with markers only.
 
 .. code-block:: python
@@ -989,7 +990,7 @@ heatmap with the shares within each outer key:
 .. _sec_reference_lines:
 
 Elements added with ``extra=``
-..............................
+______________________________
 
 ``extra=`` takes one element of :mod:`enb.analysis.draw` or a list of them, drawn in every subplot.
 
