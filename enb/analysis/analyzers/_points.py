@@ -15,6 +15,7 @@ import numbers
 import natsort
 import numpy as np
 import pandas as pd
+from enb.analysis import draw
 
 if TYPE_CHECKING:
     from collections.abc import Hashable, Iterable, Mapping
@@ -178,6 +179,28 @@ def same_x(x_series: pd.Series, y_series: pd.Series) -> dict[str, Any]:
         point.update(x_avg=x_value, x_std=0.0)
         points.append(point)
     return {"points": points, "rows": (frame["x"].to_numpy(), frame["y"].to_numpy())}
+
+
+def spread_plds(analyzer: Any, points: list[dict[str, Any]], rows: tuple, show_x_std: bool,
+                show_y_std: bool) -> list:
+    """What the lines of points draw besides the line itself: the bars of one standard deviation of the points whose
+    rows differ (on the axes that are shown), and the rows, faintly, with the `show_individual_samples` option of the
+    analyzer."""
+    plds = []
+    for axis, shown in (("x", show_x_std), ("y", show_y_std)):
+        spread = [p for p in points if p[f"{axis}_std"] > 0]
+        if shown and spread:
+            stds = [p[f"{axis}_std"] for p in spread]
+            plds.append(draw.ErrorLines(
+                x_values=[p["x_avg"] for p in spread], y_values=[p["y_avg"] for p in spread], marker_size=0,
+                alpha=analyzer.secondary_alpha, err_neg_values=stds, err_pos_values=stds,
+                line_width=analyzer.secondary_line_width, vertical=axis == "y"))
+    x_rows, y_rows = rows
+    if analyzer.show_individual_samples and len(x_rows):
+        plds.append(draw.ScatterData(x_values=x_rows, y_values=y_rows, alpha=0.5 * analyzer.secondary_alpha,
+                                     marker_size=5 * analyzer.secondary_marker_size,
+                                     extra_kwargs=dict(linewidths=0)))
+    return plds
 
 
 def report_lines(report_by_group: Mapping[str, Mapping[str, Any]], target_param: str | None) -> list[str]:

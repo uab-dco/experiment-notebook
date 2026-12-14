@@ -179,6 +179,8 @@ class CellValueAnalyzer(Analyzer):
     average_identical_x = True
     #: Bars of one standard deviation on those points: None (for numbers, not for shares of true), True or False
     show_y_std = None
+    #: Also draw, faintly, the rows of those points
+    show_individual_samples = False
     #: Write on the bars the value that they show
     show_values = True
     #: Colors of the heatmaps of histograms, and of the colormaps of dictionaries
@@ -585,28 +587,23 @@ class CellValueAnalyzer(Analyzer):
         # As in the lines of numbers, the rows with the same x make one point (of true/false values, their share of true)
         average = self.average_identical_x and len(layout["columns"]) == 2
         share = average and layout["y_kind"] == BOOL
-        with_bars = average and (not share if self.show_y_std is None else self.show_y_std)
-        numeric = enb.analysis.TwoNumericAnalyzer  # the look of the bars is that of the lines of numbers
-        pds, bar_ends = {}, []
+        show_y_std = not share if self.show_y_std is None else self.show_y_std
+        pds, ends = {}, []
         for name, group_df in groups:
             points = sorted((x_axis.position(x), float(y)) for x, y in self._points(layout, group_df))
             x_values, y_values = [p[0] for p in points], [p[1] for p in points]
-            bars = []
+            spread = []
             if average:
-                found = _points.same_x(pd.Series(x_values, dtype=float), pd.Series(y_values, dtype=float))["points"]
+                gathered = _points.same_x(pd.Series(x_values, dtype=float), pd.Series(y_values, dtype=float))
+                found = gathered["points"]
                 x_values, y_values = [p["x_avg"] for p in found], [p["y_avg"] for p in found]
-                spread = [p for p in found if with_bars and p["y_std"] > 0]
-                if spread:
-                    stds = [p["y_std"] for p in spread]
-                    bar_ends.extend(end for p in spread for end in (p["y_avg"] - p["y_std"], p["y_avg"] + p["y_std"]))
-                    bars = [draw.ErrorLines(
-                        x_values=[p["x_avg"] for p in spread], y_values=[p["y_avg"] for p in spread], marker_size=0,
-                        alpha=numeric.secondary_alpha, err_neg_values=stds, err_pos_values=stds,
-                        line_width=numeric.secondary_line_width, vertical=True)]
+                spread = _points.spread_plds(self, found, gathered["rows"], False, show_y_std)
+                if show_y_std:
+                    ends.extend(p["y_avg"] + side * p["y_std"] for p in found if p["y_std"] > 0 for side in (-1, 1))
             for x, y in zip(x_values, y_values):
                 figure.row(name, x_axis.names[int(x)] if x_axis.categorical else x, None, y)
             pds[name] = [draw.LineData(x_values=x_values, y_values=y_values, alpha=self.main_alpha,
-                                       line_width=self.main_line_width, marker_size=self.main_marker_size), *bars]
+                                       line_width=self.main_line_width, marker_size=self.main_marker_size), *spread]
         self._set_point_axes(layout, figure)
         kwargs = figure.kwargs
         if share:
@@ -614,12 +611,12 @@ class CellValueAnalyzer(Analyzer):
             kwargs.update(global_y_label=label, y_min=-0.05, y_max=1.05)
             del kwargs["y_tick_list"], kwargs["y_tick_label_list"]
             figure.value_title = label
-        if bar_ends:
+        if ends:
             margin = 0.05 * (kwargs["y_max"] - kwargs["y_min"])
-            if min(bar_ends) < kwargs["y_min"]:
-                kwargs["y_min"] = min(bar_ends) - margin
-            if max(bar_ends) > kwargs["y_max"]:
-                kwargs["y_max"] = max(bar_ends) + margin
+            if min(ends) < kwargs["y_min"]:
+                kwargs["y_min"] = min(ends) - margin
+            if max(ends) > kwargs["y_max"]:
+                kwargs["y_max"] = max(ends) + margin
         figure.series(pds)
 
     def _key_labels(self, layout: dict, figure: "_Figure") -> None:

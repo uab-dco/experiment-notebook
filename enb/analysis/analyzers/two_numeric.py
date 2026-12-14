@@ -81,21 +81,8 @@ def _point_plds(analyzer: Analyzer, gathered: dict[str, Any]) -> list:
     points = [p for p in gathered["points"] if p["rows"]]
     if all(isinstance(p["x_avg"], float) for p in points):
         points.sort(key=lambda p: p["x_avg"])
-    plds = [_line_of_points(analyzer, [p["x_avg"] for p in points], [p["y_avg"] for p in points])]
-    for axis, shown in (("x", analyzer.show_x_std), ("y", analyzer.show_y_std)):
-        spread = [p for p in points if p[f"{axis}_std"] > 0]
-        if shown and spread:
-            stds = [p[f"{axis}_std"] for p in spread]
-            plds.append(draw.ErrorLines(
-                x_values=[p["x_avg"] for p in spread], y_values=[p["y_avg"] for p in spread], marker_size=0,
-                alpha=analyzer.secondary_alpha, err_neg_values=stds, err_pos_values=stds,
-                line_width=analyzer.secondary_line_width, vertical=axis == "y"))
-    x_rows, y_rows = gathered["rows"]
-    if analyzer.show_individual_samples and len(x_rows):
-        plds.append(draw.ScatterData(x_values=x_rows, y_values=y_rows, alpha=0.5 * analyzer.secondary_alpha,
-                                     marker_size=5 * analyzer.secondary_marker_size,
-                                     extra_kwargs=dict(linewidths=0)))
-    return plds
+    line = _line_of_points(analyzer, [p["x_avg"] for p in points], [p["y_avg"] for p in points])
+    return [line, *_points.spread_plds(analyzer, points, gathered["rows"], analyzer.show_x_std, analyzer.show_y_std)]
 
 
 def _set_limits_to_data(column_kwargs: dict[str, Any], properties: dict, given: set[str], widen: bool) -> None:

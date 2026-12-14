@@ -185,6 +185,14 @@ class TestLine(PlotInputsTest):
                 _, *bars = next(iter(request.jobs[0].pds_by_group_name.values()))
                 self.assertEqual(count, len(bars))
 
+    def test_options_of_the_bars_and_the_rows(self):
+        data = dict(text=["p", "p", "q", "q"], psnr=[1, 3, 5, 9])
+        request = self.draw(Line("text", "psnr", secondary_alpha=0.9, secondary_line_width=4,
+                                 show_individual_samples=True), **data)
+        _, bars, rows = next(iter(request.jobs[0].pds_by_group_name.values()))
+        self.assertEqual((0.9, 4), (bars.alpha, bars.line_width))
+        self.assertEqual([1, 3, 5, 9], list(rows.y_values))
+
     def test_average_per_position_or_key(self):
         for column, expected in ((LISTS, {0: 2, 1: 3, 2: 3}), (NUMBER_KEYS, {0: 5, 1: 4, 2: 2}),
                                  (TEXT_KEYS, {"water": 3, "cloud": 6}), (BOOL_VALUES, {"water": 1, "cloud": .5})):

@@ -309,9 +309,9 @@ class Scatter(PlotSpec):
 
 class Line(PlotSpec):
     """Lines, one per group. With two columns (x, y), the rows are joined in x order: x holds numbers, true/false or
-    text (labels), y numbers or true/false (the y of a point is then the share of true). With one column of lists or dictionaries (of numbers or true/false), the
-    average per position or key over the rows that have it. `order=` gives the order of labels (default, that of
-    appearance); numbers are placed at their value.
+    text (labels), y numbers or true/false (the y of a point is then the share of true). With one column of lists or
+    dictionaries (of numbers or true/false), the average per position or key over the rows that have it. `order=` gives
+    the order of labels (default, that of appearance); numbers are placed at their value.
 
     The rows of a group with the same x make one point, at the mean of their y, with a bar for their standard
     deviation (`average_identical_x=False` joins all the rows instead). The same with text on x and with true/false
