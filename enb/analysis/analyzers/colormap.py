@@ -214,8 +214,10 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
 
             for group_label, group_df in self.split_groups():
                 if group_label == self.reference_group:
+                    # The means of the finite values: an infinite one would leave every difference infinite or
+                    # undefined
                     self.reference_avg_by_column = {
-                        colum: group_df[group_df[colum].notna()][colum].mean()
+                        colum: self.remove_nans(group_df[colum]).mean()
                         for colum in (t[2] for t in self.target_columns)
                     }
 
@@ -223,6 +225,9 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
                     for column, avg in self.reference_avg_by_column.items():
                         self.reference_df[column] -= avg
                     break
+            else:
+                found_groups_str = ','.join(repr(label) for label, _ in self.split_groups())
+                raise ValueError(f"Cannot find {self.reference_group} among defined groups ({found_groups_str})")
         else:
             self.reference_avg_by_column = None
 

@@ -157,9 +157,19 @@ class GridStatsTest(AnalyzerStatsTest):
                         self.assertRaises((enb.tables.ColumnFailedError, TypeError, ValueError)):
                     analysis([0, 1, 0, 1], [0, 0, 1, 1], z)
 
+    def test_reference_group_with_infinite_values(self):
+        """The baseline is the mean of the finite values of the reference group."""
+        x, y, z = [0, 1, 0, 1, 1], [0, 1, 0, 1, 1], [1.0, 3.0, INF, 10.0, 20.0]
+        summary_df = self.colormap(x, y, z, g=list("aaabb"), group_by="g", reference_group="a")[0]
+        for _, row in summary_df.iterrows():
+            self.assertStatistics({"a": [-1, 1], "b": [8, 18]}[row.group_label], row, "z", row.group_label)
+
     def test_reference_group_errors(self):
         with self.assertRaises(ValueError):
             self.colormap([0, 1], [0, 1], [1, 2], g=["a", "b"], reference_group="a")
+        for analysis in (self.colormap, self.surface):
+            with self.subTest(analysis.__name__), self.assertRaisesRegex(ValueError, "Cannot find z"):
+                analysis([0, 1], [0, 1], [1, 2], g=["a", "b"], group_by="g", reference_group="z")
 
 
 if __name__ == "__main__":

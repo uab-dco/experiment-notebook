@@ -53,6 +53,9 @@
 - **Fix (`enb.analysis.Colormap` of numeric columns with NaN values):** one NaN among the values of a bin left the whole
   bin empty, while the statistics of the table were those of the other values. A bin is now the mean of the values that are
   not NaN.
+- **Fix (`baseline=` of `enb.analysis.Colormap`, `Surface`, `Contour`):** an infinite value in the reference group erased
+  the differences of all groups; the baseline is now the mean of its finite values. A reference group that does not exist
+  was ignored (the plot showed the values, not differences); it is now a `ValueError`.
 - **Fix (legend of labeled extra elements):** the entry of a labeled `HorizontalLine`, `VerticalLine`, etc. in `extra=` now
   goes after the groups (before, it was listed between the first and the second one), and it is in the shared legend of
   `facet_by` and `enb.analysis.Grid` (before, each panel drew a legend of its own over its title, and the shared legend
