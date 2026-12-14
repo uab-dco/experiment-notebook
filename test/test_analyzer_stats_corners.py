@@ -214,6 +214,23 @@ class EmptyKeyTest(AnalyzerStatsTest):
         self.assertEqual({("", ""): 2, ("a", ""): 5, ("", "a"): 8, ("a", "a"): 0},
                          {(row.key, row.series): row.value for row in summary.itertuples()})
 
+class DefaultColumnsWithoutRowsTest(AnalyzerStatsTest):
+    """Without target_columns, the numeric columns are analyzed, also if there are no rows."""
+
+    def test_no_rows(self):
+        df = pd.DataFrame(dict(name=pd.Series([], dtype=str), v=pd.Series([], dtype=float),
+                               flag=pd.Series([], dtype=bool), n=pd.Series([], dtype=int)))
+        summary, jobs = self.reduce(ScalarNumericAnalyzer(), df, None, selected_render_modes=["hbar"])
+        row, = [row for _, row in summary.iterrows()]
+        for name in ("v", "n"):
+            self.assertStatistics([], row, name)
+        self.assertEqual(["n", "v"], sorted(c[:-len("_avg")] for c in summary.columns if c.endswith("_avg")))
+        self.assertEqual(2, len(jobs))
+
+    def test_no_numeric_column(self):
+        with self.assertRaisesRegex(ValueError, "numeric columns"):
+            self.reduce(ScalarNumericAnalyzer(), pd.DataFrame(dict(name=pd.Series([], dtype=str))), None)
+
 
 if __name__ == "__main__":
     unittest.main()

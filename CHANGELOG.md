@@ -38,6 +38,8 @@
   the other plots do.
 - **Fix (empty key in the tables of histograms):** in the CSV and summary tables of the histograms of dictionaries with a
   series per key, the values of the key `""` had no key (a missing value).
+- **Fix (analysis of a table without rows):** without `target_columns`, analyzers failed with an `IndexError` if the
+  dataframe had no rows. The columns of a numeric type are now analyzed.
 - **Fix (boxplot of one numeric column):** for values of very small or very large magnitude (e.g. 1e-90 and 2e-90), or
   almost equal (e.g. 1e9 and 1e9 + 1e-6), the box, the median, the mean and the whiskers were all drawn at the first value
   of the group. A column that is only true or only false can now be drawn too, and drawing no longer leaves numpy set to
