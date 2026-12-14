@@ -15,11 +15,12 @@ import numbers
 import natsort
 import numpy as np
 import pandas as pd
+from enb.analysis import draw
 
 from enb.analysis.analyzers import _spread
 
 if TYPE_CHECKING:
-    from collections.abc import Hashable, Iterable, Mapping
+    from collections.abc import Hashable, Iterable, Mapping, Sequence
     from typing import Any
 
 #: Column added to the analyzed dataframe with the value of `target_param` of each row
@@ -199,6 +200,45 @@ def same_x(x_series: pd.Series, y_series: pd.Series, center: str = "mean",
         points.append(point)
     drawn = frame[np.isfinite(frame["y"])]
     return {"points": points, "rows": (drawn["x"].to_numpy(), drawn["y"].to_numpy())}
+
+
+def bars(analyzer: Any, x_values: Sequence, y_values: Sequence, below: Sequence, above: Sequence, vertical: bool,
+         clip: tuple = (None, None)) -> draw.ErrorLines:
+    """The bars of the points: `below` and `above` are the lengths of each side (negative if the bar does not reach the
+    point, infinite if it goes on to infinity, and then drawn at `clip` (low, high) if given)."""
+    return draw.ErrorLines(
+        x_values=x_values, y_values=y_values, marker_size=0, alpha=analyzer.secondary_alpha,
+        err_neg_values=below, err_pos_values=above, line_width=analyzer.secondary_line_width, vertical=vertical,
+        clip_low=clip[0], clip_high=clip[1])
+
+
+def sides(center: float, low: float, high: float) -> tuple[float, float]:
+    """The lengths of the two sides of a bar from low to high around center (see :class:`enb.analysis.ErrorLines`)."""
+    return center - low, high - center
+
+
+def spread_plds(analyzer: Any, points: list[dict[str, Any]], rows: tuple, show_x_std: bool, show_y_std: bool,
+                spreads: tuple = (None, None), clip: tuple = (None, None)) -> list:
+    """What the lines of points draw besides the line itself: the bars of the points whose rows differ (those of the
+    spread of `spreads` (x, y), or else of one standard deviation on the axes that are shown), and the rows, faintly,
+    with the `show_individual_samples` option of the analyzer."""
+    plds = []
+    for axis, shown, spread in zip("xy", (show_x_std, show_y_std), spreads):
+        if spread is not None:
+            found = [p for p in points if not p[f"{axis}_low"] == p[f"{axis}_avg"] == p[f"{axis}_high"]]
+            lengths = [sides(p[f"{axis}_avg"], p[f"{axis}_low"], p[f"{axis}_high"]) for p in found]
+        else:
+            found = [p for p in points if shown and p[f"{axis}_std"] > 0]
+            lengths = [(p[f"{axis}_std"], p[f"{axis}_std"]) for p in found]
+        if found:
+            plds.append(bars(analyzer, [p["x_avg"] for p in found], [p["y_avg"] for p in found],
+                             [below for below, _ in lengths], [above for _, above in lengths], axis == "y", clip))
+    x_rows, y_rows = rows
+    if analyzer.show_individual_samples and len(x_rows):
+        plds.append(draw.ScatterData(x_values=x_rows, y_values=y_rows, alpha=0.5 * analyzer.secondary_alpha,
+                                     marker_size=5 * analyzer.secondary_marker_size,
+                                     extra_kwargs=dict(linewidths=0)))
+    return plds
 
 
 def report_lines(report_by_group: Mapping[str, Mapping[str, Any]], target_param: str | None) -> list[str]:

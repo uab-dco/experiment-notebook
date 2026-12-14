@@ -76,22 +76,6 @@ def _line_of_points(analyzer: Analyzer, x_values: Sequence, y_values: Sequence) 
     return line
 
 
-def _bars(analyzer: Analyzer, x_values: Sequence, y_values: Sequence, below: Sequence, above: Sequence,
-          vertical: bool) -> draw.ErrorLines:
-    """The bars of the points: `below` and `above` are the lengths of each side (negative if the bar does not reach the
-    point, infinite if it goes on to infinity)."""
-    clip_low, clip_high = _spread.parse_spread_clip(analyzer.spread_clip)
-    return draw.ErrorLines(
-        x_values=x_values, y_values=y_values, marker_size=0, alpha=analyzer.secondary_alpha,
-        err_neg_values=below, err_pos_values=above, line_width=analyzer.secondary_line_width, vertical=vertical,
-        clip_low=clip_low, clip_high=clip_high)
-
-
-def _sides(center: float, low: float, high: float) -> tuple[float, float]:
-    """The lengths of the two sides of a bar from low to high around center (see :class:`enb.analysis.ErrorLines`)."""
-    return center - low, high - center
-
-
 def _point_plds(analyzer: Analyzer, gathered: dict[str, Any], sort: bool = True) -> list:
     """The plottable data of the points that have rows (see :mod:`enb.analysis.analyzers._points`), joined in the order
     of their x (or in the given one, with `sort` False): the line first (it gets the legend), then the bars of the points
@@ -103,23 +87,11 @@ def _point_plds(analyzer: Analyzer, gathered: dict[str, Any], sort: bool = True)
         points = [p for p in points if p not in lost]
     if sort and all(isinstance(p["x_avg"], float) for p in points):
         points.sort(key=lambda p: p["x_avg"])
-    plds = [_line_of_points(analyzer, [p["x_avg"] for p in points], [p["y_avg"] for p in points])]
-    for axis, shown in (("x", analyzer.show_x_std), ("y", analyzer.show_y_std)):
-        if analyzer.parsed_spread(axis) is not None:
-            spread = [p for p in points if not p[f"{axis}_low"] == p[f"{axis}_avg"] == p[f"{axis}_high"]]
-            sides = [_sides(p[f"{axis}_avg"], p[f"{axis}_low"], p[f"{axis}_high"]) for p in spread]
-        else:
-            spread = [p for p in points if shown and p[f"{axis}_std"] > 0]
-            sides = [(p[f"{axis}_std"], p[f"{axis}_std"]) for p in spread]
-        if spread:
-            plds.append(_bars(analyzer, [p["x_avg"] for p in spread], [p["y_avg"] for p in spread],
-                              [below for below, _ in sides], [above for _, above in sides], vertical=axis == "y"))
-    x_rows, y_rows = gathered["rows"]
-    if analyzer.show_individual_samples and len(x_rows):
-        plds.append(draw.ScatterData(x_values=x_rows, y_values=y_rows, alpha=0.5 * analyzer.secondary_alpha,
-                                     marker_size=5 * analyzer.secondary_marker_size,
-                                     extra_kwargs=dict(linewidths=0)))
-    return plds
+    line = _line_of_points(analyzer, [p["x_avg"] for p in points], [p["y_avg"] for p in points])
+    return [line, *_points.spread_plds(
+        analyzer, points, gathered["rows"], analyzer.show_x_std, analyzer.show_y_std,
+        spreads=(analyzer.parsed_spread("x"), analyzer.parsed_spread("y")),
+        clip=_spread.parse_spread_clip(analyzer.spread_clip))]
 
 
 def _set_limits_to_data(column_kwargs: dict[str, Any], properties: dict, given: set[str], widen: bool) -> None:
@@ -781,7 +753,7 @@ class TwoNumericSummary(ScalarNumericSummary):
                 center, low, high = _spread.center_and_ends(
                     group_df[name].values, spread or (("std",) if shown else None), analyzer.center)
                 point.append(center)
-                sides.append(None if low is None else _sides(center, low, high))
+                sides.append(None if low is None else _points.sides(center, low, high))
             else:
                 point.append(row[f"{name}_avg"])
                 sides.append((row[f"{name}_std"], row[f"{name}_std"]) if shown else None)
@@ -801,7 +773,8 @@ class TwoNumericSummary(ScalarNumericSummary):
                 extra_kwargs=dict(linewidths=0)))
         for side, vertical in zip(sides, (False, True)):
             if side is not None and finite:
-                plds.append(_bars(analyzer, [point[0]], [point[1]], [side[0]], [side[1]], vertical))
+                plds.append(_points.bars(analyzer, [point[0]], [point[1]], [side[0]], [side[1]], vertical,
+                                         _spread.parse_spread_clip(analyzer.spread_clip)))
         return plds
 
     def compute_plottable_data_one_case(self, *args, **kwargs):
