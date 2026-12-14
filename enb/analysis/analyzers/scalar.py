@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-import ast
 import functools
 import math
 import numpy as np
@@ -126,19 +125,8 @@ class ScalarNumericAnalyzer(Analyzer):
             raise ValueError(f"Unsupported render mode {render_mode}")
 
         if self.sort_by_average:
-            column_kwargs["group_name_order"] = []
-            for tup in sorted(group_avg_tuples, key=lambda tup: tup[1]):
-                group_name = tup[0]
-                try:
-                    group_name = ast.literal_eval(group_name)
-                except (ValueError, SyntaxError):
-                    pass
-                try:
-                    if not isinstance(group_name, str) and len(group_name) == 1:
-                        group_name = group_name[0]
-                except TypeError:
-                    pass
-                column_kwargs["group_name_order"].append(group_name)
+            # The names of the groups as in pds_by_group_name, also when they are numbers
+            column_kwargs["group_name_order"] = [name for name, _ in sorted(group_avg_tuples, key=lambda tup: tup[1])]
 
         return fun(
             column_selection=column_selection,

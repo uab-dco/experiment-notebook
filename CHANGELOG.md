@@ -19,6 +19,8 @@
 - **Fix (histogram of a group without finite values):** a group (or a column) whose values are all NaN or infinite, or
   without rows, got empty bars and a marker of the average and its deviation at 0. It now draws nothing, as the other
   plots of one numeric column do.
+- **Fix (`sort_by_average` with numeric groups):** horizontal bars and boxplots of groups whose names are numbers (e.g.
+  `group_by` a column of integers) failed with a `KeyError` when `sort_by_average` was True.
 - **Fix (legend of labeled extra elements):** the entry of a labeled `HorizontalLine`, `VerticalLine`, etc. in `extra=` now
   goes after the groups (before, it was listed between the first and the second one), and it is in the shared legend of
   `facet_by` and `enb.analysis.Grid` (before, each panel drew a legend of its own over its title, and the shared legend

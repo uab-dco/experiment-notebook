@@ -102,14 +102,18 @@ class SummaryStatsTest(AnalyzerStatsTest):
         return job
 
     def test_groups_sorted_by_average(self):
-        groups, values = list("ccaabb"), [30.0, 31, 1, 2, 10, 11]
-        for mode in ("histogram", "cdf"):
-            with self.subTest(mode):
-                self.assertEqual(["a", "b", "c"], list(self.sorted_job(groups, values, mode).group_name_order))
-        for mode in ("hbar", "boxplot"):
-            # The first group (lowest average) is the top row, which is the last position
-            with self.subTest(mode):
-                self.assertEqual(["c", "b", "a"], list(self.sorted_job(groups, values, mode).pds_by_group_name))
+        values = [30.0, 31, 1, 2, 10, 11]
+        for groups, order in ((list("ccaabb"), ["a", "b", "c"]), ([3, 3, 1, 1, 2, 2], ["1", "2", "3"]),
+                              (list("331122"), ["1", "2", "3"])):
+            for mode in ("histogram", "cdf"):
+                with self.subTest(mode=mode, groups=groups):
+                    self.assertEqual(order, list(self.sorted_job(groups, values, mode).group_name_order))
+            for mode in ("hbar", "boxplot"):
+                # The first group (lowest average) is the top row, which is the last position
+                with self.subTest(mode=mode, groups=groups):
+                    job = self.sorted_job(groups, values, mode)
+                    self.assertEqual(order[::-1], list(job.pds_by_group_name))
+                    self.draw([job])
 
 
 if __name__ == "__main__":
