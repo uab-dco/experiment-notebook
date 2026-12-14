@@ -166,6 +166,14 @@ class JointStatsTest(AnalyzerStatsTest):
         self.assertCells(cells_of(self.COLUMNS, self.ROWS, differences, show_global_row=False,
                                   show_global_column=False), row)
 
+    def test_cells_without_reference_are_empty(self):
+        columns, rows, values = list("AABB"), list("ppqp"), [1.0, 3.0, 10.0, 5.0]
+        row = self.analyze(columns, rows, values, reference_group="A")[0].iloc[0]
+        # The row q has no value of A to be compared with
+        self.assertCells({("A", "p"): [-1, 1], ("B", "p"): [3]}, row)
+        table, = elements(row["('c', 'r', 'v')_render-table"], "TableData")
+        self.assertEqual([["3.000"], [""]], [list(line) for line in table.cell_text])
+
     def test_unknown_reference_category_is_ignored(self):
         values = [1, 2, 3, 4, 5, 6, 8]
         row = self.analyze(self.COLUMNS, self.ROWS, values, reference_group="z")[0].iloc[0]

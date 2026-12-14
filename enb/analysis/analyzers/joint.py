@@ -592,6 +592,8 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
                         (full_df[x_column] == x_category)
                         & (full_df[y_column] == _self.reference_group)][data_column].mean()
                     full_df.loc[full_df[x_column] == x_category, data_column] -= reference_average
+            # Without a value of the reference there is no difference: those cells are empty, not 0
+            full_df = full_df[full_df[data_column].notna()]
 
         # Add the (x,y) cell values
         for (x_category, y_category), split_df in full_df.groupby([x_column, y_column]):

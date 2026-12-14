@@ -64,6 +64,8 @@
   column was empty; and with a column mixing integers and floats the cells were empty. Categories are now compared as text,
   and the reference category may be given as a number or as text.
 - **Fix (`enb.analysis.JointTable` of integers with a baseline):** differences that are not integers raised a `TypeError`.
+- **Fix (`enb.analysis.JointTable` with a baseline, cells without it):** a cell whose row (or column) has no value in the
+  reference category showed 0.000, as if it were equal to the baseline. It is now empty.
 - **Fix (legend of labeled extra elements):** the entry of a labeled `HorizontalLine`, `VerticalLine`, etc. in `extra=` now
   goes after the groups (before, it was listed between the first and the second one), and it is in the shared legend of
   `facet_by` and `enb.analysis.Grid` (before, each panel drew a legend of its own over its title, and the shared legend
