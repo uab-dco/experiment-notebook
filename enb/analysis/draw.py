@@ -3234,8 +3234,8 @@ def _update_axis_limits(global_x_max, global_x_min, global_y_max, global_y_min,
         xlim = [xlim[0] - h_margin, xlim[1] + h_margin]
         ylim = [ylim[0] - v_margin, ylim[1] + v_margin]
         # Apply changes to the figure
-        if xlim[0] != xlim[1] and not math.isnan(
-                xlim[0]) and not math.isnan(xlim[1]):
+        # Without data the extrema are infinite, and matplotlib does not take such limits
+        if xlim[0] != xlim[1] and math.isfinite(xlim[0]) and math.isfinite(xlim[1]):
             plt.xlim(*xlim)
             current_axis = plt.gca()
             for group_axes in [t[1] for t in groupname_axis_tuples]:
@@ -3244,8 +3244,8 @@ def _update_axis_limits(global_x_max, global_x_min, global_y_max, global_y_min,
             plt.sca(current_axis)
         # pylint: disable=too-many-boolean-expressions
         if ylim[0] != ylim[1] \
-                and not math.isnan(ylim[0]) \
-                and not math.isnan(ylim[1]) \
+                and math.isfinite(ylim[0]) \
+                and math.isfinite(ylim[1]) \
                 and (not semilog_y or (ylim[0] > 0 and ylim[1] > 0)):
             plt.ylim(*ylim)
             current_axis = plt.gca()

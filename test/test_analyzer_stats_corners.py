@@ -271,6 +271,16 @@ class LatexValuesThatAreNotNumbersTest(AnalyzerStatsTest):
                 self.assertEqual(f"a & {expected} " + r"\\", self.row(values, statistic, fmt),
                                  f"{values} {statistic} {fmt}")
 
+class LineOfOnlyInfiniteValuesTest(AnalyzerStatsTest):
+    """Infinite values are left out: a Line of lists or dictionaries with no other value is drawn empty."""
+
+    def test_it_draws(self):
+        for cells in ([[INF], [-INF]], [{"a": INF}], [[INF, -INF]]):
+            summary, jobs = self.declared(Line("v"), pd.DataFrame(dict(v=column(cells))))
+            self.assertEqual({}, summary.iloc[0]["v_avg"])
+            self.assertEqual([], jobs[0].pds_by_group_name["All"])
+            self.draw(jobs)
+
 
 if __name__ == "__main__":
     unittest.main()
