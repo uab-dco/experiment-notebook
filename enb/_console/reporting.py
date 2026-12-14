@@ -132,6 +132,8 @@ class ProgressSnapshot:
     summary: list
     #: The rows computed so far by each host (if `watch_summary` was called), see :attr:`TableProgress.node_rows`
     node_rows: list = dataclasses.field(default_factory=list)
+    #: With ray, rows that wait until the memory of their node allows them to start (not among the running jobs)
+    waiting_rows: int = 0
 
 
 class Reporter:
@@ -339,6 +341,8 @@ class TableProgress:
         self.max_jobs = cpu_limit if cpu_limit and cpu_limit > 0 else (os.cpu_count() or 1)
         self._max_jobs_checked_at = 0
         self.running_jobs = 0
+        #: With ray, rows that hold a CPU but wait until the memory of their node allows them to start
+        self.waiting_rows = 0
         self._activity = None  # (Status, detail) while the main process is busy with a step
         #: What the RAM dispatcher knows (see :func:`enb.tables._ram_budget.dispatch_within_budget`)
         self.calibration = {}
@@ -405,14 +409,22 @@ class TableProgress:
 
     def update_running_jobs(self, running_jobs: int) -> None:
         """Set the number of jobs (rows being computed) that are running at this moment. It is capped to the number of
-        jobs that can run at the same time."""
+        jobs that can run at the same time. Those that wait for memory (see `waiting_rows`) are not counted."""
         self._refresh_max_jobs()
         now = time.monotonic()
         self._job_seconds, self._jobs_changed_at = self._total_job_seconds(now), now
-        self.running_jobs = max(0, min(self.max_jobs, running_jobs))
+        self.waiting_rows = self._count_waiting_rows() if running_jobs > 0 else 0
+        self.running_jobs = max(0, min(self.max_jobs, running_jobs) - self.waiting_rows)
         if not self.running_jobs:
             self.calibration.pop("hold", None)  # nothing is held back if nothing runs
         self._notify("on_change")
+
+    def _count_waiting_rows(self) -> int:
+        """The rows waiting for memory in this machine and in the remote nodes of a ray cluster."""
+        if not enb.config.options.ram_gate or not enb.parallel._ray.is_ray_enabled():
+            return 0
+        return enb.tables._ram_gate.waiting_count() \
+            + sum(node.get("waiting") or 0 for node in self._nodes if not node.get("head"))
 
     def _total_job_seconds(self, now: float) -> float:
         return self._job_seconds + self.running_jobs * (now - self._jobs_changed_at)
@@ -512,6 +524,8 @@ class TableProgress:
         - `state`: one of enb.parallel._ray.NODE_STATES ("connecting", "joining", "joined", "down", "error"), `since`
           (seconds since the epoch, or None), `error` (the last one, or None) and `next_retry` (when it is tried again,
           or None). The head is always "joined".
+        - `waiting` (rows that have a CPU but wait until the memory of the node allows them to start, part of
+          `running`).
         - `cpus`, `running` (jobs), `cpu` (fraction, or None) and `usage` (see :func:`system_usage`, or None), as ray
           sees them now: 0 and None if ray does not have the node.
         - `datasets`: the filter of the dataset entries that the node may run (a regular expression or `cohort:` list;
@@ -634,7 +648,8 @@ class TableProgress:
                     continue  # it is not in the cluster: that time is not part of its averages
                 key = None if node["head"] else node["name"]
                 use = self._host_use.setdefault(key, _HostUse(node["name"], node["head"]))
-                use.add(seconds, node["running"] * seconds, node["cpus"], node.get("cpu"), node.get("usage"))
+                computing = max(0, node["running"] - (node.get("waiting") or 0))
+                use.add(seconds, computing * seconds, node["cpus"], node.get("cpu"), node.get("usage"))
         else:
             use = self._host_use.setdefault(None, _HostUse(socket.gethostname(), True))
             # a reading of less than a second after the first one measures nothing
@@ -685,7 +700,8 @@ class TableProgress:
             table_name=self.table.__class__.__name__, row_count=self.row_count, completed_rows=self.completed_rows,
             completed_chunks=self.completed_chunks, chunk_count=self.chunk_count, running_jobs=self.running_jobs,
             max_jobs=self.max_jobs, status=None if status is None else status.value,
-            status_detail=self.status_detail, rows_per_second=self.speed, remaining_seconds=self.time_remaining,
+            status_detail=self.status_detail, waiting_rows=self.waiting_rows, rows_per_second=self.speed,
+            remaining_seconds=self.time_remaining,
             elapsed_seconds=self.elapsed, finished=self.finished, ram_scale=self.ram_scale,
             ram_reserved=self.ram_reserved, usage=self.host_usage(), nodes=[dict(node) for node in self.nodes],
             summary=self.summary, node_rows=self.node_rows)
@@ -778,8 +794,11 @@ def cpu_usage(now: float | None = None, on_ray_node: bool = False) -> float | No
 
 def node_sample(disk_path: str = "/tmp") -> dict[str, Any]:
     """What a ray node reports to the head for the progress panel: the CPU used by the workers (a fraction of the
-    capacity of the machine) and the usage of the memory and of the disk of `disk_path` (see `system_usage`)."""
-    return dict(cpu=cpu_usage(on_ray_node=True), usage=system_usage(disk_path))
+    capacity of the machine), the usage of the memory and of the disk of `disk_path` (see `system_usage`) and the rows
+    that wait for memory."""
+    import enb.tables._ram_gate  # pylint: disable=import-outside-toplevel,redefined-outer-name,reimported
+    return dict(cpu=cpu_usage(on_ray_node=True), usage=system_usage(disk_path),
+                waiting=enb.tables._ram_gate.waiting_count())
 
 
 def _get_node_monitor_class():
@@ -813,7 +832,7 @@ def merge_nodes(snapshot: list[dict[str, Any]], states: list[dict[str, Any]]) ->
         for state in states:
             node = others.get(state["ip"])
             merged = dict(node or dict(node_id=None, ip=state["ip"], hostname=None, head=False, cpus=0, running=0,
-                                       cpu=None, usage=None), **state)
+                                       cpu=None, usage=None, waiting=0), **state)
             if node is None and merged["state"] == enb.parallel._ray.NODE_JOINED:
                 merged["state"] = enb.parallel._ray.NODE_JOINING
             nodes.append(merged)
@@ -830,7 +849,7 @@ def read_nodes() -> list[dict[str, Any]]:
     if not snapshot:
         return []
     for node in snapshot:
-        node.update(cpu=None, usage=None)
+        node.update(cpu=None, usage=None, waiting=0)
     nodes = merge_nodes(snapshot, enb.parallel._ray.cluster_node_states())
     for node in nodes:
         node.update(rows=0, failed_rows=0, row_seconds=None)
@@ -879,10 +898,10 @@ class _NodesThread(threading.Thread):
         stats = self.remote_stats([node for node in snapshot if not node["head"]])
         for node in snapshot:
             if node["head"]:
-                node.update(cpu=cpu_usage(), usage=system_usage())
+                node.update(cpu=cpu_usage(), usage=system_usage(), waiting=enb.tables._ram_gate.waiting_count())
             else:
                 sample = stats.get(node["ip"]) or {}
-                node.update(cpu=sample.get("cpu"), usage=sample.get("usage"))
+                node.update(cpu=sample.get("cpu"), usage=sample.get("usage"), waiting=sample.get("waiting", 0))
         return merge_nodes(snapshot, states)
 
     @staticmethod

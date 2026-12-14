@@ -681,7 +681,7 @@ def summary_line(tracker: ConsoleReporter, name: str | None, entry: Mapping[str,
 def host_line(tracker: ConsoleReporter, name: str | None, running: int, allowed: int, usage: Mapping[str, Any] | None,
               width: int, indent: int = 0, status: reporting.Status | None = None, detail: str | None = None,
               ram_reserved: float | None = None, ram_scale: float | None = None,
-              rows: tuple[int, int] | None = None) -> str:
+              rows: tuple[int, int] | None = None, waiting: int = 0) -> str:
     """The line of a host: the bars of its jobs (the CPUs in use over the CPUs it has), CPU, RAM, swap and disk (see
     `usage_bars`; the last ones are dropped if the line is narrow). With several hosts (`name` is not None), the line
     starts with the name of the host. With a `status` (see :class:`enb._console.reporting.Status`) its text takes the place of the
@@ -689,7 +689,9 @@ def host_line(tracker: ConsoleReporter, name: str | None, running: int, allowed:
     RAM_FULL and RAM_LOW are not written: the count is kept, to show how many jobs the RAM allows.
     `ram_scale` is the RAM scale of the dispatcher, shown in the label of the RAM bar as `RAM (x4.4): 40%`.
     `ram_reserved` is the fraction of the RAM that may not be used, tinted at the right end of the RAM bar.
-    `rows` is (rows computed by the host, by all the hosts), shown in a last bar, or None for no such bar."""
+    `rows` is (rows computed by the host, by all the hosts), shown in a last bar, or None for no such bar.
+    `waiting` is the number of rows that wait until the memory of the host allows them to start (not part of
+    `running`): if there are any, the CPU bar says so."""
     line = " " * indent
     rest = width - indent
     if rest >= 6:
@@ -699,6 +701,10 @@ def host_line(tracker: ConsoleReporter, name: str | None, running: int, allowed:
             labels["jobs"] = f" {status} "
             if detail:
                 labels["cpu"] = f" CPU: {'-' if cpu is None else f'{100 * cpu:.0f}%'} | {status} {detail} "
+        if waiting and "cpu" not in labels:
+            figure = "-" if cpu is None else f"{100 * cpu:.0f}%"
+            labels["cpu"] = [f" CPU: {figure} | {waiting} waiting for RAM ", f" CPU: {figure} | {waiting} waiting ",
+                             f" {waiting} waiting "]
         total, used = (usage or {}).get("ram_total"), (usage or {}).get("ram_used")
         if ram_scale is not None:
             figure = "-" if used is None or not total else f"{100 * min(1.0, used / total):.0f}%"
@@ -735,10 +741,15 @@ class _JobsProgressColumn(_ProgressTextColumn):
         head = next((node for node in progress.nodes if node["head"]), None) if len(progress.nodes) > 1 else None
         running, allowed = (head["running"], head["cpus"]) if head else (progress.running_jobs, progress.max_jobs)
         usage = dict(head.get("usage") or {}, cpu=head.get("cpu")) if head else progress.host_usage()
+        if head:
+            waiting = head.get("waiting") or 0
+            running = max(0, running - waiting)
+        else:
+            waiting = progress.waiting_rows
         return host_line(tracker, head["name"] if head else None, running, allowed, usage, width,
                          status=progress.status, detail=progress.status_detail,
                          ram_reserved=progress.ram_reserved, ram_scale=None if head else progress.ram_scale,
-                         rows=tracker.row_counts())
+                         rows=tracker.row_counts(), waiting=waiting)
 
 
 class _RowProgressBar(_ProgressTextColumn):
@@ -820,7 +831,8 @@ def node_note(tracker: ConsoleReporter, node: Mapping[str, Any], width: int, ind
 
 
 class _WithSeveralHosts:
-    """Show `renderable` only while there are lines for several hosts (the nodes of a ray cluster)."""
+    """Show `renderable` only while there are lines for several hosts (the nodes of a ray cluster), or while rows wait
+    for memory (which that line tells)."""
 
     def __init__(self, progress: reporting.TableProgress, renderable: rich.console.RenderableType) -> None:
         self.progress = progress
@@ -828,7 +840,7 @@ class _WithSeveralHosts:
 
     def __rich_console__(self, console: rich.console.Console,
                          options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
-        if len(self.progress.nodes) > 1:
+        if len(self.progress.nodes) > 1 or (self.progress.waiting_rows and not self.progress.stopped):
             yield self.renderable
 
 
@@ -859,9 +871,10 @@ class _NodeBlocks:
             if entry is not None:
                 bars = summary_line(tracker, entry["name"], entry, width, indent=indent)
             elif node["cpus"] or node.get("state", "joined") == "joined":
-                bars = host_line(tracker, node["name"], node["running"], node["cpus"],
+                waiting = node.get("waiting") or 0
+                bars = host_line(tracker, node["name"], max(0, node["running"] - waiting), node["cpus"],
                                  dict(node.get("usage") or {}, cpu=node.get("cpu")), width, indent=indent,
-                                 rows=tracker.row_counts(node["name"], head=False))
+                                 rows=tracker.row_counts(node["name"], head=False), waiting=waiting)
             if bars is not None:
                 lines += bars.split("\n")
             if node.get("state", "joined") != "joined" or node.get("error"):

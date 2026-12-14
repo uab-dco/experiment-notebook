@@ -486,5 +486,40 @@ class TestRows(GateCase):
         self.assertLess(seconds, 0.4)
 
 
+class TestProgress(unittest.TestCase):
+    def test_waiting_rows_are_not_counted_as_running(self):
+        progress = enb._console.reporting.TableProgress(Numbers(index="index", persist=False), row_count=10,
+                                                        chunk_size=None)
+        progress.max_jobs = 12
+        progress._max_jobs_checked_at = time.time() + 100
+        with option("ram_gate", True), \
+                mock.patch.object(enb.parallel._ray, "is_ray_enabled", return_value=True), \
+                mock.patch.object(ram_gate, "waiting_count", return_value=9):
+            progress.update_running_jobs(40)
+            self.assertEqual((3, 9), (progress.running_jobs, progress.waiting_rows))
+            progress.nodes = [dict(head=True, waiting=9), dict(head=False, waiting=2)]
+            progress.update_running_jobs(40)
+            self.assertEqual((1, 11), (progress.running_jobs, progress.waiting_rows))
+            progress.nodes = []
+            self.assertEqual(11, progress.snapshot().waiting_rows)
+            progress.update_running_jobs(0)
+            self.assertEqual((0, 0), (progress.running_jobs, progress.waiting_rows))
+        progress.update_running_jobs(5)  # without ray, nothing waits there
+        self.assertEqual((5, 0), (progress.running_jobs, progress.waiting_rows))
+
+    def test_the_line_of_a_host_tells_how_many_rows_wait(self):
+        import rich.text
+        from test_progress import new_box
+        tracker = new_box(10)
+        for width, label in ((160, "CPU: 50% | 9 waiting for RAM"), (100, "9 waiting")):
+            line = rich.text.Text.from_markup(enb._console.progress.host_line(
+                tracker, None, 3, 12, dict(cpu=0.5), width, waiting=9)).plain
+            self.assertIn(label, line)
+            self.assertIn("Jobs: 3/12", line)
+        line = rich.text.Text.from_markup(enb._console.progress.host_line(
+            tracker, None, 3, 12, dict(cpu=0.5), 160)).plain
+        self.assertNotIn("waiting", line)
+
+
 if __name__ == '__main__':
     unittest.main()

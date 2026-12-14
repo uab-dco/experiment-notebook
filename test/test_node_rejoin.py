@@ -732,7 +732,7 @@ class TestNodeData(BoxTest):
         nodes = self.poll(self.box(), self.SNAPSHOT, self.STATES)
         self.assertEqual(["host-a", "node-b", "node-c"], [node["name"] for node in nodes])
         keys = {"name", "head", "ip", "state", "since", "error", "next_retry", "cpus", "running", "cpu", "usage",
-                "rows", "failed_rows", "row_seconds", "node_id", "hostname", "datasets"}
+                "rows", "failed_rows", "row_seconds", "node_id", "hostname", "datasets", "waiting"}
         for node in nodes:
             self.assertEqual(keys, set(node))
             self.assertEqual(".*", node["datasets"])  # no filter: all the datasets
