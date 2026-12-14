@@ -127,8 +127,8 @@ lists the computers: CPUs, state and which part of the datasets each one may run
     │ computing    20 CPUs · RAM 90% · cohort all                      │
     ├─ cluster · 3 of 3 machines · 32 CPUs ────────────────────────────┤
     │ node-a       20 CPUs    head       all datasets                │
-    │ 198.51.100.1      4 CPUs    joined     7 dataset groups            │
-    │ 198.51.100.4      8 CPUs    joined     6 dataset groups            │
+    │ 192.0.2.11      4 CPUs    joined     7 dataset groups            │
+    │ 192.0.2.14      8 CPUs    joined     6 dataset groups            │
     ╰──────────────────────────────────────────────────────────────────╯
 
 The title is the stage, and a ``…`` in the outputs stands for the folder with its name. Lines for the project folder,

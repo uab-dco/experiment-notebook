@@ -31,11 +31,11 @@ MOCKUP = """\
 │ computing    20 CPUs · RAM 0% · cohort all                       │
 ├─ cluster · 3 of 3 machines · 32 CPUs ────────────────────────────┤
 │ head-host      20 CPUs    head       all datasets                │
-│ 198.51.100.1      4 CPUs    joined     7 dataset groups            │
-│ 198.51.100.4      8 CPUs    joined     6 dataset groups            │
+│ 192.0.2.11      4 CPUs    joined     7 dataset groups            │
+│ 192.0.2.14      8 CPUs    joined     6 dataset groups            │
 ╰──────────────────────────────────────────────────────────────────╯"""
 
-FILTERS = [dict(node_ip="198.51.100.1", pattern="a|b|c|d|e|f|g"), dict(node_ip="198.51.100.4", pattern="h|i|j|k|l|m")]
+FILTERS = [dict(node_ip="192.0.2.11", pattern="a|b|c|d|e|f|g"), dict(node_ip="192.0.2.14", pattern="h|i|j|k|l|m")]
 
 
 def settings_data(**changes):
@@ -50,9 +50,9 @@ def settings_data(**changes):
 
 
 def ray_snapshot():
-    return [dict(node_id="h", ip="198.51.100.3", hostname="head-host", name="head-host", head=True, cpus=20, running=0),
-            dict(node_id="a", ip="198.51.100.1", hostname="a", name="198.51.100.1", head=False, cpus=4, running=0),
-            dict(node_id="b", ip="198.51.100.4", hostname="b", name="198.51.100.4", head=False, cpus=8, running=0)]
+    return [dict(node_id="h", ip="192.0.2.13", hostname="head-host", name="head-host", head=True, cpus=20, running=0),
+            dict(node_id="a", ip="192.0.2.11", hostname="a", name="192.0.2.11", head=False, cpus=4, running=0),
+            dict(node_id="b", ip="192.0.2.14", hostname="b", name="192.0.2.14", head=False, cpus=8, running=0)]
 
 
 def node_states(**changes):
@@ -101,7 +101,7 @@ class TestStartupBox(unittest.TestCase):
         self.assertEqual(MOCKUP, boxes.box_text(data, width=68))
 
     def test_the_floor_of_each_machine(self):
-        floors = {enb.parallel._ray.CLUSTER_RAM_FLOORS_VARIABLE: json.dumps({"198.51.100.3": 0.15, "198.51.100.1": 0})}
+        floors = {enb.parallel._ray.CLUSTER_RAM_FLOORS_VARIABLE: json.dumps({"192.0.2.13": 0.15, "192.0.2.11": 0})}
         settings = settings_data()
         for ram_fraction, others in ((0, "no RAM floor"), (0.9, "RAM floor 10%")):
             with with_filters(), mock.patch.dict(os.environ, floors), option("ram_fraction", ram_fraction), \
@@ -174,7 +174,7 @@ class TestShowOnce(RecorderCase):
         data = json.loads(json.dumps(message.data))  # plain values only
         self.assertEqual("startup", data["kind"])
         self.assertEqual(data["settings"], json.loads(json.dumps(enb.settings().as_dict())))
-        self.assertEqual(["head-host", "198.51.100.1", "198.51.100.4"], [node["name"] for node in data["nodes"]])
+        self.assertEqual(["head-host", "192.0.2.11", "192.0.2.14"], [node["name"] for node in data["nodes"]])
         self.assertEqual(message.text, boxes.box_text(message.data))
         self.assertIn("32 CPUs", message.text)
 
