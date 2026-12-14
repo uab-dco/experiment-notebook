@@ -214,6 +214,7 @@ class _RowMemorySampler:
         self.peak = None
         self.total = 0  # sum and number of the samples taken while the current row runs
         self.samples = 0
+        self.on_sample = None  # told the peak of the current row above the memory of the idle worker
         self._lock = threading.Lock()
         threading.Thread(target=self._run, daemon=True, name="enb-row-memory").start()
 
@@ -226,20 +227,26 @@ class _RowMemorySampler:
 
     def _sample(self, started: float, periodic: bool = False) -> int:
         size = process_tree_memory(self.pid)
+        on_sample, needed = None, 0
         with self._lock:
             if self.started == started:
                 self.peak = max(self.peak or 0, size)
                 if periodic:
                     self.total += size
                     self.samples += 1
+                    on_sample, needed = self.on_sample, max(0, self.peak - self.idle)
+        if on_sample is not None:
+            on_sample(needed)
         return size
 
-    def row_started(self) -> None:
-        """Call right before computing a row."""
+    def row_started(self, on_sample: Callable[[float], object] | None = None) -> None:
+        """Call right before computing a row. `on_sample`, if given, is called from the sampling thread with the RAM
+        that the row has needed so far."""
         if self.idle is None:
             self.idle = process_tree_memory(self.pid)
         with self._lock:
             self.peak, self.total, self.samples = None, 0, 0
+            self.on_sample = on_sample
             self.started = time.time()
 
     def row_finished(self, release: Callable[[], bool] | None = None) -> dict[str, float]:
@@ -285,16 +292,17 @@ def row_origin(result: object) -> tuple[tuple[str, str, str] | None, float | Non
     return attributes.get(ORIGIN_ATTRIBUTE, (None, None))
 
 
-def run_measured(compute: Callable[[], T]) -> T:
+def run_measured(compute: Callable[[], T], on_memory: Callable[[float], object] | None = None) -> T:
     """Return `compute()`, the result of a row, with the node that computed it and the time it took (see `row_origin`),
     and the RAM that computing it needed in its attributes (see
     `_RowMemorySampler.row_finished`), which are read by `dispatch_within_budget`. What the row needs and does not
     keep, e.g., its own copy of the table, should be created within `compute`. After the row, the memory that the
-    worker freed is returned to the operating system (see :func:`enb._misc.release_free_memory`)."""
+    worker freed is returned to the operating system (see :func:`enb._misc.release_free_memory`). `on_memory` is
+    called now and then with the RAM needed so far (see `_RowMemorySampler.row_started`)."""
     sampler = sys.__dict__.get(SAMPLER_ATTRIBUTE)
     if sampler is None or sampler.pid != os.getpid():
         sampler = sys.__dict__[SAMPLER_ATTRIBUTE] = _RowMemorySampler()
-    sampler.row_started()
+    sampler.row_started(on_memory)
     started = time.perf_counter()
     try:
         result = compute()
