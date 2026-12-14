@@ -15,9 +15,9 @@ rows are admitted one at a time:
   own RAM: see :func:`_machine_headroom`.
 - What a row needs is estimated like with the local pool (:class:`enb.tables._ram_budget.MemoryModel`) from the rows
   that finished in the node, and from the peaks of the running ones of its kind.
-- A row of a kind (and input size) that no finished row had is not known well: no other one starts until
-  SETTLE_SECONDS after it did (or it ends), so that its memory is seen, and only a few such rows run at once, a number
-  that doubles every RAMP_SECONDS.
+- Few rows run at once until what they need is known, a number that only grows with what is learned (see
+  `_warmed_up`): rows may allocate their memory long after they start. A row of a kind (and input size) that no
+  finished row had also waits SETTLE_SECONDS after another such row started.
 
 A waiting row holds the CPU that ray gave it. So that rows that can run are not kept out, one that has waited for
 :func:`patience` seconds gives up (:class:`RowDeferred`), and the head starts it again (see :func:`wait_for_rows`):
@@ -36,6 +36,7 @@ __since__ = "2026/12/14"
 from typing import TYPE_CHECKING
 import contextlib
 import json
+import math
 import os
 import random
 import stat
@@ -64,6 +65,10 @@ SHM_DIR = "/dev/shm"
 SIMILAR_SIZE_RATIO = 2.0
 #: A running row writes its peak again when it grows by this much
 PEAK_STEP_BYTES = 2 ** 20
+#: The memory of a running row is growing if it grew by GROWTH_BYTES, or by GROWTH_FRACTION of what it held if that is
+#: more, within the last enb.tables._ram_budget.RAMP_SECONDS. A row is steady after that long without growing so
+GROWTH_BYTES = 64 * 2 ** 20
+GROWTH_FRACTION = 0.02
 #: Files with what was learned in previous runs are removed after this many seconds
 OLD_WEIGHTS_SECONDS = 7 * 24 * 3600
 #: Seconds that a row waits before it is handed back to the head the first time; it doubles every time, up to
@@ -260,6 +265,7 @@ def _load_model(folder: str, run: str) -> _ram_budget.MemoryModel:
     """What the rows that finished in this node in this run needed."""
     model = _ram_budget.MemoryModel()
     data = _read_json(_weights_path(folder, run))
+    model.finished.update(data.get("finished", {}))
     for kind, classes in data.get("keys", {}).items():
         model.keys[kind] = {int(size_class): tuple(point) for size_class, point in classes.items()}
     model._first_rows.update((kind, size_class) for kind, size_class in data.get("first", []))
@@ -270,8 +276,54 @@ def _save_model(folder: str, run: str, model: _ram_budget.MemoryModel) -> None:
     """Write the model of a run. Call with the folder locked."""
     path = _weights_path(folder, run)
     with open(path + ".tmp", "w") as weights_file:
-        json.dump(dict(keys=model.keys, first=list(model._first_rows)), weights_file)
+        json.dump(dict(keys=model.keys, first=list(model._first_rows), finished=model.finished), weights_file)
     os.replace(path + ".tmp", path)
+
+
+def _warmed_up(request: dict[str, Any], known: bool, finished: int,
+               running: Sequence[tuple[dict[str, Any], bool]], now: float) -> bool:
+    """True if enough is known about the rows that run in the node for one more row of this request to start, whatever
+    memory is free: what rows that have just started use says little about what they will need.
+
+    The rows that count are those of the kind of the new row, if a row like it finished (`known`), else all those of
+    kinds not measured yet. PROBING_ROWS of them may always run, twice as many for every row of the kind that finished
+    (`finished`). More than that start only while none of them is growing RAMP_SECONDS after it started (see
+    GROWTH_BYTES), and then:
+
+    - at most twice as many as are steady (RAMP_SECONDS without growing), and
+    - at most a number that doubles each time the oldest one has run twice as long: PROBING_ROWS times 2 after
+      RAMP_SECONDS, times 4 after 3 * RAMP_SECONDS, times 8 after 7 * RAMP_SECONDS, ... so that rows that need little
+      memory fill the CPUs without any of them finishing, but the later their memory grows, the more likely it is seen
+      before there are many of them.
+
+    A kind without any row running may also have one, while fewer than twice PROBING_ROWS rows of unknown kinds run, so
+    that its rows are not all held by those of other kinds.
+
+    :param running: (row, True if rows like it finished) of the rows that run in the node.
+    """
+    def same_kind(row: dict[str, Any]) -> bool:
+        return row["run"] == request["run"] and row["kind"] == request["kind"]
+
+    if known:
+        cohort = [row for row, _ in running if same_kind(row)]
+        allowed = _ram_budget.PROBING_ROWS * 2 ** min(20, finished)
+    else:
+        cohort = [row for row, measured in running if not measured]
+        allowed = _ram_budget.PROBING_ROWS
+        if len(cohort) < 2 * _ram_budget.PROBING_ROWS and not any(map(same_kind, cohort)):
+            return True
+    if len(cohort) < allowed:
+        return True
+    steady, oldest = 0, 0.0
+    for row in cohort:
+        age = now - row["started"]
+        oldest = max(oldest, age)
+        if now - row.get("grew", row["started"]) >= _ram_budget.RAMP_SECONDS:
+            steady += 1
+        elif age >= _ram_budget.RAMP_SECONDS:
+            return False  # its memory keeps growing long after it started
+    doublings = int(math.log2(1 + oldest / _ram_budget.RAMP_SECONDS))
+    return len(cohort) < min(2 * steady, _ram_budget.PROBING_ROWS * 2 ** min(20, doublings))
 
 
 class Ticket:
@@ -294,6 +346,8 @@ class Ticket:
         self.footprint, self.first = None, False
         self._started = 0.0
         self._peak = 0
+        #: The peak when the memory of the row last grew (see GROWTH_BYTES), and when that was
+        self._mark, self._grew = 0, 0.0
         #: Held while the file of the row is changed: the thread that measures the row writes in it too
         self._lock = threading.Lock()
         _prepare(self.folder)
@@ -309,7 +363,7 @@ class Ticket:
 
     def _write(self) -> None:
         """Write what the other rows need to know of this one. Call with the folder locked."""
-        data = json.dumps(dict(started=self._started, peak=self._peak, kind=self.request["kind"],
+        data = json.dumps(dict(started=self._started, grew=self._grew, peak=self._peak, kind=self.request["kind"],
                                size=self.request["size"], run=self.request["run"],
                                min_scale=self.request["min_scale"])).encode()
         os.ftruncate(self.descriptor, 0)
@@ -324,7 +378,7 @@ class Ticket:
                 reason = self._why_not(running)
                 if reason:
                     return reason
-            self._started = time.monotonic()
+            self._started = self._grew = time.monotonic()
             self._write()
             new_path = self.path[:-len(_WAITING)] + _RUNNING
             os.rename(self.path, new_path)
@@ -348,10 +402,13 @@ class Ticket:
                 models[run] = _load_model(self.folder, run)
             kind, size = row["kind"], row["size"]
             expected = models[run].estimate(kind, size, row["min_scale"])
-            # What the running rows of its kind use so far
+            # What the running rows of its kind use so far: in proportion to the input, for a bigger one than any that
+            # finished. Else what finished rows needed already says how it grows with the input
+            proportional = not models[run].covers(kind, size)
             for other in running:
                 if other["run"] == run and other["kind"] == kind and size <= SIMILAR_SIZE_RATIO * other["size"] + 1:
-                    expected = max(expected, other["peak"] * (max(1.0, size / other["size"]) if other["size"] else 1))
+                    scale = max(1.0, size / other["size"]) if proportional and other["size"] else 1.0
+                    expected = max(expected, other["peak"] * scale)
             return expected, models[run].is_measured(kind, size)
 
         needed, known = estimate(self.request)
@@ -363,11 +420,10 @@ class Ticket:
             # measured kinds do not hold the others: what they need is kept free for them, see below)
             if any(not measured and now - row["started"] < SETTLE_SECONDS for row, _, measured in rows):
                 return "turn"
-            if not known:
-                unmeasured = [row["started"] for row, _, measured in rows if not measured]
-                if unmeasured and len(unmeasured) >= _ram_budget.PROBING_ROWS * 2 ** max(0, min(
-                        20, int((now - min(unmeasured)) / _ram_budget.RAMP_SECONDS))):
-                    return "turn"
+            run, kind = self.request["run"], self.request["kind"]
+            if not _warmed_up(self.request, known, models[run].finished.get(kind, 0),
+                              [(row, measured) for row, _, measured in rows], now):
+                return "turn"
             # What this row and the running ones have not allocated yet. The margin of the estimates is for this row
             # only: a running one that reached what its kind needed has nothing more to take
             expected = needed + sum(max(0.0, need / _ram_budget.ESTIMATE_MARGIN - row["peak"])
@@ -387,6 +443,8 @@ class Ticket:
             if self.descriptor is None or peak < self._peak + PEAK_STEP_BYTES or os.getpid() != self.pid:
                 return
             self._peak = peak
+            if peak >= self._mark + max(GROWTH_BYTES, GROWTH_FRACTION * self._mark):
+                self._mark, self._grew = peak, time.monotonic()
             with contextlib.suppress(OSError), _locked(self.folder):
                 self._write()
 
@@ -437,7 +495,8 @@ class Ticket:
             if counted:
                 with self._lock, contextlib.suppress(OSError), _locked(self.folder):
                     self._create(_RUNNING)
-                    self._started = 0.0
+                    # Its memory has been seen: other rows need not wait SETTLE_SECONDS for it
+                    self._started = min(self._started, time.monotonic() - SETTLE_SECONDS)
                     self._write()
 
 

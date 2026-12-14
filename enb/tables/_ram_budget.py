@@ -350,6 +350,7 @@ class MemoryModel:
     def __init__(self) -> None:
         #: key -> {power-of-two size class: (largest input size, largest footprint)}
         self.keys = {}
+        self.finished = {}  # key -> number of rows of that key that were observed
         self._fits = {}  # key -> what `_fit` computes, until a new measurement of that key
         self._first_rows = set()  # (key, size class) only measured by first rows of workers
         self._typical_ratios = {}  # (key, size class) -> average ratio of typical to peak RAM of its rows
@@ -365,6 +366,7 @@ class MemoryModel:
         worker keeps from then on, so it only counts while no other row of its kind and size needed memory.
         Return True if that changed how much RAM rows are known to need."""
         size_class = self._size_class(size)
+        self.finished[key] = self.finished.get(key, 0) + 1
         classes = self.keys.setdefault(key, {})
         previous = classes.get(size_class)
         if typical is not None and footprint > 0:
@@ -425,6 +427,11 @@ class MemoryModel:
         """True if a row of this kind with an input at least half as big already finished."""
         fit = self._fit(key)
         return fit is not None and fit[0][-1] >= size / 2
+
+    def covers(self, key: Hashable, size: float) -> bool:
+        """True if a row of this kind with an input at least as big already finished (1% smaller counts)."""
+        fit = self._fit(key)
+        return fit is not None and fit[0][-1] * 1.01 >= size
 
     def estimate(self, key: Hashable, size: float, min_scale: float = 1.0) -> float:
         """RAM in bytes that a row of the given key and input size is expected to need, at least `min_scale * size`."""

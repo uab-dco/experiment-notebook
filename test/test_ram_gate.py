@@ -149,20 +149,6 @@ class TestAdmission(GateCase):
             self.assertIsNone(self.ticket(kind="light").try_admit())
         self.assertIsNone(self.ticket(kind="heavy").try_admit())
 
-    def test_few_rows_of_an_unknown_kind_run_at_once_and_more_as_time_passes(self):
-        running = [self.ticket() for _ in range(5)]
-        self.assertIsNone(running[0].try_admit())
-        with self.later(3):
-            self.assertIsNone(running[1].try_admit())
-        with self.later(6):
-            self.assertEqual("turn", running[2].try_admit())  # two of them already
-        with self.later(enb.tables._ram_budget.RAMP_SECONDS + 1):
-            self.assertIsNone(running[2].try_admit())
-        with self.later(enb.tables._ram_budget.RAMP_SECONDS + 4):
-            self.assertIsNone(running[3].try_admit())
-        with self.later(enb.tables._ram_budget.RAMP_SECONDS + 7):
-            self.assertEqual("turn", running[4].try_admit())  # four of them now
-
     def test_rows_that_need_no_memory_are_not_staggered(self):
         self.learn(0)
         for _ in range(12):
@@ -240,6 +226,120 @@ class TestAdmission(GateCase):
     def test_the_folder_is_private(self):
         self.ticket()
         self.assertEqual(0o700, os.stat(self.folder).st_mode & 0o777)
+
+
+class TestWarmUp(GateCase):
+    """How many rows run at once while what they need is not known (rows may allocate it long after they start)."""
+
+    def setUp(self):
+        super().setUp()
+        self.available = 1000 * GB  # only what is known about the rows holds them
+        self.start = time.monotonic()
+        self.running = []
+
+    def at(self, seconds):
+        """A context where the gate sees that many seconds since the start of the test."""
+        return mock.patch.object(ram_gate.time, "monotonic", return_value=self.start + seconds)
+
+    def admit(self, seconds, **kwargs):
+        """From this time on, start rows of this request one by one, SETTLE_SECONDS apart, while they may; return how
+        many run."""
+        while len(self.running) < 100:
+            with self.at(seconds):
+                ticket = self.ticket(**kwargs)
+                reason = ticket.try_admit()
+            if reason is not None:
+                ticket.release()
+                break
+            self.running.append(ticket)
+            seconds += ram_gate.SETTLE_SECONDS + 0.1
+        return len(self.running)
+
+    def grow(self, seconds, rows, peak):
+        with self.at(seconds):
+            for ticket in rows:
+                ticket.note_memory(peak)
+
+    def test_steady_rows_double_each_time_they_have_run_twice_as_long(self):
+        wait = enb.tables._ram_budget.RAMP_SECONDS
+        self.assertEqual(2, self.admit(0))
+        self.assertEqual(2, self.admit(wait - 5))
+        self.assertEqual(4, self.admit(wait + 3))
+        self.assertEqual(4, self.admit(3 * wait - 5))  # they are steady, but it is too soon
+        self.assertEqual(8, self.admit(3 * wait + 5))
+        self.assertEqual(8, self.admit(7 * wait - 20))
+        self.assertEqual(16, self.admit(7 * wait + 5))
+
+    def test_no_more_rows_start_while_the_memory_of_one_grows_long_after_it_started(self):
+        wait = enb.tables._ram_budget.RAMP_SECONDS
+        self.assertEqual(2, self.admit(0))
+        self.grow(2 * wait, self.running, GB)
+        self.assertEqual(2, self.admit(2 * wait + 1))
+        self.grow(10 * wait, self.running[:1], 2 * GB)
+        self.assertEqual(2, self.admit(10 * wait + 1))
+        self.assertGreater(self.admit(11 * wait + 1), 2)  # steady again
+
+    def test_a_little_growth_is_not_growth(self):
+        wait = enb.tables._ram_budget.RAMP_SECONDS
+        self.assertEqual(2, self.admit(0))
+        self.grow(1, self.running, GB)
+        for step in range(1, 4):
+            self.grow(step * wait, self.running, GB + step * MB)
+        self.assertEqual(4, self.admit(wait + 3))
+        self.assertEqual(8, self.admit(3 * wait + 5))
+
+    def test_the_rows_of_a_kind_double_with_each_one_that_finishes(self):
+        self.learn(GB)
+        self.assertEqual(4, self.admit(0))
+        self.learn(GB)
+        self.assertEqual(8, self.admit(20))
+        self.learn(GB)
+        self.assertEqual(16, self.admit(40))
+
+    def test_growing_rows_of_a_measured_kind_wait_for_more_finished_ones(self):
+        wait = enb.tables._ram_budget.RAMP_SECONDS
+        self.learn(GB)
+        self.assertEqual(4, self.admit(0))
+        self.grow(2 * wait, self.running[:1], GB)
+        self.assertEqual(4, self.admit(2 * wait + 1))
+        self.learn(GB)
+        self.assertEqual(8, self.admit(2 * wait + 2))
+
+    def test_what_is_free_still_limits_measured_rows(self):
+        for _ in range(10):
+            self.learn(3 * GB)
+        self.available = 12 * GB  # 10.4 above the floor: three rows of 3 GB and their margin
+        self.assertEqual(3, self.admit(0))
+
+    def test_a_kind_without_running_rows_is_not_held_by_the_others(self):
+        self.assertEqual(2, self.admit(0, kind="heavy"))
+        self.grow(100, self.running, GB)
+        self.assertEqual(3, self.admit(101, kind="second"))
+        self.assertEqual(4, self.admit(110, kind="third"))
+        self.assertEqual(4, self.admit(120, kind="fourth"))  # twice PROBING_ROWS at most
+
+    def test_a_running_row_does_not_scale_up_what_a_finished_bigger_row_needed(self):
+        self.learn(GB, size=200 * MB)
+        first = self.ticket(size=100 * MB)
+        self.assertIsNone(first.try_admit())
+        first.note_memory(4 * GB)
+        self.available = 1.6 * GB + 1.1 * 4 * GB  # the floor, and the estimate of 4 GB with its margin
+        with self.at(100):
+            self.assertIsNone(self.ticket(size=190 * MB).try_admit())  # not 1.9 times 4 GB
+
+    def test_a_running_row_scales_up_for_inputs_bigger_than_any_finished_one(self):
+        first = self.ticket(size=100 * MB)
+        self.assertIsNone(first.try_admit())
+        first.note_memory(4 * GB)
+        self.available = 1.6 * GB + 5 * GB
+        with self.at(100):
+            self.assertEqual("memory", self.ticket(size=190 * MB).try_admit())
+
+    def test_finished_rows_are_counted(self):
+        self.learn(GB)
+        self.learn(0)
+        with open(os.path.join(self.folder, "weights-run.json")) as weights_file:
+            self.assertEqual({"kind": 2}, json.load(weights_file)["finished"])
 
 
 class TestAdmitted(GateCase):
