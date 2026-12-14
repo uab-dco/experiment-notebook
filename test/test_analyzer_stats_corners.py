@@ -12,8 +12,9 @@ import pandas as pd
 
 from analyzer_stats import INF, NAN, AnalyzerStatsTest, column, elements, expected_statistics
 import enb
-from enb.analysis import (CDF, DictNumericAnalyzer, Histogram, Line, ScalarNumeric2DAnalyzer, ScalarNumeric3DAnalyzer,
-                          ScalarNumericAnalyzer, ScalarNumericJointAnalyzer, Scatter, TwoNumericAnalyzer)
+from enb.analysis import (CDF, Boxplot, DictNumericAnalyzer, Histogram, Line, MeanBars, ScalarNumeric2DAnalyzer,
+                          ScalarNumeric3DAnalyzer, ScalarNumericAnalyzer, ScalarNumericJointAnalyzer, Scatter,
+                          TwoNumericAnalyzer)
 
 
 class UnusualNamesInLegendsTest(AnalyzerStatsTest):
@@ -167,6 +168,37 @@ class ColormapWithoutPositionsTest(AnalyzerStatsTest):
             _, jobs = self.reduce(ScalarNumeric2DAnalyzer(), df, [("x", "y", "z")])
             matrix, = elements(jobs[0].pds_by_group_name["All"], "MatrixData")
             self.assertTrue(np.all(np.isnan(np.asarray(matrix.matrix_values, dtype=float))), name)
+            self.draw(jobs)
+
+class CellValuesWithoutDataTest(AnalyzerStatsTest):
+    """Plots of lists and dictionaries without any value, and of rows none of which has a group."""
+
+    def assertRefused(self, spec, cells):
+        with self.assertRaisesRegex(ValueError, "there is no value to plot", msg=f"{spec!r} {cells}"):
+            self.declared(spec, pd.DataFrame(dict(v=column(cells))))
+
+    def test_lists_and_dictionaries_without_values(self):
+        for cells in ([[]], [[], []], [[NAN]], [[NAN, NAN], [NAN]], [{}], [{"a": None}, {"a": NAN}]):
+            for spec in (MeanBars("v"), Boxplot("v")):
+                self.assertRefused(spec, cells)
+
+    def test_boxplot_of_only_infinite_values(self):
+        summary, jobs = self.declared(Boxplot("v"), pd.DataFrame(dict(v=column([[INF], [-INF]]))))
+        self.assertEqual(0, len(jobs[0].pds_by_group_name["All"]))
+        self.draw(jobs)
+
+    def test_no_row_has_a_group(self):
+        g = column([None, None])
+        lists = pd.DataFrame(dict(v=column([[1], [2]]), g=g))
+        texts = pd.DataFrame(dict(v=["a", "b"], g=g))
+        dictionaries = pd.DataFrame(dict(v=column([{"a": 1}, {"b": 2}]), g=g))
+        for spec, df in ((MeanBars("v", group_by="g"), lists), (Boxplot("v", group_by="g"), lists),
+                         (Histogram("v", group_by="g"), lists), (CDF("v", group_by="g"), lists),
+                         (Histogram("v", group_by="g"), texts), (Histogram("v", group_by="g", style="stacked"), texts),
+                         (Histogram("v", group_by="g", style="heatmap"), texts),
+                         (Histogram("v", group_by="g", mode="counts"), dictionaries)):
+            _, jobs = self.declared(spec, df)
+            self.assertEqual({}, jobs[0].pds_by_group_name, repr(spec))
             self.draw(jobs)
 
 

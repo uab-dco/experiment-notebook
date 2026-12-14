@@ -279,6 +279,8 @@ class CellValueAnalyzer(Analyzer):
         column, name = layout["columns"][0], _PLOT_NAMES[layout["mode"]]
         is_list = _inputs.column_kind(df[column], column, name) == LIST
         pairs = [pair for cell in df[column] for pair in _items(cell)]
+        if not pairs:
+            raise ValueError(f"{name} of {column!r}: there is no value to plot.")
         layout["value_kind"] = _scalar_kind([v for _, v in pairs], f"{name} of {column!r}: the value", accepted)
         layout["x_axis"] = _axis_of([k for k, _ in pairs], self._input_order, "keys")
         layout["x_kind"] = LIST if is_list else DICT
@@ -710,8 +712,9 @@ class CellValueAnalyzer(Analyzer):
                                          ("mean", mean), ("q3", quartiles[2]), ("max", high)):
                     figure.row(name, x_axis.names[x_axis.positions.index(position)], statistic, value)
         figure.series_title = "Statistic"
-        span = (max(everything) - min(everything)) or 1.0
-        figure.kwargs.update(y_min=min(everything) - 0.08 * span, y_max=max(everything) + 0.08 * span)
+        if everything:  # not if all values are infinite, or there is no group
+            span = (max(everything) - min(everything)) or 1.0
+            figure.kwargs.update(y_min=min(everything) - 0.08 * span, y_max=max(everything) + 0.08 * span)
         figure.series(pds)
 
     def _counts(self, layout: dict, group_df: pd.DataFrame) -> tuple[list[str], np.ndarray]:
@@ -776,6 +779,10 @@ class CellValueAnalyzer(Analyzer):
         column, counting, show, style = layout["columns"][0], layout["counting"], layout["show"], layout["style"]
         categories, edges = layout.get("categories"), layout.get("edges")
         per_key = counting in ("per_key", "nested")
+        if not groups:  # no row has a group: an empty figure, as the other plots make
+            figure.kwargs.update(global_x_label="", global_y_label=figure.labels[column])
+            figure.series({})
+            return
 
         matrices = {}
         for name, group_df in groups:
@@ -1052,7 +1059,7 @@ def _side_by_side(positions: Sequence[float], count: int) -> tuple[float, list[f
     """(width, offsets) of `count` bars or boxes side by side at each of the positions."""
     gaps = np.diff(sorted(set(positions)))
     gap = float(gaps.min()) if len(gaps) else 1.0
-    width = 0.8 * gap / count
+    width = 0.8 * gap / max(count, 1)  # no group if no row has one
     return width, [(i - (count - 1) / 2) * width for i in range(count)]
 
 
