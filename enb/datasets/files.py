@@ -298,18 +298,37 @@ class FileVersionTable(FilePropertiesTable):
 
         target_indices = target_indices if target_indices is not None \
             else self.get_default_target_indices()
-        target_indices = [tables.get_canonical_key_path(path) for path in target_indices]
+        # Looked at before the files are turned into a list
+        sources = tables._failures.incomplete_sources(target_indices)
         overwrite = overwrite if overwrite is not None else options.force
         fill = fill if fill is not None else not options.no_new_results
+        if sources and (fill or overwrite):
+            return self._not_computed(sources)
+        target_indices = [tables.get_canonical_key_path(path) for path in target_indices]
 
         # The original properties are computed and stored, but that table does not need to be loaded here
         if fill or overwrite:
             self.original_properties_table.fill(target_indices=target_indices)
+            self._note_rows_of_failed_originals(target_indices)
 
-        return FilePropertiesTable.get_df(
+        df = FilePropertiesTable.get_df(
             self,
             target_indices=target_indices, fill=fill, overwrite=overwrite, chunk_size=chunk_size,
             progress_tracker=progress_tracker)
+        return tables._failures.mark_incomplete(df, sources) if sources and df is not None else df
+
+    def _note_rows_of_failed_originals(self, target_indices: list[str]) -> None:
+        """The versions of the files whose original properties could not be computed fail too: they are not made."""
+        if not tables.has_failed_rows():
+            return
+        original = self.original_properties_table
+        original_locs = original._stored_locs(original._canonicalize_indices(target_indices))
+        for path, loc, original_loc in zip(target_indices,
+                                           self._stored_locs(self._canonicalize_indices(target_indices)),
+                                           original_locs):
+            if tables._failures.is_failed(original, original_loc):
+                tables._failures.note_failure(self, loc, path,
+                                              f"the row of {path} in {type(original).__name__} failed")
 
     @tables.column_function("original_file_path")
     def set_original_file_path(self, file_path: str, row: pd.Series) -> None:

@@ -58,25 +58,26 @@ class TestCellTypes(unittest.TestCase):
         second = DeclaredListTable(dataset=range(3)).get_df()
         self.assertEqual(list(first["x"]), list(second["x"]))
 
-    def test_int_and_str_in_one_column_is_refused(self):
+    def test_int_and_str_in_one_column_fails_the_rows_of_the_other_type(self):
         class MixedTable(enb.Table):
             def column_x(self, sample, row):
-                return sample if sample % 2 else str(sample)
+                return sample if sample % 4 else str(sample)
 
-        with self.assertRaises(ValueError) as cm:
-            MixedTable(dataset=range(4)).get_df()
-        message = str(cm.exception)
-        for part in ("MixedTable", "'x'", "int", "str"):
-            self.assertIn(part, message)
+        df = MixedTable(dataset=range(4)).get_df()
+        self.assertEqual(list(df["x"]), [1, 2, 3])
+        failed = enb.tables.failed_rows()
+        self.assertEqual([0], [f.index for f in failed])
+        for part in ("'x'", "str '0'", "a number"):
+            self.assertIn(part, failed[0].reason)
 
-    def test_bool_and_int_in_one_column_is_refused(self):
+    def test_bool_and_int_in_one_column_fails_the_rows_of_the_other_type(self):
         class BoolIntTable(enb.Table):
             def column_x(self, sample, row):
-                return True if sample % 2 else 3
+                return True if sample == 2 else 3
 
-        with self.assertRaises(ValueError) as cm:
-            BoolIntTable(dataset=range(4)).get_df()
-        self.assertIn("bool", str(cm.exception))
+        df = BoolIntTable(dataset=range(4)).get_df()
+        self.assertEqual(list(df["x"]), [3, 3, 3])
+        self.assertIn("bool True", enb.tables.failed_rows()[0].reason)
 
     def test_int_and_float_are_the_same_before_and_after_storing(self):
         class NumbersTable(enb.Table):

@@ -227,8 +227,9 @@ The states are:
 Failed rows
 +++++++++++
 
-A row fails when a column function raises an exception (or does not set its value), or when it is lost more than 3
-times within 12 hours. This is so with and without a cluster:
+A row fails when a column function raises an exception (or does not set its value), when a value has the wrong type
+for its column (see :ref:`sec_column_types`), or when it is lost more than 3 times within 12 hours. This is so with
+and without a cluster:
 
 - The other rows are computed, in all chunks, and every good row is saved.
 - The stage goes on computing its tables, but makes **no plots and no summaries** (their data would be incomplete and
@@ -236,8 +237,22 @@ times within 12 hours. This is so with and without a cluster:
 - The script ends with the list of failed rows and a failing exit status, so ``enb run`` stops before the next stage.
 - Running again computes only the failed rows.
 
-Note that a table computed from another one that has failed rows (e.g., one that averages it) is computed from the
-rows that there are: compute it again (``-f``) once the failed rows are fixed.
+A table that takes its input from a table with failed rows is not computed either: ``get_df`` returns an empty
+DataFrame, nothing is stored, and the end of the script lists those tables. Other tables are computed as usual. |enb|
+knows where an input comes from when it is:
+
+- the DataFrame that ``get_df`` or ``load_saved_df`` returned, or what pandas derives from it keeping its
+  ``attrs``: a selection of rows or columns, a column (``df["x"]``), a copy. This covers ``enb.SummaryTable(df)``,
+  ``dataset=`` and ``target_indices=`` (also the ``files`` of experiments);
+- the index of that DataFrame itself (``dataset=df.index``);
+- the file properties of an experiment, or the original properties of a ``FileVersionTable``: the rows of the files
+  that failed there fail too.
+
+It does **not** know it if the script builds the input in another way (``list(df.index)``, ``df[df.x > 0].index``,
+``df["x"].unique()``, a ``merge`` or ``groupby`` may also lose the mark), if a column function reads another table,
+or in a later run or another script that reads what is stored. Such a table is computed from the rows that there are:
+the end of the script lists the tables computed after the first failure, and you should compute again (``-f``) the
+ones that depend on an incomplete one. A script can ask ``enb.tables.has_failed_rows()``.
 
 Failures and stopping
 +++++++++++++++++++++
