@@ -110,8 +110,8 @@ class TestStartupBox(unittest.TestCase):
             text = boxes.box_text(dict(kind="startup", settings=settings, nodes=nodes), width=80)
             with self.subTest(ram_fraction=ram_fraction):
                 self.assertRegex(text, r"head-host +20 CPUs +head +RAM floor 15% +all datasets")
-                self.assertRegex(text, r"10\.46\.64\.1 +4 CPUs +joined +RAM floor 0% +7 dataset groups")
-                self.assertRegex(text, rf"10\.46\.64\.4 +8 CPUs +joined +{others} +6 dataset groups")
+                self.assertRegex(text, r"192\.0\.2\.11 +4 CPUs +joined +RAM floor 0% +7 dataset groups")
+                self.assertRegex(text, rf"192\.0\.2\.14 +8 CPUs +joined +{others} +6 dataset groups")
 
     def test_without_a_cluster_there_is_no_cluster_section(self):
         settings = settings_data(computing=dict(cpu_limit=20, ram_fraction=0, cluster="none"))
@@ -133,7 +133,7 @@ class TestStartupBox(unittest.TestCase):
             nodes = reporting.merge_nodes(ray_snapshot()[:2], node_states(b=dict(state="down", error="No route")))
         text = boxes.box_text(dict(kind="startup", settings=settings_data(), nodes=nodes))
         self.assertIn("cluster · 2 of 3 machines · 24 CPUs", text)
-        self.assertRegex(text, r"10\.46\.64\.4 +- +down +6 dataset groups")
+        self.assertRegex(text, r"192\.0\.2\.14 +- +down +6 dataset groups")
 
     def test_a_narrow_box_keeps_the_width(self):
         with with_filters():
