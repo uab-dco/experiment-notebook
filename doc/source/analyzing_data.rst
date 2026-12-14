@@ -694,6 +694,69 @@ With the older analyzer call, set the attributes ``targets``, ``tolerance`` or `
 Without targets, the rows of a group that have the same x make one point of ``enb.analysis.Line``, at the mean of their
 y, with a bar for their standard deviation; ``average_identical_x=False`` joins all the rows instead.
 
+.. _sec_spread_bars:
+
+Spread bars: minimum, maximum and quantiles
+-------------------------------------------
+
+In ``enb.analysis.Scatter`` and ``enb.analysis.Line`` of two numeric columns, ``x_spread=`` and ``y_spread=`` choose
+other bars than those of one standard deviation:
+
+* ``"minmax"``: from the smallest to the largest sample.
+* ``"iqr"``: from the 25% to the 75% quantile.
+* A pair of quantiles, e.g. ``(0.05, 0.95)``.
+
+The bars go through the point of each group (``Scatter``) or through each point of the lines (``Line``: the rows with
+the same x, or those of each target with ``targets=`` or ``target_param=``). ``x_spread`` in a line needs targets or a
+target parameter, because rows with the same x have no spread in x. ``center="median"`` places the points at the median
+instead of the mean.
+
+Infinite samples (e.g., the PSNR of a lossless image) are not part of the mean or the median, but they are part of
+``"minmax"`` and of the quantiles. A bar that goes to infinity ends in an arrow at the edge of the axes, or at a value of
+your choice with ``spread_clip=`` (a number for the upper end, or a pair ``(low, high)``).
+
+.. code-block:: python
+
+    analysis.plot(enb.analysis.Line("rate", "sqnr", group_by="quantizer", target_param="step",
+                                    x_spread="minmax", y_spread="minmax"))
+
+.. figure:: _static/plot_modes/spread_minmax.png
+
+.. code-block:: python
+
+    analysis.plot(enb.analysis.Line("rate", "sqnr", group_by="quantizer", target_param="step",
+                                    x_spread="minmax", y_spread="minmax", spread_clip=60, center="median"))
+
+.. figure:: _static/plot_modes/spread_clip.png
+
+.. code-block:: python
+
+    analysis.plot(enb.analysis.Scatter("seconds", "bpp", group_by="codec", x_spread="iqr", y_spread=(0.05, 0.95),
+                                       center="median", show_individual_samples=False))
+
+.. figure:: _static/plot_modes/spread_quantiles.png
+
+.. _sec_draw_as:
+
+Markers for some groups, lines for others
+-----------------------------------------
+
+``draw_as=`` is a dictionary group name -> ``"markers"``, ``"line"`` or ``"both"`` (``"*"`` is every other group), e.g.
+to draw a model curve over simulated or measured points. A ``Scatter`` draws markers unless told otherwise, and a
+``Line`` both; a group drawn as a line in a ``Scatter`` joins its samples in x order. A ``Line`` also averages the rows
+with the same x of a group drawn with markers only.
+
+.. code-block:: python
+
+    analysis.plot(enb.analysis.Line("rate", "sqnr", group_by="series",
+                                    draw_as={"Simulation": "markers", "Model": "line"}))
+
+.. figure:: _static/plot_modes/model_overlay.png
+
+With the older analyzer call, set the attributes ``x_spread``, ``y_spread``, ``center``, ``spread_clip`` or ``draw_as``
+of the |TwoNumericAnalyzer| instance. These figures and those of :ref:`sec_reference_lines` are made by
+``doc/plot_overlays_example.py`` (synthetic data).
+
 Combining groups
 ----------------
 
@@ -923,6 +986,8 @@ heatmap with the shares within each outer key:
     analysis.plot(enb.analysis.Histogram("confusion", mode="counts", style="heatmap",
                                          x_label="true", y_label="predicted"))
 
+.. _sec_reference_lines:
+
 Elements added with ``extra=``
 ..............................
 
@@ -942,6 +1007,22 @@ Lines and arrows take ``color``, ``line_width``, ``line_style`` and ``alpha``.
 
     analysis.plot(enb.analysis.Line("bpp", "psnr", group_by="codec",
                                     extra=[enb.analysis.Gap("new", "old"), enb.analysis.Callout("max")]))
+
+``HorizontalLine`` and ``VerticalLine`` with a ``label`` have an entry in the legend, after the groups (once, with
+``facet_by`` or in a ``Grid``). Their position may also depend on the data: a function DataFrame -> number (it gets the
+rows of the plot, or of each panel), or, with ``facet_by``, a dictionary panel value -> number (panels that it does not
+name have no line). Give them a ``color``: the default is that of the first group.
+
+.. code-block:: python
+
+    analysis.plot(enb.analysis.Line(
+        "bpp", "psnr", group_by="codec", facet_by="corpus",
+        extra=[enb.analysis.HorizontalLine({"Natural": 38, "Medical": 42}, label="Target", color="0.3"),
+               enb.analysis.HorizontalLine(lambda df: df["psnr"].mean(), label="Mean", color="0.3", line_style=":")]))
+
+.. figure:: _static/plot_modes/refs.png
+
+.. figure:: _static/plot_modes/refs_facets.png
 
 
 One figure, several plots; labels, fits and file names

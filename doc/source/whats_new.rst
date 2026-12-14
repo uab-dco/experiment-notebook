@@ -49,6 +49,9 @@ Every plot specification also accepts ``facet_by="column"`` (a grid of panels, :
 picture of the table, and ``Scatter(..., fit=True)`` draws the linear fit (:ref:`sec_grids`).
 ``enb.analysis.CDF``, ``vary_line_styles=True``, ``enb.analysis.ParetoFront``, ``enb.analysis.Surface`` (a numeric column over two
 continuous ones, in 3D) and ``enb.analysis.Contour`` (iso-lines or filled contours of it) are described in :ref:`sec_more_plots`.
+Bars from the minimum to the maximum or between quantiles (``x_spread=``, ``y_spread=``, ``center="median"``,
+:ref:`sec_spread_bars`), markers for some groups and lines for others (``draw_as=``, :ref:`sec_draw_as`), and labeled
+reference lines whose position may depend on the data (:ref:`sec_reference_lines`) are new too.
 Misspelled options and columns are an error as soon as ``analysis.plot(...)`` is called.
 
 Reports and slides

@@ -14,9 +14,10 @@ import warnings
 import numpy as np
 import pandas as pd
 from enb.analysis.analyzers.base import (Analyzer, AnalyzerSummary, _analysis_csv_path, _check_render_mode,
-    _check_target_column, _column_properties, _new_summary, _set_default_axis_limits, is_family_grouping)
+    _check_target_column, _column_properties, _new_summary, _set_default_axis_limits, is_family_grouping,
+    _GroupLevels)
 from enb.analysis.analyzers.scalar import ScalarNumericSummary
-from enb.analysis.analyzers import _points
+from enb.analysis.analyzers import _points, _spread
 from enb.analysis import draw
 import enb
 from enb.config import options
@@ -75,21 +76,44 @@ def _line_of_points(analyzer: Analyzer, x_values: Sequence, y_values: Sequence) 
     return line
 
 
-def _point_plds(analyzer: Analyzer, gathered: dict[str, Any]) -> list:
+def _bars(analyzer: Analyzer, x_values: Sequence, y_values: Sequence, below: Sequence, above: Sequence,
+          vertical: bool) -> draw.ErrorLines:
+    """The bars of the points: `below` and `above` are the lengths of each side (negative if the bar does not reach the
+    point, infinite if it goes on to infinity)."""
+    clip_low, clip_high = _spread.parse_spread_clip(analyzer.spread_clip)
+    return draw.ErrorLines(
+        x_values=x_values, y_values=y_values, marker_size=0, alpha=analyzer.secondary_alpha,
+        err_neg_values=below, err_pos_values=above, line_width=analyzer.secondary_line_width, vertical=vertical,
+        clip_low=clip_low, clip_high=clip_high)
+
+
+def _sides(center: float, low: float, high: float) -> tuple[float, float]:
+    """The lengths of the two sides of a bar from low to high around center (see :class:`enb.analysis.ErrorLines`)."""
+    return center - low, high - center
+
+
+def _point_plds(analyzer: Analyzer, gathered: dict[str, Any], sort: bool = True) -> list:
     """The plottable data of the points that have rows (see :mod:`enb.analysis.analyzers._points`), joined in the order
-    of their x: the line first (it gets the legend), then the bars of the points whose rows differ, and the rows."""
+    of their x (or in the given one, with `sort` False): the line first (it gets the legend), then the bars of the points
+    whose rows differ (the standard deviation, or the spread of `x_spread` and `y_spread`), and the rows."""
     points = [p for p in gathered["points"] if p["rows"]]
-    if all(isinstance(p["x_avg"], float) for p in points):
+    lost = [p for p in points if any(isinstance(p[f"{a}_avg"], float) and math.isnan(p[f"{a}_avg"]) for a in "xy")]
+    if lost:
+        enb.logger.warn(f"{len(lost)} points have no finite value and are not drawn.")
+        points = [p for p in points if p not in lost]
+    if sort and all(isinstance(p["x_avg"], float) for p in points):
         points.sort(key=lambda p: p["x_avg"])
     plds = [_line_of_points(analyzer, [p["x_avg"] for p in points], [p["y_avg"] for p in points])]
     for axis, shown in (("x", analyzer.show_x_std), ("y", analyzer.show_y_std)):
-        spread = [p for p in points if p[f"{axis}_std"] > 0]
-        if shown and spread:
-            stds = [p[f"{axis}_std"] for p in spread]
-            plds.append(draw.ErrorLines(
-                x_values=[p["x_avg"] for p in spread], y_values=[p["y_avg"] for p in spread], marker_size=0,
-                alpha=analyzer.secondary_alpha, err_neg_values=stds, err_pos_values=stds,
-                line_width=analyzer.secondary_line_width, vertical=axis == "y"))
+        if analyzer.parsed_spread(axis) is not None:
+            spread = [p for p in points if not p[f"{axis}_low"] == p[f"{axis}_avg"] == p[f"{axis}_high"]]
+            sides = [_sides(p[f"{axis}_avg"], p[f"{axis}_low"], p[f"{axis}_high"]) for p in spread]
+        else:
+            spread = [p for p in points if shown and p[f"{axis}_std"] > 0]
+            sides = [(p[f"{axis}_std"], p[f"{axis}_std"]) for p in spread]
+        if spread:
+            plds.append(_bars(analyzer, [p["x_avg"] for p in spread], [p["y_avg"] for p in spread],
+                              [below for below, _ in sides], [above for _, above in sides], vertical=axis == "y"))
     x_rows, y_rows = gathered["rows"]
     if analyzer.show_individual_samples and len(x_rows):
         plds.append(draw.ScatterData(x_values=x_rows, y_values=y_rows, alpha=0.5 * analyzer.secondary_alpha,
@@ -109,10 +133,11 @@ def _set_limits_to_data(column_kwargs: dict[str, Any], properties: dict, given: 
                 values = getattr(pld, f"{axis}_values")
                 if isinstance(pld, draw.ErrorLines):
                     if pld.vertical == (axis == "y"):
-                        bar_ends.extend(v - e for v, e in zip(values, pld.err_neg))
-                        bar_ends.extend(v + e for v, e in zip(values, pld.err_pos))
+                        low, high, _ = pld.drawn_ends()
+                        bar_ends.extend(float(v) for v in (*low, *high) if math.isfinite(v))
                 else:
                     ends.extend(values)
+        ends = [v for v in ends if not isinstance(v, (float, np.floating)) or math.isfinite(v)]
         if widen and not bar_ends:
             continue
         ends.extend(bar_ends)
@@ -130,16 +155,39 @@ def _set_limits_to_data(column_kwargs: dict[str, Any], properties: dict, given: 
                 column_kwargs[name] = end
 
 
-def _save_target_table(path: str, summary_df: pd.DataFrame, column_pair: Sequence[str], render_mode: str) -> None:
-    """The analysis table of a line plot with targets: one row per group and target, also those without rows."""
+def _include_clipped_bars(column_kwargs: dict[str, Any], properties: dict, given: set[str]) -> None:
+    """The bars that go to infinity and are clipped to a value (spread_clip) must fit in the axes: the limits that were
+    not given and that the column does not define are moved to include them."""
+    for plds in column_kwargs["pds_by_group_name"].values():
+        for pld in plds:
+            extent = pld.clipped_extent() if isinstance(pld, draw.ErrorLines) else None
+            if extent is None:
+                continue
+            axis = "y" if pld.vertical else "x"
+            low, high = column_kwargs[f"{axis}_min"], column_kwargs[f"{axis}_max"]
+            margin = 0.03 * (max(high, extent[1]) - min(low, extent[0]))
+            if extent[0] < low and f"{axis}_min" not in given and properties[axis].plot_min is None:
+                column_kwargs[f"{axis}_min"] = extent[0] - margin
+            if extent[1] > high and f"{axis}_max" not in given and properties[axis].plot_max is None:
+                column_kwargs[f"{axis}_max"] = extent[1] + margin
+
+
+def _save_target_table(path: str, summary_df: pd.DataFrame, column_pair: Sequence[str], render_mode: str,
+                       center: str = "mean") -> None:
+    """The analysis table of a line plot with targets: one row per group and target, also those without rows. The ends
+    of the spread bars are included, if they are drawn."""
     x_name, y_name = column_pair
     rows = []
     for _, row in summary_df.iterrows():
         plds = row[f"{repr(column_pair)}_render-{render_mode}"]
         for point in plds[0].target_report["points"]:
-            rows.append({"group": row["group_label"], "target": point["target"], "rows": point["rows"],
-                         f"{x_name}_avg": point["x_avg"], f"{x_name}_std": point["x_std"],
-                         f"{y_name}_avg": point["y_avg"], f"{y_name}_std": point["y_std"]})
+            values = {"group": row["group_label"], "target": point["target"], "rows": point["rows"]}
+            for axis, name in (("x", x_name), ("y", y_name)):
+                values[f"{name}_{'avg' if center == 'mean' else center}"] = point[f"{axis}_avg"]
+                values[f"{name}_std"] = point[f"{axis}_std"]
+                values.update({f"{name}_{end}": point[f"{axis}_{end}"]
+                               for end in ("low", "high") if f"{axis}_{end}" in point})
+            rows.append(values)
     pd.DataFrame(rows).to_csv(path, index=False)
 
 
@@ -195,6 +243,74 @@ class TwoNumericAnalyzer(Analyzer):
     # With targets too, only those values are plotted.
     target_param = None
 
+    # Spread bars, instead of those of one standard deviation: "minmax" (from the smallest to the largest sample),
+    # "iqr" (from the 25% to the 75% quantile) or a pair of quantiles such as (0.05, 0.95). They go through the point
+    # of each group ('scatter') or through each point of the lines ('line': rows with the same x, or targets and
+    # target_param). Infinite samples count: see spread_clip.
+    x_spread = None
+    y_spread = None
+    # Statistic of the point that the bars go through: "mean" or "median"
+    center = "mean"
+    # Where the bars that go to infinity end: None (the edge of the axes, with an arrow head), a number (the upper
+    # end) or a pair (low, high)
+    spread_clip = None
+    # What to draw for each group: None, or a dict group name (or "*", the rest) -> "markers", "line" or "both"
+    draw_as = None
+    # Labels of the groups that have several columns (raw name -> readable one), for draw_as
+    _group_display = None
+
+    def parsed_spread(self, axis: str) -> tuple | None:
+        """The (checked) x_spread or y_spread, according to `axis` ("x" or "y"), see _spread.parse_spread."""
+        return _spread.parse_spread(getattr(self, f"{axis}_spread"), f"{axis}_spread")
+
+    def aggregates(self) -> bool:
+        """True if an option needs each point to be computed from its rows (spreads or a center that is not the
+        mean)."""
+        return self.x_spread is not None or self.y_spread is not None or self.center != "mean"
+
+    def draw_mode(self, group_label: object, default: str) -> str:
+        """What draw_as says about the group: "markers", "line" or "both" (default if it says nothing)."""
+        draw_as = self.draw_as or {}
+        names = {str(group_label), str((self._group_display or {}).get(str(group_label), group_label))}
+        for name, mode in draw_as.items():
+            if name != "*" and str(name) in names:
+                return mode
+        return draw_as.get("*", default)
+
+    def _check_overlay_options(self, request, modes: set) -> None:
+        """Raise a ValueError if the spread, center or draw_as options are not valid for this request."""
+        errors = _spread.option_errors({name: getattr(self, name)
+                                        for name in ("x_spread", "y_spread", "center", "spread_clip", "draw_as")})
+        if errors:
+            raise ValueError(" ".join(errors))
+        group_by = request.group_by
+        family = bool(group_by) and not isinstance(group_by, str) and is_family_grouping(group_by)
+        if "line" in modes and self.x_spread is not None and not self.uses_targets() and not family:
+            raise ValueError("x_spread in a line needs targets= or target_param=: the rows with the same x are one point "
+                             "of the line and have no spread in x. E.g. target_param=\"step\" makes a point of the rows "
+                             "of each value of that column or task parameter.")
+        draw_as = _spread.parse_draw_as(self.draw_as)
+        if not draw_as:
+            return
+        levels = _GroupLevels.of(request.full_df, group_by,
+                                 request.render_kwargs.get("group_label_separator", ", "))
+        if levels is not None:
+            # (accumulated: several requests of one analyzer are normalized before any of them is drawn)
+            self._group_display = {**(self._group_display or {}), **levels.display}
+        if levels is not None:
+            names = [*levels.display.values(), *levels.display]
+        elif isinstance(group_by, str) and group_by in request.full_df.columns:
+            names = [str(v) for v in request.full_df[group_by].dropna().unique()]
+        elif family:
+            names = [f.label for f in group_by]
+        elif group_by is None:
+            names = [self.global_group_name]
+        else:
+            return
+        if self.show_global if request.show_global is None else request.show_global:
+            names.append(self.global_group_name)
+        _spread.check_group_names(draw_as, names)
+
     def uses_targets(self) -> bool:
         """True if the lines have one point per target (`targets` or `target_param`)."""
         return self.targets is not None or self.tolerance is not None or self.target_param is not None
@@ -217,6 +333,7 @@ class TwoNumericAnalyzer(Analyzer):
                     and "task_name" in request.full_df.columns:
                 request.full_df = _rows_of_families(request.full_df, group_by)
         super()._normalize_request(request)
+        self._check_overlay_options(request, modes)
 
     def _needed_columns(self, request) -> set[str] | None:
         columns = super()._needed_columns(request)
@@ -243,7 +360,8 @@ class TwoNumericAnalyzer(Analyzer):
 
         # Combine samples in the same x position (declared plots and plots with targets gather their rows when the
         # plottable data are made, with their spread)
-        if self.average_identical_x and render_mode == "line" and self._declared is None and not self.uses_targets():
+        if self.average_identical_x and render_mode == "line" and self._declared is None and not self.uses_targets() \
+                and not self.aggregates():
             # pylint: disable=unused-variable
             for group_name, group_pds in column_kwargs[
                 "pds_by_group_name"].items():
@@ -295,6 +413,7 @@ class TwoNumericAnalyzer(Analyzer):
         if render_mode == "line" and self._declared is not None and not self.uses_targets():
             # Room for the bars of the rows with the same x
             _set_limits_to_data(column_kwargs, properties, given_limits, widen=True)
+        _include_clipped_bars(column_kwargs, properties, given_limits)
 
         if len(summary_df) >= 5 and "group_row_margin" not in column_kwargs:
             column_kwargs["group_row_margin"] = 0.2 * len(summary_df)
@@ -359,7 +478,7 @@ class TwoNumericAnalyzer(Analyzer):
                     os.makedirs(os.path.dirname(analysis_output_path),
                                 exist_ok=True)
                     if self.uses_targets():
-                        _save_target_table(analysis_output_path, summary_df, column_pair, render_mode)
+                        _save_target_table(analysis_output_path, summary_df, column_pair, render_mode, self.center)
                         continue
                     with open(analysis_output_path, "w", encoding="utf-8") \
                             as analysis_file:
@@ -633,9 +752,55 @@ class TwoNumericSummary(ScalarNumericSummary):
             keys = group_df[_points.KEY_COLUMN]
             targets = _points.parameter_targets(self.reference_df[_points.KEY_COLUMN], analyzer.targets)
         gathered = _points.gather(group_df[x_column_name], group_df[y_column_name], targets,
-                                  tolerance=analyzer.tolerance, keys=keys)
+                                  tolerance=analyzer.tolerance, keys=keys, center=analyzer.center,
+                                  spreads=(analyzer.parsed_spread("x"), analyzer.parsed_spread("y")))
         plds = _point_plds(analyzer, gathered)
         plds[0].target_report = {k: v for k, v in gathered.items() if k != "rows"}
+        return plds
+
+    def _sample_line(self, x_series: pd.Series, y_series: pd.Series, mode: str) -> draw.LineData:
+        """The line of a group of a scatter plot that draw_as draws as "line" or "both": through its samples (those with
+        finite x and y), sorted by x."""
+        pairs = sorted((float(x), float(y)) for x, y in zip(x_series.values, y_series.values)
+                       if np.isfinite(x) and np.isfinite(y))
+        line = _line_of_points(self.analyzer, [x for x, _ in pairs], [y for _, y in pairs])
+        if mode == "line":
+            line.marker = "None"
+        return line
+
+    def _scatter_plds(self, group_df: pd.DataFrame, row: dict, x_column_name: str, y_column_name: str) -> list:
+        """The markers of a group of a scatter plot: its point (mean or median), its samples and its bars."""
+        analyzer = self.analyzer
+        aggregated = analyzer.aggregates()
+        # A plot declared without standard deviations is one point per row, without the average
+        average = analyzer._declared is None or analyzer.show_x_std or analyzer.show_y_std \
+            or not analyzer.show_individual_samples or aggregated
+        point, sides = [], []
+        for axis, name, shown in (("x", x_column_name, analyzer.show_x_std), ("y", y_column_name, analyzer.show_y_std)):
+            spread = analyzer.parsed_spread(axis)
+            if aggregated:
+                center, low, high = _spread.center_and_ends(
+                    group_df[name].values, spread or (("std",) if shown else None), analyzer.center)
+                point.append(center)
+                sides.append(None if low is None else _sides(center, low, high))
+            else:
+                point.append(row[f"{name}_avg"])
+                sides.append((row[f"{name}_std"], row[f"{name}_std"]) if shown else None)
+        finite = not aggregated or all(math.isfinite(v) for v in point)
+
+        plds = []
+        if average and finite:
+            plds.append(draw.ScatterData(x_values=[point[0]], y_values=[point[1]], alpha=analyzer.main_alpha,
+                                         marker_size=5 * analyzer.main_marker_size))
+        if analyzer.show_individual_samples:
+            plds.append(draw.ScatterData(
+                x_values=group_df[x_column_name].values, y_values=group_df[y_column_name].values,
+                alpha=analyzer.main_alpha,
+                marker_size=5 * (analyzer.secondary_marker_size if average else analyzer.main_marker_size),
+                extra_kwargs=dict(linewidths=0)))
+        for side, vertical in zip(sides, (False, True)):
+            if side is not None and finite:
+                plds.append(_bars(analyzer, [point[0]], [point[1]], [side[0]], [side[1]], vertical))
         return plds
 
     def compute_plottable_data_one_case(self, *args, **kwargs):
@@ -658,43 +823,11 @@ class TwoNumericSummary(ScalarNumericSummary):
 
         plds_this_case = []
         if render_mode == "scatter":
-            # A plot declared without standard deviations is one point per row, without the average
-            average = _self.analyzer._declared is None or _self.analyzer.show_x_std or _self.analyzer.show_y_std \
-                or not _self.analyzer.show_individual_samples
-            if average:
-                plds_this_case.append(draw.ScatterData(
-                    x_values=[row[f"{x_column_name}_avg"]],
-                    y_values=[row[f"{y_column_name}_avg"]],
-                    alpha=_self.analyzer.main_alpha,
-                    marker_size=5 * _self.analyzer.main_marker_size))
-            if self.analyzer.show_individual_samples:
-                plds_this_case.append(draw.ScatterData(
-                    x_values=x_column_series.values,
-                    y_values=y_column_series.values,
-                    alpha=_self.analyzer.main_alpha,
-                    marker_size=5 * (_self.analyzer.secondary_marker_size if average
-                                     else _self.analyzer.main_marker_size),
-                    extra_kwargs=dict(linewidths=0)))
-            if self.analyzer.show_x_std:
-                plds_this_case.append(draw.ErrorLines(
-                    x_values=[row[f"{x_column_name}_avg"]],
-                    y_values=[row[f"{y_column_name}_avg"]],
-                    marker_size=0,
-                    alpha=_self.analyzer.secondary_alpha,
-                    err_neg_values=[row[f"{x_column_name}_std"]],
-                    err_pos_values=[row[f"{x_column_name}_std"]],
-                    line_width=_self.analyzer.secondary_line_width,
-                    vertical=False))
-            if self.analyzer.show_y_std:
-                plds_this_case.append(draw.ErrorLines(
-                    x_values=[row[f"{x_column_name}_avg"]],
-                    y_values=[row[f"{y_column_name}_avg"]],
-                    marker_size=0,
-                    alpha=_self.analyzer.secondary_alpha,
-                    err_neg_values=[row[f"{y_column_name}_std"]],
-                    err_pos_values=[row[f"{y_column_name}_std"]],
-                    line_width=_self.analyzer.secondary_line_width,
-                    vertical=True))
+            mode = _self.analyzer.draw_mode(group_label, "markers")
+            if mode == "markers":
+                plds_this_case.extend(self._scatter_plds(group_df, row, x_column_name, y_column_name))
+            else:
+                plds_this_case.append(self._sample_line(x_column_series, y_column_series, mode))
             if _self.analyzer._declared is not None and _self.analyzer._declared.fit:
                 fit = _linear_fit(x_column_series, y_column_series,
                                   alpha=0.9, line_width=1.2 * _self.analyzer.secondary_line_width)
@@ -729,12 +862,22 @@ class TwoNumericSummary(ScalarNumericSummary):
             else:
                 group_by = self.group_by
 
+            aggregated = _self.analyzer.aggregates()
             if _self.analyzer.uses_targets():
                 plds_this_case.extend(self._target_plds(group_df, x_column_name, y_column_name))
-            elif _self.analyzer._declared is not None and _self.analyzer.average_identical_x \
+            elif (aggregated or (_self.analyzer._declared is not None and _self.analyzer.average_identical_x)) \
                     and not is_family_grouping(group_by=group_by) \
                     and pd.api.types.is_numeric_dtype(y_column_series):
-                plds_this_case.extend(_point_plds(_self.analyzer, _points.same_x(x_column_series, y_column_series)))
+                plds_this_case.extend(_point_plds(_self.analyzer, _points.same_x(
+                    x_column_series, y_column_series, center=_self.analyzer.center,
+                    y_spread=_self.analyzer.parsed_spread("y"))))
+            elif aggregated and is_family_grouping(group_by=group_by):
+                # One point per task of the family, in their order
+                current_family = [f for f in group_by if f.label == group_label][0]
+                plds_this_case.extend(_point_plds(_self.analyzer, _points.gather(
+                    x_column_series, y_column_series, current_family.task_names, keys=group_df["task_name"],
+                    center=_self.analyzer.center,
+                    spreads=(_self.analyzer.parsed_spread("x"), _self.analyzer.parsed_spread("y"))), sort=False))
             elif is_family_grouping(group_by=group_by):
                 # Family line plots look into the task names and produce
                 # one marker per task, linking same-family tasks with a line.
@@ -753,6 +896,11 @@ class TwoNumericSummary(ScalarNumericSummary):
                     x_column_series.values, y_column_series.values)))
             if not plds_this_case:
                 plds_this_case.append(_line_of_points(_self.analyzer, x_values, y_values))
+            mode = _self.analyzer.draw_mode(group_label, "both")
+            if mode == "markers":
+                plds_this_case[0].extra_kwargs["linestyle"] = "none"
+            elif mode == "line":
+                plds_this_case[0].marker = "None"
         else:
             raise SyntaxError(
                 f"Invalid render mode {repr(render_mode)} not within the "

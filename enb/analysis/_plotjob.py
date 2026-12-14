@@ -215,6 +215,8 @@ class PlotJob:
     facet: FacetConfig | None = None
     # Panel value -> dict with some of x_min, x_max, y_min, y_max (axis limits of that panel)
     panel_limits: dict | None = None
+    # Panel value -> list of elements that replace extra_plds in that panel (lines whose position depends on it)
+    panel_extra_plds: dict | None = None
     # Render mode that produced the data (informative; e.g. "boxplot")
     render_mode: str | None = None
     # If not None, the job draws several plots in one figure (an enb.analysis._grid.GridLayout), and
@@ -256,7 +258,7 @@ class PlotJob:
             kwargs.update({f.name: getattr(self.facet or FacetConfig(), f.name)
                            for f in dataclasses.fields(FacetConfig)})
             kwargs.update(pds_by_panel=self.pds_by_panel, facet_column=self.facet_column,
-                          panel_limits=self.panel_limits)
+                          panel_limits=self.panel_limits, panel_extra_plds=self.panel_extra_plds)
         return kwargs
 
     def weight(self) -> int:

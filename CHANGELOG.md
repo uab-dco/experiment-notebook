@@ -2,6 +2,20 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Spread bars:** `enb.analysis.Scatter` and `Line` of two numeric columns (and `TwoNumericAnalyzer`) take `x_spread=` and
+  `y_spread=`: `"minmax"`, `"iqr"` or a pair of quantiles, instead of the bars of one standard deviation. They go through
+  the point of each group, or through each point of a line (`x_spread` needs `targets=` or `target_param=`).
+  `center="median"` places the points at the median. Infinite samples count: a bar that goes to infinity ends in an arrow
+  at the edge of the axes, or where `spread_clip=` says. `enb.analysis.ErrorLines` accepts negative and infinite lengths.
+- **Markers for some groups, lines for others:** `draw_as={"Simulation": "markers", "Model": "line"}` (also `"both"`, and
+  `"*"` for every other group) in `Scatter` and `Line` of two numeric columns.
+- **Reference lines that depend on the data:** the position of `enb.analysis.HorizontalLine` and `VerticalLine` (in
+  `extra=`/`extra_plds`) may be a function of the dataframe of the plot (or of each panel), or, with `facet_by`, a dict
+  panel value -> position.
+- **Fix (legend of labeled extra elements):** the entry of a labeled `HorizontalLine`, `VerticalLine`, etc. in `extra=` now
+  goes after the groups (before, it was listed between the first and the second one), and it is in the shared legend of
+  `facet_by` and `enb.analysis.Grid` (before, each panel drew a legend of its own over its title, and the shared legend
+  did not list it).
 - **Fix (tables with `persist=False`):** when the rows were computed in several chunks, all of them were computed a second time
   at the end (a table without persistence took about twice as long, and more for many rows). Each row is now computed once.
 - **Faster start:** `import enb` no longer loads scipy (it is loaded only when a statistic or a compression metric that needs it is

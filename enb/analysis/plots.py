@@ -237,12 +237,19 @@ class PlotSpec:
                 found.append(f"{type(self).__name__}: the option {name!r} cannot be given, {_SET_BY_THE_PLOT[name]}")
             elif name not in known:
                 found.append(f"{type(self).__name__}: unknown option {name!r}.{_did_you_mean(name, known)}")
+        if self.analyzer_name == "TwoNumericAnalyzer":
+            from enb.analysis.analyzers import _spread  # pylint: disable=import-outside-toplevel
+            found.extend(f"{type(self).__name__}: {error}" for error in _spread.option_errors(self.options))
         found.extend(self.options_without_effect())
         return found
 
     def _unused_by_kind(self) -> set[str]:
         """The names of the options that this plot does not use because of its kind."""
-        return set(_NO_EFFECT.get((self.analyzer_name, self.render_mode), ()))
+        unused = set(_NO_EFFECT.get((self.analyzer_name, self.render_mode), ()))
+        if self.analyzer_name == "TwoNumericAnalyzer" and self.options.get("x_spread") is None \
+                and self.options.get("y_spread") is None:
+            unused.add("spread_clip")
+        return unused
 
     def options_without_effect(self) -> list[str]:
         """The options of this plot that are known but that this kind of plot does not use, as error messages (an
@@ -286,11 +293,24 @@ class PlotSpec:
 
 class Scatter(PlotSpec):
     """Points. With two columns (x, y), one point per row: x holds numbers, true/false or text (labels), y numbers or
-    true/false. With one column of lists or dictionaries, every value of every row is a point, at its position or key.
+    true/false (see below for the options of two columns of numbers). With one column of lists or
+    dictionaries, every value of every row is a point, at its position or key.
     Where positions are labels, positions or keys and several rows fall on the same spot, they are shown as countable
     blocks of dots with their number. With `fit=True` (two columns of numbers), the linear fit of the samples (of each
     group) is drawn; `show_r=True` also writes its correlation coefficient r in the legend. `order=` gives the order of
-    labels (default, that of appearance)."""
+    labels (default, that of appearance).
+
+    Options of two columns of numbers:
+
+    - `show_x_std=True` / `show_y_std=True`: the mean of each group, with bars of one standard deviation.
+    - `x_spread=` / `y_spread=`: the point of each group with bars from the smallest to the largest sample
+      (`"minmax"`), from the 25% to the 75% quantile (`"iqr"`) or between a pair of quantiles (`(0.05, 0.95)`).
+    - `center="median"`: the point of each group (and the one the bars go through) is the median, not the mean.
+    - `spread_clip=`: where the bars that go to infinity end: a number (the upper end) or a pair (low, high). Without
+      it, they go on to the edge of the axes, with an arrow head.
+    - `draw_as={"Group": "markers"|"line"|"both", "*": ...}`: how each group is drawn ("markers" is the default of a
+      scatter; "line" joins its samples in x order). "*" is every group that is not named.
+    """
     analyzer_name, render_mode, column_count = "TwoNumericAnalyzer", "scatter", 2
 
     def __init__(self, *columns: str, fit: bool = False, show_r: bool = False, order: Sequence | None = None,
@@ -316,6 +336,17 @@ class Line(PlotSpec):
     The rows of a group with the same x make one point, at the mean of their y, with a bar for their standard
     deviation (`average_identical_x=False` joins all the rows instead).
 
+    Options of the points (of two columns of numbers):
+
+    - `y_spread=` (and `x_spread=`, with targets or target_param): instead of the standard deviation, bars from the
+      smallest to the largest sample (`"minmax"`), from the 25% to the 75% quantile (`"iqr"`) or between a pair of
+      quantiles (`(0.05, 0.95)`).
+    - `center="median"`: the points are medians, not means.
+    - `spread_clip=`: where the bars that go to infinity end: a number (the upper end) or a pair (low, high). Without
+      it, they go on to the edge of the axes, with an arrow head.
+    - `draw_as={"Group": "markers"|"line"|"both", "*": ...}`: draw each group with markers only, as a line only or with
+      both (default), e.g. simulated points and a model curve. "*" is every group that is not named.
+
     When the x of the rows is only near the value that was aimed at (e.g., the bit rate of a lossy codec with a target
     rate), give one of these, and each group has one point per target, at the mean x and mean y of its rows, with bars
     for the standard deviation of both:
@@ -334,17 +365,24 @@ class Line(PlotSpec):
     def _with_targets(self) -> bool:
         return any(self.options.get(name) is not None for name in ("targets", "tolerance", "target_param"))
 
+    def _of_families(self) -> bool:
+        return self.group_by is not None and not isinstance(self.group_by, str) \
+            and enb.analysis.is_family_grouping(self.group_by)
+
     def _unused_by_kind(self) -> set[str]:
         unused = super()._unused_by_kind()
         of_points = {"show_y_std", "show_individual_samples", "secondary_alpha", "secondary_marker_size",
                      "secondary_line_width"}
         if self._with_targets():
             return (unused - of_points - {"show_x_std"}) | {"average_identical_x"}
-        if self.options.get("average_identical_x", True) and not (
-                self.group_by is not None and not isinstance(self.group_by, str)
-                and enb.analysis.is_family_grouping(self.group_by)):
+        if self._of_families():
+            if any(self.options.get(name) is not None for name in ("x_spread", "y_spread")):
+                return unused - {"secondary_alpha", "secondary_line_width"}
+            return unused
+        if self.options.get("average_identical_x", True):
             return unused - of_points
-        return unused
+        # All the rows are joined: there are no points to compute
+        return unused | {"x_spread", "y_spread", "center"}
 
     def unknown_options(self) -> list[str]:
         found = super().unknown_options()
@@ -354,6 +392,10 @@ class Line(PlotSpec):
             *(self.options.get(name) for name in ("targets", "tolerance", "target_param"))))
         if self._with_targets() and self.baseline is not None:
             found.append(f"{type(self).__name__}: baseline cannot be used with targets nor target_param.")
+        if self.analyzer_name == "TwoNumericAnalyzer" and self.options.get("x_spread") is not None \
+                and not self._with_targets() and not self._of_families():
+            found.append(f"{type(self).__name__}: x_spread needs targets= or target_param= in a line: the rows with the "
+                         f"same x are one point and have no spread in x.")
         return found
 
     def __init__(self, *columns: str, order: Sequence | None = None, **kwargs) -> None:

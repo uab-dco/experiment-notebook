@@ -16,6 +16,8 @@ import natsort
 import numpy as np
 import pandas as pd
 
+from enb.analysis.analyzers import _spread
+
 if TYPE_CHECKING:
     from collections.abc import Hashable, Iterable, Mapping
     from typing import Any
@@ -120,21 +122,36 @@ def parameter_targets(keys: pd.Series, targets: object) -> list:
     return sorted(float(v) for v in found) if numeric else natsort.natsorted(found, alg=natsort.IGNORECASE)
 
 
-def _point(target: Hashable | None, x_values: np.ndarray, y_values: np.ndarray) -> dict[str, Any]:
-    """Mean and sample standard deviation of the rows of a point (0 for a single row, NaN without rows)."""
+def _point(target: Hashable | None, x_values: np.ndarray, y_values: np.ndarray, center: str = "mean",
+           spreads: tuple = (None, None)) -> dict[str, Any]:
+    """Mean (or median, see `center`) and sample standard deviation of the rows of a point (0 for a single row, NaN
+    without rows). With a (parsed, see :mod:`enb.analysis.analyzers._spread`) spread for x or y, also the ends of its
+    bar (`x_low`, `x_high`...). Infinite values are not part of the center nor of the standard deviation."""
     point = {"target": target, "rows": len(x_values)}
-    for name, values in (("x", x_values), ("y", y_values)):
-        point[f"{name}_avg"] = float(np.mean(values)) if len(values) else math.nan
-        point[f"{name}_std"] = math.nan if not len(values) else (
-            0.0 if len(values) == 1 or np.all(values == values[0]) else float(np.std(values, ddof=1)))
+    for name, values, spread in zip("xy", (x_values, y_values), spreads):
+        finite = values[np.isfinite(values)]
+        point[f"{name}_avg"] = float(np.mean(finite)) if len(finite) else math.nan
+        point[f"{name}_std"] = math.nan if not len(finite) else (
+            0.0 if len(finite) == 1 or np.all(finite == finite[0]) else float(np.std(finite, ddof=1)))
+        if center != "mean" or spread is not None:
+            middle, low, high = _spread.center_and_ends(values, spread, center)
+            point[f"{name}_avg"] = middle
+            if spread is not None:
+                point[f"{name}_low"], point[f"{name}_high"] = low, high
     return point
 
 
+def _usable(values: np.ndarray, spread: tuple | None) -> np.ndarray:
+    """The values that count: the finite ones, and the infinite ones if the bar of the axis can show them."""
+    return ~np.isnan(values) if _spread.reaches_infinity(spread) else np.isfinite(values)
+
+
 def gather(x_series: pd.Series, y_series: pd.Series, targets: Iterable, tolerance: float | str | None = None,
-           keys: pd.Series | None = None) -> dict[str, Any]:
+           keys: pd.Series | None = None, center: str = "mean", spreads: tuple = (None, None)) -> dict[str, Any]:
     """The point of each target: with `keys` None, from the rows whose x is within the tolerance of the target (a row
     within two windows counts in both); else from the rows whose key is the target. Rows without a finite x and y are
-    never used.
+    never used, but for infinite values that a spread of `spreads` (x, y) can show. `center` and `spreads`: see
+    :func:`_point`.
 
     :return: a dict with `points` (one per target, in order, also those without rows), `rows` (the x and y of the rows
       used), and the counts `total`, `not_finite` (without finite x or y), `without_value` (without key), `outside`
@@ -142,7 +159,7 @@ def gather(x_series: pd.Series, y_series: pd.Series, targets: Iterable, toleranc
     """
     x_values = pd.to_numeric(x_series).to_numpy(dtype=float, na_value=np.nan)
     y_values = pd.to_numeric(y_series).to_numpy(dtype=float, na_value=np.nan)
-    finite = np.isfinite(x_values) & np.isfinite(y_values)
+    finite = _usable(x_values, spreads[0]) & _usable(y_values, spreads[1])
     has_key = np.ones(len(x_values), dtype=bool) if keys is None else keys.notna().to_numpy()
     used = np.zeros(len(x_values), dtype=int)
     points = []
@@ -156,28 +173,32 @@ def gather(x_series: pd.Series, y_series: pd.Series, targets: Iterable, toleranc
             inside = (keys == target).to_numpy(dtype=bool)
         selected = inside & finite
         used += selected
-        points.append(_point(target, x_values[selected], y_values[selected]))
-    return {"points": points, "rows": (x_values[used > 0], y_values[used > 0]), "total": len(x_values),
+        points.append(_point(target, x_values[selected], y_values[selected], center, spreads))
+    drawn = (used > 0) & np.isfinite(x_values) & np.isfinite(y_values)
+    return {"points": points, "rows": (x_values[drawn], y_values[drawn]), "total": len(x_values),
             "not_finite": int((~finite).sum()), "without_value": int((finite & ~has_key).sum()),
             "outside": int((finite & has_key & (used == 0)).sum()), "repeated": int((used > 1).sum())}
 
 
-def same_x(x_series: pd.Series, y_series: pd.Series) -> dict[str, Any]:
-    """The points of a plain line: one per distinct x, sorted by x, with the mean and standard deviation of the y of its
-    rows. Rows without x or without a finite y are not used. Same format as :func:`gather` (only `points` and `rows`)."""
+def same_x(x_series: pd.Series, y_series: pd.Series, center: str = "mean",
+           y_spread: tuple | None = None) -> dict[str, Any]:
+    """The points of a plain line: one per distinct x, sorted by x, with the mean (or median) and standard deviation of
+    the y of its rows, and the ends of the bar of `y_spread`, if given. Rows without x or without a finite y (or an
+    infinite one that the spread can show) are not used. Same format as :func:`gather` (only `points` and `rows`)."""
     y_values = y_series.to_numpy(dtype=float, na_value=np.nan)
     if pd.api.types.is_numeric_dtype(x_series):
         valid = np.isfinite(x_series.to_numpy(dtype=float, na_value=np.nan))
     else:
         valid = x_series.notna().to_numpy()
-    valid &= np.isfinite(y_values)
+    valid &= _usable(y_values, y_spread)
     frame = pd.DataFrame({"x": x_series.to_numpy()[valid], "y": y_values[valid]})
     points = []
     for x_value, group in frame.groupby("x", sort=True):
-        point = _point(None, group["y"].to_numpy(), group["y"].to_numpy())
+        point = _point(None, group["y"].to_numpy(), group["y"].to_numpy(), center, (None, y_spread))
         point.update(x_avg=x_value, x_std=0.0)
         points.append(point)
-    return {"points": points, "rows": (frame["x"].to_numpy(), frame["y"].to_numpy())}
+    drawn = frame[np.isfinite(frame["y"])]
+    return {"points": points, "rows": (drawn["x"].to_numpy(), drawn["y"].to_numpy())}
 
 
 def report_lines(report_by_group: Mapping[str, Mapping[str, Any]], target_param: str | None) -> list[str]:

@@ -97,6 +97,11 @@ class DeflateExperiment(enb.Experiment):
 - `extra=` adds elements to each subplot: `HorizontalLine`/`VerticalLine` (a position or a list), `HorizontalBand`,
   `Arrow`, `Text`, `Callout(at="max"|"min"|"clipped")`, `Gap` (between two curves), `Custom(function)` (your matplotlib
   code, run last; there is no `modify=`). Curves cut by `y_max` get a note only with `Callout(at="clipped")`.
+  Reference lines with `label=` are in the legend; their position may be a function `df -> number` or, with `facet_by`,
+  a dict panel value -> number.
+- `Scatter` and `Line` of two numeric columns: `y_spread=` / `x_spread=` (`"minmax"`, `"iqr"` or quantiles
+  `(0.05, 0.95)`; in a `Line`, `x_spread` needs `targets=` or `target_param=`), `center="median"`, `spread_clip=` (where
+  bars to infinity end), and `draw_as={"Model": "line", "*": "markers"}` (also `"both"`).
 - `enb.analysis.Image("column")` shows a picture: an image path or an array [x, y(, z)] of the first row (of `where=`).
 - `enb.analysis.Grid([[a, b], [c, d]])` draws those plots in one figure (one legend, shared labels and axes); it takes
   only `name=`, `x_label=` and `y_label=`, and each cell keeps its own `where=` etc.

@@ -386,11 +386,14 @@ def render_grid(job: PlotJob) -> None:
                 axes[position].set_title(title)
 
         # One legend, made of the series of the cells that have one (lines are preferred as their sample)
-        with_legend = sorted((p for p, cell in cells.items() if p in drawn and cell.grouped
-                              and cell.job.config.show_legend), key=lambda p: (not axes[p].lines, p))
+        # (labeled extra elements are listed after the series)
+        extras = {p: draw._extra_handles(axes[p]) for p in drawn}
+        with_legend = sorted((p for p, cell in cells.items() if p in drawn and (
+            cell.grouped and cell.job.config.show_legend or extras[p])), key=lambda p: (not axes[p].lines, p))
         if with_legend:
+            entries = len(names) + len({label for found in extras.values() for _, label in found})
             draw._shared_legend(fig, [axes[p] for p in with_legend], names, {name: name for name in names}, None,
-                                min(len(names), 2 * max(column_count, 1)))
+                                min(entries, 2 * max(column_count, 1)))
 
         for position, cell in cells.items():
             modify_axes = cell.modify_axes if cell.job is None else cell.job.config.modify_axes

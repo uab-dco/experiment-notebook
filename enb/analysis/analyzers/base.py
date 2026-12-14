@@ -729,6 +729,8 @@ class Analyzer(enb.tables.Table):
             if facet_by is not None:
                 summary_df, jobs = self._reduce_facets(request, full_df, facet_by, facet_order, render_kwargs)
             else:
+                if any(draw.depends_on_data(element) for element in render_kwargs.get("extra_plds") or ()):
+                    render_kwargs["extra_plds"] = draw.resolve_positions(render_kwargs["extra_plds"], full_df)
                 summary_df, jobs = self._reduce_request_df(
                     full_df, request.target_columns, request.selected_render_modes,
                     request.output_plot_dir, request.group_by, request.reference_group,
@@ -762,6 +764,8 @@ class Analyzer(enb.tables.Table):
         self._facet_ranges = self._facet_column_ranges(request, full_df, share_x)
         scope = self._stats_scope_token
         analysis_dir = options.analysis_dir
+        extras = render_kwargs.get("extra_plds") or ()
+        positions_from_data = any(draw.depends_on_data(element) for element in extras)
         summaries, jobs_by_value = [], {}
         try:
             for value in values:
@@ -769,10 +773,13 @@ class Analyzer(enb.tables.Table):
                 if analysis_dir:
                     # The tables of each panel have their own subdirectory
                     options.analysis_dir = os.path.join(analysis_dir, f"facet__{facet_by}__{_file_safe(value)}")
+                panel_df = full_df[full_df[facet_by] == value]
+                panel_kwargs = render_kwargs if not positions_from_data else dict(
+                    render_kwargs, extra_plds=draw.resolve_positions(extras, panel_df, value, faceted=True))
                 summary_df, jobs = self._reduce_request_df(
-                    full_df[full_df[facet_by] == value], request.target_columns, request.selected_render_modes,
+                    panel_df, request.target_columns, request.selected_render_modes,
                     request.output_plot_dir, request.group_by, request.reference_group,
-                    request.column_to_properties, request.show_global, show_count, **render_kwargs)
+                    request.column_to_properties, request.show_global, show_count, **panel_kwargs)
                 summaries.append(summary_df.assign(facet_value=value))
                 jobs_by_value[value] = jobs
         finally:
@@ -783,6 +790,9 @@ class Analyzer(enb.tables.Table):
         for panel_jobs in zip(*jobs_by_value.values()):
             merged_jobs.append(self._merge_facet_jobs(
                 dict(zip(values, panel_jobs)), facet_by, facet, group_name_order, render_kwargs, group_counts))
+            if positions_from_data:
+                merged_jobs[-1].panel_extra_plds = {
+                    value: list(job.extra_plds) for value, job in zip(values, panel_jobs)}
         return pd.concat(summaries), merged_jobs
 
     def _facet_column_ranges(self, request: PlotRequest, full_df: pd.DataFrame, share_x: bool) -> dict:

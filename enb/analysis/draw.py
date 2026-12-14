@@ -10,10 +10,13 @@ __since__ = "2019/09/10"
 
 from typing import TYPE_CHECKING
 import collections
+import collections.abc
+import copy
 import difflib
 import glob
 import itertools
 import math
+import numbers
 import os
 import warnings
 import matplotlib
@@ -404,7 +407,10 @@ class StepData(PlottableData2D):
 
 
 class ErrorLines(PlottableData2D):
-    """One or more error lines
+    """One or more error lines, through the points (x_values, y_values). Each side has its own length, which may be
+    negative (the bar does not reach the point, e.g., the mean of a skewed distribution is outside its interquartile
+    range) or infinite. An infinite end is drawn at `clip_high` (`clip_low` for -inf) if that is not None; otherwise the
+    bar goes on to the edge of the axes and ends in an arrow head.
     """
     cap_size = 2
     line_width = 1
@@ -412,12 +418,15 @@ class ErrorLines(PlottableData2D):
     def __init__(self, x_values: _Values, y_values: _Values, err_neg_values: Iterable[float],
                  err_pos_values: Iterable[float], vertical: bool = False, alpha: float | None = 0.5,
                  color: ColorType | None = None, marker_size: float | None = 1, cap_size: float = 2,
-                 line_width: float = 1, line_style: LineStyleType | None = None, **kwargs) -> None:
+                 line_width: float = 1, line_style: LineStyleType | None = None,
+                 clip_low: float | None = None, clip_high: float | None = None, **kwargs) -> None:
         """
         :param x_values, y_values: centers of the error lines
         :param err_neg_values: list of lengths for the negative part of the error
         :param err_pos_values: list of lengths for the positive part of the error
         :param vertical: determines whether the error bars are vertical or horizontal
+        :param clip_low, clip_high: where the bars are drawn when an end is -inf (inf), or None for the edge of the
+          axes, with an arrow head
         """
         # pylint: disable=too-many-arguments
         super().__init__(x_values=x_values, y_values=y_values,
@@ -431,12 +440,92 @@ class ErrorLines(PlottableData2D):
         self.color = color
         self.alpha = alpha
         self.line_style = line_style
+        self.clip_low = clip_low
+        self.clip_high = clip_high
         assert len(self.x_values) == len(self.y_values)
         assert len(self.x_values) == len(self.err_pos), (
             len(self.x_values), len(self.err_pos), self.x_values, self.err_pos)
 
+    def _is_plain(self) -> bool:
+        """True if all lengths are finite and not negative, as matplotlib needs them."""
+        return all(0 <= v < math.inf for v in (*self.err_neg, *self.err_pos))
+
+    def drawn_ends(self) -> tuple[np.ndarray, np.ndarray, list[tuple[int, str]]]:
+        """(low, high, open_ends): the coordinates (along y if vertical, else x) where each bar is drawn, and the
+        (index, "low" or "high") of the infinite ends without a clip value: their bar stops at the point until
+        :meth:`finish` draws the arrow. NaN where there is no bar."""
+        centers = np.array(self.y_values if self.vertical else self.x_values, dtype=float)
+        with np.errstate(invalid="ignore"):
+            low = centers - np.array(self.err_neg[:len(centers)], dtype=float)
+            high = centers + np.array(self.err_pos[:len(centers)], dtype=float)
+        open_ends = []
+        for i, center in enumerate(centers):
+            if math.isnan(low[i]) or math.isnan(high[i]) or math.isnan(center) \
+                    or np.isposinf(low[i]) or np.isneginf(high[i]):
+                low[i] = high[i] = np.nan
+                continue
+            if np.isneginf(low[i]):
+                if self.clip_low is not None:
+                    low[i] = self.clip_low
+                else:
+                    open_ends.append((i, "low"))
+                    low[i] = min(center, high[i])
+            if np.isposinf(high[i]):
+                if self.clip_high is not None:
+                    high[i] = self.clip_high
+                else:
+                    open_ends.append((i, "high"))
+                    high[i] = max(center, low[i])
+        return low, high, open_ends
+
+    def clipped_extent(self) -> tuple[float, float] | None:
+        """(minimum, maximum) of the clip values that some end is drawn at, or None: the axes must include them."""
+        found = [clip for lengths, clip in ((self.err_neg, self.clip_low), (self.err_pos, self.clip_high))
+                 if clip is not None and any(np.isposinf(v) for v in lengths)]
+        return (min(found), max(found)) if found else None
+
+    def _render_ends(self, axes: _Axes) -> None:
+        """Draw the bars from their ends, for those that matplotlib cannot draw from their lengths."""
+        low, high, _ = self.drawn_ends()
+        shown = np.isfinite(low) & np.isfinite(high)
+        if not shown.any():
+            return
+        middle, half = (low[shown] + high[shown]) / 2, np.abs(high[shown] - low[shown]) / 2
+        x_values = middle if not self.vertical else np.array(self.x_values, dtype=float)[shown]
+        y_values = middle if self.vertical else np.array(self.y_values, dtype=float)[shown]
+        bars = axes.errorbar(x_values, y_values, **{"yerr" if self.vertical else "xerr": half}, fmt="none",
+                             capsize=self.cap_size, capthick=0.5, elinewidth=self.line_width, alpha=self.alpha,
+                             **self._plot_kwargs())
+        if self.line_style is not None:
+            for collection in bars.lines[2]:
+                collection.set_linestyle(self.line_style)
+
+    def finish(self, axes: Axes, drawn: Sequence[tuple[str, Element]]) -> None:
+        """Draw the arrows of the infinite ends that have no clip value, up to the edge of the axes."""
+        if self._is_plain():
+            return
+        low, high, open_ends = self.drawn_ends()
+        if not open_ends:
+            return
+        limits = axes.get_ylim() if self.vertical else axes.get_xlim()
+        color = (self.extra_kwargs or {}).get("color") or self.color
+        for index, side in open_ends:
+            start = high[index] if side == "high" else low[index]
+            target = max(limits) if side == "high" else min(limits)
+            if not np.isfinite(start) or (start >= target if side == "high" else start <= target):
+                continue
+            x_value, y_value = float(self.x_values[index]), float(self.y_values[index])
+            axes.annotate(
+                "", xy=(x_value, target) if self.vertical else (target, y_value),
+                xytext=(x_value, start) if self.vertical else (start, y_value), annotation_clip=False,
+                arrowprops=dict(arrowstyle="-|>", color=color, alpha=min(1.0, (self.alpha or 1) + 0.3),
+                                linewidth=self.line_width, shrinkA=0, shrinkB=0, mutation_scale=8))
+
     def render(self, axes: _Axes | None = None) -> None:
         axes = plt if axes is None else axes
+        if not self._is_plain():
+            self._render_ends(axes)
+            return
         err_argument = np.concatenate((
             np.array(self.err_neg).reshape(1, len(self.err_neg)),
             np.array(self.err_pos).reshape(1, len(self.err_pos))),
@@ -631,16 +720,84 @@ class HorizontalBand(PlottableData2D):
             self.render_legend(axes=axes)
 
 
+def _as_positions(value: object) -> list:
+    """The position, or positions, of a HorizontalLine or VerticalLine as a list."""
+    return [value] if np.ndim(value) == 0 else list(value)
+
+
+def _numeric_positions(element: Element, value: object) -> list:
+    """The positions of the element to be drawn. Raise a ValueError if any still depends on the data."""
+    positions = _as_positions(value)
+    if any(callable(p) or isinstance(p, collections.abc.Mapping) for p in positions):
+        raise ValueError(f"{type(element).__name__}: a position that is a function or a dict depends on the data, so it "
+                         f"can only be used in the plots of analyzers (in extra= or extra_plds).")
+    return positions
+
+
+def depends_on_data(element: Element) -> bool:
+    """True if the element is a HorizontalLine or VerticalLine with a position that depends on the data of the plot."""
+    if not isinstance(element, (HorizontalLine, VerticalLine)):
+        return False
+    value = element.y_position if isinstance(element, HorizontalLine) else element.x_position
+    return any(callable(p) or isinstance(p, collections.abc.Mapping) for p in _as_positions(value))
+
+
+def resolve_positions(elements: Iterable[Element], df: pd.DataFrame, panel_value: object = None,
+                      faceted: bool = False) -> list:
+    """The elements, with those whose positions depend on the data (see HorizontalLine) replaced by copies with the
+    positions found for the dataframe `df` of the plot or, with `faceted`, of the panel `panel_value`."""
+    result = []
+    for element in elements:
+        if not depends_on_data(element):
+            result.append(element)
+            continue
+        horizontal = isinstance(element, HorizontalLine)
+        found = []
+        for position in _as_positions(element.y_position if horizontal else element.x_position):
+            if isinstance(position, collections.abc.Mapping):
+                if not faceted:
+                    raise ValueError(f"{type(element).__name__} gives a position for each panel (a dict {position!r}), "
+                                     f"but the plot has no facet_by.")
+                by_text = {str(key): value for key, value in position.items()}
+                position = position[panel_value] if panel_value in position else by_text.get(str(panel_value))
+            if callable(position):
+                position = position(df)
+            if position is None:
+                continue
+            for value in _as_positions(position):
+                if isinstance(value, (bool, str)) or not isinstance(value, numbers.Real):
+                    raise ValueError(f"{type(element).__name__}: the position {value!r} is not a number.")
+                if math.isfinite(value):
+                    found.append(float(value))
+        resolved = copy.copy(element)
+        resolved.extra_kwargs = dict(element.extra_kwargs or {})
+        resolved.x_values, resolved.y_values = ([0] * len(found), found) if horizontal else (found, [0] * len(found))
+        if horizontal:
+            resolved.y_position = found
+        else:
+            resolved.x_position = found
+        result.append(resolved)
+    return result
+
+
 class HorizontalLine(PlottableData2D):
     """Draw one or more horizontal lines across the subplot, all with the same style, at the given y positions (data
     coordinates). Each one spans the whole width of the subplot, or the part of it between `xmin` and `xmax`
     (fractions of the width of the axes). Several instances with different styles can be given in `extra=`.
+
+    A position may also depend on the data of the plot (in the plots of analyzers, not when rendering by hand): a
+    function dataframe -> number (or list of numbers), which gets the rows of the plot, or of each panel with
+    `facet_by`; or, with `facet_by`, a dict panel value -> position (panels that it does not name have no line). A
+    function that returns None, or a value that is not finite, draws no line. With a `label`, the lines have an entry
+    in the legend, after the groups (one entry in the shared legend of `facet_by`).
     """
 
-    def __init__(self, y_position: float | Iterable[float], line_width: float = 1, line_style: LineStyleType = '-',
+    def __init__(self, y_position: float | Iterable[float] | Callable | Mapping, line_width: float = 1,
+                 line_style: LineStyleType = '-',
                  xmin: float = 0, xmax: float = 1, zorder: float | None = None, **kwargs) -> None:
         """
-        :param y_position: a position of the y axis, in data units, or a list of them
+        :param y_position: a position of the y axis, in data units, or a list of them (see above
+          for those that depend on the data)
         :param line_width: width of the lines, in points
         :param line_style: any matplotlib line style, e.g., "-", "--", ":" or "-."
         :param xmin: where the lines start, as a fraction of the width of the axes (0 is the left)
@@ -660,7 +817,7 @@ class HorizontalLine(PlottableData2D):
     def render(self, axes: _Axes | None = None) -> None:
         axes = plt.gca() if axes is None or axes is plt else axes
         # The position may have been changed after the construction
-        positions = [self.y_position] if np.ndim(self.y_position) == 0 else list(self.y_position)
+        positions = _numeric_positions(self, self.y_position)
         for index, position in enumerate(positions):
             axes.axhline(y=position, xmin=self.xmin, xmax=self.xmax, color=self.color, linestyle=self.line_style,
                          lw=self.line_width, alpha=self.alpha, label=self.label if index == 0 else None,
@@ -673,12 +830,20 @@ class VerticalLine(PlottableData2D):
     """Draw one or more vertical lines across the subplot, all with the same style, at the given x positions (data
     coordinates). Each one spans the whole height of the subplot, or the part of it between `ymin` and `ymax`
     (fractions of the height of the axes). Several instances with different styles can be given in `extra=`.
+
+    A position may also depend on the data of the plot (in the plots of analyzers, not when rendering by hand): a
+    function dataframe -> number (or list of numbers), which gets the rows of the plot, or of each panel with
+    `facet_by`; or, with `facet_by`, a dict panel value -> position (panels that it does not name have no line). A
+    function that returns None, or a value that is not finite, draws no line. With a `label`, the lines have an entry
+    in the legend, after the groups (one entry in the shared legend of `facet_by`).
     """
 
-    def __init__(self, x_position: float | Iterable[float], line_width: float = 1, line_style: LineStyleType = '-',
+    def __init__(self, x_position: float | Iterable[float] | Callable | Mapping, line_width: float = 1,
+                 line_style: LineStyleType = '-',
                  ymin: float = 0, ymax: float = 1, zorder: float | None = None, **kwargs) -> None:
         """
-        :param x_position: a position of the x axis, in data units, or a list of them
+        :param x_position: a position of the x axis, in data units, or a list of them (see above
+          for those that depend on the data)
         :param line_width: width of the lines, in points
         :param line_style: any matplotlib line style, e.g., "-", "--", ":" or "-."
         :param ymin: where the lines start, as a fraction of the height of the axes (0 is the bottom)
@@ -697,7 +862,7 @@ class VerticalLine(PlottableData2D):
 
     def render(self, axes: _Axes | None = None) -> None:
         axes = plt.gca() if axes is None or axes is plt else axes
-        positions = [self.x_position] if np.ndim(self.x_position) == 0 else list(self.x_position)
+        positions = _numeric_positions(self, self.x_position)
         for index, position in enumerate(positions):
             axes.axvline(x=position, ymin=self.ymin, ymax=self.ymax, color=self.color, linestyle=self.line_style,
                          lw=self.line_width, alpha=self.alpha, label=self.label if index == 0 else None,
@@ -1875,7 +2040,7 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
                     png_dpi=png_dpi, deterministic_output=deterministic_output)
                 return
 
-            _update_legend_count(
+            column_count = _update_legend_count(
                 legend_column_count=legend_column_count,
                 pds_by_group_name=pds_by_group_name)
 
@@ -1929,15 +2094,20 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
                 semilog_y_min_bound=semilog_y_min_bound,
                 grid_alpha=grid_alpha, subgrid_alpha=subgrid_alpha)
 
+            # Labeled extra elements: in the legend after the groups (in the first subplot if there are several)
+            first_axes = groupname_axis_tuples[0][1]
+            has_extras = bool(_extra_handles(first_axes))
             if grouped_legend is not None and show_legend:
-                _draw_grouped_legend(groupname_axis_tuples[0][1], grouped_legend)
+                _draw_grouped_legend(first_axes, grouped_legend)
+            else:
+                _draw_legend_with_extras(first_axes, legend_position, column_count)
             if row_clusters:
                 _draw_row_clusters(groupname_axis_tuples[0][1], row_clusters)
 
             # Draw title at the right height of the first axis so that tight_layout works well
             # and the legend does not (typically) overlap.
-            if title_y is None and show_legend and legend_position == "title" and any(
-                    pd.label is not None for pd in itertools.chain(*pds_by_group_name.values())):
+            if title_y is None and legend_position == "title" and (has_extras or show_legend and any(
+                    pd.label is not None for pd in itertools.chain(*pds_by_group_name.values()))):
                 title_y = 1.1
             _set_title(
                 plot_title=plot_title,
@@ -2191,6 +2361,7 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
                          extra_plds: Iterable[Element] = tuple(),
                          modify_axes: Callable[[Axes], object] | None = None,
                          plot_title: str | None = None, show_legend: bool = True, legend_position: str | None = None,
+                         panel_extra_plds: Mapping[Any, Sequence[Element]] | None = None,
                          style_list: Sequence[str] | None = ("default",),
                          output_formats: Iterable[str] | None = None, png_dpi: int = 300,
                          deterministic_output: bool = False,
@@ -2228,6 +2399,10 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
     :param fig_width: figure width, in inches (default: the `fig_width` of the ini files).
     :param fig_height: figure height. By default it grows with the number of rows.
     :param modify_axes: called once with the axes of each panel.
+    :param panel_extra_plds: optional dict panel value -> list of elements that replace `extra_plds` in that panel (e.g.,
+      lines whose position depends on the panel). The labels of the extra elements are listed after the groups, once in
+      the shared legend (also with `show_legend=False`, which hides only the groups), and not at all with
+      `facet_legend=None`.
     """
     # pylint: disable=too-many-arguments,too-many-locals,too-many-statements,too-many-branches,unused-argument
     ignore_removed_options(removed_options)
@@ -2259,7 +2434,7 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
                                      figsize=(fig_width, fig_height), layout="constrained")
             show_legend = bool(show_legend) and facet_legend in ("shared", "each")
             shared_legend = show_legend and facet_legend == "shared"
-            if show_legend and facet_legend == "each" and legend_position in (None, "title"):
+            if facet_legend == "each" and legend_position in (None, "title"):
                 legend_position = "best"
             legend_labels = {}
             panel_axes = []
@@ -2292,9 +2467,10 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
                         elif legend_column_count:
                             pld.legend_column_count = legend_column_count
                 axis_tuples = [(name, axis) for name in sorted_group_names]
-                drawn_panels.append((axis_tuples, panel_pds))
+                panel_extras = (panel_extra_plds or {}).get(value, extra_plds)
+                drawn_panels.append((axis_tuples, panel_pds, panel_extras))
                 _render_plottable_data(
-                    color_by_group_name=colors, combine_groups=True, extra_plds=extra_plds,
+                    color_by_group_name=colors, combine_groups=True, extra_plds=panel_extras,
                     force_monochrome_group=force_monochrome_group, groupname_axis_tuples=axis_tuples,
                     output_plot_path=output_plot_path, pds_by_group_name=panel_pds)
                 limits = dict(x_min=x_min, x_max=x_max, y_min=y_min, y_max=y_max)
@@ -2340,15 +2516,18 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
                 fig.supylabel(global_y_label, fontsize=matplotlib.rcParams["axes.labelsize"])
             if plot_title:
                 fig.suptitle(plot_title)
-            if shared_legend:
+            if facet_legend == "shared" and (shared_legend or any(_extra_handles(axis) for axis in panel_axes)):
                 _shared_legend(fig, panel_axes, sorted_group_names, legend_labels, legend_position,
                                legend_column_count)
+            elif facet_legend == "each":
+                for axis in panel_axes:
+                    _draw_legend_with_extras(axis, legend_position or "best", legend_column_count)
             if modify_axes is not None:
                 for axis in panel_axes:
                     modify_axes(axis)
-            for axis_tuples, panel_pds in drawn_panels:
+            for axis_tuples, panel_pds, panel_extras in drawn_panels:
                 _annotate_curves(axis_tuples, panel_pds, shared_r=len(drawn_panels) == 1)
-                _finish_elements(axis_tuples, panel_pds, extra_plds)
+                _finish_elements(axis_tuples, panel_pds, panel_extras)
             if automatic_height:
                 _set_panel_aspect(fig, panel_axes, nrows)
             _save_figure(output_plot_path, output_formats=output_formats, png_dpi=png_dpi,
@@ -2376,13 +2555,15 @@ def _shared_legend(fig: Figure, panel_axes: list[Axes], sorted_group_names: Sequ
     Add to the figure one legend with an entry for each labeled group (taken from the first panel that draws it),
     in the order of the groups. It is placed above the panels unless legend_position is a matplotlib location.
     """
-    handles_by_label = {}
+    handles_by_label, extra_labels = {}, []
     for axis in panel_axes:
         for handle, label in zip(*axis.get_legend_handles_labels()):
             handles_by_label.setdefault(label, handle)
+            if getattr(handle, "_enb_extra", False):
+                extra_labels.append(label)
     labels = [legend_labels[name] for name in sorted_group_names
               if legend_labels.get(name) is not None and legend_labels[name] in handles_by_label]
-    labels = list(dict.fromkeys(labels))
+    labels = list(dict.fromkeys(labels + extra_labels))
     if not labels:
         return
     if not legend_column_count:
@@ -2410,6 +2591,9 @@ def _draw_grouped_legend(axes: Axes, grouped_legend: Mapping[str, Any]) -> None:
     from matplotlib.lines import Line2D  # pylint: disable=import-outside-toplevel
     colors = grouped_legend.get("colors") or {}
     markers = grouped_legend.get("markers") or {}
+    # Labeled extra elements go at the end of the last of the two legends
+    extras = _extra_handles(axes)
+    extra_handles, extra_labels = [h for h, _ in extras], [label for _, label in extras]
     if colors:
         if grouped_legend.get("color_style") == "patch":
             handles = [matplotlib.patches.Patch(facecolor=color, alpha=0.6, edgecolor=color) for color in colors.values()]
@@ -2417,13 +2601,17 @@ def _draw_grouped_legend(axes: Axes, grouped_legend: Mapping[str, Any]) -> None:
             handles = [Line2D([], [], color=color, marker="o", linestyle="-", alpha=0.8) for color in colors.values()]
         # Alone, the legend is one row; next to that of the markers, one column
         columns = 1 if markers else (len(colors) if len(colors) <= 4 else math.ceil(len(colors) / 2))
-        legend = axes.legend(handles, list(colors), title=grouped_legend.get("color_title"), loc="lower left",
+        labels = list(colors)
+        if not markers:
+            handles, labels = handles + extra_handles, labels + extra_labels
+        legend = axes.legend(handles, labels, title=grouped_legend.get("color_title"), loc="lower left",
                              bbox_to_anchor=(0, 1), frameon=False, borderaxespad=0.3, alignment="left", ncol=columns)
         if markers:
             axes.add_artist(legend)
     if markers:
         handles = [Line2D([], [], color="0.35", marker=marker, linestyle="") for marker in markers.values()]
-        axes.legend(handles, list(markers), title=grouped_legend.get("marker_title"), loc="lower right",
+        axes.legend(handles + extra_handles, list(markers) + extra_labels,
+                    title=grouped_legend.get("marker_title"), loc="lower right",
                     bbox_to_anchor=(1, 1), frameon=False, borderaxespad=0.3, alignment="right")
 
 
@@ -2772,7 +2960,55 @@ def _render_plottable_data(color_by_group_name: Mapping[str, ColorType] | None, 
                     f"-- {output_plot_path}:\n{repr(ex)}") from ex
         if not combine_groups or i == 0:
             for pld in extra_plds:
-                pld.render(axes=group_axes)
+                _render_extra(pld, group_axes)
+
+
+def _render_extra(element: Element, axes: Axes) -> None:
+    """Private to the renderers. Render an element of extra_plds. Its legend entries (if it has a label) are marked, and
+    it draws no legend of its own: the renderers list them after those of the groups."""
+    if element.label is None or element.legend_column_count == 0:
+        element.render(axes=axes)
+        return
+    before = {id(handle) for handle in axes.get_legend_handles_labels()[0]}
+    own = element.__dict__.get("legend_column_count")
+    element.legend_column_count = 0
+    try:
+        element.render(axes=axes)
+    finally:
+        if own is None:
+            del element.legend_column_count
+        else:
+            element.legend_column_count = own
+    for handle in axes.get_legend_handles_labels()[0]:
+        if id(handle) not in before:
+            handle._enb_extra = True  # pylint: disable=protected-access
+
+
+def _extra_handles(axes: Axes) -> list[tuple[Artist, str]]:
+    """(handle, label) of the legend entries of the extra elements drawn in the axes."""
+    return [(handle, label) for handle, label in zip(*axes.get_legend_handles_labels())
+            if getattr(handle, "_enb_extra", False)]
+
+
+def _draw_legend_with_extras(axes: Axes, legend_position: str | None, legend_column_count: int | None) -> None:
+    """Private to the renderers. If extra elements of the axes have a label, draw the legend of the axes (replacing the
+    one of the groups, if any) with the entries of the groups first. It looks like that of Element.render_legend."""
+    extras = _extra_handles(axes)
+    if not extras:
+        return
+    groups = [(handle, label) for handle, label in zip(*axes.get_legend_handles_labels())
+              if not getattr(handle, "_enb_extra", False)]
+    handles, labels = zip(*(groups + extras))
+    position = legend_position if legend_position is not None else ("best" if groups else "title")
+    kwargs = dict(ncol=legend_column_count or 1, edgecolor=(0, 0, 0, 0.2))
+    if position == "title":
+        legend = axes.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, 1), **kwargs)
+        facecolor = (1, 1, 1, 0)
+    else:
+        legend = axes.legend(handles, labels, loc=position, **kwargs)
+        facecolor = (1, 1, 1, 1)
+    legend.get_frame().set_alpha(None)
+    legend.get_frame().set_facecolor(facecolor)
 
 
 def _update_axes(column_properties: ColumnProperties, combine_groups: bool, global_x_label: str | None,
