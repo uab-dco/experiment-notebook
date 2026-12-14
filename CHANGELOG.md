@@ -2,6 +2,12 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **New (cluster nodes can build the image themselves):** with `build` in the new optional column `image_source` of the
+  cluster CSV (default `send`: the head sends its image, as before), `enb run` sends the node only the build inputs
+  (Containerfile, `dependencies.txt`, enb) and the node builds the image with its own engine, with the base image digest
+  and the version of every package that the head got, which are then checked. It is not built again while the inputs do
+  not change. The node needs internet access, and the images are not bit-identical (system packages installed by a
+  custom Containerfile may differ).
 - **Fix (tables with `persist=False`):** when the rows were computed in several chunks, all of them were computed a second time
   at the end (a table without persistence took about twice as long, and more for many rows). Each row is now computed once.
 - **Faster start:** `import enb` no longer loads scipy (it is loaded only when a statistic or a compression metric that needs it is

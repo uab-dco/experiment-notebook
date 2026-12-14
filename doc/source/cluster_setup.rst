@@ -17,8 +17,9 @@ What it gives you
   are removed when it ends.
 - **Computers can come and go.** A node that is off at the start, is rebooted or loses the connection is joined again
   while the stage runs (see `Missing nodes`_), and the rows it was computing are computed again.
-- **Little manual setup of the nodes**: ``ssh``, a container engine and ``sshfs``. |enb| sends the container image,
-  mounts the project folder and starts everything. The Python and the libraries of the nodes do not matter.
+- **Little manual setup of the nodes**: ``ssh``, a container engine and ``sshfs``. |enb| sends the container image
+  (or has the node build it, see `Building the image in the node`_), mounts the project folder and starts everything.
+  The Python and the libraries of the nodes do not matter.
 - **There is only one project folder**, that of the head: the nodes mount it. Results are stored there as they would
   be after a run on one computer, and running again resumes it.
 - **You see every computer.** From ``-v`` the progress box has one line per computer, the
@@ -53,7 +54,8 @@ mounts the project folder of the head, read and write, with ``sshfs`` in ``~/.co
 the node, which the container sees as ``/work``, as in the head. The head starts that connection, so the node does not
 need to be able to ``ssh`` to the head. If the node does not have the image (or has another version of it), |enb|
 sends it with ``<engine> save | ssh <address> <engine> load``; the image it replaces is removed. If the ``image``
-column names an image, that image of the node is used instead and nothing is sent.
+column names an image, that image of the node is used instead and nothing is sent. A node can also build the image
+itself (see `Building the image in the node`_).
 
 The cluster CSV
 ---------------
@@ -93,6 +95,9 @@ that you can start the run from any of them. Lines starting with ``#`` are comme
    * - ``engine``
      - Optional. ``podman`` or ``docker``, the container engine of the node. Empty: the podman of the node, or its
        docker if it has no podman.
+   * - ``image_source``
+     - Optional. How the node gets the project image. ``send`` or empty: the head sends its own.
+       ``build``: the node builds it (see `Building the image in the node`_). It cannot be combined with ``image``.
 
 **Which row is the head?** The one whose ``node_ip`` is an address of one of the network interfaces of the computer that
 runs ``enb run``. If no row matches, or more than one, ``enb run`` stops and says so. The head advertises its
@@ -142,7 +147,8 @@ level, see :doc:`command_line_interface`).
 What happens
 ++++++++++++
 
-1. After the image is built, and before the first stage, |enb| checks every node: it connects to it, sends the image,
+1. After the image is built, and before the first stage, |enb| checks every node: it connects to it, sends the image
+   (or has the node build it),
    mounts the project, looks for the data it needs and starts a container that reads the project and reaches the head.
    A node that does not answer (off, unreachable) is left out for the moment and the run starts without it. A node
    that answers but is set up wrong (``ssh`` refuses the connection, there is no container engine or ``sshfs``, the
@@ -256,6 +262,51 @@ persisted table, or several computers would write it at once.
 Earlier versions copied the code into ``~/.config/enb/remote/`` of the nodes. Those copies are not used nor removed
 anymore: delete them by hand if you wish.
 
+Building the image in the node
+------------------------------
+
+Sending the image from the head is the default. It needs nothing else from the node, but the whole image (often
+several GB) goes over the network whenever it changes. With ``build`` in the ``image_source`` column, the node builds
+the image with its own engine instead, and the head only sends what it is built from, typically a few tens of MB:
+
+.. code-block:: text
+
+    address,node_ip,cpu_limit,image_source
+    node1,10.0.0.1,8,
+    node2,10.0.0.2,16,build
+
+Your ``dependencies.txt`` says which packages you need, and the head decides their versions: the node does not
+resolve them again. After building its own image, the head reads from it the versions of Python and of all the
+packages (``pip freeze``, the ones you did not list included, ``ray`` among them) and the digest of its base image.
+They are recorded in ``image_versions.json``, in the folder of the container definition of the project. The node is
+sent the Containerfile (with the base image given by that digest and pip constrained to those versions),
+``dependencies.txt``, the list of versions and, if |enb| is installed from source, its copy of |enb|; then it runs
+``<engine> build``. The first build takes about as long as that of the head; later ones reuse the layer cache of the
+node, and nothing is built while the inputs do not change (the image is labelled with their hash). The image it
+replaces is removed. The engines of the head and the node may differ (e.g., docker and podman).
+
+The nodes that answer build their image when they are checked, before the first stage, which waits for them. A node
+that was away then is built when it joins, during a stage; if the stage ends first, the build is interrupted and
+starts again in the next one (the steps that had finished are in the layer cache of the node).
+
+Once built, the Python and package versions of the node's image are compared with those of the head's. If they are
+not the same, the image is not used and ``enb run`` says which ones differ. A build that fails, or that gives other
+versions, is handled like any other node that cannot be set up.
+
+What is and is not guaranteed:
+
+- The same Python, and the same version of every Python package.
+- **Not** bit-identical images: the files may differ (timestamps, compiled bytecode, how a package without a wheel is
+  compiled in each node).
+- The base image is the same, but what a Containerfile of yours installs with the system's package manager (e.g.,
+  ``apt-get install``) is whatever is available when the node builds, and may differ from the head's.
+- The node needs **internet access**, to get the base image and the packages. A package that cannot be downloaded
+  anymore (e.g., removed from the index) cannot be built in the node either.
+- A package that ``dependencies.txt`` gives as a URL is downloaded again from it, and only its version is compared:
+  use URLs whose contents do not change (a release, or a commit, not a branch).
+- The Containerfile can only use what |enb| puts in the build context (``dependencies.txt`` and ``enb_src``), and its
+  ``FROM`` lines must name an image of a registry, without variables.
+
 Data in the nodes
 -----------------
 
@@ -334,6 +385,19 @@ These are the messages of |enb|, and what to do. Those about a node are shown in
 
 ``enb run: nothing was run. Fix <node> ...``
     A node is set up wrong (the messages above it tell what). Fix it, or remove it from the cluster file.
+
+``Cannot build the image in <address>``
+    The end of the output of the build tells why: often no internet access from the node, or no disk space. The build
+    inputs stay in ``~/.config/enb/node_build/`` of the node, to try by hand there.
+
+``The image built in <address> does not have the versions of the head``
+    The message lists the differences, usually due to a Containerfile of yours that installs packages in some other way
+    than with pip. The image is kept in the node with the tag ``enb-building`` and is not built again while the inputs
+    do not change; remove it there to force a new build, or use ``send`` for that node.
+
+``Cannot tell the registry digest of the base image``
+    The base image tag of the head names a newer image than the one its image was built with, or the base is a local
+    image. Build the head image again, as the message says, or use ``send``.
 
 ``The cluster file ... has no column(s) ...``, ``... has a row (...) without a value for ...``, ``Invalid node_ip ...``, ``... has the same node_ip in several rows``
     The file does not follow `The cluster CSV`_.

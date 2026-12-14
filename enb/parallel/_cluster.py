@@ -11,7 +11,8 @@ of that node (podman, rootless, or docker). This module does the work of the hos
   ``ssh <address> true`` work without any interaction),
 - before the first stage, it checks every node (see :meth:`Cluster.check_nodes`): one that does not answer is left
   out for the moment, one that answers but is set up wrong stops the run,
-- it sends the image (``<engine> save | ssh <address> <engine> load``) if the node does not have it already,
+- it sends the image (``<engine> save | ssh <address> <engine> load``) if the node does not have it already, or,
+  for the nodes that build it themselves, sends what the image is built from (see :mod:`enb.parallel._node_build`),
 - it mounts the project folder of the head, read and write, with sshfs in
   ``~/.config/enb/mounts/<project path with '-' as separator>/`` of the node, which is mounted as ``/work`` in the
   container of the node, just as in the head (see :class:`ProjectMount`; the host starts it, so the node needs no ssh
@@ -37,6 +38,8 @@ The cluster CSV is the same file in every node of the cluster. It has one row pe
 - ``datasets`` (optional): which dataset entries the node may run (see enb.parallel._ray.path_matches). It is ignored in
   the row of the head, which runs every entry (so that the file can be the same everywhere).
 - ``image`` (optional): an image of the node to use instead of the project image, which then is not sent.
+- ``image_source`` (optional): how the node gets the project image. ``send`` (the default): the head sends its own.
+  ``build``: the node builds it, with the versions of the head's (see :mod:`enb.parallel._node_build`).
 - ``engine`` (optional): the container engine of the node. By default, podman if the node has it and else docker.
 
 A file in the former format (one row per remote node, with the columns ``head_ip``, ``node_interface`` and
@@ -70,13 +73,16 @@ import pandas as pd
 import psutil
 
 import enb
+import enb.parallel._node_build
 
 if TYPE_CHECKING:
     import threading
     from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 
 REQUIRED_COLUMNS = ("address", "node_ip")
-OPTIONAL_COLUMNS = ("engine", "image", "cpu_limit", "datasets")
+OPTIONAL_COLUMNS = ("engine", "image", "image_source", "cpu_limit", "datasets")
+#: The values of the image_source column, the default first
+IMAGE_SOURCES = ("send", "build")
 #: The columns that only the former format (one row per remote node, the head not included) had
 FORMER_FORMAT_COLUMNS = ("head_ip", "node_interface", "head_interface")
 DEFAULT_NODE_ENGINE = "podman"
@@ -177,6 +183,8 @@ class ClusterNode:
     datasets: str = ".*"
     #: If True, the engine is the one the node has (podman, else docker), looked for when the node is prepared
     detect_engine: bool = False
+    #: One of IMAGE_SOURCES: the node is sent the image of the head, or builds it
+    image_source: str = IMAGE_SOURCES[0]
 
     @property
     def pattern(self) -> str:
@@ -270,6 +278,13 @@ def _node_from_row(path: str, row: Mapping[str, str], columns: Iterable[str], he
     values["detect_engine"] = not values.get("engine")
     values["engine"] = values.get("engine") or DEFAULT_NODE_ENGINE
     values["image"] = values.get("image") or None
+    values["image_source"] = values.get("image_source", "").lower() or IMAGE_SOURCES[0]
+    if values["image_source"] not in IMAGE_SOURCES:
+        raise ValueError(f"Invalid image_source in the cluster file {path} (row {values['address']}): "
+                         f"{values['image_source']!r}. It is {' or '.join(IMAGE_SOURCES)}, or empty.")
+    if values["image_source"] == "build" and values["image"]:
+        raise ValueError(f"The row {values['address']} of the cluster file {path} has both an image and "
+                         "image_source=build: with an image, the node uses that one and nothing is built.")
     cpu_limit = values.get("cpu_limit")
     values["cpu_limit"] = int(cpu_limit) if cpu_limit else None
     values["datasets"] = enb.parallel._ray.normalized_pattern(values.get("datasets"))
@@ -529,11 +544,20 @@ def node_image(node: ClusterNode, image: str) -> str:
     return node.image or image
 
 
-def ensure_image(node: ClusterNode, local_engine: str, image: str) -> bool:
+def ensure_image(node: ClusterNode, local_engine: str, image: str,
+                 node_build: enb.parallel._node_build.NodeBuild | None = None,
+                 log: Callable[[str], None] | None = None) -> bool:
     """Make sure the node has the project image, sending it from the host (`<engine> save | ssh <engine> load`)
-    unless the node has one with the same id. Nothing is done if the CSV selects an image for the node."""
+    unless the node has one with the same id; a node with image_source=build builds it instead, from what node_build
+    gives. Nothing is done if the CSV selects an image for the node. Return True if the image of the node changed.
+    `log` tells what is being done (by default, only at the debug level: nothing is printed while a stage runs)."""
     if node.image:
         return False
+    log = log or enb.logger.debug
+    if node.image_source == "build":
+        if node_build is None:
+            raise RuntimeError(f"{node.address} builds the image, but there are no build inputs for it.")
+        return enb.parallel._node_build.build_in_node(node, node_build, image, log)
     inspect = ["image", "inspect", "--format", "{{.Id}}", image]
     status, local_id = run([local_engine, *inspect])
     if status != 0:
@@ -542,7 +566,7 @@ def ensure_image(node: ClusterNode, local_engine: str, image: str) -> bool:
     if status == 0 and remote_id.strip() == local_id.strip():
         return False
     previous_id = remote_id.strip() if status == 0 else None
-    enb.logger.debug(f"enb cluster: sending the image {image} to {node.address}")
+    log(f"enb cluster: sending the image {image} to {node.address}")
     status, output = run(ssh_command(node, remote_command([node.engine, "load"])),
                          input_pipe_from=[local_engine, "save", image])
     if status != 0:
@@ -864,7 +888,8 @@ class Cluster:
 
     def __init__(self, nodes: Iterable[ClusterNode], local_engine: str, image: str, project_dir: str, ray_port: int,
                  ray_port_count: int, mounts: Iterable[tuple[str, str]] = (),
-                 rejoin_seconds: float = REJOIN_SECONDS, dataset_dir: str | None = None) -> None:
+                 rejoin_seconds: float = REJOIN_SECONDS, dataset_dir: str | None = None,
+                 node_build: enb.parallel._node_build.NodeBuild | None = None) -> None:
         # pylint: disable=too-many-arguments
         check_ray_ports(ray_port, ray_port_count)
         self.nodes = list(nodes)
@@ -877,6 +902,8 @@ class Cluster:
         self.mounts = list(mounts)
         #: The base dataset dir of the stages, to tell which data the filter of a node needs
         self.dataset_dir = os.path.abspath(dataset_dir or os.path.join(self.project_dir, "datasets"))
+        #: What the nodes with image_source=build need to build the image
+        self.node_build = node_build
         #: Size of the ray object store of the nodes in GB (ray's default if None)
         self.object_store_gb = None
         #: Seconds before the first new attempt to join a missing node; 0: only one attempt per stage
@@ -1040,7 +1067,9 @@ class Cluster:
         mount, found = None, node
         try:
             found = check_node(node)
-            ensure_image(found, self.local_engine, self.image)
+            # Before the first stage, a build (that can take long) is told of; a node that is sent the image, not
+            ensure_image(found, self.local_engine, self.image, self.node_build,
+                         enb.logger.verbose if found.image_source == "build" else None)
             stop_node(found, self.project_dir)  # one left by a killed run would still be using the mount
             mount = mount_project(found, self.project_dir)
             volumes = self.node_volumes(found)
@@ -1095,7 +1124,9 @@ class Cluster:
                  if self.rejoin_seconds else "# each node is tried once per stage (ray_rejoin_seconds is 0)"]
         for node in self.nodes:
             lines.append(shlex.join(ssh_command(node, "true")))
-            if not node.image:
+            if not node.image and node.image_source == "build":
+                lines += enb.parallel._node_build.dry_run_lines(node, self.image, ssh_command)
+            elif not node.image:
                 lines.append(f"{shlex.join([self.local_engine, 'save', self.image])} | "
                              + shlex.join(ssh_command(node, remote_command([node.engine, "load"]))))
             lines.append(shlex.join(ssh_command(
@@ -1284,7 +1315,7 @@ class NodeLink:
         remote_cluster = self.cluster
         project_dir = remote_cluster.project_dir
         self.node = node = check_node(self.row)
-        ensure_image(node, remote_cluster.local_engine, remote_cluster.image)
+        ensure_image(node, remote_cluster.local_engine, remote_cluster.image, remote_cluster.node_build)
         self.dirty = True
         stop_node(node, project_dir)  # one left by a killed run, or by the connection that was lost
         self._stop_mount()
