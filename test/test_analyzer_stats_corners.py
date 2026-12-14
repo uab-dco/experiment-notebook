@@ -201,6 +201,19 @@ class CellValuesWithoutDataTest(AnalyzerStatsTest):
             self.assertEqual({}, jobs[0].pds_by_group_name, repr(spec))
             self.draw(jobs)
 
+class EmptyKeyTest(AnalyzerStatsTest):
+    """The empty string is a key of a dictionary like any other, also in the table of the plot."""
+
+    def test_an_empty_key_that_is_a_series(self):
+        pairs = pd.DataFrame(dict(v=column([{"": "x", "a": "y"}, {"": "x", "a": "x"}])))
+        summary, _ = self.declared(Histogram("v", mode="pairs", show="sum"), pairs)
+        self.assertEqual({("x", ""): 2, ("y", ""): 0, ("x", "a"): 1, ("y", "a"): 1},
+                         {(row.key, row.series): row.value for row in summary.itertuples()})
+        nested = pd.DataFrame(dict(v=column([{"": {"": 2, "a": 1}}, {"": {"a": 4}, "a": {"": 8}}])))
+        summary, _ = self.declared(Histogram("v", mode="counts", show="sum", style="heatmap"), nested)
+        self.assertEqual({("", ""): 2, ("a", ""): 5, ("", "a"): 8, ("a", "a"): 0},
+                         {(row.key, row.series): row.value for row in summary.itertuples()})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -807,7 +807,7 @@ class CellValueAnalyzer(Analyzer):
         for name, (series_names, matrix) in matrices.items():
             for i, series_name in enumerate(series_names):
                 for c, category in enumerate(category_names):
-                    figure.row(name, category, series_name or None, float(matrix[i, c]))
+                    figure.row(name, category, series_name if per_key else None, float(matrix[i, c]))
 
         # Panels: (name, series, matrix). Per key, one panel per group; else the groups are the series of one panel
         if per_key:
