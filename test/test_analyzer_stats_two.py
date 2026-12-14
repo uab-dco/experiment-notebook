@@ -215,6 +215,11 @@ class TwoStatsTest(AnalyzerStatsTest):
             point = elements(row["('x', 'y')_render-scatter"], "ScatterData")[0]
             self.assertNumbers([mean([differences_x[i] for i in indices])], point.x_values)
             self.assertNumbers([mean([differences_y[i] for i in indices])], point.y_values)
+        # The lines that mark the baseline, once, are at 0
+        plds = [p for row in summary_df["('x', 'y')_render-scatter"] for p in row]
+        vertical, = elements(plds, "VerticalLine")
+        horizontal, = elements(plds, "HorizontalLine")
+        self.assertNumbers([0, 0], [vertical.x_position, horizontal.y_position])
 
     def test_line_reference_group(self):
         """The baseline is, for each x, the mean of the y of the reference group at that x."""
@@ -349,6 +354,15 @@ class TwoStatsTest(AnalyzerStatsTest):
                 self.assertNumbers(4 - low[0:1], bar.err_neg[0:1], "below")
                 self.assertNumbers(6 - low[1:], bar.err_neg[1:], "below")
                 self.assertNumbers(high - [4, 6], bar.err_pos, "above")
+
+    def test_common_axes_hold_all_points(self):
+        x, y, g = [1, 2, 100, 200], [5, 6, -50, 70], list("aabb")
+        jobs = self.analyze(x, y, "scatter", g=g, group_by="g")[1]
+        config = jobs[0].config
+        self.assertLessEqual(config.x_min, 1)
+        self.assertGreaterEqual(config.x_max, 200)
+        self.assertLessEqual(config.y_min, -50)
+        self.assertGreaterEqual(config.y_max, 70)
 
     def test_family_lines(self):
         """One point per task of each family, with the means of its rows."""

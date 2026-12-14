@@ -242,6 +242,18 @@ class ScalarStatsTest(AnalyzerStatsTest):
             self.assertNumbers({"a": [1, 0, 0, 0], "b": [0, 0.5, 0, 0.5]}[row.group_label], bars.y_values,
                                row.group_label)
 
+    def test_declared_mean_bars_of_numbers(self):
+        df = pd.DataFrame(dict(g=list("aabbb"), v=[2.0, 4, 10, 11, NAN]))
+        summary_df, jobs = self.declared(enb.analysis.MeanBars("v", group_by="g"), df)
+        for _, row in summary_df.iterrows():
+            values = {"a": [2, 4], "b": [10, 11]}[row.group_label]
+            self.assertStatistics(values, row, "v", row.group_label)
+            bar, = elements(row["v_render-hbar"], "BarData")
+            self.assertNumbers([sum(values) / 2], bar.y_values, row.group_label)
+        # The bars start at zero and all of them fit
+        self.assertEqual(0, jobs[0].config.x_min)
+        self.assertGreaterEqual(jobs[0].config.x_max, 10.5)
+
     def test_refused_types(self):
         for name, values in {"true and false": [True, False, True], "text": ["a", "b", "c"],
                              "constant text": ["a", "a"], "lists": column([[1, 2], [3]]),

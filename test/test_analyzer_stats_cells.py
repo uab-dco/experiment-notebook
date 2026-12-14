@@ -96,6 +96,28 @@ class CellStatsTest(AnalyzerStatsTest):
         self.assertNumbers([1.5, 1], [m.err_pos[0] for m in means], "maxima")
         self.draw(jobs)
 
+    def test_edge_sizes(self):
+        """One row, two distinct values and constant values in boxplots, CDFs and histograms."""
+        data = {
+            "one row": ([[4]], (4, 4, 4, 4, 4, 4), {4.0: 1.0}, {"4": 1.0}),
+            "two distinct values": ([[12], [16]], (12, 12, 14, 14, 16, 16), {12.0: 0.5, 16.0: 1.0},
+                                    {"12": 0.5, "16": 0.5}),
+            "constant": ([[7], [7], [7]], (7, 7, 7, 7, 7, 7), {7.0: 1.0}, {"7": 1.0}),
+        }
+        for name, (cells, box, cdf, histogram) in data.items():
+            with self.subTest(name):
+                summary_df, jobs = self.analyze(Boxplot("v"), v=cells)
+                statistics_of_box = dict(zip(("min", "q1", "median", "mean", "q3", "max"), box))
+                self.assertRows({(0, statistic): value for statistic, value in statistics_of_box.items()},
+                                summary_df, message=name)
+                self.draw(jobs)
+                summary_df, jobs = self.analyze(CDF("v"), v=cells)
+                self.assertRows(cdf, summary_df, message=name)
+                self.draw(jobs)
+                summary_df, jobs = self.analyze(Histogram("v"), v=cells)
+                self.assertRows(histogram, summary_df, message=name)
+                self.draw(jobs)
+
     def test_histogram_of_values(self):
         data = {
             "text": (["a", "b", "a", "a"], {"a": 3, "b": 1}),
