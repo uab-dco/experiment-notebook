@@ -580,6 +580,9 @@ class TwoNumericSummary(ScalarNumericSummary):
                                 f"{repr(x_column)} and {repr(processed_y_to_x_columns[y_column])}")
                         continue
                     processed_y_to_x_columns[y_column] = x_column
+                    # The differences of integers are not integers
+                    if pd.api.types.is_integer_dtype(self.reference_df[y_column]):
+                        self.reference_df[y_column] = self.reference_df[y_column].astype(float)
 
                     for x_value in group_df[x_column].unique():
                         reference_filtered_df = group_df.loc[group_df[x_column] == x_value]

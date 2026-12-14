@@ -39,6 +39,8 @@
   out of the line.
 - **Fix (`average_identical_x` of `TwoNumericAnalyzer`):** one NaN y among the rows with the same x made their point NaN,
   so it disappeared from the line. The point is now the mean of the others, as in `enb.analysis.Line`.
+- **Fix (`baseline=` in lines of integers):** `enb.analysis.Line` and `TwoNumericAnalyzer` with a baseline (reference
+  group) failed with a `TypeError` for an integer y column whose baseline means are not integers.
 - **Fix (legend of labeled extra elements):** the entry of a labeled `HorizontalLine`, `VerticalLine`, etc. in `extra=` now
   goes after the groups (before, it was listed between the first and the second one), and it is in the shared legend of
   `facet_by` and `enb.analysis.Grid` (before, each panel drew a legend of its own over its title, and the shared legend

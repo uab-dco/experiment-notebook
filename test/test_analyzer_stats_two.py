@@ -226,6 +226,14 @@ class TwoStatsTest(AnalyzerStatsTest):
             line = elements(row["('x', 'y')_render-line"], "LineData")[0]
             self.assertNumbers(expected[row.group_label], line.y_values)
 
+    def test_line_reference_group_of_integers(self):
+        """The differences of integers with the mean of the reference group need not be integers."""
+        x, y, g = [1, 1, 2, 2, 1, 2], [1, 2, 3, 4, 5, 6], list("aaaabb")
+        summary_df = self.analyze(x, y, "line", g=g, group_by="g", reference_group="a")[0]
+        expected = {"a": [-0.5, 0.5, -0.5, 0.5], "b": [3.5, 2.5]}
+        for _, row in summary_df.iterrows():
+            self.assertStatistics(expected[row.group_label], row, "y", row.group_label)
+
     def test_reference_group_errors(self):
         for name, kwargs in {"unknown group": dict(g=["a", "b"], group_by="g", reference_group="z"),
                              "no group_by": dict(g=["a", "b"], reference_group="a")}.items():
