@@ -461,7 +461,8 @@ class CellValueAnalyzer(Analyzer):
             counts={name: len(group_df) for name, group_df in groups},
             show_count=show_count and group_by is not None,
             grouped=group_by is not None)
-        figure.kwargs.update(combine_groups=self.combine_groups, show_legend=self.show_legend and figure.grouped)
+        figure.kwargs.update(combine_groups=self.combine_groups, show_legend=self.show_legend and figure.grouped,
+                             x_discrete=False, y_discrete=False)
         kind = mode[len("values_"):]
         getattr(self, f"_build_{kind}")(layout, groups, figure)
 
@@ -532,7 +533,8 @@ class CellValueAnalyzer(Analyzer):
         else:
             kwargs.update(global_x_label="Position" if layout["x_kind"] == LIST else "",
                           global_y_label=figure.labels[columns[0]])
-        kwargs.update(x_min=x_axis.limits()[0], x_max=x_axis.limits()[1], **x_axis.ticks())
+        kwargs.update(x_min=x_axis.limits()[0], x_max=x_axis.limits()[1], **x_axis.ticks(),
+                      x_discrete=x_axis.categorical, y_discrete=y_axis.categorical)
         if y_axis.categorical:
             kwargs.update(y_min=-0.5, y_max=1.5, y_tick_list=[0, 1], y_tick_label_list=y_axis.labels)
         else:
@@ -644,7 +646,8 @@ class CellValueAnalyzer(Analyzer):
         x_axis = layout["x_axis"]
         low, high = _bar_limits(x_axis.positions)
         figure.kwargs.update(global_x_label="Position" if layout["x_kind"] == LIST else "",
-                             global_y_label=figure.labels[column], x_min=low, x_max=high, **x_axis.ticks())
+                             global_y_label=figure.labels[column], x_min=low, x_max=high, **x_axis.ticks(),
+                             x_discrete=x_axis.categorical)
         if x_axis.categorical and len(x_axis.labels) > 8:
             figure.kwargs["fig_width"] = 0.6 * len(x_axis.labels)
         figure.key_title = "Position" if layout["x_kind"] == LIST else "Key"
@@ -847,6 +850,7 @@ class CellValueAnalyzer(Analyzer):
             x_names = [labels[n] for n in series_names]
             kwargs.update(x_tick_list=list(range(len(series_names))), x_tick_label_list=x_names,
                           y_tick_list=list(range(len(category_names))), y_tick_label_list=names,
+                          x_discrete=True, y_discrete=True,
                           x_min=-0.5, x_max=len(series_names) - 0.5, y_min=-0.5, y_max=len(category_names) - 0.5,
                           global_x_label="", global_y_label=x_label, combine_groups=False, show_legend=False,
                           show_grid=False, fig_width=max(4.0, 0.7 * len(series_names) + 2),
@@ -871,7 +875,7 @@ class CellValueAnalyzer(Analyzer):
                     bottom = bottom + matrix[:, c]
                 pds[panel] = elements
             height = max(float(m.sum(axis=1).max()) for _, _, m in panels) or 1.0
-            kwargs.update(x_tick_list=positions, x_tick_label_list=[labels[n] for n in series_names],
+            kwargs.update(x_tick_list=positions, x_tick_label_list=[labels[n] for n in series_names], x_discrete=True,
                           x_min=-0.5, x_max=len(series_names) - 0.5, y_min=0, y_max=height * 1.05,
                           global_x_label="", global_y_label=value_title, show_legend=True)
             if several:
@@ -894,7 +898,7 @@ class CellValueAnalyzer(Analyzer):
             width, offsets = _side_by_side(positions, len(series_names))
             widths = width
             low, high = _bar_limits(positions)
-            kwargs.update(x_min=low, x_max=high, **categories.ticks())
+            kwargs.update(x_min=low, x_max=high, **categories.ticks(), x_discrete=categories.categorical)
         written = self.show_values and len(positions) * len(series_names) <= 20
 
         def bars(values: np.ndarray, offset: float, **more) -> draw.BarData:
@@ -1001,7 +1005,8 @@ class CellValueAnalyzer(Analyzer):
         y_ticks = {key.replace("x_", "y_"): value for key, value in y_axis.ticks().items()}
         figure.kwargs.update(global_x_label="", global_y_label="", x_min=x_edges[0], x_max=x_edges[-1],
                              y_min=y_edges[0], y_max=y_edges[-1], combine_groups=False, show_legend=False,
-                             show_grid=False, **ticks, **y_ticks)
+                             show_grid=False, **ticks, **y_ticks,
+                             x_discrete=x_axis.categorical, y_discrete=y_axis.categorical)
         figure.key_title, figure.series_title, figure.value_title = "x", "y", figure.labels[column]
         if len(groups) == 1:
             figure.kwargs["y_labels_by_group_name"] = {groups[0][0]: ""}

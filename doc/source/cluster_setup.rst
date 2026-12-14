@@ -171,9 +171,9 @@ What happens
 The rows are sent to the least used computer, so every node works from the start. Parallelism applies to the rows
 computed by |Table| subclasses (``get_df``), as on one computer. With ``-v``, a box at the start lists the computers
 with their CPUs, state and dataset filter. From ``-v`` the progress box shows one line per
-computer, labeled with the hostname of the head and the ``address`` of each node. When the table is done, each line
-tells how many rows that computer computed and its share, to compare the computers (see
-:ref:`live-progress-and-reports`).
+computer, labeled with the hostname of the head and the ``address`` of each node, and next to it the rows that
+computer computed so far. When the table is done, each line also tells its share of them, to compare the computers
+(see :ref:`live-progress-and-reports`).
 
 With ``--dry-run`` nothing is run: |enb| prints the ssh, sshfs and container commands it would run, the dataset filter of
 each node (if there are filters) and the firewall commands described below.
@@ -203,15 +203,15 @@ at least the head (unless ``--ray_head_cpus 0``, in which case the rows wait for
   also on one computer) are computed again. A row that is lost more than 3 times within 12 hours fails (see
   `Failed rows`_).
 - Nothing is printed about a missing node while the stage runs. The progress box shows it: below the head, one line
-  for every node of the file that is missing, with its state, for how long, the rows it computed, when it is tried
+  for every node of the file that is missing, with the rows it computed, its state, for how long, when it is tried
   again and the last error. This also happens with ``-v``, where the nodes that work have no line. Without ``-v``
   there is no progress box, and so nothing tells that a node is missing.
 
 .. code-block:: text
 
-    host-a           ━━━ Jobs: 4/4 ━━━ ━ CPU: 62% ─ ━ RAM: 48% ─ ━ Rows: 80 ──
-    node-b           ━━━ Jobs: 5/8 ─── ━ CPU: 70% ─ ━ RAM: 48% ─ ━ Rows: 60 ──
-    node-c           down 3m05s, 20 rows, retry in 42s: No route to host
+    host-a  80 ━━━ Jobs: 4/4 ━━━ ━ CPU: 62% ─ ━ RAM: 48% ─
+    node-b  60 ━━━ Jobs: 5/8 ─── ━ CPU: 70% ─ ━ RAM: 48% ─
+    node-c  20 down 3m05s, retry in 42s: No route to host
 
 The states are:
 

@@ -172,7 +172,8 @@ FACET_OPTIONS = tuple(f.name for f in dataclasses.fields(FacetConfig))
 
 #: Options of the renderer that are bound to the data and live in PlotJob, not in PlotConfig
 DATA_SIDE_OPTIONS = ("group_name_order", "color_by_group_name", "y_labels_by_group_name", "x_tick_list",
-                     "x_tick_label_list", "y_tick_list", "y_tick_label_list", "extra_plds", "marker_by_group_name",
+                     "x_tick_label_list", "y_tick_list", "y_tick_label_list", "x_discrete", "y_discrete",
+                     "extra_plds", "marker_by_group_name",
                      "grouped_legend", "row_clusters")
 
 
@@ -200,6 +201,9 @@ class PlotJob:
     x_tick_label_list: list | None = None
     y_tick_list: list | None = None
     y_tick_label_list: list | None = None
+    # True for the axes that show discrete values (no minor ticks), False for numbers, None to tell from the ticks
+    x_discrete: bool | None = None
+    y_discrete: bool | None = None
     # Additional plottable data drawn in every subplot
     extra_plds: typing.Sequence = ()
     # Groups defined by several columns: markers of the groups, legend of the two levels, and labels of the clusters of

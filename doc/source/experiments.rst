@@ -322,8 +322,9 @@ of that kind need is learned all the same.
 Memory of the nodes of a cluster (`ram_gate`)
 ---------------------------------------------
 
-With ray (:doc:`cluster_setup`), ray gives each node one row per CPU, whatever the memory they need, so each node
-holds back its own rows. The workers of a node coordinate, one row at a time:
+With ray (:doc:`cluster_setup`), ray gives each node one row per CPU, whatever the memory they need. The head does
+not plan the RAM of the rows as it does on one computer: each node holds back its own rows, which wait while its memory
+is low. Nothing is printed about this wait. The workers of a node coordinate, one row at a time:
 
 - One row per node always runs, so the computation cannot stop.
 - Another one starts only if the available RAM of the node (or of the memory limit of its container; for a computer
@@ -333,7 +334,8 @@ holds back its own rows. The workers of a node coordinate, one row at a time:
   bigger input only counts for a smaller one in proportion to their sizes.
 - Only a few rows run at once until what they need is known (see :ref:`ram_gate_warmup`), however much memory is free.
 - Rows also wait while less than 5% of ``/dev/shm`` is free.
-- The waiting is not part of the time of a row. The progress box shows how many rows wait ("waiting for RAM").
+- The waiting is not part of the time of a row. The jobs bars of the progress box count the rows that are computing,
+  not those that wait.
 
 The floor is the `ram_gate_floor` option, a fraction of the RAM of the node. If it is not set, it is what
 `ram_fraction` leaves free: 0.1 with the default 0.9. With a `ram_fraction` of 1 or more, the RAM is not looked at (only
@@ -441,19 +443,19 @@ done with the speed and the time left, and the time elapsed in the top right cor
 With the information level (``-vv``, or ``-v`` if your ``enb.ini`` already has ``verbose = 1``) the box also has one
 line per computer with its jobs (CPUs in use over CPUs), CPU, RAM, swap and disk. When a ray cluster is used
 (see :doc:`cluster_setup`), the head and each remote node have their line from ``-v``, starting with the name of the
-host. While
-rows are computed, each line ends with ``Rows``, the number computed there so far. When the computation ends, these
-lines show the average jobs and CPU, the peak RAM and the rows of each host, for instance with two computers
+host. With
+several computers, the number next to each name is that of the rows computed there so far. When the computation ends,
+these lines show the average jobs and CPU, the peak RAM and the rows of each host, for instance with two computers
 (``…`` stands for the bars)::
 
-    workstation  … Avg. Jobs: 7/8 …    … Avg. CPU: 91% …  … Peak RAM: 40% …  … Rows: 600 (75%) …
-    laptop       … Avg. Jobs: 4/4 …    … Avg. CPU: 88% …  … Peak RAM: 55% …  … Rows: 200 (25%) …
+    workstation 600 (75%) … Avg. Jobs: 7/8 …    … Avg. CPU: 91% …  … Peak RAM: 40% …
+    laptop      200 (25%) … Avg. Jobs: 4/4 …    … Avg. CPU: 88% …  … Peak RAM: 55% …
 
-``Rows: 600 (75%)`` means that this host computed 600 rows, 75% of those computed by all the hosts. They depend on
+``600 (75%)`` means that this host computed 600 rows, 75% of those computed by all the hosts. They depend on
 the number of jobs of each host and on when it joined. Only the rows computed in this run are
 counted, not those loaded from persistence. A row with a failing column is not part of these figures: the line adds
 ``| 2 failed``. A row that ray runs again (e.g., its worker died) counts once, for the host that finished it. In
-narrow terminals the rows go in a second line under each host.
+narrow terminals the share is left out and long host names are cut.
 
 Other interfaces can show the same information and the log messages through ``enb._console.reporting``. The box is shown only on
 interactive terminals; use ``--force_live_progress`` to show it anyway (e.g., when recording a terminal) and
