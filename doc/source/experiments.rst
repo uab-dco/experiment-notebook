@@ -326,8 +326,8 @@ With ray (:doc:`cluster_setup`), ray gives each node one row per CPU, whatever t
 holds back its own rows. The workers of a node coordinate, one row at a time:
 
 - One row per node always runs, so the computation cannot stop.
-- Another one starts only if the available RAM of the node (or of the memory limit of its container), minus what it is
-  expected to need and what the running rows have not allocated yet, stays above the floor. What rows need is learned
+- Another one starts only if the available RAM of the node (or of the memory limit of its container; for a computer
+  with its own floor, see :ref:`ram_floor`), minus what it is expected to need and what the running rows have not allocated yet, stays above the floor. What rows need is learned
   in each node from those that finished and from the peaks of the running ones, as described above.
 - While no row of a kind and input size finished, such rows start at least 2 seconds apart, and only 2 of them run at
   once (the number doubles every 30 seconds).
@@ -341,13 +341,41 @@ The floor is the `ram_gate_floor` option, a fraction of the RAM of the node. If 
     enb run experiment.py --ssh_csv cluster.csv --ram_gate_floor 0.2
     enb run experiment.py --ssh_csv cluster.csv --ram_gate False
 
-`--ram_gate False` (or a `ram_fraction` of 0) lets every row start as soon as it has a CPU. Both can also be set in
-`enb.ini`.
+`--ram_gate False` (or a `ram_fraction` of 0, except in the computers with a `ram_floor`) lets every row start as soon
+as it has a CPU. Both can also be set in `enb.ini`.
+
+.. _ram_floor:
+
+**A floor per computer.** The `ram_floor` column of the cluster CSV (see :doc:`cluster_setup`) gives one computer its
+own floor, the head included::
+
+    address,node_ip,cpu_limit,ram_floor
+    node1,10.0.0.1,,0.2
+    node2,10.0.0.2,,
+
+Here ``node1`` keeps 20% of its RAM free, and ``node2`` does what the options say.
+
+- A computer with a value is held back with that floor, whatever `ram_fraction` (also 0) and `ram_gate_floor` say.
+  `--ram_gate False` still turns everything off. With ``0``, only ``/dev/shm`` is looked at.
+- The floor is a fraction of the physical RAM of the computer, compared with what is available in it, whatever uses it.
+  Inside a container that is still the RAM of the computer. The container of the head has a memory limit (95% of the
+  RAM, unless `--engine-opts` sets another one), and the rows also stay below 97% of that limit, so that nothing is
+  swapped while RAM is free: with the default limit, a floor under 0.08 cannot be reached there.
+- One row per computer always runs, and the estimates can fall short, so this is not a hard limit: leave a margin that
+  covers the largest single row.
+- With ``-v``, the box at the start of the run shows the floor of each computer.
 
 A waiting row holds its CPU, so fewer rows than CPUs may be computing in a node. After a few seconds (5, then 10, then
 15 each time) a waiting row is given up and started again: in another node, if one has a free CPU, or else behind the
 rows that are still to start. So a node with little memory does not keep rows that others could compute, and rows that
 need little memory are not kept waiting by rows that need much.
+
+This does not keep every CPU busy all the time. When many rows that need much memory are queued before rows that need
+little, the CPUs that cannot take one of the former are idle for those first seconds of each of them, until the light
+rows are reached: order the light rows first, or mix them, to avoid it. Once only heavy rows are left, the memory
+decides how many run. The number of CPUs that ray uses is limited by the ``cpu_limit`` column in each computer; in the
+head, `--ray_head_cpus` has priority over it, and `--cpu_limit` only applies if neither is given (it does not limit the
+other nodes).
 
 The estimates cannot foresee everything: a row that allocates its memory long after it starts, when nothing like it
 has finished in its node yet, may still take more than there is. A row that waits for other tasks does not hold back

@@ -98,6 +98,10 @@ that you can start the run from any of them. Lines starting with ``#`` are comme
    * - ``image_source``
      - Optional. How the node gets the project image. ``send`` or empty: the head sends its own.
        ``build``: the node builds it (see `Building the image in the node`_). It cannot be combined with ``image``.
+   * - ``ram_floor``
+     - Optional. The fraction of the RAM of that computer (the head too) that is kept free: at least 0 and less than
+       1, e.g. ``0.15``. One more row only starts there while that much stays available, also if ``ram_fraction`` is 0
+       (see :ref:`ram_floor`). Empty: what the options say. An invalid value stops ``enb run`` at startup.
 
 **Which row is the head?** The one whose ``node_ip`` is an address of one of the network interfaces of the computer that
 runs ``enb run``. If no row matches, or more than one, ``enb run`` stops and says so. The head advertises its
@@ -108,14 +112,14 @@ A complete example, for three computers (replace the names and addresses by your
 .. code-block:: text
 
     # One row per computer, the head included. The same file in every computer.
-    address,node_ip,cpu_limit,datasets,image,engine
-    node1,10.0.0.1,8,,,
-    node2,10.0.0.2,16,"mhdc|aviris",,podman
-    node3,10.0.0.3,,,,docker
+    address,node_ip,cpu_limit,datasets,image,engine,ram_floor
+    node1,10.0.0.1,8,,,,0.2
+    node2,10.0.0.2,16,"mhdc|aviris",,podman,
+    node3,10.0.0.3,,,,docker,0.1
 
 Run from ``node1`` (whose address is ``10.0.0.1``), the head runs every entry with at most 8 CPUs, ``node2`` runs only
 the entries whose path matches ``mhdc`` or ``aviris`` with 16 CPUs, and ``node3`` runs everything with all its CPUs and
-docker. Run from ``node2``, the same file makes ``node2`` the head.
+docker. ``node1`` keeps 20% of its RAM free and ``node3`` 10%. Run from ``node2``, the same file makes ``node2`` the head.
 
 You can get a template with:
 
@@ -178,7 +182,8 @@ Memory of the nodes
 +++++++++++++++++++
 
 The rows of a node wait while its memory is low, so that a computer with many CPUs and little RAM does not run out of
-it (see :ref:`ram_gate`, also for the ``ram_gate_floor`` and ``ram_gate`` options).
+it (see :ref:`ram_gate`, also for the ``ram_gate_floor`` and ``ram_gate`` options). The ``ram_floor`` column gives a
+computer a margin of its own, e.g., a larger one for a head that is also in use for other things.
 
 Missing nodes
 +++++++++++++

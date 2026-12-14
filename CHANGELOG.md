@@ -9,6 +9,11 @@
   more the RAM is not looked at), or the new `ram_gate_floor` option; `--ram_gate False` turns it off. A row that waits
   long is started again, in another node if one has a free CPU. The progress box shows the rows that wait, and their
   waiting is not part of their time. See "Memory of the nodes of a cluster" in the documentation.
+- **New (`ram_floor` column of the cluster CSV):** the fraction of the RAM of one machine, the head included, that its
+  rows keep free, e.g., a larger margin for a computer that is also used for other things. It holds back the rows of
+  that machine even with `ram_fraction` 0 (`ram_gate False` still turns everything off), and it is a fraction of the
+  physical RAM, also in a container. Machines without a value work as before. With `-v`, the box at the start shows the
+  floor of each machine.
 - **Spread bars:** `enb.analysis.Scatter` and `Line` of two numeric columns (and `TwoNumericAnalyzer`) take `x_spread=` and
   `y_spread=`: `"minmax"`, `"iqr"` or a pair of quantiles, instead of the bars of one standard deviation. They go through
   the point of each group, or through each point of a line (`x_spread` needs `targets=` or `target_param=`).

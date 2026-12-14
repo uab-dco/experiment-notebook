@@ -178,6 +178,9 @@ def _node_section(nodes: Sequence[Mapping[str, Any]]) -> tuple[rich.text.Text, r
         line = rich.text.Text(no_wrap=True, overflow="ellipsis")
         line.append(f"{name[:name_width]:<{name_width}}  {cpu_text:>{cpus_width}}    ")
         line.append(f"{shown:<11}", style=NODE_STATE_STYLES[state] if state != "joined" else "")
+        if "ram_floor" in node:  # the fraction of its RAM that its rows keep free
+            floor = node["ram_floor"]
+            line.append(f"{'no RAM floor' if floor is None else f'RAM floor {100 * floor:g}%':<16}")
         line.append(describe_filter(node.get("datasets")))
         lines.append(line)
     return title, rich.console.Group(*lines)

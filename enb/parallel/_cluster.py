@@ -37,6 +37,9 @@ The cluster CSV is the same file in every node of the cluster. It has one row pe
 - ``cpu_limit`` (optional): the number of CPUs ray may use in the node (in the head: ``--ray_head_cpus`` has priority).
 - ``datasets`` (optional): which dataset entries the node may run (see enb.parallel._ray.path_matches). It is ignored in
   the row of the head, which runs every entry (so that the file can be the same everywhere).
+- ``ram_floor`` (optional): the fraction of the RAM of that machine (the head too) that is kept free, at least 0 and
+  less than 1: one more row only starts there while that is so (see enb.tables._ram_gate). With a value, the rows of
+  the machine are held back even if `ram_fraction` is 0 (not with `ram_gate` False). Empty: what the options say.
 - ``image`` (optional): an image of the node to use instead of the project image, which then is not sent.
 - ``image_source`` (optional): how the node gets the project image. ``send`` (the default): the head sends its own.
   ``build``: the node builds it, with the versions of the head's (see :mod:`enb.parallel._node_build`).
@@ -80,7 +83,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 
 REQUIRED_COLUMNS = ("address", "node_ip")
-OPTIONAL_COLUMNS = ("engine", "image", "image_source", "cpu_limit", "datasets")
+OPTIONAL_COLUMNS = ("engine", "image", "image_source", "cpu_limit", "datasets", "ram_floor")
 #: The values of the image_source column, the default first
 IMAGE_SOURCES = ("send", "build")
 #: The columns that only the former format (one row per remote node, the head not included) had
@@ -185,6 +188,8 @@ class ClusterNode:
     detect_engine: bool = False
     #: One of IMAGE_SOURCES: the node is sent the image of the head, or builds it
     image_source: str = IMAGE_SOURCES[0]
+    #: Fraction of the RAM of the machine that its rows keep free (see enb.tables._ram_gate), or None: what the options say
+    ram_floor: float | None = None
 
     @property
     def pattern(self) -> str:
@@ -288,7 +293,23 @@ def _node_from_row(path: str, row: Mapping[str, str], columns: Iterable[str], he
     cpu_limit = values.get("cpu_limit")
     values["cpu_limit"] = int(cpu_limit) if cpu_limit else None
     values["datasets"] = enb.parallel._ray.normalized_pattern(values.get("datasets"))
+    values["ram_floor"] = _ram_floor(path, values["address"], values.get("ram_floor"))
     return ClusterNode(head_ip=head_ip, **values)
+
+
+def _ram_floor(path: str, address: str, text: str | None) -> float | None:
+    """The value of the ram_floor column of a row (None if empty). Raise ValueError if it is not valid."""
+    if not text:
+        return None
+    try:
+        floor = float(text)
+    except ValueError:
+        floor = None
+    if floor is None or not 0 <= floor < 1:  # nan is refused too
+        raise ValueError(f"Invalid ram_floor in the cluster file {path} (row {address}): {text!r}. It is the fraction "
+                         "of the RAM of that machine that is kept free, at least 0 and less than 1 (e.g., 0.15 for "
+                         "15%), or empty.")
+    return floor
 
 
 def read_cluster(path: str, addresses: Collection[str] | None = None) -> ClusterDefinition:
@@ -357,6 +378,13 @@ def filters_json(nodes: Iterable[ClusterNode]) -> str | None:
     if all(enb.parallel._ray.default_pattern(n.pattern) for n in nodes):
         return None
     return json.dumps([dict(node_ip=n.node_ip, pattern=n.pattern) for n in nodes])
+
+
+def ram_floors_json(nodes: Iterable[ClusterNode]) -> str | None:
+    """Return the JSON text for ENB_CLUSTER_RAM_FLOORS (see enb.parallel._ray), a dict node_ip -> ram_floor of the
+    machines that have one (give the head's row too), or None if none has."""
+    floors = {n.node_ip: n.ram_floor for n in nodes if n.ram_floor is not None}
+    return json.dumps(floors) if floors else None
 
 
 def filter_summary(nodes: Iterable[ClusterNode]) -> list[str]:
