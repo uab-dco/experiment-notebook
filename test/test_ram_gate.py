@@ -37,6 +37,17 @@ def option(name, value):
         setattr(options, name, previous)
 
 
+@contextlib.contextmanager
+def nothing_logged(case):
+    """A context where `case` fails if anything is logged, at any level."""
+    with contextlib.ExitStack() as stack:
+        calls = [stack.enter_context(mock.patch.object(enb.logger, name))
+                 for name in ("core", "error", "warn", "message", "verbose", "info", "debug")]
+        yield
+    for call in calls:
+        call.assert_not_called()
+
+
 def request(kind="kind", size=0, floor=0.1, run="run", min_scale=1.0):
     return dict(floor=floor, kind=kind, size=size, run=run, min_scale=min_scale)
 
@@ -546,7 +557,8 @@ class TestDeferral(GateCase):
 
         with mock.patch.object(enb.parallel, "get_completed_pending_ids", lambda ids, timeout: (ids[:2], ids[2:])), \
                 mock.patch.object(enb.parallel, "get", get), \
-                mock.patch.object(enb.parallel._ray, "nodes_snapshot", lambda: next(snapshots)):
+                mock.patch.object(enb.parallel._ray, "nodes_snapshot", lambda: next(snapshots)), \
+                nothing_logged(self):
             ids = ram_gate.wait_for_rows(["a", "b0", "c"], restart, on_running=running.append,
                                          on_completed=completed.append, on_finished=finished.extend)
         self.assertEqual(["a", "b2", "c"], ids)
@@ -778,6 +790,23 @@ class TestMachineFloors(GateCase):
                 self.assertEqual("memory", tickets[1].try_admit())
                 headroom[0] = 5 * GB
                 self.assertIsNone(tickets[1].try_admit())
+
+
+class TestRayNotes(unittest.TestCase):
+    def test_the_head_only_tells_that_ram_is_not_limited_with_the_gate_off(self):
+        table = Numbers(index="index", persist=False)
+        table.ram_fraction = 0.9
+        issued = enb.tables._ram_budget.ray_note_issued
+        self.addCleanup(issued.__setitem__, 0, issued[0])
+        issued[0] = False
+        with mock.patch.object(enb.parallel._ray, "is_ray_enabled", return_value=True):
+            with option("ram_gate", True), nothing_logged(self):
+                self.assertIsNone(table._ram_target_bytes())
+            with option("ram_gate", False), mock.patch.object(enb.logger, "verbose") as verbose:
+                self.assertIsNone(table._ram_target_bytes())
+                self.assertIsNone(table._ram_target_bytes())
+                self.assertEqual(1, verbose.call_count)
+                self.assertIn("ram_gate=False", verbose.call_args.args[0])
 
 
 class TestProgress(unittest.TestCase):

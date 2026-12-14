@@ -2,6 +2,8 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Change (log messages, memory of the nodes):** with ray, nothing is printed about rows waiting for memory in their
+  nodes (the documentation explains it, see "Memory of the nodes of a cluster").
 - **Change (progress box, rows of each computer):** the rows computed by each computer are a number next to its name,
   aligned across computers, instead of a bar at the end of its line (once done, with the share and the failed rows;
   narrow boxes leave the share out). The label telling how many rows wait for RAM is gone: the jobs bars count the

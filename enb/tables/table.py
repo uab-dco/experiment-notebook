@@ -2203,12 +2203,10 @@ class Table(metaclass=MetaTable):
         if not self.ram_fraction:
             return None
         if enb.parallel._ray.is_ray_enabled():
-            if not enb.tables._ram_budget.ray_note_issued[0]:
+            if not options.ram_gate and not enb.tables._ram_budget.ray_note_issued[0]:
                 enb.tables._ram_budget.ray_note_issued[0] = True
-                enb.logger.verbose("With ray, the RAM of the rows is not planned by the head: in each node, rows "
-                                   "wait while its memory is low (see the ram_gate option)." if options.ram_gate
-                                   else "With ray and ram_gate=False, the RAM of the rows is not limited: only the "
-                                        "memory limits of the containers apply.")
+                enb.logger.verbose("With ray and ram_gate=False, the RAM of the rows is not limited: only the "
+                                   "memory limits of the containers apply.")
             return None
         return enb.tables._ram_budget.MemoryMeter().target(self.ram_fraction)
 

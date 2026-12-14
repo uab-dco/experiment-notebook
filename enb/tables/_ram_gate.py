@@ -579,7 +579,6 @@ def wait_for_rows(row_ids: Sequence, restart: Callable[[int, int, str | None], A
     row_ids = list(row_ids)
     pending = {row_id: position for position, row_id in enumerate(row_ids)}
     deferrals = [0] * len(row_ids)
-    told = False
     while pending:
         done, _ = enb.parallel.get_completed_pending_ids(list(pending), timeout=poll_period)
         finished, free_cpus = [], None
@@ -589,10 +588,6 @@ def wait_for_rows(row_ids: Sequence, restart: Callable[[int, int, str | None], A
             if deferred is None:
                 finished.append(row_id)
                 continue
-            if not told:
-                told = True
-                enb.logger.verbose("Rows are waiting for memory in their nodes (see the ram_gate and ram_gate_floor "
-                                   "options, and the ram_floor column of the cluster CSV).")
             if free_cpus is None:
                 free_cpus = {node["node_id"]: node["cpus"] - node["running"]
                              for node in enb.parallel._ray.nodes_snapshot() or []}

@@ -322,8 +322,9 @@ of that kind need is learned all the same.
 Memory of the nodes of a cluster (`ram_gate`)
 ---------------------------------------------
 
-With ray (:doc:`cluster_setup`), ray gives each node one row per CPU, whatever the memory they need, so each node
-holds back its own rows. The workers of a node coordinate, one row at a time:
+With ray (:doc:`cluster_setup`), ray gives each node one row per CPU, whatever the memory they need. The head does
+not plan the RAM of the rows as it does on one computer: each node holds back its own rows, which wait while its memory
+is low. Nothing is printed about this wait. The workers of a node coordinate, one row at a time:
 
 - One row per node always runs, so the computation cannot stop.
 - Another one starts only if the available RAM of the node (or of the memory limit of its container; for a computer
