@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 from enb.analysis.analyzers.base import Analyzer, AnalyzerSummary, _check_render_mode, _new_summary
 from enb.analysis import draw
+from enb.analysis._inputs import is_missing
 import enb
 
 if TYPE_CHECKING:
@@ -153,11 +154,10 @@ class DictNumericAnalyzer(Analyzer):
         combined_df = request.full_df.copy()
         self.column_name_to_keys = {}
         for column_name in target_columns:
-            if self.combine_keys_callable:
-                combined_df[f"__{column_name}_combined"] = combined_df[column_name].apply(
-                    self.combine_keys_callable)
-            else:
-                combined_df[f"__{column_name}_combined"] = combined_df[column_name]
+            # An empty cell has no key (combine_keys_callable is not applied to it)
+            combine = self.combine_keys_callable or (lambda dictionary: dictionary)
+            combined_df[f"__{column_name}_combined"] = combined_df[column_name].apply(
+                lambda cell, combine=combine: {} if is_missing(cell) else combine(cell))
             self.column_name_to_keys[column_name] = set()
             for key_set in combined_df[f"__{column_name}_combined"].apply(
                     lambda d: tuple(d.keys())).unique():

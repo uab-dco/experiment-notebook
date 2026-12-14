@@ -86,6 +86,17 @@ class DictStatsTest(AnalyzerStatsTest):
         self.assertEqual([], summary_df.iloc[0]["d_render-line"])
         self.draw(jobs)
 
+    def test_empty_cells(self):
+        """Rows without a dictionary have no keys, also when the keys are combined."""
+        cells = [{"a": 1}, None, NAN, {"a": 4, "b": 2}]
+        dictionaries = [{"a": 1}, {"a": 4, "b": 2}]
+        row = self.analyze(cells)[0].iloc[0]
+        self.assertEqual(4, row["group_size"])
+        self.assertKeyStatistics(dictionaries, row)
+        analyzer = DictNumericAnalyzer(combine_keys_callable=lambda d: {"all": sum(d.values())})
+        row = self.analyze(cells, analyzer=analyzer)[0].iloc[0]
+        self.assertKeyStatistics([{"all": 1}, {"all": 6}], row)
+
     def test_groups_of_different_sizes_and_all(self):
         cells = [{"a": 1, "b": 2}, {"a": 10}, {"a": 3, "b": 8}, {"a": 30}, {"a": 40, "b": 1}]
         g = list("xyxyy")
