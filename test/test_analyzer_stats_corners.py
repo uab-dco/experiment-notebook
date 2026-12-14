@@ -231,6 +231,14 @@ class DefaultColumnsWithoutRowsTest(AnalyzerStatsTest):
         with self.assertRaisesRegex(ValueError, "numeric columns"):
             self.reduce(ScalarNumericAnalyzer(), pd.DataFrame(dict(name=pd.Series([], dtype=str))), None)
 
+class JointTableWithoutRowsTest(AnalyzerStatsTest):
+    def test_it_says_that_there_is_nothing_to_tabulate(self):
+        df = pd.DataFrame(dict(c=pd.Series([], dtype=str), r=pd.Series([], dtype=str), v=pd.Series([], dtype=float)))
+        for analysis_dir in ("", f"{self.tmp.name}/analysis"):
+            enb.config.options.analysis_dir = analysis_dir
+            with self.assertRaisesRegex(ValueError, "no category to tabulate"):
+                self.reduce(ScalarNumericJointAnalyzer(), df, [("c", "r", "v")])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -179,6 +179,10 @@ class ScalarNumericJointAnalyzer(Analyzer):
             assert len(table) == 1
             table = table[0]
 
+        if not table.cell_text:
+            raise ValueError(f"{type(self).__name__}: there is no category to tabulate for {column_selection} "
+                             f"(are there rows?).")
+
         if column_kwargs["fig_height"] is None:
             column_kwargs["fig_height"] = 0
             column_kwargs["fig_height"] += \
