@@ -672,10 +672,10 @@ class TwoNumericSummary(ScalarNumericSummary):
         x_column_name, y_column_name = kwargs["column_selection"]
 
         def compute() -> dict[str, float]:
-            full_series_x = _self.label_to_df[group_label][x_column_name]
-            finite_series_x = self.remove_nans(full_series_x)
-            full_series_y = _self.label_to_df[group_label][y_column_name]
-            finite_series_y = self.remove_nans(full_series_y)
+            # Only the rows with both values, so that the pairs stay together
+            pairs = _self.label_to_df[group_label][[x_column_name, y_column_name]]
+            pairs = pairs[(pairs.notna() & ~pairs.isin([np.inf, -np.inf])).all(axis=1)].infer_objects()
+            finite_series_x, finite_series_y = pairs.iloc[:, 0], pairs.iloc[:, 1]
             import scipy.stats  # pylint: disable=import-outside-toplevel
             with warnings.catch_warnings():
                 warnings.filterwarnings("error")

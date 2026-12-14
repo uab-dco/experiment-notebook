@@ -28,6 +28,10 @@
   column had only one finite value (e.g. one number and the rest NaN or infinite) or values of very small or very large
   magnitude (e.g. 1e-90 and 2e-90), with a `ValueError` for a column of type object mixing integers and floats, and for
   a table without rows.
+- **Fix (correlations of `TwoNumericAnalyzer`):** NaN and infinite values were removed from each column on its own, so
+  with them in different rows of x and y the correlations, slope and intercept were computed with pairs of different rows
+  (wrong numbers, without any warning), and with them in only one column they were all infinite. Only the rows with both
+  values are now used.
 - **Fix (legend of labeled extra elements):** the entry of a labeled `HorizontalLine`, `VerticalLine`, etc. in `extra=` now
   goes after the groups (before, it was listed between the first and the second one), and it is in the shared legend of
   `facet_by` and `enb.analysis.Grid` (before, each panel drew a legend of its own over its title, and the shared legend

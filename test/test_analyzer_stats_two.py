@@ -113,6 +113,18 @@ class TwoStatsTest(AnalyzerStatsTest):
         for name, expected in zip(CORRELATIONS, (r, 1 - abs(r), rho, 1 - abs(rho), slope, intercept)):
             self.assertNumber(expected, row[f"x_y_{name}"], name)
 
+    def test_correlations_use_the_rows_with_both_values(self):
+        x, y = [1, 2, NAN, 3, 4, 7, INF], [2, 7, 100, NAN, 5, 9, 1]
+        row = self.analyze(x, y, "scatter")[0].iloc[0]
+        x_pairs, y_pairs = [1, 2, 4, 7], [2, 7, 5, 9]
+        r, rho = pearson(x_pairs, y_pairs), pearson(ranks(x_pairs), ranks(y_pairs))
+        slope, intercept = slope_and_intercept(x_pairs, y_pairs)
+        for name, expected in zip(CORRELATIONS, (r, 1 - abs(r), rho, 1 - abs(rho), slope, intercept)):
+            self.assertNumber(expected, row[f"x_y_{name}"], name)
+        # One NaN in each column, in different rows
+        row = self.analyze([1, NAN, 3, 4], [2, 5, NAN, 8], "scatter")[0].iloc[0]
+        self.assertNumber(2, row["x_y_linear_lse_slope"])
+
     def test_undefined_correlations_are_infinity(self):
         for name, (x, y) in {"constant x": ([2, 2, 2], [1, 2, 3]), "one row": ([1], [2])}.items():
             with self.subTest(name):
