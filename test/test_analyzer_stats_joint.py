@@ -128,6 +128,36 @@ class JointStatsTest(AnalyzerStatsTest):
                                     show_global_column=False)
                 self.assertCells(expected, row, reference)
 
+    def test_categories_of_numbers(self):
+        values = [1.0, 2, 3, 4, 5, 6, 8]
+        data = {
+            "integer rows": (self.COLUMNS, [1, 2, 1, 2, 1, 2, 1]),
+            "integer columns": ([1, 1, 2, 2, 1, 1, 2], self.ROWS),
+            "float rows": (self.COLUMNS, [0.5, 1.0, 0.5, 1.0, 0.5, 1.0, 0.5]),
+            "integer and float columns": (pd.Series([1, 1, 2.5, 2.5, 1, 1, 2.5], dtype=object), self.ROWS),
+        }
+        for name, (columns, rows) in data.items():
+            with self.subTest(name):
+                expected = cells_of(columns, rows, values)
+                x_categories = sorted({str(x) for x in columns}) + ["All"]
+                y_categories = sorted({str(y) for y in rows}) + ["All"]
+                row = self.analyze(columns, rows, values, show_global_row=True, show_global_column=True)[0].iloc[0]
+                self.assertCells(expected, row, name)
+                self.assertTable(expected, row, x_categories, y_categories, name)
+
+    def test_reference_category_of_numbers(self):
+        values = [1.0, 2, 3, 4, 5, 6, 8]
+        columns, rows = [1, 1, 2, 2, 1, 1, 2], [3, 4, 3, 4, 3, 4, 3]
+        for reference in (1, "1"):
+            with self.subTest(reference=reference):
+                row = self.analyze(columns, rows, values, reference_group=reference)[0].iloc[0]
+                base = {3: (1 + 5) / 2, 4: (2 + 6) / 2}
+                expected = cells_of(columns, rows, [v - base[y] for v, y in zip(values, rows)],
+                                    show_global_row=False, show_global_column=False)
+                self.assertCells(expected, row)
+                table, = elements(row["('c', 'r', 'v')_render-table"], "TableData")
+                self.assertEqual(["2"], list(table.x_values))
+
     def test_unknown_reference_category_is_ignored(self):
         values = [1, 2, 3, 4, 5, 6, 8]
         row = self.analyze(self.COLUMNS, self.ROWS, values, reference_group="z")[0].iloc[0]

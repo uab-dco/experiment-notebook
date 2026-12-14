@@ -488,6 +488,9 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
             analyzer=analyzer, full_df=full_df, target_columns=target_columns,
             reference_group=reference_group, group_by=group_by,
             include_all_group=None)
+        # The categories are compared as text
+        if self.reference_group is not None:
+            self.reference_group = str(self.reference_group)
         self.show_global_row = show_global_row
         self.show_global_column = show_global_column
         self.highlight_best_row = highlight_best_row
@@ -565,6 +568,12 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
         full_df = _self.label_to_df[group_label]
         full_df = full_df[full_df[data_column].notna()
                           & ~full_df[data_column].isin([np.inf, -np.inf])].copy()
+
+        # The categories as text, as in category_to_values (rows without a category are in no cell)
+        for column in {x_column, y_column}:
+            codes, categories = pd.factorize(full_df[column])
+            names = np.array([str(category) for category in categories] + [None], dtype=object)
+            full_df[column] = pd.Series(names[codes], index=full_df.index, dtype=object)
 
         # If a reference group is defined, subtract its average
         if _self.reference_group is not None:
