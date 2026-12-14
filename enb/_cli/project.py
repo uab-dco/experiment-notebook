@@ -1236,9 +1236,14 @@ def _create_cluster(cluster_csv: str, script_args: Sequence[str], engine: str, p
         or enb.config.options.ray_object_store_gb
     rejoin = enb.parallel._cluster.script_option_value(script_args, ("--ray_rejoin_seconds",))
     rejoin = enb.config.options.ray_rejoin_seconds if rejoin is None else float(rejoin)
+    node_build = None
+    if any(node.image_source == "build" for node in nodes):
+        node_build = enb.parallel._node_build.NodeBuild(
+            engine, image_name(project_dir), local_build_dir(project_dir),
+            os.path.join(project_run_dir(project_dir), enb.parallel._node_build.RECORD_NAME))
     remote_cluster = enb.parallel._cluster.Cluster(nodes, engine, image_name(project_dir), project_dir, ray_port,
                                          ray_port_count, mounts, rejoin_seconds=rejoin,
-                                         dataset_dir=dataset_dir(project_dir, script_args))
+                                         dataset_dir=dataset_dir(project_dir, script_args), node_build=node_build)
     remote_cluster.object_store_gb = float(object_store) if object_store else None
     if dry_run:
         remote_cluster.status_dir = os.path.join(tempfile.gettempdir(), "enb_cluster_<random>")
