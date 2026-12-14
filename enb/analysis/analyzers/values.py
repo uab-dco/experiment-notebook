@@ -72,20 +72,27 @@ class _Axis:
         # Numbers that differ only after the digits of the short labels are written in full
         return names if len(set(names)) == len(names) else [repr(float(v)) for v in self.values]
 
+    @property
+    def finite_values(self) -> list:
+        """The values of a numeric axis that have a place on it."""
+        return [v for v in self.values if np.isfinite(v)]
+
     def limits(self, margin: float = 0.08) -> tuple[float, float]:
         if self.categorical:
             return -0.5, len(self.labels) - 0.5
-        if not self.values:
+        values = self.finite_values
+        if not values:
             return 0.0, 1.0
-        low, high = float(min(self.values)), float(max(self.values))
+        low, high = float(min(values)), float(max(values))
         extra = margin * (high - low) if high > low else 0.5
         return low - extra, high + extra
 
     def ticks(self) -> dict[str, list]:
         """The tick options of the x axis (none for numeric axes with many values: matplotlib chooses them)."""
-        if not self.categorical and not (0 < len(self.values) <= 15):
+        if not self.categorical and not (0 < len(self.finite_values) <= 15):
             return {}
-        return dict(x_tick_list=self.positions, x_tick_label_list=self.names)
+        ticks = [(position, name) for position, name in zip(self.positions, self.names) if np.isfinite(position)]
+        return dict(x_tick_list=[position for position, _ in ticks], x_tick_label_list=[name for _, name in ticks])
 
 
 def _label(value: object) -> str:
@@ -931,9 +938,9 @@ class CellValueAnalyzer(Analyzer):
             fractions = np.cumsum([weights[v] for v in values]) / total
             for value, fraction in zip(values, fractions):
                 figure.row(name, value, None, float(fraction))
-            margin = 0.05 * (x_axis.values[-1] - x_axis.values[0]) or 0.5
+            margin = 0.05 * (x_axis.finite_values[-1] - x_axis.finite_values[0]) or 0.5
             pds[name] = [draw.StepData(
-                x_values=[values[0] - margin, *values, x_axis.values[-1] + margin],
+                x_values=[values[0] - margin, *values, x_axis.finite_values[-1] + margin],
                 y_values=[0.0, *map(float, fractions), float(fractions[-1])],
                 extra_kwargs=dict(linewidth=self.main_line_width))]
         low, high = x_axis.limits(0.05)

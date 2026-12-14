@@ -87,6 +87,9 @@
 - **Fix (infinite values in lists and dictionaries):** `enb.analysis.MeanBars` and `Colormap` failed with a
   `FloatingPointError` when drawing infinite values, as did `Histogram` of dictionaries of dictionaries and `CDF` of counts
   with an infinite count. They are now left out, as in the histograms, boxplots and CDF of values.
+- **Fix (infinite x values or keys):** `enb.analysis.Line` and `Scatter` of a true/false y failed with an infinite x, and
+  `CDF` of lists with infinite values took infinite x limits (the start of its curve was not drawn). Axis limits and ticks
+  are now those of the finite values.
 - **Fix (legend of labeled extra elements):** the entry of a labeled `HorizontalLine`, `VerticalLine`, etc. in `extra=` now
   goes after the groups (before, it was listed between the first and the second one), and it is in the shared legend of
   `facet_by` and `enb.analysis.Grid` (before, each panel drew a legend of its own over its title, and the shared legend

@@ -264,6 +264,19 @@ class CellStatsTest(AnalyzerStatsTest):
         self.assertRows({2.0: 0.25, 3.0: 1.0}, summary_df)
         self.draw(jobs)
 
+    def test_infinite_positions_do_not_set_the_axes(self):
+        summary_df, jobs = self.analyze(CDF("v"), v=[[1, INF], [2, -INF]])
+        self.assertRows({1.0: 0.5, 2.0: 1.0}, summary_df)
+        step, = self.plds(jobs)
+        self.assertNumbers([0.95, 1, 2, 2.05], step.x_values)
+        self.assertNumbers([0.95, 2.05], [jobs[0].config.x_min, jobs[0].config.x_max], "limits of x")
+        self.draw(jobs)
+        for spec in (Line("x", "y"), Scatter("x", "y")):
+            with self.subTest(type(spec).__name__):
+                jobs = self.analyze(spec, x=[1, 2, INF], y=[True, False, True])[1]
+                self.assertNumbers([0.92, 2.08], [jobs[0].config.x_min, jobs[0].config.x_max], "limits of x")
+                self.draw(jobs)
+
     def test_refused_types(self):
         refused = {
             "mean bars of text": (MeanBars("v"), [["a"], ["b"]]),
