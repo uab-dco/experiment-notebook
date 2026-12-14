@@ -50,6 +50,9 @@
   formats do.
 - **Fix (`Line` of only infinite values):** `enb.analysis.Line` of lists or dictionaries whose values were all infinite
   failed to draw ("Axis limits cannot be NaN or Inf"). It now draws an empty figure.
+- **Fix (global cell of a joint table without values):** with `show_global_row` and `show_global_column`, the cell of all
+  rows and columns showed 0 (in the figure and in the CSV and LaTeX tables) when there was no finite value at all. It is
+  now empty, as the other cells.
 - **Fix (boxplot of one numeric column):** for values of very small or very large magnitude (e.g. 1e-90 and 2e-90), or
   almost equal (e.g. 1e9 and 1e9 + 1e-6), the box, the median, the mean and the whiskers were all drawn at the first value
   of the group. A column that is only true or only false can now be drawn too, and drawing no longer leaves numpy set to

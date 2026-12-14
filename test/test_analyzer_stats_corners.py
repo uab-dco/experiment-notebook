@@ -281,6 +281,24 @@ class LineOfOnlyInfiniteValuesTest(AnalyzerStatsTest):
             self.assertEqual([], jobs[0].pds_by_group_name["All"])
             self.draw(jobs)
 
+class JointTableWithoutValuesTest(AnalyzerStatsTest):
+    """Without any finite value, all the cells of a joint table are empty, also the one of all rows and columns."""
+
+    def test_the_global_cell_is_empty(self):
+        enb.config.options.analysis_dir = f"{self.tmp.name}/analysis"
+        analyzer = ScalarNumericJointAnalyzer()
+        analyzer.show_global_row = analyzer.show_global_column = True
+        df = pd.DataFrame(dict(c=["p", "q"] * 2, r=["r", "r", "s", "s"], v=[NAN, INF, -INF, NAN]))
+        summary, jobs = self.reduce(analyzer, df, [("c", "r", "v")])
+        for name in ("avg", "count", "min", "max", "std", "median"):
+            self.assertEqual({}, summary.iloc[0][f"c_r_v_{name}"], name)
+        table, = elements(jobs[0].pds_by_group_name["All"], "TableData")
+        self.assertEqual([[""] * 3] * 3, table.cell_text)
+        with open(glob.glob(f"{self.tmp.name}/analysis/**/*-table.csv", recursive=True)[0]) as handle:
+            lines = handle.read().split("## Statistic: avg\n")[1].splitlines()
+        self.assertEqual([",p,q,All", "r,,,", "s,,,", "All,,,"], lines[1:5])
+        self.draw(jobs)
+
 
 if __name__ == "__main__":
     unittest.main()

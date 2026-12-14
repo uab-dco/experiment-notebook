@@ -641,8 +641,9 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
                 global_df = global_df[global_df[x_column].isin(_self.x_header_list)]
             if _self.y_header_list:
                 global_df = global_df[global_df[y_column].isin(_self.y_header_list)]
-            for stat, value in _self.numeric_series_to_stat_dict(global_df[data_column]).items():
-                row[f"{x_column}_{y_column}_{data_column}_{stat}"][(None, None)] = value
+            if len(global_df):  # without values this cell is empty, like any other, not 0
+                for stat, value in _self.numeric_series_to_stat_dict(global_df[data_column]).items():
+                    row[f"{x_column}_{y_column}_{data_column}_{stat}"][(None, None)] = value
 
     def compute_plottable_data_one_case(self, *args, **kwargs):
         _self, group_label, row = args  # pylint: disable=unused-variable
