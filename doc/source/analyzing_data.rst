@@ -692,7 +692,8 @@ With the older analyzer call, set the attributes ``targets``, ``tolerance`` or `
 |TwoNumericAnalyzer| instance and use the `line` render mode.
 
 Without targets, the rows of a group that have the same x make one point of ``enb.analysis.Line``, at the mean of their
-y, with a bar for their standard deviation; ``average_identical_x=False`` joins all the rows instead.
+y, with a bar for their standard deviation; ``average_identical_x=False`` joins all the rows instead. This is so also
+with text on x and with true/false columns; of a true/false y, the point is the share of true, without a bar.
 
 Combining groups
 ----------------

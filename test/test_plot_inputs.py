@@ -150,6 +150,41 @@ class TestLine(PlotInputsTest):
         request = self.draw(Line("level", "psnr"), level=["low", "mid", "high"], psnr=[31, 36, 39])
         self.assertEqual([("low", 31), ("mid", 36), ("high", 39)], [(k, v) for k, _, v in self.table(request)])
 
+    def test_rows_with_the_same_x_are_averaged(self):
+        data = dict(text=["p", "p", "p", "q", "q", "q"], number=[1, 1, 1, 2, 2, 2],
+                    ok=[True, True, False, False, False, True], psnr=[1, 2, 6, 3, 4, 5])
+        for x, keys in (("text", ["p", "q"]), ("number", [1, 2])):
+            for y, means, stds in (("ok", [2 / 3, 1 / 3], None), ("psnr", [3, 4], [7 ** 0.5, 1])):
+                with self.subTest(x=x, y=y):
+                    if x == "number" and y == "psnr":
+                        continue  # two columns of numbers: another analyzer, see test_plot_additions
+                    request = self.draw(Line(x, y), **data)
+                    line, *bars = next(iter(request.jobs[0].pds_by_group_name.values()))
+                    np.testing.assert_allclose(means, line.y_values)
+                    self.assertEqual(2, len(line.x_values))
+                    self.assertEqual([str(k) for k in keys], [str(k) for k, _, _ in self.table(request)])
+                    np.testing.assert_allclose(means, [v for _, _, v in self.table(request)])
+                    if stds is None:
+                        self.assertEqual([], bars)
+                        self.assertEqual("Share of true: Ok", request.jobs[0].global_y_label)
+                    else:
+                        np.testing.assert_allclose(stds, bars[0].err_pos)
+                        self.assertLess(request.jobs[0].config.y_min, 3 - 7 ** 0.5)
+                    # Turned off: all the rows are joined
+                    request = self.draw(Line(x, y, average_identical_x=False), **data)
+                    line, *bars = next(iter(request.jobs[0].pds_by_group_name.values()))
+                    self.assertEqual(6, len(line.y_values))
+                    self.assertEqual([], bars)
+
+    def test_bars_of_the_averaged_rows(self):
+        data = dict(text=["p", "p", "q", "q"], ok=[True, False, True, True], psnr=[1, 3, 5, 9], g=list("aaaa"))
+        for spec, count in ((Line("text", "psnr", show_y_std=False), 0), (Line("text", "ok", show_y_std=True), 1),
+                            (Line("text", "psnr", group_by="g"), 1)):
+            with self.subTest(spec=spec):
+                request = self.draw(spec, **data)
+                _, *bars = next(iter(request.jobs[0].pds_by_group_name.values()))
+                self.assertEqual(count, len(bars))
+
     def test_average_per_position_or_key(self):
         for column, expected in ((LISTS, {0: 2, 1: 3, 2: 3}), (NUMBER_KEYS, {0: 5, 1: 4, 2: 2}),
                                  (TEXT_KEYS, {"water": 3, "cloud": 6}), (BOOL_VALUES, {"water": 1, "cloud": .5})):

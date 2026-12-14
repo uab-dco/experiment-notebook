@@ -2,6 +2,10 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Fix (`enb.analysis.Line` with text or true/false columns):** the rows of a group with the same x now make one point at
+  the mean of their y, with a bar for their standard deviation, as in the lines of two columns of numbers (before, all the
+  rows were joined). Of a true/false y, the point is the share of true, on an axis from 0 to 1, without a bar.
+  `average_identical_x=False` joins all the rows, as before; `show_y_std=` hides or forces the bars.
 - **Fix (tables with `persist=False`):** when the rows were computed in several chunks, all of them were computed a second time
   at the end (a table without persistence took about twice as long, and more for many rows). Each row is now computed once.
 - **Faster start:** `import enb` no longer loads scipy (it is loaded only when a statistic or a compression metric that needs it is

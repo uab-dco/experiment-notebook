@@ -23,6 +23,7 @@ from enb.config import options
 from enb.analysis import draw, _inputs
 from enb.analysis._inputs import BOOL, DICT, LIST, NUMBER, TEXT, InputTypeError, describe_types
 from enb.analysis._plotjob import PlotJob
+from enb.analysis.analyzers import _points
 from .base import (Analyzer, AnalyzerSummary, PlotRequest, _analysis_csv_path, _column_label, get_groupby_str)
 
 if TYPE_CHECKING:
@@ -174,6 +175,10 @@ class CellValueAnalyzer(Analyzer):
     main_marker_size = 5
     main_alpha = 0.75
     main_line_width = 1.5
+    #: Line of two columns: the rows with the same x make one point, at the mean of their y (False joins all the rows)
+    average_identical_x = True
+    #: Bars of one standard deviation on those points: None (for numbers, not for shares of true), True or False
+    show_y_std = None
     #: Write on the bars the value that they show
     show_values = True
     #: Colors of the heatmaps of histograms, and of the colormaps of dictionaries
@@ -575,16 +580,46 @@ class CellValueAnalyzer(Analyzer):
         figure.series(pds)
 
     def _build_line(self, layout: dict, groups: list, figure: "_Figure") -> None:
+        # pylint: disable=too-many-locals
         x_axis = layout["x_axis"]
-        pds = {}
+        # As in the lines of numbers, the rows with the same x make one point (of true/false values, their share of true)
+        average = self.average_identical_x and len(layout["columns"]) == 2
+        share = average and layout["y_kind"] == BOOL
+        with_bars = average and (not share if self.show_y_std is None else self.show_y_std)
+        numeric = enb.analysis.TwoNumericAnalyzer  # the look of the bars is that of the lines of numbers
+        pds, bar_ends = {}, []
         for name, group_df in groups:
             points = sorted((x_axis.position(x), float(y)) for x, y in self._points(layout, group_df))
-            for x, y in points:
+            x_values, y_values = [p[0] for p in points], [p[1] for p in points]
+            bars = []
+            if average:
+                found = _points.same_x(pd.Series(x_values, dtype=float), pd.Series(y_values, dtype=float))["points"]
+                x_values, y_values = [p["x_avg"] for p in found], [p["y_avg"] for p in found]
+                spread = [p for p in found if with_bars and p["y_std"] > 0]
+                if spread:
+                    stds = [p["y_std"] for p in spread]
+                    bar_ends.extend(end for p in spread for end in (p["y_avg"] - p["y_std"], p["y_avg"] + p["y_std"]))
+                    bars = [draw.ErrorLines(
+                        x_values=[p["x_avg"] for p in spread], y_values=[p["y_avg"] for p in spread], marker_size=0,
+                        alpha=numeric.secondary_alpha, err_neg_values=stds, err_pos_values=stds,
+                        line_width=numeric.secondary_line_width, vertical=True)]
+            for x, y in zip(x_values, y_values):
                 figure.row(name, x_axis.names[int(x)] if x_axis.categorical else x, None, y)
-            pds[name] = [draw.LineData(x_values=[p[0] for p in points], y_values=[p[1] for p in points],
-                                       alpha=self.main_alpha, line_width=self.main_line_width,
-                                       marker_size=self.main_marker_size)]
+            pds[name] = [draw.LineData(x_values=x_values, y_values=y_values, alpha=self.main_alpha,
+                                       line_width=self.main_line_width, marker_size=self.main_marker_size), *bars]
         self._set_point_axes(layout, figure)
+        kwargs = figure.kwargs
+        if share:
+            label = f"Share of true: {figure.labels[layout['columns'][1]]}"
+            kwargs.update(global_y_label=label, y_min=-0.05, y_max=1.05)
+            del kwargs["y_tick_list"], kwargs["y_tick_label_list"]
+            figure.value_title = label
+        if bar_ends:
+            margin = 0.05 * (kwargs["y_max"] - kwargs["y_min"])
+            if min(bar_ends) < kwargs["y_min"]:
+                kwargs["y_min"] = min(bar_ends) - margin
+            if max(bar_ends) > kwargs["y_max"]:
+                kwargs["y_max"] = max(bar_ends) + margin
         figure.series(pds)
 
     def _key_labels(self, layout: dict, figure: "_Figure") -> None:
