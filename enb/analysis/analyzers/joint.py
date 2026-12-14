@@ -351,8 +351,8 @@ class ScalarNumericJointAnalyzer(Analyzer):
                                 + " \\\\\n")
                             latex_file.write("\\midrule\n")
 
-                            # Write data rows
-                            for y_category in y_categories:
+                            # Write data rows (the "All" one, None, is written below, after a rule)
+                            for y_category in (c for c in y_categories if c is not None):
                                 latex_file.write(row_header_format.format(
                                     f"\\textbf{{{enb._misc.escape_latex(str(y_category or self.global_group_name))}}}"))
                                 for x_category in x_categories:

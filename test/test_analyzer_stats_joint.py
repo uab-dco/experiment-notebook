@@ -221,6 +221,19 @@ class JointStatsTest(AnalyzerStatsTest):
                     self.assertEqual(f"{number:d}" if statistic == "count" else f"{number:.3f}", text,
                                      f"{statistic} {x} {y}")
 
+        with open(csv_path[:-4] + ".tex") as latex_file:
+            tables = latex_file.read().split("\\begin{tabular}")[1:]
+        self.assertEqual(6, len(tables))
+        for statistic, table in zip(["avg", "count", "min", "max", "std", "median"], tables):
+            lines = [line.rstrip("\\ ") for line in table.split("\n") if "&" in line]
+            rows = [[text.strip() for text in line.split("&")] for line in lines[1:]]
+            self.assertEqual(["\\textbf{p}", "\\textbf{q}", "\\textbf{All}"], [row[0] for row in rows])
+            for (_, *texts), y in zip(rows, ["p", "q", None]):
+                for x, text in zip(["A", "B", None], texts):
+                    number = expected_statistics(expected[x, y])[statistic]
+                    self.assertEqual(f"{number:d}" if statistic == "count" else f"{number:.3f}", text,
+                                     f"{statistic} {x} {y}")
+
     def test_declared_table_of_true_false(self):
         """enb.Analysis takes true as 1 and false as 0, and leaves empty cells out."""
         df = pd.DataFrame(dict(a=["x", "x", "y", "y"], b=["p"] * 4,

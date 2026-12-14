@@ -68,6 +68,7 @@
   reference category showed 0.000, as if it were equal to the baseline. It is now empty.
 - **Fix (`ScalarNumericJointAnalyzer` with `x_header_list` or `y_header_list`):** the cell of the "All" row and column
   averaged all rows, including those of the categories left out of the lists, unlike the rest of that row and column.
+- **Fix (LaTeX tables of `JointTable` with the "All" row):** the row was written twice.
 - **Fix (legend of labeled extra elements):** the entry of a labeled `HorizontalLine`, `VerticalLine`, etc. in `extra=` now
   goes after the groups (before, it was listed between the first and the second one), and it is in the shared legend of
   `facet_by` and `enb.analysis.Grid` (before, each panel drew a legend of its own over its title, and the shared legend
