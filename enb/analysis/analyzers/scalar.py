@@ -225,7 +225,7 @@ class ScalarNumericAnalyzer(Analyzer):
             column_kwargs["global_y_label"] = "Count" if self.histogram_show_counts else "Relative frequency"
 
         # Add the reference vertical line at x=0 if needed
-        if reference_group:
+        if reference_group is not None:
             for name, pds in column_kwargs["pds_by_group_name"].items():
                 if self.show_reference_group or name != reference_group:
                     pds.append(draw.VerticalLine(x_position=0, alpha=0.3,
@@ -259,7 +259,7 @@ class ScalarNumericAnalyzer(Analyzer):
         except KeyError:
             pass
         group_names = [n for n in reversed(group_names)
-                       if not reference_group or n != reference_group]
+                       if reference_group is None or n != reference_group]
 
         pds_by_group_name = column_kwargs["pds_by_group_name"]
         column_kwargs["pds_by_group_name"] = {}
@@ -267,7 +267,7 @@ class ScalarNumericAnalyzer(Analyzer):
             column_kwargs["pds_by_group_name"][name] = pds_by_group_name[name]
             for pld in pds_by_group_name[name]:
                 pld.x_values = (i,)
-            if reference_group and \
+            if reference_group is not None and \
                     (self.show_reference_group or name != reference_group):
                 column_kwargs["pds_by_group_name"][name].append(
                     draw.VerticalLine(x_position=0, alpha=0.3,
@@ -340,7 +340,7 @@ class ScalarNumericAnalyzer(Analyzer):
                 # All elements of a group are aligned along the same
                 # horizontal position
                 pld.y_values = [i] * len(pld.y_values)
-            if reference_group and \
+            if reference_group is not None and \
                     (self.show_reference_group or name != reference_group):
                 column_kwargs["pds_by_group_name"][name].append(
                     draw.VerticalLine(
@@ -406,7 +406,7 @@ class ScalarNumericAnalyzer(Analyzer):
         column_kwargs.setdefault("y_max", 1.02)
         column_kwargs.setdefault("y_tick_list", [0, 0.25, 0.5, 0.75, 1])
         column_kwargs["combine_groups"] = True
-        if reference_group:
+        if reference_group is not None:
             for name, pds in column_kwargs["pds_by_group_name"].items():
                 if self.show_reference_group or name != reference_group:
                     pds.append(draw.VerticalLine(x_position=0, alpha=0.3, color="black"))

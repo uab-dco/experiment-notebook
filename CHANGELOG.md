@@ -19,6 +19,40 @@
 - **Reference lines that depend on the data:** the position of `enb.analysis.HorizontalLine` and `VerticalLine` (in
   `extra=`/`extra_plds`) may be a function of the dataframe of the plot (or of each panel), or, with `facet_by`, a dict
   panel value -> position.
+- **Fix (group names in legends):** plots that draw the groups together (scatter, line, cdf, stacked histograms, ...)
+  failed if no name of a group, series or key could be shown by matplotlib in a legend (the empty string, or a name that
+  starts with `_`), and left out of the legend those that shared it with others.
+- **Fix (baseline named with the empty string):** a `reference_group` (`baseline=`) called `""` was taken as no baseline
+  in several places: no line at zero, `difference vs.` missing from the axis labels, the limits of the column applied to
+  the differences, the output files named as those of the plot without baseline (overwriting it), and the baseline kept
+  in horizontal bars and in joint tables with `show_reference_group` False.
+- **Fix (joint table category named with the empty string):** the CSV and LaTeX tables named the column or row of the
+  category `""` "All", so it could not be told from the global one. It keeps its empty name, as in the figure.
+- **Fix (colormap without positions):** `ScalarNumeric2DAnalyzer` (colormap of three numeric columns) failed with a
+  `TypeError` without rows, or if x or y had no finite value. It now draws an empty matrix, as it does when the data
+  column has no value.
+- **Fix (plots of lists and dictionaries without data):** `MeanBars` and `Boxplot` of empty (or all NaN) lists or
+  dictionaries failed with "min() iterable argument is empty" instead of saying that there is no value to plot; a
+  `Boxplot` of only infinite values failed too. If no row had a group (`group_by` a column without values), `MeanBars`,
+  `Boxplot` and `Histogram` failed (`ZeroDivisionError`, "need at least one array"): they now draw an empty figure, as
+  the other plots do.
+- **Fix (empty key in the tables of histograms):** in the CSV and summary tables of the histograms of dictionaries with a
+  series per key, the values of the key `""` had no key (a missing value).
+- **Fix (analysis of a table without rows):** without `target_columns`, analyzers failed with an `IndexError` if the
+  dataframe had no rows. The columns of a numeric type are now analyzed.
+- **Fix (joint table without rows):** `ScalarNumericJointAnalyzer` still refuses a table without rows, saying that there
+  is no category to tabulate instead of "max() iterable argument is empty".
+- **Fix (`HistogramKeyBinner` with NaN or infinity):** a key that was NaN or infinite made it fail (`ValueError`,
+  `OverflowError`), as did a `None` value; a single NaN value made all the relative frequencies NaN. Such keys are now
+  outside the range, like the other keys out of it, and NaN and `None` values are not added.
+- **Fix (`write_latex_table` with NaN or infinity):** the formats `"sci"` and `"d"` failed if a statistic was NaN or
+  infinite (e.g. the standard deviation of a group of one row). It is now written as `nan`, `inf` or `-inf`, as the other
+  formats do.
+- **Fix (`Line` of only infinite values):** `enb.analysis.Line` of lists or dictionaries whose values were all infinite
+  failed to draw ("Axis limits cannot be NaN or Inf"). It now draws an empty figure.
+- **Fix (global cell of a joint table without values):** with `show_global_row` and `show_global_column`, the cell of all
+  rows and columns showed 0 (in the figure and in the CSV and LaTeX tables) when there was no finite value at all. It is
+  now empty, as the other cells.
 - **Fix (boxplot of one numeric column):** for values of very small or very large magnitude (e.g. 1e-90 and 2e-90), or
   almost equal (e.g. 1e9 and 1e9 + 1e-6), the box, the median, the mean and the whiskers were all drawn at the first value
   of the group. A column that is only true or only false can now be drawn too, and drawing no longer leaves numpy set to

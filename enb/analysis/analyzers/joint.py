@@ -179,6 +179,10 @@ class ScalarNumericJointAnalyzer(Analyzer):
             assert len(table) == 1
             table = table[0]
 
+        if not table.cell_text:
+            raise ValueError(f"{type(self).__name__}: there is no category to tabulate for {column_selection} "
+                             f"(are there rows?).")
+
         if column_kwargs["fig_height"] is None:
             column_kwargs["fig_height"] = 0
             column_kwargs["fig_height"] += \
@@ -269,10 +273,10 @@ class ScalarNumericJointAnalyzer(Analyzer):
                                 x_categories.append(None)
 
                             csv_file.write("," + ",".join(
-                                str(x or self.global_group_name) for x in x_categories) + "\n")
+                                self.global_group_name if x is None else str(x) for x in x_categories) + "\n")
                             number_format = self.number_format if stat != "count" else "{:d}"
                             for y_category in y_categories:
-                                csv_file.write(str(y_category or self.global_group_name))
+                                csv_file.write(self.global_group_name if y_category is None else str(y_category))
                                 for x_category in x_categories:
                                     try:
                                         csv_file.write("," + number_format.format(
@@ -346,7 +350,7 @@ class ScalarNumericJointAnalyzer(Analyzer):
                             latex_file.write(
                                 " " * longest_row_header + " & "
                                 + " & ".join(cell_format.format(
-                                    r"\textbf{" + str(x or self.global_group_name) + r"}")
+                                    r"\textbf{" + (self.global_group_name if x is None else str(x)) + r"}")
                                              for x in x_categories)
                                 + " \\\\\n")
                             latex_file.write("\\midrule\n")
@@ -354,7 +358,7 @@ class ScalarNumericJointAnalyzer(Analyzer):
                             # Write data rows (the "All" one, None, is written below, after a rule)
                             for y_category in (c for c in y_categories if c is not None):
                                 latex_file.write(row_header_format.format(
-                                    f"\\textbf{{{enb._misc.escape_latex(str(y_category or self.global_group_name))}}}"))
+                                    f"\\textbf{{{enb._misc.escape_latex(str(y_category))}}}"))
                                 for x_category in x_categories:
                                     highlight = self.should_highlight_cell(
                                         summary_dict=summary_dict, summary_table=summary_table,
@@ -429,7 +433,7 @@ class ScalarNumericJointAnalyzer(Analyzer):
         """Take the list of x and y category values and filter out the reference group if show_reference_group
         is False.
         """
-        if reference_group and not self.show_reference_group:
+        if reference_group is not None and not self.show_reference_group:
             if reference_group in x_categories and reference_group in y_categories:
                 enb.logger.warn(f"Reference group {reference_group} is present "
                                 f"both in the row and the column headers. "
@@ -637,8 +641,9 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
                 global_df = global_df[global_df[x_column].isin(_self.x_header_list)]
             if _self.y_header_list:
                 global_df = global_df[global_df[y_column].isin(_self.y_header_list)]
-            for stat, value in _self.numeric_series_to_stat_dict(global_df[data_column]).items():
-                row[f"{x_column}_{y_column}_{data_column}_{stat}"][(None, None)] = value
+            if len(global_df):  # without values this cell is empty, like any other, not 0
+                for stat, value in _self.numeric_series_to_stat_dict(global_df[data_column]).items():
+                    row[f"{x_column}_{y_column}_{data_column}_{stat}"][(None, None)] = value
 
     def compute_plottable_data_one_case(self, *args, **kwargs):
         _self, group_label, row = args  # pylint: disable=unused-variable

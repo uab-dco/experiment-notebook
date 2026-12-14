@@ -2143,6 +2143,13 @@ def _has_xyz_data(pds_by_group_name: _PdsByGroup) -> bool:
                for plds in pds_by_group_name.values() for pld in plds)
 
 
+def _legend_label(label: str) -> str:
+    """The label of the legend entry of a group. matplotlib leaves out of the legends the entries whose label is empty
+    or starts with "_" (and warns if none is left, which is an error here), so those get a leading space."""
+    text = str(label)
+    return f" {text}" if not text or text.startswith("_") else label
+
+
 def _xyz_legend_handles(names: Sequence[str], plds_by_name: _PdsByGroup, colors: Mapping[str, ColorType],
                         labels: Mapping[str, str] | None) -> list[Artist]:
     """Private to render_plds_by_group. One legend entry (a proxy artist, since surfaces cannot be in a legend) per
@@ -2743,11 +2750,9 @@ def _combine_groups(combine_groups: bool, legend_position: str | None, pds_by_gr
                 if ((i == 0 and group_name.lower() != enb.analysis.Analyzer.global_group_name.lower())
                         or len(sorted_group_names) > 1):
                     try:
-                        pds_by_group_name[group_name][0].label = \
-                            y_labels_by_group_name[group_name] \
-                                if y_labels_by_group_name \
-                                   and group_name in y_labels_by_group_name \
-                                else group_name
+                        pds_by_group_name[group_name][0].label = _legend_label(
+                            y_labels_by_group_name[group_name]
+                            if y_labels_by_group_name and group_name in y_labels_by_group_name else group_name)
                         pds_by_group_name[group_name][0].legend_position = \
                             legend_position
                     except IndexError:
@@ -3229,8 +3234,8 @@ def _update_axis_limits(global_x_max, global_x_min, global_y_max, global_y_min,
         xlim = [xlim[0] - h_margin, xlim[1] + h_margin]
         ylim = [ylim[0] - v_margin, ylim[1] + v_margin]
         # Apply changes to the figure
-        if xlim[0] != xlim[1] and not math.isnan(
-                xlim[0]) and not math.isnan(xlim[1]):
+        # Without data the extrema are infinite, and matplotlib does not take such limits
+        if xlim[0] != xlim[1] and math.isfinite(xlim[0]) and math.isfinite(xlim[1]):
             plt.xlim(*xlim)
             current_axis = plt.gca()
             for group_axes in [t[1] for t in groupname_axis_tuples]:
@@ -3239,8 +3244,8 @@ def _update_axis_limits(global_x_max, global_x_min, global_y_max, global_y_min,
             plt.sca(current_axis)
         # pylint: disable=too-many-boolean-expressions
         if ylim[0] != ylim[1] \
-                and not math.isnan(ylim[0]) \
-                and not math.isnan(ylim[1]) \
+                and math.isfinite(ylim[0]) \
+                and math.isfinite(ylim[1]) \
                 and (not semilog_y or (ylim[0] > 0 and ylim[1] > 0)):
             plt.ylim(*ylim)
             current_axis = plt.gca()

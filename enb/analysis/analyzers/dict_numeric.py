@@ -497,7 +497,10 @@ class HistogramKeyBinner:
         total_sum = 0
         ignored_sum = 0
         for k, v in input_dict.items():
-            bin_index = math.floor((k - self.min_value) / self.bin_width)
+            if v is None or v != v:  # a missing value (None or NaN) is not added
+                continue
+            # A key that is NaN or infinite is outside the range, like the others below or above it
+            bin_index = math.floor((k - self.min_value) / self.bin_width) if math.isfinite(k) else -1
             if bin_index < 0:
                 ignored_sum += v
             else:

@@ -624,7 +624,7 @@ class Analyzer(enb.tables.Table):
         column_to_properties for every column of the dataframe (as the analysis always did)."""
         full_df = request.full_df
         if request.target_columns is None:
-            request.target_columns = [c for c in full_df.columns if isinstance(full_df.iloc[0][c], numbers.Number)]
+            request.target_columns = _numeric_columns(full_df)
             if not request.target_columns:
                 raise ValueError(f"Cannot find any numeric columns in {repr(full_df.columns)} "
                                  f"and no specific column was chosen")
@@ -1277,7 +1277,7 @@ class Analyzer(enb.tables.Table):
             f"{self.__class__.__name__}-"
             f"{column_selection_str}-{render_mode}" +
             (f"-groupby__{get_groupby_str(group_by=group_by)}" if group_by else "") +
-            (f"-referencegroup__{reference_group}" if reference_group else "") +
+            (f"-referencegroup__{reference_group}" if reference_group is not None else "") +
             ".pdf")
 
     def save_analysis_tables(self, group_by: _GroupBy | None, reference_group: str | tuple | None,
@@ -1369,9 +1369,7 @@ class Analyzer(enb.tables.Table):
                 else cls.selected_render_modes
 
             if target_columns is None:
-                target_columns = [c for c in full_df.columns if
-                                  isinstance(full_df.iloc[0][c],
-                                             numbers.Number)]
+                target_columns = _numeric_columns(full_df)
                 if not target_columns:
                     raise ValueError(
                         f"Cannot find any numeric columns in "
@@ -1666,7 +1664,7 @@ class AnalyzerSummary(enb.tables.SummaryTable):
         reference group, and not bias is introduced in the dataframe.
         Subclasses may overwrite this.
         """
-        if self.reference_group:
+        if self.reference_group is not None:
             enb.logger.warn(
                 f"A reference group {repr(self.reference_group)} is selected "
                 f"but {self.__class__} does not implement "
@@ -1768,6 +1766,15 @@ class _GroupLevels:
 
 #: Distance, in rows, between the clusters of rows of the plots of groups with several columns
 CLUSTER_GAP = 0.6
+
+
+def _numeric_columns(df: pd.DataFrame) -> list:
+    """The columns that are analyzed by default: those whose first value is a number, or without rows, those of a
+    numeric type."""
+    if not len(df):
+        return [c for c in df.columns
+                if pd.api.types.is_numeric_dtype(df[c]) and not pd.api.types.is_bool_dtype(df[c])]
+    return [c for c in df.columns if isinstance(df.iloc[0][c], numbers.Number)]
 
 
 def _is_finite_number(value) -> bool:
