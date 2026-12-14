@@ -45,6 +45,9 @@
 - **Fix (`HistogramKeyBinner` with NaN or infinity):** a key that was NaN or infinite made it fail (`ValueError`,
   `OverflowError`), as did a `None` value; a single NaN value made all the relative frequencies NaN. Such keys are now
   outside the range, like the other keys out of it, and NaN and `None` values are not added.
+- **Fix (`write_latex_table` with NaN or infinity):** the formats `"sci"` and `"d"` failed if a statistic was NaN or
+  infinite (e.g. the standard deviation of a group of one row). It is now written as `nan`, `inf` or `-inf`, as the other
+  formats do.
 - **Fix (boxplot of one numeric column):** for values of very small or very large magnitude (e.g. 1e-90 and 2e-90), or
   almost equal (e.g. 1e9 and 1e9 + 1e-6), the box, the median, the mean and the whiskers were all drawn at the first value
   of the group. A column that is only true or only false can now be drawn too, and drawing no longer leaves numpy set to

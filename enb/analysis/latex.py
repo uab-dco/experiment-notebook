@@ -43,7 +43,14 @@ class LatexColumn:
 def _latex_value(value, fmt: str | Callable[[Any], object]) -> str:
     if callable(fmt):
         return str(fmt(value))
-    if fmt == "sci" or str(fmt).startswith("sci:"):
+    scientific = fmt == "sci" or str(fmt).startswith("sci:")
+    if scientific or str(fmt).endswith("d"):
+        # Missing and infinite values have no exponent nor integer: written as the other formats write them
+        if value is pd.NA:
+            return str(value)
+        if isinstance(value, (float, np.floating)) and not np.isfinite(value):
+            return str(float(value))  # "nan", "inf" or "-inf"
+    if scientific:
         decimals = int(fmt[4:]) if ":" in fmt else 1
         mantissa, exponent = f"{float(value):.{decimals}e}".split("e")
         return f"${mantissa}\\times10^{{{int(exponent)}}}$"

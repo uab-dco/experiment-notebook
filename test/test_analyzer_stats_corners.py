@@ -13,9 +13,9 @@ import pandas as pd
 from analyzer_stats import INF, NAN, AnalyzerStatsTest, column, elements, expected_statistics
 import enb
 from enb.analysis import (CDF, Boxplot, DictNumericAnalyzer, Histogram, Line, MeanBars, ScalarNumeric2DAnalyzer,
-                          HistogramKeyBinner,
+                          HistogramKeyBinner, LatexColumn,
                           ScalarNumeric3DAnalyzer, ScalarNumericAnalyzer, ScalarNumericJointAnalyzer, Scatter,
-                          TwoNumericAnalyzer)
+                          TwoNumericAnalyzer, write_latex_table)
 
 
 class UnusualNamesInLegendsTest(AnalyzerStatsTest):
@@ -251,6 +251,25 @@ class BinnerWithoutFiniteKeysOrValuesTest(unittest.TestCase):
         for data in ({}, {1: NAN}, {NAN: NAN}, {1: None}):
             for normalize in (False, True):
                 self.assertEqual([0, 0], list(HistogramKeyBinner(0, 10, 2, normalize)(data).values()), data)
+
+class LatexValuesThatAreNotNumbersTest(AnalyzerStatsTest):
+    """Statistics that are NaN or infinite (e.g. the deviation of one value) can be written in every format."""
+
+    def row(self, values, statistic, fmt):
+        path = f"{self.tmp.name}/t.tex"
+        write_latex_table(pd.DataFrame(dict(g="a", v=values)), "g", [LatexColumn("v", statistic, fmt)], path)
+        with open(path) as handle:
+            return handle.read().splitlines()[4]
+
+    def test_nan_and_infinity(self):
+        cases = (([2.0], "std", "nan"), ([NAN, NAN], "mean", "nan"), ([INF, 1.0], "max", "inf"),
+                 ([-INF, 1.0], "min", "-inf"), ([NAN], "range", "nan"), ([-INF, INF], "range", "-inf--inf"),
+                 (pd.array([None, None], dtype="Int64"), "max", "<NA>"),
+                 (pd.array([2], dtype="float32"), "std", "nan"))
+        for values, statistic, expected in cases:
+            for fmt in ("sci", "sci:3", "d", ".2f"):
+                self.assertEqual(f"a & {expected} " + r"\\", self.row(values, statistic, fmt),
+                                 f"{values} {statistic} {fmt}")
 
 
 if __name__ == "__main__":
