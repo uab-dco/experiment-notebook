@@ -770,7 +770,8 @@ class TestNodeData(BoxTest):
             nodes = self.poll(tracker, [self.SNAPSHOT[0], ray_node("s2", "10.0.0.2", node_id="id-new")], states)
             self.assertEqual(("joined", 5), (nodes[1]["state"], nodes[1]["rows"]))
             self.assertEqual([("node-b", 5)], [(h["name"], h["rows"]) for h in model.node_rows])
-            self.assertEqual((5, 5), tracker.row_counts("node-b", head=False))
+            self.assertEqual([{"node-b": "5"}], [{k: v.strip() for k, v in figures.items() if k == "node-b"}
+                                                 for figures in tracker.host_rows_figures()])
             self.assertEqual(nodes, model.snapshot().nodes)
 
     def test_the_time_away_is_not_part_of_the_averages(self):

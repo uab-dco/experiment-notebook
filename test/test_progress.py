@@ -39,17 +39,20 @@ class TestBarsAreAligned(unittest.TestCase):
     def starts(line):
         return [j for j in range(1, len(line)) if line[j] in "━─" and line[j - 1] not in "━─"]
 
-    def render(self, node_count):
+    def render(self, node_count, width=112, counted=False, names=None):
         import io
         box = new_box(96, info=True)
         usage = dict(ram_total=100, ram_used=48, swap_total=100, swap_used=3, disk_total=100, disk_used=41)
         box.row_task = types.SimpleNamespace(completed=50, total=96, speed=1.5, finished=False, time_remaining=24.0,
                                              elapsed=4)
-        box.progress.nodes = [dict(name=f"node{i}", ip=f"10.0.0.{i}", hostname=f"node{i}", head=i == 0, cpus=4,
+        names = names or [f"node{i}" for i in range(node_count)]
+        box.progress.nodes = [dict(name=names[i], ip=f"192.0.2.{i}", hostname=names[i], head=i == 0, cpus=4,
                                    running=4, cpu=0.5, usage=usage) for i in range(node_count)] \
             if node_count > 1 else []
+        box.progress.counts_rows = counted
         box.progress.host_usage = lambda: dict(usage, cpu=0.62)
-        console = rich.console.Console(width=112, force_terminal=False, file=io.StringIO(), record=True)
+        console = rich.console.Console(width=width, force_terminal=False, file=io.StringIO(), record=True)
+        box.console = console
         console.print(box.panel)
         return console.export_text().splitlines()
 
@@ -58,6 +61,27 @@ class TestBarsAreAligned(unittest.TestCase):
         rows_start = self.starts(lines[1])[0]
         for line in lines[2:5]:
             self.assertEqual(rows_start, self.starts(line)[0], "\n".join(lines))
+
+    def test_long_names_and_narrow_boxes(self):
+        names = ["a-very-long-head-name.example.org", "192.0.2.10", "another-long-node-name"]
+        for width in (130, 112, 80, 60, 50):
+            for counted in (False, True):
+                with self.subTest(width=width, counted=counted):
+                    lines = self.render(3, width=width, counted=counted, names=names)
+                    text = "\n".join(lines)
+                    self.assertEqual([width] * len(lines), [len(line) for line in lines], text)
+                    # (a narrow box may have no room for the bar of the line of the rows)
+                    rows_start = (self.starts(lines[1]) or self.starts(lines[2]))[0]
+                    for line in lines[2:5]:
+                        self.assertEqual(rows_start, self.starts(line)[0], text)
+                        self.assertIn("4/4", line)
+        # names are cut to HOST_NAME_WIDTH, and more if the box is narrow
+        self.assertIn("a-very-long-head ", self.render(3, names=names)[2])
+        tracker = new_box(96)
+        tracker.progress.counts_rows = True
+        tracker.progress.nodes = [dict(name=name, rows=0) for name in names]
+        self.assertEqual(enb._console.progress.HOST_NAME_WIDTH, tracker.host_columns(100).name_width)
+        self.assertEqual(enb._console.progress.SHORT_HOST_NAME_WIDTH, tracker.host_columns(24).name_width)
 
     def test_one_host(self):
         lines = self.render(1)
@@ -468,8 +492,10 @@ class TestNodeBlocks(unittest.TestCase):
         for label in (" Jobs: 5/8 ", " CPU: 50% ", " RAM: 55% ", " Swap: 0% ", " Disk: 20% "):
             self.assertIn(label, lines[0])
         # the name of the host comes first, then the jobs bar
-        start = 2 + enb._console.progress.HOST_NAME_WIDTH + 1
-        self.assertEqual("  " + "node-c".ljust(enb._console.progress.HOST_NAME_WIDTH) + " ", lines[0][:start])
+        name_width = tracker.host_columns(118).name_width
+        self.assertLess(name_width, enb._console.progress.HOST_NAME_WIDTH)
+        start = 2 + name_width + 1
+        self.assertEqual("  " + "node-c".ljust(name_width) + " ", lines[0][:start])
         self.assertIn(" Jobs: 5/8 ", lines[0][start:start + tracker.jobs_bar_width()])
         self.assertIn("host-b", lines[1])
         self.assertIn("12/12", lines[1])
@@ -485,7 +511,7 @@ class TestNodeBlocks(unittest.TestCase):
         model.max_jobs, model.running_jobs = 20, 13
         column = enb._console.progress._JobsProgressColumn(tracker)
         row = plain(column.get_render_str(120))
-        self.assertTrue(row.startswith("host-a".ljust(enb._console.progress.HOST_NAME_WIDTH) + " "), row)
+        self.assertTrue(row.startswith("host-a".ljust(tracker.host_columns(120).name_width) + " "), row)
         self.assertNotIn("RAM (x", row)  # the RAM scale is only shown without a cluster
         self.assertIn(" Jobs: 0/0 ", row)  # the head has no CPUs: no 13/20 of the cluster
         model.nodes[0].update(cpus=4, running=3)
@@ -643,49 +669,65 @@ class TestRowsByNode(unittest.TestCase):
         head = plain(enb._console.progress._JobsProgressColumn(tracker).get_render_str(width))
         return head.split("\n") + [plain(line) for line in enb._console.progress._NodeBlocks(tracker).lines(width)]
 
-    def test_the_live_line_of_each_node_has_its_count(self):
-        tracker = self.box()
-        lines = self.lines(tracker, 140)
-        self.assertEqual(3, len(lines))
-        for line, count in zip(lines, (100, 250, 50)):
-            self.assertIn(f" Rows: {count} ", line)
-            self.assertIn("Disk", line)
-        # all the lines have their bars at the same columns
-        self.assertEqual(1, len({line.index("Rows:") for line in (lines[1], lines[2])}), lines)
-        # in narrower lines the disk, swap and RAM bars are dropped before the rows
-        lines = self.lines(tracker, 70)
-        for line, count in zip(lines, (100, 250, 50)):
-            self.assertIn(f" Rows: {count} ", line)
-            self.assertNotIn("Disk", line)
+    @staticmethod
+    def panel_lines(tracker, width):
+        """The lines of the hosts as printed in the box, without its border, for a console `width` characters wide."""
+        console = rich.console.Console(width=width, color_system=None, force_terminal=False, record=True,
+                                       file=__import__("io").StringIO())
+        tracker.console = console
+        console.print(tracker.panel)
+        return [line[2:-2] for line in console.export_text().splitlines()[2:-1]]
 
-    def test_the_summary_has_the_rows_and_share_of_each_node(self):
+    def test_the_live_line_of_each_node_has_its_count_next_to_its_name(self):
+        tracker = self.box()
+        for width in (140, 76, 56):
+            with self.subTest(width=width):
+                lines = self.panel_lines(tracker, width)
+                self.assertEqual(3, len(lines), lines)
+                for line, name, count in zip(lines, ("host-a", "node-b", "node-c"), ("100", "250", "50")):
+                    self.assertRegex(line, rf"^  {name} +{count} [━─]")
+                    self.assertNotIn("Rows", line)
+                    self.assertEqual(width - 4, len(line), line)
+                # names, counts (aligned to the right) and bars are in columns
+                self.assertEqual(1, len({line.index("Jobs") for line in lines}), lines)
+                self.assertEqual(1, len({line.index(count) + len(count)
+                                         for line, count in zip(lines, ("100 ", "250 ", "50 "))}), lines)
+        self.assertIn("Disk", self.panel_lines(tracker, 140)[1])
+        self.assertNotIn("Disk", self.panel_lines(tracker, 56)[1])
+
+    def test_with_a_single_host_or_uncounted_rows_there_is_no_count(self):
+        tracker = self.box()
+        tracker.progress.counts_rows = False
+        self.assertEqual(0, tracker.host_columns(120).figure_width)
+        self.assertRegex(self.lines(tracker, 120)[1], r"^  node-b +[━─]")
+        tracker = self.box(nodes_read=("host-a",))
+        self.assertEqual([], tracker.host_rows_figures())
+
+    def test_the_summary_has_the_rows_and_share_of_each_node_next_to_its_name(self):
         tracker = self.box()
         tracker.progress.__exit__(None, None, None)
         summary = tracker.progress.summary
         self.assertEqual([("host-a", 100, 0, 1.0), ("node-b", 250, 0, 0.5), ("node-c", 50, 1, 75.0)],
                          [(e["name"], e["rows"], e["failed_rows"], e["row_seconds"]) for e in summary])
         self.assertEqual(summary, tracker.progress.snapshot().summary)
-        lines = self.lines(tracker, 150)
+        lines = self.panel_lines(tracker, 150)
         self.assertEqual(3, len(lines), lines)
-        self.assertIn(" Rows: 100 (25%) ", lines[0])
-        self.assertIn(" Rows: 250 (62%) ", lines[1])
-        self.assertIn(" Rows: 50 (12%) | 1 failed ", lines[2])
-        self.assertTrue(all("Avg. Jobs" in line and "Peak RAM" in line and len(line) == 150 for line in lines), lines)
-
-    def test_a_narrow_summary_has_the_rows_in_a_second_line(self):
-        tracker = self.box()
-        tracker.progress.__exit__(None, None, None)
-        lines = self.lines(tracker, 76)
-        self.assertEqual(6, len(lines), lines)
-        for first, second, rows in zip(lines[::2], lines[1::2], ("100 (25%) ", "250 (62%) ", "50 (12%) | 1 failed ")):
-            self.assertIn("Avg. Jobs", first)
-            self.assertNotIn("Rows", first)
-            self.assertIn(f" Rows: {rows}", second)
-            self.assertLessEqual(len(second), 76)
-        # much narrower, with shorter labels
-        lines = self.lines(tracker, 40)
-        self.assertTrue(all(len(line) <= 40 for line in lines), lines)
-        self.assertIn(" Rows: 250 (62%) ", "".join(lines))
+        self.assertRegex(lines[0], r"^  host-a +100 \(25%\) +[━─]")
+        self.assertRegex(lines[1], r"^  node-b +250 \(62%\) +[━─]")
+        self.assertRegex(lines[2], r"^  node-c +50 \(12%\) \| 1 failed [━─]")
+        self.assertTrue(all("Avg. Jobs" in line and "Peak RAM" in line and "Rows" not in line for line in lines), lines)
+        self.assertEqual(1, len({line.index("Avg. Jobs") for line in lines}), lines)
+        # in a narrower box the share is left out, so that all the bars fit
+        lines = self.panel_lines(tracker, 72)
+        self.assertNotIn("%)", "".join(lines))
+        for line in lines:
+            self.assertRegex(line, r"Avg\. Jobs: .*50% .* - ")
+        # narrower boxes keep one line per host, with its bars in columns
+        lines = self.panel_lines(tracker, 54)
+        self.assertEqual(3, len(lines), lines)
+        self.assertRegex(lines[1], r"^  node-b +250 ")
+        self.assertIn("50 | 1 failed", lines[2])
+        self.assertEqual(1, len({line.index("Avg. Jobs") for line in lines}), lines)
 
     def test_a_node_whose_use_was_never_read_still_has_its_line(self):
         tracker = self.box(nodes_read=())
@@ -695,12 +737,73 @@ class TestRowsByNode(unittest.TestCase):
         self.assertEqual([None] * 3, [e["jobs"] for e in summary])
         lines = self.lines(tracker, 150)
         self.assertIn(" Avg. Jobs: - ", lines[1])
-        self.assertIn(" Rows: 250 (62%) ", lines[1])
+        self.assertRegex(lines[1], r"node-b +250 \(62%\) ")
+
+    def test_the_note_of_a_missing_node_starts_after_its_name_and_count(self):
+        tracker = self.box()
+        tracker.progress.nodes[1].update(state="down", cpus=0, since=None, error="No route to host")
+        lines = self.lines(tracker, 120)
+        self.assertRegex(lines[1], r"^  node-b +250 down: No route to host$")
+        self.assertEqual(lines[2].index("━"), lines[1].index("down"), lines)
+        self.assertNotIn("rows", lines[1])
 
     def test_short_times(self):
         expected = {0.0004: "0.4ms", 0.0085: "8.5ms", 0.085: "85ms", 1.24: "1.2s", 45.2: "45s", 59.7: "1m00s",
                     185: "3m05s", 7800: "2h10m"}
         self.assertEqual(expected, {s: enb._console.progress.format_duration(s) for s in expected})
+
+
+class TestJobsBarWhileRowsWait(unittest.TestCase):
+    """The jobs bars count the rows that compute, not those that wait for memory, as rows start and finish."""
+
+    def patch(self, *args, **kwargs):
+        from unittest import mock
+        patcher = mock.patch.object(*args, **kwargs)
+        value = patcher.start()
+        self.addCleanup(patcher.stop)
+        return value
+
+    def setUp(self):
+        self.patch(enb.parallel._ray, "is_ray_enabled", return_value=True)
+        self.patch(enb.parallel._ray, "cluster_cpu_count", return_value=8)
+        previous = enb.config.options.ram_gate
+        enb.config.options.ram_gate = True
+        self.addCleanup(setattr, enb.config.options, "ram_gate", previous)
+        self.tracker = new_box(100, info=True)
+        self.model = self.tracker.progress
+        self.model.reporters = []
+
+    def head_line(self):
+        return plain(enb._console.progress._JobsProgressColumn(self.tracker).get_render_str(130))
+
+    def test_one_computer(self):
+        waiting = self.patch(enb.tables._ram_gate, "waiting_count", return_value=0)
+        # (rows not finished, waiting ones) -> jobs shown
+        for pending, waiting_rows, jobs in ((100, 6, 2), (100, 3, 5), (99, 0, 8), (5, 2, 3), (2, 0, 2), (0, 0, 0)):
+            waiting.return_value = waiting_rows
+            self.model.update_running_jobs(pending)
+            line = self.head_line()
+            self.assertIn(f" Jobs: {jobs}/8 ", line)
+            self.assertNotIn("waiting", line)
+            self.assertIn(" CPU: ", line)
+
+    def test_cluster(self):
+        def nodes(head, node):
+            return [dict(name=name, node_id=name, ip="192.0.2.1", hostname=name, head=is_head, cpus=4, cpu=0.5,
+                         usage=None, running=running, waiting=waiting)
+                    for name, is_head, (running, waiting) in (("host-a", True, head), ("node-b", False, node))]
+
+        # (running as ray sees it, waiting) of the head and of the node -> jobs shown
+        for head, node, head_jobs, node_jobs in (((4, 3), (4, 0), 1, 4), ((4, 1), (4, 4), 3, 0),
+                                                 ((3, 0), (2, 1), 3, 1), ((0, 0), (0, 0), 0, 0)):
+            self.model.update_nodes(nodes(head, node))
+            head_line = self.head_line()
+            node_line, = [plain(line) for line in enb._console.progress._NodeBlocks(self.tracker).lines(130)]
+            self.assertIn(f" Jobs: {head_jobs}/4 ", head_line)
+            self.assertIn(f" Jobs: {node_jobs}/4 ", node_line)
+            for line in (head_line, node_line):
+                self.assertNotIn("waiting", line)
+                self.assertIn(" CPU: 50% ", line)
 
 
 class TestNodesThread(unittest.TestCase):

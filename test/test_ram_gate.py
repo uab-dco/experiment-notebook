@@ -801,18 +801,17 @@ class TestProgress(unittest.TestCase):
         progress.update_running_jobs(5)  # without ray, nothing waits there
         self.assertEqual((5, 0), (progress.running_jobs, progress.waiting_rows))
 
-    def test_the_line_of_a_host_tells_how_many_rows_wait(self):
-        import rich.text
+    def test_the_panel_of_one_computer_does_not_tell_that_rows_wait(self):
+        import io
+        import rich.console
         from test_progress import new_box
-        tracker = new_box(10)
-        for width, label in ((160, "CPU: 50% | 9 waiting for RAM"), (100, "9 waiting")):
-            line = rich.text.Text.from_markup(enb._console.progress.host_line(
-                tracker, None, 3, 12, dict(cpu=0.5), width, waiting=9)).plain
-            self.assertIn(label, line)
-            self.assertIn("Jobs: 3/12", line)
-        line = rich.text.Text.from_markup(enb._console.progress.host_line(
-            tracker, None, 3, 12, dict(cpu=0.5), 160)).plain
-        self.assertNotIn("waiting", line)
+        tracker = new_box(10, info=False)  # below the info level, the line of the only host is not shown
+        tracker.progress.waiting_rows = 9
+        console = rich.console.Console(width=120, force_terminal=False, file=io.StringIO(), record=True)
+        console.print(tracker.panel)
+        text = console.export_text()
+        self.assertNotIn("waiting", text)
+        self.assertNotIn("Jobs", text)
 
 
 if __name__ == '__main__':

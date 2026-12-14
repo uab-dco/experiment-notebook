@@ -234,7 +234,7 @@ NAMES = {
             "TIME_ICON WIDEST_FIGURE _ClassProperty _FlexRenderable _JobsProgressColumn _NodeBlocks "
             "_ProgressColumn _ProgressTextColumn _RowProgressBar _RowProgressColumn _RowView _SeparatorColumn "
             "_TimedPanel _flex_column console_reporter fitted_width format_bytes heat_style host_line "
-            "host_name_markup is_progress_enabled labeled_bar segmented_bar summary_line usage_bars"),
+            "is_progress_enabled labeled_bar segmented_bar summary_line usage_bars"),
     },
     "enb.project": {
         "enb._cli.project": ("BUILD_CACHE_MAX_AGE_DAYS BUILD_HASH_NAME CONTAINER_FILE_NAME CONTAINER_MEMORY_FRACTION "

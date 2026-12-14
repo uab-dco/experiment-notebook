@@ -2,6 +2,10 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Change (progress box, rows of each computer):** the rows computed by each computer are a number next to its name,
+  aligned across computers, instead of a bar at the end of its line (once done, with the share and the failed rows;
+  narrow boxes leave the share out). The label telling how many rows wait for RAM is gone: the jobs bars count the
+  rows that compute, not those that wait.
 - **Change (minor ticks and subgrid):** numeric axes keep their minor ticks and subgrid when they have custom ticks
   or tick labels, the same ones as without them. Discrete axes (text, true/false, names of groups) have none. The x
   axis of a column with `hist_label_dict` counts as discrete (and such plots no longer fail when no `x_tick_list` is
@@ -24,8 +28,8 @@
   available RAM, minus what rows are still expected to allocate, stays above a floor (and `/dev/shm` is not almost
   full), one decision at a time. The floor is what `ram_fraction` leaves free (10% by default; with `ram_fraction` 1 or
   more the RAM is not looked at), or the new `ram_gate_floor` option; `--ram_gate False` turns it off. A row that waits
-  long is started again, in another node if one has a free CPU. The progress box shows the rows that wait, and their
-  waiting is not part of their time. See "Memory of the nodes of a cluster" in the documentation.
+  long is started again, in another node if one has a free CPU. The jobs bars of the progress box count the rows that
+  compute, not those that wait, and their waiting is not part of their time. See "Memory of the nodes of a cluster" in the documentation.
   Until what rows need is known, few run at once: 2 of a kind, twice as many for each one that finishes, and more
   only while the memory of the running ones does not grow (4 after 30 seconds, 8 after 90, 16 after 210...), so
   that rows that allocate their memory long after they start do not fill the node before that is seen. Rows of very
@@ -288,8 +292,8 @@
   `AttributeError: 'ray.ObjectRef' object has no attribute 'ready'`. Whether rows go to ray or to the local pool is now
   decided when they are started, and their results are collected by the engine that computes them.
 - **New (progress box, `-v`: rows computed by each host):** the line of each host (this computer, and each node of a
-  ray cluster) shows how many rows it has computed, and once done also their share of all the computed rows. This is shown only with several computers
-  (`Rows: 600 (75%)`), to compare them. Rows loaded from persistence are
+  ray cluster) shows next to its name how many rows it has computed, and once done also their share of all the
+  computed rows (`600 (75%)`). This is shown only with several computers, to compare them. Rows loaded from persistence are
   not counted, and rows with a failing column are counted apart (`| 2 failed`). Other reporters that call
   `TableProgress.watch_summary` get `rows`, `failed_rows` and `row_seconds` in `TableProgress.summary`, and
   `TableProgress.node_rows`.
