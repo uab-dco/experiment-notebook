@@ -48,6 +48,8 @@
   reference group does not have (e.g. 1.01 when it has 1.0) raised a `KeyError`; it is now a `ValueError` that says which
   x of which group is missing. Rows without x, which have no baseline, are no longer counted in the statistics of the
   differences with their original y.
+- **Fix (`enb.analysis.Colormap`, `Surface`, `Contour` of numeric columns):** values of very small or very large
+  magnitude (e.g. 1e-90) in any of the three columns raised a `FloatingPointError`.
 - **Fix (legend of labeled extra elements):** the entry of a labeled `HorizontalLine`, `VerticalLine`, etc. in `extra=` now
   goes after the groups (before, it was listed between the first and the second one), and it is in the shared legend of
   `facet_by` and `enb.analysis.Grid` (before, each panel drew a legend of its own over its title, and the shared legend

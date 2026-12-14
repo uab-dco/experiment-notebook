@@ -70,6 +70,23 @@ class GridStatsTest(AnalyzerStatsTest):
                 self.assertMatrix(bins_of(x, y, z, 2), row)
                 self.draw(jobs)
 
+    def test_tiny_and_huge_values(self):
+        for name, factor in (("tiny", 1e-90), ("huge", 1e90)):
+            x = y = [0, 0, 1, 1]
+            z = [factor, 3 * factor, 5 * factor, 7 * factor]
+            for scale_x in (False, True):
+                with self.subTest(name=name, scale_x=scale_x):
+                    a, b = ([factor * v for v in x], y) if scale_x else (x, y)
+                    row = self.colormap(a, b, z)[0].iloc[0]
+                    for column_name, values in zip("xyz", (a, b, z)):
+                        self.assertStatistics(values, row, column_name, name)
+                    self.assertMatrix([[2 * factor, math.nan], [math.nan, 6 * factor]], row)
+            with self.subTest(name=name, analyzer="3D"):
+                row = self.surface([0, 1, 0, 1], [0, 0, 1, 1], z)[0].iloc[0]
+                self.assertStatistics(z, row, "z", name)
+                element, = elements(row["('x', 'y', 'z')_render-surface"], "SurfaceData")
+                self.assertNumbers([factor, 7 * factor], [element.vmin, element.vmax])
+
     def test_colormap_groups_and_reference(self):
         x, y, z = [0, 1, 0, 1, 1], [0, 1, 0, 1, 0], [1.0, 3.0, 10.0, 20.0, 30.0]
         g = list("aabbb")

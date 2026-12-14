@@ -179,7 +179,6 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
             reference_group=reference_group, group_by=group_by,
             include_all_group=include_all_group)
         self.column_to_min_max = {}
-        import scipy.stats  # pylint: disable=import-outside-toplevel
 
         for column_tuple in target_columns:
             for column_name in column_tuple:
@@ -195,20 +194,10 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
                 finite_series = full_df[column_name].replace([np.inf, -np.inf],
                                                              np.nan,
                                                              inplace=False).dropna()
-                if len(finite_series) > 1:
-                    try:
-                        self.column_to_min_max[
-                            column_name] = scipy.stats.describe(
-                            finite_series.values).minmax
-                    except FloatingPointError as ex:
-                        raise FloatingPointError(
-                            f"Invalid finite_series.values="
-                            f"{finite_series.values}") from ex
-                elif len(finite_series) == 1:
-                    self.column_to_min_max[column_name] = [
-                        finite_series.values[0], finite_series.values[0]]
-                else:
-                    self.column_to_min_max[column_name] = [None, None]
+                # min() and max() only: the higher moments of scipy.stats.describe under- or overflow for values
+                # of tiny or huge magnitude
+                self.column_to_min_max[column_name] = [finite_series.min(), finite_series.max()] \
+                    if len(finite_series) > 0 else [None, None]
 
         self.move_render_columns_back()
 
