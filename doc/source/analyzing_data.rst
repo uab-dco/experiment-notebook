@@ -979,7 +979,9 @@ which the figure says.
 ``Histogram`` pools the rows of each group. For a column of dictionaries it needs ``mode="counts"`` (the cells are
 value -> count) or ``mode="pairs"`` (the cells are key -> value; the values are added per key, and text or lists are
 counted per key). ``show=`` is ``"frequency"`` (default), ``"sum"`` or ``"mean"`` (per row); ``bins=`` (50 by default)
-or ``bin_width=`` set the bins of numbers, and a narrower last bar shows its true share; ``style=`` is ``"bars"``
+or ``bin_width=`` set the bins of numbers, and a narrower last bar shows its true share; with ``symmetric=True`` the value 0 is at the middle of a bin,
+whatever their width is (with ``bins=``, at most that many are used, and the first and last may go beyond the
+values); ``style=`` is ``"bars"``
 (default), ``"stacked"`` or ``"heatmap"``. Dictionaries of dictionaries (outer key -> inner key -> count) give a
 heatmap with the shares within each outer key:
 

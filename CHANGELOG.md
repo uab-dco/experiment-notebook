@@ -2,6 +2,7 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- Histograms: `symmetric=True` (`histogram_symmetric`) puts 0 at the middle of a bin, whatever the bin width is.
 - **BREAKING CHANGE (a value of the wrong type fails its row):** a row with a value of another type than its column
   (e.g., text in a column of numbers) is now a failed row: it is not stored, the other rows are computed and saved,
   and a later run computes it again. Before, `get_df` raised `ColumnEncodingError` when saving and the rows of that
