@@ -336,6 +336,8 @@ class DictNumericSummary(AnalyzerSummary):
             # pylint: disable=cell-var-from-loop
             values = group_df[f"__{column_name}_combined"].apply(
                 lambda d: d[k] if k in d else None).dropna()
+            # As in the statistics of the other analyzers, infinite values are left out
+            values = values[~values.isin([np.inf, -np.inf])]
             if len(values) > 0:
                 if _self.analyzer.key_to_x:
                     try:

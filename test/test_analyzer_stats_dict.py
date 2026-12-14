@@ -9,17 +9,17 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from analyzer_stats import AnalyzerStatsTest, NAN, column, elements
+from analyzer_stats import AnalyzerStatsTest, INF, NAN, column, elements
 import enb
 from enb.analysis import DictNumericAnalyzer, HistogramKeyBinner, Line
 
 
 def by_key(dictionaries):
-    """{key: values of the rows that have it}, without the NaN ones."""
+    """{key: values of the rows that have it}, without the NaN and infinite ones."""
     found = {}
     for dictionary in dictionaries:
         for key, value in dictionary.items():
-            if not math.isnan(value):
+            if math.isfinite(value):
                 found.setdefault(key, []).append(float(value))
     return found
 
@@ -74,6 +74,17 @@ class DictStatsTest(AnalyzerStatsTest):
                 row = self.analyze(cells)[0].iloc[0]
                 self.assertEqual(len(cells), row["group_size"])
                 self.assertKeyStatistics(cells, row, message=name)
+
+    def test_infinite_values_are_left_out(self):
+        cells = [{"a": 1, "b": INF}, {"a": INF, "b": -INF}, {"a": -INF}, {"a": 3}]
+        summary_df, jobs = self.analyze(cells)
+        self.assertKeyStatistics(cells, summary_df.iloc[0])
+        self.draw(jobs)
+        # Without any finite value there is nothing to draw
+        summary_df, jobs = self.analyze([{"a": INF}])
+        self.assertEqual({}, summary_df.iloc[0]["d_avg"])
+        self.assertEqual([], summary_df.iloc[0]["d_render-line"])
+        self.draw(jobs)
 
     def test_groups_of_different_sizes_and_all(self):
         cells = [{"a": 1, "b": 2}, {"a": 10}, {"a": 3, "b": 8}, {"a": 30}, {"a": 40, "b": 1}]
