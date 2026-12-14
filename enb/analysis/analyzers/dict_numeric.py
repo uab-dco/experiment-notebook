@@ -474,13 +474,15 @@ class HistogramKeyBinner:
 
         # Define the [a,b), ..., [y,z] binned keys (used by default for
         # plotting)
-        self.binned_keys = []
-        for i, interval in enumerate(self.intervals):
-            interval_str = "["
-            interval_str += ",".join(
-                f"{v:.2f}" if int(v) != v else str(v) for v in interval)
-            interval_str += ")" if i < len(self.intervals) - 1 else "]"
-            self.binned_keys.append(interval_str)
+        # Two decimals, or as many more as needed so that different bins do not get the same name (their values
+        # would replace each other in the dictionary)
+        distinct = len(set(self.intervals))
+        for decimals in range(2, 18):
+            names = [",".join(f"{v:.{decimals}f}" if int(v) != v else str(v) for v in interval)
+                     for interval in self.intervals]
+            if len(set(names)) == distinct:
+                break
+        self.binned_keys = [f"[{name}" + (")" if i < len(names) - 1 else "]") for i, name in enumerate(names)]
         self.normalize = normalize
 
     def __call__(self, input_dict: Mapping[float, float]) -> dict[str, float]:
@@ -518,8 +520,10 @@ class HistogramKeyBinner:
 
         output_dict = collections.OrderedDict()
         for i, k in enumerate(self.binned_keys):
-            output_dict[k] = index_to_sum[i] / (
-                total_sum if self.normalize else 1)
+            # The bins have the same name only if they are the same (min_value == max_value). Without any value,
+            # the relative frequencies are 0
+            output_dict[k] = output_dict.get(k, 0) + index_to_sum[i] / (
+                (total_sum or 1) if self.normalize else 1)
 
         return output_dict
 

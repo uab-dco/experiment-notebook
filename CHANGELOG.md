@@ -73,6 +73,9 @@
   raised an error. Infinite values are now left out of the statistics of their key, as in the plots of numeric columns.
 - **Fix (`DictNumericAnalyzer` with empty cells):** a row without a dictionary (None or NaN) raised an `AttributeError`; it
   now has no keys, as in `enb.analysis.Line`.
+- **Fix (`enb.analysis.HistogramKeyBinner`):** bins narrower than two decimals got the same name, and their counts replaced
+  each other (lost counts); so did all the counts with `min_value == max_value`. The names now have as many decimals as
+  needed. An empty dictionary with `normalize=True` gives zeros instead of a `ZeroDivisionError`.
 - **Fix (legend of labeled extra elements):** the entry of a labeled `HorizontalLine`, `VerticalLine`, etc. in `extra=` now
   goes after the groups (before, it was listed between the first and the second one), and it is in the shared legend of
   `facet_by` and `enb.analysis.Grid` (before, each panel drew a legend of its own over its title, and the shared legend

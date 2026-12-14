@@ -173,6 +173,18 @@ class DictStatsTest(AnalyzerStatsTest):
         normalized = HistogramKeyBinner(0, 10, 2, normalize=True)({1: 1, 6: 3, 20: 4})
         self.assertNumbers([1 / 8, 3 / 8], normalized.values())
 
+    def test_key_binner_of_narrow_and_empty_ranges(self):
+        """No count is lost when the names of the bins need more decimals, or the range is one value."""
+        for low, high in ((0, 0.01), (0.001, 0.0011), (1000, 1000.001)):
+            with self.subTest(low=low, high=high):
+                binner = HistogramKeyBinner(low, high, 10)
+                self.assertEqual(10, len(set(binner.binned_keys)))
+                binned = binner({low + (i + 0.5) * (high - low) / 10: i + 1 for i in range(10)})
+                self.assertEqual(list(range(1, 11)), list(binned.values()))
+        self.assertEqual(2, sum(HistogramKeyBinner(5, 5, 3)({5: 2}).values()))
+        self.assertEqual(1, sum(HistogramKeyBinner(5, 5, 3, normalize=True)({5: 2}).values()))
+        self.assertEqual([0, 0, 0], list(HistogramKeyBinner(0, 6, 3, normalize=True)({}).values()))
+
 
 if __name__ == "__main__":
     unittest.main()
