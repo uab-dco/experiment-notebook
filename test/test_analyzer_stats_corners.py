@@ -8,9 +8,10 @@ import unittest
 
 import pandas as pd
 
-from analyzer_stats import AnalyzerStatsTest, column
-from enb.analysis import (CDF, DictNumericAnalyzer, Histogram, Line, ScalarNumeric3DAnalyzer, ScalarNumericAnalyzer,
-                          Scatter, TwoNumericAnalyzer)
+from analyzer_stats import NAN, AnalyzerStatsTest, column, elements, expected_statistics
+import enb
+from enb.analysis import (CDF, DictNumericAnalyzer, Histogram, Line, ScalarNumeric2DAnalyzer, ScalarNumeric3DAnalyzer,
+                          ScalarNumericAnalyzer, ScalarNumericJointAnalyzer, Scatter, TwoNumericAnalyzer)
 
 
 class UnusualNamesInLegendsTest(AnalyzerStatsTest):
@@ -68,6 +69,69 @@ class UnusualNamesInLegendsTest(AnalyzerStatsTest):
                 texts = [text.strip() for legend in self.legend_texts(jobs) for text in legend]
                 for name in names:
                     self.assertIn(name, texts, f"{names} {spec!r}")
+
+class EmptyNameBaselineTest(AnalyzerStatsTest):
+    """A baseline group (or category) whose name is the empty string is a baseline like any other."""
+
+    #: The values of the baseline "" and of the group "a"
+    BASE, OTHER = (1.0, 2.0, 6.0), (4.0, 9.0, 11.0)
+
+    def setUp(self):
+        super().setUp()
+        self.df = pd.DataFrame(dict(g=[""] * 3 + ["a"] * 3, v=self.BASE + self.OTHER, w=self.BASE + self.OTHER))
+        base = expected_statistics(self.BASE)["avg"]
+        self.differences = {"": [v - base for v in self.BASE], "a": [v - base for v in self.OTHER]}
+
+    def test_scalar_plots(self):
+        for mode in ("histogram", "hbar", "boxplot", "cdf"):
+            for shown in (True, False):
+                analyzer = ScalarNumericAnalyzer()
+                analyzer.show_reference_group = shown
+                summary, jobs = self.reduce(analyzer, self.df, ["v"], group_by="g", reference_group="",
+                                            selected_render_modes=[mode])
+                for _, row in summary.iterrows():
+                    self.assertStatistics(self.differences[row.group_label], row, "v", mode)
+                job, = jobs
+                self.assertIn("-referencegroup__.", job.output_path, mode)
+                pds = job.pds_by_group_name
+                if mode == "hbar":  # horizontal bars never have a row for the baseline
+                    self.assertEqual(["a"], sorted(pds), mode)
+                lines = {name: len([line for line in elements(plds, "VerticalLine") if line.x_values == [0]])
+                         for name, plds in pds.items()}
+                if "" in lines:
+                    self.assertEqual(1 if shown else 0, lines[""], f"{mode} {shown}")
+                self.assertEqual(1, lines["a"], f"{mode} {shown}")
+                self.draw(jobs)
+
+    def test_scatter(self):
+        summary, jobs = self.reduce(TwoNumericAnalyzer(), self.df, [("v", "w")], group_by="g", reference_group="",
+                                    selected_render_modes=["scatter"], show_count=False)
+        for _, row in summary.iterrows():
+            self.assertStatistics(self.differences[row.group_label], row, "w")
+        kwargs = jobs[0].render_kwargs()
+        self.assertEqual("V difference vs. ", kwargs["global_x_label"])
+        self.assertEqual("W difference vs. ", kwargs["global_y_label"])
+        self.assertIn("-referencegroup__.", jobs[0].output_path)
+        everything = self.differences[""] + self.differences["a"]
+        self.assertLessEqual(kwargs["x_min"], min(everything))
+        self.assertGreaterEqual(kwargs["x_max"], max(everything))
+
+    def test_the_limits_of_the_column_are_not_applied_to_the_differences(self):
+        properties = {name: enb.tables.ColumnProperties(name, plot_min=0, plot_max=20) for name in ("v", "w")}
+        _, jobs = self.reduce(TwoNumericAnalyzer(), self.df, [("v", "w")], group_by="g", reference_group="",
+                              selected_render_modes=["scatter"], column_to_properties=properties)
+        kwargs = jobs[0].render_kwargs()
+        self.assertLess(kwargs["x_min"], 0)
+        self.assertLess(kwargs["y_min"], 0)
+
+    def test_the_baseline_column_of_a_joint_table_can_be_hidden(self):
+        df = pd.DataFrame(dict(c=["", "", "b", "b"], r=["p", "q"] * 2, v=[1.0, 2, 4, 8]))
+        analyzer = ScalarNumericJointAnalyzer()
+        analyzer.show_reference_group = False
+        _, jobs = self.reduce(analyzer, df, [("c", "r", "v")], reference_group="")
+        table, = elements(jobs[0].pds_by_group_name["All"], "TableData")
+        self.assertNotIn("", table.x_values)
+        self.assertIn("b", table.x_values)
 
 
 if __name__ == "__main__":

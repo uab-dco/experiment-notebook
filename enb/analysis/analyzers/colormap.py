@@ -142,7 +142,7 @@ class ScalarNumeric2DAnalyzer(ScalarNumericAnalyzer):
                             f"{plottable_data.colormap_label}" \
                             + (
                                 f" vs {column_kwargs['y_labels_by_group_name'][reference_group]}"
-                                if reference_group and plottable_data.colormap_label else "") \
+                                if reference_group is not None and plottable_data.colormap_label else "") \
                             + ("\n" if plottable_data.colormap_label else "") \
                             + f"{column_kwargs['y_labels_by_group_name'][group_name]}"
 

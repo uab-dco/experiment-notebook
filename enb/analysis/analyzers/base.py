@@ -1277,7 +1277,7 @@ class Analyzer(enb.tables.Table):
             f"{self.__class__.__name__}-"
             f"{column_selection_str}-{render_mode}" +
             (f"-groupby__{get_groupby_str(group_by=group_by)}" if group_by else "") +
-            (f"-referencegroup__{reference_group}" if reference_group else "") +
+            (f"-referencegroup__{reference_group}" if reference_group is not None else "") +
             ".pdf")
 
     def save_analysis_tables(self, group_by: _GroupBy | None, reference_group: str | tuple | None,
@@ -1666,7 +1666,7 @@ class AnalyzerSummary(enb.tables.SummaryTable):
         reference group, and not bias is introduced in the dataframe.
         Subclasses may overwrite this.
         """
-        if self.reference_group:
+        if self.reference_group is not None:
             enb.logger.warn(
                 f"A reference group {repr(self.reference_group)} is selected "
                 f"but {self.__class__} does not implement "

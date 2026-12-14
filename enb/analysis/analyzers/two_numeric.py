@@ -364,12 +364,12 @@ class TwoNumericAnalyzer(Analyzer):
             column_kwargs["global_x_label"] = \
                 x_column_properties.label + \
                 (f" difference vs. {reference_group}"
-                 if reference_group and "scatter" in self.selected_render_modes else "")
+                 if reference_group is not None and "scatter" in self.selected_render_modes else "")
         if "global_y_label" not in column_kwargs:
             column_kwargs["global_y_label"] = \
                 y_column_properties.label + \
                 (f" difference vs. {reference_group}"
-                 if reference_group else "")
+                 if reference_group is not None else "")
 
         given_limits = set(column_kwargs)
         properties = {"x": x_column_properties, "y": y_column_properties}
@@ -380,9 +380,9 @@ class TwoNumericAnalyzer(Analyzer):
 
         # Calculate axis limits
         _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, x_column_name, "x",
-                                 is_difference=bool(reference_group) and "scatter" in self.selected_render_modes)
+                                 is_difference=reference_group is not None and "scatter" in self.selected_render_modes)
         _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, y_column_name, "y",
-                                 is_difference=bool(reference_group))
+                                 is_difference=reference_group is not None)
 
         if render_mode == "line" and self._declared is not None and not self.uses_targets():
             # Room for the bars of the rows with the same x

@@ -429,7 +429,7 @@ class ScalarNumericJointAnalyzer(Analyzer):
         """Take the list of x and y category values and filter out the reference group if show_reference_group
         is False.
         """
-        if reference_group and not self.show_reference_group:
+        if reference_group is not None and not self.show_reference_group:
             if reference_group in x_categories and reference_group in y_categories:
                 enb.logger.warn(f"Reference group {reference_group} is present "
                                 f"both in the row and the column headers. "
