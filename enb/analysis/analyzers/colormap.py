@@ -251,9 +251,12 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
         data_column_label = _column_label(kwargs.get("column_to_properties"), data_column_name)
 
         render_mode = kwargs["render_mode"]
-        x_column_series = group_df[x_column_name].apply(float)
-        y_column_series = group_df[y_column_name].apply(float)
         data_column_series = group_df[data_column_name].apply(float)
+        # The rows without a value are not part of the mean of their bin
+        with_value = data_column_series.notna()
+        x_column_series = group_df[x_column_name][with_value].apply(float)
+        y_column_series = group_df[y_column_name][with_value].apply(float)
+        data_column_series = data_column_series[with_value]
 
         _check_render_mode(_self.analyzer, render_mode)
 

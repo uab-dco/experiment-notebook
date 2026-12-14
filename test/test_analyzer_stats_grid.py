@@ -87,6 +87,16 @@ class GridStatsTest(AnalyzerStatsTest):
                 element, = elements(row["('x', 'y', 'z')_render-surface"], "SurfaceData")
                 self.assertNumbers([factor, 7 * factor], [element.vmin, element.vmax])
 
+    def test_colormap_leaves_out_nan_values(self):
+        x, y = [0, 0, 1, 0, 1, NAN], [0, 0, 1, 1, 0, 1]
+        z = [2.0, NAN, 5.0, 3.0, NAN, 100]
+        summary_df, jobs = self.colormap(x, y, z)
+        row = summary_df.iloc[0]
+        self.assertStatistics(z, row, "z")
+        # A bin with only NaN values has no data; a row without x is in no bin
+        self.assertMatrix([[2, 3], [math.nan, 5]], row)
+        self.draw(jobs)
+
     def test_colormap_groups_and_reference(self):
         x, y, z = [0, 1, 0, 1, 1], [0, 1, 0, 1, 0], [1.0, 3.0, 10.0, 20.0, 30.0]
         g = list("aabbb")
