@@ -32,6 +32,8 @@
   with them in different rows of x and y the correlations, slope and intercept were computed with pairs of different rows
   (wrong numbers, without any warning), and with them in only one column they were all infinite. Only the rows with both
   values are now used.
+- **Fix (`enb.analysis.Scatter` and `TwoNumericAnalyzer`, group without finite values):** a group whose x or y values were
+  all NaN or infinite got an average point, with its bars, with 0 as the missing average. No average is drawn for it now.
 - **Fix (legend of labeled extra elements):** the entry of a labeled `HorizontalLine`, `VerticalLine`, etc. in `extra=` now
   goes after the groups (before, it was listed between the first and the second one), and it is in the shared legend of
   `facet_by` and `enb.analysis.Grid` (before, each panel drew a legend of its own over its title, and the shared legend

@@ -100,9 +100,28 @@ class TwoStatsTest(AnalyzerStatsTest):
                     self.assertColumnStatistics(x, y, row, name)
 
     def test_no_rows(self):
-        row = self.analyze(pd.Series([], dtype=float), pd.Series([], dtype=float), "scatter")[0].iloc[0]
+        summary_df, jobs = self.analyze(pd.Series([], dtype=float), pd.Series([], dtype=float), "scatter")
+        row = summary_df.iloc[0]
         self.assertColumnStatistics([], [], row)
         self.assertEqual(0, row["group_size"])
+        self.assertNoAverage(row["('x', 'y')_render-scatter"])
+        self.draw(jobs)
+
+    def assertNoAverage(self, plds):
+        """No point of the average (the only scatter left is that of the samples) nor bars."""
+        self.assertEqual([], elements(plds, "ErrorLines"))
+        self.assertEqual(1, len(elements(plds, "ScatterData")))
+
+    def test_group_without_finite_values_has_no_average(self):
+        for name, (x, y) in {"y": ([1, 2, 3], [NAN, 1.0, 2.0]), "x": ([INF, 2, 3], [5.0, 1.0, 2.0])}.items():
+            with self.subTest(name):
+                summary_df, jobs = self.analyze(x, y, "scatter", g=list("abb"), group_by="g")
+                plds = dict(zip(summary_df.group_label, summary_df["('x', 'y')_render-scatter"]))
+                self.assertNoAverage(plds["a"])
+                point = elements(plds["b"], "ScatterData")[0]
+                self.assertNumbers([2.5], point.x_values)
+                self.assertNumbers([1.5], point.y_values)
+                self.draw(jobs)
 
     def test_correlations_and_fit(self):
         """With 4 rows the two-sided p-values of the correlations are 1 - |r|."""
