@@ -158,6 +158,14 @@ class JointStatsTest(AnalyzerStatsTest):
                 table, = elements(row["('c', 'r', 'v')_render-table"], "TableData")
                 self.assertEqual(["2"], list(table.x_values))
 
+    def test_reference_category_of_integer_values(self):
+        values = [1, 2, 3, 4, 5, 6, 8]
+        row = self.analyze(self.COLUMNS, self.ROWS, values, reference_group="A")[0].iloc[0]
+        base = {"p": (1 + 5) / 2, "q": (2 + 6) / 2}
+        differences = [v - base[y] for v, y in zip(values, self.ROWS)]
+        self.assertCells(cells_of(self.COLUMNS, self.ROWS, differences, show_global_row=False,
+                                  show_global_column=False), row)
+
     def test_unknown_reference_category_is_ignored(self):
         values = [1, 2, 3, 4, 5, 6, 8]
         row = self.analyze(self.COLUMNS, self.ROWS, values, reference_group="z")[0].iloc[0]

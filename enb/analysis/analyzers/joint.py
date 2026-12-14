@@ -577,6 +577,9 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
 
         # If a reference group is defined, subtract its average
         if _self.reference_group is not None:
+            # The differences of integers are not integers
+            if pd.api.types.is_integer_dtype(full_df[data_column]):
+                full_df[data_column] = full_df[data_column].astype(float)
             if _self.reference_group in self.category_to_values[x_column]:
                 for y_category in self.category_to_values[y_column]:
                     reference_average = full_df[
