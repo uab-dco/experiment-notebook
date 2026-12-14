@@ -329,8 +329,7 @@ holds back its own rows. The workers of a node coordinate, one row at a time:
 - Another one starts only if the available RAM of the node (or of the memory limit of its container; for a computer
   with its own floor, see :ref:`ram_floor`), minus what it is expected to need and what the running rows have not allocated yet, stays above the floor. What rows need is learned
   in each node from those that finished and from the peaks of the running ones, as described above.
-- While no row of a kind and input size finished, such rows start at least 2 seconds apart, and only 2 of them run at
-  once (the number doubles every 30 seconds).
+- Only a few rows run at once until what they need is known (see :ref:`ram_gate_warmup`), however much memory is free.
 - Rows also wait while less than 5% of ``/dev/shm`` is free.
 - The waiting is not part of the time of a row. The progress box shows how many rows wait ("waiting for RAM").
 
@@ -343,6 +342,24 @@ The floor is the `ram_gate_floor` option, a fraction of the RAM of the node. If 
 
 `--ram_gate False` (or a `ram_fraction` of 0, except in the computers with a `ram_floor`) lets every row start as soon
 as it has a CPU. Both can also be set in `enb.ini`.
+
+.. _ram_gate_warmup:
+
+**The first rows.** What a row uses when it starts says little about what it will need: many allocate their memory long
+afterwards. So the number of rows that run at once in a node grows only with what is learned there:
+
+- While no row of a kind (and input size) finished, 2 such rows run at once, started at least 2 seconds apart. A kind
+  that has none running may also have one, up to 4 rows of unknown kinds.
+- Each row of a kind that finishes doubles how many of that kind may run: 4 after the first one, then 8, 16...
+- Without waiting for rows to finish, more may start while the memory of the running ones does not grow: up to twice
+  as many as have gone 30 seconds without growing, and up to 4 once the oldest one has run for 30 seconds, 8 after 90,
+  16 after 210, 32 after 450... So rows that need little memory use every CPU after a few minutes even if they are
+  long.
+- None starts that way while a row that started more than 30 seconds ago is still growing: by more than 64 MiB (or 2%
+  of what it held, if that is more) in 30 seconds.
+
+In all cases, the memory that is free still has to be enough. Rows that need much memory and keep growing therefore run
+2 at a time until the first ones finish.
 
 .. _ram_floor:
 
@@ -370,17 +387,21 @@ A waiting row holds its CPU, so fewer rows than CPUs may be computing in a node.
 rows that are still to start. So a node with little memory does not keep rows that others could compute, and rows that
 need little memory are not kept waiting by rows that need much.
 
-This does not keep every CPU busy all the time. When many rows that need much memory are queued before rows that need
-little, the CPUs that cannot take one of the former are idle for those first seconds of each of them, until the light
-rows are reached: order the light rows first, or mix them, to avoid it. Once only heavy rows are left, the memory
-decides how many run. The number of CPUs that ray uses is limited by the ``cpu_limit`` column in each computer; in the
-head, `--ray_head_cpus` has priority over it, and `--cpu_limit` only applies if neither is given (it does not limit the
-other nodes).
+This does not keep every CPU busy all the time. Each running row counts for the most that a row of its kind was seen to
+need (for its input size), not for what it holds at the moment, as it may still grow. So when rows of a kind differ
+much in what they need, or need it only for a while, rows wait although much memory looks free: a node runs about as
+many rows as its free RAM above the floor divided by the need of the largest ones. When many rows that need much memory
+are queued before rows that need little, the CPUs that cannot take one of the former are idle for those first seconds
+of each of them, until the light rows are reached: order the light rows first, or mix them, to avoid it. Once only
+heavy rows are left, the memory decides how many run. The number of CPUs that ray uses is limited by the ``cpu_limit``
+column in each computer; in the head, `--ray_head_cpus` has priority over it, and `--cpu_limit` only applies if neither
+is given (it does not limit the other nodes).
 
-The estimates cannot foresee everything: a row that allocates its memory long after it starts, when nothing like it
-has finished in its node yet, may still take more than there is. A row that waits for other tasks does not hold back
-other rows while it does so through `enb` (computing a table, or `enb.parallel.get`), but not if it calls ``ray.get``
-directly.
+The estimates cannot foresee everything: rows that keep their memory flat for minutes and then allocate much more, when
+nothing like them has finished in their node yet, may still take more than there is (e.g., 8 of them may be running if
+they grow 90 seconds after they start, and 16 if they do after 210). Limiting the ``cpu_limit`` of that computer, or
+giving it a larger ``ram_floor``, leaves more margin. A row that waits for other tasks does not hold back other rows
+while it does so through `enb` (computing a table, or `enb.parallel.get`), but not if it calls ``ray.get`` directly.
 
 Freeing the disk space used by `enb run` (`enb clean`)
 ------------------------------------------------------
