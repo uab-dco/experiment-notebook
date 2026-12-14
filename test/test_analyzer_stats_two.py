@@ -136,6 +136,14 @@ class TwoStatsTest(AnalyzerStatsTest):
         self.assertNumbers([], line.x_values)
         self.draw(jobs)
 
+    def test_line_averaging_the_rows_with_the_same_x(self):
+        analyzer = TwoNumericAnalyzer()
+        analyzer.average_identical_x = True
+        summary_df = self.analyze([2, 1, 1, 1, 3, 2], [8, 10, NAN, 20, NAN, 4], "line", analyzer=analyzer)[0]
+        line, = elements(summary_df.iloc[0]["('x', 'y')_render-line"], "LineData")
+        self.assertNumbers([1, 2, 3], line.x_values)
+        self.assertNumbers([15, 6, NAN], line.y_values)
+
     def test_correlations_and_fit(self):
         """With 4 rows the two-sided p-values of the correlations are 1 - |r|."""
         x, y = [1, 2, 3, 7], [2, 7, 5, 9]

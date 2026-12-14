@@ -343,9 +343,12 @@ class TwoNumericAnalyzer(Analyzer):
                         x_to_ylist[x_value].append(y_value)
 
                     plottable_data.x_values = sorted(x_to_ylist.keys())
-                    plottable_data.y_values = [
-                        sum(x_to_ylist[x]) / len(x_to_ylist[x])
-                        for x in plottable_data.x_values]
+                    # The mean of the y that are numbers (nan if there is none at that x)
+                    means = []
+                    for x_value in plottable_data.x_values:
+                        found = [y for y in x_to_ylist[x_value] if not pd.isna(y)]
+                        means.append(sum(found) / len(found) if found else float("nan"))
+                    plottable_data.y_values = means
 
         # Update global x and y labels
         try:
