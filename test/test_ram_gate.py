@@ -7,6 +7,7 @@ __since__ = "2026/12/14"
 import contextlib
 import json
 import os
+import pickle
 import signal
 import subprocess
 import sys
@@ -359,6 +360,70 @@ class TestPeaks(GateCase):
             enb.parallel._ray.get_completed_pending_ids([], timeout=1)
             enb.parallel._ray.get_completed_pending_ids([], timeout=0)  # it does not wait
         self.assertEqual([None, None, "memory"], states)
+
+
+class TestDeferral(GateCase):
+    """A row that waits too long gives its CPU back, and the head starts it again."""
+
+    def test_patience_grows_up_to_a_limit(self):
+        self.assertEqual(ram_gate.PATIENCE_SECONDS, ram_gate.patience(0))
+        self.assertEqual(2 * ram_gate.PATIENCE_SECONDS, ram_gate.patience(1))
+        self.assertEqual(ram_gate.MAX_PATIENCE_SECONDS, ram_gate.patience(1000))
+
+    def test_a_row_that_waited_as_long_as_it_may_is_not_computed(self):
+        self.learn(0)
+        running = self.ticket()
+        self.assertIsNone(running.try_admit())
+        self.available = 0
+        table = Numbers(index="index", persist=False)
+        df = enb.tables.table.pd.DataFrame(columns=list(table.column_to_properties))
+
+        def compute(**kwargs):
+            return enb.tables.table.parallel_compute_one_row(
+                atable_instance=table, filtered_df=df, index=3, loc="3",
+                column_fun_tuples=[("square", table.column_to_properties["square"].fun)], overwrite=None, **kwargs)
+
+        with mock.patch.object(table, "compute_one_row") as compute_one_row:
+            started = time.monotonic()
+            result = compute(gate=dict(request(), patience=0.2))
+            self.assertGreaterEqual(time.monotonic() - started, 0.2)
+            compute_one_row.assert_not_called()
+        self.assertIsInstance(result, ram_gate.RowDeferred)
+        self.assertIsInstance(pickle.loads(pickle.dumps(result)), ram_gate.RowDeferred)
+        self.assertEqual(0, ram_gate.waiting_count())
+        self.assertEqual(1, len([name for name in os.listdir(self.folder) if name.endswith(".run")]))
+
+    def test_the_head_starts_again_the_rows_that_were_handed_back(self):
+        results = {"a": "A", "b0": ram_gate.RowDeferred("slow"), "b1": ram_gate.RowDeferred("slow"), "b2": "B",
+                   "c": ValueError("row")}
+        restarts, running, completed, finished = [], [], [], []
+
+        def get(ids):
+            if isinstance(results[ids[0]], Exception) and not isinstance(results[ids[0]], ram_gate.RowDeferred):
+                raise results[ids[0]]
+            return [results[ids[0]]]
+
+        def restart(position, deferrals, node):
+            restarts.append((position, deferrals, node))
+            return f"b{deferrals}"
+
+        def node(name, cpus, running):
+            return dict(node_id=name, cpus=cpus, running=running)
+
+        # The first time another node has a free CPU; the second one, only the node where the row waited
+        snapshots = iter([[node("slow", 4, 1), node("full", 4, 4), node("free", 4, 1), node("less", 4, 3)],
+                          [node("slow", 4, 1), node("full", 4, 4)]])
+
+        with mock.patch.object(enb.parallel, "get_completed_pending_ids", lambda ids, timeout: (ids[:2], ids[2:])), \
+                mock.patch.object(enb.parallel, "get", get), \
+                mock.patch.object(enb.parallel._ray, "nodes_snapshot", lambda: next(snapshots)):
+            ids = ram_gate.wait_for_rows(["a", "b0", "c"], restart, on_running=running.append,
+                                         on_completed=completed.append, on_finished=finished.extend)
+        self.assertEqual(["a", "b2", "c"], ids)
+        self.assertEqual([(1, 1, "free"), (1, 2, None)], restarts)
+        self.assertEqual(["a", "c", "b2"], finished)  # not those handed back
+        self.assertEqual(0, running[-1])
+        self.assertEqual(3, completed[-1])
 
 
 #: What another process runs: a gate like that of GateCase with no memory available, in the folder of its argument

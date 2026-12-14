@@ -17,6 +17,11 @@ rows are admitted one at a time:
   SETTLE_SECONDS after it did (or it ends), so that its memory is seen, and only a few such rows run at once, a number
   that doubles every RAMP_SECONDS.
 
+A waiting row holds the CPU that ray gave it. So that rows that can run are not kept out, one that has waited for
+:func:`patience` seconds gives up (:class:`RowDeferred`), and the head starts it again (see :func:`wait_for_rows`):
+in another node, if one has a free CPU, so that it does not wait there while other nodes are idle; else behind the
+rows in the queue.
+
 Every row holds a lock on its own file while it waits or runs, which the system releases if its worker dies, so a
 killed worker leaves nothing locked and is not counted.
 """
@@ -43,7 +48,7 @@ from enb.config import options
 from enb.tables import _ram_budget
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator, Sequence
     from typing import Any
 
 #: A row that started less than this ago (seconds) may not have allocated its memory yet
@@ -59,13 +64,30 @@ SIMILAR_SIZE_RATIO = 2.0
 PEAK_STEP_BYTES = 2 ** 20
 #: Files with what was learned in previous runs are removed after this many seconds
 OLD_WEIGHTS_SECONDS = 7 * 24 * 3600
-#: A row that waits this long says so (with -v)
-REPORT_WAIT_SECONDS = 60
+#: Seconds that a row waits before it is handed back to the head the first time; it doubles every time, up to
+#: MAX_PATIENCE_SECONDS
+PATIENCE_SECONDS = 5.0
+MAX_PATIENCE_SECONDS = 15.0
 #: Attributes of the sys module (not globals of this module, which unpickling with dill may replace) with the ticket
 #: of the row that this worker is computing, and with the name of this run in the head
 TICKET_ATTRIBUTE = "_enb_ram_gate_ticket"
 RUN_ATTRIBUTE = "_enb_ram_gate_run"
 _WAITING, _RUNNING = ".wait", ".run"
+
+
+class RowDeferred(Exception):
+    """What a row that waited for memory as long as it may returns instead of its result: it was not computed. Its
+    argument is the id of the ray node where it waited (or None)."""
+
+    @property
+    def node_id(self) -> str | None:
+        """The id of the ray node where the row waited, or None if not known."""
+        return self.args[0] if self.args else None
+
+
+def patience(deferrals: int) -> float:
+    """Seconds that a row that was handed back `deferrals` times may wait this time."""
+    return min(MAX_PATIENCE_SECONDS, PATIENCE_SECONDS * 2 ** min(deferrals, 16))
 
 
 def floor_fraction(ram_fraction: float) -> float | None:
@@ -382,17 +404,16 @@ class Ticket:
 
 
 def _wait_for_turn(request: dict[str, Any]) -> Ticket:
-    """Wait until the row may start and return its ticket."""
+    """Wait until the row may start and return its ticket. Raise RowDeferred after `request["patience"]` seconds, if
+    that is given and not None."""
     ticket = Ticket(request)
     try:
-        started, told = time.monotonic(), False
-        while (reason := ticket.try_admit()) is not None:
-            if not told and reason == "memory" and time.monotonic() - started > REPORT_WAIT_SECONDS:
-                told = True
-                available, total = _node_memory()
-                enb.logger.verbose(f"A row has been waiting for {REPORT_WAIT_SECONDS} s for memory in this node: "
-                                   f"{available / 2 ** 30:.1f} of {total / 2 ** 30:.1f} GiB of RAM available, the floor "
-                                   f"is {request['floor'] * total / 2 ** 30:.1f} GiB (see the ram_gate_floor option).")
+        longest = request.get("patience")
+        deadline = None if longest is None else time.monotonic() + longest
+        while ticket.try_admit() is not None:
+            if deadline is not None and time.monotonic() >= deadline:
+                node = enb.parallel._ray.worker_node()
+                raise RowDeferred(node[0] if node else None)
             time.sleep(random.uniform(*POLL_SECONDS))
         return ticket
     except BaseException:
@@ -403,7 +424,8 @@ def _wait_for_turn(request: dict[str, Any]) -> Ticket:
 @contextlib.contextmanager
 def admitted(request: dict[str, Any] | None) -> Iterator[Ticket | None]:
     """Run the block (the computation of a row, in its worker) once the row may start in this node (see the module).
-    With a None request, or if the files of the gate cannot be used, it starts at once and None is yielded."""
+    With a None request, or if the files of the gate cannot be used, it starts at once and None is yielded. Raise
+    RowDeferred, without running the block, if the row waited as long as it may."""
     ticket = None
     if request is not None:
         try:
@@ -427,3 +449,65 @@ def waiting_for_other_rows() -> contextlib.AbstractContextManager:
     if ticket is None or ticket.descriptor is None or ticket.pid != os.getpid():
         return contextlib.nullcontext()
     return ticket.suspended()
+
+
+def wait_for_rows(row_ids: Sequence, restart: Callable[[int, int, str | None], Any], poll_period: float = 0.5,
+                  on_running: Callable[[int], object] | None = None,
+                  on_completed: Callable[[int], object] | None = None,
+                  on_finished: Callable[[list], object] | None = None) -> list:
+    """In the head, wait until the rows of these ids are complete, starting again those that were handed back (see
+    :class:`RowDeferred`).
+
+    :param row_ids: ids of the rows, already started (see :mod:`enb.parallel`).
+    :param restart: function that starts again the row at a position of `row_ids`, given how many times it has been
+      handed back and the id of the ray node where it should run (None for any), and returns its new id.
+    :param on_running: if not None, called after each wait with the number of rows that are not complete.
+    :param on_completed: if not None, called with the number of complete rows each time that number changes.
+    :param on_finished: if not None, called after each wait with the list (maybe empty) of the ids of the rows that just
+      completed.
+    :return: the ids of the computation of every row, in the order of `row_ids`. All of them are complete.
+    """
+    row_ids = list(row_ids)
+    pending = {row_id: position for position, row_id in enumerate(row_ids)}
+    deferrals = [0] * len(row_ids)
+    told = False
+    while pending:
+        done, _ = enb.parallel.get_completed_pending_ids(list(pending), timeout=poll_period)
+        finished, free_cpus = [], None
+        for row_id in done:
+            position = pending.pop(row_id)
+            deferred = _deferred(row_id)
+            if deferred is None:
+                finished.append(row_id)
+                continue
+            if not told:
+                told = True
+                enb.logger.verbose("Rows are waiting for memory in their nodes (see the ram_gate and ram_gate_floor "
+                                   "options).")
+            if free_cpus is None:
+                free_cpus = {node["node_id"]: node["cpus"] - node["running"]
+                             for node in enb.parallel._ray.nodes_snapshot() or []}
+            # The node with most free CPUs, other than the one where the row waited, if any has one
+            target = max((node for node in free_cpus if node != deferred.node_id and free_cpus[node] >= 1),
+                         key=free_cpus.get, default=None)
+            if target is not None:
+                free_cpus[target] -= 1
+            deferrals[position] += 1
+            row_ids[position] = restart(position, deferrals[position], target)
+            pending[row_ids[position]] = position
+        if on_running is not None:
+            on_running(len(pending))
+        if on_finished is not None:
+            on_finished(finished)
+        if finished and on_completed is not None:
+            on_completed(len(row_ids) - len(pending))
+    return row_ids
+
+
+def _deferred(row_id: object) -> RowDeferred | None:
+    """What the complete row of this id returned if it was handed back without being computed, else None."""
+    try:
+        result = enb.parallel.get([row_id])[0]
+    except Exception:  # pylint: disable=broad-except
+        return None  # it failed or was lost, which is seen when the results are collected
+    return result if isinstance(result, RowDeferred) else None

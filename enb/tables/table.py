@@ -1923,6 +1923,8 @@ class Table(metaclass=MetaTable):
 
         with _progress_activity(progress_tracker, enb._console.reporting.Status.PREPARING, f"{len(target_indices)} rows"):
             # Start computation of new and updated rows in parallel_decorator
+            # True if a node may hand a row back instead of computing it (see enb.tables._ram_gate)
+            deferrable = False
             if _serialize_row_context_once():
                 # The table and its column functions are serialized once for all rows,
                 # instead of once per row (which dominated the run time with cheap columns).
@@ -1956,9 +1958,12 @@ class Table(metaclass=MetaTable):
                     return dict(_ray_resources=resources) if resources else {}
 
                 gates = self._ram_gate_requests(target_indices)
-                starters = [(lambda index=index, gate=gate: parallel_compute_one_row.start(
+                deferrable = any(gate is not None for gate in gates)
+                # deferrals and node: for the rows that a node hands back (see enb.tables._ram_gate.wait_for_rows)
+                starters = [(lambda deferrals=0, node=None, index=index, gate=gate: parallel_compute_one_row.start(
+                    **(dict(_ray_node=node) if node else {}),
                     atable_instance=self,
-                    gate=gate,
+                    gate=gate and dict(gate, patience=enb.tables._ram_gate.patience(deferrals)),
                     filtered_df=target_df,
                     index=index, loc=self._loc_of(index),
                     column_fun_tuples=column_fun_tuples,
@@ -2017,6 +2022,14 @@ class Table(metaclass=MetaTable):
                             # Handing a row can take long (e.g., serializing it for ray): show how many are
                             getattr(progress_tracker, "update_status_detail", lambda detail: None)(
                                 f"{len(pending_ids)}/{len(positions)}")
+                if deferrable:
+                    pending_ids = enb.tables._ram_gate.wait_for_rows(
+                        pending_ids, restart=lambda i, deferrals, node: starters[positions[i]](deferrals, node),
+                        poll_period=min(0.5, self.progress_report_period or 0.5),
+                        on_running=progress_tracker.update_running_jobs if progress_tracker else None,
+                        on_completed=(lambda n: progress_tracker.update_chunk_completed_rows(done_before + n))
+                        if progress_tracker else None,
+                        on_finished=rows_finished if saver or counter else None)
             else:
                 enb.logger.debug(f"RAM target: {ram_target / 2 ** 20:.0f} MiB "
                                  f"(ram_fraction={self.ram_fraction}, min_ram_scale={self.min_ram_scale}); "
@@ -2874,7 +2887,8 @@ def parallel_compute_one_row(atable_instance: Table, filtered_df: pd.DataFrame, 
                              column_fun_tuples: list[tuple[str, Callable]], overwrite: bool | int | None,
                              gate: dict | None = None):
     """Ray wrapper for :meth:`Table.process_row`. With `gate` (see `Table._ram_gate_requests`), the row first waits
-    until the memory of the node allows it: that time is not part of the time of the row.
+    until the memory of the node allows it: that time is not part of the time of the row. It returns a
+    :class:`enb.tables._ram_gate.RowDeferred` if it waited as long as `gate` allows.
     """
     # pylint: disable=too-many-arguments
     def compute():
@@ -2890,12 +2904,16 @@ def parallel_compute_one_row(atable_instance: Table, filtered_df: pd.DataFrame, 
             raise result
         return result
 
-    with enb.tables._ram_gate.admitted(gate) as ticket:
-        result = enb.tables._ram_budget.run_measured(compute, on_memory=None if ticket is None else ticket.note_memory)
-        if ticket is not None:
-            attributes = getattr(result, "attrs", {})
-            ticket.footprint = attributes.get(enb.tables._ram_budget.FOOTPRINT_ATTRIBUTE)
-            ticket.first = attributes.get(enb.tables._ram_budget.FIRST_ROW_ATTRIBUTE, False)
+    try:
+        with enb.tables._ram_gate.admitted(gate) as ticket:
+            result = enb.tables._ram_budget.run_measured(
+                compute, on_memory=None if ticket is None else ticket.note_memory)
+            if ticket is not None:
+                attributes = getattr(result, "attrs", {})
+                ticket.footprint = attributes.get(enb.tables._ram_budget.FOOTPRINT_ATTRIBUTE)
+                ticket.first = attributes.get(enb.tables._ram_budget.FIRST_ROW_ATTRIBUTE, False)
+    except enb.tables._ram_gate.RowDeferred as deferred:
+        return deferred  # the head starts it again
     return result
 
 

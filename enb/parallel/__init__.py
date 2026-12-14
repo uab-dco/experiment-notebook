@@ -125,6 +125,7 @@ class _Starter:
             return self._ray_start(*args, **kwargs)
         # Where and how to run the task, only meaningful with ray
         kwargs.pop("_ray_resources", None)
+        kwargs.pop("_ray_node", None)
         kwargs.pop("_ray_shared", None)
         return FallbackFuture(fun=self.fun, args=args, kwargs=kwargs)
 

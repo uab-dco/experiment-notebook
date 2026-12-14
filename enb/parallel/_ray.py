@@ -798,14 +798,23 @@ def parallel_decorator(*args, **kwargs) -> Callable[[Callable], Any]:
             k = dict(k)
             # Resources that the task needs (to run only in some nodes), not an argument of the function
             resources = k.pop("_ray_resources", None)
+            # The node where the task should run, if it can
+            node_id = k.pop("_ray_node", None)
             # Names of the arguments that are the same object in all the calls of a batch: put in the object store once
             shared_names = k.pop("_ray_shared", ())
             kwargs = {key: _put_shared(key, value) if key in shared_names else ray.put(value)
                       for key, value in k.items()}
             with (open(os.devnull, "w") as devnull,
                   contextlib.redirect_stdout(devnull)):
+                task_options = {}
                 if resources:
-                    return _WithOptions(resources=resources).ray_remote(*args, **kwargs)
+                    task_options["resources"] = resources
+                if node_id:
+                    # Label selectors do not move a task away from the node that holds its arguments, affinity does
+                    task_options["scheduling_strategy"] = \
+                        ray.util.scheduling_strategies.NodeAffinitySchedulingStrategy(node_id, soft=True)
+                if task_options:
+                    return _WithOptions(**task_options).ray_remote(*args, **kwargs)
                 return method_proxy.ray_remote(*args, **kwargs)
 
         del method_proxy.remote

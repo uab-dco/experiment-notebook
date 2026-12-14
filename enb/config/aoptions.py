@@ -299,7 +299,8 @@ class ExecutionOptions:
     def ram_gate(self, value) -> bool:
         """With ray: if True (default), the rows of each node of the cluster wait, one decision at a time, while its
         memory is low: its available RAM under the floor (see `ram_gate_floor`) or /dev/shm almost full. One row per
-        node always runs. If False (or with `ram_fraction` 0), rows start as soon as ray gives them a CPU. It has no
+        node always runs, and a row that waits long is handed back, so that its CPU is used by another row or it runs
+        in another node. If False (or with `ram_fraction` 0), rows start as soon as ray gives them a CPU. It has no
         effect without ray, where `ram_fraction` limits the rows.
         """
         return _parse_bool(value)
