@@ -1255,6 +1255,10 @@ def _create_cluster(cluster_csv: str, script_args: Sequence[str], engine: str, p
     extra_args = (["-e", f"{enb.parallel._ray.CLUSTER_FILTERS_VARIABLE}={filters}"] if filters else [])
     if definition.head.cpu_limit:
         extra_args += ["-e", f"{enb.parallel._ray.CLUSTER_HEAD_CPUS_VARIABLE}={definition.head.cpu_limit}"]
+    # The head is not one of the `nodes` started through ssh: its ram_floor goes with theirs
+    ram_floors = enb.parallel._cluster.ram_floors_json([definition.head, *nodes])
+    if ram_floors:
+        extra_args += ["-e", f"{enb.parallel._ray.CLUSTER_RAM_FLOORS_VARIABLE}={ram_floors}"]
     extra_args += ["--network=host", "-e", f"{enb.parallel._ray.CLUSTER_HEAD_IP_VARIABLE}={remote_cluster.head_ip}",
                   "-e", f"{enb.parallel._ray.CLUSTER_NODES_VARIABLE}={len(nodes)}",
                   "-e", f"{enb.parallel._ray.CLUSTER_NODES_FILE_VARIABLE}="

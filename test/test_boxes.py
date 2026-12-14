@@ -61,6 +61,17 @@ def node_states(**changes):
             for node in ray_snapshot()[1:]]
 
 
+@contextlib.contextmanager
+def option(name, value):
+    """Set an option of enb while the block runs."""
+    previous = getattr(enb.config.options, name)
+    setattr(enb.config.options, name, value)
+    try:
+        yield
+    finally:
+        setattr(enb.config.options, name, previous)
+
+
 def with_filters(filters=FILTERS):
     return mock.patch.dict(os.environ, {enb.parallel._ray.CLUSTER_FILTERS_VARIABLE: json.dumps(filters)})
 
@@ -88,6 +99,19 @@ class TestStartupBox(unittest.TestCase):
             nodes = reporting.merge_nodes(ray_snapshot(), node_states())
         data = dict(kind="startup", settings=settings_data(), nodes=nodes)
         self.assertEqual(MOCKUP, boxes.box_text(data, width=68))
+
+    def test_the_floor_of_each_machine(self):
+        floors = {enb.parallel._ray.CLUSTER_RAM_FLOORS_VARIABLE: json.dumps({"198.51.100.3": 0.15, "198.51.100.1": 0})}
+        settings = settings_data()
+        for ram_fraction, others in ((0, "no RAM floor"), (0.9, "RAM floor 10%")):
+            with with_filters(), mock.patch.dict(os.environ, floors), option("ram_fraction", ram_fraction), \
+                    option("ram_gate", True), option("ram_gate_floor", None):
+                nodes = reporting.merge_nodes(ray_snapshot(), node_states())
+            text = boxes.box_text(dict(kind="startup", settings=settings, nodes=nodes), width=80)
+            with self.subTest(ram_fraction=ram_fraction):
+                self.assertRegex(text, r"head-host +20 CPUs +head +RAM floor 15% +all datasets")
+                self.assertRegex(text, r"10\.46\.64\.1 +4 CPUs +joined +RAM floor 0% +7 dataset groups")
+                self.assertRegex(text, rf"10\.46\.64\.4 +8 CPUs +joined +{others} +6 dataset groups")
 
     def test_without_a_cluster_there_is_no_cluster_section(self):
         settings = settings_data(computing=dict(cpu_limit=20, ram_fraction=0, cluster="none"))

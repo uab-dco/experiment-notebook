@@ -551,6 +551,105 @@ class TestRows(GateCase):
         self.assertLess(seconds, 0.4)
 
 
+FLOORS = {"10.0.0.1": 0.25, "10.0.0.2": 0.0}
+
+
+@contextlib.contextmanager
+def cluster_floors(floors=None):
+    """As in the head of a cluster of `enb run` whose CSV gives these floors (FLOORS by default)."""
+    with mock.patch.dict(os.environ, {enb.parallel._ray.CLUSTER_RAM_FLOORS_VARIABLE:
+                                      json.dumps(FLOORS if floors is None else floors)}):
+        yield
+
+
+def on_machine(ip):
+    """As in a worker of the ray node with this address."""
+    return mock.patch.object(enb.parallel._ray, "worker_node", return_value=("id", ip, "name"))
+
+
+class TestMachineFloors(GateCase):
+    """The ram_floor column of the cluster CSV."""
+
+    def requests(self, ram_fraction):
+        table = Numbers(index="index", persist=False, ram_fraction=ram_fraction)
+        return table._ram_gate_requests([2, 3])
+
+    def test_a_floor_turns_the_gate_on_with_ram_fraction_0(self):
+        with option("ram_gate", True), option("ram_gate_floor", None):
+            self.assertEqual([None, None], self.requests(0))
+            with cluster_floors():
+                made = self.requests(0)
+                self.assertEqual([None, None], [r["floor"] for r in made])
+                self.assertEqual([FLOORS, FLOORS], [r["machine_floors"] for r in made])
+                json.dumps(made)
+                with mock.patch.object(enb.parallel._ray, "is_parallel_process", return_value=True):
+                    self.assertEqual([None, None], self.requests(0))  # a table computed within a row
+            with cluster_floors({}):
+                self.assertEqual([None, None], self.requests(0))
+        with option("ram_gate", False), cluster_floors():
+            self.assertEqual([None, None], self.requests(0))
+            self.assertEqual([None, None], self.requests(0.9))
+            self.assertEqual({}, ram_gate.machine_floors())
+
+    def test_each_machine_takes_its_own_floor(self):
+        with option("ram_gate", True), option("ram_gate_floor", 0.5), cluster_floors():
+            for ram_fraction, run_floor in ((0, None), (0.9, 0.5)):
+                made = self.requests(ram_fraction)[0]
+                with on_machine("10.0.0.1"):
+                    mine = ram_gate._request_in_this_node(made)
+                    self.assertEqual((0.25, True), (mine["floor"], mine["of_machine"]))
+                with on_machine("10.0.0.2"):  # 0 is a value: the gate is on, the RAM not looked at
+                    self.assertEqual(0.0, ram_gate._request_in_this_node(made)["floor"])
+                with on_machine("10.0.0.3"):
+                    other = ram_gate._request_in_this_node(made)
+                    if run_floor is None:
+                        self.assertIsNone(other)  # as without the column: not held back
+                    else:
+                        self.assertEqual(run_floor, other["floor"])
+                        self.assertNotIn("of_machine", other)
+
+    def test_a_row_is_only_held_back_in_the_machines_with_a_floor(self):
+        with cluster_floors():
+            made = dict(request(floor=None), machine_floors=FLOORS)
+        with on_machine("10.0.0.3"), ram_gate.admitted(made) as ticket:
+            self.assertIsNone(ticket)
+            self.assertFalse(os.path.exists(self.folder))
+        with on_machine("10.0.0.1"), ram_gate.admitted(made) as ticket:
+            self.assertEqual(0.25, ticket.request["floor"])
+
+    def meter(self, available, limit=None, container_free=None):
+        """A machine of 100 GB with `available` GB available and, maybe, a container with a memory limit."""
+        meter = mock.Mock(host_total=100 * GB, cgroup_limit=None if limit is None else limit * GB)
+        meter.host_available.return_value = available * GB
+        free = available if container_free is None else min(available, container_free)
+        return (mock.patch.object(enb.tables._ram_budget, "MemoryMeter", return_value=meter),
+                mock.patch.object(enb.tables._ram_budget, "available_ram_bytes", return_value=free * GB))
+
+    def test_the_floor_is_of_the_ram_of_the_machine(self):
+        for args, expected in ((dict(available=30), 10),
+                               # in a container that could use 95 GB, what counts is what the machine has free
+                               (dict(available=30, limit=95, container_free=60), 10),
+                               (dict(available=15, limit=95, container_free=60), -5),
+                               # and the container must not reach its limit (3% of it stays free)
+                               (dict(available=60, limit=50, container_free=4), 2.5)):
+            first, second = self.meter(**args)
+            with self.subTest(**args), first, second:
+                self.assertAlmostEqual(expected, ram_gate._machine_headroom(0.2) / GB)
+
+    def test_rows_wait_while_the_machine_is_under_its_floor(self):
+        made = dict(request(floor=0.2), of_machine=True)
+        self.learn(1 * GB)
+        headroom = [0]
+        with mock.patch.object(ram_gate, "_machine_headroom", lambda floor: headroom[0]):
+            tickets = [ram_gate.Ticket(made), ram_gate.Ticket(made)]
+            self.tickets += tickets
+            self.assertIsNone(tickets[0].try_admit())  # one row always runs
+            with self.later(10):
+                self.assertEqual("memory", tickets[1].try_admit())
+                headroom[0] = 5 * GB
+                self.assertIsNone(tickets[1].try_admit())
+
+
 class TestProgress(unittest.TestCase):
     def test_waiting_rows_are_not_counted_as_running(self):
         progress = enb._console.reporting.TableProgress(Numbers(index="index", persist=False), row_count=10,

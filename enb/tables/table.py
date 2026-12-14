@@ -2149,12 +2149,16 @@ class Table(metaclass=MetaTable):
         """With ray, return what the node of each row needs to know to hold it back while its memory is low (see
         :func:`enb.tables._ram_gate.admitted`), or None for rows that start at once. The rows of a table that is
         computed within a row are not held back: that row waits for them."""
-        floor = None if enb.parallel._ray.is_parallel_process() \
-            else enb.tables._ram_gate.floor_fraction(self.ram_fraction)
-        if floor is None:
+        floor, machine_floors = None, {}
+        if not enb.parallel._ray.is_parallel_process():
+            floor = enb.tables._ram_gate.floor_fraction(self.ram_fraction)
+            machine_floors = enb.tables._ram_gate.machine_floors()
+        if floor is None and not machine_floors:
             return [None] * len(indices)
         run = enb.tables._ram_gate.run_token()
-        requests = [dict(floor=floor, run=run, kind=f"{self.__class__.__name__}:{self.row_ram_key(index)}",
+        # Which machine will compute a row is not known here: it takes the floor of its own (see admitted)
+        common = dict(floor=floor, run=run, **(dict(machine_floors=machine_floors) if machine_floors else {}))
+        requests = [dict(common, kind=f"{self.__class__.__name__}:{self.row_ram_key(index)}",
                          size=self.row_input_bytes(index), min_scale=self.min_ram_scale)
                     for index in indices]
         self.__dict__.pop("_input_size_cache", None)  # not part of the table that workers receive

@@ -169,6 +169,60 @@ class TestOneFileForEveryNode(unittest.TestCase):
         self.assertIn(f"{enb.parallel._ray.CLUSTER_HEAD_IP_VARIABLE}=10.0.0.1", " ".join(extra))
 
 
+class TestRamFloorColumn(unittest.TestCase):
+    """The optional ram_floor column: the fraction of the RAM of each machine that its rows keep free."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def read(self, text):
+        return enb.parallel._cluster.read_cluster(write(self.tmp.name, "c.csv", text), ["10.0.0.1"])
+
+    def test_the_floor_of_each_row_the_head_too(self):
+        definition = self.read("address,node_ip,cpu_limit,ram_floor\na,10.0.0.1,4, 0.15 \nb,10.0.0.2,,0\n"
+                               "c,10.0.0.3,,\n")
+        self.assertEqual(0.15, definition.head.ram_floor)
+        self.assertEqual([0.0, None], [n.ram_floor for n in definition.nodes])
+
+    def test_without_the_column_no_machine_has_one(self):
+        definition = self.read("address,node_ip\na,10.0.0.1\nb,10.0.0.2\n")
+        self.assertEqual([None, None], [n.ram_floor for n in [definition.head, *definition.nodes]])
+        self.assertIsNone(enb.parallel._cluster.ram_floors_json([definition.head, *definition.nodes]))
+
+    def test_invalid_values_are_refused_with_a_message(self):
+        for value in ("-0.1", "1", "1.5", "15", "15%", "nan", "inf", "much"):
+            for rows in (f"a,10.0.0.1,{value}\nb,10.0.0.2,\n", f"a,10.0.0.1,\nb,10.0.0.2,{value}\n"):
+                row = "a" if rows.startswith(f"a,10.0.0.1,{value}") else "b"
+                with self.subTest(value=value, row=row), self.assertRaisesRegex(
+                        ValueError, rf"Invalid ram_floor in the cluster file .*c\.csv \(row {row}\).*at least 0 and less "
+                                    "than 1"):
+                    self.read("address,node_ip,ram_floor\n" + rows)
+
+    def stage_options(self, text):
+        path = write(self.tmp.name, "s.csv", text)
+        with mock.patch.object(enb.parallel._cluster, "local_addresses", return_value={"10.0.0.1"}):
+            remote_cluster, extra = enb._cli.project._create_cluster(path, [], "podman", self.tmp.name, [],
+                                                                     dry_run=True)
+        return remote_cluster, extra
+
+    def test_the_floors_of_the_head_and_of_the_nodes_reach_the_stage_container(self):
+        remote_cluster, extra = self.stage_options("address,node_ip,ram_floor\na,10.0.0.1,0.2\nb,10.0.0.2,0.05\n"
+                                                   "c,10.0.0.3,\n")
+        self.assertEqual(["b", "c"], [n.address for n in remote_cluster.nodes])  # the head is not started by ssh
+        value = next(a for a in extra if a.startswith(enb.parallel._ray.CLUSTER_RAM_FLOORS_VARIABLE + "="))
+        self.assertEqual("-e", extra[extra.index(value) - 1])
+        with mock.patch.dict(os.environ, [value.split("=", 1)]):
+            self.assertEqual({"10.0.0.1": 0.2, "10.0.0.2": 0.05}, enb.parallel._ray.cluster_ram_floors())
+
+    def test_nothing_is_added_without_floors(self):
+        _, extra = self.stage_options("address,node_ip,ram_floor\na,10.0.0.1,\nb,10.0.0.2,\n")
+        self.assertNotIn(enb.parallel._ray.CLUSTER_RAM_FLOORS_VARIABLE, " ".join(extra))
+        with mock.patch.dict(os.environ):
+            os.environ.pop(enb.parallel._ray.CLUSTER_RAM_FLOORS_VARIABLE, None)
+            self.assertEqual({}, enb.parallel._ray.cluster_ram_floors())
+
+
 class TestEngineDetection(unittest.TestCase):
     def setUp(self):
         self.recorder = Recorder()
