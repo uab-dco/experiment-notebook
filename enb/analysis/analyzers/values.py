@@ -204,6 +204,7 @@ class CellValueAnalyzer(Analyzer):
     _input_show = None
     _input_bins = None
     _input_bin_width = None
+    _input_symmetric = False
     _input_style = None
 
     #: What _prepare_request finds in the whole data of the request (shared by all panels of facet_by)
@@ -361,6 +362,10 @@ class CellValueAnalyzer(Analyzer):
                     layout.update(counting="per_key", series=keys,
                                   **self._value_categories(flat, value_kind, where))
 
+        if self._input_symmetric and (kind in (BOOL, TEXT) or (layout.get("counting") == "keys")
+                                      or (layout.get("categories") is not None
+                                          and layout["categories"].categorical)):
+            raise ValueError(f"{where}: symmetric= only applies to numbers.")
         if binned_option and layout.get("edges") is None:
             raise ValueError(f"{where}: bins= and bin_width= only apply to numbers.")
         if layout.get("edges") is not None and layout["style"] != "bars":
@@ -376,8 +381,9 @@ class CellValueAnalyzer(Analyzer):
         binned = self._input_bins is not None or self._input_bin_width is not None
         if not binned and np.all(finite == np.round(finite)) and len(np.unique(finite)) <= _MAX_INTEGER_VALUES:
             return dict(categories=_Axis(values=[int(v) for v in np.unique(finite)]), edges=None)
-        return dict(categories=None, edges=histogram_edges(finite.min(), finite.max(), self._input_bins,
-                                                            self._input_bin_width))
+        edges_of_range = symmetric_edges if self._input_symmetric else histogram_edges
+        return dict(categories=None, edges=edges_of_range(finite.min(), finite.max(), self._input_bins,
+                                                          self._input_bin_width))
 
     def _prepare_cdf(self, layout: dict, df: pd.DataFrame) -> None:
         column = layout["columns"][0]
@@ -735,6 +741,8 @@ class CellValueAnalyzer(Analyzer):
         def counted(values: list) -> np.ndarray:
             if edges is not None:
                 finite = [v for v in values if np.isfinite(v)]
+                if self._input_symmetric:
+                    return symmetric_counts(finite, edges).astype(float)
                 return np.histogram(finite, bins=edges)[0].astype(float)
             found = np.zeros(size)
             for value in values:
@@ -1061,6 +1069,38 @@ def _side_by_side(positions: Sequence[float], count: int) -> tuple[float, list[f
     gap = float(gaps.min()) if len(gaps) else 1.0
     width = 0.8 * gap / max(count, 1)  # no group if no row has one
     return width, [(i - (count - 1) / 2) * width for i in range(count)]
+
+
+def symmetric_edges(low: float, high: float, bins: int | None, bin_width: float | None) -> np.ndarray:
+    """The edges of the bins of a histogram of values in [low, high] with 0 at the middle of a bin: the edges are at
+    (k + 1/2) * width for integers k, also when no value is near 0. The width is `bin_width`, or else the one that
+    covers the values with at most `bins` bins (50 by default). The first and last bins may go beyond the values."""
+    low, high = float(low), float(high)
+    if bin_width is not None:
+        if not bin_width > 0:
+            raise ValueError(f"bin_width must be positive, not {bin_width!r}.")
+        width = float(bin_width)
+    else:
+        bins = 50 if bins is None else bins
+        if int(bins) != bins or bins < 1:
+            raise ValueError(f"bins must be a positive integer, not {bins!r}.")
+        if bins == 1:
+            width = 2 * max(abs(low), abs(high)) or 1.0
+        else:
+            width = (high - low) / (int(bins) - 1) or 1.0
+    # The bin of each end, taking a value on an edge to the bin nearer to 0
+    first, last = (int(math.copysign(max(0, math.ceil(abs(value) / width - 0.5 - 1e-9)), value))
+                   for value in (low, high))
+    if last - first + 1 > 100000:
+        raise ValueError(f"bin_width={width} makes {last - first + 1} bins between {low} and {high}: "
+                         f"use a larger one.")
+    return (np.arange(first, last + 2) - 0.5) * width
+
+
+def symmetric_counts(values: Sequence, edges: np.ndarray) -> np.ndarray:
+    """How many values are in each bin of symmetric_edges. A value on an edge counts in the bin nearer to 0, so that
+    values symmetric around 0 give a symmetric histogram."""
+    return np.histogram(np.asarray(values, dtype=float) * (1 - 1e-9), bins=edges)[0]
 
 
 def histogram_edges(low: float, high: float, bins: int | None, bin_width: float | None) -> np.ndarray:

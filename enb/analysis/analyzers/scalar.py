@@ -14,7 +14,7 @@ from enb.analysis.analyzers.base import (Analyzer, AnalyzerSummary, _check_rende
 from enb.analysis._plotjob import PlotJob
 from enb.tables import clean_column_name
 from enb.analysis import draw
-from .values import histogram_edges
+from .values import histogram_edges, symmetric_counts, symmetric_edges
 import enb
 
 if TYPE_CHECKING:
@@ -59,6 +59,8 @@ class ScalarNumericAnalyzer(Analyzer):
     histogram_bin_count = 50
     # If not None, the histograms have bins of this width instead (the last one narrower if needed).
     histogram_bin_width = None
+    # If True, 0 is at the middle of a bin of the histograms (the bins may go beyond the values).
+    histogram_symmetric = False
     # If True, the bars of the histograms are the number of samples, instead of their fraction.
     histogram_show_counts = False
     # If True, the horizontal bars start at zero (unless the column or the plot give other limits).
@@ -185,7 +187,10 @@ class ScalarNumericAnalyzer(Analyzer):
             column_kwargs["y_tick_label_list"] = []
 
         # Calculate axis limits
+        given_limits = {name for name in ("x_min", "x_max") if name in column_kwargs}
         _set_default_axis_limits(column_kwargs, summary_df, column_to_properties, column_selection, "x")
+        if self.histogram_symmetric:
+            _widen_to_bars(column_kwargs, column_to_properties[column_selection], given_limits)
         # Bars start at zero, also when no bin is empty
         if self.main_alpha > 0 and self.bar_width_fraction > 0 and "y_min" not in column_kwargs \
                 and column_to_properties[column_selection].hist_min is None:
@@ -653,14 +658,21 @@ class ScalarNumericSummary(AnalyzerSummary):
             finite_reference = self.remove_nans(self.reference_df[column_name])
             analysis_range = (finite_reference.min(), finite_reference.max())
 
-        bins = _self.analyzer.histogram_bin_count
-        if _self.analyzer.histogram_bin_width is not None:
-            bins = histogram_edges(*analysis_range, None, _self.analyzer.histogram_bin_width)
-        hist_y_values, bin_edges = np.histogram(
-            finite_only_series,
-            bins=bins,
-            range=analysis_range,
-            density=False)
+        if _self.analyzer.histogram_symmetric:
+            bin_edges = symmetric_edges(*analysis_range, _self.analyzer.histogram_bin_count,
+                                        _self.analyzer.histogram_bin_width)
+            inside = finite_only_series[(finite_only_series >= analysis_range[0])
+                                        & (finite_only_series <= analysis_range[1])]
+            hist_y_values = symmetric_counts(inside, bin_edges)
+        else:
+            bins = _self.analyzer.histogram_bin_count
+            if _self.analyzer.histogram_bin_width is not None:
+                bins = histogram_edges(*analysis_range, None, _self.analyzer.histogram_bin_width)
+            hist_y_values, bin_edges = np.histogram(
+                finite_only_series,
+                bins=bins,
+                range=analysis_range,
+                density=False)
 
         # Verify that the histogram uses all data
         if sum(hist_y_values) != len(finite_only_series):
@@ -861,3 +873,19 @@ class ScalarNumericSummary(AnalyzerSummary):
                 marker_size=_self.analyzer.secondary_marker_size,
                 marker="o",
             ))
+
+
+def _widen_to_bars(column_kwargs: dict, properties: object, given_limits: set) -> None:
+    """Widen the x limits so that the bars of the histograms are whole, except the limits given by the plot or the
+    column."""
+    bars = [element for elements in column_kwargs["pds_by_group_name"].values() for element in elements
+            if isinstance(element, draw.BarData)]
+    if not bars:
+        return
+    halves = [np.max(element.extra_kwargs["width"]) / 2 for element in bars]
+    if "x_min" not in given_limits and properties.plot_min is None:
+        column_kwargs["x_min"] = min(column_kwargs["x_min"],
+                                     *(float(np.min(bar.x_values) - half) for bar, half in zip(bars, halves)))
+    if "x_max" not in given_limits and properties.plot_max is None:
+        column_kwargs["x_max"] = max(column_kwargs["x_max"],
+                                     *(float(np.max(bar.x_values) + half) for bar, half in zip(bars, halves)))

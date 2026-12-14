@@ -425,12 +425,12 @@ class Histogram(PlotSpec):
     required. The rows of a group are pooled; a key missing in a row counts as 0. `show` is "frequency" (default, the
     share), "sum" or "mean" (per row). `style` is "bars" (default), "stacked" or "heatmap"; dictionaries of
     dictionaries (mode="counts") are a heatmap with the shares within each outer key. `order=` gives the order of
-    labels."""
+    labels. With `symmetric=True`, 0 is at the middle of a bin, whatever the width of the bins is."""
     analyzer_name, render_mode = "ScalarNumericAnalyzer", "histogram"
 
     def __init__(self, *columns: str, mode: str | None = None, show: str | None = None, bins: int | None = None,
                  bin_width: float | None = None, style: str | None = None, order: Sequence | None = None,
-                 **kwargs) -> None:
+                 symmetric: bool | None = None, **kwargs) -> None:
         super().__init__(*columns, **kwargs)
         for option, value, valid in (("mode", mode, ("counts", "pairs")), ("show", show, ("frequency", "sum", "mean")),
                                      ("style", style, ("bars", "stacked", "heatmap"))):
@@ -439,7 +439,8 @@ class Histogram(PlotSpec):
                                  f"{', '.join(map(repr, valid))}.")
         if bins is not None and bin_width is not None:
             raise ValueError("Histogram: give bins= or bin_width=, not both.")
-        self.input_parameters(mode=mode, show=show, bins=bins, bin_width=bin_width, style=style, order=order)
+        self.input_parameters(mode=mode, show=show, bins=bins, bin_width=bin_width, style=style, order=order,
+                              symmetric=symmetric)
 
 
 class CDF(PlotSpec):
@@ -1334,6 +1335,8 @@ def _inputs_route(spec: PlotSpec, selection: str | tuple, df: pd.DataFrame, prop
                 usual.attributes["histogram_bin_width"] = inputs["bin_width"]
             if inputs.get("show") == "sum":
                 usual.attributes["histogram_show_counts"] = True
+            if inputs.get("symmetric"):
+                usual.attributes["histogram_symmetric"] = True
         else:
             for option in ("order", "mode"):
                 only_numbers_have_no(option)
