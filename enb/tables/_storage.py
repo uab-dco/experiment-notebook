@@ -477,6 +477,13 @@ class ParquetStore:
         return dict(manifest.get("fingerprints") or {}) if manifest else {}
 
     @property
+    def value_types(self) -> dict[str, str]:
+        """Dict column -> name of the type of its values (see :mod:`enb.tables._column_types`): what a column stored as
+        text holds. Stores of earlier versions have none."""
+        manifest = self._refresh()
+        return dict(manifest.get("value_types") or {}) if manifest else {}
+
+    @property
     def nulls(self) -> dict[str, int]:
         manifest = self._refresh()
         return dict(manifest["nulls"]) if manifest else {}
@@ -878,7 +885,8 @@ class ParquetStore:
 
     def commit(self, columns: Iterable[str], updates: pd.DataFrame | None = None, appends: pd.DataFrame | None = None,
                forced_kinds: Mapping[str, str] | None = None, nan_columns: Iterable[str] | None = None,
-               fingerprints: Mapping[str, str] | None = None) -> None:
+               fingerprints: Mapping[str, str] | None = None,
+               value_types: Mapping[str, str] | None = None) -> None:
         """Atomically apply a checkpoint: replace the values of stored rows, append new rows and set the schema.
 
         :param columns: the columns (without the key column) of the table after this call, in order.
@@ -891,6 +899,7 @@ class ParquetStore:
         :param nan_columns: columns whose NaN values are valid (see :func:`series_to_arrow`).
         :param fingerprints: dict column -> fingerprint of the code that computed the column, recorded in the
           manifest. The recorded fingerprints of the other columns that stay are kept.
+        :param value_types: dict column -> name of the type of its values, recorded in the same way.
         """
         # pylint: disable=too-many-locals,too-many-branches,too-many-statements
         columns = list(columns)
@@ -1015,10 +1024,11 @@ class ParquetStore:
                         nulls=nulls,
                         blocks=new_entries,
                         csv_export_version=old.get("csv_export_version") if old else None)
-        recorded = {**((old or {}).get("fingerprints") or {}), **(fingerprints or {})}
-        recorded = {c: recorded[c] for c in columns if c in recorded}
-        if recorded:
-            manifest["fingerprints"] = recorded
+        for name, given in (("fingerprints", fingerprints), ("value_types", value_types)):
+            recorded = {**((old or {}).get(name) or {}), **(given or {})}
+            recorded = {c: recorded[c] for c in columns if c in recorded}
+            if recorded:
+                manifest[name] = recorded
         try:
             self._publish(manifest)
         except BaseException:

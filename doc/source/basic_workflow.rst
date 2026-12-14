@@ -402,6 +402,33 @@ columns. In general, to employ it:
       NaN values are then computed once, stored as NaN, and not computed again. They are written as
       ``nan`` when the table is exported to CSV, and read back as NaN (an empty CSV cell is still a missing value).
 
+.. _sec_column_types:
+
+The type of a column
+~~~~~~~~~~~~~~~~~~~~
+
+All the values of a column have one type (``int`` and ``float`` together are one type: numbers). A row with a value of
+another type is a **failed row**, like one whose column function raises: it is not stored, a later run computes it
+again, the other rows are computed and stored, no plots nor summaries are made, the tables that take their input from
+this one are not computed, and the script ends listing the failed rows (with the column, the expected type and the
+value found) with a failing status.
+
+The expected type of a column is, in this order (it does not depend on which row is computed first):
+
+1. What its properties declare: ``object_class``, ``has_dict_values`` (a dictionary), ``has_iterable_values`` (a list,
+   tuple or set) or ``nan_is_valid`` (a number).
+2. The type of the values that are stored already. With ``-f`` (``overwrite``) this does not apply when all the stored
+   rows are computed again.
+3. The most common type among the computed rows; in a tie, that of the first of those rows, in the order of the
+   table. If the rows are computed in several chunks (see ``save_period``), the first chunk that has values decides
+   it, and the later chunks follow. While a type is not decided, rows are stored as soon as more than half of the
+   rows of the chunk have one type.
+
+So, if you change the type that a column returns, compute all its rows again with ``-f``. A column stored as text
+(e.g., one that was a number) stays stored as text: delete the stored table to start it anew. A column that cannot be
+stored for any row (e.g., every row returns a numpy array) is an error that stops the script, as it is not the fault
+of one row.
+
 |
 
 Putting everything together, here's the `full source code <https://raw.githubusercontent.com/miguelinux314/experiment-notebook/master/enb/plugins/template_basic_workflow_example/basic_workflow.py>`_

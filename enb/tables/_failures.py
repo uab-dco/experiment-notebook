@@ -4,7 +4,13 @@
 A row that fails does not stop the others: the rest of the table (and of the script) is computed and saved. A stage
 with failed rows makes no plots and no summaries (their data would be incomplete and misleading), and ends by listing
 them with a failing exit status. A row that was lost (its machine or worker died) is computed again, up to
-MAX_ROW_LOSSES times in LOSS_WINDOW_SECONDS.
+MAX_ROW_LOSSES times in LOSS_WINDOW_SECONDS. A row with a value of the wrong type for its column fails too (see
+:mod:`enb.tables._column_types`).
+
+A table that takes its input from an incomplete one is not computed. That is known when the input is (derived with
+pandas from) the DataFrame that the incomplete table returned, or the very index of it: the DataFrame is marked in its
+`attrs`. Not when a script builds its input in another way (e.g., a list), or when a column function reads another
+table.
 """
 
 from __future__ import annotations
@@ -19,6 +25,9 @@ import os
 import sys
 import time
 import traceback
+import weakref
+
+import pandas as pd
 
 import enb
 
@@ -34,10 +43,24 @@ MAX_LISTED_ROWS = 100
 #: Tracebacks of failed rows logged by each table computation (those of column functions are logged by the workers)
 MAX_LOGGED_TRACEBACKS = 3
 MAX_REASON_LENGTH = 300
+#: Key of DataFrame.attrs with the names of the tables with failed rows that the data come from
+INCOMPLETE_ATTR = "enb_incomplete"
 
 
 class RowLost(Exception):
     """The machine or worker computing a row was lost, not the row failed: it is computed again."""
+
+
+class MistypedRow(Exception):
+    """A column of the row has a value of the wrong type: the row fails."""
+
+
+class IncompleteInputs(list):
+    """A list of the inputs of a table that come from the incomplete tables named in `sources`."""
+
+    def __init__(self, values: Sequence, sources: tuple) -> None:
+        super().__init__(values)
+        self.sources = sources
 
 
 @dataclasses.dataclass(frozen=True)
@@ -62,6 +85,12 @@ class _State:
     table_numbers = itertools.count()
     #: True once it was told that no plots or summaries are made
     told_no_outputs = False
+    #: id of the index of an incomplete DataFrame -> (weak reference to it, names of the incomplete tables)
+    incomplete_indexes = {}
+    #: Name of a table that was not computed -> names of the incomplete tables it takes its input from
+    not_computed = {}
+    #: Names of the tables that had rows computed after some row failed
+    computed_after = set()
 
 
 def table_key(table: Table) -> tuple:
@@ -111,6 +140,51 @@ def forget_failed_rows() -> None:
     _State.failed.clear()
     _State.losses.clear()
     _State.told_no_outputs = False
+    _State.incomplete_indexes.clear()
+    _State.not_computed.clear()
+    _State.computed_after.clear()
+
+
+def failed_tables() -> tuple:
+    """The names of the tables with failed rows."""
+    return tuple(dict.fromkeys(row.table for row in _State.failed.values()))
+
+
+def mark_incomplete(df: pd.DataFrame, sources: tuple) -> pd.DataFrame:
+    """Mark df as data that come from the incomplete tables named in sources. Return it."""
+    df.attrs = {**df.attrs, INCOMPLETE_ATTR: tuple(sources)}
+    key = id(df.index)
+    _State.incomplete_indexes[key] = (
+        weakref.ref(df.index, lambda _, key=key: _State.incomplete_indexes.pop(key, None)), tuple(sources))
+    return df
+
+
+def incomplete_sources(values: object) -> tuple:
+    """The names of the incomplete tables that the inputs of a table come from, or () if enb does not know of any."""
+    if not _State.failed or values is None:
+        return ()
+    if isinstance(values, IncompleteInputs):
+        return values.sources
+    if isinstance(values, (pd.DataFrame, pd.Series)):
+        return tuple(values.attrs.get(INCOMPLETE_ATTR, ()))
+    if isinstance(values, pd.Index):
+        entry = _State.incomplete_indexes.get(id(values))
+        return entry[1] if entry is not None and entry[0]() is values else ()
+    return ()
+
+
+def note_not_computed(table: Table, sources: tuple) -> None:
+    """Note (and tell, the first time) that the table is not computed because its input is incomplete."""
+    name = type(table).__name__
+    if name not in _State.not_computed:
+        _State.not_computed[name] = tuple(sources)
+        enb.logger.warn(f"{name} is not computed: its input comes from {', '.join(sources)}, with failed rows.")
+
+
+def note_computation(table: Table) -> None:
+    """Note that rows of the table are going to be computed."""
+    if _State.failed:
+        _State.computed_after.add(type(table).__name__)
 
 
 def skip_outputs() -> bool:
@@ -120,8 +194,8 @@ def skip_outputs() -> bool:
     if not _State.told_no_outputs:
         _State.told_no_outputs = True
         enb.logger.warn(f"No plots and no summaries are made from now on: {len(_State.failed)} row(s) failed, so "
-                        "their data would be incomplete. The tables are still computed; the failed rows are listed "
-                        "at the end.")
+                        "their data would be incomplete. Tables that do not take their input from an incomplete one are "
+                        "still computed; the failed rows are listed at the end.")
     return True
 
 
@@ -147,7 +221,7 @@ def reason_of(error: BaseException) -> str:
     column = getattr(error, "column", None)
     if column is not None and getattr(error, "ex", None) is not None:
         text = f"column {column!r}: {error.ex!r}"
-    elif isinstance(error, RowLost):
+    elif isinstance(error, (RowLost, MistypedRow)):
         text = str(error)
     else:
         text = repr(getattr(error, "cause", None) or error)  # ray wraps what the function raised
@@ -163,8 +237,9 @@ def record_failures(table: Table, failures: Sequence[tuple[str, object, BaseExce
         # Those of column functions were logged where they happened (see Table.compute_one_row)
         if not isinstance(error, (enb.tables.ColumnFailedError, RowLost)) and logged < MAX_LOGGED_TRACEBACKS:
             logged += 1
-            enb.logger.error(f"Error computing the row {index!r} of {type(table).__name__}:\n"
-                             + "".join(traceback.format_exception(type(error), error, error.__traceback__)).strip())
+            detail = str(error) if isinstance(error, MistypedRow) else \
+                "".join(traceback.format_exception(type(error), error, error.__traceback__)).strip()
+            enb.logger.error(f"Error computing the row {index!r} of {type(table).__name__}:\n{detail}")
     enb.logger.error(f"{len(failures)} of {total} rows of {type(table).__name__} failed; the others are computed "
                      "and saved.")
 
@@ -177,6 +252,13 @@ def summary_lines() -> list[str]:
     lines += [f"  {row.table} {row.index!r}: {row.reason}" for row in rows[:MAX_LISTED_ROWS]]
     if len(rows) > MAX_LISTED_ROWS:
         lines.append(f"  ... and {len(rows) - MAX_LISTED_ROWS} more.")
+    if _State.not_computed:
+        lines.append("Not computed, because their input is incomplete: " + "; ".join(
+            f"{name} (from {', '.join(sources)})" for name, sources in _State.not_computed.items()) + ".")
+    computed = sorted(_State.computed_after.difference(failed_tables()))
+    if computed:
+        lines.append(f"Computed after the first failure: {', '.join(computed)}. enb does not know that they take "
+                     "their input from an incomplete table; if one does through your own code, compute it again (-f).")
     return lines
 
 
