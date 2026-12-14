@@ -500,21 +500,11 @@ class TwoNumericSummary(ScalarNumericSummary):
                     continue
                 self.add_scalar_description_columns(column_name=column_name)
 
-                if len(full_df) == 1 or len(full_df[column_name].unique()) == 1:
-                    self.column_to_xmin_xmax[column_name] = (
-                        full_df[column_name].iloc[0], full_df[column_name].iloc[0])
-                else:
-                    try:
-                        finite_series = full_df[column_name].replace(
-                            [np.inf, -np.inf], np.nan, inplace=False).dropna()
-                        self.column_to_xmin_xmax[
-                            column_name] = scipy.stats.describe(
-                            finite_series.values).minmax
-                    except FloatingPointError as ex:
-                        enb.logger.error(f"column_name={column_name}")
-                        enb.logger.error(
-                            f"full_df[column_name].values={full_df[column_name].values}")
-                        raise ex
+                # min() and max() only: scipy.stats.describe fails with one finite value and, with its higher
+                # moments, for values of tiny or huge magnitude
+                finite_series = self.remove_nans(full_df[column_name])
+                self.column_to_xmin_xmax[column_name] = (finite_series.min(), finite_series.max()) \
+                    if len(finite_series) > 0 else (0, 0)
 
             self.add_twoscalar_description_columns(column_names=x_y_names)
 

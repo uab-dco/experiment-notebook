@@ -61,6 +61,8 @@ class TwoStatsTest(AnalyzerStatsTest):
             "two rows": ([12, 16], [1, 2]),
             "constant": ([5, 5, 5, 5], [2, 2, 2, 2]),
             "one row": ([3], [4]),
+            "int and float": (pd.Series([1, 2.5, 3, 7], dtype=object), [4, 3, 2, 1]),
+            "infinite y": ([1, 2, 3], [1.0, INF, -INF]),
         }
         for name, (x, y) in data.items():
             for mode in ("scatter", "line"):
@@ -88,6 +90,19 @@ class TwoStatsTest(AnalyzerStatsTest):
                         ordered = sorted(zip(x_values, y_values))
                         self.assertNumbers([p[0] for p in ordered], line.x_values, "line x")
                         self.assertNumbers([p[1] for p in ordered], line.y_values, "line y")
+
+    def test_one_finite_tiny_and_huge_values(self):
+        for name, (x, y) in {"one finite y": ([1, 2, 3], [NAN, 5.0, NAN]), "tiny": ([1, 2], [1e-90, 2e-90]),
+                             "huge": ([1e90, 3e90], [1, 2])}.items():
+            for mode in ("scatter", "line"):
+                with self.subTest(name=name, mode=mode):
+                    row = self.analyze(x, y, mode)[0].iloc[0]
+                    self.assertColumnStatistics(x, y, row, name)
+
+    def test_no_rows(self):
+        row = self.analyze(pd.Series([], dtype=float), pd.Series([], dtype=float), "scatter")[0].iloc[0]
+        self.assertColumnStatistics([], [], row)
+        self.assertEqual(0, row["group_size"])
 
     def test_correlations_and_fit(self):
         """With 4 rows the two-sided p-values of the correlations are 1 - |r|."""
