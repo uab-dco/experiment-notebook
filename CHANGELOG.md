@@ -24,7 +24,8 @@
   waiting is not part of their time. See "Memory of the nodes of a cluster" in the documentation.
   Until what rows need is known, few run at once: 2 of a kind, twice as many for each one that finishes, and more
   only while the memory of the running ones does not grow (4 after 30 seconds, 8 after 90, 16 after 210...), so
-  that rows that allocate their memory long after they start do not fill the node before that is seen.
+  that rows that allocate their memory long after they start do not fill the node before that is seen. Rows of very
+  different input sizes are each counted for what their own size needs, not for what the biggest running one holds.
 - **New (`ram_floor` column of the cluster CSV):** the fraction of the RAM of one machine, the head included, that its
   rows keep free, e.g., a larger margin for a computer that is also used for other things. It holds back the rows of
   that machine even with `ram_fraction` 0 (`ram_gate False` still turns everything off), and it is a fraction of the

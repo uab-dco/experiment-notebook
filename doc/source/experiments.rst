@@ -328,7 +328,9 @@ holds back its own rows. The workers of a node coordinate, one row at a time:
 - One row per node always runs, so the computation cannot stop.
 - Another one starts only if the available RAM of the node (or of the memory limit of its container; for a computer
   with its own floor, see :ref:`ram_floor`), minus what it is expected to need and what the running rows have not allocated yet, stays above the floor. What rows need is learned
-  in each node from those that finished and from the peaks of the running ones, as described above.
+  in each node from those that finished and from the peaks of the running ones, as described above. With inputs of
+  different sizes, each row counts for what its size needs: once a row of its kind has finished, a running row with a
+  bigger input only counts for a smaller one in proportion to their sizes.
 - Only a few rows run at once until what they need is known (see :ref:`ram_gate_warmup`), however much memory is free.
 - Rows also wait while less than 5% of ``/dev/shm`` is free.
 - The waiting is not part of the time of a row. The progress box shows how many rows wait ("waiting for RAM").

@@ -335,6 +335,36 @@ class TestWarmUp(GateCase):
         with self.at(100):
             self.assertEqual("memory", self.ticket(size=190 * MB).try_admit())
 
+    def test_small_rows_do_not_need_what_a_bigger_running_row_holds(self):
+        self.learn(GB, size=100 * MB)
+        self.learn(4 * GB, size=400 * MB)
+        big = self.ticket(size=400 * MB)
+        self.assertIsNone(big.try_admit())
+        big.note_memory(4 * GB)
+        self.available = 1.6 * GB + 3.2 * GB  # three rows of 1 GB and their margin above the floor
+        self.assertEqual(3, self.admit(100, size=100 * MB))
+
+    def test_a_bigger_running_row_counts_in_proportion_to_the_inputs(self):
+        self.learn(GB, size=100 * MB)
+        self.learn(4 * GB, size=400 * MB)
+        big = self.ticket(size=400 * MB)
+        self.assertIsNone(big.try_admit())
+        big.note_memory(8 * GB)  # twice what was known: a row of a quarter of its input may need 2 GB
+        self.available = 1.6 * GB + 1.9 * GB
+        with self.at(100):
+            self.assertEqual("memory", self.ticket(size=100 * MB).try_admit())
+        self.available = 1.6 * GB + 2.1 * GB
+        with self.at(100):
+            self.assertIsNone(self.ticket(size=100 * MB).try_admit())
+
+    def test_before_a_row_finishes_a_bigger_running_one_counts_in_full(self):
+        big = self.ticket(size=400 * MB)
+        self.assertIsNone(big.try_admit())
+        big.note_memory(8 * GB)
+        self.available = 1.6 * GB + 5 * GB
+        with self.at(100):
+            self.assertEqual("memory", self.ticket(size=100 * MB).try_admit())
+
     def test_finished_rows_are_counted(self):
         self.learn(GB)
         self.learn(0)

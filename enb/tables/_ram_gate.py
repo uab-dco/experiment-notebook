@@ -61,7 +61,8 @@ POLL_SECONDS = (0.2, 0.4)
 #: The free space of /dev/shm below which rows wait, as a fraction of its size
 SHM_FLOOR_FRACTION = 0.05
 SHM_DIR = "/dev/shm"
-#: The memory of a running row applies to rows of its kind with inputs up to this many times its own
+#: The memory of a running row is scaled up at most this many times for rows of its kind with bigger inputs, and says
+#: nothing about them beyond that while no row of the kind finished
 SIMILAR_SIZE_RATIO = 2.0
 #: A running row writes its peak again when it grows by this much
 PEAK_STEP_BYTES = 2 ** 20
@@ -402,13 +403,21 @@ class Ticket:
                 models[run] = _load_model(self.folder, run)
             kind, size = row["kind"], row["size"]
             expected = models[run].estimate(kind, size, row["min_scale"])
-            # What the running rows of its kind use so far: in proportion to the input, for a bigger one than any that
-            # finished. Else what finished rows needed already says how it grows with the input
-            proportional = not models[run].covers(kind, size)
+            # What the running rows of its kind use so far. A bigger input needs at least as much as a smaller one, and
+            # in proportion to it if no finished row was as big. A bigger row only says that a smaller one needs its share
+            # in proportion to the input, once finished rows tell what their sizes need
+            covered, unfinished = models[run].covers(kind, size), kind not in models[run].keys
             for other in running:
-                if other["run"] == run and other["kind"] == kind and size <= SIMILAR_SIZE_RATIO * other["size"] + 1:
-                    scale = max(1.0, size / other["size"]) if proportional and other["size"] else 1.0
-                    expected = max(expected, other["peak"] * scale)
+                if other["run"] != run or other["kind"] != kind:
+                    continue
+                ratio = size / other["size"] if size and other["size"] else 1.0
+                if ratio < 1:
+                    scale = 1.0 if unfinished else ratio
+                elif unfinished and ratio > SIMILAR_SIZE_RATIO:
+                    continue  # nothing is known about an input that much bigger
+                else:
+                    scale = 1.0 if covered else min(ratio, SIMILAR_SIZE_RATIO)
+                expected = max(expected, other["peak"] * scale)
             return expected, models[run].is_measured(kind, size)
 
         needed, known = estimate(self.request)
