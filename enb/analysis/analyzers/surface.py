@@ -137,7 +137,7 @@ class ScalarNumeric3DAnalyzer(Analyzer):
                                  f"got {column_selection!r}.")
             for column in column_selection:
                 _check_target_column(column, full_df, target_columns)
-                if not pd.api.types.is_numeric_dtype(full_df[column]):
+                if not pd.api.types.is_numeric_dtype(full_df[column].infer_objects()):  # object: e.g. int and float
                     raise ValueError(f"The column {column!r} is not numeric: {self.__class__.__name__} needs "
                                      f"numeric x, y and z columns.")
         return _new_summary(ScalarNumeric3DSummary, self, full_df, target_columns, reference_group, group_by,

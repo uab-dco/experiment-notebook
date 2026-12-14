@@ -87,6 +87,18 @@ class GridStatsTest(AnalyzerStatsTest):
                 element, = elements(row["('x', 'y', 'z')_render-surface"], "SurfaceData")
                 self.assertNumbers([factor, 7 * factor], [element.vmin, element.vmax])
 
+    def test_columns_mixing_integers_and_floats(self):
+        x = pd.Series([0, 1.5, 0, 1.5], dtype=object)
+        y = pd.Series([0, 0, 1, 1], dtype=object)
+        z = pd.Series([1, 2.5, 3, 4], dtype=object)
+        row = self.colormap(x, y, z)[0].iloc[0]
+        for column_name, values in zip("xyz", (x, y, z)):
+            self.assertStatistics(list(values), row, column_name)
+        self.assertMatrix([[1, 3], [2.5, 4]], row)
+        row = self.surface(x, y, z)[0].iloc[0]
+        element, = elements(row["('x', 'y', 'z')_render-surface"], "SurfaceData")
+        self.assertNumbers([1, 3, 2.5, 4], element.averaged_points()[2])
+
     def test_colormap_leaves_out_nan_values(self):
         x, y = [0, 0, 1, 0, 1, NAN], [0, 0, 1, 1, 0, 1]
         z = [2.0, NAN, 5.0, 3.0, NAN, 100]

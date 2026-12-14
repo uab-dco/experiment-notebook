@@ -90,6 +90,8 @@
 - **Fix (infinite x values or keys):** `enb.analysis.Line` and `Scatter` of a true/false y failed with an infinite x, and
   `CDF` of lists with infinite values took infinite x limits (the start of its curve was not drawn). Axis limits and ticks
   are now those of the finite values.
+- **Fix (`enb.analysis.Surface` and `Contour` of columns mixing integers and floats):** a column of type object holding
+  integers and floats was refused as "not numeric", unlike in the other plots.
 - **Fix (legend of labeled extra elements):** the entry of a labeled `HorizontalLine`, `VerticalLine`, etc. in `extra=` now
   goes after the groups (before, it was listed between the first and the second one), and it is in the shared legend of
   `facet_by` and `enb.analysis.Grid` (before, each panel drew a legend of its own over its title, and the shared legend
