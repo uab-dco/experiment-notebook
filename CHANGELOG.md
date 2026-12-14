@@ -2,6 +2,13 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **New (memory of the nodes of a ray cluster):** with ray, the rows of each node now wait while its memory is low,
+  instead of running one per CPU whatever they need. One row per node always runs; another one starts only while the
+  available RAM, minus what rows are still expected to allocate, stays above a floor (and `/dev/shm` is not almost
+  full), one decision at a time. The floor is what `ram_fraction` leaves free (10% by default; with `ram_fraction` 1 or
+  more the RAM is not looked at), or the new `ram_gate_floor` option; `--ram_gate False` turns it off. A row that waits
+  long is started again, in another node if one has a free CPU. The progress box shows the rows that wait, and their
+  waiting is not part of their time. See "Memory of the nodes of a cluster" in the documentation.
 - **Spread bars:** `enb.analysis.Scatter` and `Line` of two numeric columns (and `TwoNumericAnalyzer`) take `x_spread=` and
   `y_spread=`: `"minmax"`, `"iqr"` or a pair of quantiles, instead of the bars of one standard deviation. They go through
   the point of each group, or through each point of a line (`x_spread` needs `targets=` or `target_param=`).

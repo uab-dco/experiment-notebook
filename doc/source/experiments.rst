@@ -302,7 +302,8 @@ possible without running out of it, |enb| measures what each row needs and start
 - Swapped memory counts as in use, both for the limit and for what each row needed. |enb| does not kill rows to free
   memory: a spike beyond the limit goes to swap (the containers of `enb run` may use all the swap of the host), and
   new rows wait.
-- A `ram_fraction` of 0 disables the limit. It is not applied when ray is used.
+- A `ram_fraction` of 0 disables the limit. With ray (several computers), the limit works differently, see
+  :ref:`ram_gate`.
 
 Both can be passed to the initializer of the table or experiment (subclasses of |Experiment| should accept them
 and pass them on)::
@@ -315,6 +316,43 @@ options (or the entries of `enb.ini`) are used. Custom tables with a different n
 default, if the index (or the first element of a tuple or list index, as in an |Experiment|) is an existing path, the
 size is that of the file it finally points to (symbolic links are dereferenced); otherwise it is 0, and what the rows
 of that kind need is learned all the same.
+
+.. _ram_gate:
+
+Memory of the nodes of a cluster (`ram_gate`)
+---------------------------------------------
+
+With ray (:doc:`cluster_setup`), ray gives each node one row per CPU, whatever the memory they need, so each node
+holds back its own rows. The workers of a node coordinate, one row at a time:
+
+- One row per node always runs, so the computation cannot stop.
+- Another one starts only if the available RAM of the node (or of the memory limit of its container), minus what it is
+  expected to need and what the running rows have not allocated yet, stays above the floor. What rows need is learned
+  in each node from those that finished and from the peaks of the running ones, as described above.
+- While no row of a kind and input size finished, such rows start at least 2 seconds apart, and only 2 of them run at
+  once (the number doubles every 30 seconds).
+- Rows also wait while less than 5% of ``/dev/shm`` is free.
+- The waiting is not part of the time of a row. The progress box shows how many rows wait ("waiting for RAM").
+
+The floor is the `ram_gate_floor` option, a fraction of the RAM of the node. If it is not set, it is what
+`ram_fraction` leaves free: 0.1 with the default 0.9. With a `ram_fraction` of 1 or more, the RAM is not looked at (only
+``/dev/shm``), so that the swap can be used. `ram_fraction` is that of the script (the head), the same for all nodes::
+
+    enb run experiment.py --ssh_csv cluster.csv --ram_gate_floor 0.2
+    enb run experiment.py --ssh_csv cluster.csv --ram_gate False
+
+`--ram_gate False` (or a `ram_fraction` of 0) lets every row start as soon as it has a CPU. Both can also be set in
+`enb.ini`.
+
+A waiting row holds its CPU, so fewer rows than CPUs may be computing in a node. After a few seconds (5, then 10, then
+15 each time) a waiting row is given up and started again: in another node, if one has a free CPU, or else behind the
+rows that are still to start. So a node with little memory does not keep rows that others could compute, and rows that
+need little memory are not kept waiting by rows that need much.
+
+The estimates cannot foresee everything: a row that allocates its memory long after it starts, when nothing like it
+has finished in its node yet, may still take more than there is. A row that waits for other tasks does not hold back
+other rows while it does so through `enb` (computing a table, or `enb.parallel.get`), but not if it calls ``ray.get``
+directly.
 
 Freeing the disk space used by `enb run` (`enb clean`)
 ------------------------------------------------------

@@ -168,6 +168,12 @@ tells how many rows that computer computed and its share, to compare the compute
 With ``--dry-run`` nothing is run: |enb| prints the ssh, sshfs and container commands it would run, the dataset filter of
 each node (if there are filters) and the firewall commands described below.
 
+Memory of the nodes
++++++++++++++++++++
+
+The rows of a node wait while its memory is low, so that a computer with many CPUs and little RAM does not run out of
+it (see :ref:`ram_gate`, also for the ``ram_gate_floor`` and ``ram_gate`` options).
+
 Missing nodes
 +++++++++++++
 
