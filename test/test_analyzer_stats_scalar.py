@@ -211,11 +211,43 @@ class ScalarStatsTest(AnalyzerStatsTest):
             bar, = row["v_render-hbar"]
             self.assertEqual([float(value)], list(bar.y_values))
 
+    def test_options_of_the_plots(self):
+        analyzer = ScalarNumericAnalyzer()
+        analyzer.histogram_show_counts = True
+        analyzer.histogram_bin_width = 2
+        analyzer.hbar_value_labels = True
+        analyzer.hbar_value_format = "{:.3f}"
+        analyzer.show_individual_samples = True
+        values = [1.0, 2, 2, 6, 8, NAN, INF]
+        row = self.reduce(analyzer, pd.DataFrame(dict(v=values)), ["v"],
+                          selected_render_modes=list(MODES))[0].iloc[0]
+        # Bins of width 2 from the smallest value, the last one narrower
+        bars, = elements(row["v_render-histogram"], "BarData")
+        self.assertNumbers([2, 4, 6, 7.5], bars.x_values, "bins")
+        self.assertNumbers([3, 0, 1, 1], bars.y_values, "counts")
+        bar, = row["v_render-hbar"]
+        self.assertEqual(["3.800"], list(bar.value_labels))
+        samples, = elements(row["v_render-boxplot"], "ScatterData")
+        self.assertNumbers(finite_values(values), samples.x_values, "samples of the boxplot")
+
+    def test_histogram_bins_of_the_differences(self):
+        """With a baseline, the bins are those of the range of the differences."""
+        analyzer = self.analyzer()
+        df = pd.DataFrame(dict(g=list("aabb"), v=[10.0, 12, 13, 19]))
+        summary_df = self.reduce(analyzer, df, ["v"], group_by="g", reference_group="a",
+                                 selected_render_modes=["histogram"])[0]
+        for _, row in summary_df.iterrows():
+            bars, = elements(row["v_render-histogram"], "BarData")
+            self.assertNumbers([0.125, 2.375, 4.625, 6.875], bars.x_values, "bins")  # from -1 to 8
+            self.assertNumbers({"a": [1, 0, 0, 0], "b": [0, 0.5, 0, 0.5]}[row.group_label], bars.y_values,
+                               row.group_label)
+
     def test_refused_types(self):
         for name, values in {"true and false": [True, False, True], "text": ["a", "b", "c"],
                              "constant text": ["a", "a"], "lists": column([[1, 2], [3]]),
-                             "dictionaries": column([{"a": 1}, {"a": 2}])}.items():
-            with self.subTest(name), self.assertRaises((enb.tables.ColumnFailedError, TypeError)):
+                             "dictionaries": column([{"a": 1}, {"a": 2}]),
+                             "pictures": column([np.zeros((2, 2)), np.ones((2, 2))])}.items():
+            with self.subTest(name), self.assertRaises((enb.tables.ColumnFailedError, TypeError, ValueError)):
                 self.analyze(pd.DataFrame(dict(v=values)))
 
     def test_mean_bars_of_true_false_are_shares(self):

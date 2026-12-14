@@ -291,6 +291,12 @@ class CellStatsTest(AnalyzerStatsTest):
             with self.subTest(name), self.assertRaises(ValueError):
                 self.analyze(spec, v=cells)
 
+    def test_pictures_are_refused(self):
+        pictures = [np.zeros((3, 3)), np.ones((3, 3))]
+        for spec in (Scatter("v"), Line("v"), MeanBars("v"), Boxplot("v"), Histogram("v"), CDF("v"), Colormap("v")):
+            with self.subTest(spec=type(spec).__name__), self.assertRaises(ValueError):
+                self.analyze(spec, v=pictures)
+
     def test_baseline_is_refused(self):
         with self.assertRaises(ValueError):
             self.analyze(MeanBars("v", group_by="g", baseline="a"), v=[[1], [2]], g=["a", "b"])
