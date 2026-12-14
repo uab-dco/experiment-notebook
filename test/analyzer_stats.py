@@ -9,6 +9,7 @@ import statistics
 import tempfile
 import unittest
 
+import matplotlib.legend
 import numpy as np
 import pandas as pd
 
@@ -82,6 +83,24 @@ class AnalyzerStatsTest(unittest.TestCase):
         for job in jobs:
             result = job.render()
             self.assertTrue(result.ok, result.error)
+
+    def drawn_axes(self, jobs):
+        """Draw the figures and return their axes."""
+        axes = []
+        for job in jobs:
+            job.config.modify_axes = axes.append
+        self.draw(jobs)
+        return axes
+
+    def legend_texts(self, jobs):
+        """Draw the figures and return the texts of each of their legends."""
+        axes = self.drawn_axes(jobs)
+        legends = []
+        for one in axes:
+            for legend in [*one.figure.legends, *one.findobj(matplotlib.legend.Legend)]:
+                if legend not in legends:
+                    legends.append(legend)
+        return [[text.get_text() for text in legend.get_texts()] for legend in legends]
 
     def assertNumber(self, expected, found, message=""):
         if math.isnan(expected):

@@ -2143,6 +2143,13 @@ def _has_xyz_data(pds_by_group_name: _PdsByGroup) -> bool:
                for plds in pds_by_group_name.values() for pld in plds)
 
 
+def _legend_label(label: str) -> str:
+    """The label of the legend entry of a group. matplotlib leaves out of the legends the entries whose label is empty
+    or starts with "_" (and warns if none is left, which is an error here), so those get a leading space."""
+    text = str(label)
+    return f" {text}" if not text or text.startswith("_") else label
+
+
 def _xyz_legend_handles(names: Sequence[str], plds_by_name: _PdsByGroup, colors: Mapping[str, ColorType],
                         labels: Mapping[str, str] | None) -> list[Artist]:
     """Private to render_plds_by_group. One legend entry (a proxy artist, since surfaces cannot be in a legend) per
@@ -2743,11 +2750,9 @@ def _combine_groups(combine_groups: bool, legend_position: str | None, pds_by_gr
                 if ((i == 0 and group_name.lower() != enb.analysis.Analyzer.global_group_name.lower())
                         or len(sorted_group_names) > 1):
                     try:
-                        pds_by_group_name[group_name][0].label = \
-                            y_labels_by_group_name[group_name] \
-                                if y_labels_by_group_name \
-                                   and group_name in y_labels_by_group_name \
-                                else group_name
+                        pds_by_group_name[group_name][0].label = _legend_label(
+                            y_labels_by_group_name[group_name]
+                            if y_labels_by_group_name and group_name in y_labels_by_group_name else group_name)
                         pds_by_group_name[group_name][0].legend_position = \
                             legend_position
                     except IndexError:
