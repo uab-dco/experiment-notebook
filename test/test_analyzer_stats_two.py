@@ -255,6 +255,22 @@ class TwoStatsTest(AnalyzerStatsTest):
                 self.assertGreater(jobs[0].config.y_max, max(expected["b"]) - 1e-9)
                 self.draw(jobs)
 
+    def test_line_reference_group_needs_the_same_x(self):
+        df = pd.DataFrame(dict(x=[1.0, 2.0, 1.01, 2.0], y=[1.0, 2, 3, 4], g=list("aabb")))
+        with self.assertRaisesRegex(ValueError, "no row with 'x' = .*1.01"):
+            self.analyze(df.x, df.y, "line", g=df.g, group_by="g", reference_group="a")
+        with self.assertRaisesRegex(ValueError, "no row with 'x' = .*1.01"):
+            self.declared(Line("x", "y", group_by="g", baseline="a"), df)
+        # The x of the reference group that other groups lack are fine
+        self.analyze([1, 2, 1], [1, 2, 3], "line", g=list("aab"), group_by="g", reference_group="a")
+
+    def test_line_reference_group_with_rows_without_x(self):
+        """A row without x has no baseline: it is not in the statistics of the differences."""
+        x, y, g = [1, NAN, 1, NAN, 2, 2], [1.0, 50, 4, 60, 10, 15], list("aabbab")
+        summary_df = self.analyze(x, y, "line", g=g, group_by="g", reference_group="a")[0]
+        for _, row in summary_df.iterrows():
+            self.assertStatistics({"a": [0, 0], "b": [3, 5]}[row.group_label], row, "y", row.group_label)
+
     def test_reference_group_errors(self):
         for name, kwargs in {"unknown group": dict(g=["a", "b"], group_by="g", reference_group="z"),
                              "no group_by": dict(g=["a", "b"], reference_group="a")}.items():

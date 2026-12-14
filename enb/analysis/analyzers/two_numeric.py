@@ -584,7 +584,10 @@ class TwoNumericSummary(ScalarNumericSummary):
                     if pd.api.types.is_integer_dtype(self.reference_df[y_column]):
                         self.reference_df[y_column] = self.reference_df[y_column].astype(float)
 
-                    for x_value in group_df[x_column].unique():
+                    # A row without x has no baseline to be compared with
+                    self.reference_df.loc[self.reference_df[x_column].isna(), y_column] = np.nan
+
+                    for x_value in group_df[x_column].dropna().unique():
                         reference_filtered_df = group_df.loc[group_df[x_column] == x_value]
                         reference_filtered_df = reference_filtered_df.loc[
                             reference_filtered_df[y_column].notna()
@@ -596,10 +599,16 @@ class TwoNumericSummary(ScalarNumericSummary):
                 warning_shown = False
                 for target_group_label, target_group_df in self.split_groups():
                     for y_column, x_column in processed_y_to_x_columns.items():
-                        for x_value in target_group_df[x_column].unique():
+                        for x_value in target_group_df[x_column].dropna().unique():
                             target_filtered_df = target_group_df[
                                 target_group_df[x_column] == x_value].notna()
                             target_count = len(target_filtered_df)
+                            if (x_column, x_value) not in reference_count_by_xvalue:
+                                raise ValueError(
+                                    f"The reference group {self.reference_group!r} has no row with {x_column!r} = "
+                                    f"{x_value!r}, which group {target_group_label!r} has. With a baseline, each x of "
+                                    f"every group of a line must also be an x of the reference group, exactly (e.g. "
+                                    f"round the values of {x_column!r} first).")
                             if not warning_shown and target_count != reference_count_by_xvalue[
                                 (x_column, x_value)]:
                                 enb.logger.warn(

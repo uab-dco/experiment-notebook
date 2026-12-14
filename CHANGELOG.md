@@ -44,6 +44,10 @@
 - **Fix (`baseline=` with infinite values):** an infinite value in the reference group made its mean infinite, so a
   `Scatter` with a baseline had all its differences NaN and its y axis from 0 to 0, and a `Line` lost the points at that
   x. The baseline is now the mean of the finite values of the reference group.
+- **Fix (`enb.analysis.Line` with `baseline=` and x values that are not those of the reference group):** an x that the
+  reference group does not have (e.g. 1.01 when it has 1.0) raised a `KeyError`; it is now a `ValueError` that says which
+  x of which group is missing. Rows without x, which have no baseline, are no longer counted in the statistics of the
+  differences with their original y.
 - **Fix (legend of labeled extra elements):** the entry of a labeled `HorizontalLine`, `VerticalLine`, etc. in `extra=` now
   goes after the groups (before, it was listed between the first and the second one), and it is in the shared legend of
   `facet_by` and `enb.analysis.Grid` (before, each panel drew a legend of its own over its title, and the shared legend
