@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import dataclasses
 import os
 import typing
+import numpy as np
 import pandas as pd
 from enb.tables import clean_column_name
 import enb
@@ -86,6 +87,11 @@ def write_latex_table(full_df: pd.DataFrame, group_by: str, columns: Iterable[La
     names = [n for n in names if n in groups]
 
     def cell(group: pd.DataFrame, col: LatexColumn) -> str:
+        # Infinite values give infinite or nan statistics (e.g. the deviation), not an error
+        with np.errstate(invalid="ignore"):
+            return statistic_text(group, col)
+
+    def statistic_text(group: pd.DataFrame, col: LatexColumn) -> str:
         data = group[col.column]
         if col.statistic == "range":
             low, high = _latex_value(data.min(), col.format), _latex_value(data.max(), col.format)

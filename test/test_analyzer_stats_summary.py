@@ -84,7 +84,8 @@ class SummaryStatsTest(AnalyzerStatsTest):
 
     def test_latex_table_without_finite_values_or_with_one(self):
         """Unlike the analyzers, the deviation of one row is nan and infinite values are not left out."""
-        found = self.latex(pd.DataFrame(dict(v=[4.0, NAN, NAN, INF, 1.0], g=list("abbcc"))))
+        with np.errstate(all="raise"):  # as enb sets it
+            found = self.latex(pd.DataFrame(dict(v=[4.0, NAN, NAN, INF, 1.0], g=list("abbcc"))))
         self.assertEqual(("4.0000", "nan", "4.0000"), (found["a"]["mean"], found["a"]["std"], found["a"]["range"]))
         self.assertEqual(("nan", "0.0000", "nan"), (found["b"]["mean"], found["b"]["sum"], found["b"]["range"]))
         self.assertEqual(("inf", "1.0000", "inf"), (found["c"]["mean"], found["c"]["min"], found["c"]["max"]))

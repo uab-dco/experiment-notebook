@@ -21,6 +21,9 @@
   plots of one numeric column do.
 - **Fix (`sort_by_average` with numeric groups):** horizontal bars and boxplots of groups whose names are numbers (e.g.
   `group_by` a column of integers) failed with a `KeyError` when `sort_by_average` was True.
+- **Fix (`enb.analysis.write_latex_table` with infinite values):** a group with infinite values raised a
+  `FloatingPointError` (it only worked if a boxplot had been drawn before in the same process). The statistics that are
+  infinite or undefined are now written as `inf` or `nan`.
 - **Fix (legend of labeled extra elements):** the entry of a labeled `HorizontalLine`, `VerticalLine`, etc. in `extra=` now
   goes after the groups (before, it was listed between the first and the second one), and it is in the shared legend of
   `facet_by` and `enb.analysis.Grid` (before, each panel drew a legend of its own over its title, and the shared legend
