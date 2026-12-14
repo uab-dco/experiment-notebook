@@ -239,6 +239,31 @@ class CellStatsTest(AnalyzerStatsTest):
         self.assertEqual((2, 3), matrix.matrix_values.shape)
         self.draw(jobs)
 
+    def test_infinite_values_are_left_out(self):
+        cells = [{"a": 1.0, "b": INF}, {"a": 3.0, "b": -INF}, {"a": INF}]
+        summary_df, jobs = self.analyze(MeanBars("v"), v=cells)
+        self.assertRows({"a": 2}, summary_df)
+        self.assertNumbers([2], self.plds(jobs)[0].y_values)
+        self.draw(jobs)
+        self.draw(self.analyze(MeanBars("v"), v=[[INF], [-INF]])[1])
+
+        cells = [{("a", "x"): 1.0, ("b", "y"): INF}, {("a", "x"): INF, ("a", "y"): 2.0}]
+        summary_df, jobs = self.analyze(Colormap("v"), v=cells)
+        self.assertRows({("a", "x"): 1, ("a", "y"): 2}, summary_df)
+        matrix, = self.plds(jobs)
+        self.assertNumbers([1, 2, NAN, NAN], np.ravel(matrix.matrix_values))
+        self.assertEqual((1, 2), (matrix.vmin, matrix.vmax))
+        self.draw(jobs)
+        self.draw(self.analyze(Colormap("v"), v=[{("a", "x"): INF}])[1])
+
+        summary_df, jobs = self.analyze(Histogram("v", mode="counts", show="sum", style="heatmap"),
+                                        v=[{"o": {"a": INF, "b": 1}}, {"o": {"b": 2}}])
+        self.assertRows({("a", "o"): 0, ("b", "o"): 3}, summary_df)
+        self.draw(jobs)
+        summary_df, jobs = self.analyze(CDF("v", mode="counts"), v=[{1: INF, 2: 1, 3: 3}])
+        self.assertRows({2.0: 0.25, 3.0: 1.0}, summary_df)
+        self.draw(jobs)
+
     def test_refused_types(self):
         refused = {
             "mean bars of text": (MeanBars("v"), [["a"], ["b"]]),

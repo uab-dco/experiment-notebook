@@ -401,7 +401,7 @@ class CellValueAnalyzer(Analyzer):
         order = self._input_order
         layout.update(x_axis=_axis_of([k[0] for k, _ in pairs], order, "x keys"),
                       y_axis=_axis_of([k[1] for k, _ in pairs], order, "y keys"))
-        values = [np.mean(v) for _, v in self._colormap_values(df, column).items()]
+        values = [np.mean(v) for _, v in self._colormap_values(df, column).items()] or [0.0]
         layout.update(vmin=float(min(values)), vmax=float(max(values)))
 
     @staticmethod
@@ -409,7 +409,8 @@ class CellValueAnalyzer(Analyzer):
         found = collections.defaultdict(list)
         for cell in df[column]:
             for key, value in _items(cell):
-                found[key].append(float(value))
+                if np.isfinite(value):
+                    found[key].append(float(value))
         return found
 
     # -- the analysis of one dataframe (the whole one, or that of a panel) ----------------------------------------
@@ -646,7 +647,8 @@ class CellValueAnalyzer(Analyzer):
             found = collections.defaultdict(list)
             for cell in group_df[column]:
                 for key, value in _items(cell):
-                    found[x_axis.position(key)].append(float(value))
+                    if np.isfinite(value):  # as in the other plots, infinite values are left out
+                        found[x_axis.position(key)].append(float(value))
             means[name] = {position: float(np.mean(values)) for position, values in found.items()}
             for position in sorted(found):
                 figure.row(name, x_axis.names[x_axis.positions.index(position)], None, means[name][position])
@@ -661,7 +663,7 @@ class CellValueAnalyzer(Analyzer):
             pds[name] = [draw.BarData(x_values=[p + offset for p in positions], y_values=values,
                                       value_labels=texts, extra_kwargs=dict(width=width))]
         everything = [v for m in means.values() for v in m.values()]
-        low, high = min(0.0, *everything), max(0.0, *everything)
+        low, high = min([0.0, *everything]), max([0.0, *everything])
         if boolean:
             high = max(high, 1.0)
         span = (high - low) or 1.0
@@ -748,7 +750,8 @@ class CellValueAnalyzer(Analyzer):
             for cell in cells:
                 for outer, inner in _items(cell):
                     for key, count in _items(inner):
-                        matrix[series[_label(outer)], position(key)] += count
+                        if np.isfinite(count):
+                            matrix[series[_label(outer)], position(key)] += count
         else:
             found = collections.defaultdict(list)
             for cell in cells:
@@ -915,7 +918,8 @@ class CellValueAnalyzer(Analyzer):
             for cell in group_df[column]:
                 if layout["counting"] == DICT:
                     for value, count in _items(cell):
-                        weights[float(value)] += count
+                        if np.isfinite(count):
+                            weights[float(value)] += count
                 else:
                     for _, value in _items(cell):
                         weights[float(value)] += 1

@@ -84,6 +84,9 @@
   floats) were added into one of them, leaving the other at 0.
 - **Fix (`bin_width=` of histograms of lists):** values that differ only by rounding (e.g. 0.3 and 0.1 + 0.2) made a
   histogram without any bin. There is now at least one.
+- **Fix (infinite values in lists and dictionaries):** `enb.analysis.MeanBars` and `Colormap` failed with a
+  `FloatingPointError` when drawing infinite values, as did `Histogram` of dictionaries of dictionaries and `CDF` of counts
+  with an infinite count. They are now left out, as in the histograms, boxplots and CDF of values.
 - **Fix (legend of labeled extra elements):** the entry of a labeled `HorizontalLine`, `VerticalLine`, etc. in `extra=` now
   goes after the groups (before, it was listed between the first and the second one), and it is in the shared legend of
   `facet_by` and `enb.analysis.Grid` (before, each panel drew a legend of its own over its title, and the shared legend
