@@ -11,6 +11,8 @@ rows are admitted one at a time:
 - It waits while the available RAM of the node, minus what it is expected to need and what the running rows are still
   expected to allocate, is under the floor (a fraction of the RAM, see :func:`floor_fraction`). Each running row writes
   in its file the peak of its memory so far, so what it has not allocated yet is kept free for it.
+- A machine with a `ram_floor` in the cluster CSV uses that floor instead (see :func:`_request_in_this_node`), of its
+  own RAM: see :func:`_machine_headroom`.
 - What a row needs is estimated like with the local pool (:class:`enb.tables._ram_budget.MemoryModel`) from the rows
   that finished in the node, and from the peaks of the running ones of its kind.
 - A row of a kind (and input size) that no finished row had is not known well: no other one starts until
@@ -102,6 +104,24 @@ def floor_fraction(ram_fraction: float) -> float | None:
     return max(0.0, 1.0 - ram_fraction)
 
 
+def machine_floors() -> dict[str, float]:
+    """The floors of the machines that have their own (the `ram_floor` column of the cluster CSV): a dict node_ip ->
+    fraction of the RAM, empty if there are none or the `ram_gate` option is False. They do not depend on
+    `ram_fraction`, nor on the `ram_gate_floor` option."""
+    return enb.parallel._ray.cluster_ram_floors() if options.ram_gate else {}
+
+
+def _request_in_this_node(request: dict[str, Any]) -> dict[str, Any] | None:
+    """The request of a row (see `Ticket`) with the floor of the node where this process runs: that of its
+    `machine_floors`, if it has one, else the one of the run. None if the row is not held back here."""
+    floors = request.get("machine_floors")
+    if floors:
+        node = enb.parallel._ray.worker_node()
+        if node and node[1] in floors:
+            return dict(request, floor=floors[node[1]], of_machine=True)
+    return request if request["floor"] is not None else None
+
+
 def run_token() -> str:
     """A name for this run of the head: what nodes learn about its rows is not used by other runs."""
     token = sys.__dict__.get(RUN_ATTRIBUTE)
@@ -121,6 +141,19 @@ def _node_memory() -> tuple[int, int]:
     meter = _ram_budget.MemoryMeter()
     total = meter.host_total if meter.cgroup_limit is None else min(meter.host_total, meter.cgroup_limit)
     return _ram_budget.available_ram_bytes(), total
+
+
+def _machine_headroom(floor: float) -> float:
+    """Bytes that rows may still take in this machine so that `floor` (the `ram_floor` of the cluster CSV) of its RAM
+    stays available. The RAM and what is available are those of the machine, also in a container (its /proc/meminfo
+    is that of the machine). A container with a memory limit must also stay under it (CGROUP_TARGET_FRACTION of it,
+    like the rows of the local pool), or it would swap with RAM free in the machine."""
+    meter = _ram_budget.MemoryMeter()
+    headroom = meter.host_available() - floor * meter.host_total
+    if meter.cgroup_limit is not None:
+        margin = (1 - _ram_budget.CGROUP_TARGET_FRACTION) * meter.cgroup_limit
+        headroom = min(headroom, _ram_budget.available_ram_bytes() - margin)
+    return headroom
 
 
 def _shm_usage() -> tuple[int, int] | None:
@@ -249,7 +282,8 @@ class Ticket:
         """
         :param request: dict with `floor` (see `floor_fraction`), `run` (see `run_token`), `kind` (the kind of row,
           see :meth:`enb.tables.Table.row_ram_key`), `size` (bytes of its input) and `min_scale` (the `min_ram_scale`
-          of its table).
+          of its table). With `of_machine` True, the floor is the `ram_floor` of the machine (see
+          `_machine_headroom`).
         """
         self.request = request
         self.folder = folder or gate_folder()
@@ -338,8 +372,12 @@ class Ticket:
             # only: a running one that reached what its kind needed has nothing more to take
             expected = needed + sum(max(0.0, need / _ram_budget.ESTIMATE_MARGIN - row["peak"])
                                     for row, need, _ in rows)
-        available, total = _node_memory()
-        if available - expected < floor * total:
+        if self.request.get("of_machine"):
+            headroom = _machine_headroom(floor)
+        else:
+            available, total = _node_memory()
+            headroom = available - floor * total
+        if expected > headroom:
             return "memory"
         return None
 
@@ -424,9 +462,12 @@ def _wait_for_turn(request: dict[str, Any]) -> Ticket:
 @contextlib.contextmanager
 def admitted(request: dict[str, Any] | None) -> Iterator[Ticket | None]:
     """Run the block (the computation of a row, in its worker) once the row may start in this node (see the module).
-    With a None request, or if the files of the gate cannot be used, it starts at once and None is yielded. Raise
-    RowDeferred, without running the block, if the row waited as long as it may."""
+    With a None request, in a node that does not hold it back (see `_request_in_this_node`), or if the files of the
+    gate cannot be used, it starts at once and None is yielded. Raise RowDeferred, without running the block, if the
+    row waited as long as it may."""
     ticket = None
+    if request is not None:
+        request = _request_in_this_node(request)
     if request is not None:
         try:
             ticket = _wait_for_turn(request)
@@ -483,7 +524,7 @@ def wait_for_rows(row_ids: Sequence, restart: Callable[[int, int, str | None], A
             if not told:
                 told = True
                 enb.logger.verbose("Rows are waiting for memory in their nodes (see the ram_gate and ram_gate_floor "
-                                   "options).")
+                                   "options, and the ram_floor column of the cluster CSV).")
             if free_cpus is None:
                 free_cpus = {node["node_id"]: node["cpus"] - node["running"]
                              for node in enb.parallel._ray.nodes_snapshot() or []}

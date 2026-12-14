@@ -98,6 +98,10 @@ that you can start the run from any of them. Lines starting with ``#`` are comme
    * - ``image_source``
      - Optional. How the node gets the project image. ``send`` or empty: the head sends its own.
        ``build``: the node builds it (see `Building the image in the node`_). It cannot be combined with ``image``.
+   * - ``ram_floor``
+     - Optional. The fraction of the RAM of that computer (the head too) that is kept free: at least 0 and less than
+       1, e.g. ``0.15``. One more row only starts there while that much stays available, also if ``ram_fraction`` is 0
+       (see :ref:`ram_floor`). Empty: what the options say. An invalid value stops ``enb run`` at startup.
 
 **Which row is the head?** The one whose ``node_ip`` is an address of one of the network interfaces of the computer that
 runs ``enb run``. If no row matches, or more than one, ``enb run`` stops and says so. The head advertises its
@@ -108,14 +112,14 @@ A complete example, for three computers (replace the names and addresses by your
 .. code-block:: text
 
     # One row per computer, the head included. The same file in every computer.
-    address,node_ip,cpu_limit,datasets,image,engine
-    node1,10.0.0.1,8,,,
-    node2,10.0.0.2,16,"mhdc|aviris",,podman
-    node3,10.0.0.3,,,,docker
+    address,node_ip,cpu_limit,datasets,image,engine,ram_floor
+    node1,10.0.0.1,8,,,,0.2
+    node2,10.0.0.2,16,"mhdc|aviris",,podman,
+    node3,10.0.0.3,,,,docker,0.1
 
 Run from ``node1`` (whose address is ``10.0.0.1``), the head runs every entry with at most 8 CPUs, ``node2`` runs only
 the entries whose path matches ``mhdc`` or ``aviris`` with 16 CPUs, and ``node3`` runs everything with all its CPUs and
-docker. Run from ``node2``, the same file makes ``node2`` the head.
+docker. ``node1`` keeps 20% of its RAM free and ``node3`` 10%. Run from ``node2``, the same file makes ``node2`` the head.
 
 You can get a template with:
 
@@ -178,7 +182,8 @@ Memory of the nodes
 +++++++++++++++++++
 
 The rows of a node wait while its memory is low, so that a computer with many CPUs and little RAM does not run out of
-it (see :ref:`ram_gate`, also for the ``ram_gate_floor`` and ``ram_gate`` options).
+it (see :ref:`ram_gate`, also for the ``ram_gate_floor`` and ``ram_gate`` options). The ``ram_floor`` column gives a
+computer a margin of its own, e.g., a larger one for a head that is also in use for other things.
 
 Missing nodes
 +++++++++++++
@@ -227,8 +232,9 @@ The states are:
 Failed rows
 +++++++++++
 
-A row fails when a column function raises an exception (or does not set its value), or when it is lost more than 3
-times within 12 hours. This is so with and without a cluster:
+A row fails when a column function raises an exception (or does not set its value), when a value has the wrong type
+for its column (see :ref:`sec_column_types`), or when it is lost more than 3 times within 12 hours. This is so with
+and without a cluster:
 
 - The other rows are computed, in all chunks, and every good row is saved.
 - The stage goes on computing its tables, but makes **no plots and no summaries** (their data would be incomplete and
@@ -236,8 +242,22 @@ times within 12 hours. This is so with and without a cluster:
 - The script ends with the list of failed rows and a failing exit status, so ``enb run`` stops before the next stage.
 - Running again computes only the failed rows.
 
-Note that a table computed from another one that has failed rows (e.g., one that averages it) is computed from the
-rows that there are: compute it again (``-f``) once the failed rows are fixed.
+A table that takes its input from a table with failed rows is not computed either: ``get_df`` returns an empty
+DataFrame, nothing is stored, and the end of the script lists those tables. Other tables are computed as usual. |enb|
+knows where an input comes from when it is:
+
+- the DataFrame that ``get_df`` or ``load_saved_df`` returned, or what pandas derives from it keeping its
+  ``attrs``: a selection of rows or columns, a column (``df["x"]``), a copy. This covers ``enb.SummaryTable(df)``,
+  ``dataset=`` and ``target_indices=`` (also the ``files`` of experiments);
+- the index of that DataFrame itself (``dataset=df.index``);
+- the file properties of an experiment, or the original properties of a ``FileVersionTable``: the rows of the files
+  that failed there fail too.
+
+It does **not** know it if the script builds the input in another way (``list(df.index)``, ``df[df.x > 0].index``,
+``df["x"].unique()``, a ``merge`` or ``groupby`` may also lose the mark), if a column function reads another table,
+or in a later run or another script that reads what is stored. Such a table is computed from the rows that there are:
+the end of the script lists the tables computed after the first failure, and you should compute again (``-f``) the
+ones that depend on an incomplete one. A script can ask ``enb.tables.has_failed_rows()``.
 
 Failures and stopping
 +++++++++++++++++++++

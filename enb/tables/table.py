@@ -258,10 +258,14 @@ class _GivenInputs:
     """The inputs of a table whose `dataset=` is a plain collection of values (e.g. `range(2, 100)`)."""
 
     def __init__(self, values: Iterable) -> None:
+        # The incomplete tables that the values come from, if enb can tell
+        self.sources = enb.tables._failures.incomplete_sources(values)
         self.values = list(values)
 
     def files(self) -> list:
         """The inputs, under the name that enb.Dataset uses."""
+        if self.sources:
+            return enb.tables._failures.IncompleteInputs(self.values, self.sources)
         return list(self.values)
 
 
@@ -571,6 +575,7 @@ def with_persistence_scope(fun: F) -> F:
         try:
             if _persistence_scope_depths[key] == 1:
                 self.__dict__.pop("_cohort_cache", None)  # the cohorts are read again in every run
+                self.__dict__.pop("_column_types", None)
                 self._forget_key_lookups()
                 enb.tables._storage.install_sigterm_exit()
             result = fun(self, *args, **kwargs)
@@ -583,6 +588,7 @@ def with_persistence_scope(fun: F) -> F:
             if _persistence_scope_depths[key] <= 0:
                 _persistence_scope_depths.pop(key, None)
                 self.__dict__.pop("_cohort_cache", None)
+                self.__dict__.pop("_column_types", None)
                 self._forget_key_lookups()
 
     return wrapper
@@ -755,6 +761,7 @@ class Table(metaclass=MetaTable):
         state.pop("_cohort_cache", None)
         state.pop("_raw_keys", None)
         state.pop("_resolved_locs", None)
+        state.pop("_column_types", None)
         return state
 
     # Row keys. A row is identified by the values of its key fields (self.indices). In the persistence, they are
@@ -1287,9 +1294,11 @@ class Table(metaclass=MetaTable):
           accepted form (ValueError otherwise). If False (default), the behavior
           is the one described above.
         :return: a DataFrame instance containing the requested data. A row that fails (a column function raises or
-          does not set its value) does not stop the others: it is not in the returned DataFrame, it is listed when
-          the script ends (which then fails) and no plots nor summaries are made (see
-          :func:`enb.tables.failed_rows`). A later run computes only those rows.
+          does not set its value, or a value has the wrong type for its column) does not stop the others: it is not in
+          the returned DataFrame, it is listed when the script ends (which then fails) and no plots nor summaries are
+          made (see :func:`enb.tables.failed_rows`). A later run computes only those rows. If `target_indices` (or the
+          `dataset=` of the table) come from the DataFrame of a table with failed rows, nothing is computed and an
+          empty DataFrame is returned.
         :raises: CorruptedTableError, when an error is encountered processing the data.
         """
         if all:
@@ -1299,7 +1308,16 @@ class Table(metaclass=MetaTable):
                 raise ValueError(f"{self.__class__.__name__}.get_df(all=True) requires an explicit fill=False.")
             self._was_get_df_called = True
             loaded_df = self._load_rows(target_locs=None)
-            return self._with_key_index(loaded_df, self._stored_keys(loaded_df))
+            return self._mark_if_failed(self._with_key_index(loaded_df, self._stored_keys(loaded_df)))
+
+        # Looked at before the inputs are turned into a list
+        sources = enb.tables._failures.incomplete_sources(target_indices)
+        inputs = None  # those of the table, if they were already asked for
+        if target_indices is None and enb.tables._failures.has_failed_rows():
+            inputs = self.get_all_input_indices(ext=self.dataset_files_extension)
+            sources = enb.tables._failures.incomplete_sources(inputs)
+        if sources and (overwrite or (fill if fill is not None else not options.no_new_results)):
+            return self._not_computed(sources)
 
         if target_indices is not None:
             target_indices = self._canonicalize_indices(target_indices)
@@ -1331,7 +1349,8 @@ class Table(metaclass=MetaTable):
 
         # Use the provided target indices or discover automatically from the dataset folder
         if target_indices is None:
-            target_indices = self._canonicalize_indices(self.get_all_input_indices(ext=self.dataset_files_extension))
+            target_indices = self._canonicalize_indices(
+                inputs if inputs is not None else self.get_all_input_indices(ext=self.dataset_files_extension))
 
         if not target_indices:
             enb.logger.error(f"No target indices (data samples) "
@@ -1355,6 +1374,7 @@ class Table(metaclass=MetaTable):
         negative_chunk_size = chunk_size is not None and chunk_size < 0
         fixed_size, adaptive = resolve_chunking(chunk_size, warn=progress_tracker is None)
         chunk_count = 0
+        self._begin_column_types(target_indices, overwrite)
 
         # Split in chunks and add/update the persistent storage
         df = None
@@ -1460,7 +1480,10 @@ class Table(metaclass=MetaTable):
                 f"Retrieved unfilled dataframe with {len(df)} rows.")
 
         key_of_loc = dict(zip(self._stored_locs(target_indices), target_indices))
-        return self._with_key_index(df, [key_of_loc[loc] for loc in df.index])
+        df = self._with_key_index(df, [key_of_loc[loc] for loc in df.index])
+        if self._failed_count(target_indices):
+            sources = (type(self).__name__,) + sources
+        return enb.tables._failures.mark_incomplete(df, tuple(dict.fromkeys(sources))) if sources else df
 
     @with_persistence_scope
     def fill(self, target_indices: Iterable | None = None, overwrite: bool | int | None = None,
@@ -1483,6 +1506,39 @@ class Table(metaclass=MetaTable):
             self.get_df(**arguments)
         finally:
             self._fill_only = False
+
+    def _not_computed(self, sources: tuple) -> pd.DataFrame | None:
+        """The result of a get_df call that computes nothing because its input comes from tables with failed rows."""
+        self._was_get_df_called = True
+        enb.tables._failures.note_not_computed(self, sources)
+        if self._fill_only:
+            return None
+        columns = getattr(self, "joined_column_to_properties", self.column_to_properties)
+        return enb.tables._failures.mark_incomplete(pd.DataFrame(columns=list(columns)), sources)
+
+    def _mark_if_failed(self, df: pd.DataFrame, keys: Sequence | None = None) -> pd.DataFrame:
+        """Mark df (stored rows of this table) as incomplete if rows of the table (of those keys, if given) failed."""
+        if not enb.tables._failures.has_failed_rows():
+            return df
+        failed = self._failed_count(self._canonicalize_indices(keys)) if keys is not None \
+            else type(self).__name__ in enb.tables._failures.failed_tables()
+        return enb.tables._failures.mark_incomplete(df, (type(self).__name__,)) if failed else df
+
+    def _begin_column_types(self, target_indices: Sequence, overwrite: bool | int | None) -> None:
+        """Set the indices of the whole get_df call, which the types of the columns are decided for (see
+        enb.tables._column_types). Ignored if already set (by an outer get_df, e.g. that of an experiment)."""
+        self.__dict__.setdefault("_column_types", [target_indices, overwrite, None])
+
+    def _column_types_of(self, target_indices: Sequence,
+                         overwrite: bool | int | None) -> enb.tables._column_types.ColumnTypes:
+        """The column types of the current get_df call, read from the persistence the first time: before anything is
+        stored by the call."""
+        state = self.__dict__.get("_column_types")
+        if state is None:  # not called through get_df
+            return enb.tables._column_types.ColumnTypes(self, target_indices, overwrite)
+        if state[2] is None:
+            state[2] = enb.tables._column_types.ColumnTypes(self, state[0], state[1])
+        return state[2]
 
     def _failed_count(self, target_indices: Sequence) -> int:
         """How many of the rows of these indices failed (see enb.tables.failed_rows)."""
@@ -1588,6 +1644,8 @@ class Table(metaclass=MetaTable):
             indices_to_compute = [index for index in indices_to_compute
                                   if not enb.tables._failures.is_failed(self, self._loc_of(index))]
             computed_count = len(indices_to_compute)
+            if computed_count:
+                enb.tables._failures.note_computation(self)
         if progress_tracker:
             progress_tracker.update_chunk_stored_rows(len(target_indices) - computed_count)
 
@@ -1685,6 +1743,7 @@ class Table(metaclass=MetaTable):
         """
         if isinstance(keys, (str, bytes)):
             raise TypeError(f"keys must be a list of key values, not {keys!r}")
+        keys = None if keys is None else list(keys)  # read twice
         selected_columns = None
         if columns is not None:
             selected_columns = [columns] if isinstance(columns, str) else list(dict.fromkeys(columns))
@@ -1706,7 +1765,7 @@ class Table(metaclass=MetaTable):
         loaded_df = self._load_rows(target_locs=target_locs, csv_support_path=csv_support_path,
                                     run_sanity_checks=run_sanity_checks, missing_column_list=missing_column_list,
                                     columns=selected_columns)
-        return self._with_key_index(loaded_df, self._stored_keys(loaded_df))
+        return self._mark_if_failed(self._with_key_index(loaded_df, self._stored_keys(loaded_df)), keys)
 
     def _load_rows(self, target_locs: list[str] | None, csv_support_path: str | None = None,
                    run_sanity_checks: bool = False, missing_column_list: list[str] | None = None,
@@ -1885,7 +1944,8 @@ class Table(metaclass=MetaTable):
           (i.e., following this class' column defintion). Each row corresponds to
           one element in target_indices, maintaining the same order.
 
-        Rows for which a column-setting function crashes or fails to set a value are not in the returned DataFrame:
+        Rows for which a column-setting function crashes or fails to set a value, or with a value of the wrong type for
+        its column (see :mod:`enb.tables._column_types`), are not in the returned DataFrame:
         they are noted as failed (see :func:`enb.tables.failed_rows`), and the other rows are computed. A row whose
         machine or worker process died is computed again, up to 3 times in 12 hours.
 
@@ -1896,6 +1956,10 @@ class Table(metaclass=MetaTable):
         # pylint: disable=too-many-arguments
         # Taken now: it must not be part of the table that is serialized for the workers
         store_partial = self.__dict__.pop("_store_partial", None)
+        # Read before anything is stored
+        row_types = enb.tables._column_types.RowTypes(
+            types=self._column_types_of(target_indices, overwrite), total=len(target_indices), loaded_df=target_df,
+            overwrite=overwrite, private_index_column=self.private_index_column)
         # Get a list of all (column, fun) tuples,
         # where fun is the function that sets column for a given row
         try:
@@ -1981,6 +2045,7 @@ class Table(metaclass=MetaTable):
             saver = None
             if store_partial is not None:
                 def store_results(results: list) -> None:
+                    results = row_types.savable(results)
                     if results:
                         if progress_tracker:
                             with progress_tracker.activity("saving", f"{len(results)} rows to persistence"):
@@ -2099,6 +2164,8 @@ class Table(metaclass=MetaTable):
                 except OSError:
                     pass
 
+        computed_series = row_types.check(computed_series)
+
         # The rows that failed are noted (they make the script end with a failure), and only the others returned
         failures = [(self._loc_of(index), index, result) for index, result in zip(target_indices, computed_series)
                     if isinstance(result, Exception)]
@@ -2149,12 +2216,16 @@ class Table(metaclass=MetaTable):
         """With ray, return what the node of each row needs to know to hold it back while its memory is low (see
         :func:`enb.tables._ram_gate.admitted`), or None for rows that start at once. The rows of a table that is
         computed within a row are not held back: that row waits for them."""
-        floor = None if enb.parallel._ray.is_parallel_process() \
-            else enb.tables._ram_gate.floor_fraction(self.ram_fraction)
-        if floor is None:
+        floor, machine_floors = None, {}
+        if not enb.parallel._ray.is_parallel_process():
+            floor = enb.tables._ram_gate.floor_fraction(self.ram_fraction)
+            machine_floors = enb.tables._ram_gate.machine_floors()
+        if floor is None and not machine_floors:
             return [None] * len(indices)
         run = enb.tables._ram_gate.run_token()
-        requests = [dict(floor=floor, run=run, kind=f"{self.__class__.__name__}:{self.row_ram_key(index)}",
+        # Which machine will compute a row is not known here: it takes the floor of its own (see admitted)
+        common = dict(floor=floor, run=run, **(dict(machine_floors=machine_floors) if machine_floors else {}))
+        requests = [dict(common, kind=f"{self.__class__.__name__}:{self.row_ram_key(index)}",
                          size=self.row_input_bytes(index), min_scale=self.min_ram_scale)
                     for index in indices]
         self.__dict__.pop("_input_size_cache", None)  # not part of the table that workers receive
@@ -2477,9 +2548,11 @@ class Table(metaclass=MetaTable):
         fresh = [c for c in columns[:len(columns) - len(kept_columns)]
                  if overwrite or c not in stored_columns or nulls.get(c, 0) >= row_count]
         fingerprints = enb.tables._fingerprints.column_fingerprints(self, fresh)
+        types = (self.__dict__.get("_column_types") or (None, None, None))[2]
+        value_types = {c: name for c, (name, _) in types.decided.items()} if types is not None else None
         with enb.logger.debug_context(
                 msg=f"Storing {len(computed_df)} entries into {store.folder}", msg_after=" stored"):
-            store.commit(columns=columns, fingerprints=fingerprints,
+            store.commit(columns=columns, fingerprints=fingerprints, value_types=value_types,
                          updates=self._persistence_df_to_store_ready(computed_df[is_update]),
                          appends=self._persistence_df_to_store_ready(computed_df[~is_update]),
                          forced_kinds=forced_kinds, nan_columns=nan_columns)
@@ -2781,7 +2854,8 @@ class SummaryTable(Table):
         """
         # pylint: disable=arguments-differ
         if enb.tables._failures.skip_outputs():  # a summary of incomplete data would be misleading
-            return pd.DataFrame(columns=list(self.column_to_properties))
+            return enb.tables._failures.mark_incomplete(pd.DataFrame(columns=list(self.column_to_properties)),
+                                                        enb.tables._failures.failed_tables())
         if hasattr(self, "label_to_df"):
             raise RuntimeError(
                 "self.label_to_df should not be defined externally")

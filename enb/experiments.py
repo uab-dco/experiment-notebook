@@ -226,6 +226,8 @@ class Experiment(enb.tables.Table):
                 raise ValueError("Give the input files as dataset or as dataset_paths, not both.")
             dataset_paths = dataset
         self._dataset_given = dataset_paths if hasattr(dataset_paths, "files") else None
+        # Looked at before the paths are turned into a list: the incomplete tables that they come from, if known
+        self._input_sources = enb.tables._failures.incomplete_sources(dataset_paths)
         if dataset_paths is not None:
             if hasattr(dataset_paths, "files"):  # an enb.Dataset or one of its cohorts
                 dataset_paths = dataset_paths.files()
@@ -259,7 +261,9 @@ class Experiment(enb.tables.Table):
 
         enb.logger.debug(f"[{self.__class__.__name__}] ", end="")
         enb.logger.info(f"Obtaining dataset properties table for {self.__class__.__name__}...")
-        if enb._stages.is_check_mode():
+        if self._input_sources:  # the file properties are not computed either (get_df tells so)
+            self.dataset_table_df = pd.DataFrame(columns=list(self.dataset_info_table.column_to_properties))
+        elif enb._stages.is_check_mode():
             # `enb check` computes nothing: the file properties are not needed to see what the script declares
             self.dataset_table_df = pd.DataFrame(columns=list(self.dataset_info_table.column_to_properties))
         else:
@@ -333,7 +337,12 @@ class Experiment(enb.tables.Table):
             file_column = self.dataset_info_table.index
             properties_df = self.dataset_info_table.load_saved_df(run_sanity_checks=False)
             properties_df = properties_df[~properties_df.index.duplicated(keep="last")]
-            return self._join_dataset_columns(df, properties_df, file_column)
+            return self._mark_if_failed(self._join_dataset_columns(df, properties_df, file_column))
+
+        # Looked at before the files are turned into a list
+        sources = self._input_sources if files is None else enb.tables._failures.incomplete_sources(files)
+        if sources and (overwrite or (fill if fill is not None else not options.no_new_results)):
+            return self._not_computed(sources)
 
         if files is None:
             files = self.target_file_paths
@@ -353,6 +362,8 @@ class Experiment(enb.tables.Table):
         enb.logger.info(f"Computing {self.__class__.__name__} ({len(self.column_to_properties)} columns)...")
         enb.logger.debug(f"({len(self.tasks)} tasks, {len(target_indices)} indices)")
         self._note_rows_of_failed_files(target_indices)
+        # The types of the columns are those of the whole call, not of each chunk
+        self._begin_column_types(target_indices, overwrite)
 
         # A chunk is the unit of task computation and checkpointing
         fixed_size, adaptive = enb.tables._chunks.resolve_chunking(chunk_size)
@@ -416,6 +427,10 @@ class Experiment(enb.tables.Table):
             return None  # type: ignore[return-value]  # only fill() gets this, and it returns nothing
 
         df = self._join_dataset_columns(df, self.dataset_table_df, self.dataset_info_table.index)
+        if self._failed_count(target_indices):
+            sources = (type(self).__name__,) + sources
+        if sources:
+            enb.tables._failures.mark_incomplete(df, tuple(dict.fromkeys(sources)))
 
         enb.logger.info("")
 

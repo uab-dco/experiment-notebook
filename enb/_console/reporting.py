@@ -821,7 +821,9 @@ def _get_node_monitor_class():
 def merge_nodes(snapshot: list[dict[str, Any]], states: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Return one dict per node of the cluster, the head first and then by name, with what ray knows of each
     (`snapshot`, see enb.parallel._ray.nodes_snapshot) and what `enb run` knows (`states`, see
-    enb.parallel._ray.cluster_node_states). A node that `enb run` started and ray does not have yet is "joining"."""
+    enb.parallel._ray.cluster_node_states). A node that `enb run` started and ray does not have yet is "joining".
+    If the cluster CSV gives some machine a `ram_floor`, every node also has `ram_floor`, the fraction of its RAM
+    that is kept free (None: its rows are not held back)."""
     joined = dict(state=enb.parallel._ray.NODE_JOINED, since=None, error=None, next_retry=None)
     head = [dict(node, **joined) for node in snapshot if node["head"]]
     others = {node["ip"]: node for node in snapshot if not node["head"]}
@@ -839,6 +841,11 @@ def merge_nodes(snapshot: list[dict[str, Any]], states: list[dict[str, Any]]) ->
     patterns = {f["node_ip"]: f["pattern"] for f in enb.parallel._ray.cluster_filters()}
     for node in head + nodes:
         node["datasets"] = enb.parallel._ray.normalized_pattern(None if node["head"] else patterns.get(node.get("ip")))
+    floors = enb.tables._ram_gate.machine_floors()
+    if floors:
+        run_floor = enb.tables._ram_gate.floor_fraction(enb.config.options.ram_fraction)
+        for node in head + nodes:
+            node["ram_floor"] = floors.get(node.get("ip"), run_floor)
     return head + sorted(nodes, key=lambda node: node["name"])
 
 

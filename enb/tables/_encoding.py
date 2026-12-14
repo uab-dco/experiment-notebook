@@ -50,6 +50,8 @@ import re
 import numpy as np
 import pandas as pd
 
+from enb.tables._column_types import value_type
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from typing import IO, Any
@@ -304,39 +306,20 @@ def csv_text_to_stored(series: pd.Series, column: str, properties: ColumnPropert
 
 # Check of the cells of the columns that are not stored encoded
 
-_NUMBER_KINDS = {"int", "float"}
-
-
-def _cell_kind(python_type: type) -> str:
-    """Name of the kind of cell of the values of a python type: bool, int, float, str, bytes, ndarray or the type name."""
-    if issubclass(python_type, (bool, np.bool_)):
-        return "bool"
-    if issubclass(python_type, (int, np.integer)):
-        return "int"
-    if issubclass(python_type, (float, np.floating)):
-        return "float"
-    if issubclass(python_type, str):
-        return "str"
-    if issubclass(python_type, bytes):
-        return "bytes"
-    if issubclass(python_type, np.ndarray):
-        return "ndarray"
-    return python_type.__name__
-
-
 def check_plain_column(series: pd.Series, table: str, column: str) -> None:
     """Fail with a ColumnEncodingError naming the table, the column and the types, if the cells of a column that is
     not stored encoded are numpy arrays, or have different types (int and float together are fine) so that
-    they would not be the same after being stored and loaded."""
+    they would not be the same after being stored and loaded. The rows that a column function computes with another
+    type fail before this (see :mod:`enb.tables._column_types`)."""
     if series.dtype != object:
         return
-    kinds = {_cell_kind(t) for t in set(map(type, series[series.notna()]))}
+    kinds = {value_type(v) for v in series[series.notna()]}
     if "ndarray" in kinds:
         raise ColumnEncodingError(
             f"Table {table}, column {column!r}: the column function returned a numpy array, which cannot be stored "
             f"in a column of numbers or text. Return a scalar, or a list (tolist()) and declare the column with "
             f"enb.tables.ColumnProperties({column!r}, has_iterable_values=True).")
-    if len(kinds) > 1 and kinds != _NUMBER_KINDS:
+    if len(kinds) > 1:
         raise ColumnEncodingError(
             f"Table {table}, column {column!r}: the column function returned values of different types "
             f"({', '.join(sorted(kinds))}), which would change type after being stored. All the rows of a column "

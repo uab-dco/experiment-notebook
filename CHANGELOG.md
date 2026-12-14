@@ -2,6 +2,18 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **BREAKING CHANGE (a value of the wrong type fails its row):** a row with a value of another type than its column
+  (e.g., text in a column of numbers) is now a failed row: it is not stored, the other rows are computed and saved,
+  and a later run computes it again. Before, `get_df` raised `ColumnEncodingError` when saving and the rows of that
+  save were lost. The expected type is what the column properties declare (`object_class`, `has_dict_values`,
+  `has_iterable_values`, `nan_is_valid`; before, e.g. a list in a dictionary column was accepted), else that of the
+  stored values, else the most common one among the computed rows. It is also checked in tables that are not stored.
+  `int` and `float` together are fine, and a column that returns numpy arrays in every row is still an error.
+- **Change (failed rows: dependent tables are not computed):** a table that takes its input from a table with failed
+  rows (`SummaryTable`, `dataset=`, `target_indices=`, the files of an experiment, the versions of a
+  `FileVersionTable`) is not computed, and `get_df` returns it empty. It is known when the input is (derived with
+  pandas from) the returned DataFrame, or its index; not when a script builds it in another way or a column function
+  reads another table. The end of the script lists what was not computed and what was computed after the failure.
 - **New (memory of the nodes of a ray cluster):** with ray, the rows of each node now wait while its memory is low,
   instead of running one per CPU whatever they need. One row per node always runs; another one starts only while the
   available RAM, minus what rows are still expected to allocate, stays above a floor (and `/dev/shm` is not almost
@@ -9,6 +21,11 @@
   more the RAM is not looked at), or the new `ram_gate_floor` option; `--ram_gate False` turns it off. A row that waits
   long is started again, in another node if one has a free CPU. The progress box shows the rows that wait, and their
   waiting is not part of their time. See "Memory of the nodes of a cluster" in the documentation.
+- **New (`ram_floor` column of the cluster CSV):** the fraction of the RAM of one machine, the head included, that its
+  rows keep free, e.g., a larger margin for a computer that is also used for other things. It holds back the rows of
+  that machine even with `ram_fraction` 0 (`ram_gate False` still turns everything off), and it is a fraction of the
+  physical RAM, also in a container. Machines without a value work as before. With `-v`, the box at the start shows the
+  floor of each machine.
 - **Spread bars:** `enb.analysis.Scatter` and `Line` of two numeric columns (and `TwoNumericAnalyzer`) take `x_spread=` and
   `y_spread=`: `"minmax"`, `"iqr"` or a pair of quantiles, instead of the bars of one standard deviation. They go through
   the point of each group, or through each point of a line (`x_spread` needs `targets=` or `target_param=`).
@@ -171,9 +188,8 @@
   column (declared columns: the column and the value) and says to return a scalar, or a list (`array.tolist()`) in a
   column declared with `has_iterable_values=True`.
 - **Fix (a column with values of different types):** a column that returned, e.g., numbers in some rows and text in
-  others (or `True` and numbers) gave the original values the first time and text after being stored. It is now refused
-  when the rows are stored, with an error that names the table, the column and the types. `int` and `float` together
-  are fine.
+  others (or `True` and numbers) gave the original values the first time and text after being stored. The rows of the
+  other type now fail (see above).
 - **New (warning for stored results of edited columns):** the stored results of a table remember a fingerprint of the
   code of each column function. When a table is run and the code of a column has changed since its values were stored
   (or another table class with the same name shares the folder), one warning names the changed columns and how to

@@ -300,8 +300,9 @@ class ExecutionOptions:
         """With ray: if True (default), the rows of each node of the cluster wait, one decision at a time, while its
         memory is low: its available RAM under the floor (see `ram_gate_floor`) or /dev/shm almost full. One row per
         node always runs, and a row that waits long is handed back, so that its CPU is used by another row or it runs
-        in another node. If False (or with `ram_fraction` 0), rows start as soon as ray gives them a CPU. It has no
-        effect without ray, where `ram_fraction` limits the rows.
+        in another node. If False (or with `ram_fraction` 0, in the machines without a `ram_floor` in the cluster CSV),
+        rows start as soon as ray gives them a CPU. It has no effect without ray, where `ram_fraction` limits the
+        rows.
         """
         return _parse_bool(value)
 
@@ -310,7 +311,8 @@ class ExecutionOptions:
         """With ray and `ram_gate`: fraction of the RAM of a node (or of the memory limit of its container) that must
         remain available for one more row to start there. Not set by default: it is then what `ram_fraction` leaves
         free (0.1 with the default 0.9), and nothing if `ram_fraction` is 1 or more, so that the swap can be used.
-        0: the RAM is not looked at (only /dev/shm).
+        0: the RAM is not looked at (only /dev/shm). The `ram_floor` column of the cluster CSV gives a machine its own
+        floor, which has priority over this option.
         """
         if value is None:
             return None

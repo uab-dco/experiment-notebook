@@ -71,6 +71,9 @@ CLUSTER_HEAD_CPUS_VARIABLE = "ENB_CLUSTER_HEAD_CPUS"
 #: "pattern" (a regular expression, see :func:`path_matches`) of the dataset entries that the node may run; set by
 #: `enb run`
 CLUSTER_FILTERS_VARIABLE = "ENB_CLUSTER_FILTERS"
+#: JSON dict node_ip -> ram_floor (see the column of the cluster CSV) of the machines that have one, the head included;
+#: set by `enb run`
+CLUSTER_RAM_FLOORS_VARIABLE = "ENB_CLUSTER_RAM_FLOORS"
 #: Scheduling of rows by dataset: a custom ray resource per subset of the remote nodes (bit i of the number of the
 #: subset is the i-th remote node of the cluster CSV). The head has all of them, a node those of the subsets that
 #: contain it, and a row asks for the one of the nodes whose filter its dataset entry matches.
@@ -326,6 +329,15 @@ def cluster_filters() -> list[dict[str, str]]:
         return json.loads(os.environ[CLUSTER_FILTERS_VARIABLE])
     except (KeyError, ValueError):
         return []
+
+
+def cluster_ram_floors() -> dict[str, float]:
+    """Return the dict node_ip -> ram_floor of the machines of the cluster (the head included) that have one in the
+    cluster CSV, or an empty one (also if the cluster is not managed by `enb run`)."""
+    try:
+        return json.loads(os.environ[CLUSTER_RAM_FLOORS_VARIABLE])
+    except (KeyError, ValueError):
+        return {}
 
 
 def group_resources(node_count: int, bit: int | None = None) -> dict[str, int]:
