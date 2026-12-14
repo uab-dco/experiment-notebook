@@ -332,9 +332,15 @@ class TestDependents(Base):
         class FromSaved(Numbers):
             pass
 
+        class FromKeys(Numbers):
+            pass
+
         self.incomplete()
         saved = OneText(index="i").load_saved_df()
         table = FromSaved(dataset=saved["x"])
+        self.assert_not_computed(table, table.get_df())
+        # Only the rows that were asked for count: here, one that failed and one that did not
+        table = FromKeys(dataset=OneText(index="i").load_saved_df(keys=iter([0, 1]))["x"])
         self.assert_not_computed(table, table.get_df())
 
     def test_independent_tables_are_computed(self):

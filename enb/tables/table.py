@@ -1520,7 +1520,7 @@ class Table(metaclass=MetaTable):
         """Mark df (stored rows of this table) as incomplete if rows of the table (of those keys, if given) failed."""
         if not enb.tables._failures.has_failed_rows():
             return df
-        failed = self._failed_count(keys) if keys is not None \
+        failed = self._failed_count(self._canonicalize_indices(keys)) if keys is not None \
             else type(self).__name__ in enb.tables._failures.failed_tables()
         return enb.tables._failures.mark_incomplete(df, (type(self).__name__,)) if failed else df
 
@@ -1743,6 +1743,7 @@ class Table(metaclass=MetaTable):
         """
         if isinstance(keys, (str, bytes)):
             raise TypeError(f"keys must be a list of key values, not {keys!r}")
+        keys = None if keys is None else list(keys)  # read twice
         selected_columns = None
         if columns is not None:
             selected_columns = [columns] if isinstance(columns, str) else list(dict.fromkeys(columns))
@@ -1764,8 +1765,7 @@ class Table(metaclass=MetaTable):
         loaded_df = self._load_rows(target_locs=target_locs, csv_support_path=csv_support_path,
                                     run_sanity_checks=run_sanity_checks, missing_column_list=missing_column_list,
                                     columns=selected_columns)
-        return self._mark_if_failed(self._with_key_index(loaded_df, self._stored_keys(loaded_df)),
-                                    None if keys is None else self._canonicalize_indices(keys))
+        return self._mark_if_failed(self._with_key_index(loaded_df, self._stored_keys(loaded_df)), keys)
 
     def _load_rows(self, target_locs: list[str] | None, csv_support_path: str | None = None,
                    run_sanity_checks: bool = False, missing_column_list: list[str] | None = None,
