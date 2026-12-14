@@ -587,7 +587,8 @@ class TwoNumericSummary(ScalarNumericSummary):
                     for x_value in group_df[x_column].unique():
                         reference_filtered_df = group_df.loc[group_df[x_column] == x_value]
                         reference_filtered_df = reference_filtered_df.loc[
-                            reference_filtered_df[y_column].notna()]
+                            reference_filtered_df[y_column].notna()
+                            & ~reference_filtered_df[y_column].isin([np.inf, -np.inf])]
                         reference_count_by_xvalue[(x_column, x_value)] = len(reference_filtered_df)
                         self.reference_df.loc[self.reference_df[x_column] == x_value, y_column] \
                             -= reference_filtered_df[y_column].mean()
@@ -634,9 +635,9 @@ class TwoNumericSummary(ScalarNumericSummary):
                     target_columns.add(column1)
                     target_columns.add(column2)
 
+                # The means of the finite values: an infinite one would leave every difference infinite or undefined
                 self.reference_avg_by_column = {
-                    column:
-                        group_df[group_df[column].notna()][column].mean()
+                    column: self.remove_nans(group_df[column]).mean()
                     for column in target_columns
                 }
 

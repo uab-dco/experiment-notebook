@@ -234,6 +234,27 @@ class TwoStatsTest(AnalyzerStatsTest):
         for _, row in summary_df.iterrows():
             self.assertStatistics(expected[row.group_label], row, "y", row.group_label)
 
+    def test_reference_group_with_infinite_values(self):
+        """The baseline is the mean of the finite values of the reference group."""
+        x, y, g = [1, 2, 3, 1, 2], [2.0, 4.0, INF, 10.0, 20.0], list("aaabb")
+        for mode, expected in (("scatter", {"a": [-1, 1], "b": [7, 17]}),
+                               ("line", {"a": [0, 0], "b": [8, 16]})):
+            with self.subTest(mode):
+                summary_df, jobs = self.analyze(x, y, mode, g=g, group_by="g", reference_group="a")
+                for _, row in summary_df.iterrows():
+                    self.assertStatistics(expected[row.group_label], row, "y", row.group_label)
+                    plds = row[f"('x', 'y')_render-{mode}"]
+                    if mode == "scatter":
+                        point = elements(plds, "ScatterData")[0]
+                        self.assertNumbers([mean(expected[row.group_label])], point.y_values)
+                    else:
+                        line, = elements(plds, "LineData")
+                        # There is no finite value of the reference at x = 3, so no difference there
+                        self.assertNumbers(expected[row.group_label], [v for v in line.y_values if not math.isnan(v)])
+                self.assertLess(jobs[0].config.y_min, min(expected["a"]) + 1e-9)
+                self.assertGreater(jobs[0].config.y_max, max(expected["b"]) - 1e-9)
+                self.draw(jobs)
+
     def test_reference_group_errors(self):
         for name, kwargs in {"unknown group": dict(g=["a", "b"], group_by="g", reference_group="z"),
                              "no group_by": dict(g=["a", "b"], reference_group="a")}.items():
