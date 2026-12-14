@@ -9,6 +9,7 @@ import collections
 import collections.abc
 import functools
 import math
+import numbers
 import warnings
 import numpy as np
 import pandas as pd
@@ -197,6 +198,10 @@ class DictNumericAnalyzer(Analyzer):
             show_global: bool | None, show_count: bool | None,
             **column_kwargs) -> dict[str, Any]:
         # pylint: disable=too-many-arguments
+        # Keys that are not numbers make a discrete x axis
+        column_kwargs.setdefault("x_discrete", any(
+            isinstance(k, (bool, np.bool_)) or not isinstance(k, numbers.Number)
+            for k in self.column_name_to_keys[column_selection]))
         # Update common rendering kwargs
         column_kwargs = super().update_render_kwargs_one_case(
             column_selection=column_selection, reference_group=reference_group,

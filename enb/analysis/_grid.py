@@ -205,7 +205,7 @@ def _draw_plot(axes: Axes, cell: GridCell, names: list[str], colors: dict, path:
         x_tick_label_angle=config.x_tick_label_angle, x_tick_label_list=job.x_tick_label_list,
         x_tick_list=job.x_tick_list, y_labels_by_group_name={}, y_max=y_max, y_min=y_min,
         y_tick_label_list=job.y_tick_label_list, y_tick_list=job.y_tick_list, grid_alpha=config.grid_alpha,
-        subgrid_alpha=config.subgrid_alpha)
+        subgrid_alpha=config.subgrid_alpha, x_discrete=job.x_discrete, y_discrete=job.y_discrete)
     plt.sca(axes)
     draw._update_axis_limits(
         global_x_max=x_max_found, global_x_min=x_min_found, global_y_max=y_max_found, global_y_min=y_min_found,

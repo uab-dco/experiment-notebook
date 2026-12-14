@@ -2,6 +2,10 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+- **Change (minor ticks and subgrid):** numeric axes keep their minor ticks and subgrid when they have custom ticks
+  or tick labels, the same ones as without them. Discrete axes (text, true/false, names of groups) have none. The x
+  axis of a column with `hist_label_dict` counts as discrete (and such plots no longer fail when no `x_tick_list` is
+  given). `render_plds_by_group` takes `x_discrete` and `y_discrete` to say which axes are discrete.
 - Histograms: `symmetric=True` (`histogram_symmetric`) puts 0 at the middle of a bin, whatever the bin width is.
 - **BREAKING CHANGE (a value of the wrong type fails its row):** a row with a value of another type than its column
   (e.g., text in a column of numbers) is now a failed row: it is not stored, the other rows are computed and saved,

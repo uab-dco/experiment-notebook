@@ -1156,6 +1156,10 @@ class Analyzer(enb.tables.Table):
                       key=lambda tup: tup[0])
             if self.show_reference_group or group_label != reference_group}
 
+        # The columns of these plots are numbers (the analyzers of rows of groups or of keys say otherwise)
+        column_kwargs.setdefault("x_discrete", False)
+        column_kwargs.setdefault("y_discrete", False)
+
         # General column properties
         if "column_properties" not in column_kwargs:
             column_kwargs["column_properties"] = _column_properties(column_to_properties, column_selection)
@@ -1930,6 +1934,7 @@ def _set_group_row_axis(column_kwargs: dict[str, Any]) -> None:
            column_kwargs["y_labels_by_group_name"]
         else name for name in column_kwargs["pds_by_group_name"].keys())
 
+    column_kwargs["y_discrete"] = True  # one row per group
     column_kwargs["y_min"] = -0.5
     column_kwargs["y_max"] = len(
         column_kwargs["pds_by_group_name"]) - 1 + 0.5

@@ -18,8 +18,11 @@ import itertools
 import math
 import numbers
 import os
+import types
 import warnings
 import matplotlib
+import matplotlib.axis
+import matplotlib.category
 import matplotlib.cm
 import matplotlib.lines
 import matplotlib.patches
@@ -1856,6 +1859,7 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
                          x_tick_list: Sequence | None = None, x_tick_label_list: Sequence | None = None,
                          x_tick_label_angle: float | None = 0,
                          y_tick_list: Sequence | None = None, y_tick_label_list: Sequence | None = None,
+                         x_discrete: bool | None = None, y_discrete: bool | None = None,
                          left_y_label: bool = False,
                          # Additional plottable data
                          extra_plds: Iterable[Element] = tuple(),
@@ -1960,6 +1964,11 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
       axis.
     :param y_tick_label_list: if not None, these labels will be displayed in
       the y axis. Only used when y_tick_list is not None.
+    :param x_discrete: True if the x axis shows discrete values (text, true/false, names of groups or categories):
+      it then has no minor ticks and no subgrid. False if it shows numbers: it then has the same minor ticks and
+      subgrid with or without custom ticks and tick labels. If None, the axis is taken as discrete when its data are
+      text or some of its tick labels is not a number. The x axis of a column with `hist_label_dict` is discrete.
+    :param y_discrete: the same as x_discrete, for the y axis.
     :param left_y_label: if True, the group label is shown to the left
       instead of to the right
 
@@ -2039,7 +2048,8 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
                     horizontal_margin=horizontal_margin, vertical_margin=vertical_margin, show_grid=show_grid,
                     grid_alpha=grid_alpha, tick_direction=tick_direction, x_tick_list=x_tick_list,
                     x_tick_label_list=x_tick_label_list, y_tick_list=y_tick_list,
-                    y_tick_label_list=y_tick_label_list, extra_plds=extra_plds, modify_axes=modify_axes,
+                    y_tick_label_list=y_tick_label_list, x_discrete=x_discrete, y_discrete=y_discrete,
+                    extra_plds=extra_plds, modify_axes=modify_axes,
                     y_labels_by_group_name=y_labels_by_group_name, plot_title=plot_title, title_y=title_y,
                     show_legend=show_legend, legend_position=legend_position, output_formats=output_formats,
                     png_dpi=png_dpi, deterministic_output=deterministic_output)
@@ -2095,6 +2105,7 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
                 x_tick_label_list=x_tick_label_list, x_tick_list=x_tick_list,
                 y_labels_by_group_name=y_labels_by_group_name, y_max=y_max, y_min=y_min,
                 y_tick_label_list=y_tick_label_list, y_tick_list=y_tick_list,
+                x_discrete=x_discrete, y_discrete=y_discrete,
                 group_row_margin=group_row_margin, pds_by_group_name=pds_by_group_name,
                 semilog_y_min_bound=semilog_y_min_bound,
                 grid_alpha=grid_alpha, subgrid_alpha=subgrid_alpha)
@@ -2178,7 +2189,8 @@ def _render_xyz_figure(pds_by_group_name: _PdsByGroup, output_plot_path: str, gl
                        vertical_margin: float | None = None, show_grid: bool | None = None, grid_alpha: float = 0.6,
                        tick_direction: str = "in", x_tick_list: Sequence | None = None,
                        x_tick_label_list: Sequence | None = None, y_tick_list: Sequence | None = None,
-                       y_tick_label_list: Sequence | None = None, extra_plds: Iterable[Element] = tuple(),
+                       y_tick_label_list: Sequence | None = None, x_discrete: bool | None = None,
+                       y_discrete: bool | None = None, extra_plds: Iterable[Element] = tuple(),
                        modify_axes: Callable[[Axes], object] | None = None,
                        y_labels_by_group_name: Mapping[str, str] | None = None, plot_title: str | None = None,
                        title_y: float | None = None, show_legend: bool = True, legend_position: str | None = None,
@@ -2269,6 +2281,10 @@ def _render_xyz_figure(pds_by_group_name: _PdsByGroup, output_plot_path: str, gl
             axes.set_xlim(*x_limits)
         if y_limits is not None and y_limits[0] != y_limits[1]:
             axes.set_ylim(*y_limits)
+        if projection is None:
+            discrete = (_is_discrete_axis(axes.xaxis, x_discrete, x_tick_label_list),
+                        _is_discrete_axis(axes.yaxis, y_discrete, y_tick_label_list))
+            default_locators = _default_major_locator(axes.xaxis), _default_major_locator(axes.yaxis)
         if x_tick_list is not None:
             axes.set_xticks(x_tick_list, x_tick_label_list)
         if y_tick_list is not None:
@@ -2279,7 +2295,7 @@ def _render_xyz_figure(pds_by_group_name: _PdsByGroup, output_plot_path: str, gl
             axes.set_ylabel(global_y_label)
         if projection is None:
             axes.tick_params(which="both", direction=tick_direction)
-            axes.minorticks_on()
+            _set_minor_ticks(axes, discrete, default_locators, (x_tick_list, y_tick_list))
             if show_grid:
                 axes.grid(which="major", axis="both", alpha=grid_alpha)
 
@@ -2370,6 +2386,7 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
                          x_tick_list: Sequence | None = None, x_tick_label_list: Sequence | None = None,
                          x_tick_label_angle: float | None = 0,
                          y_tick_list: Sequence | None = None, y_tick_label_list: Sequence | None = None,
+                         x_discrete: bool | None = None, y_discrete: bool | None = None,
                          extra_plds: Iterable[Element] = tuple(),
                          modify_axes: Callable[[Axes], object] | None = None,
                          plot_title: str | None = None, show_legend: bool = True, legend_position: str | None = None,
@@ -2501,7 +2518,7 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
                     x_tick_label_angle=x_tick_label_angle, x_tick_label_list=x_tick_label_list,
                     x_tick_list=x_tick_list, y_labels_by_group_name={}, y_max=panel_y_max, y_min=panel_y_min,
                     y_tick_label_list=y_tick_label_list, y_tick_list=y_tick_list, grid_alpha=grid_alpha,
-                    subgrid_alpha=subgrid_alpha)
+                    subgrid_alpha=subgrid_alpha, x_discrete=x_discrete, y_discrete=y_discrete)
                 _update_axis_limits(
                     global_x_max=global_x_max, global_x_min=global_x_min, global_y_max=global_y_max,
                     global_y_min=global_y_min, groupname_axis_tuples=axis_tuples,
@@ -3030,7 +3047,7 @@ def _update_axes(column_properties: ColumnProperties, combine_groups: bool, glob
                  y_labels_by_group_name: Mapping[str, str] | None, y_max: float | None, y_min: float | None,
                  y_tick_label_list: Sequence | None, y_tick_list: Sequence | None, group_row_margin: float | None,
                  pds_by_group_name: _PdsByGroup, semilog_y_min_bound: float, grid_alpha: float,
-                 subgrid_alpha: float) -> None:
+                 subgrid_alpha: float, x_discrete: bool | None = None, y_discrete: bool | None = None) -> None:
     """Private to render_plds_by_group.
     Update everything about the axes after rendering all elements
     instances.
@@ -3076,7 +3093,9 @@ def _update_axes(column_properties: ColumnProperties, combine_groups: bool, glob
         y_tick_label_list=y_tick_label_list,
         y_tick_list=y_tick_list,
         grid_alpha=grid_alpha,
-        subgrid_alpha=subgrid_alpha)
+        subgrid_alpha=subgrid_alpha,
+        x_discrete=x_discrete,
+        y_discrete=y_discrete)
 
     _update_axis_limits(
         global_x_max=global_x_max,
@@ -3105,6 +3124,70 @@ def _update_axes(column_properties: ColumnProperties, combine_groups: bool, glob
         _place_global_y_label(label_axes, groupname_axis_tuples)
 
 
+def _is_numeric_label(label: object) -> bool:
+    """True if the text of a tick label is a number (also a percentage, or between $), or is empty."""
+    text = str(label).strip().strip("$").rstrip("%").replace("\u2212", "-").replace(",", "")
+    if not text:
+        return True
+    try:
+        float(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _is_discrete_axis(axis: matplotlib.axis.Axis, discrete: bool | None, tick_labels: Sequence | None) -> bool:
+    """True if the axis shows discrete values. `discrete` is what the caller knows about it; if None, the axis is
+    discrete when its data are text or some of its custom tick labels is not a number."""
+    if discrete is not None:
+        return bool(discrete)
+    if isinstance(axis.get_units(), matplotlib.category.UnitData):
+        return True
+    return tick_labels is not None and not all(map(_is_numeric_label, tick_labels))
+
+
+def _default_major_locator(axis: matplotlib.axis.Axis) -> matplotlib.ticker.Locator:
+    """The locator of the major ticks that the axis has if it is given no custom ticks. Call it before setting them."""
+    locator = axis.get_major_locator()
+    # Axes shared with a panel that already has its custom ticks
+    return matplotlib.ticker.AutoLocator() if isinstance(locator, matplotlib.ticker.FixedLocator) else locator
+
+
+class _CustomTicksMinorLocator(matplotlib.ticker.Locator):
+    """Minor ticks of a numeric axis with custom major ticks, so that its subgrid is the one it would have without
+    them: the minor and the major ticks that the axis would have (matplotlib leaves out those under a custom tick)."""
+
+    def __init__(self, major_locator: matplotlib.ticker.Locator, minor_locator: matplotlib.ticker.Locator) -> None:
+        self.major_locator = major_locator
+        self.minor_locator = minor_locator
+
+    def __call__(self) -> np.ndarray:
+        self.major_locator.set_axis(self.axis)
+        low, high = sorted(self.axis.get_view_interval())
+        majors = np.asarray(self.major_locator.tick_values(low, high), dtype=float)
+        # The minor locator of matplotlib places its ticks between the major ones of its axis: show it the default ones
+        self.minor_locator.set_axis(types.SimpleNamespace(
+            axis_name=self.axis.axis_name, get_scale=self.axis.get_scale, get_view_interval=self.axis.get_view_interval,
+            get_tick_space=self.axis.get_tick_space, get_majorticklocs=lambda: majors))
+        return np.union1d(majors, self.minor_locator())
+
+    def tick_values(self, vmin: float, vmax: float) -> np.ndarray:
+        return self()
+
+
+def _set_minor_ticks(axes: Axes, discrete: Sequence[bool], default_locators: Sequence[matplotlib.ticker.Locator],
+                     tick_lists: Sequence[Sequence | None]) -> None:
+    """Set the minor ticks of the x and y axes (each argument has one value per axis). Discrete axes, and those
+    given an empty list of ticks, have none. The others have them, and custom ticks do not change where they are."""
+    axes.minorticks_on()
+    for axis, is_discrete, default_locator, ticks in zip((axes.xaxis, axes.yaxis), discrete, default_locators,
+                                                         tick_lists):
+        if is_discrete or ticks is not None and len(ticks) == 0:
+            axis.set_minor_locator(matplotlib.ticker.NullLocator())
+        elif ticks is not None:
+            axis.set_minor_locator(_CustomTicksMinorLocator(default_locator, axis.get_minor_locator()))
+
+
 def _update_ticks_and_grid(column_properties: ColumnProperties, combine_groups: bool, global_x_max,
                            groupname_axis_tuples: list[tuple[str, Axes]], left_y_label: bool, semilog_y: bool | None,
                            semilog_y_base: float, show_grid: bool | None, show_subgrid: bool | None,
@@ -3112,9 +3195,11 @@ def _update_ticks_and_grid(column_properties: ColumnProperties, combine_groups: 
                            x_tick_label_list: Sequence | None, x_tick_list: Sequence | None,
                            y_labels_by_group_name: Mapping[str, str], y_max: float | None, y_min: float | None,
                            y_tick_label_list: Sequence | None, y_tick_list: Sequence | None, grid_alpha: float,
-                           subgrid_alpha: float) -> bool | None:
+                           subgrid_alpha: float, x_discrete: bool | None = None,
+                           y_discrete: bool | None = None) -> bool | None:
     """Private to render_plds_by_group.
-    Set the ticks, grid and subgrid of the plot.
+    Set the ticks, grid and subgrid of the plot. Numeric axes have minor ticks and subgrid, also with custom ticks;
+    discrete axes have neither (see x_discrete in :func:`render_plds_by_group`).
     """
     # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
     for (group_name, group_axes) in groupname_axis_tuples:
@@ -3169,25 +3254,18 @@ def _update_ticks_and_grid(column_properties: ColumnProperties, combine_groups: 
             x_tick_values = sorted(column_properties.hist_label_dict.keys())
             x_tick_label_list = [column_properties.hist_label_dict[x] for x
                                  in x_tick_values]
+            x_tick_list = x_tick_values if x_tick_list is None else x_tick_list
+            x_discrete = True  # numbers shown as names
 
-        subgrid_axis = None  # no minor ticks (and no subgrid) when both axes have custom tick labels
+        discrete = (_is_discrete_axis(group_axes.xaxis, x_discrete, x_tick_label_list),
+                    _is_discrete_axis(group_axes.yaxis, y_discrete, y_tick_label_list))
+        default_locators = _default_major_locator(group_axes.xaxis), _default_major_locator(group_axes.yaxis)
+
         plt.sca(group_axes)
         plt.xticks(x_tick_list, x_tick_label_list,
                    rotation=x_tick_label_angle)
         plt.yticks(y_tick_list, y_tick_label_list)
-        if x_tick_label_list is None and y_tick_label_list is None:
-            plt.minorticks_on()
-            subgrid_axis = "both"
-        elif x_tick_label_list is None:
-            plt.minorticks_on()
-            plt.tick_params(which="minor", left=False)
-            subgrid_axis = "x"
-        elif y_tick_label_list is None:
-            plt.minorticks_on()
-            plt.tick_params(which="minor", bottom=False)
-            subgrid_axis = "y"
-        else:
-            plt.tick_params(which="minor", bottom=False, left=False)
+        _set_minor_ticks(group_axes, discrete, default_locators, (x_tick_list, y_tick_list))
 
         plt.tick_params(which="both", direction=tick_direction)
 
@@ -3199,8 +3277,10 @@ def _update_ticks_and_grid(column_properties: ColumnProperties, combine_groups: 
             pass
         if show_grid:
             plt.grid(which="major", axis="both", alpha=grid_alpha)
-        if show_subgrid and subgrid_axis is not None:
-            plt.grid(which="minor", axis=subgrid_axis, alpha=subgrid_alpha)
+        if show_subgrid:
+            for axis_name, is_discrete in zip("xy", discrete):
+                if not is_discrete:
+                    plt.grid(which="minor", axis=axis_name, alpha=subgrid_alpha)
 
     return semilog_y
 
