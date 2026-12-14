@@ -144,6 +144,11 @@ class CellStatsTest(AnalyzerStatsTest):
         summary_df = self.analyze(Histogram("v", bin_width=1.5, show="sum"), v=cells)[0]
         self.assertRows({"[0, 1.5)": 3, "[1.5, 3)": 1, "[3, 4)": 2}, summary_df)
 
+    def test_histogram_of_values_that_differ_by_rounding(self):
+        summary_df, jobs = self.analyze(Histogram("v", bin_width=1, show="sum"), v=[[0.3, 0.1 + 0.2]])
+        self.assertEqual([2], list(summary_df.value))
+        self.assertNumbers([2], self.plds(jobs)[0].y_values)
+
     def test_histogram_of_groups(self):
         summary_df, jobs = self.analyze(Histogram("v", group_by="g"), v=[[1, 1], [2], [2], [2, 1, 1]],
                                         g=list("abbb"))

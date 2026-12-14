@@ -1055,7 +1055,8 @@ def histogram_edges(low: float, high: float, bins: int | None, bin_width: float 
     if bin_width is not None:
         if not bin_width > 0:
             raise ValueError(f"bin_width must be positive, not {bin_width!r}.")
-        count = math.ceil((high - low) / bin_width - 1e-9)
+        # At least one bin, also when the values differ less than the margin for rounding
+        count = max(1, math.ceil((high - low) / bin_width - 1e-9))
         if count > 100000:
             raise ValueError(f"bin_width={bin_width} makes {count} bins between {low} and {high}: use a larger one.")
         return np.array([low + i * bin_width for i in range(count)] + [high])
