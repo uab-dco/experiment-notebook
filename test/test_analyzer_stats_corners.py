@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Corner cases of the analyzers and summary tables: names of groups, categories and keys that are empty or look special,
-missing values and very few rows. The numbers are compared with values computed without enb.
+"""Corner cases of the analyzers and summary tables: names of groups, categories and keys that are empty or look
+special, missing values and very few rows. The numbers are compared with values computed without enb.
 """
 __author__ = "Miguel Hernández-Cabronero"
 
@@ -12,10 +12,10 @@ import pandas as pd
 
 from analyzer_stats import INF, NAN, AnalyzerStatsTest, column, elements, expected_statistics
 import enb
-from enb.analysis import (CDF, Boxplot, DictNumericAnalyzer, Histogram, Line, MeanBars, ScalarNumeric2DAnalyzer,
-                          HistogramKeyBinner, LatexColumn,
-                          ScalarNumeric3DAnalyzer, ScalarNumericAnalyzer, ScalarNumericJointAnalyzer, Scatter,
-                          TwoNumericAnalyzer, write_latex_table)
+from enb.analysis import (CDF, Boxplot, Colormap, DictNumericAnalyzer, Histogram, HistogramKeyBinner, InputTypeError,
+                          LatexColumn, Line, MeanBars, ScalarNumeric2DAnalyzer, ScalarNumeric3DAnalyzer,
+                          ScalarNumericAnalyzer, ScalarNumericJointAnalyzer, Scatter, TwoNumericAnalyzer,
+                          write_latex_table)
 
 
 class UnusualNamesInLegendsTest(AnalyzerStatsTest):
@@ -298,6 +298,207 @@ class JointTableWithoutValuesTest(AnalyzerStatsTest):
             lines = handle.read().split("## Statistic: avg\n")[1].splitlines()
         self.assertEqual([",p,q,All", "r,,,", "s,,,", "All,,,"], lines[1:5])
         self.draw(jobs)
+
+class EmptyStringInNumbersTest(AnalyzerStatsTest):
+    """The empty string is not taken as a missing value: a column of numbers that has one is refused."""
+
+    REFUSED = (enb.tables.ColumnFailedError, TypeError, ValueError)
+
+    def test_analyzers(self):
+        for values in ([""], [1.0, ""], ["", 2.0, 3.0]):
+            numbers = column(values)
+            ones = pd.Series([1.0] * len(values))
+            analyses = [(ScalarNumericAnalyzer(), ["v"], dict(v=numbers)),
+                        (TwoNumericAnalyzer(), [("v", "w")], dict(v=numbers, w=ones)),
+                        (TwoNumericAnalyzer(), [("w", "v")], dict(v=numbers, w=ones)),
+                        (ScalarNumeric2DAnalyzer(), [("w", "w", "v")], dict(v=numbers, w=ones)),
+                        (ScalarNumeric3DAnalyzer(), [("w", "w", "v")], dict(v=numbers, w=ones)),
+                        (ScalarNumericJointAnalyzer(), [("g", "g", "v")], dict(v=numbers, g=["a"] * len(values))),
+                        (DictNumericAnalyzer(), ["d"], dict(d=column([{"a": v} for v in values])))]
+            for analyzer, columns, data in analyses:
+                with self.subTest(values=values, analyzer=type(analyzer).__name__, columns=columns), \
+                        self.assertRaises(self.REFUSED):
+                    self.reduce(analyzer, pd.DataFrame(data), columns)
+
+    def test_cells(self):
+        for spec, cells in ((MeanBars("v"), [{"a": ""}]), (Boxplot("v"), [[1.0, ""]]), (CDF("v"), [[""]]),
+                            (Histogram("v"), [["", 1]]), (Colormap("v"), [{("a", "b"): ""}]), (Line("v"), [[""]]),
+                            (Scatter("v"), [[""]])):
+            with self.subTest(spec=spec, cells=cells), self.assertRaises(InputTypeError):
+                self.declared(spec, pd.DataFrame(dict(v=column(cells))))
+
+
+class EmptyStringAsNameTest(AnalyzerStatsTest):
+    """The empty string is a group, category, key or text value like any other."""
+
+    #: Values of each group, without enb
+    GROUPS = {"": [1.0, 2.0, 6.0], "a": [10.0, 30.0]}
+
+    def frame(self):
+        g = [name for name, values in self.GROUPS.items() for _ in values]
+        v = [value for values in self.GROUPS.values() for value in values]
+        return pd.DataFrame(dict(g=g, v=v, x=range(len(v)), y=[0, 1, 0, 1, 0][:len(v)]))
+
+    def assertGroupStatistics(self, summary_df, column_name):
+        self.assertEqual(sorted(self.GROUPS), sorted(summary_df.group_label))
+        for _, row in summary_df.iterrows():
+            self.assertEqual(len(self.GROUPS[row.group_label]), row.group_size)
+            self.assertStatistics(self.GROUPS[row.group_label], row, column_name, repr(row.group_label))
+
+    def test_group_labels(self):
+        df = self.frame()
+        for mode in ("histogram", "hbar", "boxplot", "cdf"):
+            summary_df, jobs = self.reduce(ScalarNumericAnalyzer(), df, ["v"], group_by="g",
+                                           selected_render_modes=[mode])
+            self.assertGroupStatistics(summary_df, "v")
+            self.draw(jobs)
+        for mode in ("scatter", "line"):
+            summary_df, jobs = self.reduce(TwoNumericAnalyzer(), df, [("x", "v")], group_by="g",
+                                           selected_render_modes=[mode])
+            self.assertGroupStatistics(summary_df, "v")
+            self.draw(jobs)
+        summary_df, jobs = self.reduce(ScalarNumeric2DAnalyzer(), df, [("x", "y", "v")], group_by="g")
+        self.assertGroupStatistics(summary_df, "v")
+        self.draw(jobs)
+
+    def test_stored_table_of_groups(self):
+        enb.config.options.analysis_dir = f"{self.tmp.name}/analysis"
+        self.reduce(ScalarNumericAnalyzer(), self.frame(), ["v"], group_by="g", selected_render_modes=[])
+        path, = glob.glob(f"{self.tmp.name}/analysis/**/*.csv", recursive=True)
+        stored = pd.read_csv(path, keep_default_na=False)  # pandas reads an empty text back as a missing value
+        self.assertEqual(["", "a"], list(stored.Group))
+        self.assertNumbers([3.0, 20.0], stored.V)
+
+    def test_summary_and_latex_tables(self):
+        class Total(enb.tables.SummaryTable):
+            def column_total(self, label, row):
+                return self.label_to_df[label]["v"].sum()
+
+        result = Total(self.frame(), group_by="g").get_df()
+        self.assertEqual({"": (3, 9.0), "a": (2, 40.0)},
+                         {r.group_label: (r.group_size, r.total) for r in result.itertuples()})
+        path = f"{self.tmp.name}/table.tex"
+        write_latex_table(self.frame(), "g", [("v", "sum", ".1f")], path)
+        with open(path) as handle:
+            self.assertEqual([r" & 9.0 \\", r"a & 40.0 \\"], handle.read().splitlines()[4:6])
+
+    def test_joint_categories(self):
+        df = pd.DataFrame(dict(c=["", "", "b"], r=["", "", ""], v=[1.0, 3, 10]))
+        summary_df, jobs = self.reduce(ScalarNumericJointAnalyzer(), df, [("c", "r", "v")])
+        self.assertEqual({("", ""): 2, ("b", ""): 10}, summary_df.iloc[0]["c_r_v_avg"])
+        self.draw(jobs)
+
+    def test_dictionary_keys(self):
+        cells = [{"": 1.0, "a": 5.0}, {"": 2.0}]
+        summary_df, jobs = self.reduce(DictNumericAnalyzer(), pd.DataFrame(dict(d=column(cells))), ["d"])
+        self.assertEqual({"": 1.5, "a": 5.0}, summary_df.iloc[0]["d_avg"])
+        self.draw(jobs)
+        summary_df, jobs = self.declared(MeanBars("v"), pd.DataFrame(dict(v=column(cells))))
+        self.assertEqual([("", 1.5), ("a", 5.0)], [(r.key, r.value) for r in summary_df.itertuples()])
+        self.draw(jobs)
+
+    def test_text_values(self):
+        for cells, expected in ((["", "a", ""], {"": 2 / 3, "a": 1 / 3}), (["", ""], {"": 1.0}),
+                                (column([["", "a"], [""]]), {"": 2 / 3, "a": 1 / 3}),
+                                (column([[""]]), {"": 1.0})):
+            summary_df, jobs = self.declared(Histogram("v"), pd.DataFrame(dict(v=cells)))
+            found = {r.key: r.value for r in summary_df.itertuples()}
+            self.assertEqual(list(expected), list(found))
+            self.assertNumbers(expected.values(), found.values(), str(cells))
+            self.draw(jobs)
+
+    def test_text_x_values(self):
+        df = pd.DataFrame(dict(x=["", "a", ""], y=[1.0, 2, 5]))
+        summary_df, jobs = self.declared(Line("x", "y"), df)
+        self.assertEqual([("", 3.0), ("a", 2.0)], [(r.key, r.value) for r in summary_df.itertuples()])
+        self.draw(jobs)
+        summary_df, jobs = self.declared(Scatter("x", "y"), df)
+        self.assertEqual([("", 1), ("a", 2), ("", 5)], [(r.key, r.value) for r in summary_df.itertuples()])
+        self.draw(jobs)
+
+    def test_facets(self):
+        _, jobs = self.reduce(ScalarNumericAnalyzer(), self.frame(), ["v"], facet_by="g",
+                              selected_render_modes=["hbar"])
+        bars = {value: elements(pds["All"], "BarData")[0].y_values for value, pds in jobs[0].pds_by_panel.items()}
+        self.assertEqual({"": [3.0], "a": [20.0]}, {value: list(y) for value, y in bars.items()})
+        self.draw(jobs)
+
+    def test_second_level_of_two_group_by_columns(self):
+        """The legend of the second level has no entry for the empty string (its rows are drawn, with their color)."""
+        df = pd.DataFrame(dict(g=["a", "a", "b", "b"], h=["", "x", "", "x"], v=[1.0, 2, 3, 4]))
+        summary_df, jobs = self.reduce(ScalarNumericAnalyzer(), df, ["v"], group_by=["g", "h"],
+                                       selected_render_modes=["hbar"])
+        self.assertNumbers([1, 2, 3, 4], summary_df.sort_values("v_avg").v_avg)
+        self.assertEqual(["x"], list(jobs[0].grouped_legend["colors"]))
+        self.assertEqual(4, len(jobs[0].pds_by_group_name))
+        self.draw(jobs)
+
+
+class MissingLabelTest(AnalyzerStatsTest):
+    """Rows whose group or category is None or NaN are in no group, but are part of the global values."""
+
+    VALUES = [1.0, 2.0, 6.0, 11.0]
+
+    def frame(self, labels):
+        return pd.DataFrame(dict(g=column(labels), v=self.VALUES, x=[0.0, 1, 0, 1], y=[0.0, 0, 1, 1],
+                                 d=column([{"k": v} for v in self.VALUES])))
+
+    def test_groups_and_all(self):
+        df = self.frame([None, "a", "a", NAN])
+        for analyzer, columns, column_name in (
+                (ScalarNumericAnalyzer(), ["v"], "v"), (TwoNumericAnalyzer(), [("x", "v")], "v"),
+                (ScalarNumeric2DAnalyzer(), [("x", "y", "v")], "v")):
+            summary_df, jobs = self.reduce(analyzer, df, columns, group_by="g", show_global=True)
+            rows = {row.group_label: row for _, row in summary_df.iterrows()}
+            self.assertEqual({"a", "All"}, set(rows), type(analyzer).__name__)
+            self.assertStatistics([2, 6], rows["a"], column_name)
+            self.assertStatistics(self.VALUES, rows["All"], column_name)
+            self.draw(jobs)
+
+    def test_dictionaries(self):
+        summary_df, _ = self.reduce(DictNumericAnalyzer(), self.frame([None, "a", "a", NAN]), ["d"], group_by="g",
+                                    show_global=True)
+        self.assertEqual({"a": {"k": 4.0}, "All": {"k": 5.0}},
+                         dict(zip(summary_df.group_label, summary_df.d_avg)))
+
+    def test_no_row_has_a_group(self):
+        for labels in ([None] * 4, [NAN] * 4):
+            df = self.frame(labels)
+            with self.assertRaisesRegex(ValueError, "No target indices"):
+                self.reduce(ScalarNumericAnalyzer(), df, ["v"], group_by="g", show_global=False)
+            summary_df, _ = self.reduce(ScalarNumericAnalyzer(), df, ["v"], group_by="g", show_global=True)
+            self.assertEqual(["All"], list(summary_df.group_label))
+            self.assertStatistics(self.VALUES, summary_df.iloc[0], "v")
+
+    def test_summary_and_latex_tables(self):
+        class Total(enb.tables.SummaryTable):
+            def column_total(self, label, row):
+                return self.label_to_df[label]["v"].sum()
+
+        df = self.frame([None, "a", "a", NAN])
+        result = Total(df, group_by="g", include_all_group=True).get_df()
+        self.assertEqual({"a": 8.0, "All": 20.0}, dict(zip(result.group_label, result.total)))
+        path = f"{self.tmp.name}/table.tex"
+        write_latex_table(df, "g", [("v", "sum", ".1f")], path)
+        with open(path) as handle:
+            self.assertEqual([r"a & 8.0 \\", r"\bottomrule"], handle.read().splitlines()[4:6])
+
+    def test_joint_categories(self):
+        """A missing category has a column named as its text, which is empty: those rows are in no cell."""
+        for missing, name in ((None, "None"), (NAN, "nan")):
+            df = pd.DataFrame(dict(c=pd.Series([missing, "a", "a"], dtype=object), r=["p"] * 3, v=[1.0, 2, 6]))
+            analyzer = ScalarNumericJointAnalyzer()
+            analyzer.show_global_column = True
+            summary_df, jobs = self.reduce(analyzer, df, [("c", "r", "v")])
+            table, = elements(jobs[0].pds_by_group_name["All"], "TableData")
+            self.assertEqual(sorted(["a", name], key=str.casefold) + ["All"], list(table.x_values))
+            cells = dict(zip(table.x_values, table.cell_text[0]))
+            self.assertEqual({"a": "4.000", name: "", "All": "3.000"}, cells)
+            self.draw(jobs)
+
+    def test_facets(self):
+        with self.assertRaisesRegex(ValueError, "no values"):
+            self.reduce(ScalarNumericAnalyzer(), self.frame([None] * 4), ["v"], facet_by="g")
 
 
 if __name__ == "__main__":
