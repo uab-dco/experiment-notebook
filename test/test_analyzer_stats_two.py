@@ -123,6 +123,19 @@ class TwoStatsTest(AnalyzerStatsTest):
                 self.assertNumbers([1.5], point.y_values)
                 self.draw(jobs)
 
+    def test_line_leaves_out_the_rows_without_x(self):
+        summary_df, jobs = self.analyze([3, NAN, 1, 2], [30, 99, 10, 20], "line")
+        line, = elements(summary_df.iloc[0]["('x', 'y')_render-line"], "LineData")
+        self.assertNumbers([1, 2, 3], line.x_values)
+        self.assertNumbers([10, 20, 30], line.y_values)
+        self.draw(jobs)
+
+    def test_line_without_rows(self):
+        summary_df, jobs = self.analyze(pd.Series([], dtype=float), pd.Series([], dtype=float), "line")
+        line, = elements(summary_df.iloc[0]["('x', 'y')_render-line"], "LineData")
+        self.assertNumbers([], line.x_values)
+        self.draw(jobs)
+
     def test_correlations_and_fit(self):
         """With 4 rows the two-sided p-values of the correlations are 1 - |r|."""
         x, y = [1, 2, 3, 7], [2, 7, 5, 9]

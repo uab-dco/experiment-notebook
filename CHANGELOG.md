@@ -34,6 +34,9 @@
   values are now used.
 - **Fix (`enb.analysis.Scatter` and `TwoNumericAnalyzer`, group without finite values):** a group whose x or y values were
   all NaN or infinite got an average point, with its bars, with 0 as the missing average. No average is drawn for it now.
+- **Fix (line render mode of `TwoNumericAnalyzer`):** with a NaN in the x column, the line did not follow the order of x
+  (e.g. x = 3, NaN, 1, 2 was drawn in that order), and a table without rows raised an error. Rows without x are now left
+  out of the line.
 - **Fix (legend of labeled extra elements):** the entry of a labeled `HorizontalLine`, `VerticalLine`, etc. in `extra=` now
   goes after the groups (before, it was listed between the first and the second one), and it is in the shared legend of
   `facet_by` and `enb.analysis.Grid` (before, each panel drew a legend of its own over its title, and the shared legend

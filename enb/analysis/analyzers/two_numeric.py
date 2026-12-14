@@ -857,9 +857,11 @@ class TwoNumericSummary(ScalarNumericSummary):
                     x_values.append(task_df[x_column_name].mean())
                     y_values.append(task_df[y_column_name].mean())
             else:
-                # Regular line plots are sorted by x values
-                x_values, y_values = zip(*sorted(zip(
-                    x_column_series.values, y_column_series.values)))
+                # Regular line plots are sorted by x values. A row without x has no place in the line (and a NaN
+                # would leave the other ones unsorted)
+                points = sorted((x, y) for x, y in zip(x_column_series.values, y_column_series.values)
+                                if not pd.isna(x))
+                x_values, y_values = [x for x, _ in points], [y for _, y in points]
             if not plds_this_case:
                 plds_this_case.append(_line_of_points(_self.analyzer, x_values, y_values))
             mode = _self.analyzer.draw_mode(group_label, "both")
