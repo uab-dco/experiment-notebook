@@ -297,7 +297,6 @@ class TwoNumericAnalyzer(Analyzer):
         if levels is not None:
             # (accumulated: several requests of one analyzer are normalized before any of them is drawn)
             self._group_display = {**(self._group_display or {}), **levels.display}
-        if levels is not None:
             names = [*levels.display.values(), *levels.display]
         elif isinstance(group_by, str) and group_by in request.full_df.columns:
             names = [str(v) for v in request.full_df[group_by].dropna().unique()]
