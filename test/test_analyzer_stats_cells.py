@@ -200,6 +200,23 @@ class CellStatsTest(AnalyzerStatsTest):
         self.assertEqual((1.0, 4.0), (matrix.vmin, matrix.vmax))
         self.draw(jobs)
 
+    def test_matrices_that_are_not_square(self):
+        cells = [{("a", "x"): 1.0, ("b", "x"): 3.0, ("c", "x"): 4.0}, {("a", "x"): 2.0}]
+        summary_df, jobs = self.analyze(Colormap("v"), v=cells)
+        self.assertRows({("a", "x"): 1.5, ("b", "x"): 3.0, ("c", "x"): 4.0}, summary_df)
+        matrix, = self.plds(jobs)
+        self.assertEqual((3, 1), matrix.matrix_values.shape)
+        self.assertNumbers([1.5, 3, 4], np.ravel(matrix.matrix_values))
+        self.draw(jobs)
+        # A heatmap of two keys with three values
+        cells = [{"p": "x", "q": "y"}, {"p": "z", "q": "x"}]
+        summary_df, jobs = self.analyze(Histogram("v", mode="pairs", style="heatmap", show="sum"), v=cells)
+        self.assertRows({("x", "p"): 1, ("y", "p"): 0, ("z", "p"): 1, ("x", "q"): 1, ("y", "q"): 1,
+                         ("z", "q"): 0}, summary_df)
+        matrix, = self.plds(jobs)
+        self.assertEqual((2, 3), matrix.matrix_values.shape)
+        self.draw(jobs)
+
     def test_refused_types(self):
         refused = {
             "mean bars of text": (MeanBars("v"), [["a"], ["b"]]),

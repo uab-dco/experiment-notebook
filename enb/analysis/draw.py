@@ -153,6 +153,9 @@ class PlottableData2D(Element):
 
     # pylint: disable=abstract-method
 
+    #: Whether x_values[i] and y_values[i] are the two coordinates of one point, so there must be as many of each
+    _paired_values = True
+
     def __init__(self, x_values: _Values, y_values: _Values,
                  x_label: str | None = None, y_label: str | None = None,
                  label: str | None = None, extra_kwargs: dict[str, Any] | None = None,
@@ -168,7 +171,7 @@ class PlottableData2D(Element):
         :param extra_kwargs: extra arguments to be passed to plt.plot
         """
         # pylint: disable=too-many-arguments,too-many-locals
-        assert len(x_values) == len(y_values), \
+        assert not self._paired_values or len(x_values) == len(y_values), \
             f"Invalid lengths of x_values and y_values ({len(x_values), len(y_values)}"
         if remove_duplicates:
             found_pairs = collections.OrderedDict()
@@ -1278,6 +1281,8 @@ class MatrixData(PlottableData2D):
     """
     # pylint: disable=too-many-instance-attributes
 
+    # The positions of the columns and of the rows of the matrix, which need not be as many
+    _paired_values = False
     color_map = "Reds"
     interpolation = "none"
     origin = "lower"
