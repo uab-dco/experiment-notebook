@@ -651,6 +651,7 @@ class ScalarNumericSummary(AnalyzerSummary):
         if len(finite_only_series) == 0:
             _self._warn_no_finite_data(render_mode, column_name, group_label)
             row[_column_name] = []
+            return
 
         if math.isinf(analysis_range[0]):
             analysis_range[0] = finite_only_series.min()

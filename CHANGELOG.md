@@ -16,6 +16,9 @@
   almost equal (e.g. 1e9 and 1e9 + 1e-6), the box, the median, the mean and the whiskers were all drawn at the first value
   of the group. A column that is only true or only false can now be drawn too, and drawing no longer leaves numpy set to
   warn instead of raising on floating point errors.
+- **Fix (histogram of a group without finite values):** a group (or a column) whose values are all NaN or infinite, or
+  without rows, got empty bars and a marker of the average and its deviation at 0. It now draws nothing, as the other
+  plots of one numeric column do.
 - **Fix (legend of labeled extra elements):** the entry of a labeled `HorizontalLine`, `VerticalLine`, etc. in `extra=` now
   goes after the groups (before, it was listed between the first and the second one), and it is in the shared legend of
   `facet_by` and `enb.analysis.Grid` (before, each panel drew a legend of its own over its title, and the shared legend

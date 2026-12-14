@@ -187,12 +187,19 @@ class ScalarStatsTest(AnalyzerStatsTest):
         for name, values in {"no rows": [], "all NaN": [NAN, NAN], "all infinite": [INF, -INF]}.items():
             with self.subTest(name):
                 summary_df = self.analyze(pd.DataFrame(dict(v=pd.Series(values, dtype=float))),
-                                          selected_render_modes=["hbar", "boxplot", "cdf"])[0]
+                                          selected_render_modes=list(MODES))[0]
                 row = summary_df.iloc[0]
                 self.assertEqual(len(values), row["group_size"])
                 self.assertStatistics([], row, "v", name)
-                for mode in ("hbar", "boxplot", "cdf"):
+                for mode in MODES:
                     self.assertEqual([], row[f"v_render-{mode}"])
+
+    def test_group_without_finite_values_has_no_elements(self):
+        df = pd.DataFrame(dict(g=list("aab"), v=[1.0, 2.0, NAN]))
+        summary_df = self.analyze(df, group_by="g", selected_render_modes=list(MODES))[0]
+        row = summary_df[summary_df.group_label == "b"].iloc[0]
+        for mode in MODES:
+            self.assertEqual([], row[f"v_render-{mode}"], mode)
 
     def test_constant_true_false(self):
         """A column that is only True (or only False) is taken as 1 (or 0)."""
