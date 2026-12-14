@@ -190,8 +190,9 @@ class ScalarNumeric2DSummary(ScalarNumericSummary):
                 # Add columns that compute the summary information
                 self.add_scalar_description_columns(column_name=column_name)
 
-                # Compute the global dynamic range of all input samples (before grouping)
-                finite_series = full_df[column_name].replace([np.inf, -np.inf],
+                # The global dynamic range of all input samples (before grouping), of the differences if there is a
+                # baseline: it is the color range of the surfaces and contours
+                finite_series = self.reference_df[column_name].replace([np.inf, -np.inf],
                                                              np.nan,
                                                              inplace=False).dropna()
                 # min() and max() only: the higher moments of scipy.stats.describe under- or overflow for values

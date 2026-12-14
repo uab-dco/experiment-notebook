@@ -164,6 +164,20 @@ class GridStatsTest(AnalyzerStatsTest):
         for _, row in summary_df.iterrows():
             self.assertStatistics({"a": [-1, 1], "b": [8, 18]}[row.group_label], row, "z", row.group_label)
 
+    def test_surface_reference_group(self):
+        """The heights and the color range are those of the differences."""
+        x, y, g = [0, 1, 0] * 2, [0, 0, 1] * 2, list("aaabbb")
+        z = [10.0, 11.0, 12.0, 30.0, 35.0, 40.0]
+        summary_df = self.surface(x, y, z, g=g, group_by="g", reference_group="a")[0]
+        differences = [v - 11 for v in z]
+        for _, row in summary_df.iterrows():
+            start = 0 if row.group_label == "a" else 3
+            self.assertStatistics(differences[start:start + 3], row, "z", row.group_label)
+            element, = elements(row["('x', 'y', 'z')_render-surface"], "SurfaceData")
+            points = point_means(x[:3], y[:3], differences[start:start + 3])
+            self.assertNumbers([points[k] for k in sorted(points)], element.averaged_points()[2])
+            self.assertNumbers([min(differences), max(differences)], [element.vmin, element.vmax], "color range")
+
     def test_reference_group_errors(self):
         with self.assertRaises(ValueError):
             self.colormap([0, 1], [0, 1], [1, 2], g=["a", "b"], reference_group="a")

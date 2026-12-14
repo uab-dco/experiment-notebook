@@ -56,6 +56,9 @@
 - **Fix (`baseline=` of `enb.analysis.Colormap`, `Surface`, `Contour`):** an infinite value in the reference group erased
   the differences of all groups; the baseline is now the mean of its finite values. A reference group that does not exist
   was ignored (the plot showed the values, not differences); it is now a `ValueError`.
+- **Fix (colors of `enb.analysis.Surface` and `Contour` with `baseline=`):** the color range was that of the values before
+  subtracting the baseline, not that of the differences that are drawn (e.g. differences from -1 to 29 were colored in a
+  range from 10 to 40).
 - **Fix (legend of labeled extra elements):** the entry of a labeled `HorizontalLine`, `VerticalLine`, etc. in `extra=` now
   goes after the groups (before, it was listed between the first and the second one), and it is in the shared legend of
   `facet_by` and `enb.analysis.Grid` (before, each panel drew a legend of its own over its title, and the shared legend
