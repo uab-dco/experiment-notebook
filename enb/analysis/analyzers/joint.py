@@ -632,7 +632,12 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
 
         # Add the "All"x"All" cell
         if _self.show_global_row and _self.show_global_column:
-            for stat, value in _self.numeric_series_to_stat_dict(full_df[data_column]).items():
+            global_df = full_df
+            if _self.x_header_list:
+                global_df = global_df[global_df[x_column].isin(_self.x_header_list)]
+            if _self.y_header_list:
+                global_df = global_df[global_df[y_column].isin(_self.y_header_list)]
+            for stat, value in _self.numeric_series_to_stat_dict(global_df[data_column]).items():
                 row[f"{x_column}_{y_column}_{data_column}_{stat}"][(None, None)] = value
 
     def compute_plottable_data_one_case(self, *args, **kwargs):

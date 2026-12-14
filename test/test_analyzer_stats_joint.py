@@ -27,9 +27,9 @@ def cells_of(columns, rows, values, x_headers=None, y_headers=None, show_global_
         in_y = y_headers is None or y in y_headers
         if in_x and in_y:
             found.setdefault((x, y), []).append(value)
-        if in_y and show_global_column:
+        if in_x and show_global_column:  # the "All" column averages over the columns
             found.setdefault((None, y), []).append(value)
-        if in_x and show_global_row:
+        if in_y and show_global_row:
             found.setdefault((x, None), []).append(value)
         if in_x and in_y and show_global_row and show_global_column:
             found.setdefault((None, None), []).append(value)
@@ -181,7 +181,19 @@ class JointStatsTest(AnalyzerStatsTest):
                                   show_global_column=False), row)
 
     def test_header_lists(self):
+        """The "All" cells are those of the categories in the lists."""
         columns, rows, values = list("AABBCCC"), list("pqpqrrr"), [1, 2, 3, 4, 5, 6, 8]
+        for headers in (dict(x_header_list=["A", "B"]), dict(y_header_list=["p", "q"]),
+                        dict(x_header_list=["A", "C"], y_header_list=["r", "p"])):
+            with self.subTest(**{k: str(v) for k, v in headers.items()}):
+                row = self.analyze(columns, rows, values, show_global_row=True, show_global_column=True,
+                                   **headers)[0].iloc[0]
+                expected = cells_of(columns, rows, values, x_headers=headers.get("x_header_list"),
+                                    y_headers=headers.get("y_header_list"))
+                # The "All" column (row) of the categories that are not shown is in the table of numbers too
+                found = row["c_r_v_avg"]
+                for key, cell_values in expected.items():
+                    self.assertNumber(expected_statistics(cell_values)["avg"], found[key], str(key))
         row = self.analyze(columns, rows, values, x_header_list=["B", "A"])[0].iloc[0]
         table, = elements(row["('c', 'r', 'v')_render-table"], "TableData")
         self.assertEqual(["B", "A"], list(table.x_values))
