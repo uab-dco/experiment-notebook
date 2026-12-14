@@ -13,6 +13,7 @@ import pandas as pd
 from analyzer_stats import INF, NAN, AnalyzerStatsTest, column, elements, expected_statistics
 import enb
 from enb.analysis import (CDF, Boxplot, DictNumericAnalyzer, Histogram, Line, MeanBars, ScalarNumeric2DAnalyzer,
+                          HistogramKeyBinner,
                           ScalarNumeric3DAnalyzer, ScalarNumericAnalyzer, ScalarNumericJointAnalyzer, Scatter,
                           TwoNumericAnalyzer)
 
@@ -238,6 +239,18 @@ class JointTableWithoutRowsTest(AnalyzerStatsTest):
             enb.config.options.analysis_dir = analysis_dir
             with self.assertRaisesRegex(ValueError, "no category to tabulate"):
                 self.reduce(ScalarNumericJointAnalyzer(), df, [("c", "r", "v")])
+
+class BinnerWithoutFiniteKeysOrValuesTest(unittest.TestCase):
+    def test_missing_values_are_not_added_and_keys_that_are_not_finite_are_outside_the_range(self):
+        data = {1: 1.0, 2: NAN, 3: None, NAN: 3, INF: 1, -INF: 1, 7: 3}
+        self.assertEqual([1, 3], list(HistogramKeyBinner(0, 10, 2)(data).values()))
+        # As other keys outside the range, they are part of the total of the relative frequencies
+        self.assertEqual([1 / 9, 3 / 9], list(HistogramKeyBinner(0, 10, 2, normalize=True)(data).values()))
+
+    def test_nothing_to_add(self):
+        for data in ({}, {1: NAN}, {NAN: NAN}, {1: None}):
+            for normalize in (False, True):
+                self.assertEqual([0, 0], list(HistogramKeyBinner(0, 10, 2, normalize)(data).values()), data)
 
 
 if __name__ == "__main__":
