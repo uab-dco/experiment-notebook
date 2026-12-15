@@ -1128,6 +1128,64 @@ shown in their names, since they would differ from panel to panel. A column with
 their own subfolder of the analysis folder, and the returned dataframe has all the panels, in the column `facet_value`.
 
 
+.. _sec_splits:
+
+Splits: a tail with its own scale
+---------------------------------
+
+When a few values are much larger (or smaller) than the rest, one axis range cannot show both well. A *split* is one more
+axes attached to a side of the plot that shows the same data with its own range (and scale) along one axis, as in a
+broken axis: a tall lower box zoomed on most of the data, and a shorter box above it for the large values. It is the
+`splits` option of the plots, a dictionary with the side as key and an ``enb.analysis.AxisSplit`` as value:
+
+.. code-block:: python
+
+    analysis = enb.Analysis(df=results)
+    # The main axes shows the latency up to 60 ms; the box above it, from 60 ms to the largest value
+    analysis.plot(enb.analysis.Line(
+        "load", "latency", group_by="codec", splits={"north": enb.analysis.AxisSplit(min=60)}))
+    # A histogram with a far second mode: a box on the right, with its own x range
+    analysis.plot(enb.analysis.Histogram(
+        "size", group_by="codec", combine_groups=True, x_max=1200,
+        splits={"east": enb.analysis.AxisSplit(min=2800)}))
+
+The four sides are "north" (above the plot) and "south" (below it), which have their own y range and share the x axis of
+the main axes, and "east" (right) and "west" (left), which have their own x range and share the y axis. They can be
+combined (the corners stay empty). Each `AxisSplit` has these arguments:
+
+- `min` and `max`: the limits of the split along its axis, in data units. The one next to the main axes is its inner
+  limit (`min` of north and east, `max` of south and west) and the other one the outer limit. If the outer limit is not
+  given, the split goes as far as the plot would go without it (the end of the data).
+- `scale`: "linear" or "log" for the split; by default it has the scale of the main axes (e.g., with `semilog_y`).
+  A split can be logarithmic while the main axes is linear, which is useful to see a long tail.
+- `size`: the height of a north or south split, or the width of an east or west one, relative to the main axes
+  (default 0.33). `gap`: the space between them, also relative (default 0.04).
+- `break_marks` (default True): the two sides that face each other are not drawn and get the little diagonal marks of a
+  broken axis. With False, both are boxes.
+- `ticks`, `tick_labels` and `label`: the ticks, their labels and the label of the free axis of that split.
+
+The main axes ends where the split starts, unless you give the limit of the main axes yourself (`y_max` for north,
+`y_min` for south, `x_max` for east, `x_min` for west). A given limit that leaves a hole between the main axes and the
+split is accepted: the values in the hole are not shown. One that overlaps with the split is an error, and so are a
+split without room (e.g. `min` larger than the end of the data) and a logarithmic split with limits that are not
+positive. The inner limit of a split can be left out if the limit of the main axes is given (``AxisSplit()`` with
+``y_max=60``).
+
+The legend, the title and the axis labels shared by the whole plot are drawn once (a legend or title above the plot goes
+over the topmost axes), and the tick labels of the shared axis are only written by the axes at the outer end (the bottom
+one for x, the leftmost for y). The tick label that would be written twice or over another one is left out. The data
+are drawn in every axes and cut by its limits. The extra elements (`extra=`) also go in every axes, except
+``enb.analysis.Text`` and ``enb.analysis.Arrow``, which are drawn in the axes that contains their position,
+``enb.analysis.Callout`` and ``enb.analysis.Gap``, which are only drawn in the main axes. `modify_axes` and
+``enb.analysis.Custom`` are called with every axes.
+
+Splits can be used with ``Scatter``, ``Line``, ``Histogram`` (with `group_by`, give ``combine_groups=True``), ``CDF``,
+``MeanBars`` and ``Boxplot``, and with the `splits` argument of the `plan` and `get_df` methods of the analyzers and
+of ``enb.analysis.draw.render_plds_by_group``. For now they are not supported with `facet_by`, with one subplot per
+group (``combine_groups=False``), in the cells of a ``Grid``, nor in the plots of surfaces, contours, colormaps, tables
+and pictures: the error says so.
+
+
 .. _sec_multi_group_by:
 
 Groups defined by several columns
