@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import collections
 import collections.abc
 import copy
+import dataclasses
 import difflib
 import glob
 import itertools
@@ -1798,6 +1799,511 @@ def get_local_styles() -> list[str]:
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# Splits: more axes on the sides of a plot, each with its own range (and scale) along one axis
+
+#: The sides of a plot where an AxisSplit can be placed
+SPLIT_SIDES = ("north", "east", "south", "west")
+
+#: Per side: name of the limit of the main axes that the split replaces, which limit of the split touches the main
+#: axes (inner) and which one is the far end (outer), whether the split is on the high values of its axis, and the
+#: index of the end of the data in the tuple that `_get_global_extrema` returns
+_SPLIT_SIDE_LIMITS = {
+    "north": ("y_max", "min", "max", True, 2),
+    "south": ("y_min", "max", "min", False, 3),
+    "east": ("x_max", "min", "max", True, 0),
+    "west": ("x_min", "max", "min", False, 1)}
+
+
+@dataclasses.dataclass
+class AxisSplit:
+    """An additional axes attached to one side of a plot, that shows the same data with its own range (and scale)
+    along one axis, e.g. to see the tail of a distribution without squeezing the rest of it. It is given in the
+    `splits` option of the plots, as a dictionary with the side as key::
+
+        enb.Histogram("size", combine_groups=True, group_by="codec",
+                      splits={"east": enb.analysis.AxisSplit(min=1000, scale="log")})
+
+    The sides and the axis that each one changes (the other one is shared with the main axes):
+
+    - "north" (above the plot) and "south" (below it) have their own y range; the x axis is the one of the main axes.
+    - "east" (right of the plot) and "west" (left of it) have their own x range; the y axis is the one of the main axes.
+
+    The sides can be combined (a corner stays empty). `min` and `max` are the limits of the split along its axis, in
+    data units, as in `y_min` and `y_max` (`x_min` and `x_max` for east and west). The limit where the split meets the
+    main axes is its inner limit (`min` of north and east, `max` of south and west) and the other one is its outer
+    limit. The inner limit is also where the main axes ends, unless you give the main limit yourself
+    (`y_max` for north, `y_min` for south, `x_max` for east, `x_min` for west): the data are shown once, without a hole
+    nor an overlap. A main limit that leaves a hole is accepted (that range is not shown); one that overlaps with the
+    split is an error. The outer limit is, if not given, the one that the plot would have without the split (the end of
+    the data).
+
+    The legend, title and global axis labels are drawn once, for the whole figure. Only the axes at the outer end of
+    the shared axis (the bottom one for x, the leftmost for y) writes its tick labels.
+
+    :param min: lower limit of the free axis of this split (None: see above).
+    :param max: upper limit of the free axis of this split (None: see above).
+    :param scale: "linear" or "log" for the free axis of this split; None keeps the scale of the main axes.
+    :param size: height of a north or south split, or width of an east or west one, relative to the main axes.
+    :param gap: space between this split and the main axes, relative to the main axes (0 for none).
+    :param break_marks: if True, the sides of this split and the main axes that face each other are not drawn and
+      the two ends of each get the little diagonal marks of a broken axis. If False, both are drawn as boxes.
+    :param ticks: positions of the ticks of the free axis of this split (None: automatic).
+    :param tick_labels: labels of those ticks (None: their values).
+    :param label: label of the free axis of this split (None: no label).
+    """
+    min: float | None = None
+    max: float | None = None
+    scale: str | None = None
+    size: float = 0.33
+    gap: float = 0.04
+    break_marks: bool = True
+    ticks: Sequence | None = None
+    tick_labels: Sequence | None = None
+    label: str | None = None
+    # Set by prepare_splits: whether the user gave the limit of the main axes on this side (None: not known)
+    _main_limit_given: bool | None = dataclasses.field(default=None, init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        for name in ("min", "max"):
+            value = getattr(self, name)
+            if value is not None and (isinstance(value, bool) or not isinstance(value, numbers.Real)
+                                      or not math.isfinite(value)):
+                raise ValueError(f"AxisSplit: {name} must be a finite number or None, not {value!r}.")
+        if self.min is not None and self.max is not None and self.min >= self.max:
+            raise ValueError(f"AxisSplit: min={self.min} must be smaller than max={self.max}.")
+        if self.scale not in (None, "linear", "log"):
+            raise ValueError(f'AxisSplit: scale must be None, "linear" or "log", not {self.scale!r}.')
+        for name in ("size", "gap"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, numbers.Real) or not math.isfinite(value):
+                raise ValueError(f"AxisSplit: {name} must be a number, not {value!r}.")
+        if self.size <= 0:
+            raise ValueError(f"AxisSplit: size must be positive, not {self.size}.")
+        if self.gap < 0:
+            raise ValueError(f"AxisSplit: gap cannot be negative, not {self.gap}.")
+        if self.tick_labels is not None and (self.ticks is None or len(self.tick_labels) != len(self.ticks)):
+            raise ValueError("AxisSplit: tick_labels needs ticks, with the same number of values.")
+
+
+def prepare_splits(splits: Mapping[str, AxisSplit | Mapping[str, Any] | None] | None,
+                   main_limits: Mapping[str, float | None] | None = None) -> dict[str, AxisSplit] | None:
+    """Check the `splits` option of a plot and return it as a new dictionary side -> AxisSplit, ordered as
+    `SPLIT_SIDES` (None if there is no split). The values may be AxisSplit instances or dictionaries with their
+    arguments; a side whose value is None is left out. Raises ValueError or TypeError for anything else.
+
+    :param main_limits: if not None, the options of the plot that give the limits of the main axes (x_min, x_max,
+      y_min and y_max, None when not given), to remember which ones the user gave: a limit that the analyzers
+      choose is replaced by the inner limit of the split, a given one is kept. Splits already prepared keep what they
+      knew.
+    """
+    if splits is None:
+        return None
+    if not isinstance(splits, collections.abc.Mapping):
+        raise TypeError("splits must be a dict with the sides as keys, e.g. "
+                        '{"north": enb.analysis.AxisSplit(min=100)}, '
+                        f"not {type(splits).__name__}.")
+    prepared = {}
+    for side, split in splits.items():
+        if side not in SPLIT_SIDES:
+            close = difflib.get_close_matches(str(side), SPLIT_SIDES, n=1)
+            raise ValueError(f"Invalid side {side!r} in splits: it must be one of "
+                             f"{', '.join(map(repr, SPLIT_SIDES))}." + (f" Did you mean {close[0]!r}?" if close else ""))
+        if split is None:
+            continue
+        if isinstance(split, collections.abc.Mapping):
+            split = AxisSplit(**split)
+        elif not isinstance(split, AxisSplit):
+            raise TypeError(f"The split of side {side!r} must be an enb.analysis.AxisSplit, not "
+                            f"{type(split).__name__}.")
+        split = copy.copy(split)
+        if main_limits is not None and split._main_limit_given is None:  # pylint: disable=protected-access
+            split._main_limit_given = main_limits.get(_SPLIT_SIDE_LIMITS[side][0]) is not None  # pylint: disable=protected-access
+        prepared[side] = split
+    return {side: prepared[side] for side in SPLIT_SIDES if side in prepared} or None
+
+
+def _check_splits_allowed(splits: Mapping[str, AxisSplit], combine_groups: bool, pds_by_group_name: _PdsByGroup,
+                          where: str) -> None:
+    """Private to the renderers. Raise ValueError if the figure cannot have splits (yet). A figure of a single group
+    is one axes, whatever combine_groups is."""
+    sides = ", ".join(splits)
+    if _has_xyz_data(pds_by_group_name):
+        raise ValueError(f"splits ({sides}) are not supported on plots of surfaces and contours (3D data) {where}.")
+    for plds in pds_by_group_name.values():
+        for pld in plds:
+            if isinstance(pld, (MatrixData, TableData)):
+                raise ValueError(f"splits ({sides}) are not supported on plots of matrices, colormaps and tables "
+                                 f"({type(pld).__name__}) {where}.")
+    if not combine_groups and len(pds_by_group_name) > 1:
+        raise ValueError(f"splits ({sides}) are not supported yet when each group has its own subplot "
+                         f"(combine_groups=False) {where}: use combine_groups=True to draw all the groups in the "
+                         f"same axes.")
+
+
+def _data_extrema(pds_by_group_name: _PdsByGroup) -> tuple[float | None, float | None, float | None, float | None]:
+    """Private to render_plds_by_group. The (x_max, x_min, y_max, y_min) of the finite points of all the elements that
+    have them, in the coordinates of the plot (None where there are none)."""
+    points = [_data_points(pld) for plds in pds_by_group_name.values() for pld in plds
+              if isinstance(pld, PlottableData2D)]
+    found = []
+    for axis in (0, 1):
+        values = np.concatenate([point[axis] for point in points]) if points else np.array([])
+        found.append((float(values.max()), float(values.min())) if len(values) else (None, None))
+    return found[0][0], found[0][1], found[1][0], found[1][1]
+
+
+def _smallest_positive(pds_by_group_name: _PdsByGroup, along_x: bool) -> float | None:
+    """Private to render_plds_by_group. The smallest positive value of the x (or y) coordinate of the points of all the
+    elements that have them, or None if there is none."""
+    values = [_data_points(pld)[0 if along_x else 1] for plds in pds_by_group_name.values() for pld in plds
+              if isinstance(pld, PlottableData2D)]
+    values = np.concatenate(values) if values else np.array([])
+    values = values[values > 0]
+    return float(values.min()) if len(values) else None
+
+
+def _resolve_splits(splits: Mapping[str, AxisSplit], limits: Mapping[str, float | None],
+                    pds_by_group_name: _PdsByGroup, main_is_log: bool, min_bound: float,
+                    ) -> tuple[dict[str, float | None], dict[str, tuple[float, float]]]:
+    """Private to render_plds_by_group.
+    Find the limits of the main axes and of each split. `limits` has the x_min, x_max, y_min and y_max of the plot.
+    `main_is_log` tells if the y axis of the main axes is logarithmic (and `min_bound` is the smallest value that
+    it shows). Return the limits of the main axes (the same keys) and, for each side, the (low, high) limits of the free
+    axis of its split. Raises ValueError for limits that contradict each other (see :class:`AxisSplit`).
+    """
+    main = dict(limits)
+    found = {}
+    extrema = None
+    for side, split in splits.items():
+        name, inner_name, outer_name, upper, index = _SPLIT_SIDE_LIMITS[side]
+        value = limits[name]
+        given = split._main_limit_given if split._main_limit_given is not None else value is not None  # pylint: disable=protected-access
+        given = given and value is not None
+        inner = getattr(split, inner_name)
+        if inner is None:
+            if not given:
+                raise ValueError(f"The {side} split needs {inner_name}= (where it starts): the main axes ends there "
+                                 f"unless you give {name}.")
+            inner = value
+        elif given and (value > inner if upper else value < inner):
+            raise ValueError(f"The {side} split overlaps the main axes: {name}={value} is beyond the {inner_name}="
+                             f"{inner} of the split. Give {name} {'<=' if upper else '>='} {inner}, or remove it "
+                             f"(it is then {inner}).")
+        main[name] = value if given else inner
+        outer = getattr(split, outer_name)
+        log = split.scale == "log" or (split.scale is None and main_is_log and side in ("north", "south"))
+        if outer is None:
+            if value is not None and not given:
+                outer = value
+            else:
+                extrema = extrema or _data_extrema(pds_by_group_name)
+                outer = extrema[index]
+                if outer is None:
+                    raise ValueError(f"The {side} split cannot find where it ends: give {outer_name}=.")
+                outer = outer + (0.05 if upper else -0.05) * abs(outer - inner)
+            if log and outer <= 0 and not upper:
+                # The smallest value that a logarithmic axis can show
+                outer = _smallest_positive(pds_by_group_name, index == 1) or min_bound
+        if log and min(inner, outer) <= 0:
+            raise ValueError(f"The {side} split has a logarithmic scale and goes from {inner} to {outer}: its limits "
+                             f"must be positive.")
+        if (outer <= inner) if upper else (outer >= inner):
+            raise ValueError(f"The {side} split is empty: it goes from {inner} to {outer}"
+                             f"{'' if getattr(split, outer_name) is not None else ' (the end of the data)'}. "
+                             f"Give {outer_name} {'>' if upper else '<'} {inner}.")
+        found[side] = (min(inner, outer), max(inner, outer))
+    for low, high in (("x_min", "x_max"), ("y_min", "y_max")):
+        if main[low] is not None and main[high] is not None and main[low] >= main[high]:
+            raise ValueError(f"The main axes of a plot with splits would go from {low}={main[low]} to "
+                             f"{high}={main[high]}: the splits leave no room for it.")
+    return main, found
+
+
+def _split_extras(extra_plds: Iterable[Element]) -> tuple[list[Element], list[Element], list[Element]]:
+    """Private to the renderers of plots with splits. Classify the extra elements by where they are drawn:
+    (those drawn in every axes, those drawn where their position is (Text, Arrow), those of the main axes only)."""
+    everywhere, positioned, main_only = [], [], []
+    for element in extra_plds:
+        if isinstance(element, (Text, Arrow)):
+            positioned.append(element)
+        elif isinstance(element, (Callout, Gap)):
+            main_only.append(element)
+        else:
+            everywhere.append(element)
+    return everywhere, positioned, main_only
+
+
+def _render_without_legend(element: Element, axes: Axes) -> None:
+    """Private to the renderers of plots with splits. Draw an element in the axes of a split, where no legend is made
+    (the legend of the figure is made once, from the main axes)."""
+    own = element.__dict__.get("legend_column_count")
+    element.legend_column_count = 0
+    try:
+        element.render(axes=axes)
+    finally:
+        if own is None:
+            del element.legend_column_count
+        else:
+            element.legend_column_count = own
+
+
+def _contains(axes: Axes, x: float, y: float) -> bool:
+    """True if the point (x, y), in data coordinates, is inside the limits of the axes."""
+    (x_low, x_high), (y_low, y_high) = sorted(axes.get_xlim()), sorted(axes.get_ylim())
+    return x_low <= x <= x_high and y_low <= y <= y_high
+
+
+class _HideTicks(matplotlib.ticker.Formatter):
+    """Formatter of an axis that writes no label for the ticks at some values, and what the given formatter writes for
+    the others. The plots with splits use it for the labels that would be written twice or over another one."""
+
+    def __init__(self, formatter: matplotlib.ticker.Formatter, values: Iterable[float] = ()) -> None:
+        self.formatter, self.values = formatter, list(values)
+
+    @classmethod
+    def of(cls, axis: matplotlib.axis.Axis) -> _HideTicks:
+        """The formatter of the axis, which is made to be one of this class if it is not."""
+        if not isinstance(axis.get_major_formatter(), cls):
+            axis.set_major_formatter(cls(axis.get_major_formatter()))
+        return axis.get_major_formatter()
+
+    def set_axis(self, axis: matplotlib.axis.Axis) -> None:
+        super().set_axis(axis)
+        self.formatter.set_axis(axis)
+
+    def set_locs(self, locs: Sequence[float]) -> None:
+        super().set_locs(locs)
+        self.formatter.set_locs(locs)
+
+    def __call__(self, x: float, pos: int | None = None) -> str:
+        if any(math.isclose(x, value, rel_tol=1e-9, abs_tol=1e-12) for value in self.values):
+            return ""
+        return self.formatter(x, pos)
+
+    def get_offset(self) -> str:
+        return self.formatter.get_offset()
+
+
+def _hide_overlapping_tick_labels(figure: Figure, main: Axes, split_axes: Mapping[str, Axes]) -> None:
+    """Private to render_plds_by_group.
+    Hide the tick labels (of the axes that are drawn) that overlap another one: the end of the main axes and the start
+    of a split along the same axis, or the labels of a split at the side and those of one above or below, in the
+    corner. The labels of the splits win over those of the main axes, and those of north and south over east and west.
+    """
+    figure.draw_without_rendering()
+    renderer = figure.canvas.get_renderer()
+    accepted = []
+    for axes in [*(split_axes[side] for side in SPLIT_SIDES if side in split_axes), main]:
+        for axis in (axes.xaxis, axes.yaxis):
+            labels = [(tick.get_loc(), tick.label1.get_window_extent(renderer).expanded(1.3, 1.1))
+                      for tick in axis._update_ticks()  # pylint: disable=protected-access
+                      if tick.label1.get_visible() and tick.label1.get_text()]
+            overlapping = [value for value, box in labels if any(box.overlaps(other) for other in accepted)]
+            if overlapping:
+                _HideTicks.of(axis).values.extend(overlapping)
+            accepted.extend(box for value, box in labels if value not in overlapping)
+
+
+def _draw_break_marks(axes: Axes, edge: str) -> None:
+    """Private to the renderers of plots with splits. Draw the two diagonal marks of a broken axis at the ends of one
+    edge of the axes ("bottom", "top", "left" or "right"), of a size in points that does not depend on the axes."""
+    horizontal = edge in ("bottom", "top")
+    along = [0, 1]
+    across = [{"bottom": 0, "left": 0, "top": 1, "right": 1}[edge]] * 2
+    axes.plot(along if horizontal else across, across if horizontal else along, transform=axes.transAxes,
+              marker=[(-1, -0.5), (1, 0.5)] if horizontal else [(-0.5, -1), (0.5, 1)], markersize=8, linestyle="none",
+              color=matplotlib.rcParams["axes.edgecolor"], markeredgewidth=matplotlib.rcParams["axes.linewidth"],
+              clip_on=False, zorder=10)
+
+
+def _finish_splits(main: Axes, split_axes: Mapping[str, Axes], splits: Mapping[str, AxisSplit],
+                   main_limits: Mapping[str, float | None], split_limits: Mapping[str, tuple[float, float]],
+                   tick_direction: str, show_grid: bool, show_subgrid: bool, grid_alpha: float,
+                   subgrid_alpha: float) -> None:
+    """Private to render_plds_by_group.
+    Set up the axes of the splits once the main axes is complete: limits and scale of the free axis, ticks and grid,
+    the tick labels of the shared axes (only the outermost axes writes them) and the break marks."""
+    # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
+    # The main axes ends exactly where the splits start (the margins that were added to its limits are removed there)
+    for name in ("x_min", "x_max"):
+        if any(_SPLIT_SIDE_LIMITS[side][0] == name for side in splits) and main_limits[name] is not None:
+            main.set_xlim(**{"left" if name == "x_min" else "right": main_limits[name]})
+    for name in ("y_min", "y_max"):
+        if any(_SPLIT_SIDE_LIMITS[side][0] == name for side in splits) and main_limits[name] is not None:
+            main.set_ylim(**{"bottom" if name == "y_min" else "top": main_limits[name]})
+
+    for side, axes in split_axes.items():
+        split = splits[side]
+        vertical = side in ("north", "south")   # the free axis is y
+        free_axis, shared_axis = (axes.yaxis, axes.xaxis) if vertical else (axes.xaxis, axes.yaxis)
+        main_free = main.yaxis if vertical else main.xaxis
+        main_scale = main_free.get_scale()
+        scale = split.scale or main_scale
+        base = main_free.get_transform().base if main_scale == "log" and hasattr(main_free.get_transform(), "base") \
+            else 10
+        low, high = split_limits[side]
+        set_scale = axes.set_yscale if vertical else axes.set_xscale
+        set_limits = axes.set_ylim if vertical else axes.set_xlim
+        if scale == "log":
+            set_scale("log", base=base)
+            free_axis.set_major_locator(matplotlib.ticker.LogLocator(base=base, numticks="auto"))
+            axes.grid(True, "major", axis="y" if vertical else "x", alpha=0.2)
+        else:
+            set_scale("linear")
+            free_axis.set_major_locator(matplotlib.ticker.MaxNLocator(nbins="auto", integer=False))
+            free_axis.set_minor_locator(matplotlib.ticker.AutoMinorLocator())
+        set_limits(low, high)
+        if split.ticks is not None:
+            (axes.set_yticks if vertical else axes.set_xticks)(list(split.ticks), split.tick_labels)
+        if split.label is not None:
+            (axes.set_ylabel if vertical else axes.set_xlabel)(split.label)
+        axes.tick_params(which="both", direction=tick_direction)
+        if show_grid:
+            axes.grid(which="major", axis="both", alpha=grid_alpha)
+        if show_subgrid:
+            axes.grid(which="minor", axis="y" if vertical else "x", alpha=subgrid_alpha)
+            if not isinstance(shared_axis.get_minor_locator(), matplotlib.ticker.NullLocator):
+                axes.grid(which="minor", axis="x" if vertical else "y", alpha=subgrid_alpha)
+
+        # The facing sides of the split and of the main axes: a broken axis, or two boxes
+        facing = {"north": ("bottom", "top"), "south": ("top", "bottom"),
+                  "east": ("left", "right"), "west": ("right", "left")}[side]
+        # The tick at the inner limit is labeled by the main axes (if it has one there) and not by the split
+        inner = low if side in ("north", "east") else high
+        if split.ticks is None and any(math.isclose(tick, inner, rel_tol=1e-9, abs_tol=1e-12)
+                                       for tick in main_free.get_majorticklocs()):
+            _HideTicks.of(free_axis).values.append(inner)
+        if split.break_marks:
+            for owner, edge in ((axes, facing[0]), (main, facing[1])):
+                owner.spines[edge].set_visible(False)
+                owner.tick_params(axis="x" if vertical else "y", which="both", **{edge: False})
+                _draw_break_marks(owner, edge)
+
+    # Tick labels of the shared axes: only the bottom axes of the stack for x, and the leftmost for y
+    stack_x = [split_axes[side] for side in ("north",) if side in split_axes] + [main] \
+        + [split_axes[side] for side in ("south",) if side in split_axes]
+    stack_y = [split_axes[side] for side in ("west",) if side in split_axes] + [main] \
+        + [split_axes[side] for side in ("east",) if side in split_axes]
+    for axes in stack_x[:-1]:
+        axes.tick_params(axis="x", which="both", labelbottom=False)
+    for axes in stack_y[1:]:
+        axes.tick_params(axis="y", which="both", labelleft=False)
+    _hide_overlapping_tick_labels(main.figure, main, split_axes)
+
+
+def _make_split_axes(splits: Mapping[str, AxisSplit], split_axes: dict[str, Axes],
+                     figure_size: tuple[float, float]) -> Axes:
+    """Private to render_plds_by_group.
+    Make a figure with the main axes in the middle and the axes of the splits around it, in a grid whose rows (columns)
+    are proportional to the sizes (and gaps) of the splits. Put the axes of the splits in `split_axes`, whose x
+    (north and south) or y (east and west) axis is that of the main axes. Return the main axes."""
+    figure = plt.figure(figsize=figure_size)
+
+    def stack(first_side: str, last_side: str) -> list[tuple[str, float]]:
+        """(name, relative size) of the rows (columns) from top to bottom (left to right): the split on the first
+        side, a gap, the main axes, a gap and the split on the last side."""
+        entries = []
+        if first_side in splits:
+            entries += [(first_side, splits[first_side].size), ("gap", splits[first_side].gap)]
+        entries.append(("main", 1.0))
+        if last_side in splits:
+            entries += [("gap", splits[last_side].gap), (last_side, splits[last_side].size)]
+        return [(name, size) for name, size in entries if name != "gap" or size > 0]
+
+    rows, columns = stack("north", "south"), stack("west", "east")
+    grid = figure.add_gridspec(len(rows), len(columns), height_ratios=[size for _, size in rows],
+                               width_ratios=[size for _, size in columns], hspace=0, wspace=0)
+    row, column = [name for name, _ in rows].index("main"), [name for name, _ in columns].index("main")
+    main = figure.add_subplot(grid[row, column])
+    for side in SPLIT_SIDES:
+        if side not in splits:
+            continue
+        if side in ("north", "south"):
+            split_axes[side] = figure.add_subplot(grid[[name for name, _ in rows].index(side), column], sharex=main)
+        else:
+            split_axes[side] = figure.add_subplot(grid[row, [name for name, _ in columns].index(side)], sharey=main)
+    return main
+
+
+def _draw_in_split(axes: Axes, groupname_axis_tuples: list[tuple[str, Axes]], pds_by_group_name: _PdsByGroup,
+                   everywhere: Iterable[Element], output_plot_path: str) -> None:
+    """Private to render_plds_by_group.
+    Draw in the axes of a split the same elements as in the main axes (colors and styles are already set by then), and
+    the extra elements that are drawn in all axes. The legend is made once, from the main axes."""
+    for group_name, _ in groupname_axis_tuples:
+        for pld in pds_by_group_name[group_name]:
+            try:
+                _render_without_legend(pld, axes)
+            except Exception as ex:
+                raise Exception(f"Error rendering {pld} -- {group_name} -- {output_plot_path} (in a split):\n"
+                                f"{repr(ex)}") from ex
+    for element in everywhere:
+        _render_without_legend(element, axes)
+
+
+def _draw_positioned_extras(positioned: Iterable[Element], axes_list: Sequence[Axes]) -> None:
+    """Private to render_plds_by_group.
+    Draw the elements that mark a position (:class:`Text` and :class:`Arrow`) in the axes whose limits contain it. If
+    there is none (the position is outside all of them), they are drawn in the first one, the main axes."""
+    for element in positioned:
+        target = axes_list[0]
+        if not (isinstance(element, Text) and element.coordinates == "axes"):
+            point = (element.x, element.y) if isinstance(element, Text) else element.start
+            try:
+                target = next((axes for axes in axes_list if _contains(axes, *point)), target)
+            except TypeError:  # not numbers: the main axes
+                pass
+        element.render(axes=target)
+
+
+def _place_global_labels(global_x_label: str | None, global_y_label: str | None, main: Axes,
+                         split_axes: Mapping[str, Axes], groupname_axis_tuples: list[tuple[str, Axes]]) -> None:
+    """Private to render_plds_by_group.
+    Write the global labels of a plot with splits: the y label at the left of all the axes, centered on them, and the x
+    label under the bottom one (centered on all the axes, if there are splits at the sides)."""
+    bottom = split_axes.get("south", main)
+    stack = [(None, axes) for axes in (main, *split_axes.values()) if axes is not bottom] + [(None, bottom)]
+    at_sides = "east" in split_axes or "west" in split_axes
+    label_axes = _update_axis_labels(None if at_sides else global_x_label, global_y_label, stack)
+    if label_axes is not None:
+        _place_global_y_label(label_axes, stack)
+    if at_sides and global_x_label:
+        _place_global_x_label(global_x_label, bottom, [axes for _, axes in stack])
+
+
+def _move_legend(source: Axes, target: Axes, legend_column_count: int | None) -> None:
+    """Private to render_plds_by_group.
+    Draw the legend of the `source` axes (made above it, as `legend_position="title"` asks) above the `target` axes
+    instead, with the same entries and look."""
+    if source.get_legend() is None:
+        return
+    handles, labels = source.get_legend_handles_labels()
+    source.get_legend().remove()
+    legend = target.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, 1),
+                           ncol=legend_column_count or 1, edgecolor=(0, 0, 0, 0.2))
+    legend.get_frame().set_alpha(None)
+    legend.get_frame().set_facecolor((1, 1, 1, 0))
+
+
+def _place_global_x_label(label: str, bottom_axes: Axes, stack: Sequence[Axes]) -> None:
+    """Private to render_plds_by_group.
+    Write the global x label of a plot with east or west splits centered under all its axes (not just the main
+    one), `axes.labelpad` points below the lowest tick label."""
+    figure = bottom_axes.figure
+    bottom_axes.set_xlabel(label)
+    figure.draw_without_rendering()
+    renderer = figure.canvas.get_renderer()
+    windows = [axes.get_window_extent(renderer) for axes in stack]
+    bottoms = [text.get_window_extent(renderer).y0 for axes in stack for text in axes.xaxis.get_ticklabels()
+            if text.get_visible() and text.get_text()]
+    bottom = min(bottoms) if bottoms else min(window.y0 for window in windows)
+    own = bottom_axes.get_window_extent(renderer)
+    center = (min(window.x0 for window in windows) + max(window.x1 for window in windows)) / 2
+    pad = matplotlib.rcParams["axes.labelpad"] * figure.dpi / 72
+    bottom_axes.xaxis.set_label_coords((center - own.x0) / own.width, (bottom - pad - own.y0) / own.height)
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # Rendering of figures from groups of Element instances
 
 matplotlib.use("Agg")
@@ -1869,6 +2375,8 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
                          marker_by_group_name: Mapping[str, MarkerType] | None = None,
                          grouped_legend: Mapping[str, Any] | None = None,
                          row_clusters: Iterable[tuple[str, float]] | None = None,
+                         # Axes attached to the sides of the plot, see AxisSplit
+                         splits: Mapping[str, AxisSplit] | None = None,
                          # Plot title
                          plot_title: str | None = None, title_y: float | None = None,
                          # Legend
@@ -1991,6 +2499,17 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
     :param row_clusters: if not None, a list of (text, y position) pairs: each text is drawn, rotated, to the left
       of the y tick labels and centered on the y position (the label of a cluster of rows).
 
+    Splits:
+
+    :param splits: if not None, a dictionary with the sides "north", "east", "south" and "west" as keys and
+      :class:`AxisSplit` instances as values: each is one more axes on that side of the plot, with its own limits
+      and scale along one axis (see :class:`AxisSplit`). The groups must be combined in one axes
+      (`combine_groups=True`, or a single group), and the plot cannot be a 3D one, a colormap or a table. The legend
+      and the title are drawn once, the title and a legend above the plot over the topmost axes. `modify_axes` is
+      called with every axes of the figure, the main one first. Elements of `extra_plds` are drawn in every axes,
+      except :class:`Text` and :class:`Arrow` (in the axes that contain their position, or in the main axes if none
+      does) and :class:`Callout` and :class:`Gap` (main axes only).
+
     Global title:
 
     :param plot_title: title to be displayed.
@@ -2038,6 +2557,11 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
             _apply_styles(style_list=style_list)
             show_grid, show_subgrid = _style_grid_defaults(style_list, show_grid, show_subgrid)
 
+            main_limits = dict(x_min=x_min, x_max=x_max, y_min=y_min, y_max=y_max)
+            splits = prepare_splits(splits, main_limits)
+            if splits:
+                _check_splits_allowed(splits, combine_groups, pds_by_group_name, f"({output_plot_path})")
+
             if _has_xyz_data(pds_by_group_name):
                 # Surfaces and contours: z over (x, y), in a figure of their own
                 _render_xyz_figure(
@@ -2055,6 +2579,15 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
                     png_dpi=png_dpi, deterministic_output=deterministic_output)
                 return
 
+            split_limits = {}
+            if splits:
+                # A single group is always one axes, and the splits need the elements of the group in it
+                combine_groups = True
+                main_limits, split_limits = _resolve_splits(
+                    splits, main_limits, pds_by_group_name, min_bound=semilog_y_min_bound,
+                    main_is_log=bool(semilog_y or (column_properties is not None and column_properties.semilog_y)))
+                x_min, x_max, y_min, y_max = (main_limits[name] for name in ("x_min", "x_max", "y_min", "y_max"))
+
             column_count = _update_legend_count(
                 legend_column_count=legend_column_count,
                 pds_by_group_name=pds_by_group_name)
@@ -2063,11 +2596,13 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
                 group_name_order=group_name_order,
                 pds_by_group_name=pds_by_group_name)
 
+            split_axes = {}
             groupname_axis_tuples = _get_groupname_axis_tuples(
                 combine_groups=combine_groups,
                 fig_height=fig_height,
                 fig_width=fig_width,
-                sorted_group_names=sorted_group_names)
+                sorted_group_names=sorted_group_names,
+                splits=splits, split_axes=split_axes)
 
             _combine_groups(
                 combine_groups=combine_groups,
@@ -2079,20 +2614,29 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
                 y_labels_by_group_name=y_labels_by_group_name,
                 marker_by_group_name=marker_by_group_name)
 
+            extra_plds = list(extra_plds)
+            if splits:
+                # Text and Arrow wait for the limits, to be drawn where their position is
+                everywhere, positioned, _ = _split_extras(extra_plds)
+                main_extra_plds = [element for element in extra_plds if element not in positioned]
+            else:
+                main_extra_plds = extra_plds
             _render_plottable_data(
                 color_by_group_name=color_by_group_name,
                 combine_groups=combine_groups,
-                extra_plds=extra_plds,
+                extra_plds=main_extra_plds,
                 force_monochrome_group=force_monochrome_group,
                 groupname_axis_tuples=groupname_axis_tuples,
                 output_plot_path=output_plot_path,
                 pds_by_group_name=pds_by_group_name)
+            for axes in split_axes.values():
+                _draw_in_split(axes, groupname_axis_tuples, pds_by_group_name, everywhere, output_plot_path)
 
             _update_axes(
                 column_properties=column_properties,
                 combine_groups=combine_groups,
-                global_x_label=global_x_label,
-                global_y_label=global_y_label,
+                global_x_label=None if splits else global_x_label,
+                global_y_label=None if splits else global_y_label,
                 groupname_axis_tuples=groupname_axis_tuples,
                 horizontal_margin=horizontal_margin,
                 left_y_label=left_y_label, semilog_y=semilog_y,
@@ -2110,13 +2654,28 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
                 semilog_y_min_bound=semilog_y_min_bound,
                 grid_alpha=grid_alpha, subgrid_alpha=subgrid_alpha)
 
-            # Labeled extra elements: in the legend after the groups (in the first subplot if there are several)
+            # The axes of the stack that holds the title, and a legend above the plot (the northernmost one)
             first_axes = groupname_axis_tuples[0][1]
+            top_axes = split_axes.get("north", first_axes)
+            if splits:
+                _finish_splits(
+                    first_axes, split_axes, splits, main_limits, split_limits, tick_direction=tick_direction,
+                    show_grid=show_grid if show_grid is not None
+                    else enb.config.ini.get_key("enb.analysis.Analyzer", "show_grid"),
+                    show_subgrid=show_subgrid if show_subgrid is not None
+                    else enb.config.ini.get_key("enb.analysis.Analyzer", "show_subgrid"),
+                    grid_alpha=grid_alpha, subgrid_alpha=subgrid_alpha)
+                _place_global_labels(global_x_label, global_y_label, first_axes, split_axes, groupname_axis_tuples)
+                _draw_positioned_extras(positioned, [first_axes, *split_axes.values()])
+
+            # Labeled extra elements: in the legend after the groups (in the first subplot if there are several)
             has_extras = bool(_extra_handles(first_axes))
             if grouped_legend is not None and show_legend:
-                _draw_grouped_legend(first_axes, grouped_legend)
+                _draw_grouped_legend(top_axes, grouped_legend, source=first_axes)
             else:
-                _draw_legend_with_extras(first_axes, legend_position, column_count)
+                _draw_legend_with_extras(first_axes, legend_position, column_count, target=top_axes)
+                if top_axes is not first_axes and legend_position == "title":
+                    _move_legend(first_axes, top_axes, column_count)
             if row_clusters:
                 _draw_row_clusters(groupname_axis_tuples[0][1], row_clusters)
 
@@ -2125,21 +2684,29 @@ def render_plds_by_group(pds_by_group_name: _PdsByGroup, output_plot_path: str, 
             if title_y is None and legend_position == "title" and (has_extras or show_legend and any(
                     pd.label is not None for pd in itertools.chain(*pds_by_group_name.values()))):
                 title_y = 1.1
+                if top_axes is not first_axes:
+                    # The height of the title is a fraction of that of its axes, which is smaller than the plot: it
+                    # is the one that it would have over the whole stack
+                    column = [first_axes, *(split_axes[side] for side in ("north", "south") if side in split_axes)]
+                    stack_height = max(a.get_position().y1 for a in column) - min(a.get_position().y0 for a in column)
+                    title_y = 1 + 0.1 * stack_height / top_axes.get_position().height
             _set_title(
                 plot_title=plot_title,
-                axis=groupname_axis_tuples[0][1],
+                axis=top_axes,
                 title_y=title_y)
 
             if modify_axes is not None:
                 # Once per axes: when the groups are combined, they all share the same one
                 modified = []
-                for _, group_axes in groupname_axis_tuples:
+                for _, group_axes in [*groupname_axis_tuples, *((None, a) for a in split_axes.values())]:
                     if not any(group_axes is axes for axes in modified):
                         modified.append(group_axes)
                         modify_axes(group_axes)
 
             _annotate_curves(groupname_axis_tuples, pds_by_group_name)
-            _finish_elements(groupname_axis_tuples, pds_by_group_name, extra_plds)
+            _finish_elements(groupname_axis_tuples, pds_by_group_name, extra_plds if not splits else main_extra_plds)
+            for axes in split_axes.values():
+                _finish_elements([(name, axes) for name, _ in groupname_axis_tuples], pds_by_group_name, everywhere)
 
             _save_figure(output_plot_path, output_formats=output_formats, png_dpi=png_dpi,
                          deterministic_output=deterministic_output)
@@ -2400,6 +2967,7 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
                          marker_by_group_name: Mapping[str, MarkerType] | None = None,
                          grouped_legend: Mapping[str, Any] | None = None,
                          row_clusters: Iterable[tuple[str, float]] | None = None,
+                         splits: Mapping[str, AxisSplit] | None = None,
                          **removed_options) -> None:
     """Render a grid of panels ("facets", or small multiples): each panel is one subplot with the groups that
     `pds_by_panel` holds for it, all drawn in the same axes (as `combine_groups=True` does in
@@ -2408,7 +2976,7 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
 
     The arguments not described here are those of :func:`render_plds_by_group`, with the same meaning in each
     panel. `combine_groups`, `group_row_margin`, `left_y_label`, `title_y`, `marker_by_group_name`, `grouped_legend` and
-    `row_clusters` are accepted and ignored.
+    `row_clusters` are accepted and ignored. `splits` is only accepted to tell that panels have none yet (an error).
 
     :param pds_by_panel: dict panel value -> dict group name -> list of Element instances. The panels are
       drawn in the order of the dictionary, row by row.
@@ -2435,6 +3003,9 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
     """
     # pylint: disable=too-many-arguments,too-many-locals,too-many-statements,too-many-branches,unused-argument
     ignore_removed_options(removed_options)
+    if splits:
+        raise ValueError(f"splits ({', '.join(splits)}) are not supported yet on plots with panels (facet_by) "
+                         f"({output_plot_path}).")
     panels = list(pds_by_panel.items())
     panel_limits = panel_limits or {}
     group_names = {}
@@ -2612,16 +3183,16 @@ def _shared_legend(fig: Figure, panel_axes: list[Axes], sorted_group_names: Sequ
     legend.get_frame().set_facecolor((1, 1, 1, 0))
 
 
-def _draw_grouped_legend(axes: Axes, grouped_legend: Mapping[str, Any]) -> None:
+def _draw_grouped_legend(axes: Axes, grouped_legend: Mapping[str, Any], source: Axes | None = None) -> None:
     """Private to render_plds_by_group.
     Add above the axes up to two legends, side by side: the colors (left) and the markers (right) of the levels
-    of a group defined by several columns.
+    of a group defined by several columns. The labeled extra elements are those drawn in `source` (default, the axes).
     """
     from matplotlib.lines import Line2D  # pylint: disable=import-outside-toplevel
     colors = grouped_legend.get("colors") or {}
     markers = grouped_legend.get("markers") or {}
     # Labeled extra elements go at the end of the last of the two legends
-    extras = _extra_handles(axes)
+    extras = _extra_handles(source or axes)
     extra_handles, extra_labels = [h for h, _ in extras], [label for _, label in extras]
     if colors:
         if grouped_legend.get("color_style") == "patch":
@@ -2846,10 +3417,13 @@ def _apply_xkcd_style() -> None:
 
 
 def _get_groupname_axis_tuples(combine_groups: bool, fig_height: float | None, fig_width: float | None,
-                               sorted_group_names: Sequence[str]) -> list[tuple[str, Axes]]:
+                               sorted_group_names: Sequence[str], splits: Mapping[str, AxisSplit] | None = None,
+                               split_axes: dict[str, Axes] | None = None) -> list[tuple[str, Axes]]:
     """Private to render_plds_by_group.
     Return the list of axes in the order given by sorted_group_names. The
     axes are all part of the same figure, which has the specified dimensions.
+    With `splits` (the groups are then combined), the figure also has the axes of the splits, which are
+    added to the `split_axes` dictionary (side -> axes); the returned ones are those of the main axes.
     """
     # pylint: disable=too-many-arguments
     fig_width = enb.config.ini.get_key(
@@ -2858,6 +3432,10 @@ def _get_groupname_axis_tuples(combine_groups: bool, fig_height: float | None, f
     fig_height = enb.config.ini.get_key(
         section="enb.analysis.Analyzer", name="fig_height") \
         if fig_height is None else fig_height
+    if splits:
+        main = _make_split_axes(splits, split_axes, (fig_width, max(3, 0.5 * len(sorted_group_names))
+                                                      if fig_height is None else fig_height))
+        return list(zip(sorted_group_names, [main] * len(sorted_group_names)))
     _, axis_list = plt.subplots(
         nrows=max(len(sorted_group_names),
                   1) if not combine_groups else 1,
@@ -3017,9 +3595,11 @@ def _extra_handles(axes: Axes) -> list[tuple[Artist, str]]:
             if getattr(handle, "_enb_extra", False)]
 
 
-def _draw_legend_with_extras(axes: Axes, legend_position: str | None, legend_column_count: int | None) -> None:
+def _draw_legend_with_extras(axes: Axes, legend_position: str | None, legend_column_count: int | None,
+                             target: Axes | None = None) -> None:
     """Private to the renderers. If extra elements of the axes have a label, draw the legend of the axes (replacing the
-    one of the groups, if any) with the entries of the groups first. It looks like that of Element.render_legend."""
+    one of the groups, if any) with the entries of the groups first. It looks like that of Element.render_legend.
+    With `target`, the legend is drawn in that axes instead (the plots with splits make it above the topmost one)."""
     extras = _extra_handles(axes)
     if not extras:
         return
@@ -3028,14 +3608,18 @@ def _draw_legend_with_extras(axes: Axes, legend_position: str | None, legend_col
     handles, labels = zip(*(groups + extras))
     position = legend_position if legend_position is not None else ("best" if groups else "title")
     kwargs = dict(ncol=legend_column_count or 1, edgecolor=(0, 0, 0, 0.2))
+    if target is not None and position != "title":
+        target = None
     if position == "title":
-        legend = axes.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, 1), **kwargs)
+        legend = (target or axes).legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, 1), **kwargs)
         facecolor = (1, 1, 1, 0)
     else:
         legend = axes.legend(handles, labels, loc=position, **kwargs)
         facecolor = (1, 1, 1, 1)
     legend.get_frame().set_alpha(None)
     legend.get_frame().set_facecolor(facecolor)
+    if target is not None and target is not axes and axes.get_legend() is not None:
+        axes.get_legend().remove()
 
 
 def _update_axes(column_properties: ColumnProperties, combine_groups: bool, global_x_label: str | None,

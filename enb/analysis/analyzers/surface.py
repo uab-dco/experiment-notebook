@@ -40,6 +40,7 @@ class ScalarNumeric3DAnalyzer(Analyzer):
     valid_render_modes = {"surface", "contour"}
     selected_render_modes = {"surface", "contour"}
     _supports_facets = False
+    _supports_splits = False
     combine_groups = True
     show_count = False
     fig_width = 6.0

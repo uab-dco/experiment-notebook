@@ -30,6 +30,7 @@ class ScalarNumericJointAnalyzer(Analyzer):
     _ini_section = "enb.analysis.ScalarNumericJointAnalyzer"
     valid_render_modes = {"table"}
     _supports_facets = False
+    _supports_splits = False
     selected_render_modes = set(valid_render_modes)
     # Show the global "All" row
     show_global_row = False

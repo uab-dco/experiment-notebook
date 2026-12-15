@@ -101,6 +101,8 @@ class PlotConfig:
     legend_column_count: int | None = None
     plot_title: str | None = None
     title_y: float | None = None
+    # -- axes attached to the sides of the plot, each with its own range (dict side -> enb.analysis.AxisSplit)
+    splits: typing.Any = None
     # -- a function called with every matplotlib axes of the figure, once drawn (see render_plds_by_group)
     modify_axes: typing.Any = None
     # -- output files (the same configuration object carries them: there is no separate output class).

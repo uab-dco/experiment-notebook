@@ -7,7 +7,7 @@
 from .draw import (Element, PlottableData2D, PlottableDataXYZ, LineData, ScatterData, BarData, StepData,
                    ErrorLines, Rectangle, LineSegment, HorizontalBand, HorizontalLine, VerticalLine, AxisTicks,
                    ParetoFront, MatrixData, TableData, SurfaceData, ContourData, Arrow, Text, Callout, Gap, Custom,
-                   render_plds_by_group, render_plds_by_panel, get_available_styles, get_matlab_styles,
+                   AxisSplit, render_plds_by_group, render_plds_by_panel, get_available_styles, get_matlab_styles,
                    get_local_styles)
 from .analyzers import (Analyzer, AnalyzerSummary, PlotRequest, WorkerOutcome, render_all, is_family_grouping,
                         get_groupby_str, columnname_to_labels, ScalarNumericAnalyzer, ScalarNumericSummary,

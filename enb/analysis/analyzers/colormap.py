@@ -37,6 +37,7 @@ class ScalarNumeric2DAnalyzer(ScalarNumericAnalyzer):
     bin_count = 50
     valid_render_modes = {"colormap"}
     _supports_facets = False
+    _supports_splits = False
     selected_render_modes = {"colormap"}
     x_tick_format_str = "{:.2f}"
     y_tick_format_str = "{:.2f}"

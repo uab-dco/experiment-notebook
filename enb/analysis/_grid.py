@@ -350,6 +350,8 @@ def render_grid(job: PlotJob) -> None:
     """Draw and save the figure of a job whose `grid` is a :class:`GridLayout`."""
     # pylint: disable=protected-access,too-many-locals
     layout, config = job.grid, job.config
+    if config.splits or any(cell.job is not None and cell.job.config.splits for cell in layout.cells):
+        raise ValueError("splits are not supported yet in the cells of a Grid.")
     cells = {(cell.row, cell.column): cell for cell in layout.cells}
     row_count = 1 + max(row for row, _ in cells)
     column_count = 1 + max(column for _, column in cells)

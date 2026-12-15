@@ -241,7 +241,30 @@ class PlotSpec:
             from enb.analysis.analyzers import _spread  # pylint: disable=import-outside-toplevel
             found.extend(f"{type(self).__name__}: {error}" for error in _spread.option_errors(self.options))
         found.extend(self.options_without_effect())
+        found.extend(self._splits_errors())
         return found
+
+    def _splits_errors(self) -> list[str]:
+        """The problems of the `splits` option of this plot (see :class:`AxisSplit`), as error messages: it is not a valid
+        dictionary of splits, or the kind of plot (or its facets, or one subplot per group) cannot have splits yet."""
+        if self.options.get("splits") is None:
+            return []
+        name = type(self).__name__
+        try:
+            enb.analysis.draw.prepare_splits(self.options["splits"])
+        except (TypeError, ValueError) as ex:
+            return [f"{name}: splits: {ex}"]
+        if isinstance(self, (Colormap, Surface, Contour, JointTable, Image, Grid)) \
+                or (isinstance(self, Histogram) and self.inputs.get("style") == "heatmap"):
+            return [f"{name}: splits are not supported on this kind of plot (they are for points, lines, histograms "
+                    f"and bars)."]
+        if self.facet_by is not None:
+            return [f"{name}: splits are not supported yet on plots with facet_by."]
+        if self.group_by is not None and self.render_mode not in ("boxplot", "hbar", "cdf") \
+                and not self.options.get("combine_groups", _default_of(self.analyzer_name, "combine_groups")):
+            return [f"{name}: splits are not supported yet when each group has its own subplot: give "
+                    f"combine_groups=True to draw all the groups in the same axes."]
+        return []
 
     def _unused_by_kind(self) -> set[str]:
         """The names of the options that this plot does not use because of its kind."""
@@ -604,6 +627,8 @@ class Grid(PlotSpec):
                             for option in spec.options if option in _NOT_IN_A_GRID)
             if spec.options.get("combine_groups") is False:
                 problems.append("the groups of a cell are always drawn together.")
+            if spec.options.get("splits") is not None:
+                problems.append("splits are not supported yet in the cells of a Grid.")
             found.extend(where + problem for problem in problems)
             if not problems:
                 found.extend(where + problem for problem in spec.unknown_options())

@@ -410,6 +410,8 @@ class Analyzer(enb.tables.Table):
     _facet_ranges = None
     # Whether the `facet_by` option (a grid of panels) is available
     _supports_facets = True
+    # Whether the `splits` option (more axes on the sides of the plot) is available
+    _supports_splits = True
     # An enb.analysis._plotjob.Declared if enb.analysis.Analysis uses this instance for one of its plots
     _declared = None
 
@@ -641,6 +643,7 @@ class Analyzer(enb.tables.Table):
                 request.column_to_properties[column] = enb.tables.ColumnProperties(clean_column_name(column))
         self._group_levels_as_facets(request)
         self._check_facets(request)
+        self._check_splits(request)
 
     def _group_levels_as_facets(self, request: PlotRequest) -> None:
         """If the only render mode is the histogram and group_by has two columns, the second one defines the panels
@@ -680,6 +683,21 @@ class Analyzer(enb.tables.Table):
             raise ValueError(
                 f"The facet_by column {facet_by!r} has {count} distinct values, more than the {self.max_facet_count} "
                 f"panels that are allowed (one per value): select a subset with where=, or use another column.")
+
+    def _check_splits(self, request: PlotRequest) -> None:
+        """Check the `splits` option of the request (see :class:`enb.analysis.AxisSplit`) and keep which limits of the
+        main axes the user gave. Raise a ValueError if the plot cannot have splits."""
+        splits = request.render_kwargs.get("splits")
+        if splits is None:
+            return
+        name = self.__class__.__name__
+        if not self._supports_splits:
+            raise ValueError(f"{name} does not support splits (more axes on the sides of the plot): they are for "
+                             f"plots of points, lines, histograms and bars.")
+        if request.render_kwargs.get("facet_by") is not None:
+            raise ValueError("splits are not supported yet on plots with panels (facet_by, or group_by with two "
+                             'columns of a histogram: give group_layout="flat" to draw one row per group).')
+        request.render_kwargs["splits"] = draw.prepare_splits(splits, main_limits=request.render_kwargs)
 
     def _needed_columns(self, request: PlotRequest) -> set[str] | None:
         """Names of the dataframe columns a worker needs to reduce the request: the target and grouping columns
