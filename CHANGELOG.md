@@ -4,7 +4,9 @@
 # Current development version v2.0.0-dev
 - **New (splits of a plot):** the `splits` option of the plots (`enb.analysis.AxisSplit`) adds axes on the north, east,
   south and west sides of a plot, each with its own range and scale along one axis, e.g. a broken y axis with a box for
-  the large values, or a box on the right for the tail of a histogram (see "Splits: a tail with its own scale"). For
+  the large values, or a box on the right for the tail of a histogram (see "Splits: a tail with its own scale"). Every
+  axes is a whole box with a gap to the next one, and two small slashes in the middle of each gap mark the break
+  (`break_marks`, default True); tick labels that would overlap are left out in any combination of sides. For
   now only for plots with all the groups in one axes: not with `facet_by`, `combine_groups=False`, cells of a `Grid`,
   nor surfaces, contours, colormaps and tables, which give an error.
 - **Change (log messages, memory of the nodes):** with ray, nothing is printed about rows waiting for memory in their

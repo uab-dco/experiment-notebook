@@ -1159,9 +1159,12 @@ combined (the corners stay empty). Each `AxisSplit` has these arguments:
 - `scale`: "linear" or "log" for the split; by default it has the scale of the main axes (e.g., with `semilog_y`).
   A split can be logarithmic while the main axes is linear, which is useful to see a long tail.
 - `size`: the height of a north or south split, or the width of an east or west one, relative to the main axes
-  (default 0.33). `gap`: the space between them, also relative (default 0.04).
-- `break_marks` (default True): the two sides that face each other are not drawn and get the little diagonal marks of a
-  broken axis. With False, both are boxes.
+  (default 0.33). `gap`: the space between them, also relative (default 0.05).
+- `break_marks` (default True): two small slashes in the middle of the gap between the split and the main axes tell
+  that the axis is broken there. Every axes is a whole box (all four sides drawn, with their ticks), and there is a
+  visible gap between boxes, so that they can be combined in any way: the marks are in the middle of the gaps, where
+  they never reach the corners, the boxes nor the tick labels. They are the same size (in points) for all the gaps, and
+  never larger than the gap; with `gap=0` or ``break_marks=False`` there are none.
 - `ticks`, `tick_labels` and `label`: the ticks, their labels and the label of the free axis of that split.
 
 The main axes ends where the split starts, unless you give the limit of the main axes yourself (`y_max` for north,
@@ -1173,8 +1176,10 @@ positive. The inner limit of a split can be left out if the limit of the main ax
 
 The legend, the title and the axis labels shared by the whole plot are drawn once (a legend or title above the plot goes
 over the topmost axes), and the tick labels of the shared axis are only written by the axes at the outer end (the bottom
-one for x, the leftmost for y). The tick label that would be written twice or over another one is left out. The data
-are drawn in every axes and cut by its limits. The extra elements (`extra=`) also go in every axes, except
+one for x, the leftmost for y). The tick labels that would be written twice, over another one or over the box of
+another axes are left out: the labels of the main axes are kept first, then those of north and south, then those of
+east and west (the last label of an axis is not left out in favor of one of an axis that has more). The data are drawn
+in every axes and cut by its limits. The extra elements (`extra=`) also go in every axes, except
 ``enb.analysis.Text`` and ``enb.analysis.Arrow``, which are drawn in the axes that contains their position,
 ``enb.analysis.Callout`` and ``enb.analysis.Gap``, which are only drawn in the main axes. `modify_axes` and
 ``enb.analysis.Custom`` are called with every axes.

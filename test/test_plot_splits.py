@@ -7,6 +7,7 @@ Run by test_all.py; alone: `cd test && ./test_plot_splits.py`.
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/12/15"
 
+import itertools
 import os
 import shutil
 import tempfile
@@ -15,6 +16,7 @@ import unittest.mock
 
 import matplotlib
 import matplotlib.backends.backend_agg
+import matplotlib.lines
 
 matplotlib.use("Agg")
 import numpy as np
@@ -93,6 +95,11 @@ def tick_labels(axes, axis):
     return [text.get_text() for text in getattr(axes, f"{axis}axis").get_majorticklabels() if text.get_text()]
 
 
+def sides_in_order(sides):
+    """The sides in the order in which the axes that the tests collect are listed (north, east, south, west)."""
+    return [side for side in ("north", "east", "south", "west") if side in sides]
+
+
 def are_shared(axes_list, first, second, axis):
     """True if two axes share their x or y axis."""
     return getattr(first, f"get_shared_{axis}_axes")().joined(first, second)
@@ -113,7 +120,7 @@ class TestAxisSplit(unittest.TestCase):
     def test_defaults(self):
         split = S()
         self.assertEqual((split.min, split.max, split.scale, split.size, split.gap, split.break_marks, split.ticks,
-                          split.tick_labels, split.label), (None, None, None, 0.33, 0.04, True, None, None, None))
+                          split.tick_labels, split.label), (None, None, None, 0.33, 0.05, True, None, None, None))
 
     def test_is_exported_and_has_four_sides(self):
         self.assertIs(enb.analysis.AxisSplit, draw.AxisSplit)
@@ -413,45 +420,104 @@ class TestTickLabelsAndMarks(Env):
         self.assertIn("40", tick_labels(main, "x"))
         self.assertNotIn("40", tick_labels(east, "x"))
 
-    def test_no_tick_labels_overlap_in_the_corners_and_next_to_a_hole(self):
-        splits = {"north": S(min=100), "south": S(max=5), "east": S(min=40), "west": S(max=10)}
-        for case in (splits, {"east": S(min=40)}, {"west": S(max=10)}):
-            axes, _ = self.render(case)
-            figure = axes[0].figure
-            canvas = matplotlib.backends.backend_agg.FigureCanvasAgg(figure)
-            canvas.draw()
-            renderer = canvas.get_renderer()
-            boxes = [tick.label1.get_window_extent(renderer) for ax in axes for axis in (ax.xaxis, ax.yaxis)
-                     for tick in axis._update_ticks()  # pylint: disable=protected-access
-                     if tick.label1.get_text() and tick.label1.get_visible()]
-            for i, first in enumerate(boxes):
-                for second in boxes[i + 1:]:
-                    self.assertFalse(first.overlaps(second), (case, first, second))
+    def label_boxes(self, axes):
+        """The window boxes of the tick labels that the axes list shows, once the figure is drawn."""
+        canvas = matplotlib.backends.backend_agg.FigureCanvasAgg(axes[0].figure)
+        canvas.draw()
+        renderer = canvas.get_renderer()
+        return [tick.label1.get_window_extent(renderer) for ax in axes for axis in (ax.xaxis, ax.yaxis)
+                for tick in axis._update_ticks()  # pylint: disable=protected-access
+                if tick.label1.get_text() and tick.label1.get_visible()]
 
-    def test_the_facing_sides_are_open_and_marked_as_a_broken_axis(self):
-        axes, _ = self.render({"north": S(min=100), "south": S(max=5)})
-        main, north, south = axes
-        self.assertFalse(north.spines["bottom"].get_visible())
-        self.assertFalse(south.spines["top"].get_visible())
-        self.assertFalse(main.spines["top"].get_visible())
-        self.assertFalse(main.spines["bottom"].get_visible())
-        for visible in (north.spines["top"], north.spines["left"], south.spines["bottom"], main.spines["left"]):
-            self.assertTrue(visible.get_visible())
-        # Two marks on each side that faces another axes
-        for ax in axes:
-            marks = [line for line in ax.lines if line.get_marker() not in ("None", None, "")
-                     and line.get_transform() == ax.transAxes]
-            self.assertEqual(len(marks), {main: 2, north: 1, south: 1}[ax])
+    @staticmethod
+    def break_marks(axes):
+        """The artists that mark the breaks, in the figure."""
+        return [artist for artist in axes[0].figure.artists if isinstance(artist, matplotlib.lines.Line2D)]
 
-    def test_without_break_marks_the_axes_are_boxes(self):
-        axes, _ = self.render({"north": S(min=100, break_marks=False)})
-        main, north = axes
+    def test_no_tick_labels_overlap_in_any_combination_of_sides(self):
+        splits = {"north": S(min=100), "east": S(min=40), "south": S(max=5), "west": S(max=10)}
+        for count in range(1, 5):
+            for sides in itertools.combinations(splits, count):
+                axes, _ = self.render({side: splits[side] for side in sides})
+                boxes = self.label_boxes(axes)
+                for i, first in enumerate(boxes):
+                    for second in boxes[i + 1:]:
+                        self.assertFalse(first.overlaps(second), (sides, first, second))
+
+    def test_no_tick_label_reaches_the_box_of_another_axes(self):
+        splits = {"north": S(min=100), "east": S(min=40), "south": S(max=5), "west": S(max=10)}
+        for count in range(1, 5):
+            for sides in itertools.combinations(splits, count):
+                axes, _ = self.render({side: splits[side] for side in sides})
+                for ax in axes:
+                    boxes = self.label_boxes([ax])
+                    for other in axes:
+                        if other is not ax:
+                            window = other.get_window_extent()
+                            for box in boxes:
+                                self.assertFalse(box.overlaps(window), (sides, box, window))
+
+    def test_every_axes_is_a_whole_box_with_a_gap_between_boxes(self):
+        axes, _ = self.render({"north": S(min=100), "south": S(max=5), "east": S(min=40), "west": S(max=10)})
         for ax in axes:
             self.assertTrue(all(spine.get_visible() for spine in ax.spines.values()))
-            self.assertEqual([line for line in ax.lines if line.get_transform() == ax.transAxes
-                              and line.get_marker() not in ("None", None, "")], [])
-        # Only the lowest axes writes the shared tick labels, also so
-        self.assertEqual(tick_labels(north, "x"), [])
+            self.assertTrue(all(tick.tick1line.get_visible() or tick.tick2line.get_visible()
+                                for tick in ax.xaxis.get_major_ticks()[:1] + ax.yaxis.get_major_ticks()[:1]))
+        main = axes[0]
+        for other in axes[1:]:
+            self.assertFalse(main.get_window_extent().overlaps(other.get_window_extent()))
+        main_box = main.get_position()
+        north, east, south, west = axes[1:]
+        self.assertGreater(north.get_position().y0, main_box.y1)
+        self.assertGreater(main_box.y0, south.get_position().y1)
+        self.assertGreater(east.get_position().x0, main_box.x1)
+        self.assertGreater(main_box.x0, west.get_position().x1)
+
+    def test_two_marks_in_the_middle_of_the_gap_of_each_split(self):
+        splits = {"north": S(min=100), "east": S(min=40), "south": S(max=5), "west": S(max=10)}
+        for count in range(1, 5):
+            for sides in itertools.combinations(splits, count):
+                axes, _ = self.render({side: splits[side] for side in sides})
+                marks = self.break_marks(axes)
+                self.assertEqual(len(marks), 2 * count, sides)
+                windows = [ax.get_window_extent() for ax in axes]
+                boxes = [mark.get_window_extent() for mark in marks]
+                for box in boxes:   # not on any box: the gap is free
+                    self.assertFalse(any(box.overlaps(window) for window in windows), (sides, box))
+                # Two marks in each gap, centered on it
+                main = axes[0]
+                for side, ax in zip(sides_in_order(sides), axes[1:]):
+                    first, second = main.get_position(), ax.get_position()
+                    center = {"north": ((first.x0 + first.x1) / 2, (first.y1 + second.y0) / 2),
+                              "south": ((first.x0 + first.x1) / 2, (first.y0 + second.y1) / 2),
+                              "east": ((first.x1 + second.x0) / 2, (first.y0 + first.y1) / 2),
+                              "west": ((first.x0 + second.x1) / 2, (first.y0 + first.y1) / 2)}[side]
+                    here = [mark for mark in marks if abs(sum(mark.get_xdata()) / 2 - center[0]) < 0.03
+                            and abs(sum(mark.get_ydata()) / 2 - center[1]) < 0.03]
+                    self.assertEqual(len(here), 2, (sides, side))
+
+    def test_the_marks_do_not_touch_the_tick_labels(self):
+        axes, _ = self.render({"north": S(min=100), "east": S(min=40), "south": S(max=5), "west": S(max=10)})
+        boxes = self.label_boxes(axes)
+        for mark in self.break_marks(axes):
+            for box in boxes:
+                self.assertFalse(mark.get_window_extent().overlaps(box))
+
+    def test_without_break_marks_there_are_none(self):
+        axes, _ = self.render({"north": S(min=100, break_marks=False), "east": S(min=40, break_marks=False)})
+        self.assertEqual(self.break_marks(axes), [])
+        for ax in axes:
+            self.assertTrue(all(spine.get_visible() for spine in ax.spines.values()))
+
+    def test_without_a_gap_there_is_nothing_to_mark(self):
+        axes, _ = self.render({"north": S(min=100, gap=0)})
+        self.assertEqual(self.break_marks(axes), [])
+
+    def test_the_marks_are_never_larger_than_the_gap(self):
+        axes, _ = self.render({"north": S(min=100, gap=0.01)})
+        gap = (axes[1].get_window_extent().y0 - axes[0].get_window_extent().y1)
+        for mark in self.break_marks(axes):
+            self.assertLessEqual(mark.get_window_extent().height, gap + 1e-6)
 
     def test_a_split_of_a_given_style_shows_the_grid(self):
         axes, _ = self.render({"north": S(min=100)}, show_grid=True)
