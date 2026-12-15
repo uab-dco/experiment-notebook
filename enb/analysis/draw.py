@@ -1828,7 +1828,7 @@ class AxisSplit:
     - "north" (above the plot) and "south" (below it) have their own y range; the x axis is the one of the main axes.
     - "east" (right of the plot) and "west" (left of it) have their own x range; the y axis is the one of the main axes.
 
-    The sides can be combined (a corner stays empty). `min` and `max` are the limits of the split along its axis, in
+    The sides can be combined (a corner stays empty). Every axes is a whole box, with a gap between boxes. `min` and `max` are the limits of the split along its axis, in
     data units, as in `y_min` and `y_max` (`x_min` and `x_max` for east and west). The limit where the split meets the
     main axes is its inner limit (`min` of north and east, `max` of south and west) and the other one is its outer
     limit. The inner limit is also where the main axes ends, unless you give the main limit yourself
@@ -1845,8 +1845,8 @@ class AxisSplit:
     :param scale: "linear" or "log" for the free axis of this split; None keeps the scale of the main axes.
     :param size: height of a north or south split, or width of an east or west one, relative to the main axes.
     :param gap: space between this split and the main axes, relative to the main axes (0 for none).
-    :param break_marks: if True, the sides of this split and the main axes that face each other are not drawn and
-      the two ends of each get the little diagonal marks of a broken axis. If False, both are drawn as boxes.
+    :param break_marks: if True (default), two small slashes in the middle of the gap between this split and the main
+      axes mark the break. Every axes is a whole box in any case. Without a gap (`gap=0`) there are no marks.
     :param ticks: positions of the ticks of the free axis of this split (None: automatic).
     :param tick_labels: labels of those ticks (None: their values).
     :param label: label of the free axis of this split (None: no label).
@@ -1855,7 +1855,7 @@ class AxisSplit:
     max: float | None = None
     scale: str | None = None
     size: float = 0.33
-    gap: float = 0.04
+    gap: float = 0.05
     break_marks: bool = True
     ticks: Sequence | None = None
     tick_labels: Sequence | None = None
@@ -2088,32 +2088,89 @@ def _hide_overlapping_tick_labels(figure: Figure, main: Axes, split_axes: Mappin
     """Private to render_plds_by_group.
     Hide the tick labels (of the axes that are drawn) that overlap another one: the end of the main axes and the start
     of a split along the same axis, or the labels of a split at the side and those of one above or below, in the
-    corner. The labels of the splits win over those of the main axes, and those of north and south over east and west.
-    """
+    corner, and those that reach the box of another axes. Of two labels that overlap, the one that is hidden is that
+    of the axes with less priority (the main axes first, then north and south, then east and west), except that the
+    last label that an axis shows is never hidden in favor of one of an axis that has more of them."""
     figure.draw_without_rendering()
     renderer = figure.canvas.get_renderer()
-    accepted = []
-    for axes in [*(split_axes[side] for side in SPLIT_SIDES if side in split_axes), main]:
+    ordered = [main, *(split_axes[side] for side in ("north", "south", "east", "west") if side in split_axes)]
+    labels = []   # [priority, axis, location, box with some margin, visible, box]
+    for priority, axes in enumerate(ordered):
         for axis in (axes.xaxis, axes.yaxis):
-            labels = [(tick.get_loc(), tick.label1.get_window_extent(renderer).expanded(1.3, 1.1))
-                      for tick in axis._update_ticks()  # pylint: disable=protected-access
-                      if tick.label1.get_visible() and tick.label1.get_text()]
-            overlapping = [value for value, box in labels if any(box.overlaps(other) for other in accepted)]
-            if overlapping:
-                _HideTicks.of(axis).values.extend(overlapping)
-            accepted.extend(box for value, box in labels if value not in overlapping)
+            for tick in axis._update_ticks():  # pylint: disable=protected-access
+                if tick.label1.get_visible() and tick.label1.get_text():
+                    box = tick.label1.get_window_extent(renderer)
+                    labels.append([priority, axis, tick.get_loc(), box.expanded(1.6, 1.3), True, box])
+
+    # A label that reaches the box of another axes (e.g. the x label of an east split that is under the south one's
+    # corner) is hidden, whatever its priority
+    windows = [(axes, axes.get_window_extent(renderer)) for axes in ordered]
+    for label in labels:
+        if any(label[1].axes is not axes and label[5].overlaps(window) for axes, window in windows):
+            label[4] = False
+            _HideTicks.of(label[1]).values.append(label[2])
+
+    def shown(label: list) -> int:
+        return sum(other[4] for other in labels if other[1] is label[1])
+
+    changed = True
+    while changed:
+        changed = False
+        for i, first in enumerate(labels):
+            for second in labels[i + 1:]:
+                if not (first[4] and second[4]):
+                    continue
+                same_axis = first[1] is second[1]
+                if same_axis:   # the labels of one axis only need a little space between them
+                    if not first[5].expanded(1.3, 1).overlaps(second[5].expanded(1.3, 1)):
+                        continue
+                elif not first[3].overlaps(second[3]):
+                    continue
+                if same_axis:
+                    victim = second
+                elif shown(first) == 1 and shown(second) > 1:
+                    victim = second
+                elif shown(second) == 1 and shown(first) > 1:
+                    victim = first
+                else:
+                    victim = second if second[0] >= first[0] else first
+                victim[4] = False
+                _HideTicks.of(victim[1]).values.append(victim[2])
+                changed = True
 
 
-def _draw_break_marks(axes: Axes, edge: str) -> None:
-    """Private to the renderers of plots with splits. Draw the two diagonal marks of a broken axis at the ends of one
-    edge of the axes ("bottom", "top", "left" or "right"), of a size in points that does not depend on the axes."""
-    horizontal = edge in ("bottom", "top")
-    along = [0, 1]
-    across = [{"bottom": 0, "left": 0, "top": 1, "right": 1}[edge]] * 2
-    axes.plot(along if horizontal else across, across if horizontal else along, transform=axes.transAxes,
-              marker=[(-1, -0.5), (1, 0.5)] if horizontal else [(-0.5, -1), (0.5, 1)], markersize=8, linestyle="none",
-              color=matplotlib.rcParams["axes.edgecolor"], markeredgewidth=matplotlib.rcParams["axes.linewidth"],
-              clip_on=False, zorder=10)
+def _draw_break_marks(main: Axes, axes: Axes, side: str) -> None:
+    """Private to the renderers of plots with splits.
+    Mark the break between the main axes and the split on its `side`: two small parallel slashes in the middle of the
+    gap between the two boxes. They are made of figure artists whose size is in points, the same for all the gaps, and
+    never larger than the gap (without a gap, there is no mark). Because they are in the middle of the gap, they cannot
+    reach the corners, the boxes nor the tick labels, whatever the sides that have a split."""
+    figure = main.figure
+    width, height = figure.get_size_inches()
+    first, second = main.get_position(), axes.get_position()
+    # The gap, in points, and its center in figure coordinates
+    if side in ("north", "south"):
+        low, high = (first.y1, second.y0) if side == "north" else (second.y1, first.y0)
+        gap = (high - low) * height * 72
+        center = ((first.x0 + first.x1) / 2, (low + high) / 2)
+    else:
+        low, high = (first.x1, second.x0) if side == "east" else (second.x1, first.x0)
+        gap = (high - low) * width * 72
+        center = ((low + high) / 2, (first.y0 + first.y1) / 2)
+    length = min(6.0, 0.8 * gap) if gap > 1 else 0
+    if length <= 0:
+        return
+    # Each slash goes across the gap (`length`) and leans along it (`lean`); the two are `separation` apart
+    lean, separation = 0.6 * length, 0.9 * length
+    for shift in (-separation / 2, separation / 2):
+        if side in ("north", "south"):
+            offsets = [(shift - lean / 2, -length / 2), (shift + lean / 2, length / 2)]
+        else:
+            offsets = [(-length / 2, shift - lean / 2), (length / 2, shift + lean / 2)]
+        figure.add_artist(matplotlib.lines.Line2D(
+            [center[0] + dx / 72 / width for dx, _ in offsets], [center[1] + dy / 72 / height for _, dy in offsets],
+            transform=figure.transFigure, color=matplotlib.rcParams["axes.edgecolor"],
+            linewidth=matplotlib.rcParams["axes.linewidth"], solid_capstyle="butt", zorder=10))
 
 
 def _finish_splits(main: Axes, split_axes: Mapping[str, Axes], splits: Mapping[str, AxisSplit],
@@ -2165,19 +2222,13 @@ def _finish_splits(main: Axes, split_axes: Mapping[str, Axes], splits: Mapping[s
             if not isinstance(shared_axis.get_minor_locator(), matplotlib.ticker.NullLocator):
                 axes.grid(which="minor", axis="x" if vertical else "y", alpha=subgrid_alpha)
 
-        # The facing sides of the split and of the main axes: a broken axis, or two boxes
-        facing = {"north": ("bottom", "top"), "south": ("top", "bottom"),
-                  "east": ("left", "right"), "west": ("right", "left")}[side]
         # The tick at the inner limit is labeled by the main axes (if it has one there) and not by the split
         inner = low if side in ("north", "east") else high
         if split.ticks is None and any(math.isclose(tick, inner, rel_tol=1e-9, abs_tol=1e-12)
                                        for tick in main_free.get_majorticklocs()):
             _HideTicks.of(free_axis).values.append(inner)
         if split.break_marks:
-            for owner, edge in ((axes, facing[0]), (main, facing[1])):
-                owner.spines[edge].set_visible(False)
-                owner.tick_params(axis="x" if vertical else "y", which="both", **{edge: False})
-                _draw_break_marks(owner, edge)
+            _draw_break_marks(main, axes, side)
 
     # Tick labels of the shared axes: only the bottom axes of the stack for x, and the leftmost for y
     stack_x = [split_axes[side] for side in ("north",) if side in split_axes] + [main] \
