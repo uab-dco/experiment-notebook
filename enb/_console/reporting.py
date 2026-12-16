@@ -969,6 +969,11 @@ def floor_reserved(floor: float | None) -> dict[str, float]:
     return {"ram": floor, "swap": 1.0} if floor else {}
 
 
+def ram_reserved_fraction(atable: object) -> float | None:
+    """Return the fraction of the RAM of this machine that the rows of `atable` may not use, or None."""
+    return reserved_fractions(atable).get("ram")
+
+
 def reserved_fractions(atable: object) -> dict[str, float]:
     """Return the fractions of the RAM ("ram") and of the swap ("swap") of this machine that the rows of `atable` may
     not use, without the keys of what they may use entirely. Without ray, the limit is `ram_fraction` of the RAM (and
