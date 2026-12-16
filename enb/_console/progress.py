@@ -183,7 +183,9 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         # with (with several hosts, its name and) all its bars: jobs, CPU, RAM, swap and disk. Once done, these lines
         # have the average jobs and CPU and the peak RAM of each host. With only one host, its line needs the info level
         lower = self.lower_progress
-        if not enb.logger.level_active(enb.logger.level_info.name):
+        #: True if the line of this machine is shown also without remote nodes
+        self.shows_jobs_line = enb.logger.level_active(enb.logger.level_info.name)
+        if not self.shows_jobs_line:
             lower = _WithSeveralHosts(progress, lower)
         self.group = rich.console.Group(self.upper_progress, lower, _NodeBlocks(self))
 
@@ -436,7 +438,8 @@ TIME_ICON = "⏱"
 
 
 class _TimedPanel(rich.panel.Panel):
-    """Panel with the time elapsed in the top right corner of its border, as `⏱ 43.0s`."""
+    """Panel with the time elapsed in the top right corner of its border and, while it is known, the time expected to
+    finish, as `43.0s ⏱+ 01m 02s`."""
 
     def __init__(self, renderable: rich.console.RenderableType, progress_tracker: ConsoleReporter, **kwargs) -> None:
         super().__init__(renderable, **kwargs)
@@ -447,9 +450,12 @@ class _TimedPanel(rich.panel.Panel):
         """The title for a panel `width` characters wide: the left title and the elapsed time, with a line between."""
         tracker = self.progress_tracker
         left = rich.text.Text.from_markup(self.left_title)
-        elapsed = tracker.progress.elapsed
-        right = rich.text.Text(f"{TIME_ICON} {tracker.row_progress_bar.seconds_to_time_str(elapsed, markup=False)}",
-                               style=tracker.style_text_time)
+        times = tracker.row_progress_bar
+        text = f"{times.seconds_to_time_str(tracker.progress.elapsed, markup=False)} {TIME_ICON}"
+        remaining = tracker.row_task.time_remaining
+        if remaining:
+            text += f"+ {times.seconds_to_time_str(remaining, decimals=0, markup=False)}"
+        right = rich.text.Text(text, style=tracker.style_text_time)
         # The border takes 2 characters on each side of the title, and the panel pads the title with 1 on each side
         gap = width - 6 - left.cell_len - right.cell_len
         if gap < 3:
@@ -490,7 +496,7 @@ SUMMARY_BARS = (("jobs", "Avg. Jobs"), ("cpu", "Avg. CPU"), ("ram", "Peak RAM"))
 #: The bars whose width fits their label; the others share the rest of the line
 FITTED_BARS = ("jobs", "swap", "disk")
 #: The bars that are dropped, in this order, from a line where they do not all fit
-DROPPED_BARS = ("disk", "swap", "ram", "cpu")
+DROPPED_BARS = ("disk", "swap", "speed", "ram", "cpu")
 #: Figure that the fitted bars (swap, disk) are as wide as: 100% still fits, with less padding
 WIDEST_FIGURE = "99%"
 #: Characters added to the swap and disk bars on top of what their label needs
@@ -509,9 +515,41 @@ def fitted_width(label: str) -> int:
     return len(label) + 2
 
 
+#: Characters of the plot of the speed, and of the speed written after it
+SPEED_PLOT_WIDTH = 8
+SPEED_TEXT_WIDTH = 12
+SPEED_PLOT_LEVELS = "▁▂▃▄▅▆▇█"
+
+
+def speed_text(speed: float | None) -> str:
+    """Short text of a speed in rows per second, e.g. '12.3 rows/s', or the time per row of slow ones, e.g. '3m10s/row'."""
+    if not speed:
+        return ""
+    if speed < 0.1:
+        return f"{format_duration(1 / speed)}/row"
+    for decimals in (2, 1, 0):
+        text = f"{speed:.{decimals}f} rows/s"
+        if len(text) <= SPEED_TEXT_WIDTH:
+            return text
+    return f"{speed:.0f}/s"
+
+
+def speed_cell(tracker: ConsoleReporter) -> str:
+    """Markup of the speed of the computation: a tiny plot of the rows per second so far, scaled to its maximum, and
+    the current speed."""
+    history = tracker.progress.speed_history(SPEED_PLOT_WIDTH)
+    top = max(history, default=0)
+    plot = "".join(SPEED_PLOT_LEVELS[min(len(SPEED_PLOT_LEVELS) - 1, int(len(SPEED_PLOT_LEVELS) * value / top))]
+                   for value in history) if top else ""
+    text = speed_text(tracker.row_task.speed)[:SPEED_TEXT_WIDTH]
+    return (f"[{tracker.style_bar_complete}]{plot:<{SPEED_PLOT_WIDTH}}[/{tracker.style_bar_complete}]"
+            f" [{tracker.style_text_speed}]{text:<{SPEED_TEXT_WIDTH}}[/{tracker.style_text_speed}]")
+
+
 def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width: int,
                bars: Sequence[tuple[str, str]] = HOST_BARS, labels: Mapping[str, str | list[str]] | None = None,
-               reserved: Mapping[str, float] | None = None, host: str | None = None) -> str:
+               reserved: Mapping[str, float] | None = None, host: str | None = None,
+               speed: str | None = None) -> str:
     """Return the markup of bars that share `width` characters with one space between them, for the jobs and the CPU,
     RAM, swap and disk used in `usage` (see `enb._console.reporting.system_usage`, plus the keys `cpu`, a fraction, and `jobs`,
     a tuple (running, allowed); values may be None). The label (e.g. "RAM: 18%" or "Jobs: 7/24") is inside each bar,
@@ -521,7 +559,8 @@ def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width:
     the others share the rest. `labels` maps keys to a preferred label, or a list of them in order of preference: the
     first one that fits is used. `reserved` maps keys to the fraction at the right end of that bar that may not be used
     (see `labeled_bar`), e.g. {"ram": 0.1}. `host` is the markup of what is placed before the bars (see
-    `host_prefix`)."""
+    `host_prefix`). `speed` is the markup of the cell placed after the jobs bar (see `speed_cell`), "" to leave its
+    place blank, or None for no cell."""
     def fraction(used: float | None, total: float | None) -> float | None:
         return None if used is None or not total else min(1.0, max(0.0, used / total))
     usage = usage or {}
@@ -549,20 +588,26 @@ def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width:
         # the same width whatever the count, with room for a longer name than "Jobs"
         fitted["jobs"] = tracker.jobs_bar_width() + len(dict(bars)["jobs"]) - len("Jobs")
     name_width = 0 if host is None else rich.text.Text.from_markup(host).cell_len + 1
+    bars = list(bars)
+    if speed is not None:
+        bars.insert(1, ("speed", ""))
+        fitted["speed"] = SPEED_PLOT_WIDTH + 1 + SPEED_TEXT_WIDTH
 
     def needed(chosen: Sequence[tuple[str, str]]) -> int:
         return sum(fitted.get(key, MIN_BAR_WIDTH) for key, _ in chosen) + len(chosen) - 1 + name_width
 
-    bars = list(bars)
     for dropped in DROPPED_BARS:
         if len(bars) > 1 and needed(bars) > width:
             bars = [bar for bar in bars if bar[0] != dropped]
-    shared = [key for key, _ in bars if key not in FITTED_BARS]
-    left = width - (len(bars) - 1) - name_width - sum(fitted[key] for key, _ in bars if key in FITTED_BARS)
+    shared = [key for key, _ in bars if key not in fitted]
+    left = width - (len(bars) - 1) - name_width - sum(fitted[key] for key, _ in bars if key in fitted)
     base, extra = divmod(max(0, left), len(shared)) if shared else (0, 0)
     widths = {key: base + (1 if position < extra else 0) for position, key in enumerate(shared)}
     parts = [] if host is None else [host]
     for key, label in bars:
+        if key == "speed":
+            parts.append(speed or " " * fitted[key])
+            continue
         bar_width = widths[key] if key in widths else min(fitted[key], max(1, width - name_width))
         value = fractions[key]
         figure = figure_of(key)
@@ -690,7 +735,7 @@ def host_prefix(tracker: ConsoleReporter, columns: HostColumns, name: str) -> st
 
 
 def summary_line(tracker: ConsoleReporter, name: str | None, entry: Mapping[str, Any], width: int, indent: int = 0,
-                 reserved: Mapping[str, float] | None = None) -> str:
+                 reserved: Mapping[str, float] | None = None, speed: str | None = "") -> str:
     """The line of a host once the computation is done: bars like those of `host_line` with the average jobs and CPU and
     the peak RAM of the `entry` of :attr:`enb._console.reporting.TableProgress.summary`. `name` as in `host_line`; next
     to it, if rows were computed, how many by this host, their share and the failed ones (see
@@ -704,13 +749,14 @@ def summary_line(tracker: ConsoleReporter, name: str | None, entry: Mapping[str,
                      swap_used=entry["swap_peak"], swap_total=entry["swap_total"])
         host = None if name is None else host_prefix(tracker, tracker.host_columns(rest), name)
         line += usage_bars(tracker, usage, rest, bars=SUMMARY_BARS, host=host,
-                           reserved=reserved)
+                           reserved=reserved, speed=speed)
     return line
 
 
 def host_line(tracker: ConsoleReporter, name: str | None, running: int, allowed: int, usage: Mapping[str, Any] | None,
               width: int, indent: int = 0, status: reporting.Status | None = None, detail: str | None = None,
-              reserved: Mapping[str, float] | None = None, ram_scale: float | None = None) -> str:
+              reserved: Mapping[str, float] | None = None, ram_scale: float | None = None,
+              speed: str | None = "") -> str:
     """The line of a host: the bars of its jobs (the CPUs in use over the CPUs it has), CPU, RAM, swap and disk (see
     `usage_bars`; the last ones are dropped if the line is narrow). With several hosts (`name` is not None), the line
     starts with the name of the host and the rows it computed (see `ConsoleReporter.host_columns`). With a `status`
@@ -734,7 +780,7 @@ def host_line(tracker: ConsoleReporter, name: str | None, running: int, allowed:
             labels["ram"] = f" RAM (x{round(ram_scale, 1):g}): {figure} "
         host = None if name is None else host_prefix(tracker, tracker.host_columns(rest), name)
         line += usage_bars(tracker, dict(usage or {}, jobs=(running, allowed)), rest, labels=labels,
-                           reserved=reserved, host=host)
+                           reserved=reserved, host=host, speed=speed)
     return line
 
 
@@ -758,7 +804,7 @@ class _JobsProgressColumn(_ProgressTextColumn):
         summary = progress.summary if progress.stopped else []
         if summary:
             return summary_line(tracker, summary[0]["name"] if tracker.shows_host_names() else None, summary[0],
-                                width, reserved=progress.reserved)
+                                width, reserved=progress.reserved, speed=speed_cell(tracker))
         # With remote nodes, this line is that of the head (the jobs and CPUs of the head), the others are below
         head = next((node for node in progress.nodes if node["head"]), None) if len(progress.nodes) > 1 else None
         running, allowed = (head["running"], head["cpus"]) if head else (progress.running_jobs, progress.max_jobs)
@@ -767,12 +813,13 @@ class _JobsProgressColumn(_ProgressTextColumn):
             running = max(0, running - (head.get("waiting") or 0))
         return host_line(tracker, head["name"] if head else None, running, allowed, usage, width,
                          status=progress.status, detail=progress.status_detail,
-                         reserved=progress.reserved, ram_scale=None if head else progress.ram_scale)
+                         reserved=progress.reserved, ram_scale=None if head else progress.ram_scale,
+                         speed=speed_cell(tracker))
 
 
 class _RowProgressBar(_ProgressTextColumn):
-    """The bar of the rows completed (to the end of the row), with the percentage, the speed and the expected remaining
-    time centered in it, e.g. `25.0%  44029.73 rows/s  +⏱ 1m 02s` (the elapsed time is in the top right corner)."""
+    """The bar of the rows completed (to the end of the row), with the percentage centered in it. The speed is in the
+    line of the jobs (or here, while that line is not shown) and the times are in the top right corner."""
 
     DEFAULT_WIDTH = 60
 
@@ -783,17 +830,13 @@ class _RowProgressBar(_ProgressTextColumn):
         return _FlexRenderable(self.get_render_str)
 
     def label(self) -> str:
-        """The text in the center of the bar: completion percentage, speed (if known) and time expected to finish (if
-        known)."""
+        """The text in the center of the bar: completion percentage and, if there is no line with the jobs, the speed
+        (if known)."""
         task = self.row_task
         parts = [f"{100 * task.completed / task.total if task.total else 0:.1f}%"]
-        speed = self.row_task.speed
-        if speed and speed < 0.1:  # as rows per second, it would read as (almost) zero
-            parts.append(f"{self.seconds_to_time_str(1 / speed, decimals=0, markup=False)}/row")
-        elif speed:
-            parts.append(f"{speed:.2f} rows/s")
-        if self.row_task.time_remaining:
-            parts.append(f"+{TIME_ICON} {self.seconds_to_time_str(self.row_task.time_remaining, markup=False)}")
+        tracker = self.progress_tracker
+        if task.speed and not tracker.shows_jobs_line and len(tracker.progress.nodes) < 2:
+            parts.append(speed_text(task.speed))
         return " " + "  ".join(parts) + " "
 
     def get_render_str(self, width: int | None = None) -> str:

@@ -85,7 +85,8 @@ class TestBarsAreAligned(unittest.TestCase):
 
     def test_one_host(self):
         lines = self.render(1)
-        self.assertEqual(self.starts(lines[1])[0], self.starts(lines[2])[2], "\n".join(lines))
+        speed_width = enb._console.progress.SPEED_PLOT_WIDTH + enb._console.progress.SPEED_TEXT_WIDTH + 2
+        self.assertEqual(self.starts(lines[1])[0], self.starts(lines[2])[2] - speed_width, "\n".join(lines))
 
 
 class TestPanelColumns(unittest.TestCase):
@@ -108,7 +109,7 @@ class TestPanelColumns(unittest.TestCase):
         self.assertEqual("Rows: 050/200", rows.rstrip())
         # at least as wide as the first bar of the lines below, so that the rows bar starts where the CPU bar does
         self.assertEqual(tracker.jobs_bar_width(), len(rows))
-        self.assertNotIn("rows/s", jobs)
+        self.assertIn("12.35 rows/s", jobs)
         bar = self.bar(tracker)
         self.assertEqual(60, len(bar))
         self.assertIn(" 25.0%  12.35 rows/s ", bar)
@@ -123,24 +124,51 @@ class TestPanelColumns(unittest.TestCase):
         rows, _ = self.lines(self.tracker(total=10 ** 9, completed=5, speed=None))
         self.assertEqual("Rows: 0000000005/1000000000", rows)
 
-    def test_rows_bar_shows_the_time_per_row_of_slow_rows(self):
-        tracker = self.tracker(total=200, completed=50, speed=1 / 190)
-        tracker.row_task.time_remaining = 28500.0
-        bar = self.bar(tracker, 80)
-        self.assertIn("03m 10s/row", bar)
-        self.assertNotIn("rows/s", bar)
-        self.assertNotIn("0.00", bar)
+    def test_the_speed_is_after_the_jobs_bar_with_a_plot(self):
+        tracker = self.tracker(total=200, completed=50, speed=12.345)
+        tracker.progress.speed_history = lambda points: [1, 2, 3, 4, 5, 6, 7, 8]
+        _, jobs = self.lines(tracker, 160)
+        start = tracker.jobs_bar_width() + 1
+        self.assertEqual("▂▃▄▅▆▇██ 12.35 rows/s", jobs[start:start + 21].rstrip())
+        self.assertIn("CPU", jobs[start + 20:])
+        _, narrow = self.lines(tracker, 60)  # no room for it
+        self.assertNotIn("rows/s", narrow)
 
-    def test_rows_bar_shows_the_eta_after_the_speed(self):
-        tracker = self.tracker(total=200, completed=50, speed=1234.5)
-        tracker.row_task.time_remaining = 62.0
-        bar = self.bar(tracker, 60)
-        self.assertIn(f" 1234.50 rows/s  +{enb._console.progress.TIME_ICON} 01m 02s ", bar)
-        self.assertEqual(60, len(bar))
-        tracker.row_task.speed = None
-        self.assertIn(f" 25.0%  +{enb._console.progress.TIME_ICON} 01m 02s ", self.bar(tracker, 60))
+    def test_texts_of_the_speed(self):
+        text = enb._console.progress.speed_text
+        self.assertEqual("", text(None))
+        self.assertEqual("3m10s/row", text(1 / 190))
+        self.assertEqual("1.50 rows/s", text(1.5))
+        self.assertEqual("1234 rows/s", text(1234.4))
+        self.assertEqual("44030 rows/s", text(44029.73))
+
+    def test_the_eta_is_next_to_the_elapsed_time(self):
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        icon = enb._console.progress.TIME_ICON
+        tracker.row_task.time_remaining = 62
+        self.assertIn(f"0.0s {icon}+ 01m 02s", tracker.panel.timed_title(100).plain)
+        self.assertNotIn(icon, self.bar(tracker))
         tracker.row_task.time_remaining = None
-        self.assertEqual(" 25.0% ", self.bar(tracker, 60).strip("━─"))  # only the percentage is known
+        self.assertTrue(tracker.panel.timed_title(100).plain.endswith(f"0.0s {icon}"))
+
+    def test_the_history_of_the_speed(self):
+        from unittest import mock
+        clock = [1000.0]
+        with mock.patch.object(enb._console.reporting.time, "monotonic", lambda: clock[0]):
+            progress = enb._console.reporting.TableProgress(None, row_count=1000, chunk_size=1000)
+            self.assertEqual([], progress.speed_history(4))
+            completed = 0
+            for second in range(1, 81):
+                clock[0] += 1
+                completed += 1 if second <= 40 else 4
+                progress.update_chunk_completed_rows(completed)
+            history = progress.speed_history(4)
+            for expected, found in zip([1, 1, 4, 4], history):
+                self.assertAlmostEqual(expected, found, delta=0.3)
+            clock[0] += 25  # a short wait does not show
+            self.assertEqual(history, progress.speed_history(4))
+            clock[0] += 200
+            self.assertLess(progress.speed_history(4)[-1], 1)
 
     def test_elapsed_time_is_in_the_top_right_corner_of_the_box(self):
         import io
@@ -151,8 +179,7 @@ class TestPanelColumns(unittest.TestCase):
             console.print(tracker.panel)
             top = console.export_text().splitlines()[0]
             self.assertEqual(width, len(top))
-            self.assertTrue(top.startswith("╭─ ") and top.endswith(f" {enb._console.progress.TIME_ICON} 0.0s ─╮") or
-                            f" {enb._console.progress.TIME_ICON} " in top[-14:] and top.endswith("s ─╮"), top)
+            self.assertTrue(top.startswith("╭─ ") and top.endswith(f"s {enb._console.progress.TIME_ICON} ─╮"), top)
             self.assertIn("─ Table", top[:12] + "─ Table")
         # too narrow for both: only the title
         console = rich.console.Console(width=12, color_system=None, force_terminal=False, record=True,
@@ -275,7 +302,7 @@ class TestPanelColumns(unittest.TestCase):
             _, line = self.lines(tracker, 130)
             self.assertIn(" RAM (x4.4): 60% ", line)
             self.assertNotIn("MScale", line)
-            _, narrow = self.lines(tracker, 76)  # no room for the scale
+            _, narrow = self.lines(tracker, 80)  # no room for the scale
             self.assertIn(" RAM: 60% ", narrow)
 
     def test_the_ram_that_may_not_be_used_is_tinted_at_the_right_with_a_mark(self):

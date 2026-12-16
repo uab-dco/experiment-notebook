@@ -52,6 +52,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/25"
 
 from typing import TYPE_CHECKING
+import bisect
 import collections
 import contextlib
 import dataclasses
@@ -622,6 +623,32 @@ class TableProgress:
         anchor_time, anchor_rows = next((point for point in reversed(history) if point[0] <= start), history[0])
         rows = history[-1][1] - anchor_rows
         return rows / (now - anchor_time) if rows > 0 and now > anchor_time else None
+
+    def speed_history(self, points: int) -> list[float]:
+        """The rows per second over the computation so far, in `points` periods of the same length, or an empty list
+        if no row was computed. A wait for a row only shows once it is longer than the previous ones."""
+        history = list(self._history)
+        start, (last_time, computed) = history[0][0], history[-1]
+        if not computed:
+            return []
+        now = self._stopped_at or time.monotonic()
+        end = last_time
+        if not self.finished:
+            end += max(0.0, now - last_time - max(self._longest_gap, self.SPEED_PERIOD))
+        if end <= start:
+            return []
+        times, counts = [t for t, _ in history], [c for _, c in history]
+
+        def computed_at(moment: float) -> float:
+            position = bisect.bisect_right(times, moment)
+            if position >= len(times):
+                return counts[-1]
+            t0, t1, c0, c1 = times[position - 1], times[position], counts[position - 1], counts[position]
+            return c0 + (c1 - c0) * (moment - t0) / (t1 - t0) if t1 > t0 else c1
+
+        step = (end - start) / points
+        edges = [computed_at(start + i * step) for i in range(points)] + [computed]
+        return [max(0.0, b - a) / step for a, b in zip(edges, edges[1:])]
 
     @property
     def time_remaining(self) -> float | None:
