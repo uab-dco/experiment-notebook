@@ -587,7 +587,7 @@ class HeadNode:
                              # List of modules to import when enb is imported remotely
                              _needed_modules=str(modules_needed_remotely),
                              # Easy way to determine whether a worker is on a remote node or not
-                             _head_node_ip=enb._misc.get_node_ip(),
+                             _head_node_ip=self.address,
                              # Add the remotely mounted project to sys.path so that ray
                              # can perform adequate deserialization
                              PYTHONPATH=str(project_path),
@@ -650,14 +650,14 @@ class HeadNode:
                     f"Command: {repr(invocation)}.\nOutput: {repr(output)}")
 
     def get_node_ip(self) -> str:
-        """Adapted from https://stackoverflow.com/a/166589/992926.
+        """The address of the head: the one that `enb run` makes it advertise, if it is managed.
         """
         assert not is_parallel_process()
 
         try:
             return self._head_node_address
         except AttributeError:
-            self._head_node_address = enb._misc.get_node_ip()
+            self._head_node_address = managed_head_ip() or enb._misc.get_node_ip()
             return self._head_node_address
 
     @property
@@ -726,6 +726,12 @@ def is_parallel_process() -> bool:
         options.worker_script_name)
 
 
+def own_node_ip() -> str:
+    """The address of the node of this process: in a process of ray, the one that ray was started with there."""
+    node = ray._private.worker._global_node if _ray_present else None  # pylint: disable=protected-access
+    return node.node_ip_address if node is not None else enb._misc.get_node_ip()
+
+
 def is_remote_node() -> bool:
     """Return True if and only if the call is performed from a remote ray
     process running on a node different from the head.
@@ -733,7 +739,7 @@ def is_remote_node() -> bool:
     if not is_parallel_process():
         return False
     try:
-        if os.environ['_head_node_ip'] == enb._misc.get_node_ip():
+        if os.environ['_head_node_ip'] == own_node_ip():
             return False
     except KeyError:
         return False

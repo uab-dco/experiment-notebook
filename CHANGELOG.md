@@ -2,6 +2,8 @@
 (An explanation of the version numbering system is provided at the bottom of this document).
 
 # Current development version v2.0.0-dev
+
+- **Fix (ray clusters):** a run no longer fails with `Network is unreachable` when a machine has no route to the internet. `enb` used to learn the address of each machine from its route to `8.8.8.8`; it now uses the address that ray was started with, and `enb.tools.get_node_ip` only reads the network interfaces.
 - **New (splits of a plot):** the `splits` option of the plots (`enb.analysis.AxisSplit`) adds axes on the north, east,
   south and west sides of a plot, each with its own range and scale along one axis, e.g. a broken y axis with a box for
   the large values, or a box on the right for the tail of a histogram (see "Splits: a tail with its own scale"). Every

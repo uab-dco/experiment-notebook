@@ -16,6 +16,7 @@ import ctypes
 import pdb
 import signal
 import socket
+import psutil
 import time
 import rich
 
@@ -183,13 +184,27 @@ def escape_latex(s: str) -> str:
 
 
 def get_node_ip() -> str:
-    """Get the current IP address of this node.
+    """Get the current IPv4 address of this node: that of the interface of the default route if there is one, else
+    that of any interface that is up, else the loopback address. Only the configuration of this computer is read, so
+    it works without internet access and without any network at all.
     """
-    soc = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    soc.connect(("8.8.8.8", 80))
-    address = soc.getsockname()[0]
-    soc.close()
-    return address
+    default_interface = None
+    try:
+        with open("/proc/net/route") as route_file:
+            routes = [line.split() for line in list(route_file)[1:]]
+        defaults = [r for r in routes if len(r) > 7 and r[1] == r[7] == "00000000"]
+        if defaults:
+            default_interface = min(defaults, key=lambda r: int(r[6]))[0]
+    except (OSError, ValueError):
+        pass  # not linux: any interface that is up
+
+    stats = psutil.net_if_stats()
+    candidates = [(name != default_interface, address.address)
+                  for name, addresses in psutil.net_if_addrs().items()
+                  if name in stats and stats[name].isup
+                  for address in addresses
+                  if address.family == socket.AF_INET and not address.address.startswith(("127.", "169.254."))]
+    return min(candidates, key=lambda c: c[0])[1] if candidates else "127.0.0.1"
 
 
 def get_node_name() -> str:
