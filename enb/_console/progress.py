@@ -105,8 +105,8 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
     style_bar_incomplete = "#252525"
     # Style for the dim line of the CPU, RAM, swap and disk bars, over which their filled part is drawn
     # Style of the part of a bar that may not be used (reserved), and of the mark where it begins
-    style_bar_reserved = "#b98a5e"
-    style_bar_reserved_mark = "#e0ab78 bold"
+    style_bar_reserved = "#6e5846"
+    style_bar_reserved_mark = "#8f7055"
     style_bar_track = "#5a5a5a"
     # Style for the bar once the task is finished
     style_bar_finished = "#f3ac05"
@@ -404,7 +404,7 @@ def labeled_bar(tracker: ConsoleReporter, width: int, filled: int, label: str, f
     centered in it (e.g. ' 24/36 ' or ' 34% '). The letters of the label follow the bar: they have the color of the
     fill where they are over the filled part and the color of the text labels where they are over the track.
     The last `reserved` characters are a part that may not be used (e.g., the RAM above the limit of the rows): where
-    not filled, it is pale orange, and a `|` marks where it begins unless that would cover the label or its padding."""
+    not filled, it is a faint dotted line, and a `|` marks where it begins unless that would cover the label or its padding."""
     fill_style = fill_style or tracker.style_bar_complete
     label = label[:width]
     label_start = (width - len(label)) // 2
@@ -415,7 +415,7 @@ def labeled_bar(tracker: ConsoleReporter, width: int, filled: int, label: str, f
         if position < filled:
             style, char = fill_style, label[position - label_start] if in_label else "━"
         elif position >= limit:
-            style, char = tracker.style_bar_reserved, label[position - label_start] if in_label else "─"
+            style, char = tracker.style_bar_reserved, label[position - label_start] if in_label else "┈"
         else:
             style, char = (tracker.style_text_label, label[position - label_start]) if in_label \
                 else (tracker.style_bar_track, "─")

@@ -275,8 +275,8 @@ class TestPanelColumns(unittest.TestCase):
         markup = enb._console.progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", enb._console.progress.heat_style(0.25), reserved=4)
         text = plain(markup)
         self.assertEqual(40, len(text))
-        self.assertEqual("|───", text[36:])  # the last 4 characters, marked where they begin
-        self.assertEqual(3, markup.count(f"[{tracker.style_bar_reserved}]─"))
+        self.assertEqual("|┈┈┈", text[36:])  # the last 4 characters, marked where they begin
+        self.assertEqual(3, markup.count(f"[{tracker.style_bar_reserved}]┈"))
         self.assertIn(f"[{tracker.style_bar_reserved_mark}]|", markup)
         self.assertNotIn("|", plain(enb._console.progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=0)))
         # no mark over the label or its padding (the label is at columns 15-24): the part is still tinted
