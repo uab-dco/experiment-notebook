@@ -123,6 +123,14 @@ class TestPanelColumns(unittest.TestCase):
         rows, _ = self.lines(self.tracker(total=10 ** 9, completed=5, speed=None))
         self.assertEqual("Rows: 0000000005/1000000000", rows)
 
+    def test_rows_bar_shows_the_time_per_row_of_slow_rows(self):
+        tracker = self.tracker(total=200, completed=50, speed=1 / 190)
+        tracker.row_task.time_remaining = 28500.0
+        bar = self.bar(tracker, 80)
+        self.assertIn("03m 10s/row", bar)
+        self.assertNotIn("rows/s", bar)
+        self.assertNotIn("0.00", bar)
+
     def test_rows_bar_shows_the_eta_after_the_speed(self):
         tracker = self.tracker(total=200, completed=50, speed=1234.5)
         tracker.row_task.time_remaining = 62.0

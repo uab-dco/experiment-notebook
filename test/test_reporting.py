@@ -4,6 +4,7 @@
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/25"
 
+import contextlib
 import dataclasses
 import json
 import os
@@ -343,6 +344,53 @@ class TestModel(ReportingCase):
             model.update_chunk_completed_rows(70)
             self.assertTrue(model.finished)
             self.assertEqual(0, model.time_remaining)
+
+    @contextlib.contextmanager
+    def clocked_model(self, rows):
+        clock = [1000.0]
+        with mock.patch.object(enb._console.reporting.time, "monotonic", lambda: clock[0]):
+            yield self.model(rows=rows), clock
+
+    def test_eta_of_rows_slower_than_the_speed_period(self):
+        with self.clocked_model(rows=100) as (model, clock):
+            clock[0] += 20
+            self.assertIsNone(model.time_remaining)  # nothing is known yet
+            for completed in range(1, 6):
+                clock[0] = 1000 + 120 * completed
+                model.update_chunk_completed_rows(completed)
+                self.assertAlmostEqual(1 / 120, model.speed, delta=1 / 600)
+            self.assertAlmostEqual(95 * 120, model.time_remaining, delta=95 * 10)
+
+    def test_eta_degrades_smoothly_when_rows_stop_completing(self):
+        with self.clocked_model(rows=10000) as (model, clock):
+            for second in range(1, 121):
+                clock[0] += 1
+                model.update_chunk_completed_rows(10 * second)
+            last = clock[0]
+            fast = model.speed
+            self.assertAlmostEqual(10, fast, delta=0.5)
+            clock[0] = last + 29
+            self.assertEqual(fast, model.speed)  # a short wait changes nothing
+            speeds = []
+            for quiet in range(30, 1200):
+                clock[0] = last + quiet
+                speeds.append(model.speed)
+                self.assertIsNotNone(model.time_remaining)
+            self.assertTrue(all(speed > 0 for speed in speeds))
+            self.assertTrue(all(b <= a * (1 + 1e-9) for a, b in zip(speeds, speeds[1:])))
+            self.assertTrue(all(b > a / 2 for a, b in zip(speeds, speeds[1:])))  # no jumps
+            self.assertLess(speeds[-1], fast / 5)
+
+    def test_rows_that_end_together_after_a_long_wait(self):
+        with self.clocked_model(rows=2400) as (model, clock):
+            completed = 0
+            for burst in range(1, 6):
+                for row in range(24):
+                    clock[0] = 1000 + 120 * burst + row / 24
+                    completed += 1
+                    model.update_chunk_completed_rows(completed)
+                if burst > 1:
+                    self.assertLess(model.speed, 0.5)  # 24 rows every 2 minutes, not 24 rows per second
 
 
 class TestLogReporters(ReportingCase):

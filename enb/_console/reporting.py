@@ -355,6 +355,10 @@ class TableProgress:
         self._jobs_changed_at = self._started_at
         self._host_use = None  # {None for this machine, or the name of a remote node: _HostUse}, if watched
         self._samples = collections.deque(maxlen=1000)  # (time, rows completed since the previous sample)
+        # For the speed of slow rows (see `speed`): (time, rows computed until then), about one point per second at most
+        self._history = collections.deque([(self._started_at, 0)], maxlen=20000)
+        self._longest_gap = 0.0  # longest time without any row completing
+        self._window_gap = 0.0  # time without rows completing right before the first of the _samples
         #: True once the table computes rows and which host computes each one is counted (see `node_rows`)
         self.counts_rows = False
         self._host_rows = {}  # {None for this machine, or the name of a remote node: _HostRows}
@@ -464,7 +468,17 @@ class TableProgress:
         while self._samples and self._samples[0][0] < now - self.SPEED_PERIOD:
             self._samples.popleft()
         if completed > self.completed_rows:
+            last_time, computed = self._history[-1]
+            gap = now - last_time
+            self._longest_gap = max(self._longest_gap, gap)
+            if not self._samples:
+                self._window_gap = gap
             self._samples.append((now, completed - self.completed_rows))
+            point = (now, computed + completed - self.completed_rows)
+            if len(self._history) > 1 and now - self._history[-2][0] < 1:
+                self._history[-1] = point
+            else:
+                self._history.append(point)
         self.completed_rows = completed
         self._notify("on_change")
 
@@ -570,13 +584,44 @@ class TableProgress:
 
     @property
     def speed(self) -> float | None:
-        """Rows per second computed lately, or None if not known."""
-        if not self._samples:
-            return None
-        total_time = self._samples[-1][0] - self._samples[0][0]
-        if total_time <= 0:
-            return None
-        return sum(rows for _, rows in list(self._samples)[1:]) / total_time
+        """Rows per second computed lately, or None if not known. It is that of the last SPEED_PERIOD seconds while
+        rows complete often. When they take longer than that, it is measured over a period that stretches with the
+        longest wait for a row so far (the current one included), and the change from one to the other is gradual."""
+        samples = list(self._samples)
+        fast, span = None, 0.0
+        if len(samples) > 1:
+            span = samples[-1][0] - samples[0][0]
+            if span > 0:
+                fast = sum(rows for _, rows in samples[1:]) / span
+        history = list(self._history)
+        last_time, computed = history[-1]
+        if not computed or (self.finished and fast):
+            return fast
+        now = self._stopped_at or time.monotonic()
+        quiet = 0.0 if self.finished else max(0.0, now - last_time)
+        period = self.SPEED_PERIOD
+        if fast is None:
+            if max(self._longest_gap, quiet) < period:
+                return None  # too early to tell
+            weight = 1.0
+        elif self._window_gap >= period and span < self._window_gap:
+            weight = 1.0  # a few rows that ended together after a long wait say nothing about the speed
+        else:
+            weight = min(1.0, max(0.0, quiet / period - 1))
+            weight *= weight * (3 - 2 * weight)
+            if not weight:
+                return fast
+        slow = self._stretched_speed(history, now, quiet)
+        if not slow or weight == 1:
+            return slow or fast
+        return fast ** (1 - weight) * slow ** weight
+
+    def _stretched_speed(self, history: list[tuple[float, int]], now: float, quiet: float) -> float | None:
+        """Rows per second over a period that holds at least twice the longest wait for a row so far."""
+        start = now - max(self.SPEED_PERIOD, 2 * self._longest_gap, 2 * quiet)
+        anchor_time, anchor_rows = next((point for point in reversed(history) if point[0] <= start), history[0])
+        rows = history[-1][1] - anchor_rows
+        return rows / (now - anchor_time) if rows > 0 and now > anchor_time else None
 
     @property
     def time_remaining(self) -> float | None:

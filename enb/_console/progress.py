@@ -787,8 +787,11 @@ class _RowProgressBar(_ProgressTextColumn):
         known)."""
         task = self.row_task
         parts = [f"{100 * task.completed / task.total if task.total else 0:.1f}%"]
-        if self.row_task.speed:
-            parts.append(f"{self.row_task.speed:.2f} rows/s")
+        speed = self.row_task.speed
+        if speed and speed < 0.1:  # as rows per second, it would read as (almost) zero
+            parts.append(f"{self.seconds_to_time_str(1 / speed, decimals=0, markup=False)}/row")
+        elif speed:
+            parts.append(f"{speed:.2f} rows/s")
         if self.row_task.time_remaining:
             parts.append(f"+{TIME_ICON} {self.seconds_to_time_str(self.row_task.time_remaining, markup=False)}")
         return " " + "  ".join(parts) + " "
