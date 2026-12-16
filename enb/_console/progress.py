@@ -16,6 +16,7 @@ import time
 import inspect
 import collections
 import contextlib
+import re
 import rich
 import rich.progress
 import rich.panel
@@ -492,6 +493,8 @@ FITTED_BARS = ("jobs", "swap", "disk")
 DROPPED_BARS = ("disk", "swap", "ram", "cpu")
 #: Figure that the fitted bars (swap, disk) are as wide as: 100% still fits, with less padding
 WIDEST_FIGURE = "99%"
+#: Characters added to the swap and disk bars on top of what their label needs
+FITTED_EXTRA_WIDTH = 3
 #: Narrowest bar that shares the rest of the line; if the bars of a host do not fit, some are dropped (see
 #: DROPPED_BARS)
 MIN_BAR_WIDTH = 10
@@ -540,7 +543,7 @@ def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width:
 
     # The width of swap and disk does not depend on their current value (neither over time nor between hosts): it fits
     # a two-digit figure, so that the bars of all the hosts start at the same column
-    fitted = {key: fitted_width((preferred_labels(key) or [f" {label}: {WIDEST_FIGURE} "])[0])
+    fitted = {key: fitted_width((preferred_labels(key) or [f" {label}: {WIDEST_FIGURE} "])[0]) + FITTED_EXTRA_WIDTH
               for key, label in bars if key in FITTED_BARS}
     if "jobs" in fitted:
         # the same width whatever the count, with room for a longer name than "Jobs"
@@ -571,7 +574,7 @@ def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width:
             text = f" {figure} "
         filled = 0 if not value else max(1, round(bar_width * value))
         style = None if value is None or key == "jobs" else heat_style(value)
-        share = (reserved or {}).get(key) or 0.0
+        share = ((reserved or {}).get(key) or 0.0) if value is not None else 0.0  # nothing on a bar without data
         parts.append(labeled_bar(tracker, bar_width, filled, text, style,
                                  reserved=max(1, round(bar_width * share)) if share > 0 else 0))
     return " ".join(parts)
@@ -676,13 +679,18 @@ def host_prefix(tracker: ConsoleReporter, columns: HostColumns, name: str) -> st
     text = rich.markup.escape(f"{name[:columns.name_width]:<{columns.name_width}}")
     markup = f"[{tracker.style_text_label}]{text}[/{tracker.style_text_label}]"
     if columns.figure_width:
-        figure = columns.figures.get(name, "")
-        markup += f" [{tracker.style_text_total}]{figure:>{columns.figure_width}}[/{tracker.style_text_total}]"
+        figure = f"{columns.figures.get(name, ''):>{columns.figure_width}}"
+        padding, count, rest = re.match(r"( *)(\d*)(.*)", figure).groups()
+        markup += f" {padding}"
+        if count:
+            markup += f"[{tracker.style_text_completed}]{count}[/{tracker.style_text_completed}]"
+        if rest:
+            markup += f"[{tracker.style_text_total}]{rest}[/{tracker.style_text_total}]"
     return markup
 
 
 def summary_line(tracker: ConsoleReporter, name: str | None, entry: Mapping[str, Any], width: int, indent: int = 0,
-                 ram_reserved: float | None = None) -> str:
+                 reserved: Mapping[str, float] | None = None) -> str:
     """The line of a host once the computation is done: bars like those of `host_line` with the average jobs and CPU and
     the peak RAM of the `entry` of :attr:`enb._console.reporting.TableProgress.summary`. `name` as in `host_line`; next
     to it, if rows were computed, how many by this host, their share and the failed ones (see
@@ -696,13 +704,13 @@ def summary_line(tracker: ConsoleReporter, name: str | None, entry: Mapping[str,
                      swap_used=entry["swap_peak"], swap_total=entry["swap_total"])
         host = None if name is None else host_prefix(tracker, tracker.host_columns(rest), name)
         line += usage_bars(tracker, usage, rest, bars=SUMMARY_BARS, host=host,
-                           reserved={"ram": ram_reserved} if ram_reserved else None)
+                           reserved=reserved)
     return line
 
 
 def host_line(tracker: ConsoleReporter, name: str | None, running: int, allowed: int, usage: Mapping[str, Any] | None,
               width: int, indent: int = 0, status: reporting.Status | None = None, detail: str | None = None,
-              ram_reserved: float | None = None, ram_scale: float | None = None) -> str:
+              reserved: Mapping[str, float] | None = None, ram_scale: float | None = None) -> str:
     """The line of a host: the bars of its jobs (the CPUs in use over the CPUs it has), CPU, RAM, swap and disk (see
     `usage_bars`; the last ones are dropped if the line is narrow). With several hosts (`name` is not None), the line
     starts with the name of the host and the rows it computed (see `ConsoleReporter.host_columns`). With a `status`
@@ -710,7 +718,7 @@ def host_line(tracker: ConsoleReporter, name: str | None, running: int, allowed:
     the running jobs), and its `detail` (e.g. "1000 rows") is shown in the CPU bar.
     RAM_FULL and RAM_LOW are not written: the count is kept, to show how many jobs the RAM allows.
     `ram_scale` is the RAM scale of the dispatcher, shown in the label of the RAM bar as `RAM (x4.4): 40%`.
-    `ram_reserved` is the fraction of the RAM that may not be used, tinted at the right end of the RAM bar."""
+    `reserved` maps "ram" and "swap" to the fraction of each that may not be used, drawn at the right end of its bar."""
     line = " " * indent
     rest = width - indent
     if rest >= 6:
@@ -726,7 +734,7 @@ def host_line(tracker: ConsoleReporter, name: str | None, running: int, allowed:
             labels["ram"] = f" RAM (x{round(ram_scale, 1):g}): {figure} "
         host = None if name is None else host_prefix(tracker, tracker.host_columns(rest), name)
         line += usage_bars(tracker, dict(usage or {}, jobs=(running, allowed)), rest, labels=labels,
-                           reserved={"ram": ram_reserved} if ram_reserved else None, host=host)
+                           reserved=reserved, host=host)
     return line
 
 
@@ -750,7 +758,7 @@ class _JobsProgressColumn(_ProgressTextColumn):
         summary = progress.summary if progress.stopped else []
         if summary:
             return summary_line(tracker, summary[0]["name"] if tracker.shows_host_names() else None, summary[0],
-                                width, ram_reserved=progress.ram_reserved)
+                                width, reserved=progress.reserved)
         # With remote nodes, this line is that of the head (the jobs and CPUs of the head), the others are below
         head = next((node for node in progress.nodes if node["head"]), None) if len(progress.nodes) > 1 else None
         running, allowed = (head["running"], head["cpus"]) if head else (progress.running_jobs, progress.max_jobs)
@@ -759,7 +767,7 @@ class _JobsProgressColumn(_ProgressTextColumn):
             running = max(0, running - (head.get("waiting") or 0))
         return host_line(tracker, head["name"] if head else None, running, allowed, usage, width,
                          status=progress.status, detail=progress.status_detail,
-                         ram_reserved=progress.ram_reserved, ram_scale=None if head else progress.ram_scale)
+                         reserved=progress.reserved, ram_scale=None if head else progress.ram_scale)
 
 
 class _RowProgressBar(_ProgressTextColumn):
@@ -868,6 +876,7 @@ class _NodeBlocks:
         summary = progress.summary if progress.stopped else []
         entries = {entry["name"]: entry for entry in summary[1:]}
         nodes = progress.nodes
+        reserved = {node["name"]: node.get("reserved") for node in nodes}
         lines = []
         for node in nodes if len(nodes) > 1 else []:
             if node["head"]:
@@ -875,12 +884,13 @@ class _NodeBlocks:
             entry = entries.pop(node["name"], None)
             bars = None
             if entry is not None:
-                bars = summary_line(tracker, entry["name"], entry, width, indent=indent)
+                bars = summary_line(tracker, entry["name"], entry, width, indent=indent,
+                                    reserved=reserved[node["name"]])
             elif node["cpus"] or node.get("state", "joined") == "joined":
                 # the rows that wait for memory have a CPU, but are not running
                 bars = host_line(tracker, node["name"], max(0, node["running"] - (node.get("waiting") or 0)),
                                  node["cpus"], dict(node.get("usage") or {}, cpu=node.get("cpu")), width,
-                                 indent=indent)
+                                 indent=indent, reserved=node.get("reserved"))
             if bars is not None:
                 lines.append(bars)
             if node.get("state", "joined") != "joined" or node.get("error"):

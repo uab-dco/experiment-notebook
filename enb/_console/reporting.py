@@ -122,7 +122,7 @@ class ProgressSnapshot:
     #: RAM expected for the running rows over the size of their inputs, at least min_ram_scale
     ram_scale: float
     #: Fraction of the RAM of this machine that the rows may not use, or None
-    ram_reserved: Optional[float]
+    reserved: Mapping[str, float]
     #: Use of the CPU, RAM, swap and disk of this machine, see `host_usage`
     usage: dict
     #: With a ray cluster with remote nodes (and if `watch_nodes` was called), one dict per node of the cluster, the
@@ -348,7 +348,7 @@ class TableProgress:
         self.calibration = {}
         self._nodes = []  # see `nodes` and `update_nodes`
         self._nodes_thread = None
-        self._ram_reserved = False  # not computed yet
+        self._reserved = None  # not computed yet
         self._started_at = time.monotonic()
         self._stopped_at = None
         self._job_seconds = 0.0  # integral of running_jobs over time, up to _jobs_changed_at
@@ -599,11 +599,11 @@ class TableProgress:
         return max(minimum, self.calibration.get("scale") or 0.0)
 
     @property
-    def ram_reserved(self) -> float | None:
-        """Fraction of the RAM of this machine that the rows may not use, or None (see `ram_reserved_fraction`)."""
-        if self._ram_reserved is False:
-            self._ram_reserved = ram_reserved_fraction(self.table)
-        return self._ram_reserved
+    def reserved(self) -> dict[str, float]:
+        """Fractions of the RAM and swap of this machine that the rows may not use (see `reserved_fractions`)."""
+        if self._reserved is None:
+            self._reserved = reserved_fractions(self.table)
+        return self._reserved
 
     def host_usage(self) -> dict[str, Any]:
         """The use of this machine now: the keys of :func:`system_usage` and `cpu` (see :func:`cpu_usage`)."""
@@ -703,7 +703,7 @@ class TableProgress:
             status_detail=self.status_detail, waiting_rows=self.waiting_rows, rows_per_second=self.speed,
             remaining_seconds=self.time_remaining,
             elapsed_seconds=self.elapsed, finished=self.finished, ram_scale=self.ram_scale,
-            ram_reserved=self.ram_reserved, usage=self.host_usage(), nodes=[dict(node) for node in self.nodes],
+            reserved=self.reserved, usage=self.host_usage(), nodes=[dict(node) for node in self.nodes],
             summary=self.summary, node_rows=self.node_rows)
 
 
@@ -842,10 +842,12 @@ def merge_nodes(snapshot: list[dict[str, Any]], states: list[dict[str, Any]]) ->
     for node in head + nodes:
         node["datasets"] = enb.parallel._ray.normalized_pattern(None if node["head"] else patterns.get(node.get("ip")))
     floors = enb.tables._ram_gate.machine_floors()
-    if floors:
-        run_floor = enb.tables._ram_gate.floor_fraction(enb.config.options.ram_fraction)
-        for node in head + nodes:
-            node["ram_floor"] = floors.get(node.get("ip"), run_floor)
+    run_floor = enb.tables._ram_gate.floor_fraction(enb.config.options.ram_fraction)
+    for node in head + nodes:
+        floor = floors.get(node.get("ip"), run_floor)
+        node["reserved"] = floor_reserved(floor)
+        if floors:
+            node["ram_floor"] = floor
     return head + sorted(nodes, key=lambda node: node["name"])
 
 
@@ -961,18 +963,37 @@ class _NodesThread(threading.Thread):
         self.actors = {}
 
 
-def ram_reserved_fraction(atable: object) -> float | None:
-    """Return the fraction of the RAM of this machine that the rows of `atable` may not use: above `ram_fraction`, or
-    above the memory limit of the cgroup (e.g., the container) of this process; None if there is no limit."""
+def floor_reserved(floor: float | None) -> dict[str, float]:
+    """The reserved fractions (see `reserved_fractions`) of a machine whose rows are held back to keep `floor` of its
+    RAM free: that part of the RAM and all the swap. Empty without a floor."""
+    return {"ram": floor, "swap": 1.0} if floor else {}
+
+
+def reserved_fractions(atable: object) -> dict[str, float]:
+    """Return the fractions of the RAM ("ram") and of the swap ("swap") of this machine that the rows of `atable` may
+    not use, without the keys of what they may use entirely. Without ray, the limit is `ram_fraction` of the RAM (and
+    the limit of the cgroup): it falls in the RAM, and then all the swap is beyond it, or, with a `ram_fraction` over
+    1, in the swap. With ray, the limit is the floor of the machine (its `ram_floor` in the cluster CSV, else what
+    `ram_fraction` leaves free). The limits of the cgroup (e.g., the container) of this process also count."""
     try:
         meter = enb.tables._ram_budget.MemoryMeter()
+        swap_total = enb.tables._ram_budget.host_swap_total()
         ram_fraction = getattr(atable, "ram_fraction", 0)
-        if ram_fraction and not enb.parallel._ray.is_ray_enabled():
+        with_ray = enb.parallel._ray.is_ray_enabled()
+        floor = enb.tables._ram_gate.machine_floors().get(
+            enb.parallel._ray.managed_head_ip(), enb.tables._ram_gate.floor_fraction(ram_fraction)) if with_ray else None
+        if ram_fraction and not with_ray:
             limit = meter.target(ram_fraction)
+            ram_limit, swap_limit = limit, max(0, limit - meter.host_total)
         else:
-            limit = meter.cgroup_limit
+            ram_limit, swap_limit = meter.cgroup_limit, meter.cgroup_swap_limit
     except Exception:  # pylint: disable=broad-except
-        return None
-    if limit is None or limit >= meter.host_total:
-        return None
-    return 1.0 - limit / meter.host_total
+        return {}
+    reserved = floor_reserved(floor)
+    if ram_limit is not None and ram_limit < meter.host_total:
+        reserved["ram"] = max(reserved.get("ram", 0.0), 1.0 - ram_limit / meter.host_total)
+    if swap_limit is not None and swap_total and swap_limit < swap_total:
+        reserved["swap"] = max(reserved.get("swap", 0.0), 1.0 - swap_limit / swap_total)
+    if not swap_total:
+        reserved.pop("swap", None)
+    return reserved

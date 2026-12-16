@@ -464,7 +464,7 @@ class MemoryMeter:
         import psutil  # pylint: disable=import-outside-toplevel
         self._psutil = psutil
         self.host_total = psutil.virtual_memory().total
-        self._cgroup_dir, self.cgroup_limit = None, None
+        self._cgroup_dir, self.cgroup_limit, self.cgroup_swap_limit = None, None, None
         try:
             with open("/proc/self/cgroup") as f:
                 path = [l.strip().split("::", 1)[1] for l in f if l.startswith("0::")][0]
@@ -472,6 +472,7 @@ class MemoryMeter:
             limit = _read_int(os.path.join(directory, "memory.max"))
             if limit is not None and limit < self.host_total:
                 self._cgroup_dir, self.cgroup_limit = directory, limit
+                self.cgroup_swap_limit = _read_int(os.path.join(directory, "memory.swap.max"))
         except (OSError, IndexError):
             pass
         self._read_at = 0.0
@@ -533,6 +534,12 @@ class MemoryMeter:
         if self.cgroup_limit is not None:
             target = min(target, CGROUP_TARGET_FRACTION * self.cgroup_limit)
         return target
+
+
+def host_swap_total() -> int:
+    """Bytes of swap of the machine."""
+    import psutil  # pylint: disable=import-outside-toplevel
+    return psutil.swap_memory().total
 
 
 def _unshared_ram(excess: float, excess_squares: float, headroom: float) -> float:

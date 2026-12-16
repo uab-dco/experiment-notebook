@@ -222,7 +222,7 @@ class TestPanelColumns(unittest.TestCase):
         for width in (100, 180):
             line = plain(enb._console.progress.usage_bars(tracker, usage, width))
             self.assertEqual(width, len(line))
-            fitted = [tracker.jobs_bar_width(), len(" Swap: 99% ") + 2, len(" Disk: 99% ") + 2]
+            fitted = [tracker.jobs_bar_width(), len(" Swap: 99% ") + 5, len(" Disk: 99% ") + 5]
             shared = width - 4 - sum(fitted)
             sizes = [fitted[0], shared - shared // 2, shared // 2, fitted[1], fitted[2]]
             position = 0
@@ -267,7 +267,7 @@ class TestPanelColumns(unittest.TestCase):
             _, line = self.lines(tracker, 130)
             self.assertIn(" RAM (x4.4): 60% ", line)
             self.assertNotIn("MScale", line)
-            _, narrow = self.lines(tracker, 70)  # no room for the scale
+            _, narrow = self.lines(tracker, 76)  # no room for the scale
             self.assertIn(" RAM: 60% ", narrow)
 
     def test_the_ram_that_may_not_be_used_is_tinted_at_the_right_with_a_mark(self):
@@ -301,13 +301,62 @@ class TestPanelColumns(unittest.TestCase):
         self.assertEqual(1, parts.count("|"))
         self.assertGreater(parts.index("|"), parts.index("RAM"))
         self.assertLess(parts.index("|"), parts.index("Swap"))
-        meter = mock.Mock(host_total=100, cgroup_limit=None)
+
+    def test_the_reserved_part_goes_on_into_the_swap(self):
+        from unittest import mock
+        meter = mock.Mock(host_total=100, cgroup_limit=None, cgroup_swap_limit=None)
         meter.target = lambda fraction: fraction * 100
-        with mock.patch.object(enb.tables._ram_budget, "MemoryMeter", return_value=meter):
-            self.assertAlmostEqual(0.1, enb._console.reporting.ram_reserved_fraction(mock.Mock(ram_fraction=0.9)))
-            self.assertIsNone(enb._console.reporting.ram_reserved_fraction(mock.Mock(ram_fraction=0)))  # no limit
+
+        def reserved(ram_fraction):
+            found = enb._console.reporting.reserved_fractions(mock.Mock(ram_fraction=ram_fraction))
+            return {key: round(value, 3) for key, value in found.items()}
+
+        with mock.patch.object(enb.tables._ram_budget, "MemoryMeter", return_value=meter), \
+                mock.patch.object(enb.tables._ram_budget, "host_swap_total", return_value=50) as swap_total:
+            self.assertEqual({"ram": 0.1, "swap": 1.0}, reserved(0.9))
+            self.assertEqual({"swap": 1.0}, reserved(1))
+            self.assertEqual({"swap": 0.6}, reserved(1.2))  # 20 of the 50 of swap may be used
+            self.assertEqual({}, reserved(1.5))
+            self.assertEqual({}, reserved(0))  # no limit
             meter.cgroup_limit = 95  # in a container with a limit, even if the rows have none
-            self.assertAlmostEqual(0.05, enb._console.reporting.ram_reserved_fraction(mock.Mock(ram_fraction=0)))
+            self.assertEqual({"ram": 0.05}, reserved(0))
+            meter.cgroup_swap_limit = 10
+            self.assertEqual({"ram": 0.05, "swap": 0.8}, reserved(0))
+            swap_total.return_value = 0  # a machine without swap
+            self.assertEqual({"ram": 0.05}, reserved(0))
+
+    def test_the_remote_nodes_have_their_own_reserved_part(self):
+        from unittest import mock
+        snapshot = [dict(head=True, ip="a", name="head", node_id="1"),
+                    dict(head=False, ip="b", name="own", node_id="2"),
+                    dict(head=False, ip="c", name="default", node_id="3"),
+                    dict(head=False, ip="d", name="free", node_id="4")]
+        with mock.patch.object(enb.tables._ram_gate, "machine_floors", return_value={"b": 0.25, "d": 0.0}), \
+                mock.patch.object(enb.tables._ram_gate, "floor_fraction", return_value=0.1):
+            nodes = enb._console.reporting.merge_nodes(snapshot, [])
+        self.assertEqual({"head": {"ram": 0.1, "swap": 1.0}, "own": {"ram": 0.25, "swap": 1.0},
+                          "default": {"ram": 0.1, "swap": 1.0}, "free": {}},
+                         {node["name"]: node["reserved"] for node in nodes})
+
+    def test_the_separator_can_be_in_the_swap_bar(self):
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        usage = dict(ram_total=100, ram_used=20, swap_total=100, swap_used=1, disk_total=100, disk_used=10,
+                     disk_free=90, cpu=0.1, jobs=(1, 2))
+        markup = enb._console.progress.usage_bars(tracker, usage, 150, reserved={"swap": 0.1})
+        parts = plain(markup)
+        self.assertEqual(1, parts.count("|"))
+        self.assertGreater(parts.index("|"), parts.index("Swap"))
+        self.assertLess(parts.index("|"), parts.index("Disk"))
+        self.assertIn(f"[{tracker.style_bar_reserved}]┈", markup)
+
+    def test_the_rows_of_a_host_are_bold(self):
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        bold, plain_style = tracker.style_text_completed, tracker.style_text_total
+        columns = enb._console.progress.HostColumns(6, 4, {"node-a": "  42"})
+        self.assertIn(f"   [{bold}]42[/{bold}]", enb._console.progress.host_prefix(tracker, columns, "node-a"))
+        columns = enb._console.progress.HostColumns(6, 9, {"node-a": " 42 (21%)"})
+        self.assertIn(f"  [{bold}]42[/{bold}][{plain_style}] (21%)[/{plain_style}]",
+                      enb._console.progress.host_prefix(tracker, columns, "node-a"))
 
     def test_all_the_bars_of_a_host_are_on_its_line_with_the_heat_of_their_fills(self):
         from unittest import mock
