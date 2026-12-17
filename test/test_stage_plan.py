@@ -204,7 +204,7 @@ class TestConfigurationBox(unittest.TestCase):
             console.print(below)
             live = console.export_text()
             self.assertIn("save", live)
-            self.assertIn("☐ 0", live)
+            self.assertRegex(live, "[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] 0")  # the stage that runs
             box.configuration_hidden = True
             console.file = io.StringIO()
             console.print(below)

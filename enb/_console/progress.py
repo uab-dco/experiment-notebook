@@ -691,6 +691,13 @@ def percent_text(fraction: float | None) -> str:
     return "-".rjust(len(WIDEST_FIGURE)) if fraction is None else f"{100 * fraction:.0f}%".rjust(len(WIDEST_FIGURE))
 
 
+def close_figure(text: str) -> str:
+    """The label of a bar with the figure next to its name: the blanks that the figure has before it (to be as wide as its
+    longest value) are moved before the name, so that the label is as wide as before, e.g. ` CPU:  5% ` is `  CPU: 5% `."""
+    match = re.fullmatch(r"( *)([^:]*: )( +)(\S.*)", text)
+    return text if match is None else match.group(1) + match.group(3) + match.group(2) + match.group(4)
+
+
 def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width: int,
                bars: Sequence[tuple[str, str]] = HOST_BARS, labels: Mapping[str, str | list[str]] | None = None,
                reserved: Mapping[str, float] | None = None, host: str | None = None,
@@ -764,6 +771,7 @@ def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width:
             text = fitting[0]
         elif len(text) > bar_width:
             text = f" {figure} "
+        text = close_figure(text)
         filled = 0 if not value else max(1, round(bar_width * value))
         style = None if value is None or key == "jobs" else heat_style(value)
         share = ((reserved or {}).get(key) or 0.0) if value is not None else 0.0  # nothing on a bar without data
@@ -861,6 +869,20 @@ def _with_remaining(steps: list[dict[str, Any]], reporter: ConsoleReporter) -> l
     return steps
 
 
+def _with_stage_progress(stages: Sequence[Mapping[str, Any]], steps: Sequence[Mapping[str, Any]]
+                         ) -> list[dict[str, Any]]:
+    """The stages, with the progress of the one that runs (`fraction`) that of its tables so far: the mean of the fractions of
+    those that are done (1), the one that runs and the ones to come whose stored part is known. It is the estimate of the
+    stages if none of its tables has one."""
+    stages = [dict(stage) for stage in stages]
+    fractions = [step["fraction"] for step in steps if step["kind"] == "table" and step.get("fraction") is not None]
+    if fractions:
+        for stage in stages:
+            if stage["state"] == "current":
+                stage["fraction"] = sum(fractions) / len(fractions)
+    return stages
+
+
 #: Narrowest the progress box can be to be drawn in the current stage column (else it goes below the box)
 EMBEDDED_MIN_WIDTH = 72
 
@@ -947,9 +969,10 @@ class _ConfigurationAbove:
         try:
             nodes = machine_nodes(reporter)
             settings.last_nodes[:] = [{key: value for key, value in node.items() if key != "bars"} for node in nodes]
-            data = dict(kind="startup", settings=settings.current_dict(), stages=plan.stage_plan(),
-                        project_path=plan.project_path(), scroll=True,
-                        steps=_with_remaining(enb._console.steps.steps(), reporter), nodes=nodes)
+            steps = _with_remaining(enb._console.steps.steps(), reporter)
+            data = dict(kind="startup", settings=settings.current_dict(),
+                        stages=_with_stage_progress(plan.stage_plan(), steps),
+                        project_path=plan.project_path(), scroll=True, steps=steps, nodes=nodes)
 
             def progress(width: int) -> rich.console.RenderableType:
                 reporter.embedded_width = width

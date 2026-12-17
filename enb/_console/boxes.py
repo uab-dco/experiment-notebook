@@ -221,18 +221,30 @@ STAGE_STYLES = {"done": "#2e8b43", "current": "bold #5cf07a", "scheduled": "", "
 STAGE_TIME_STYLE = "#8a8a8a"
 #: The checkbox of a stage or step that is done, and of the others; and the icon before the times
 CHECKED, UNCHECKED, CLOCK = "☑", "☐", "⏱"
+#: The frames of the mark of what runs, in a live box: the dots of a snake that goes around, `SPINNER_FPS` frames per second
+SPINNER_FRAMES, SPINNER_FPS = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏", 12.5
+
+
+def _mark(state: str, live: bool = False) -> str:
+    """The mark before a stage or step: a checked box if it is done, the dots of a spinner that turn if it runs (in a live
+    box, which is drawn again and again; else an empty box) and an empty box if it is to come."""
+    if state == "done":
+        return CHECKED
+    if live and state == "current":
+        return SPINNER_FRAMES[int(_AlignedRows.clock() * SPINNER_FPS) % len(SPINNER_FRAMES)]
+    return UNCHECKED
 #: The states of the steps (see enb._console.steps) as those of the stages
 STEP_STATES = {"done": "done", "running": "current", "planned": "scheduled"}
 
 
 def _checkbox(state: str, label: str, seconds: float | None, detail: str | None, now: float | None,
-              times: bool, name: str | None = None) -> rich.text.Text:
+              times: bool, name: str | None = None, live: bool = False) -> rich.text.Text:
     """A checkbox with its label: checked and dark green if done, empty and bright green if current, empty if it is to
     come and in gray if discarded. After it come its `name` (in the style of its state), its `detail` in gray (a long one is
     cut with an ellipsis where the row ends) and, if `times`, the `seconds` it took (or has taken) after a clock."""
     text = rich.text.Text(no_wrap=True, overflow="ellipsis")
     style = STAGE_STYLES.get(state, "")
-    text.append(f"{CHECKED if state == 'done' else UNCHECKED} {label}", style=style)
+    text.append(f"{_mark(state, live)} {label}", style=style)
     if times and seconds is not None:
         text.append(f"  {CLOCK} {format_duration(seconds)}", style=STAGE_TIME_STYLE)
     if name:
@@ -263,7 +275,7 @@ def _aligned(rows: Iterable[tuple], now: float | None, scroll: bool = False, by_
         style = STAGE_STYLES.get(state, "")
         if by_state and state == "current" and name is None and indent == 0:
             style = "bold"  # the group of the stage that runs: the stage itself is the bright one
-        box = rich.text.Text(f"{' ' * indent}{CHECKED if state == 'done' else UNCHECKED} {label}", style=style,
+        box = rich.text.Text(f"{' ' * indent}{_mark(state, scroll)} {label}", style=style,
                              no_wrap=True)
         clock = rich.text.Text(f"{CLOCK} {format_duration(seconds):>{clock_width}}" if seconds is not None else "",
                                style=STAGE_TIME_STYLE, no_wrap=True)
@@ -360,14 +372,14 @@ def _fraction_bar(fraction: float | None, state: str) -> rich.text.Text:
     return bar
 
 
-def stage_rows(stages: Iterable[Mapping[str, Any]], now: float | None = None) -> rich.text.Text:
+def stage_rows(stages: Iterable[Mapping[str, Any]], now: float | None = None, live: bool = False) -> rich.text.Text:
     """The stages in order as checkboxes in one row (compacted: no times); the current one has its name."""
     row = rich.text.Text(no_wrap=True, overflow="ellipsis")
     for position, stage in enumerate(stages):
         if position:
             row.append("  ")
         row.append_text(_checkbox(stage["state"], stage["label"], None, None, now, False,
-                                  name=stage.get("name") if stage["state"] == "current" else None))
+                                  name=stage.get("name") if stage["state"] == "current" else None, live=live))
     return row
 
 
@@ -427,7 +439,7 @@ def step_rows(steps: Iterable[Mapping[str, Any]], expanded: bool = False, now: f
         for position, step in enumerate(steps):
             if position:
                 row.append("  ")
-            row.append_text(_checkbox(STEP_STATES[step["state"]], step["label"], None, None, now, False))
+            row.append_text(_checkbox(STEP_STATES[step["state"]], step["label"], None, None, now, False, live=scroll))
         return row
     return _aligned([(0, STEP_STATES[step["state"]], step["label"], step.get("seconds"), None, step.get("detail"),
                       step.get("remaining"), step.get("fraction")) for step in steps], now, scroll)
@@ -599,14 +611,14 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
             sections.append((_heading("Stages"),
                              _StagesAndCurrent(stage_tree(data["stages"], scroll=scroll), steps, data.get("progress"))))
         else:
-            rows = [stage_rows(data["stages"])]
+            rows = [stage_rows(data["stages"], live=bool(data.get("scroll")))]
             if data.get("steps"):
-                rows.append(step_rows(data["steps"]))
+                rows.append(step_rows(data["steps"], scroll=bool(data.get("scroll"))))
             if data.get("progress") is not None:  # compacted stages: the table that runs is inside this part
                 rows.append(_AtWidth(data["progress"]))
             sections.append((_heading("Stages"), rich.console.Group(*rows)))
     elif data.get("steps"):  # a script that is not a stage of a project: the steps and the table
-        sections.append((_heading("Steps"), step_rows(data["steps"], bool(data.get("expanded")))))
+        sections.append((_heading("Steps"), step_rows(data["steps"], bool(data.get("expanded")), scroll=bool(data.get("scroll")))))
     return Box(sections, title=title)
 
 

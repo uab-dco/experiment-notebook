@@ -135,7 +135,7 @@ class TestChecklist(unittest.TestCase):
 
         tall, short = draw(60), draw(12)
         self.assertIn("⏱ 1m01s", tall)
-        self.assertIn("☑ A  ☐ B  ☐ plots of B", short)
+        self.assertRegex(short, "☑ A  [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] B  ☐ plots of B")  # the one that runs has the dots of a snake
         self.assertNotIn("⏱", short)
 
 
@@ -369,6 +369,36 @@ class TestStageColors(unittest.TestCase):
         self.assertNotIn(self.DONE, lines[-1])
 
 
+class TestSpinner(unittest.TestCase):
+    def marks(self, now, live):
+        found = [dict(label="0", state="done", seconds=1.0, name="a"), dict(label="1", state="current", name="b"),
+                 dict(label="2", state="scheduled", name="c")]
+        steps = [dict(label="T", state="running", seconds=1.0), dict(label="U", state="planned", seconds=None)]
+        with mock.patch.object(boxes._AlignedRows, "clock", staticmethod(lambda: now)):
+            console = rich.console.Console(width=60, force_terminal=False, file=io.StringIO())
+            console.print(boxes.stage_tree(found, now=0.0, scroll=live))
+            console.print(boxes.step_rows(steps, expanded=True, scroll=live))
+            console.print(boxes.step_rows(steps, scroll=live))
+            console.print(boxes.stage_rows(found, live=live))
+        return [line.rstrip() for line in console.file.getvalue().splitlines()]
+
+    def test_what_runs_has_the_dots_of_a_snake_that_turn_in_a_live_box_instead_of_an_empty_checkbox(self):
+        first, second = self.marks(0.0, True), self.marks(0.1, True)
+        self.assertEqual("☑", first[0][0])
+        self.assertIn(first[1][0], boxes.SPINNER_FRAMES)
+        self.assertNotEqual(first[1][0], second[1][0])
+        self.assertEqual("☐", first[2][0])  # what is to come
+        self.assertIn(first[3][0], boxes.SPINNER_FRAMES)  # the step that runs (expanded list)
+        self.assertEqual("☐", first[4][0])
+        self.assertIn(boxes.SPINNER_FRAMES[0], first[5])  # the compact rows too
+        self.assertIn(boxes.SPINNER_FRAMES[0], first[6])
+
+    def test_a_box_that_is_not_live_has_the_empty_checkbox(self):
+        for line in self.marks(0.0, False):
+            self.assertFalse(any(frame in line for frame in boxes.SPINNER_FRAMES), line)
+        self.assertEqual("☐", self.marks(0.0, False)[1][0])
+
+
 class TestScrolling(unittest.TestCase):
     LONG = "A long description of what the stage does, that needs more room than there is to be read"
 
@@ -378,7 +408,7 @@ class TestScrolling(unittest.TestCase):
         with mock.patch.object(boxes._AlignedRows, "clock", staticmethod(lambda: now)):
             console = rich.console.Console(width=width, force_terminal=False, file=io.StringIO())
             console.print(boxes.stage_tree(found, now=0.0, scroll=scroll))
-        return [line.rstrip() for line in console.file.getvalue().splitlines()]
+        return [line.rstrip()[1:] for line in console.file.getvalue().splitlines()]  # without the mark: it turns
 
     def test_the_description_of_the_current_stage_scrolls_if_it_does_not_fit_and_the_others_do_not(self):
         first = self.lines(0.0)
