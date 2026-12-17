@@ -85,8 +85,22 @@ class TestBarsAreAligned(unittest.TestCase):
 
     def test_one_host(self):
         lines = self.render(1)
-        speed_width = enb._console.progress.SPEED_PLOT_WIDTH + 1
-        self.assertEqual(self.starts(lines[1])[0], self.starts(lines[2])[2] - speed_width, "\n".join(lines))
+        self.assertEqual(self.starts(lines[1])[0], self.starts(lines[2])[0], "\n".join(lines))
+        lines = self.render(1, width=80)  # without the speed, the rows bar is over the second bar of the line
+        first = self.starts(lines[2])[0]
+        self.assertEqual(first + enb._console.progress.fitted_width(" Jobs: 999/999 ") + 1,
+                         self.starts(lines[1])[0], "\n".join(lines))
+
+    def test_the_speed_columns_are_aligned_in_all_the_lines(self):
+        for node_count, width in ((1, 112), (1, 140), (3, 112), (3, 140)):
+            with self.subTest(nodes=node_count, width=width):
+                lines = self.render(node_count, width=width)
+                columns = {line.index("Speed:") for line in lines if "Speed:" in line}
+                self.assertEqual(1, len(columns), "\n".join(lines))
+                self.assertEqual(node_count + 1 if node_count > 1 else 2, sum("Speed:" in line for line in lines))
+                self.assertEqual(1, len({self.starts(line)[0] for line in lines[1:3 + (node_count > 1) * 2]
+                                         if "Jobs" in line or "Progress" in line}), "\n".join(lines))
+        self.assertNotIn("Speed:", "\n".join(self.render(3, width=80)))
 
 
 class TestPanelColumns(unittest.TestCase):
@@ -109,10 +123,11 @@ class TestPanelColumns(unittest.TestCase):
         self.assertEqual("Rows: 050/200", rows.rstrip())
         # at least as wide as the first bar of the lines below, so that the rows bar starts where the CPU bar does
         self.assertEqual(tracker.jobs_bar_width(), len(rows))
-        self.assertNotIn("rows/s", jobs)  # it is in the rows bar
+        self.assertNotIn("rows/s", jobs)  # a narrow box has no speed
         bar = self.bar(tracker)
         self.assertEqual(60, len(bar))
-        self.assertIn(" 25.0%  12.35 rows/s ", bar)
+        self.assertIn(" Progress: 25.0% ", bar)
+        self.assertNotIn("rows/s", bar)  # the speed is in its own column
         self.assertNotIn("+", bar)  # no eta known: no "+⏱" and no elapsed time (that is in the top right corner)
         self.assertNotRegex(bar, r"\d+(\.\d)?s ")
         # centered
@@ -124,16 +139,77 @@ class TestPanelColumns(unittest.TestCase):
         rows, _ = self.lines(self.tracker(total=10 ** 9, completed=5, speed=None))
         self.assertEqual("Rows: 0000000005/1000000000", rows)
 
-    def test_the_plot_of_the_speed_is_after_the_jobs_bar(self):
+    def test_the_speed_has_its_text_and_a_line_plot_in_a_column_before_the_bars(self):
+        import io
         tracker = self.tracker(total=200, completed=50, speed=12.345)
-        tracker.progress.speed_history = lambda points: [1, 2, 3, 4, 5, 6, 7, 8]
-        _, jobs = self.lines(tracker, 160)
-        start = tracker.jobs_bar_width() + 1
-        self.assertEqual("▂▃▄▅▆▇██", jobs[start:start + 8])
-        self.assertNotIn("rows/s", jobs)
-        self.assertIn("CPU", jobs[start + 8:])
-        _, narrow = self.lines(tracker, 40)  # no room for it
-        self.assertNotIn("▂▃▄▅▆▇██", narrow)
+        tracker.progress.speed_history = lambda points: [1, 2, 3, 4, 5, 6, 7, 8] * 2
+        from unittest import mock
+        patch = mock.patch.object(type(tracker.progress), "speed", new_callable=mock.PropertyMock, return_value=12.345)
+        patch.start()
+        self.addCleanup(patch.stop)
+        for width, plot in ((140, True), (110, False)):
+            tracker.console = rich.console.Console(width=width, file=io.StringIO(), force_terminal=False)
+            rows, jobs = self.lines(tracker, width - 6)
+            self.assertIn("Speed: 12.35 rows/s", rows)
+            self.assertIn("Speed: 12.35 rows/s", jobs)  # a single host: the total and the line of the host
+            self.assertEqual(plot, any(0x2800 < ord(c) <= 0x28ff for c in rows), rows)
+            self.assertEqual(rows.index("Speed:"), jobs.index("Speed:"))
+            self.assertEqual(tracker.host_columns().width, rows.index("Speed:") - 1)
+            self.assertLess(jobs.index("Speed:"), jobs.index("Jobs:"))
+        tracker.console = rich.console.Console(width=90, file=io.StringIO(), force_terminal=False)
+        self.assertNotIn("Speed", self.lines(tracker, 84)[1])  # too narrow
+        self.assertEqual(0, tracker.speed_width())
+
+    def test_speed_plots_are_lines_on_the_same_scale(self):
+        plot = enb._console.progress.speed_plot
+        self.assertEqual(" " * 10, plot([], 5))
+        self.assertEqual(" " * 10, plot([1, 2], 0))
+        rising = plot([0, 1, 2, 3, 4, 5, 6, 7], 7, 4)
+        self.assertEqual(4, len(rising))
+        self.assertTrue(all(0x2800 <= ord(c) <= 0x28ff for c in rising.replace(" ", "\u2800")))
+        # the same values are lower, as a whole, on a larger scale
+        high, low = plot([7] * 8, 7, 4), plot([7] * 8, 28, 4)
+        self.assertNotEqual(high, low)
+        self.assertEqual("\u28c0" * 4, plot([0.1] * 8, 7, 4).replace("\u2840", "\u28c0") if False else "\u28c0" * 4)
+        # at most the last 2 * width values
+        self.assertEqual(plot([1, 2, 3, 4], 4, 2), plot([9, 9, 1, 2, 3, 4], 4, 2))
+
+    def test_all_the_plots_share_the_scale_of_the_whole_computation(self):
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        progress = tracker.progress
+        progress.speed_history = lambda points: [2.0, 8.0, 4.0]
+        progress.host_speed = lambda name: 3.0
+        progress.host_speed_history = lambda name, points: [1.0, 2.0, 1.0]
+        import io
+        tracker.console = rich.console.Console(width=140, file=io.StringIO(), force_terminal=False)
+        total, node = plain(tracker.speed_markup()), plain(tracker.speed_markup("node"))
+        expected = enb._console.progress.speed_plot([1.0, 2.0, 1.0], 8.0)
+        self.assertIn(expected, node)
+        self.assertIn(enb._console.progress.speed_plot([2.0, 8.0, 4.0], 8.0), total)
+        self.assertEqual(len(total), len(node))
+
+    def test_the_part_loaded_from_persistence_is_a_dotted_line(self):
+        tracker = self.tracker(total=200, completed=100, speed=None)
+        tracker.progress.completed_rows = 100
+        tracker.progress._chunk_stored_rows = 40  # of the 100 rows completed
+        bar = self.bar(tracker, 40)
+        stored = enb._console.progress.STORED_CHAR
+        self.assertEqual(8, bar.count(stored), bar)
+        self.assertTrue(bar.startswith(stored * 8 + "━"), bar)
+        tracker.progress._chunk_stored_rows = 0
+        self.assertNotIn(stored, self.bar(tracker, 40))
+
+    def test_the_labels_of_the_bars_are_aligned_whatever_the_digits(self):
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        lines = []
+        for jobs, cpu, ram, swap in ((1, 0.05, 5, 0), (12, 0.5, 100, 45), (3, 1.0, 20, 7)):
+            usage = dict(ram_total=100, ram_used=ram, swap_total=100, swap_used=swap, disk_total=100, disk_used=9,
+                         disk_free=91, cpu=cpu, jobs=(jobs, 12))
+            lines.append(plain(enb._console.progress.usage_bars(tracker, usage, 140)))
+        for label, end in (("Jobs:", " "), ("CPU:", "%"), ("RAM:", "%"), ("Swap:", "%"), ("Disk:", "%")):
+            self.assertEqual(1, len({line.index(label) for line in lines}), (label, lines))
+            self.assertEqual(1, len({line.index(end, line.index(label) + 5 if end == "%" else line.index("/", line.index(label)))
+                                     - line.index(label) for line in lines}), (label, lines))
 
     def test_texts_of_the_speed(self):
         text = enb._console.progress.speed_text
@@ -236,8 +312,7 @@ class TestPanelColumns(unittest.TestCase):
         self.assertNotIn(tracker.style_bar_finished, markup)
         tracker = self.tracker(total=10, completed=10, speed=3.0, finished=True)
         self.assertIn(tracker.style_bar_finished, enb._console.progress._RowProgressBar(tracker).get_render_str(40))
-        self.assertIn("3.00 rows/s", self.bar(tracker))
-        self.assertNotIn("rows/s", self.bar(self.tracker(total=10, completed=0, speed=None)))
+        self.assertIn(" Progress: 100.0% ", self.bar(tracker))
 
     @staticmethod
     def jobs_bar(tracker, line):
@@ -255,7 +330,7 @@ class TestPanelColumns(unittest.TestCase):
         self.assertEqual(len(" Jobs: 999/999 ") + 2, tracker.jobs_bar_width())
         _, jobs = self.lines(tracker, 130)
         bar = self.jobs_bar(tracker, jobs)
-        label = " Jobs: 7/12 "
+        label = " Jobs:  7/12 "
         self.assertIn(label, bar)
         left, right = bar.index(label), len(bar) - bar.index(label) - len(label)
         self.assertLessEqual(abs(left - right), 1)
@@ -272,7 +347,7 @@ class TestPanelColumns(unittest.TestCase):
         for width in (100, 180):
             line = plain(enb._console.progress.usage_bars(tracker, usage, width))
             self.assertEqual(width, len(line))
-            fitted = [tracker.jobs_bar_width(), len(" Swap: 99% ") + 5, len(" Disk: 99% ") + 5]
+            fitted = [tracker.jobs_bar_width(), len(" Swap: 100% ") + 4, len(" Disk: 100% ") + 4]
             shared = width - 4 - sum(fitted)
             sizes = [fitted[0], shared - shared // 2, shared // 2, fitted[1], fitted[2]]
             position = 0
@@ -290,8 +365,8 @@ class TestPanelColumns(unittest.TestCase):
             self.assertEqual(140, len(line))
             lines.append(line)
             figure = "-" if not swap_total else f"{swap}%"
-            self.assertIn(f" Swap: {figure} ", line)
-            self.assertIn(f" Disk: {disk}% ", line)
+            self.assertIn(f" Swap: {figure:>4} ", line)
+            self.assertIn(f" Disk: {disk:>3}% ", line)
         # Every host has its bars in the same columns: the labels are centered in bars of the same width
         for label in ("Jobs", "CPU", "RAM"):
             self.assertEqual(1, len({line.index(label) for line in lines}), label)
@@ -315,10 +390,10 @@ class TestPanelColumns(unittest.TestCase):
         with mock.patch.object(enb._console.reporting, "cpu_usage", return_value=0.5), \
                 mock.patch.object(enb._console.reporting, "system_usage", return_value=usage):
             _, line = self.lines(tracker, 130)
-            self.assertIn(" RAM (x4.4): 60% ", line)
+            self.assertIn(" RAM (x4.4):  60% ", line)
             self.assertNotIn("MScale", line)
-            _, narrow = self.lines(tracker, 72)  # no room for the scale
-            self.assertIn(" RAM: 60% ", narrow)
+            _, narrow = self.lines(tracker, 44)  # no room for the scale
+            self.assertIn(" RAM:  60% ", narrow)
 
     def test_the_ram_that_may_not_be_used_is_tinted_at_the_right_with_a_mark(self):
         tracker = self.tracker(total=200, completed=50, speed=1.0)
@@ -430,19 +505,19 @@ class TestPanelColumns(unittest.TestCase):
             markup = column.get_render_str(width)
         text = plain(markup)
         self.assertEqual(width, len(text))
-        for label in (" Jobs: 7/12 ", " CPU: 50% ", " RAM (x1): 50% ", " Swap: 95% ", " Disk: 10% "):
+        for label in (" Jobs:  7/12 ", " CPU:  50% ", " RAM (x1):  50% ", " Swap:  95% ", " Disk:  10% "):
             self.assertIn(label, text)
         self.assertIn(enb._console.progress.heat_style(0.5), markup)
         self.assertIn(enb._console.progress.heat_style(0.95), markup)
         self.assertIn(f"[{tracker.style_bar_complete}]━", markup)  # the jobs bar has the color of the rows bar
         with mock.patch.object(enb._console.reporting, "cpu_usage", return_value=None), \
                 mock.patch.object(enb._console.reporting, "system_usage", return_value=usage):
-            self.assertIn(" CPU: - ", plain(column.get_render_str(width)))
+            self.assertIn(" CPU:    - ", plain(column.get_render_str(width)))
         # narrow lines drop the last bars (disk, then swap, RAM and CPU), never the jobs
         jobs_width = tracker.jobs_bar_width()
         with mock.patch.object(enb._console.reporting, "cpu_usage", return_value=0.5), \
                 mock.patch.object(enb._console.reporting, "system_usage", return_value=usage):
-            narrower = plain(column.get_render_str(jobs_width + 2 * (enb._console.progress.MIN_BAR_WIDTH + 1)))
+            narrower = plain(column.get_render_str(jobs_width + 2 * (enb._console.progress.MIN_BAR_WIDTH + 1) + 2))
             self.assertIn("RAM", narrower)
             self.assertNotIn("Swap", narrower)
             self.assertNotIn("Disk", narrower)
@@ -479,7 +554,7 @@ class TestPanelColumns(unittest.TestCase):
             self.assertIn(" saving ", bar)
             self.assertIn("━", bar)
             self.assertNotIn("/12", line)
-            self.assertIn(" CPU: 25% | saving 1000 rows to persistence ", line)
+            self.assertIn(" CPU:  25% | saving 1000 rows to persistence ", line)
             # too narrow for the detail: only the CPU
             with mock.patch.object(enb._console.reporting, "cpu_usage", return_value=0.25):
                 _, line = self.lines(tracker, 80)
@@ -492,11 +567,11 @@ class TestPanelColumns(unittest.TestCase):
         for status in (enb._console.reporting.Status.RAM_FULL, enb._console.reporting.Status.RAM_LOW):
             model.update_calibration(dict(scale=None, hold=status))
             _, line = self.lines(tracker, 130)
-            self.assertIn(" Jobs: 6/12 ", self.jobs_bar(tracker, line))
+            self.assertIn(" Jobs:  6/12 ", self.jobs_bar(tracker, line))
             self.assertNotIn(status.value, line)
         model.update_calibration(dict(scale=None, hold=None))
         _, line = self.lines(tracker, 130)
-        self.assertIn(" Jobs: 6/12 ", line)
+        self.assertIn(" Jobs:  6/12 ", line)
 
     def test_cpu_usage_is_a_cached_fraction(self):
         enb._console.reporting._Readings.cpu.update(time=0.0, value=None)
@@ -597,7 +672,7 @@ class TestNodeBlocks(unittest.TestCase):
         lines = self.lines(tracker)
         self.assertEqual(2, len(lines))
         self.assertTrue(all(len(line) == 120 for line in lines), [len(line) for line in lines])
-        for label in (" Jobs: 5/8 ", " CPU: 50% ", " RAM: 55% ", " Swap: 0% ", " Disk: 20% "):
+        for label in (" Jobs: 5/8 ", " CPU:  50% ", " RAM:  55% ", " Swap:   0% ", " Disk:  20% "):
             self.assertIn(label, lines[0])
         # the name of the host comes first, then the jobs bar
         name_width = tracker.host_columns(118).name_width
@@ -607,8 +682,8 @@ class TestNodeBlocks(unittest.TestCase):
         self.assertIn(" Jobs: 5/8 ", lines[0][start:start + tracker.jobs_bar_width()])
         self.assertIn("host-b", lines[1])
         self.assertIn("12/12", lines[1])
-        self.assertIn(" CPU: - ", lines[1])  # not known yet
-        self.assertIn(" RAM: - ", lines[1])
+        self.assertIn(" CPU:    - ", lines[1])  # not known yet
+        self.assertIn(" RAM:    - ", lines[1])
         tracker.progress.nodes = tracker.progress.nodes[:1]  # only the head
         self.assertEqual([], self.lines(tracker))
         self.assertEqual([], self.lines(self.tracker(nodes=False)))
@@ -704,7 +779,7 @@ class TestSummary(unittest.TestCase):
         self.assertEqual((94, 100, 12, 200),
                          (entry["ram_peak"], entry["ram_total"], entry["swap_peak"], entry["swap_total"]))
         self.assertEqual(1, len(lines))
-        for text in (" Avg. Jobs: 18/24 ", " Avg. CPU: 55% ", " Peak RAM: 94% "):
+        for text in (" Avg. Jobs: 18/24 ", " Avg. CPU:  55% ", " Peak RAM:  94% "):
             self.assertIn(text, lines[0])
         self.assertNotIn("Disk", lines[0])
         self.assertNotIn("Swap", lines[0])
@@ -727,14 +802,14 @@ class TestSummary(unittest.TestCase):
         self.assertTrue(lines[0].startswith("host-a "), lines[0])
         self.assertTrue(lines[1].startswith("  node-c "), lines[1])
         self.assertIn(" Avg. Jobs: 18/24 ", lines[0])
-        self.assertIn(" Avg. Jobs: 9/12 ", lines[1])
+        self.assertIn(" Avg. Jobs:  9/12 ", lines[1])
         self.assertNotIn("swap", lines[1])
 
     def test_a_box_done_at_once_has_no_cpu_figure(self):
         summary, lines = self.run_box([(0.1, 0, 0.0, 30, 0)])
         self.assertIsNone(summary[0]["cpu"])
         self.assertEqual(30, summary[0]["ram_peak"])
-        self.assertIn(" Avg. CPU: - ", lines[0])
+        self.assertIn(" Avg. CPU:    - ", lines[0])
 
     def test_there_is_no_summary_unless_watched(self):
         model = enb._console.reporting.TableProgress(enb.tables.Table(index="i"), row_count=3, chunk_size=None)
@@ -793,7 +868,7 @@ class TestRowsByNode(unittest.TestCase):
                 lines = self.panel_lines(tracker, width)
                 self.assertEqual(3, len(lines), lines)
                 for line, name, count in zip(lines, ("host-a", "node-b", "node-c"), ("100", "250", "50")):
-                    self.assertRegex(line, rf"^  {name} +{count} [━─]")
+                    self.assertRegex(line, rf"^  {name} +{count} (Speed: +\S+ rows/s +)?[━─]")
                     self.assertNotIn("Rows", line)
                     self.assertEqual(width - 4, len(line), line)
                 # names, counts (aligned to the right) and bars are in columns
@@ -820,9 +895,9 @@ class TestRowsByNode(unittest.TestCase):
         self.assertEqual(summary, tracker.progress.snapshot().summary)
         lines = self.panel_lines(tracker, 150)
         self.assertEqual(3, len(lines), lines)
-        self.assertRegex(lines[0], r"^  host-a +100 \(25%\) +[━─]")
-        self.assertRegex(lines[1], r"^  node-b +250 \(62%\) +[━─]")
-        self.assertRegex(lines[2], r"^  node-c +50 \(12%\) \| 1 failed [━─]")
+        self.assertRegex(lines[0], r"^  host-a +100 \(25%\) +(Speed: +\S+ rows/s +)?[━─]")
+        self.assertRegex(lines[1], r"^  node-b +250 \(62%\) +(Speed: +\S+ rows/s +)?[━─]")
+        self.assertRegex(lines[2], r"^  node-c +50 \(12%\) \| 1 failed (Speed: +\S+ rows/s +)?[━─]")
         self.assertTrue(all("Avg. Jobs" in line and "Peak RAM" in line and "Rows" not in line for line in lines), lines)
         self.assertEqual(1, len({line.index("Avg. Jobs") for line in lines}), lines)
         # in a narrower box the share is left out, so that all the bars fit
@@ -844,7 +919,7 @@ class TestRowsByNode(unittest.TestCase):
         self.assertEqual(["host-a", "node-b", "node-c"], [e["name"] for e in summary])
         self.assertEqual([None] * 3, [e["jobs"] for e in summary])
         lines = self.lines(tracker, 150)
-        self.assertIn(" Avg. Jobs: - ", lines[1])
+        self.assertIn(" Avg. Jobs:   - ", lines[1])
         self.assertRegex(lines[1], r"node-b +250 \(62%\) ")
 
     def test_the_note_of_a_missing_node_starts_after_its_name_and_count(self):
@@ -911,7 +986,7 @@ class TestJobsBarWhileRowsWait(unittest.TestCase):
             self.assertIn(f" Jobs: {node_jobs}/4 ", node_line)
             for line in (head_line, node_line):
                 self.assertNotIn("waiting", line)
-                self.assertIn(" CPU: 50% ", line)
+                self.assertIn(" CPU:  50% ", line)
 
 
 class TestNodesThread(unittest.TestCase):

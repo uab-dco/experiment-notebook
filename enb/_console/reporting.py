@@ -133,6 +133,8 @@ class ProgressSnapshot:
     summary: list
     #: The rows computed so far by each host (if `watch_summary` was called), see :attr:`TableProgress.node_rows`
     node_rows: list = dataclasses.field(default_factory=list)
+    #: How many of the completed rows were loaded from persistence, not computed
+    stored_rows: int = 0
     #: With ray, rows that wait until the memory of their node allows them to start (not among the running jobs)
     waiting_rows: int = 0
 
@@ -284,16 +286,62 @@ class _HostUse:
                     swap_peak=self.peaks["swap"], swap_total=self.totals["swap"])
 
 
+def stretched_speed(history: list[tuple[float, int]], now: float, period: float, longest_gap: float,
+                    quiet: float) -> float | None:
+    """Rows per second over a period that holds at least `period` seconds and twice the longest wait for a row so far
+    (`longest_gap`) and the current one (`quiet`), from `history`, a list of (time, rows until then)."""
+    start = now - max(period, 2 * longest_gap, 2 * quiet)
+    anchor_time, anchor_rows = next((point for point in reversed(history) if point[0] <= start), history[0])
+    rows = history[-1][1] - anchor_rows
+    return rows / (now - anchor_time) if rows > 0 and now > anchor_time else None
+
+
+def binned_speeds(history: list[tuple[float, int]], start: float, end: float, points: int) -> list[float]:
+    """The rows per second between `start` and `end` in `points` periods of the same length, from `history`, a list of
+    (time, rows until then) that starts at or before `start`. Empty if there is no period."""
+    if end <= start or not points:
+        return []
+    times, counts = [t for t, _ in history], [c for _, c in history]
+
+    def computed_at(moment: float) -> float:
+        position = bisect.bisect_right(times, moment)
+        if position >= len(times):
+            return counts[-1]
+        if position == 0:
+            return counts[0]
+        t0, t1, c0, c1 = times[position - 1], times[position], counts[position - 1], counts[position]
+        return c0 + (c1 - c0) * (moment - t0) / (t1 - t0) if t1 > t0 else c1
+
+    step = (end - start) / points
+    edges = [computed_at(start + i * step) for i in range(points)] + [computed_at(end)]
+    return [max(0.0, b - a) / step for a, b in zip(edges, edges[1:])]
+
+
 class _HostRows:
     """The rows that a host computed."""
 
-    def __init__(self, name: str, head: bool) -> None:
+    def __init__(self, name: str, head: bool, started_at: float | None = None) -> None:
         self.name, self.head = name, head
         self.rows = self.failed_rows = 0
         self.seconds = 0.0  # of the rows (not the failed ones) whose time is known
         self.timed_rows = 0
+        # (time, rows it computed until then, failed ones too), about one point per second at most: for its speed
+        self.history = collections.deque([(time.monotonic() if started_at is None else started_at, 0)], maxlen=20000)
+        self.longest_gap = 0.0  # longest time without any row completing
 
     def add(self, seconds: float | None, failed: bool) -> None:
+        now = time.monotonic()
+        last_time, count = self.history[-1]
+        self.longest_gap = max(self.longest_gap, now - last_time)
+        point = (now, count + 1)
+        if now - last_time > 1:
+            # it computed nothing meanwhile (e.g., it joined late): the plot does not spread this row over the wait
+            self.history.append((now - 1e-3, count))
+            self.history.append(point)
+        elif len(self.history) > 1 and now - self.history[-2][0] < 1:
+            self.history[-1] = point
+        else:
+            self.history.append(point)
         if failed:
             self.failed_rows += 1
             return
@@ -301,6 +349,13 @@ class _HostRows:
         if seconds is not None:
             self.seconds += seconds
             self.timed_rows += 1
+
+    def speed(self, now: float, period: float) -> float | None:
+        """Rows per second that this host computed lately, or None if it computed none (see `stretched_speed`)."""
+        last_time, count = self.history[-1]
+        if not count:
+            return None
+        return stretched_speed(list(self.history), now, period, self.longest_gap, max(0.0, now - last_time))
 
     def as_dict(self) -> dict[str, Any]:
         return dict(name=self.name, head=self.head, rows=self.rows, failed_rows=self.failed_rows,
@@ -337,6 +392,7 @@ class TableProgress:
         self.completed_chunks = 0
         self._rows_in_completed_chunks = 0
         self._chunk_stored_rows = 0  # rows of the current chunk that are not computed: they were stored
+        self._stored_in_completed_chunks = 0
         cpu_limit = enb.config.options.cpu_limit
         #: Number of jobs that can run at the same time, and number of jobs currently running (an estimate)
         self.max_jobs = cpu_limit if cpu_limit and cpu_limit > 0 else (os.cpu_count() or 1)
@@ -491,6 +547,7 @@ class TableProgress:
         if rows is not None:
             self._rows_in_completed_chunks += rows
         self.completed_chunks += 1
+        self._stored_in_completed_chunks += self._chunk_stored_rows
         self._chunk_stored_rows = 0
         self._notify("on_change")
 
@@ -508,7 +565,7 @@ class TableProgress:
         key, name = self._host_of(node)
         host = self._host_rows.get(key)
         if host is None:
-            host = self._host_rows[key] = _HostRows(name, key is None)
+            host = self._host_rows[key] = _HostRows(name, key is None, self._started_at)
         host.add(seconds, failed)
 
     def _host_of(self, node: tuple[str, str, str] | None) -> tuple[str | None, str]:
@@ -558,6 +615,11 @@ class TableProgress:
     @nodes.setter
     def nodes(self, nodes: list[dict[str, Any]]) -> None:
         self._nodes = nodes
+
+    @property
+    def stored_rows(self) -> int:
+        """How many of the completed rows were loaded from persistence, not computed by this call."""
+        return self._stored_in_completed_chunks + self._chunk_stored_rows
 
     @property
     def status(self) -> Status | None:
@@ -619,36 +681,37 @@ class TableProgress:
 
     def _stretched_speed(self, history: list[tuple[float, int]], now: float, quiet: float) -> float | None:
         """Rows per second over a period that holds at least twice the longest wait for a row so far."""
-        start = now - max(self.SPEED_PERIOD, 2 * self._longest_gap, 2 * quiet)
-        anchor_time, anchor_rows = next((point for point in reversed(history) if point[0] <= start), history[0])
-        rows = history[-1][1] - anchor_rows
-        return rows / (now - anchor_time) if rows > 0 and now > anchor_time else None
+        return stretched_speed(history, now, self.SPEED_PERIOD, self._longest_gap, quiet)
 
-    def speed_history(self, points: int) -> list[float]:
-        """The rows per second over the computation so far, in `points` periods of the same length, or an empty list
-        if no row was computed. A wait for a row only shows once it is longer than the previous ones."""
-        history = list(self._history)
+    def _speed_span(self) -> tuple[float, float] | None:
+        """(start, end) of the period that the plots of the speed show, or None if no row was computed. It ends when the
+        last row completed, unless the wait for the next one is already longer than all the previous ones."""
+        history = self._history
         start, (last_time, computed) = history[0][0], history[-1]
         if not computed:
-            return []
+            return None
         now = self._stopped_at or time.monotonic()
         end = last_time
         if not self.finished:
             end += max(0.0, now - last_time - max(self._longest_gap, self.SPEED_PERIOD))
-        if end <= start:
-            return []
-        times, counts = [t for t, _ in history], [c for _, c in history]
+        return (start, end) if end > start else None
 
-        def computed_at(moment: float) -> float:
-            position = bisect.bisect_right(times, moment)
-            if position >= len(times):
-                return counts[-1]
-            t0, t1, c0, c1 = times[position - 1], times[position], counts[position - 1], counts[position]
-            return c0 + (c1 - c0) * (moment - t0) / (t1 - t0) if t1 > t0 else c1
+    def speed_history(self, points: int) -> list[float]:
+        """The rows per second over the computation so far, in `points` periods of the same length, or an empty list
+        if no row was computed. A wait for a row only shows once it is longer than the previous ones."""
+        span = self._speed_span()
+        return [] if span is None else binned_speeds(list(self._history), *span, points)
 
-        step = (end - start) / points
-        edges = [computed_at(start + i * step) for i in range(points)] + [computed]
-        return [max(0.0, b - a) / step for a, b in zip(edges, edges[1:])]
+    def host_speed(self, name: str) -> float | None:
+        """Rows per second that the host `name` (as in :attr:`nodes`) computed lately, or None if not known."""
+        host = next((h for h in self._host_rows.values() if h.name == name), None)
+        return None if host is None else host.speed(self._stopped_at or time.monotonic(), self.SPEED_PERIOD)
+
+    def host_speed_history(self, name: str, points: int) -> list[float]:
+        """As :meth:`speed_history`, for the rows that the host `name` computed, over the same period."""
+        host = next((h for h in self._host_rows.values() if h.name == name), None)
+        span = self._speed_span()
+        return [] if host is None or span is None else binned_speeds(list(host.history), *span, points)
 
     @property
     def time_remaining(self) -> float | None:
@@ -776,7 +839,7 @@ class TableProgress:
             remaining_seconds=self.time_remaining,
             elapsed_seconds=self.elapsed, finished=self.finished, ram_scale=self.ram_scale,
             reserved=self.reserved, usage=self.host_usage(), nodes=[dict(node) for node in self.nodes],
-            summary=self.summary, node_rows=self.node_rows)
+            summary=self.summary, node_rows=self.node_rows, stored_rows=self.stored_rows)
 
 
 # ---------------------------------------------------------------------------------------------------------------------

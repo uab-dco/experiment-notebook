@@ -328,6 +328,45 @@ class TestModel(ReportingCase):
             self.assertEqual(1000, model.completed_rows)
             self.assertEqual(speed, model.speed)
 
+    def test_the_rows_loaded_from_persistence_are_counted(self):
+        model = self.model(rows=1000)
+        self.assertEqual(0, model.stored_rows)
+        model.update_chunk_stored_rows(300)
+        self.assertEqual(300, model.stored_rows)
+        model.complete_chunk(rows=400)
+        self.assertEqual(300, model.stored_rows)  # kept after the chunk
+        model.update_chunk_stored_rows(50)
+        self.assertEqual(350, model.stored_rows)
+        self.assertEqual(350, model.snapshot().stored_rows)
+
+    def test_each_host_has_its_own_speed_and_plot_over_the_period_of_the_whole_computation(self):
+        clock = [100.0]
+        with mock.patch.object(enb._console.reporting.time, "monotonic", lambda: clock[0]):
+            model = self.model(rows=1000)
+            self.assertIsNone(model.host_speed("nobody"))
+            self.assertEqual([], model.host_speed_history("nobody", 4))
+            for _ in range(40):  # the local host computes 1 row each second, the node 3 every second after 20 s
+                clock[0] += 1
+                model.add_computed_row(None, 1.0)
+                model.update_chunk_completed_rows(model.completed_rows + 1)
+                if clock[0] > 120:
+                    model._host_rows.setdefault("node", enb._console.reporting._HostRows("node", False, 100.0))
+                    for _ in range(3):
+                        model._host_rows["node"].add(1.0, False)
+                    model.update_chunk_completed_rows(model.completed_rows + 3)
+            local = model.host_speed(model._host_rows[None].name)
+            self.assertAlmostEqual(1.0, local, delta=0.1)
+            self.assertGreater(model.host_speed("node"), 1.2 * local)  # it was faster, for a shorter time
+            self.assertAlmostEqual(3.0, model.speed, delta=0.5)
+            total = model.speed_history(4)
+            node = model.host_speed_history("node", 4)
+            host = model.host_speed_history(model._host_rows[None].name, 4)
+            self.assertEqual(4, len(total))
+            self.assertEqual(4, len(node))
+            for a, b, c in zip(total, node, host):
+                self.assertAlmostEqual(a, b + c, delta=0.2)  # the plots of the hosts add up to the total
+            self.assertEqual(0, node[0])  # the node started later
+
     def test_speed_and_time_remaining(self):
         clock = [100.0]
         with mock.patch.object(enb._console.reporting.time, "monotonic", lambda: clock[0]):
