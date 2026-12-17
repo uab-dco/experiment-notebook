@@ -389,7 +389,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         if not width:
             return None
         progress = self.progress
-        points = 2 * SPEED_PLOT_WIDTH
+        points = SPEED_PLOT_WIDTH
         total = progress.speed_history(points)
         if name is None:
             speed, history = progress.speed, total
@@ -624,8 +624,11 @@ def fitted_width(label: str) -> int:
     return len(label) + 2
 
 
-#: Characters of the plot of the speed (a braille line, two samples per character) and of its text, `12.35 rows/s` (the unit says what it is)
-SPEED_PLOT_WIDTH = 10
+#: Characters of the plot of the speed (a line of blocks of eight heights, one sample per character) and of its text,
+#: `12.35 rows/s` (the unit says what it is)
+SPEED_PLOT_WIDTH = 14
+#: The heights of the line of the plot, from the lowest
+PLOT_LEVELS = "▁▂▃▄▅▆▇█"
 SPEED_VALUE_WIDTH = 12
 SPEED_TEXT_WIDTH = SPEED_VALUE_WIDTH
 #: Panel widths from which the speed has its text and the plot after it
@@ -633,8 +636,6 @@ SPEED_TEXT_MIN_WIDTH = 100
 SPEED_PLOT_MIN_WIDTH = 120
 #: Characters that the panel widths count for more for the speed when the lines of the hosts only have the jobs
 SPLIT_SPEED_EXTRA_WIDTH = 45
-#: The dots of the characters of a braille plot: of the left and of the right column, from the top to the bottom
-BRAILLE_DOTS = ((0x01, 0x02, 0x04, 0x40), (0x08, 0x10, 0x20, 0x80))
 
 
 def speed_text(speed: float | None) -> str:
@@ -652,23 +653,14 @@ def speed_text(speed: float | None) -> str:
 
 
 def speed_plot(values: Sequence[float], top: float, width: int = SPEED_PLOT_WIDTH) -> str:
-    """A line of braille characters, `width` of them (two samples each), that follows `values` (the rows per second, in
-    equal periods, at most 2 * width of them): the higher the line, the faster, up to `top` at the top. The samples
-    are joined by vertical strokes. Blank if there are no values."""
+    """A line of `width` characters of eight heights that follows `values` (the rows per second, in equal periods, at
+    most `width` of them): the higher the line, the faster, up to `top` at the top. Blank if there are no values."""
     if not values or not top:
         return " " * width
-    points = 2 * width
-    values = list(values)[-points:]
-    levels = [min(3, max(0, int(4 * value / top))) for value in values]
-    cells = [0] * width
-    previous = None
-    for position, level in enumerate(levels):
-        column, cell = position % 2, position // 2
-        for height in range(min(level, previous if previous is not None else level),
-                            max(level, previous if previous is not None else level) + 1):
-            cells[cell] |= BRAILLE_DOTS[column][3 - height]
-        previous = level
-    return "".join(chr(0x2800 + dots) if dots else " " for dots in cells)
+    values = list(values)[-width:]
+    top_level = len(PLOT_LEVELS) - 1
+    line = "".join(PLOT_LEVELS[min(top_level, max(0, int(len(PLOT_LEVELS) * value / top)))] for value in values)
+    return line + " " * (width - len(line))
 
 
 def speed_cell(tracker: ConsoleReporter, speed: float | None, history: Sequence[float], top: float, width: int) -> str:

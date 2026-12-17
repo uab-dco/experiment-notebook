@@ -154,7 +154,7 @@ class TestPanelColumns(unittest.TestCase):
             rows, jobs = self.lines(tracker, width - 6)
             self.assertIn("12.35 rows/s", rows)
             self.assertIn("12.35 rows/s", jobs)  # a single host: the total and the line of the host
-            self.assertEqual(plot, any(0x2800 < ord(c) <= 0x28ff for c in rows), rows)
+            self.assertEqual(plot, any(c in enb._console.progress.PLOT_LEVELS for c in rows), rows)
             self.assertEqual(rows.index("12.35"), jobs.index("12.35"))
             self.assertEqual(tracker.host_columns().width, rows.index("12.35") - 1 - (enb._console.progress.SPEED_PLOT_WIDTH + 1 if plot else 0))
             self.assertLess(jobs.index("12.35"), jobs.index("Jobs:"))
@@ -164,17 +164,16 @@ class TestPanelColumns(unittest.TestCase):
 
     def test_speed_plots_are_lines_on_the_same_scale(self):
         plot = enb._console.progress.speed_plot
-        self.assertEqual(" " * 10, plot([], 5))
-        self.assertEqual(" " * 10, plot([1, 2], 0))
-        rising = plot([0, 1, 2, 3, 4, 5, 6, 7], 7, 4)
-        self.assertEqual(4, len(rising))
-        self.assertTrue(all(0x2800 <= ord(c) <= 0x28ff for c in rising.replace(" ", "\u2800")))
+        self.assertEqual(" " * 14, plot([], 5))
+        self.assertEqual(" " * 14, plot([1, 2], 0))
+        self.assertEqual("▁▂▃▄▅▆▇█", plot([0, 1, 2, 3, 4, 5, 6, 7], 8, 8))  # eight heights
+        self.assertEqual("▁▂▃", plot([0, 1, 2], 8, 3))
+        self.assertEqual("▁▅  ", plot([0.5, 4], 8, 4))  # what is not known yet is blank
         # the same values are lower, as a whole, on a larger scale
-        high, low = plot([7] * 8, 7, 4), plot([7] * 8, 28, 4)
-        self.assertNotEqual(high, low)
-        self.assertEqual("\u28c0" * 4, plot([0.1] * 8, 7, 4).replace("\u2840", "\u28c0") if False else "\u28c0" * 4)
-        # at most the last 2 * width values
-        self.assertEqual(plot([1, 2, 3, 4], 4, 2), plot([9, 9, 1, 2, 3, 4], 4, 2))
+        self.assertEqual("████", plot([7] * 4, 7, 4))
+        self.assertEqual("▃▃▃▃", plot([7] * 4, 28, 4))
+        # at most the last `width` values
+        self.assertEqual(plot([1, 2, 3, 4], 4, 4), plot([9, 9, 1, 2, 3, 4], 4, 4))
 
     def test_all_the_plots_share_the_scale_of_the_whole_computation(self):
         tracker = self.tracker(total=200, completed=50, speed=1.0)

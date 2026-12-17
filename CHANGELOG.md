@@ -3,6 +3,7 @@
 
 # Current development version v2.0.0-dev
 
+- **Change (dataset in the configuration, line plots):** the `Configuration` part of the box has a `dataset` row for each dataset folder, with the cohorts that are chosen and their files (or `all files`). The plots of the speed are lines of blocks of eight heights (`▁▂▃▄▅▆▇█`), one sample per character and 14 of them, instead of braille dots.
 - **Change (sections by titles, machines without role):** the box of the run is divided by underlined titles (`Configuration`, `Cluster` or `Machine`, `Stages`, and `Log` in the screen of `enb run`) instead of lines. The table that runs is in the `Stages` part, with its own box and no `current table` label or section, also when the stages are compacted. The machines are not marked `head` or `node` any more: the head has a larger dot (`●`) than the others (`•`), both with the color of their state.
 - **Fix (startup messages in the log):** `Starting the parallel workers...` and the other waits of the start (`-v`) are logged once per process, not with every table, and not at all in the screen of `enb run`, where the box shows what the run does.
 - **Fix (compact box in terminals with room):** with the descriptions of the stages, the column of the stages could take more than half of a terminal of about 120 columns, the table did not fit beside the steps (it needs 72) and the box was compacted to one row of stages although the terminal had the height. The column of the stages is now at most what leaves the 72 columns to the table.

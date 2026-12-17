@@ -163,7 +163,7 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
     def test_the_resources_are_in_the_line_of_each_machine_and_not_in_the_progress_box(self):
         reporter, lines = self.draw()
         text = "\n".join(lines)
-        machines = [line for line in lines if "● " in line]
+        machines = [line for line in lines if "● " in line or "• " in line]
         self.assertEqual(2, len(machines), text)
         for line in machines:
             for label in ("CPU:", "RAM:", "Swap:", "Disk:"):

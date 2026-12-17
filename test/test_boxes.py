@@ -25,6 +25,7 @@ STAGE = "s3.4_performance_runs_landsat"
 MOCKUP = """\
 ╭─ Experiment /data/paper123_exp ──────────────────────────────────╮
 │ Configuration                                                    │
+│ dataset  /data/paper123_datasets · all files                     │
 │ save     every 300 s                                             │
 │ limits   CPUs 20 · memory off                                    │
 ╰──────────────────────────────────────────────────────────────────╯"""
@@ -97,7 +98,7 @@ class TestStartupBox(unittest.TestCase):
         settings = settings_data(computing=dict(cpu_limit=20, memory_limit="off", cluster="none"))
         text = boxes.box_text(dict(kind="startup", settings=settings, nodes=[]))
         self.assertNotIn("cluster", text)
-        self.assertEqual([80] * 5, [len(line) for line in text.split("\n")])
+        self.assertEqual([80] * 6, [len(line) for line in text.split("\n")])
         self.assertNotIn("\x1b", text)
 
     def test_only_the_standard_settings_are_shown_and_what_is_not_the_default(self):
@@ -316,6 +317,16 @@ class TestScripts(unittest.TestCase):
         self.assertNotIn("│ save     every", output)
         self.assertNotIn("╭─ Squares ─", output)
 
+
+
+class TestDatasetRow(unittest.TestCase):
+    def test_the_chosen_dataset_is_in_the_configuration(self):
+        settings = settings_data(datasets={"/data/a": {"scenes": 2, "masks": 1}, "/data/b": {"all files": None}})
+        text = boxes.box_text(dict(kind="startup", settings=settings, nodes=[]), width=100)
+        self.assertIn("dataset  /data/a · scenes 2, masks 1", text)
+        self.assertRegex(text, r"\n│          /data/b · all files")
+        self.assertLess(text.index("/data/a"), text.index("save"))
+        self.assertIn("Configuration", text)
 
 
 class TestTitleStyle(unittest.TestCase):
