@@ -21,6 +21,7 @@ import rich
 import rich.progress
 import rich.panel
 import rich.layout
+import rich.cells
 import rich.console
 import rich.progress_bar
 import rich.markup
@@ -445,6 +446,9 @@ class _TimedPanel(rich.panel.Panel):
         super().__init__(renderable, **kwargs)
         self.progress_tracker = progress_tracker
         self.left_title = self.title
+        #: Width of the longest text of the times so far: the text is not shorter than that later, so that it does not
+        #: move or flicker while the digits change or the expected time appears and goes
+        self.times_width = 0
 
     def timed_title(self, width: int) -> rich.text.Text:
         """The title for a panel `width` characters wide: the left title and the elapsed time, with a line between."""
@@ -455,7 +459,8 @@ class _TimedPanel(rich.panel.Panel):
         remaining = tracker.row_task.time_remaining
         if remaining:
             text += f"+ {times.seconds_to_time_str(remaining, decimals=0, markup=False)}"
-        right = rich.text.Text(text, style=tracker.style_text_time)
+        self.times_width = max(self.times_width, rich.cells.cell_len(text))
+        right = rich.text.Text(text + " " * (self.times_width - rich.cells.cell_len(text)), style=tracker.style_text_time)
         # The border takes 2 characters on each side of the title, and the panel pads the title with 1 on each side
         gap = width - 6 - left.cell_len - right.cell_len
         if gap < 3:

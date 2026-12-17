@@ -3,6 +3,8 @@
 
 # Current development version v2.0.0-dev
 
+- **Change (progress panel):** the times in the top right corner (`43.0s ⏱+ 01m 02s`) keep a constant width: it grows with the longest text so far, and it does not shrink when the expected time goes or the digits get fewer, so the label does not move or flicker.
+
 - **Change (`enb run` clusters):** a node that has to build its image no longer delays the first stage: the stage starts with the nodes that are ready, the progress box shows the builder as `building`, and it joins when its image is built (as nodes that were off join later). The head does not wait for it at the start either.
 
 - **Change (cluster nodes build the image by default):** the `image_source` column of the cluster CSV is now `build` when it is empty: each node builds the image with its own engine (it needs internet access, and nothing is built again while the inputs do not change), so a row without the column never sends the image. Write `send` in that column for the nodes that the head should send its image to (before, that was the default). A node with its own `image` still gets neither.

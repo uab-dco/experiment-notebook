@@ -149,8 +149,22 @@ class TestPanelColumns(unittest.TestCase):
         tracker.row_task.time_remaining = 62
         self.assertIn(f"0.0s {icon}+ 01m 02s", tracker.panel.timed_title(100).plain)
         self.assertNotIn(icon, self.bar(tracker))
+        width = tracker.panel.times_width
+        start = tracker.panel.timed_title(100).plain.index("0.0s")
+        # the width of the times does not shrink when the expected time goes, and they do not move
         tracker.row_task.time_remaining = None
-        self.assertTrue(tracker.panel.timed_title(100).plain.endswith(f"0.0s {icon}"))
+        title = tracker.panel.timed_title(100)
+        self.assertEqual(width, tracker.panel.times_width)
+        self.assertEqual(start, title.plain.index("0.0s"))
+        self.assertTrue(title.plain.rstrip().endswith(f"0.0s {icon}"))
+        # it grows with longer times, and stays there
+        tracker.row_task.time_remaining = 3 * 3600 + 62
+        tracker.panel.timed_title(100)
+        self.assertGreater(tracker.panel.times_width, width)
+        longest = tracker.panel.times_width
+        tracker.row_task.time_remaining = 9
+        tracker.panel.timed_title(100)
+        self.assertEqual(longest, tracker.panel.times_width)
 
     def test_the_history_of_the_speed(self):
         from unittest import mock
