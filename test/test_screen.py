@@ -64,7 +64,7 @@ class TestLogArea(unittest.TestCase):
         area = self.area()
         rows = area.lines(60, 6)
         self.assertEqual(6, len(rows))
-        self.assertTrue(rows[0].plain.startswith("─ log "))
+        self.assertTrue(rows[0].plain.startswith("Log "))
         self.assertEqual(["message 25", "message 26", "message 27", "message 28", "message 29"],
                          [row.plain.split(" ", 1)[1] for row in rows[1:]])
         area.scroll("pageup")
@@ -112,7 +112,7 @@ class TestScreen(unittest.TestCase):
             frame = console.file.getvalue().splitlines()
         self.assertTrue(frame[0].startswith("╭─ Experiment"), frame[0])
         self.assertEqual(40, len(frame))
-        log = next(position for position, line in enumerate(frame) if line.startswith("─ log "))
+        log = next(position for position, line in enumerate(frame) if line.startswith("Log "))
         self.assertTrue(any(re.match(r"\+\d+:\d\d:\d\d .*something happened", line) for line in frame[log:]),
                         frame[log:])
         scr.stop()
@@ -163,7 +163,7 @@ class TestScreen(unittest.TestCase):
         scr.on_key("f1")
         shown = frame()
         self.assertIn("PgUp / PgDn", shown)
-        self.assertIn("─ log ", shown)
+        self.assertIn("Log ", shown)
         self.assertEqual(30, len(shown.splitlines()))
         scr.on_key("f1")
         self.assertNotIn("PgUp / PgDn", frame())

@@ -60,38 +60,64 @@ MAX_FILTER_WIDTH = 40
 class Box:
     """Renderable with rounded borders like those of the progress box, made of sections: (title, renderable) pairs.
     The title of the first section is that of the box; those of the others are written in the line that separates
-    them from the previous one."""
+    them from the previous one. With a `title` of its own, that is the title of the box and the sections are divided by
+    their titles, written underlined (a section with no text in its title has none), not by lines."""
 
-    def __init__(self, sections: Sequence[tuple[rich.text.Text, rich.console.RenderableType]]) -> None:
+    def __init__(self, sections: Sequence[tuple[rich.text.Text, rich.console.RenderableType]],
+                 title: rich.text.Text | None = None) -> None:
         self.sections = sections
+        self.title = title
+
+    @staticmethod
+    def _edge(console: rich.console.Console, width: int, border: rich.style.Style, left: str, title: rich.text.Text,
+              right: str) -> rich.console.RenderResult:
+        """A line of the border, with `title` after its left corner."""
+        title = title.copy()
+        title.truncate(max(1, width - 6), overflow="ellipsis")
+        if not title.plain:
+            yield rich.segment.Segment(f"{left}{'─' * max(0, width - 2)}{right}", border)
+            yield rich.segment.Segment.line()
+            return
+        yield rich.segment.Segment(f"{left}─ ", border)
+        yield from title.render(console, end="")
+        yield rich.segment.Segment(f" {'─' * max(0, width - 5 - title.cell_len)}{right}", border)
+        yield rich.segment.Segment.line()
 
     def __rich_console__(self, console: rich.console.Console,
                          console_options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
         width = console_options.max_width
         border = console.get_style(ConsoleReporter.style_border)
-        inner = max(1, width - 4)
-
-        def edge(left: str, title: rich.text.Text, right: str):
-            title = title.copy()
-            title.truncate(max(1, width - 6), overflow="ellipsis")
-            if not title.plain:
-                yield rich.segment.Segment(f"{left}{'─' * max(0, width - 2)}{right}", border)
-                yield rich.segment.Segment.line()
-                return
-            yield rich.segment.Segment(f"{left}─ ", border)
-            yield from title.render(console, end="")
-            yield rich.segment.Segment(f" {'─' * max(0, width - 5 - title.cell_len)}{right}", border)
-            yield rich.segment.Segment.line()
-
-        for position, (title, body) in enumerate(self.sections):
-            yield from edge("├", title, "┤") if position else edge("╭", title, "╮")
-            for line in console.render_lines(body, console_options.update_width(inner), pad=True):
-                yield rich.segment.Segment("│ ", border)
-                yield from line
-                yield rich.segment.Segment(" │", border)
-                yield rich.segment.Segment.line()
+        inner_options = console_options.update_width(max(1, width - 4))
+        sections = self.sections
+        if self.title is not None:
+            yield from self._edge(console, width, border, "╭", self.title, "╮")
+        for position, (title, body) in enumerate(sections):
+            if self.title is None:
+                yield from self._edge(console, width, border, "├" if position else "╭", title, "┤" if position else "╮")
+                renderables = [body]
+            else:
+                renderables = ([rich.text.Text("")] if position else []) + ([title] if title.plain else [])
+                renderables.append(body)
+            for renderable in renderables:
+                for line in console.render_lines(renderable, inner_options, pad=True):
+                    yield rich.segment.Segment("│ ", border)
+                    yield from line
+                    yield rich.segment.Segment(" │", border)
+                    yield rich.segment.Segment.line()
         yield rich.segment.Segment(f"╰{'─' * max(0, width - 2)}╯", border)
         yield rich.segment.Segment.line()
+
+
+#: Style of the titles of the sections of a box that has a title of its own
+HEADING_STYLE = "underline"
+
+
+def _heading(text: str, detail: str | None = None) -> rich.text.Text:
+    """The title of a section of a box that has a title of its own: underlined, with the `detail` after it in gray."""
+    heading = rich.text.Text(text, style=HEADING_STYLE, no_wrap=True, overflow="ellipsis")
+    if detail:
+        heading.append(f"  {detail}", style=STAGE_TIME_STYLE)
+    return heading
 
 
 def _label(text: str) -> rich.text.Text:
@@ -152,11 +178,16 @@ def _stage_name(settings: Mapping[str, Any]) -> str:
 
 
 def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
-    """The (label, text) rows of the settings: only the standard ones that say how the run computes, not what it reads
-    or writes (the datasets, the plots and the analysis folders are those of the script): how often the results are
-    saved, the limits of the resources, and the options of the run that are not the default."""
+    """The (label, text) rows of the settings: only the standard ones: the dataset(s) that the run uses (the folder and the
+    cohorts that are chosen, with their files), how often the results are saved, the limits of the resources, and the
+    options of the run that are not the default (the plots and analysis folders are those of the script)."""
     persistence, computing, run = settings["persistence"], settings["computing"], settings["run"]
-    rows = [("save", f"every {persistence['save_period_s']:g} s")]
+    rows = []
+    for position, (root, counts) in enumerate((settings.get("datasets") or {}).items()):
+        chosen = "all files" if list(counts.values()) == [None] else \
+            ", ".join(f"{name} {count}" for name, count in counts.items())
+        rows.append(("dataset" if not position else "", f"{root} · {chosen}"))
+    rows.append(("save", f"every {persistence['save_period_s']:g} s"))
     rows.append(("limits", f"CPUs {computing['cpu_limit']} · memory {computing['memory_limit']}"))
     parts = []
     if run["cohort"] != "all":
@@ -361,8 +392,12 @@ NODE_DOT_STYLES = {"joined": "#3fb950", "connecting": "#3f7fff", "building": "#3
                    "down": "#ff9f1c", "error": "#ff3b30"}
 
 
+#: The dot of the machine that runs the stage (larger) and of the others (smaller)
+HEAD_DOT, NODE_DOT = "●", "•"
+
+
 class _MachineLines:
-    """The lines of the machines of the cluster: a dot with the color of its state, the name, its role and CPUs, and
+    """The lines of the machines of the cluster: a dot with the color of its state (larger for the head), the name, its CPUs, and
     after them, if the node has `bars` (a function of the width left that gives the markup of the bars of its CPU, RAM,
     swap and disk), those bars, which are as wide as the line allows."""
 
@@ -377,8 +412,10 @@ class _MachineLines:
         for node in nodes:
             state = node.get("state") or "joined"
             line = rich.text.Text(no_wrap=True, overflow="ellipsis")
-            line.append("● ", style=NODE_DOT_STYLES.get(state, ConsoleReporter.style_text_completed))
-            line.append(f"{str(node['name'])[:name_width]:<{name_width}}  {'head' if node.get('head') else 'node':<4}  ")
+            # the head machine has a larger dot than the others (the role is not written)
+            line.append(f"{HEAD_DOT if node.get('head') else NODE_DOT} ",
+                        style=NODE_DOT_STYLES.get(state, ConsoleReporter.style_text_completed))
+            line.append(f"{str(node['name'])[:name_width]:<{name_width}}  ")
             line.append(f"{(str(node['cpus']) + ' CPUs') if node.get('cpus') else '':>{cpus_width}}",
                         style=ConsoleReporter.style_text_unit)
             if state != "joined":
@@ -461,7 +498,7 @@ class _SideBySide:
         if self.table is not None and third >= TABLE_COLUMN_MIN_WIDTH:
             table.add_column("stages", no_wrap=True, width=left)
             table.add_column("current stage", no_wrap=True, overflow="ellipsis", width=middle)
-            table.add_column("current table", no_wrap=True, overflow="ellipsis", width=third, vertical="bottom")
+            table.add_column("", no_wrap=True, overflow="ellipsis", width=third, vertical="bottom")
             table.add_row(self.left, steps, _MinHeight(self.table(third), TABLE_MIN_ROWS))
         else:
             right = max(1, total - left - 3)
@@ -488,26 +525,28 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
     title = rich.text.Text("Experiment")  # no color: the folder of the project is what is in bold
     if path:
         title.append(f" {path}", style="bold")
-    sections = [(title, grid)]
+    sections = [(_heading("Configuration"), grid)]
     nodes = data.get("nodes") or []
     if len(nodes) > 1 or (nodes and any(node.get("bars") is not None for node in nodes)):
         cpus = sum(node.get("cpus") or 0 for node in nodes)
-        name = f"cluster · {len(nodes)} machines" if len(nodes) > 1 else "machine"
-        sections.append((_title(name + (f" · {cpus} CPUs" if cpus else "")), _machines(nodes)))
+        detail = f"{len(nodes)} machines" if len(nodes) > 1 else ""
+        detail += f"{' · ' if detail and cpus else ''}{cpus} CPUs" if cpus else ""
+        sections.append((_heading("Cluster" if len(nodes) > 1 else "Machine", detail), _machines(nodes)))
     if data.get("stages"):
         if data.get("expanded"):
             steps = step_rows(data["steps"], True) if data.get("steps") else None
-            sections.append((rich.text.Text(""), _SideBySide(stage_tree(data["stages"]), steps, data.get("progress"))))
+            sections.append((_heading("Stages"),
+                             _SideBySide(stage_tree(data["stages"]), steps, data.get("progress"))))
         else:
             rows = [stage_rows(data["stages"])]
             if data.get("steps"):
                 rows.append(step_rows(data["steps"]))
-            sections.append((rich.text.Text(""), rich.console.Group(*rows)))
-            if data.get("progress") is not None:  # compacted stages: the table that runs has a section of its own
-                sections.append((_title("current table"), _AtWidth(data["progress"])))
+            if data.get("progress") is not None:  # compacted stages: the table that runs is inside this part
+                rows.append(_AtWidth(data["progress"]))
+            sections.append((_heading("Stages"), rich.console.Group(*rows)))
     elif data.get("steps"):  # a script that is not a stage of a project: the steps and the table
-        sections.append((_title("steps"), step_rows(data["steps"], bool(data.get("expanded")))))
-    return Box(sections)
+        sections.append((_heading("Steps"), step_rows(data["steps"], bool(data.get("expanded")))))
+    return Box(sections, title=title)
 
 
 # ---------------------------------------------------------------------------------------------------------------------

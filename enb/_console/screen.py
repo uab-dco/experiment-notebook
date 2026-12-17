@@ -140,13 +140,11 @@ class LogArea:
         self.offset = min(self.offset, max(0, len(lines) - visible))
         end = len(lines) - self.offset
         shown = lines[max(0, end - visible):end]
-        title = rich.text.Text(f"─ log ", style=BORDER_STYLE)
+        title = rich.text.Text("Log", style="underline", no_wrap=True)
         hint = "PgUp/PgDn scroll · F1 shortcuts"
         if self.offset:
             hint = f"{self.offset} newer lines below · {hint}"
-        if hint:
-            title.append(f"· {hint} ", style=TIME_STYLE)
-        title.append("─" * max(0, width - title.cell_len), style=BORDER_STYLE)
+        title.append(f"  {hint}", style=TIME_STYLE)
         rows_text = [title] + [log_row(line, width) for line in shown]
         rows_text += [rich.text.Text("")] * (rows - len(rows_text))
         return rows_text

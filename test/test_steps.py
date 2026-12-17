@@ -191,11 +191,13 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
         self.assertIsNone(reporter.embedded_width)
         self.assertTrue(lines[-1].startswith("╰") and any(line.startswith("╭─ Table") for line in lines), lines)
 
-    def test_with_the_stages_compacted_the_table_is_a_section_of_the_box(self):
+    def test_with_the_stages_compacted_the_table_is_inside_the_stages_part(self):
         reporter, lines = self.draw(width=84)
         self.assertTrue(reporter.panel_embedded)
         self.assertEqual(1, sum("╭─ Table" in line for line in lines))  # drawn once
-        self.assertTrue(any("current table" in line and line.startswith("├") for line in lines), lines)
+        self.assertFalse(any("current table" in line for line in lines), lines)  # no section and no label for it
+        heading = next(position for position, line in enumerate(lines) if "Stages" in line)
+        self.assertLess(heading, next(position for position, line in enumerate(lines) if "╭─ Table" in line))
         self.assertTrue(lines[-1].startswith("╰") and not any(line.startswith("╭─ Table") for line in lines), lines)
 
     def test_in_a_terminal_too_narrow_for_it_the_progress_box_goes_below(self):
@@ -261,7 +263,7 @@ class TestThreeColumns(unittest.TestCase):
     def test_wide_the_table_is_a_third_column_beside_the_stages_and_the_current_stage(self):
         lines = self.draw(190)
         header = next(line for line in lines if "current stage" in line)
-        self.assertIn("current table", header)
+        self.assertNotIn("current table", header)  # the table has no label
         self.assertEqual(3, header.count("│") - 1)  # the dividers (and the border)
         panel_top = next(line for line in lines if "╭─ Table" in line[1:])
         self.assertGreater(panel_top.index("╭"), header.index("current stage") + 20)
@@ -284,7 +286,7 @@ class TestThreeColumns(unittest.TestCase):
         lines = console.file.getvalue().splitlines()
         self.assertTrue(reporter.panel_embedded, "\n".join(lines))
         self.assertTrue(any("current stage" in line for line in lines), "\n".join(lines))  # not the compact box
-        self.assertFalse(any(line.startswith("├─ current table") for line in lines), "\n".join(lines))
+        self.assertFalse(any("current table" in line for line in lines), "\n".join(lines))
         self.assertEqual(1, sum("╭─ Table" in line for line in lines))
 
     def test_narrower_the_table_goes_under_the_steps(self):
