@@ -65,6 +65,38 @@ def _display(path: object) -> str:
 
 _relative = _display
 
+#: Files counted at most in a dataset folder when no stage declares a dataset (the count is then "N+")
+FOLDER_COUNT_LIMIT = 100000
+
+
+def _folder_counts(folder: str) -> dict[str, int | None]:
+    """What there is in a dataset folder that no stage declares: `{"files": N}` with the number of files in it (at most
+    `FOLDER_COUNT_LIMIT`; `-N` is "N or more"), or `{"not found": 0}` if it is not a folder."""
+    if not os.path.isdir(folder):
+        return {"not found": 0}
+    count = 0
+    for _, _, names in os.walk(folder):
+        count += len(names)
+        if count >= FOLDER_COUNT_LIMIT:
+            return {"files": -FOLDER_COUNT_LIMIT}
+    return {"files": count}
+
+
+def counts_text(counts: dict[str, int | None]) -> str:
+    """The text for the cohorts of a dataset and their number of files: `3 files`, `scenes 2, masks 1`, `not found`;
+    `all files` if they are not known."""
+    if list(counts.values()) == [None]:
+        return "all files"
+    parts = []
+    for name, count in counts.items():
+        if name == "files":
+            parts.append(f"{abs(count):,}{'+' if count < 0 else ''} file{'' if count == 1 else 's'}")
+        elif count == 0 and name == "not found":
+            parts.append("folder not found")
+        else:
+            parts.append(f"{name} {count}")
+    return ", ".join(parts)
+
 
 class Settings:
     """A snapshot of the settings of the run (see the module documentation)."""
@@ -93,7 +125,7 @@ class Settings:
         if datasets:
             sections["datasets"] = {root: counts for root, counts in datasets}
         else:
-            sections["datasets"] = {_relative(options.base_dataset_dir): {"all files": None}}
+            sections["datasets"] = {_relative(options.base_dataset_dir): _folder_counts(options.base_dataset_dir)}
         sections["persistence"] = dict(
             folder=_relative(options.persistence_dir), save_period_s=options.save_period)
         sections["outputs"] = dict(plots=_relative(options.plot_dir) if hasattr(options, "plot_dir") else None,
@@ -124,10 +156,7 @@ class Settings:
         row("stage", s["stage"])
         row("project", s["project"])
         for root, counts in s["datasets"].items():
-            if list(counts.values()) == [None]:
-                row("datasets", f"{root} (all files)")
-            else:
-                row("datasets", f"{root}: " + ", ".join(f"{name} {count}" for name, count in counts.items()))
+            row("datasets", f"{root}: {counts_text(counts)}")
         row("persistence", f"{s['persistence']['folder']} (saved every {s['persistence']['save_period_s']:g} s)")
         row("outputs", f"plots {s['outputs']['plots']}, analysis {s['outputs']['analysis']}")
         c = s["computing"]

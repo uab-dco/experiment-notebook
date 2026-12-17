@@ -41,6 +41,7 @@ import rich.text
 
 import enb
 from ..config import options
+from .settings import counts_text
 from .progress import ConsoleReporter, NODE_STATE_STYLES, format_duration
 
 if TYPE_CHECKING:
@@ -195,9 +196,7 @@ def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
     persistence, computing, run = settings["persistence"], settings["computing"], settings["run"]
     rows = []
     for position, (root, counts) in enumerate((settings.get("datasets") or {}).items()):
-        chosen = "all files" if list(counts.values()) == [None] else \
-            ", ".join(f"{name} {count}" for name, count in counts.items())
-        rows.append(("dataset" if not position else "", f"{root} · {chosen}"))
+        rows.append(("dataset" if not position else "", f"{root} · {counts_text(counts)}"))
     rows.append(("save", f"every {persistence['save_period_s']:g} s"))
     rows.append(("limits", f"CPUs {computing['cpu_limit']} · memory {memory_text(computing['memory_limit'])}"))
     parts = []
@@ -215,8 +214,8 @@ def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
 
 
 #: Style of the stages and steps of the checklist, by state (see enb._console.plan): the current one in a bright green,
-#: the ones done in this run in a darker green, the ones to come in the regular font and the discarded ones in gray
-STAGE_STYLES = {"done": "#2e8b43", "current": "bold #5cf07a", "scheduled": "", "discarded": "#707070"}
+#: the ones done in this run in a darker green, the ones to come in the regular font and the discarded ones (not run) dim and crossed out
+STAGE_STYLES = {"done": "#2e8b43", "current": "bold #5cf07a", "scheduled": "", "discarded": "#707070 dim strike"}
 #: Style of the time that a stage took (or has taken so far)
 STAGE_TIME_STYLE = "#8a8a8a"
 #: The checkbox of a stage or step that is done, and of the others; and the icon before the times
@@ -368,7 +367,7 @@ def _fraction_bar(fraction: float | None, state: str) -> rich.text.Text:
     bar = rich.text.Text(no_wrap=True)
     bar.append("━" * filled, style=style)
     bar.append("─" * (FRACTION_BAR_WIDTH - filled), style="#505050")
-    bar.append(f" {percent}", style=STAGE_STYLES["discarded"] if state == "discarded" else STAGE_TIME_STYLE)
+    bar.append(f" {percent}", style="#707070" if state == "discarded" else STAGE_TIME_STYLE)
     return bar
 
 

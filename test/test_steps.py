@@ -369,6 +369,33 @@ class TestStageColors(unittest.TestCase):
         self.assertNotIn(self.DONE, lines[-1])
 
 
+class TestDiscardedStages(unittest.TestCase):
+    def test_the_stages_that_are_not_run_are_dim_and_crossed_out_but_the_others_are_not(self):
+        found = [dict(label="0", state="done", seconds=4.0, name="make", description="Make it", fraction=1.0),
+                 dict(label="1", state="current", seconds=4.0, name="run", description="Run it"),
+                 dict(label="2", state="discarded", seconds=None, name="plots", description="Plot it")]
+        console = rich.console.Console(width=100, force_terminal=True, file=io.StringIO(), color_system="truecolor")
+        console.print(boxes.stage_tree(found, now=0.0))
+        lines = console.file.getvalue().splitlines()
+        self.assertEqual(3, len(lines), lines)
+        for line in lines[:2]:
+            self.assertNotIn("\x1b[9", line)  # no strike (SGR 9) nor dim (SGR 2) in the others
+            self.assertNotRegex(line, r"\x1b\[[0-9;]*\b9[;m]")
+        self.assertRegex(lines[2], r"\x1b\[[0-9;]*\b9[;m]")  # crossed out
+        self.assertRegex(lines[2], r"\x1b\[[0-9;]*\b2[;m]")  # dim
+
+
+    def test_the_stages_that_are_not_run_are_dim_and_crossed_out(self):
+        found = [dict(label="1", state="current", seconds=4.0, name="b", description="Second"),
+                 dict(label="2", state="discarded", seconds=None, name="plots", description="Plot it")]
+        console = rich.console.Console(width=100, force_terminal=True, file=io.StringIO(), color_system="truecolor")
+        console.print(boxes.stage_tree(found, now=0.0))
+        lines = console.file.getvalue().splitlines()
+        self.assertNotIn("\x1b[2;9", lines[0])
+        self.assertRegex(lines[-1], r"\x1b\[[0-9;]*\b2\b[0-9;]*\b9\b|\x1b\[[0-9;]*\b9\b[0-9;]*\b2\b")  # dim and strike
+        self.assertIn("plots", lines[-1])
+
+
 class TestSpinner(unittest.TestCase):
     def marks(self, now, live):
         found = [dict(label="0", state="done", seconds=1.0, name="a"), dict(label="1", state="current", name="b"),

@@ -692,11 +692,10 @@ def percent_text(fraction: float | None) -> str:
 
 
 def close_figure(text: str) -> str:
-    """The label of a bar with the figure right after its name, with no blank in between: the blanks between them (the
-    one after the colon and those the figure has before it, to be as wide as its longest value) are moved before the
-    name, so that the label is as wide as before, e.g. ` CPU:  5% ` is `   CPU:5% `."""
-    match = re.fullmatch(r"( *)([^:]*:)( *)(\S.*)", text)
-    return text if match is None else match.group(1) + match.group(3) + match.group(2) + match.group(4)
+    """The label of a bar with the figure right after its name and no blanks around it other than one at each end, e.g.
+    ` CPU:  5% ` is ` CPU:5% ` (the bar centers it, and the blanks that made the figures as wide as their longest value
+    are not needed)."""
+    return " " + re.sub(r":\s+", ":", text.strip()) + " "
 
 
 def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width: int,

@@ -332,7 +332,7 @@ class TestSettingsPaths(unittest.TestCase):
         self.assertEqual(shown["persistence"]["folder"], os.path.join("~", "data", "pers"))
         self.assertEqual(shown["outputs"]["plots"], os.path.join("~", "proj", "outside_plots"))
         # The default dirs of the script are outside of the project root (the root is sub/) but in the home
-        self.assertEqual(shown["datasets"], {os.path.join("~", "proj", "datasets"): {"all files": None}})
+        self.assertEqual(shown["datasets"], {os.path.join("~", "proj", "datasets"): {"not found": 0}})
         for text in json.dumps(shown), project.output:
             self.assertNotIn(project.home, text)
 
