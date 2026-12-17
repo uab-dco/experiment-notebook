@@ -144,9 +144,44 @@ def settings() -> Settings:
     return Settings()
 
 
+_cache: dict = {}
+
+
+def _signature() -> tuple:
+    """What the settings read, cheaply: the settings are collected again (the datasets are counted) only if it changes."""
+    names = ("project_root", "base_dataset_dir", "persistence_dir", "save_period", "plot_dir", "analysis_dir",
+             "cpu_limit", "memory_limit", "ram_fraction", "ssh_cluster_csv_path", "quick", "force", "no_new_results",
+             "cohort")
+    datasets = tuple((id(dataset), tuple(cohort.name for cohort in dataset.active_cohorts()))
+                     for dataset in list(enb._stages._registry["datasets"]))  # pylint: disable=protected-access
+    return tuple(str(getattr(options, name, None)) for name in names) + (datasets,)
+
+
+def current_dict() -> dict[str, Any]:
+    """The settings as a dictionary (see `Settings.as_dict`) that follows `enb.config.options`: it is collected again
+    only when what it reads changes, so that it is cheap to ask for it every time that a box is drawn."""
+    try:
+        signature = _signature()
+    except Exception:  # pylint: disable=broad-except
+        signature = None
+    with _lock:
+        if signature is None or _cache.get("signature") != signature:
+            _cache.update(signature=signature, value=settings().as_dict())
+        return _cache["value"]
+
+
+def live_box_is_shown() -> bool:
+    """True if the box of the settings is drawn below the progress of the tables, and so it is not written to the log
+    (it is drawn again whenever the progress is, so that it follows the options): with `-v` or more, if the progress is
+    live in a terminal."""
+    from enb._console.progress import is_progress_enabled  # pylint: disable=import-outside-toplevel
+    return (enb.logger.is_wanted(enb.logger.level_verbose) and is_progress_enabled()
+            and bool(options.force_live_progress or sys.stdout.isatty()))
+
+
 def show_once() -> None:
-    """With `-v` or more, show the box of the settings and of the cluster the first time that this is called in the main
-    process. Call it once ray is started, if it is used."""
+    """With `-v` or more, show the box of the settings the first time that this is called in the main process, unless
+    the progress shows it (see `live_box_is_shown`). Call it once ray is started, if it is used."""
     global _shown  # pylint: disable=global-statement
     if enb.parallel._ray.is_parallel_process() or multiprocess.parent_process() is not None:
         return  # a worker, e.g. of a table that a column function computes
@@ -154,11 +189,12 @@ def show_once() -> None:
         if _shown:
             return
         _shown = True
+    from enb._console import plan  # pylint: disable=import-outside-toplevel
     level = enb.logger.level_verbose
-    if not enb.logger.is_wanted(level):
+    if not enb.logger.is_wanted(level) or live_box_is_shown():
         return
     try:
         enb._console.boxes.log_box(
-            dict(kind="startup", settings=settings().as_dict(), nodes=[]), level)
+            dict(kind="startup", settings=settings().as_dict(), stages=plan.stage_plan(), nodes=[]), level)
     except Exception as ex:  # pylint: disable=broad-except
         enb.logger.debug(f"Cannot show the settings of the run: {ex!r}")

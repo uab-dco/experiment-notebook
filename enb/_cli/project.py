@@ -36,6 +36,7 @@ import urllib.request
 import enb
 import enb.parallel._cluster
 from enb._cli import _runbox
+from enb._console.plan import plan_variables
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -1191,8 +1192,10 @@ def run_commands(project_dir: str, stages: Iterable[tuple[float, str]], engine: 
     if mounts is None:
         mounts = symlink_mounts(project_dir, max_depth=symlink_depth)
     link_args = [a for host, cont in mounts for a in ("-v", f"{host}:{cont}")]
+    stages = list(stages)
     for _, script in stages:
-        commands.append([engine, "run", "--rm", *tty_args, "-e", "PYTHONUNBUFFERED=1", *user_args,
+        commands.append([engine, "run", "--rm", *tty_args, "-e", "PYTHONUNBUFFERED=1",
+                         *plan_variables([name for _, name in stages], script), *user_args,
                          *default_shm_size_args(engine_opts), *gpu_args(engine, engine_opts)[0],
                          *memory_args(engine, engine_opts)[0], *extra_args, *engine_opts,
                          "-v", f"{project_dir}:/work", *link_args,

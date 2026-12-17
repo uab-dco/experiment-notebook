@@ -6,9 +6,10 @@ A box is a log message (see :mod:`enb._console.reporting`) whose `data` is a dic
 drawn from `data` alone, so that another interface can show the same. Its `text` is the box without colors, for the
 reporters that only want text. `data` is one of:
 
-- ``{"kind": "startup", "settings": ..., "nodes": [...]}``: what ``enb.settings().as_dict()`` gives (`nodes` is kept for
-  other interfaces and is empty: the box does not list the machines of a cluster, whose state changes; the progress
-  box does).
+- ``{"kind": "startup", "settings": ..., "stages": [...], "nodes": [...]}``: what ``enb.settings().as_dict()`` gives,
+  the stages of the run (``{"label", "state"}``, see :mod:`enb._console.plan`) and, in the box that stays below the
+  progress, the machines of the cluster with their live state (``{"name", "head", "cpus", "state"}``). The box that is
+  written once to the log has neither of them in its nodes: their state changes, and it would go stale.
 - ``{"kind": "run", "title": ..., "container": ..., "nodes": [{"name", "head", "cpus", "ram_floor", "datasets",
   "note"}, ...]}``: what ``enb run`` prepared before the stage starts: the container and the machines of the cluster as
   they were configured (not their state, which changes: the progress box shows it live). `cpus` is None for all the CPUs
@@ -167,16 +168,55 @@ def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
     return rows
 
 
+#: Style of the stages in the checklist, by state (see enb._console.plan)
+STAGE_STYLES = {"done": "#3fb950", "current": "bold #ffffff on #9b5ccb", "scheduled": "#c9c9c9", "other": "#707070"}
+
+
+def stage_checklist(stages: Iterable[Mapping[str, str]]) -> rich.text.Text:
+    """The numbers of the stages in order, a check mark before those already run and brackets around the current one,
+    with a color for each state."""
+    text = rich.text.Text(no_wrap=True, overflow="ellipsis")
+    for position, stage in enumerate(stages):
+        if position:
+            text.append("  ")
+        label = {"done": f"✓{stage['label']}", "current": f"[{stage['label']}]"}.get(stage["state"], stage["label"])
+        text.append(label, style=STAGE_STYLES.get(stage["state"], ""))
+    return text
+
+
+def _machines(nodes: Sequence[Mapping[str, Any]]) -> rich.console.RenderableType:
+    """The lines of the machines of the cluster: a dot with the color of its state, the name, its role and CPUs."""
+    name_width = min(MAX_NODE_NAME_WIDTH, max([NODE_NAME_WIDTH] + [len(str(node["name"])) for node in nodes]))
+    lines = []
+    for node in nodes:
+        state = node.get("state") or "joined"
+        line = rich.text.Text(no_wrap=True, overflow="ellipsis")
+        line.append("● ", style=NODE_STATE_STYLES.get(state, ConsoleReporter.style_text_completed))
+        line.append(f"{str(node['name'])[:name_width]:<{name_width}}  {'head' if node.get('head') else 'node':<4}  ")
+        line.append(f"{node['cpus']} CPUs" if node.get("cpus") else "", style=ConsoleReporter.style_text_unit)
+        if state != "joined":
+            line.append(f"  {state}", style=NODE_STATE_STYLES.get(state, ""))
+        lines.append(line)
+    return rich.console.Group(*lines)
+
+
 def _startup_box(data: Mapping[str, Any]) -> Box:
     settings = data["settings"]
     grid = rich.table.Table.grid(padding=(0, 2))
     grid.add_column(width=len("persistence"), no_wrap=True)
     grid.add_column(overflow="fold")
+    if data.get("stages"):
+        grid.add_row(_label("stages"), stage_checklist(data["stages"]))
     for label, text in _setting_rows(settings):
         grid.add_row(_label(label), rich.text.Text(text))
     title = rich.text.Text.assemble(("enb", enb.logger.banner_enb_name_style), " · ", _title(_stage_name(settings)))
-    # The nodes are not listed here: their state changes and the box would go stale, the progress box shows it live
-    return Box([(title, grid)])
+    sections = [(title, grid)]
+    nodes = data.get("nodes") or []
+    if len(nodes) > 1:
+        cpus = sum(node.get("cpus") or 0 for node in nodes)
+        sections.append((_title(f"cluster · {len(nodes)} machines" + (f" · {cpus} CPUs" if cpus else "")),
+                         _machines(nodes)))
+    return Box(sections)
 
 
 # ---------------------------------------------------------------------------------------------------------------------

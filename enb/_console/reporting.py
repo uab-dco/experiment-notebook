@@ -135,6 +135,10 @@ class ProgressSnapshot:
     node_rows: list = dataclasses.field(default_factory=list)
     #: How many of the completed rows were loaded from persistence, not computed
     stored_rows: int = 0
+    #: Rows of the current batch and how many are completed, and seconds until the next store (None: not periodic)
+    batch_rows: Optional[int] = None
+    batch_done: int = 0
+    next_save_seconds: Optional[float] = None
     #: With ray, rows that wait until the memory of their node allows them to start (not among the running jobs)
     waiting_rows: int = 0
 
@@ -393,6 +397,11 @@ class TableProgress:
         self._rows_in_completed_chunks = 0
         self._chunk_stored_rows = 0  # rows of the current chunk that are not computed: they were stored
         self._stored_in_completed_chunks = 0
+        #: Rows of the batch (chunk) that is computed now, or None between two of them
+        self.batch_rows = None
+        #: Seconds between two stores of the results (0 or None: not periodic) and when they were last stored
+        self.save_period = enb.config.options.save_period
+        self.last_saved_at = time.monotonic()
         cpu_limit = enb.config.options.cpu_limit
         #: Number of jobs that can run at the same time, and number of jobs currently running (an estimate)
         self.max_jobs = cpu_limit if cpu_limit and cpu_limit > 0 else (os.cpu_count() or 1)
@@ -459,6 +468,8 @@ class TableProgress:
         try:
             yield self
         finally:
+            if self._activity is not None and self._activity[0] == Status.SAVING:
+                self.last_saved_at = time.monotonic()
             self._activity = previous
             self._notify("on_change")
 
@@ -510,6 +521,24 @@ class TableProgress:
     def _rows_before_chunk(self) -> int:
         return self._rows_in_completed_chunks if self.adaptive else self.completed_chunks * self.chunk_size
 
+    def start_chunk(self, rows: int) -> None:
+        """Called by the table when it starts a batch (chunk) of `rows` rows."""
+        self.batch_rows = rows
+        self._notify("on_change")
+
+    @property
+    def batch_done(self) -> int:
+        """Rows of the current batch that are completed (stored or computed)."""
+        return max(0, self.completed_rows - self._rows_before_chunk())
+
+    @property
+    def next_save_seconds(self) -> float | None:
+        """Seconds until the results are stored again (0 if overdue), or None if they are not stored periodically."""
+        if not self.save_period or self.save_period <= 0:
+            return None
+        now = self._stopped_at or time.monotonic()
+        return max(0.0, self.save_period - (now - self.last_saved_at))
+
     def update_chunk_stored_rows(self, chunk_stored_rows: int) -> None:
         """Set the number of rows of the current chunk that need no computation, because they are stored. They count as
         completed at once, but not for the speed."""
@@ -549,6 +578,7 @@ class TableProgress:
         self.completed_chunks += 1
         self._stored_in_completed_chunks += self._chunk_stored_rows
         self._chunk_stored_rows = 0
+        self.batch_rows = None
         self._notify("on_change")
 
     def start_counting_rows(self) -> bool:
@@ -839,7 +869,8 @@ class TableProgress:
             remaining_seconds=self.time_remaining,
             elapsed_seconds=self.elapsed, finished=self.finished, ram_scale=self.ram_scale,
             reserved=self.reserved, usage=self.host_usage(), nodes=[dict(node) for node in self.nodes],
-            summary=self.summary, node_rows=self.node_rows, stored_rows=self.stored_rows)
+            summary=self.summary, node_rows=self.node_rows, stored_rows=self.stored_rows,
+            batch_rows=self.batch_rows, batch_done=self.batch_done, next_save_seconds=self.next_save_seconds)
 
 
 # ---------------------------------------------------------------------------------------------------------------------

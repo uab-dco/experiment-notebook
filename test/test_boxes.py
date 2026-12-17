@@ -92,11 +92,9 @@ class RecorderCase(unittest.TestCase):
 
 
 class TestStartupBox(unittest.TestCase):
-    def test_the_box_has_the_settings_but_not_the_machines_of_the_cluster(self):
-        with with_filters():
-            nodes = reporting.merge_nodes(ray_snapshot(), node_states())
-        data = dict(kind="startup", settings=settings_data(), nodes=nodes)
-        self.assertEqual(MOCKUP, boxes.box_text(data, width=68))  # the state of the nodes would go stale there
+    def test_the_box_has_the_settings(self):
+        data = dict(kind="startup", settings=settings_data(), nodes=[])
+        self.assertEqual(MOCKUP, boxes.box_text(data, width=68))  # the logged box has no machines: they go stale
 
     def test_without_a_cluster_there_is_no_cluster_section(self):
         settings = settings_data(computing=dict(cpu_limit=20, memory_limit="off", cluster="none"))

@@ -1422,6 +1422,7 @@ class Table(metaclass=MetaTable):
                         tracker.update_chunk_stored_rows(len(target_indices))
                     for chunk in chunk_iterator:
                         chunk_count += 1
+                        tracker.start_chunk(len(chunk))
                         df = self.get_df_one_chunk(
                             target_indices=chunk, target_columns=target_columns,
                             fill_needed=True,
@@ -1451,6 +1452,8 @@ class Table(metaclass=MetaTable):
                             f"of {len(target_indices)} total rows) "
                             f"@ {datetime.datetime.now()}")
                     rows_before += len(chunk)
+                    if progress_tracker:
+                        progress_tracker.start_chunk(len(chunk))
 
                     df = self.get_df_one_chunk(
                         target_indices=chunk, target_columns=target_columns,

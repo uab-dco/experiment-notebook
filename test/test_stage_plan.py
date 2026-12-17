@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Tests of the stage checklist and of the box of the settings that stays below the progress of the tables."""
+
+__author__ = "Miguel Hernández-Cabronero"
+__since__ = "2026/12/17"
+
+import io
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+import rich.console
+
+from test_all import options  # pylint: disable=unused-import
+
+import enb
+import enb._cli.project
+import enb._console.boxes as boxes
+import enb._console.plan as plan
+import enb._console.settings as settings
+import enb._console.progress as progress
+
+
+class TestStagePlan(unittest.TestCase):
+    ENVIRON = {plan.STAGES_VARIABLE: "s0_a.py,s1.5_b.py,s2_c.py,s10_d.py", plan.STAGE_VARIABLE: "s1.5_b.py"}
+
+    def test_labels(self):
+        self.assertEqual("3.4", plan.stage_label("s3.4_search.py"))
+        self.assertEqual("12", plan.stage_label("/x/y/stage12_search.py"))
+        self.assertIsNone(plan.stage_label("search.py"))
+
+    def test_the_plan_of_enb_run_has_done_current_and_scheduled_stages(self):
+        found = plan.stage_plan(self.ENVIRON, "/work/s1.5_b.py")
+        self.assertEqual(["0", "1.5", "2", "10"], [stage["label"] for stage in found])
+        self.assertEqual(["done", "current", "scheduled", "scheduled"], [stage["state"] for stage in found])
+
+    def test_the_variables_of_a_command(self):
+        arguments = plan.plan_variables(["s0_a.py", "s1_b.py"], "s1_b.py")
+        self.assertEqual(["-e", "ENB_STAGES=s0_a.py,s1_b.py", "-e", "ENB_STAGE=s1_b.py"], arguments)
+        command = enb._cli.project.run_commands("/tmp/x", [(0.0, "s0_a.py"), (1.0, "s1_b.py")], "podman")
+        self.assertIn("ENB_STAGES=s0_a.py,s1_b.py", command[1])
+        self.assertIn("ENB_STAGE=s0_a.py", command[1])
+        self.assertIn("ENB_STAGE=s1_b.py", command[2])
+
+    def test_by_hand_only_the_current_stage_is_known(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("s2_c.py", "s10_d.py", "s1_b.py", "notes.py"):
+                open(os.path.join(folder, name), "w").close()
+            found = plan.stage_plan({}, os.path.join(folder, "s2_c.py"))
+        self.assertEqual([("1", "other"), ("2", "current"), ("10", "other")],
+                         [(stage["label"], stage["state"]) for stage in found])
+
+    def test_a_script_that_is_not_a_stage_has_no_plan(self):
+        self.assertEqual([], plan.stage_plan({}, "/work/analysis.py"))
+
+    def test_the_checklist_marks_each_state_in_color_and_without_it(self):
+        found = plan.stage_plan(self.ENVIRON, "x")
+        text = boxes.stage_checklist(found)
+        self.assertEqual("✓0  [1.5]  2  10", text.plain)
+        styles = {text.plain[span.start:span.end]: span.style for span in text.spans}
+        self.assertEqual(boxes.STAGE_STYLES["done"], styles["✓0"])
+        self.assertEqual(boxes.STAGE_STYLES["current"], styles["[1.5]"])
+        self.assertEqual(boxes.STAGE_STYLES["scheduled"], styles["2"])
+
+
+class TestConfigurationBox(unittest.TestCase):
+    DATA = dict(kind="startup", stages=[dict(label="0", state="done"), dict(label="1", state="current")], nodes=[])
+
+    def data(self, **kwargs):
+        return dict(self.DATA, settings=settings.current_dict(), **kwargs)
+
+    def test_the_box_has_the_stages_and_the_machines_of_the_cluster(self):
+        nodes = [dict(name="head", head=True, cpus=16, state="joined"),
+                 dict(name="other", head=False, cpus=12, state="joining")]
+        text = boxes.box_text(self.data(nodes=nodes), 100)
+        self.assertIn("stages", text)
+        self.assertIn("✓0  [1]", text)
+        self.assertIn("cluster · 2 machines · 28 CPUs", text)
+        self.assertIn("other", text)
+        self.assertIn("joining", text)
+        self.assertNotIn("cluster ·", boxes.box_text(self.data(nodes=nodes[:1]), 100))  # a single machine
+
+    def test_the_box_follows_the_options(self):
+        before = settings.current_dict()
+        self.assertIs(before, settings.current_dict(), "not collected again if nothing changed")
+        saved = settings.options.save_period
+        try:
+            settings.options.save_period = 1234.5
+            self.assertEqual(1234.5, settings.current_dict()["persistence"]["save_period_s"])
+        finally:
+            settings.options.save_period = saved
+        self.assertNotEqual(1234.5, settings.current_dict()["persistence"]["save_period_s"])
+
+
+    def test_the_progress_draws_the_box_below_it_while_live_and_not_when_done(self):
+        from test_progress import new_box  # pylint: disable=import-outside-toplevel
+        box = new_box(10, info=True)
+        box.progress.nodes = []
+        console = rich.console.Console(width=110, force_terminal=False, file=io.StringIO(), record=True)
+        below = progress._ConfigurationBelow(box)
+        with mock.patch.object(settings, "live_box_is_shown", return_value=True), \
+                mock.patch.dict(os.environ, {plan.STAGES_VARIABLE: "s0_a.py,s1_b.py", plan.STAGE_VARIABLE: "s0_a.py"}), \
+                mock.patch("sys.argv", ["/work/s0_a.py"]):
+            console.print(below)
+            live = console.export_text()
+            self.assertIn("persistence", live)
+            self.assertIn("[0]  1", live)
+            box.configuration_hidden = True
+            console.file = io.StringIO()
+            console.print(below)
+            self.assertEqual("", console.file.getvalue())
+        with mock.patch.object(settings, "live_box_is_shown", return_value=False):
+            box.configuration_hidden = False
+            console.file = io.StringIO()
+            console.print(below)
+            self.assertEqual("", console.file.getvalue())
+
+    def test_the_static_box_is_not_written_when_the_progress_shows_it(self):
+        settings._shown = False
+        with mock.patch.object(settings, "live_box_is_shown", return_value=True), \
+                mock.patch.object(enb._console.boxes, "log_box") as log_box:
+            settings.show_once()
+        log_box.assert_not_called()
+        settings._shown = False
+        with mock.patch.object(settings, "live_box_is_shown", return_value=False), \
+                mock.patch.object(enb.logger, "is_wanted", return_value=True), \
+                mock.patch.object(enb._console.boxes, "log_box") as log_box:
+            settings.show_once()
+        log_box.assert_called_once()
+        self.assertIn("stages", log_box.call_args[0][0])
+        settings._shown = False
+
+
+if __name__ == "__main__":
+    unittest.main()
