@@ -731,18 +731,18 @@ def run_build(command: Sequence[str], cwd: str, box: _runbox.RunBox | None = Non
     if box is None:
         enb.logger.verbose("enb run: building the container")
     else:
-        box.update(container="building")
+        box.update(container="building", progress=0.0)
     with subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           text=True, errors="replace", bufsize=1) as process:
         for line in process.stdout:
             text = line.rstrip("\n")
             match = STEP_RE.match(text.strip())
             if match:
-                step = f"building, step {match.group(1)}/{match.group(2)}: {short(match.group(3), 70)}"
+                step = f"step {match.group(1)}/{match.group(2)}: {short(match.group(3), 70)}"
                 enb.logger.debug(f"enb run: building the container, step {match.group(1)}/{match.group(2)}: "
                                  f"{short(match.group(3), 70)}")
                 if box is not None:
-                    box.update(container=step)
+                    box.update(container=step, progress=(int(match.group(1)) - 1) / max(1, int(match.group(2))))
             else:
                 enb.logger.debug(text)
             if not HARMLESS_BUILD_OUTPUT_RE.search(line):
@@ -758,7 +758,7 @@ def run_build(command: Sequence[str], cwd: str, box: _runbox.RunBox | None = Non
     elif box is None:
         enb.logger.verbose("enb run: the container is ready")
     else:
-        box.update(container="built")
+        box.update(container="built", progress=1.0)
     return status
 
 
@@ -1328,7 +1328,8 @@ def _check_cluster(remote_cluster: enb.parallel._cluster.Cluster, box: _runbox.R
         address = next(node.address for node in remote_cluster.nodes if node.node_ip == ip)
         notes[address] = f"does not answer ({' '.join(message.split())}): the run starts without it, and it is tried " \
                          "again while the stages run"
-    box.update(notes=notes)
+    hardware = _runbox.probe_nodes(remote_cluster, absent=notes)
+    box.update(notes=notes, hardware=hardware)
     box.finish()
     if not box.shown:
         for address, note in notes.items():

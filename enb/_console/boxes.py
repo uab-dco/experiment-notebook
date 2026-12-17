@@ -247,26 +247,70 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
 # ---------------------------------------------------------------------------------------------------------------------
 # The box of enb run
 
+#: Width of the bar of the build of the container
+BUILD_BAR_WIDTH = 24
+
+
+def _container_row(data: Mapping[str, Any]) -> rich.text.Text:
+    """The state of the container: while it is built (`container_progress` is a fraction), with a bar."""
+    text = rich.text.Text(no_wrap=True, overflow="ellipsis")
+    progress = data.get("container_progress")
+    if progress is not None:
+        filled = min(BUILD_BAR_WIDTH, max(0, round(BUILD_BAR_WIDTH * progress)))
+        text.append("━" * filled, style=ConsoleReporter.style_bar_complete)
+        text.append("─" * (BUILD_BAR_WIDTH - filled), style=ConsoleReporter.style_bar_track)
+        text.append(f" {100 * progress:3.0f}%  ")
+    text.append(data["container"])
+    return text
+
+
+def format_bytes(count: float) -> str:
+    """A size in the unit that has at most 3 digits before the point: `31 GB`, `512 MB`."""
+    for unit in ("B", "kB", "MB", "GB"):
+        if count < 1000 or unit == "GB":
+            return f"{count:.0f} {unit}"
+        count /= 1000
+    return f"{count:.0f} GB"
+
+
+def describe_hardware(node: Mapping[str, Any]) -> tuple[str, str]:
+    """(CPUs, RAM and GPUs) of a machine of the run box, as texts: the CPUs that the run uses out of those that the
+    machine has, its RAM with the floor (the share that stays free) if it has one, and its GPUs."""
+    hardware = node.get("hardware")
+    limit = node.get("cpus")
+    if not hardware:
+        cpus = "all CPUs" if limit is None else f"{limit} CPUs"
+        floor = node.get("ram_floor")
+        return cpus, "" if floor is None else f"RAM floor {100 * floor:g}%"
+    cpus = f"{hardware['cpus']} CPUs" if limit is None or limit >= hardware["cpus"] else \
+        f"{limit} of {hardware['cpus']} CPUs"
+    ram = f"{format_bytes(hardware['ram'])} RAM" if hardware["ram"] else "RAM"
+    floor = node.get("ram_floor")
+    if floor is not None:
+        ram += f", {100 * floor:g}% free"
+    gpus = hardware.get("gpus") or 0
+    return cpus, ram + (f" · {gpus} GPU{'s' if gpus != 1 else ''}" if gpus else "")
+
+
 def _run_box(data: Mapping[str, Any]) -> Box:
     grid = rich.table.Table.grid(padding=(0, 2))
     grid.add_column(width=len("container"), no_wrap=True)
     grid.add_column(overflow="fold")
-    grid.add_row(_label("container"), rich.text.Text(data["container"]))
+    grid.add_row(_label("container"), _container_row(data))
     title = rich.text.Text("enb run", style=enb.logger.banner_enb_name_style)
     sections = [(title, grid)]
     nodes = data.get("nodes") or []
     if nodes:
         names = [str(node["name"]) for node in nodes]
         name_width = min(MAX_NODE_NAME_WIDTH, max([NODE_NAME_WIDTH] + [len(name) for name in names]))
-        cpus = ["all CPUs" if node["cpus"] is None else f"{node['cpus']} CPUs" for node in nodes]
-        cpus_width = max(len(text) for text in cpus)
+        described = [describe_hardware(node) for node in nodes]
+        cpus_width = max(len(cpus) for cpus, _ in described)
+        ram_width = max(len(ram) for _, ram in described)
         lines = []
-        for node, name, cpu_text in zip(nodes, names, cpus):
+        for node, name, (cpu_text, ram_text) in zip(nodes, names, described):
             line = rich.text.Text(no_wrap=True, overflow="ellipsis")
             line.append(f"{name[:name_width]:<{name_width}}  {'head' if node['head'] else 'node':<4}  "
-                        f"{cpu_text:>{cpus_width}}    ")
-            floor = node.get("ram_floor")  # None: what the options say, not known here
-            line.append(f"{'' if floor is None else f'RAM floor {100 * floor:g}%':<16}")
+                        f"{cpu_text:>{cpus_width}}    {ram_text:<{ram_width}}    ")
             line.append(describe_filter(node.get("datasets")))
             lines.append(line)
             if node.get("note"):

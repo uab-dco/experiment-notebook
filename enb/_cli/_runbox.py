@@ -12,7 +12,10 @@ from __future__ import annotations
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/12/17"
 
+import glob
+import os
 import socket
+import threading
 from typing import TYPE_CHECKING
 
 import rich.console
@@ -26,15 +29,64 @@ if TYPE_CHECKING:
     from typing import Any
 
 
+#: What a machine runs to tell its CPUs, the bytes of its RAM and its NVIDIA GPUs, one number per line
+HARDWARE_PROBE = "nproc; awk '/MemTotal/ {print $2 * 1024}' /proc/meminfo; ls /dev/nvidia[0-9]* 2>/dev/null | wc -l"
+#: Seconds that a machine has to answer the probe
+PROBE_TIMEOUT_SECONDS = 20
+
+
+def parse_hardware(output: str) -> dict[str, int] | None:
+    """The `cpus`, `ram` (bytes) and `gpus` that the output of HARDWARE_PROBE tells, or None if it does not."""
+    try:
+        cpus, ram, gpus = (int(float(line)) for line in output.split()[:3])
+    except ValueError:
+        return None
+    return dict(cpus=cpus, ram=ram, gpus=gpus)
+
+
+def local_hardware() -> dict[str, int]:
+    """The CPUs, RAM (bytes) and NVIDIA GPUs of this machine."""
+    try:
+        ram = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (ValueError, OSError):
+        ram = 0
+    gpus = len(glob.glob("/dev/nvidia[0-9]*"))
+    return dict(cpus=os.cpu_count() or 0, ram=ram, gpus=gpus)
+
+
+def probe_nodes(remote_cluster: enb.parallel._cluster.Cluster, absent: Iterable[str] = ()) -> dict[str, dict[str, int]]:
+    """The hardware of the remote machines of a cluster, by their address, asked by ssh in parallel. Those that do not
+    answer (or are in `absent`) are not in the result."""
+    found = {}
+
+    def probe(node: enb.parallel._cluster.ClusterNode) -> None:
+        try:
+            status, output = enb.parallel._cluster.run_ssh(node, HARDWARE_PROBE)
+            hardware = parse_hardware(output) if status == 0 else None
+            if hardware:
+                found[node.address] = hardware
+        except Exception as ex:  # pylint: disable=broad-except
+            enb.logger.debug(f"Cannot read the hardware of {node.address}: {ex!r}")
+
+    threads = [threading.Thread(target=probe, args=(node,), daemon=True) for node in remote_cluster.nodes
+               if node.address not in absent]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(PROBE_TIMEOUT_SECONDS)
+    return found
+
+
 def node_data(remote_cluster: enb.parallel._cluster.Cluster | None) -> list[dict[str, Any]]:
     """The machines of a cluster for the data of the box (see :mod:`enb._console.boxes`): the head first."""
     if remote_cluster is None:
         return []
     head = getattr(remote_cluster, "head_node", None)
     machines = [dict(name=socket.gethostname(), head=True, cpus=getattr(head, "cpu_limit", None),
-                     ram_floor=getattr(head, "ram_floor", None), datasets=getattr(head, "pattern", ".*"), note=None)]
+                     ram_floor=getattr(head, "ram_floor", None), datasets=getattr(head, "pattern", ".*"), note=None,
+                     hardware=local_hardware())]
     machines += [dict(name=node.address, head=False, cpus=node.cpu_limit, ram_floor=node.ram_floor,
-                      datasets=node.pattern, note=None) for node in remote_cluster.nodes]
+                      datasets=node.pattern, note=None, hardware=None) for node in remote_cluster.nodes]
     return machines
 
 
@@ -58,13 +110,18 @@ class RunBox:
             self._live = rich.live.Live(boxes.box(self.data), console=console, auto_refresh=False, transient=False)
             self._live.start(refresh=True)
 
-    def update(self, container: str | None = None, notes: Mapping[str, str] | None = None) -> None:
-        """Change what the container is doing, and/or the notes of the machines (name -> text)."""
+    def update(self, container: str | None = None, notes: Mapping[str, str] | None = None,
+               progress: float | None = None, hardware: Mapping[str, Mapping[str, int]] | None = None) -> None:
+        """Change what the container is doing (`progress` is how much of its build is done, from 0 to 1), the notes of
+        the machines (name -> text) and/or their hardware (name -> `cpus`, `ram` and `gpus`)."""
         if container is not None:
             self.data["container"] = container
+            self.data["container_progress"] = progress
         for node in self.data["nodes"]:
             if notes and node["name"] in notes:
                 node["note"] = notes[node["name"]]
+            if hardware and node["name"] in hardware:
+                node["hardware"] = dict(hardware[node["name"]])
         if self._live is not None:
             self._live.update(boxes.box(self.data), refresh=True)
 

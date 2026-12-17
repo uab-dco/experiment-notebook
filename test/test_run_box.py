@@ -5,6 +5,7 @@ __author__ = "Miguel Hernández-Cabronero"
 
 import io
 import types
+import sys
 import unittest
 from unittest import mock
 
@@ -89,7 +90,52 @@ class TestBuildSteps(unittest.TestCase):
                 mock.patch.object(enb.logger, "verbose") as verbose:
             self.assertEqual(0, enb._cli.project.run_build(["build"], ".", box))
         verbose.assert_not_called()
-        self.assertEqual(["building", "building, step 1/3: FROM python", "building, step 3/3: COPY . /x", "built"], seen)
+        self.assertEqual(["building", "step 1/3: FROM python", "step 3/3: COPY . /x", "built"], seen)
+
+
+class TestHardwareAndBuild(unittest.TestCase):
+    def test_the_probe_output_is_parsed(self):
+        from enb._cli import _runbox
+        self.assertEqual(dict(cpus=16, ram=33_000_000_000, gpus=1), _runbox.parse_hardware("16\n33000000000\n1\n"))
+        self.assertIsNone(_runbox.parse_hardware("bash: nproc: not found"))
+
+    def test_the_machines_are_quantified(self):
+        import enb._console.boxes as boxes
+        node = dict(name="hw", head=False, cpus=None, ram_floor=0.2, datasets=".*", note=None,
+                    hardware=dict(cpus=12, ram=33_000_000_000, gpus=1))
+        self.assertEqual(("12 CPUs", "33 GB RAM, 20% free · 1 GPU"), boxes.describe_hardware(node))
+        self.assertEqual(("8 of 12 CPUs", "33 GB RAM, 20% free · 1 GPU"),
+                         boxes.describe_hardware(dict(node, cpus=8)))
+        self.assertEqual(("all CPUs", "RAM floor 20%"), boxes.describe_hardware(dict(node, hardware=None)))
+        text = boxes.box_text(dict(kind="run", title="s1", container="built", container_progress=None,
+                                   nodes=[dict(node, name="node-a", head=True), node]), 110)
+        self.assertIn("33 GB RAM, 20% free · 1 GPU", text)
+        self.assertIn("12 CPUs", text)
+
+    def test_the_build_has_a_bar_that_advances(self):
+        import enb._console.boxes as boxes
+        data = dict(kind="run", title="s1", container="step 3/12: RUN pip install", container_progress=0.25, nodes=[])
+        text = boxes.box_text(data, 100)
+        self.assertIn("━" * 6 + "─" * 18, text)
+        self.assertIn(" 25%  step 3/12", text)
+        data.update(container="built", container_progress=1.0)
+        self.assertIn("━" * boxes.BUILD_BAR_WIDTH + " 100%  built", boxes.box_text(data, 100))
+
+    def test_run_build_gives_the_box_the_progress_of_the_steps(self):
+        from enb._cli import project, _runbox
+        box = _runbox.RunBox("s1", [])
+        box.shown = False
+        seen = []
+        original = box.update
+
+        def record(**kwargs):
+            seen.append(kwargs.get("progress"))
+            original(**kwargs)
+
+        box.update = record
+        script = "print('STEP 1/4: FROM x'); print('STEP 2/4: RUN y'); print('STEP 3/4: RUN z'); print('STEP 4/4: COPY')"
+        self.assertEqual(0, project.run_build([sys.executable, "-c", script], ".", box))
+        self.assertEqual([0.0, 0.0, 0.25, 0.5, 0.75, 1.0], seen)
 
 
 if __name__ == "__main__":
