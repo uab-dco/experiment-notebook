@@ -119,7 +119,7 @@ class TestStagePlan(unittest.TestCase):
         self.assertEqual(os.getcwd(), plan.project_path({}))
         text = boxes.box_text(dict(kind="startup", settings=settings.current_dict(), nodes=[],
                                    project_path="/data/exp2"), width=60)
-        self.assertTrue(text.startswith("╭─ enb /data/exp2 ─"), text)
+        self.assertTrue(text.startswith("╭─ Experiment /data/exp2 ─"), text)
 
     def test_the_time_of_the_group_of_the_running_stage_is_not_shown(self):
         found = [dict(label="3.3", state="done", seconds=10.0, name="a"),

@@ -23,7 +23,7 @@ ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STAGE = "s3.4_performance_runs_landsat"
 
 MOCKUP = """\
-╭─ enb /data/paper123_exp ─────────────────────────────────────────╮
+╭─ Experiment /data/paper123_exp ──────────────────────────────────╮
 │ save     every 300 s                                             │
 │ limits   CPUs 20 · memory off                                    │
 ╰──────────────────────────────────────────────────────────────────╯"""
@@ -302,7 +302,7 @@ class TestScripts(unittest.TestCase):
             box = output[output.rindex("╭", 0, output.index("│ save     every")):]
             box = box[:box.index("╯")]
             self.assertNotIn("\x1b", box)  # not a terminal: no colors
-            self.assertIn("╭─ enb ", box)
+            self.assertIn("╭─ Experiment ", box)
 
     def test_report_table_starts_its_own_line(self):
         for flags in (["-v"], ["-vv"]):

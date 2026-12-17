@@ -484,7 +484,7 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
     # The title is enb and the project folder; the sections come in the order in which they change: what is configured,
     # the machines (their state is live) and the stages
     path = data.get("project_path")
-    title = rich.text.Text("enb", style=enb.logger.banner_enb_name_style)
+    title = rich.text.Text("Experiment", style=enb.logger.banner_enb_name_style)
     if path:
         title.append(f" {path}", style=ConsoleReporter.style_title_atable)
     sections = [(title, grid)]

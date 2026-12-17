@@ -110,7 +110,7 @@ class TestScreen(unittest.TestCase):
             console = rich.console.Console(file=io.StringIO(), force_terminal=False, width=120, height=40, color_system=None)
             console.print(screen._ScreenView(scr), end="")
             frame = console.file.getvalue().splitlines()
-        self.assertTrue(frame[0].startswith("╭─ enb"), frame[0])
+        self.assertTrue(frame[0].startswith("╭─ Experiment"), frame[0])
         self.assertEqual(40, len(frame))
         log = next(position for position, line in enumerate(frame) if line.startswith("─ log "))
         self.assertTrue(any(re.match(r"\+\d+:\d\d:\d\d .*something happened", line) for line in frame[log:]),
