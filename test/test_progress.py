@@ -369,9 +369,9 @@ class TestPanelColumns(unittest.TestCase):
             self.assertEqual({}, reserved(1.5))
             self.assertEqual({}, reserved(0))  # no limit
             meter.cgroup_limit = 95  # in a container with a limit, even if the rows have none
-            self.assertEqual({"ram": 0.05}, reserved(0))
-            meter.cgroup_swap_limit = 10
-            self.assertEqual({"ram": 0.05, "swap": 0.8}, reserved(0))
+            self.assertEqual({"ram": 0.05, "swap": 1.0}, reserved(0))
+            meter.cgroup_swap_limit = 10  # the limit is in the RAM: the swap is all beyond it, whatever its own limit
+            self.assertEqual({"ram": 0.05, "swap": 1.0}, reserved(0))
             swap_total.return_value = 0  # a machine without swap
             self.assertEqual({"ram": 0.05}, reserved(0))
 
@@ -387,6 +387,15 @@ class TestPanelColumns(unittest.TestCase):
         self.assertEqual({"head": {"ram": 0.1, "swap": 1.0}, "own": {"ram": 0.25, "swap": 1.0},
                           "default": {"ram": 0.1, "swap": 1.0}, "free": {}},
                          {node["name"]: node["reserved"] for node in nodes})
+
+    def test_a_single_bar_has_the_mark_of_the_limit(self):
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        usage = dict(ram_total=100, ram_used=20, swap_total=100, swap_used=1, disk_total=100, disk_used=10,
+                     disk_free=90, cpu=0.1, jobs=(1, 2))
+        mark = tracker.style_bar_reserved_mark
+        for reserved, marks in (({"ram": 0.2, "swap": 1.0}, 1), ({"swap": 0.1}, 1), ({"swap": 1.0}, 0), ({}, 0)):
+            markup = enb._console.progress.usage_bars(tracker, usage, 150, reserved=reserved)
+            self.assertEqual(marks, markup.count(f"[{mark}]|"), reserved)
 
     def test_the_separator_can_be_in_the_swap_bar(self):
         tracker = self.tracker(total=200, completed=50, speed=1.0)

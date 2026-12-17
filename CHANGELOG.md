@@ -3,6 +3,8 @@
 
 # Current development version v2.0.0-dev
 
+- **Change (progress panel):** the limit of the memory has one mark (`|`), in the bar where it falls: the RAM bar, or the swap bar if the limit is above the RAM. The swap bar of a limit within the RAM is dotted all along, without a second mark.
+
 - **Change (progress panel):** the times in the top right corner (`43.0s ⏱+ 01m 02s`) keep a constant width: it grows with the longest text so far, and it does not shrink when the expected time goes or the digits get fewer, so the label does not move or flicker.
 
 - **Change (`enb run` clusters):** a node that has to build its image no longer delays the first stage: the stage starts with the nodes that are ready, the progress box shows the builder as `building`, and it joins when its image is built (as nodes that were off join later). The head does not wait for it at the start either.

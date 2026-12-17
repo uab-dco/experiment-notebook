@@ -1071,6 +1071,8 @@ def reserved_fractions(atable: object) -> dict[str, float]:
         reserved["ram"] = max(reserved.get("ram", 0.0), 1.0 - ram_limit / meter.host_total)
     if swap_limit is not None and swap_total and swap_limit < swap_total:
         reserved["swap"] = max(reserved.get("swap", 0.0), 1.0 - swap_limit / swap_total)
+    if "ram" in reserved:
+        reserved["swap"] = 1.0  # the limit falls in the RAM: all the swap is beyond it, and the RAM bar has the mark
     if not swap_total:
         reserved.pop("swap", None)
     return reserved
