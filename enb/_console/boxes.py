@@ -242,11 +242,14 @@ def _checkbox(state: str, label: str, seconds: float | None, detail: str | None,
     return text
 
 
-def _aligned(rows: Iterable[tuple], now: float | None, scroll: bool = False) -> rich.console.RenderableType:
+def _aligned(rows: Iterable[tuple], now: float | None, scroll: bool = False, by_state: bool = False
+             ) -> rich.console.RenderableType:
     """Rows of checkboxes `(indent, state, label, seconds, name, detail[, remaining])` in columns: the checkbox with its
     label, the time after a clock and, if it is known, the time expected to remain after a `+` (right-aligned, so that
     the times line up), the name and the detail in gray. With `scroll`, the detail of the row that is current scrolls
-    (see :class:`_AlignedRows`) if it is longer than the room that it has."""
+    (see :class:`_AlignedRows`) if it is longer than the room that it has. With `by_state`, the name and the detail have
+    the style of the checkbox of their row (bright green only for the stage that runs; the group of that stage is bold),
+    while the bar and the times keep theirs."""
     rows = list(rows)
     with_remaining = any(len(row) > 6 and row[6] for row in rows)
     with_bar = any(len(row) > 7 and row[7] is not None for row in rows)
@@ -258,6 +261,8 @@ def _aligned(rows: Iterable[tuple], now: float | None, scroll: bool = False) -> 
         remaining = more[0] if more else None
         fraction = more[1] if len(more) > 1 else None
         style = STAGE_STYLES.get(state, "")
+        if by_state and state == "current" and name is None and indent == 0:
+            style = "bold"  # the group of the stage that runs: the stage itself is the bright one
         box = rich.text.Text(f"{' ' * indent}{CHECKED if state == 'done' else UNCHECKED} {label}", style=style,
                              no_wrap=True)
         clock = rich.text.Text(f"{CLOCK} {format_duration(seconds):>{clock_width}}" if seconds is not None else "",
@@ -266,8 +271,10 @@ def _aligned(rows: Iterable[tuple], now: float | None, scroll: bool = False) -> 
                                    no_wrap=True)
         discarded = STAGE_STYLES["discarded"] if state == "discarded" else None  # stages that this run does not run
         # the names are in a column of their own, so that the descriptions after them are aligned
-        name_cell = rich.text.Text(name or "", style=discarded or ("bold" if state == "current" else ""), no_wrap=True)
-        extra = rich.text.Text(detail or "", style=discarded or STAGE_TIME_STYLE, no_wrap=True, overflow="ellipsis")
+        name_cell = rich.text.Text(name or "", style=style if by_state else discarded or ("bold" if state == "current" else ""),
+                                   no_wrap=True)
+        extra = rich.text.Text(detail or "", style=style if by_state else discarded or STAGE_TIME_STYLE, no_wrap=True,
+                               overflow="ellipsis")
         built.append([box, _fraction_bar(fraction, state), clock, left_over, name_cell, extra])
     with_names = any(row[4].cell_len for row in built)
     return _AlignedRows(built, [True, with_bar, True, with_remaining, with_names, True],
@@ -406,7 +413,7 @@ def stage_tree(stages: Iterable[Mapping[str, Any]], now: float | None = None, sc
         if state == "current":
             for member in members:
                 stage_row(member, 4)
-    return _aligned(rows, now, scroll)
+    return _aligned(rows, now, scroll, by_state=True)
 
 
 def step_rows(steps: Iterable[Mapping[str, Any]], expanded: bool = False, now: float | None = None,

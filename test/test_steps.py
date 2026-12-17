@@ -350,6 +350,25 @@ class TestRunningTableInTheList(unittest.TestCase):
         reporter.embedded_width = None
 
 
+class TestStageColors(unittest.TestCase):
+    BRIGHT, DONE = "38;2;92;240;122", "38;2;46;139;67"
+
+    def test_only_the_stage_that_runs_is_bright_green_and_the_texts_have_the_color_of_their_checkbox(self):
+        found = [dict(label="0", state="done", seconds=4.0, name="make", description="Make it", fraction=1.0),
+                 dict(label="1.1", state="done", seconds=4.0, name="a", description="First"),
+                 dict(label="1.2", state="current", seconds=4.0, name="b", description="Second"),
+                 dict(label="2", state="scheduled", seconds=None, name="plots", description="Plot it")]
+        console = rich.console.Console(width=100, force_terminal=True, file=io.StringIO(), color_system="truecolor")
+        console.print(boxes.stage_tree(found, now=0.0))
+        lines = console.file.getvalue().splitlines()
+        bright = [position for position, line in enumerate(lines) if self.BRIGHT in line]
+        self.assertEqual(5, len(lines), lines)
+        self.assertEqual([3], bright, lines)  # only the stage "1.2" (the group of it is bold)
+        done = lines[0]
+        self.assertGreaterEqual(done.count(self.DONE), 3, done)  # checkbox, name and description
+        self.assertNotIn(self.DONE, lines[-1])
+
+
 class TestScrolling(unittest.TestCase):
     LONG = "A long description of what the stage does, that needs more room than there is to be read"
 
