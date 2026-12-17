@@ -166,12 +166,12 @@ class TestPanelColumns(unittest.TestCase):
         plot = enb._console.progress.speed_plot
         self.assertEqual(" " * 14, plot([], 5))
         self.assertEqual(" " * 14, plot([1, 2], 0))
-        self.assertEqual("▁▂▃▄▅▆▇█", plot([0, 1, 2, 3, 4, 5, 6, 7], 8, 8))  # eight heights
-        self.assertEqual("▁▂▃", plot([0, 1, 2], 8, 3))
-        self.assertEqual("▁▅  ", plot([0.5, 4], 8, 4))  # what is not known yet is blank
+        self.assertEqual("⎽⎽⎼⎼─⎻⎻⎺", plot([0, 1, 2, 3, 4, 5, 6, 7], 8, 8))  # five heights, thin lines
+        self.assertEqual("⎽⎽⎼", plot([0, 1, 2], 8, 3))
+        self.assertEqual("⎽─  ", plot([0.5, 4], 8, 4))  # what is not known yet is blank
         # the same values are lower, as a whole, on a larger scale
-        self.assertEqual("████", plot([7] * 4, 7, 4))
-        self.assertEqual("▃▃▃▃", plot([7] * 4, 28, 4))
+        self.assertEqual("⎺⎺⎺⎺", plot([7] * 4, 7, 4))
+        self.assertEqual("⎼⎼⎼⎼", plot([7] * 4, 28, 4))
         # at most the last `width` values
         self.assertEqual(plot([1, 2, 3, 4], 4, 4), plot([9, 9, 1, 2, 3, 4], 4, 4))
 
@@ -579,7 +579,7 @@ class TestPanelColumns(unittest.TestCase):
             self.assertEqual(" - ", enb._console.progress.batch_label(model))  # no batch yet
             model.start_chunk(400)
             self.assertEqual(0, model.batch_done)
-            self.assertEqual(" Save 5m00s ", enb._console.progress.batch_label(model))
+            self.assertEqual(" Save in 5m00s ", enb._console.progress.batch_label(model))
             clock[0] = 220.0
             model.completed_rows = 100
             self.assertEqual(100, model.batch_done)
@@ -590,7 +590,7 @@ class TestPanelColumns(unittest.TestCase):
             style = enb._console.progress.ConsoleReporter.style_bar_batch
             bar = enb._console.progress._BatchBarColumn(tracker).get_render_str(80)
             self.assertEqual(32, bar.count(f"[{style}]━"))
-            self.assertIn(" Save 3m00s ", plain(bar))
+            self.assertIn(" Save in 3m00s ", plain(bar))
             clock[0] = 100.0
             self.assertEqual(0, enb._console.progress._BatchBarColumn(tracker).get_render_str(80).count(f"[{style}]━"))
             clock[0] = 400.0  # overdue: all of it
@@ -639,6 +639,28 @@ class TestPanelColumns(unittest.TestCase):
         self.assertTrue(first is None or 0.0 <= first <= 1.0)
         self.assertEqual(first, enb._console.reporting.cpu_usage(now=100.2))
         enb._console.reporting._Readings.cpu.update(time=0.0, value=None)
+
+
+class TestWorkerBlocks(unittest.TestCase):
+    def blocks(self, running, allowed, total, per_char=1, waiting=0):
+        import re  # pylint: disable=import-outside-toplevel
+        markup = enb._console.progress.worker_blocks(new_box(3), running, allowed, total, per_char, waiting)
+        return re.sub(r"\[/?[^\]]*\]", "", markup)
+
+    def test_filled_the_running_outlined_the_allowed_and_dim_the_limited_out(self):
+        self.assertEqual("■■□□▫▫▫▫", self.blocks(2, 4, 8))
+        self.assertEqual("■■■▣□▫", self.blocks(3, 5, 6, waiting=1))
+        self.assertEqual("■■■■", self.blocks(4, 4, 4))
+        self.assertEqual("▫▫▫▫", self.blocks(0, 0, 4))
+
+    def test_the_limited_out_ones_are_dim_and_the_unused_ones_are_purple(self):
+        markup = enb._console.progress.worker_blocks(new_box(3), 1, 2, 3)
+        self.assertIn("[#5a5a5a dim]▫[/#5a5a5a dim]", markup)
+        self.assertIn("[#9b5ccb]□[/#9b5ccb]", markup)
+        self.assertIn("[#9b5ccb bold]■[/#9b5ccb bold]", markup)
+
+    def test_with_groups_of_cpus_a_character_is_as_high_as_the_share_running(self):
+        self.assertEqual("█▄▫", self.blocks(6, 8, 12, per_char=4)[:3].replace("□", "▫") if False else self.blocks(6, 8, 12, per_char=4)[:3])
 
 
 class TestLiveConsole(unittest.TestCase):

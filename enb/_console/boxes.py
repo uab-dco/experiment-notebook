@@ -242,44 +242,69 @@ def _checkbox(state: str, label: str, seconds: float | None, detail: str | None,
     return text
 
 
-def _aligned(rows: Iterable[tuple], now: float | None) -> rich.console.RenderableType:
+def _aligned(rows: Iterable[tuple], now: float | None, scroll: bool = False) -> rich.console.RenderableType:
     """Rows of checkboxes `(indent, state, label, seconds, name, detail[, remaining])` in columns: the checkbox with its
     label, the time after a clock and, if it is known, the time expected to remain after a `+` (right-aligned, so that
-    the times line up) and the name with the detail in gray."""
+    the times line up), the name and the detail in gray. With `scroll`, the detail of the row that is current scrolls
+    (see :class:`_AlignedRows`) if it is longer than the room that it has."""
     rows = list(rows)
     with_remaining = any(len(row) > 6 and row[6] for row in rows)
     with_bar = any(len(row) > 7 and row[7] is not None for row in rows)
     built = []
+    # the clocks and the times that remain have their icon and sign in a column, with the figures right-aligned after it
+    clock_width = max([len(format_duration(row[3])) for row in rows if row[3] is not None] + [0])
+    remaining_width = max([len(format_duration(row[6])) for row in rows if len(row) > 6 and row[6]] + [0])
     for indent, state, label, seconds, name, detail, *more in rows:
         remaining = more[0] if more else None
         fraction = more[1] if len(more) > 1 else None
         style = STAGE_STYLES.get(state, "")
         box = rich.text.Text(f"{' ' * indent}{CHECKED if state == 'done' else UNCHECKED} {label}", style=style,
                              no_wrap=True)
-        clock = rich.text.Text(f"{CLOCK} {format_duration(seconds)}" if seconds is not None else "",
+        clock = rich.text.Text(f"{CLOCK} {format_duration(seconds):>{clock_width}}" if seconds is not None else "",
                                style=STAGE_TIME_STYLE, no_wrap=True)
-        left_over = rich.text.Text(f"+{format_duration(remaining)}" if remaining else "", style=STAGE_TIME_STYLE,
+        left_over = rich.text.Text(f"+{format_duration(remaining):>{remaining_width}}" if remaining else "", style=STAGE_TIME_STYLE,
                                    no_wrap=True)
-        extra = rich.text.Text(no_wrap=True, overflow="ellipsis")
         discarded = STAGE_STYLES["discarded"] if state == "discarded" else None  # stages that this run does not run
-        if name:
-            extra.append(name, style=discarded or ("bold" if state == "current" else ""))
-        if detail:
-            extra.append(f"{'  ' if name else ''}{detail}", style=discarded or STAGE_TIME_STYLE)
-        cells = [box, _fraction_bar(fraction, state), clock, left_over, extra]
-        built.append(cells)
-    return _AlignedRows(built, [True, with_bar, True, with_remaining, True])
+        # the names are in a column of their own, so that the descriptions after them are aligned
+        name_cell = rich.text.Text(name or "", style=discarded or ("bold" if state == "current" else ""), no_wrap=True)
+        extra = rich.text.Text(detail or "", style=discarded or STAGE_TIME_STYLE, no_wrap=True, overflow="ellipsis")
+        built.append([box, _fraction_bar(fraction, state), clock, left_over, name_cell, extra])
+    with_names = any(row[4].cell_len for row in built)
+    return _AlignedRows(built, [True, with_bar, True, with_remaining, with_names, True],
+                        [scroll and row[1] == "current" for row in rows])
 
 
 class _AlignedRows:
-    """Rows of cells (the checkbox with its label, the bar, the clock, the time that remains, the name and detail) in
+    """Rows of cells (the checkbox with its label, the bar, the clock, the time that remains, the name, the detail) in
     columns that are as wide as their content, except the last, which is cut with an ellipsis to what is left."""
 
     PADDING = 2
 
-    def __init__(self, rows: list[list[rich.text.Text]], used: list[bool]) -> None:
+    #: Characters per second that a long text scrolls, the seconds that it waits at its start and the space between the end
+    #: of the text and its start again
+    SCROLL_SPEED, SCROLL_HOLD, SCROLL_GAP = 4, 2.0, 4
+    #: The time, as seconds since the epoch (a function, so that it can be changed in a test)
+    clock = staticmethod(time.time)
+
+    def __init__(self, rows: list[list[rich.text.Text]], used: list[bool], scrolling: list[bool] | None = None) -> None:
         self.rows = rows
         self.used = used
+        #: For each row, True if its last cell scrolls when it does not fit (the one of the stage or table that runs)
+        self.scrolling = scrolling or [False] * len(rows)
+
+    def scrolled(self, text: rich.text.Text, room: int) -> rich.text.Text:
+        """The `room` characters of `text` that are shown now, as in a prompter: it waits at its start, then it moves
+        to the left until it is at its start again, and so on."""
+        steps = int(self.clock() * self.SCROLL_SPEED)
+        length = len(text.plain) + self.SCROLL_GAP
+        hold = round(self.SCROLL_HOLD * self.SCROLL_SPEED)
+        offset = max(0, steps % (length + hold) - hold)
+        loop = text.copy()
+        loop.append(" " * self.SCROLL_GAP)
+        loop.append_text(text)
+        window = loop[offset:]
+        window.truncate(room, overflow="crop")
+        return window
 
     def __rich_measure__(self, console: rich.console.Console,
                          options: rich.console.ConsoleOptions) -> rich.measure.Measurement:
@@ -299,9 +324,12 @@ class _AlignedRows:
         for position in shown[:-1]:
             grid.add_column(no_wrap=True, justify="right" if position in (2, 3) else "left", width=widths[position])
         grid.add_column(no_wrap=True, overflow="ellipsis", width=room)
-        for row in self.rows:
+        for row, scrolls in zip(self.rows, self.scrolling):
             extra = row[last].copy()
-            extra.truncate(room, overflow="ellipsis")
+            if scrolls and extra.cell_len > room:
+                extra = self.scrolled(extra, room)
+            else:
+                extra.truncate(room, overflow="ellipsis")
             grid.add_row(*[row[position] for position in shown[:-1]], extra)
         yield grid
 
@@ -352,7 +380,8 @@ def _aggregate(members: Sequence[Mapping[str, Any]]) -> tuple[str, float | None,
     return state, sum(times) if times else None, mean
 
 
-def stage_tree(stages: Iterable[Mapping[str, Any]], now: float | None = None) -> rich.console.RenderableType:
+def stage_tree(stages: Iterable[Mapping[str, Any]], now: float | None = None, scroll: bool = False
+               ) -> rich.console.RenderableType:
     """The stages as a tree, one row each, with the time that they took (or have taken so far) after a clock, aligned,
     and their name. The groups `X` of stages `X.Y` are one row with their state, time and number of stages, except the
     group of the current stage, which is expanded. A group of one stage is just that stage."""
@@ -377,11 +406,11 @@ def stage_tree(stages: Iterable[Mapping[str, Any]], now: float | None = None) ->
         if state == "current":
             for member in members:
                 stage_row(member, 4)
-    return _aligned(rows, now)
+    return _aligned(rows, now, scroll)
 
 
-def step_rows(steps: Iterable[Mapping[str, Any]], expanded: bool = False, now: float | None = None
-              ) -> rich.console.RenderableType:
+def step_rows(steps: Iterable[Mapping[str, Any]], expanded: bool = False, now: float | None = None,
+              scroll: bool = False) -> rich.console.RenderableType:
     """The steps of the current stage (the tables that are computed, the plots that are drawn, the code in
     :func:`enb.step`) as checkboxes, in one row or one per row, like :func:`stage_rows`; the expanded form has the
     detail (e.g., `5 plots`) and the times."""
@@ -394,7 +423,7 @@ def step_rows(steps: Iterable[Mapping[str, Any]], expanded: bool = False, now: f
             row.append_text(_checkbox(STEP_STATES[step["state"]], step["label"], None, None, now, False))
         return row
     return _aligned([(0, STEP_STATES[step["state"]], step["label"], step.get("seconds"), None, step.get("detail"),
-                      step.get("remaining"), step.get("fraction")) for step in steps], now)
+                      step.get("remaining"), step.get("fraction")) for step in steps], now, scroll)
 
 
 #: Color of the dot of a machine of the cluster: green when it is in the cluster, blue while it is on its way, orange when
@@ -405,6 +434,11 @@ NODE_DOT_STYLES = {"joined": "#3fb950", "connecting": "#3f7fff", "building": "#3
 
 #: The dot of the machine that runs the stage (larger) and of the others (smaller)
 HEAD_DOT, NODE_DOT = "●", "•"
+
+
+def _has_bars(node: Mapping[str, Any]) -> bool:
+    """True if the machine is in the cluster and has the bars of its workers and resources."""
+    return (node.get("state") or "joined") == "joined" and node.get("bars") is not None
 
 
 class _MachineLines:
@@ -419,7 +453,8 @@ class _MachineLines:
                          options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
         nodes = self.nodes
         name_width = min(MAX_NODE_NAME_WIDTH, max([NODE_NAME_WIDTH] + [len(str(node["name"])) for node in nodes]))
-        cpus_width = max([len(f"{node['cpus']} CPUs") if node.get("cpus") else 0 for node in nodes])
+        cpus_width = max([len(f"{node['cpus']} CPUs") if node.get("cpus") and not _has_bars(node) else 0
+                          for node in nodes])
         for node in nodes:
             state = node.get("state") or "joined"
             line = rich.text.Text(no_wrap=True, overflow="ellipsis")
@@ -427,11 +462,14 @@ class _MachineLines:
             line.append(f"{HEAD_DOT if node.get('head') else NODE_DOT} ",
                         style=NODE_DOT_STYLES.get(state, ConsoleReporter.style_text_completed))
             line.append(f"{str(node['name'])[:name_width]:<{name_width}}  ")
-            line.append(f"{(str(node['cpus']) + ' CPUs') if node.get('cpus') else '':>{cpus_width}}",
-                        style=ConsoleReporter.style_text_unit)
+            # the CPUs are said by the workers label of the bars, if the machine has them
+            has_bars = _has_bars(node)
+            if not has_bars:
+                line.append(f"{(str(node['cpus']) + ' CPUs') if node.get('cpus') else '':>{cpus_width}}",
+                            style=ConsoleReporter.style_text_unit)
             if state != "joined":
                 line.append(f"  {state}", style=NODE_DOT_STYLES.get(state, ""))
-            elif node.get("bars") is not None:
+            elif has_bars:
                 room = options.max_width - line.cell_len - 2
                 if room >= 6:
                     line.append("  ")
@@ -544,9 +582,10 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
         sections.append((_heading("Cluster" if len(nodes) > 1 else "Machine", detail), _machines(nodes)))
     if data.get("stages"):
         if data.get("expanded"):
-            steps = step_rows(data["steps"], True) if data.get("steps") else None
+            scroll = bool(data.get("scroll"))
+            steps = step_rows(data["steps"], True, scroll=scroll) if data.get("steps") else None
             sections.append((_heading("Stages"),
-                             _StagesAndCurrent(stage_tree(data["stages"]), steps, data.get("progress"))))
+                             _StagesAndCurrent(stage_tree(data["stages"], scroll=scroll), steps, data.get("progress"))))
         else:
             rows = [stage_rows(data["stages"])]
             if data.get("steps"):

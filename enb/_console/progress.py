@@ -203,6 +203,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
                  f"[/{self._instance_to_title_style(atable)}]")
 
         # Display the caller information for info and higher verbose level
+        name_title = title
         if enb.logger.level_active(enb.logger.level_info.name):
             for record in inspect.stack():
                 if os.path.dirname(record.filename).startswith(enb.enb_installation_dir):
@@ -220,6 +221,8 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
             title_align="left",
             expand=True,
             border_style=self.style_border)
+        #: The title when the panel is inside the box above, which has the name of the table in its steps: only the caller
+        self.panel.embedded_title = title[len(name_title):].replace(" < ", "", 1)
 
         #: Set when the table is done: the final box that stays in the terminal has no settings below it
         self.configuration_hidden = False
@@ -545,6 +548,8 @@ class _TimedPanel(rich.panel.Panel):
         super().__init__(renderable, **kwargs)
         self.progress_tracker = progress_tracker
         self.left_title = self.title
+        #: The left title to use when the panel is in the box above (see `ConsoleReporter.embedded_width`)
+        self.embedded_title = self.title
         #: Width of the longest text of the times so far: the text is not shorter than that later, so that it does not
         #: move or flicker while the digits change or the expected time appears and goes
         self.times_width = 0
@@ -552,7 +557,7 @@ class _TimedPanel(rich.panel.Panel):
     def timed_title(self, width: int) -> rich.text.Text:
         """The title for a panel `width` characters wide: the left title and the elapsed time, with a line between."""
         tracker = self.progress_tracker
-        left = rich.text.Text.from_markup(self.left_title)
+        left = rich.text.Text.from_markup(self.embedded_title if tracker.embedded_width is not None else self.left_title)
         times = tracker.row_progress_bar
         text = f"{times.seconds_to_time_str(tracker.progress.elapsed, markup=False)} {TIME_ICON}"
         remaining = tracker.row_task.time_remaining
@@ -628,8 +633,8 @@ def fitted_width(label: str) -> int:
 #: Characters of the plot of the speed (a line of blocks of eight heights, one sample per character) and of its text,
 #: `12.35 rows/s` (the unit says what it is)
 SPEED_PLOT_WIDTH = 14
-#: The heights of the line of the plot, from the lowest
-PLOT_LEVELS = "▁▂▃▄▅▆▇█"
+#: The heights of the line of the plot, from the lowest: thin horizontal lines, without fill
+PLOT_LEVELS = "⎽⎼─⎻⎺"
 SPEED_VALUE_WIDTH = 12
 SPEED_TEXT_WIDTH = SPEED_VALUE_WIDTH
 #: Panel widths from which the speed has its text and the plot after it
@@ -654,7 +659,7 @@ def speed_text(speed: float | None) -> str:
 
 
 def speed_plot(values: Sequence[float], top: float, width: int = SPEED_PLOT_WIDTH) -> str:
-    """A line of `width` characters of eight heights that follows `values` (the rows per second, in equal periods, at
+    """A line of `width` characters of five heights (a thin line, no fill) that follows `values` (the rows per second, in equal periods, at
     most `width` of them): the higher the line, the faster, up to `top` at the top. Blank if there are no values."""
     if not values or not top:
         return " " * width
@@ -869,32 +874,35 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
     if progress.nodes:
         machines = [dict(name=node["name"], head=node.get("head"), cpus=node.get("cpus"), state=node.get("state"),
                          running=max(0, (node.get("running") or 0) - (node.get("waiting") or 0)),
-                         waiting=node.get("waiting") or 0,
+                         waiting=node.get("waiting") or 0, total_cpus=node.get("total_cpus") or node.get("cpus"),
                          usage=dict(node.get("usage") or {}, cpu=node.get("cpu")), reserved=node.get("reserved"),
                          ram_scale=None) for node in progress.nodes]
     else:
         machines = [dict(name=socket.gethostname(), head=True, cpus=progress.max_jobs, state="joined",
-                         running=progress.running_jobs, waiting=progress.waiting_rows, usage=progress.host_usage(),
+                         running=progress.running_jobs, waiting=progress.waiting_rows,
+                         total_cpus=max(os.cpu_count() or 1, progress.max_jobs or 0), usage=progress.host_usage(),
                          reserved=progress.reserved,
                          ram_scale=progress.ram_scale)]
 
-    most = max([machine["cpus"] or 0 for machine in machines] + [1])
+    most = max([machine["total_cpus"] or machine["cpus"] or 0 for machine in machines] + [1])
 
     def bars_of(machine: Mapping[str, Any]) -> Callable[[int], str]:
         def bars(width: int) -> str:
-            # the workers of the machine as blocks, one per CPU (the same scale in all the machines, as in the table), with
-            # their count, and after them the bars of the resources, in the rest of the line
+            # all the CPUs of the machine together, as blocks (the same scale in all the machines, as in the table): the
+            # ones in use filled, the ones that may be used but are not outlined, and the ones that the limit leaves out
+            # dim; after them the label, and the bars of the resources in the rest of the line
             cpus, digits = machine["cpus"] or 0, len(str(most))
+            total = max(cpus, machine["total_cpus"] or 0)
             per_char = max(1, math.ceil(most / max(1, min(MACHINE_BLOCKS_MAX_WIDTH, width // 3))))
             blocks = math.ceil(most / per_char)
-            taken = blocks + 1 + 2 * digits + 1 + 2
+            label = f"workers {machine['running']}/{cpus}".ljust(len("workers ") + 2 * digits + 1)
+            taken = blocks + 1 + len(label) + 2
             if width - taken < 24:  # the line is too narrow for the bars after the blocks
                 return host_line(reporter, None, machine["running"], cpus, machine["usage"], width,
                                  reserved=machine["reserved"], ram_scale=machine["ram_scale"], bars=RESOURCE_BARS)
             style = reporter.style_text_unit
-            workers = job_blocks(reporter, machine["running"], cpus, per_char, machine["waiting"]) \
-                + " " * (blocks - math.ceil(cpus / per_char)) \
-                + f" [{style}]{machine['running']:>{digits}}/{cpus:<{digits}}[/{style}]"
+            workers = worker_blocks(reporter, machine["running"], cpus, total, per_char, machine["waiting"]) \
+                + " " * (blocks - math.ceil(total / per_char)) + f" [{style}]{label}[/{style}]"
             return workers + "  " + host_line(reporter, None, machine["running"], cpus, machine["usage"], width - taken,
                                               reserved=machine["reserved"], ram_scale=machine["ram_scale"],
                                               bars=RESOURCE_BARS)
@@ -938,7 +946,7 @@ class _ConfigurationAbove:
             nodes = machine_nodes(reporter)
             settings.last_nodes[:] = [{key: value for key, value in node.items() if key != "bars"} for node in nodes]
             data = dict(kind="startup", settings=settings.current_dict(), stages=plan.stage_plan(),
-                        project_path=plan.project_path(),
+                        project_path=plan.project_path(), scroll=True,
                         steps=_with_remaining(enb._console.steps.steps(), reporter), nodes=nodes)
 
             def progress(width: int) -> rich.console.RenderableType:
@@ -1064,6 +1072,35 @@ def job_blocks(tracker: ConsoleReporter, running: int, allowed: int, per_char: i
     return "".join(f"[{style}]{glyph}[/{style}]" for glyph, style in glyphs)
 
 
+#: The CPUs that the limit leaves out and the ones that may be used but are not
+BLOCK_LIMITED, BLOCK_UNUSED = "▫", "□"
+#: Color of the CPUs that the limit leaves out
+BLOCK_LIMITED_STYLE = "#5a5a5a dim"
+
+
+def worker_blocks(tracker: ConsoleReporter, running: int, allowed: int, total: int, per_char: int = 1,
+                  waiting: int = 0) -> str:
+    """The markup of all the CPUs (`total`) of a machine as blocks: filled the ones that are running, outlined the ones that
+    may run (`allowed`) but are not, dim the ones that the limit leaves out. As in `job_blocks`, `per_char` CPUs can
+    share a character, drawn as a column as high as the share of them that run; if none runs, as outlined if some may
+    run, else dim."""
+    used, wait = tracker.style_bar_complete, "#e6c15c"
+    glyphs = []
+    for start in range(0, max(total, allowed), per_char):
+        members = min(per_char, max(total, allowed) - start)
+        active = max(0, min(members, running - start))
+        if active:
+            glyphs.append((BLOCK_LEVELS[round(len(BLOCK_LEVELS) * active / members) - 1] if per_char > 1
+                           else BLOCK_RUNNING, used))
+        elif waiting and start < running + waiting:
+            glyphs.append((BLOCK_WAITING, wait))
+        elif start < allowed:
+            glyphs.append((BLOCK_UNUSED, used.split()[0]))
+        else:
+            glyphs.append((BLOCK_LIMITED, BLOCK_LIMITED_STYLE))
+    return "".join(f"[{style}]{glyph}[/{style}]" for glyph, style in glyphs)
+
+
 def blocks_per_char(tracker: ConsoleReporter, room: int) -> int:
     """How many CPUs share a character in the blocks of the jobs so that the machine with the most CPUs fits in `room`
     characters: the same for all the lines of the box."""
@@ -1155,7 +1192,7 @@ def batch_label(progress: reporting.TableProgress) -> str:
     seconds = progress.next_save_seconds
     if progress.batch_rows is None:
         return " - "
-    return " " if seconds is None else f" Save {format_duration(seconds)} "
+    return " " if seconds is None else f" Save in {_short_wait(seconds)} "
 
 
 class _RowProgressBar(_ProgressTextColumn):
@@ -1189,14 +1226,14 @@ class _RowProgressBar(_ProgressTextColumn):
 
 
 #: Width of the bar of the batch: that of the bars of the disk and swap of the lines of the hosts, which it is over
-BATCH_BAR_WIDTH = fitted_width(f" Disk: {WIDEST_FIGURE} ") + FITTED_EXTRA_WIDTH
+BATCH_BAR_WIDTH = fitted_width(f" Disk: {WIDEST_FIGURE} ") + FITTED_EXTRA_WIDTH + 2
 #: Narrowest panel (characters) that has the bar of the batch
 BATCH_BAR_MIN_PANEL_WIDTH = 70
 
 
 class _BatchBarColumn(_ProgressTextColumn):
     """The small bar of its own at the end of the line of the rows, over the last bar of the lines of the hosts, after a
-    space that sets it apart from the bar of the rows: the text is the time until the results are stored (`Save 4m12s`), or what the table is doing instead if it is not computing rows (saving, loading, ...), and the filled part
+    space that sets it apart from the bar of the rows: the text is the time until the results are stored (`Save in 4m12s`), or what the table is doing instead if it is not computing rows (saving, loading, ...), and the filled part
     is the fraction of that time that has elapsed since the last store."""
 
     def __init__(self, progress_tracker: ConsoleReporter) -> None:
