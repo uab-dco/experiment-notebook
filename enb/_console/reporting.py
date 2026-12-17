@@ -139,6 +139,8 @@ class ProgressSnapshot:
     batch_rows: Optional[int] = None
     batch_done: int = 0
     next_save_seconds: Optional[float] = None
+    #: Seconds between stores (None or 0: not periodic)
+    save_period: Optional[float] = None
     #: With ray, rows that wait until the memory of their node allows them to start (not among the running jobs)
     waiting_rows: int = 0
 
@@ -873,7 +875,8 @@ class TableProgress:
             elapsed_seconds=self.elapsed, finished=self.finished, ram_scale=self.ram_scale,
             reserved=self.reserved, usage=self.host_usage(), nodes=[dict(node) for node in self.nodes],
             summary=self.summary, node_rows=self.node_rows, stored_rows=self.stored_rows,
-            batch_rows=self.batch_rows, batch_done=self.batch_done, next_save_seconds=self.next_save_seconds)
+            batch_rows=self.batch_rows, batch_done=self.batch_done, next_save_seconds=self.next_save_seconds,
+            save_period=self.save_period)
 
 
 # ---------------------------------------------------------------------------------------------------------------------

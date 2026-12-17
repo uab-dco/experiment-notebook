@@ -586,13 +586,17 @@ class TestPanelColumns(unittest.TestCase):
             self.assertEqual(180.0, model.next_save_seconds)
             snapshot = model.snapshot()
             self.assertEqual((400, 100, 180.0), (snapshot.batch_rows, snapshot.batch_done, snapshot.next_save_seconds))
-            # a mark where the save is expected at the current speed: 100 + 1.5 * 180 = 370 of 400 (not under the label)
-            with mock.patch.object(type(model), "speed", new_callable=mock.PropertyMock, return_value=1.5):
-                bar = enb._console.progress._BatchBarColumn(tracker).get_render_str(80)
-                self.assertIn(enb._console.progress.ConsoleReporter.style_bar_save_mark, bar)
-            with mock.patch.object(type(model), "speed", new_callable=mock.PropertyMock, return_value=5.0):  # 1000: done
-                bar = enb._console.progress._BatchBarColumn(tracker).get_render_str(80)
-                self.assertNotIn(enb._console.progress.ConsoleReporter.style_bar_save_mark, bar)
+            # the filled part is the time that has passed since the last store: 120 s of 300 s are 40% of 80 characters
+            style = enb._console.progress.ConsoleReporter.style_bar_batch
+            bar = enb._console.progress._BatchBarColumn(tracker).get_render_str(80)
+            self.assertEqual(32, bar.count(f"[{style}]━"))
+            self.assertIn(" save in 3m00s ", plain(bar))
+            clock[0] = 100.0
+            self.assertEqual(0, enb._console.progress._BatchBarColumn(tracker).get_render_str(80).count(f"[{style}]━"))
+            clock[0] = 400.0  # overdue: all of it
+            self.assertEqual(80 - len(enb._console.progress.batch_label(model)),
+                             enb._console.progress._BatchBarColumn(tracker).get_render_str(80).count(f"[{style}]━"))
+            clock[0] = 220.0
             # the store resets the time, and the end of the batch the batch
             with model.activity("saving"):
                 clock[0] = 230.0

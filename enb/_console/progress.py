@@ -113,6 +113,8 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
     style_bar_save_mark = "#e6c15c bold"
     # Fill of the batch bar while the table is doing something else than computing rows (saving, loading, ...)
     style_bar_status = "#3f7fff bold"
+    #: The time elapsed of the period until the next store, in the bar of the batch
+    style_bar_batch = "#e6c15c"
     style_bar_track = "#5a5a5a"
     # Style for the bar once the task is finished
     style_bar_finished = "#f3ac05"
@@ -984,36 +986,33 @@ BATCH_BAR_MIN_PANEL_WIDTH = 70
 
 
 class _BatchBarColumn(_ProgressTextColumn):
-    """The small bar at the end of the line of the rows, over the last bar of the lines of the hosts: how much of the
-    batch (chunk) that is computed is done, with the time until its results are stored (`save in 4m12s`), or what the
-    table is doing instead if it is not computing rows (saving, loading, ...). A `|` marks where, at the current speed,
-    the results will be stored, if it is not under the text."""
+    """The small bar of its own at the end of the line of the rows, over the last bar of the lines of the hosts, after a
+    space that sets it apart from the bar of the rows: the text is the time until the results are stored (`save in
+    4m12s`), or what the table is doing instead if it is not computing rows (saving, loading, ...), and the filled part
+    is the fraction of that time that has elapsed since the last store."""
 
     def __init__(self, progress_tracker: ConsoleReporter) -> None:
-        super().__init__(progress_tracker, BATCH_BAR_WIDTH, table_column=rich.table.Column(no_wrap=True))
+        super().__init__(progress_tracker, BATCH_BAR_WIDTH + 1, table_column=rich.table.Column(no_wrap=True))
 
     def render(self, task: rich.progress.Task) -> rich.text.Text:
         if self.progress_tracker.console.width < BATCH_BAR_MIN_PANEL_WIDTH:
             return rich.text.Text("")
-        return rich.progress.Text.from_markup(self.get_render_str())
+        return rich.progress.Text.from_markup(" " + self.get_render_str())
 
     def get_render_str(self, width: int | None = None) -> str:
         tracker = self.progress_tracker
         progress = tracker.progress
         width = width or BATCH_BAR_WIDTH
-        rows, done = progress.batch_rows, progress.batch_done
-        filled = 0 if not rows else min(width, round(width * done / rows))
-        if done and rows:
-            filled = max(1, filled)
-        mark = None
-        seconds, speed = progress.next_save_seconds, progress.speed
-        if rows and seconds is not None and speed and progress.status is None:
-            expected = (done + speed * seconds) / rows  # fraction of the batch done when the results are stored
-            if expected < 1:
-                mark = min(width - 1, max(filled, round(width * expected)))
+        seconds, period = progress.next_save_seconds, getattr(progress, "save_period", None)
+        filled = 0
+        if progress.batch_rows is not None and seconds is not None and period:
+            elapsed = min(1.0, max(0.0, 1 - seconds / period))  # the part of the time until the store that has passed
+            filled = min(width, round(width * elapsed))
+            if elapsed > 0:
+                filled = max(1, filled)
         label = batch_label(progress)
-        style = tracker.style_bar_complete if progress.status is None else tracker.style_bar_status
-        return labeled_bar(tracker, width, filled, label, style, mark=mark)
+        style = tracker.style_bar_batch if progress.status is None else tracker.style_bar_status
+        return labeled_bar(tracker, width, filled, label, style)
 
 
 #: Color of the state of a node that is not as it should, in its note
