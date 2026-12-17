@@ -46,6 +46,7 @@ class TestClusterCsv(unittest.TestCase):
         self.assertEqual(2, len(nodes))
         self.assertEqual(enb.parallel._cluster.ClusterNode("node4", "192.0.2.2", "192.0.2.1", "podman", None, 8, detect_engine=True),
                          nodes[0])
+        self.assertEqual("build", nodes[0].image_source)
         self.assertEqual("docker", nodes[1].engine)
         self.assertFalse(nodes[1].detect_engine)
         self.assertEqual("registry/x:1", nodes[1].image)
@@ -241,25 +242,25 @@ class TestEngineDetection(unittest.TestCase):
             return enb.parallel._cluster.check_node(node)
 
     def test_podman_is_the_default(self):
-        node = enb.parallel._cluster.ClusterNode("node4", "10.0.0.2", "10.0.0.1", detect_engine=True)
+        node = enb.parallel._cluster.ClusterNode("node4", "10.0.0.2", "10.0.0.1", detect_engine=True, image_source="send")
         self.assertEqual("podman", self.check(node, failing=[]).engine)
 
     def test_docker_when_there_is_no_podman(self):
-        node = enb.parallel._cluster.ClusterNode("node4", "10.0.0.2", "10.0.0.1", detect_engine=True)
+        node = enb.parallel._cluster.ClusterNode("node4", "10.0.0.2", "10.0.0.1", detect_engine=True, image_source="send")
         checked = self.check(node, failing=["podman"])
         self.assertEqual(("docker", False), (checked.engine, checked.detect_engine))
 
     def test_neither_is_an_error_and_a_given_engine_is_not_replaced(self):
-        node = enb.parallel._cluster.ClusterNode("node4", "10.0.0.2", "10.0.0.1", detect_engine=True)
+        node = enb.parallel._cluster.ClusterNode("node4", "10.0.0.2", "10.0.0.1", detect_engine=True, image_source="send")
         with self.assertRaisesRegex(RuntimeError, "Neither podman nor docker"):
             self.check(node, failing=["podman", "docker"])
-        node = enb.parallel._cluster.ClusterNode("node4", "10.0.0.2", "10.0.0.1", engine="docker")
+        node = enb.parallel._cluster.ClusterNode("node4", "10.0.0.2", "10.0.0.1", engine="docker", image_source="send")
         with self.assertRaisesRegex(RuntimeError, "docker cannot be run"):
             self.check(node, failing=["docker"])
 
 
 class TestPortsAndFirewall(unittest.TestCase):
-    NODES = [enb.parallel._cluster.ClusterNode("node4", "192.0.2.2", "192.0.2.1")]
+    NODES = [enb.parallel._cluster.ClusterNode("node4", "192.0.2.2", "192.0.2.1", image_source="send")]
 
     def test_reserved_ports(self):
         enb.parallel._cluster.check_ray_ports(11000, 1000)
@@ -318,7 +319,7 @@ class TestCluster(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.project = os.path.join(self.tmp.name, "my proj")
         os.makedirs(self.project)
-        self.node = enb.parallel._cluster.ClusterNode("node4", "192.0.2.2", "192.0.2.1", cpu_limit=4)
+        self.node = enb.parallel._cluster.ClusterNode("node4", "192.0.2.2", "192.0.2.1", cpu_limit=4, image_source="send")
         self.recorder = Recorder()
         patcher = mock.patch.object(enb.parallel._cluster, "run", self.recorder)
         patcher.start()
@@ -697,7 +698,7 @@ class TestRayDisk(unittest.TestCase):
         self.assertIn(f"--object-store-memory {2 * 2 ** 30}", command)
         for absent in ("--temp-dir", "--object-store-memory"):
             self.assertNotIn(absent, enb.parallel._ray.head_start_command(11000, 1000))
-        node = enb.parallel._cluster.ClusterNode("node4", "192.0.2.2", "192.0.2.1")
+        node = enb.parallel._cluster.ClusterNode("node4", "192.0.2.2", "192.0.2.1", image_source="send")
         self.assertIn(f"--object-store-memory={4 * 2 ** 30}",
                       enb.parallel._cluster.node_start_command(node, "img", "/p", 11000, 1000, object_store_gb=4))
         self.assertNotIn("--object-store-memory", enb.parallel._cluster.node_start_command(node, "img", "/p", 11000, 1000))

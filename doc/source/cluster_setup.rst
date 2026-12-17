@@ -17,8 +17,8 @@ What it gives you
   are removed when it ends.
 - **Computers can come and go.** A node that is off at the start, is rebooted or loses the connection is joined again
   while the stage runs (see `Missing nodes`_), and the rows it was computing are computed again.
-- **Little manual setup of the nodes**: ``ssh``, a container engine and ``sshfs``. |enb| sends the container image
-  (or has the node build it, see `Building the image in the node`_), mounts the project folder and starts everything.
+- **Little manual setup of the nodes**: ``ssh``, a container engine and ``sshfs``. |enb| has each node build the container
+  image (or sends it, see `Building the image in the node`_), mounts the project folder and starts everything.
   The Python and the libraries of the nodes do not matter.
 - **There is only one project folder**, that of the head: the nodes mount it. Results are stored there as they would
   be after a run on one computer, and running again resumes it.
@@ -52,10 +52,10 @@ In each node:
 The nodes do **not** need |enb|, Python or a copy of the project: they run the same image as the head, and |enb|
 mounts the project folder of the head, read and write, with ``sshfs`` in ``~/.config/enb/mounts/<project path>/`` of
 the node, which the container sees as ``/work``, as in the head. The head starts that connection, so the node does not
-need to be able to ``ssh`` to the head. If the node does not have the image (or has another version of it), |enb|
-sends it with ``<engine> save | ssh <address> <engine> load``; the image it replaces is removed. If the ``image``
-column names an image, that image of the node is used instead and nothing is sent. A node can also build the image
-itself (see `Building the image in the node`_).
+need to be able to ``ssh`` to the head. If the node does not have the image (or has another version of it), it builds
+it itself (see `Building the image in the node`_). With ``send`` in the ``image_source`` column, |enb| sends it instead
+with ``<engine> save | ssh <address> <engine> load``; the image it replaces is removed. If the ``image`` column names
+an image, that image of the node is used instead and nothing is built nor sent.
 
 The cluster CSV
 ---------------
@@ -96,8 +96,9 @@ that you can start the run from any of them. Lines starting with ``#`` are comme
      - Optional. ``podman`` or ``docker``, the container engine of the node. Empty: the podman of the node, or its
        docker if it has no podman.
    * - ``image_source``
-     - Optional. How the node gets the project image. ``send`` or empty: the head sends its own.
-       ``build``: the node builds it (see `Building the image in the node`_). It cannot be combined with ``image``.
+     - Optional. How the node gets the project image. ``build`` or empty: the node builds it (see `Building the image
+       in the node`_). ``send``: the head sends its own. With ``image``, nothing is built nor sent, and ``build`` cannot
+       be written.
    * - ``ram_floor``
      - Optional. The fraction of the RAM of that computer (the head too) that is kept free: at least 0 and less than
        1, e.g. ``0.15``. One more row only starts there while that much stays available, also if ``ram_fraction`` is 0
@@ -151,15 +152,15 @@ level, see :doc:`command_line_interface`).
 What happens
 ++++++++++++
 
-1. After the image is built, and before the first stage, |enb| checks every node: it connects to it, sends the image
-   (or has the node build it),
+1. After the image is built, and before the first stage, |enb| checks every node: it connects to it, has the node build the image
+   (or sends it),
    mounts the project, looks for the data it needs and starts a container that reads the project and reaches the head.
    A node that does not answer (off, unreachable) is left out for the moment and the run starts without it. A node
    that answers but is set up wrong (``ssh`` refuses the connection, there is no container engine or ``sshfs``, the
    image cannot be sent, the project cannot be mounted, needed data is missing, the head cannot be reached...) **stops
    the run before the first stage**, with a message that tells what is wrong.
 2. The stage starts in a container of the head, with host networking, which is the ray head.
-3. At the same time, and for every node on its own, |enb| sends the image if needed, mounts the project and, when the
+3. At the same time, and for every node on its own, |enb| has the node build the image if needed (or sends it), mounts the project and, when the
    head accepts connections, starts the same image, with host networking, in a container of the node
    (``ray start --address <head ip>:<ray port>``). Before computing rows, the head waits for the nodes that are being
    set up (up to 5 minutes; a node that does not answer is only waited for a few seconds) and shows the nodes and CPUs
@@ -291,15 +292,16 @@ anymore: delete them by hand if you wish.
 Building the image in the node
 ------------------------------
 
-Sending the image from the head is the default. It needs nothing else from the node, but the whole image (often
-several GB) goes over the network whenever it changes. With ``build`` in the ``image_source`` column, the node builds
-the image with its own engine instead, and the head only sends what it is built from, typically a few tens of MB:
+Building the image in each node is the default (``build`` in the ``image_source`` column, or empty): the node builds
+the image with its own engine, and the head only sends what it is built from, typically a few tens of MB. The node
+needs internet access. With ``send``, the head sends its whole image (often several GB) over the network whenever it
+changes (and the node does not need internet access):
 
 .. code-block:: text
 
     address,node_ip,cpu_limit,image_source
     node1,10.0.0.1,8,
-    node2,10.0.0.2,16,build
+    node2,10.0.0.2,16,send
 
 Your ``dependencies.txt`` says which packages you need, and the head decides their versions: the node does not
 resolve them again. After building its own image, the head reads from it the versions of Python and of all the

@@ -11,8 +11,9 @@ of that node (podman, rootless, or docker). This module does the work of the hos
   ``ssh <address> true`` work without any interaction),
 - before the first stage, it checks every node (see :meth:`Cluster.check_nodes`): one that does not answer is left
   out for the moment, one that answers but is set up wrong stops the run,
-- it sends the image (``<engine> save | ssh <address> <engine> load``) if the node does not have it already, or,
-  for the nodes that build it themselves, sends what the image is built from (see :mod:`enb.parallel._node_build`),
+- it sends what the image is built from, for the nodes that build it themselves (the default; see
+  :mod:`enb.parallel._node_build`), or sends the image (``<engine> save | ssh <address> <engine> load``) if the node does
+  not have it already, with ``image_source`` ``send``,
 - it mounts the project folder of the head, read and write, with sshfs in
   ``~/.config/enb/mounts/<project path with '-' as separator>/`` of the node, which is mounted as ``/work`` in the
   container of the node, just as in the head (see :class:`ProjectMount`; the host starts it, so the node needs no ssh
@@ -41,8 +42,10 @@ The cluster CSV is the same file in every node of the cluster. It has one row pe
   less than 1: one more row only starts there while that is so (see enb.tables._ram_gate). With a value, the rows of
   the machine are held back even if `ram_fraction` is 0 (not with `ram_gate` False). Empty: what the options say.
 - ``image`` (optional): an image of the node to use instead of the project image, which then is not sent.
-- ``image_source`` (optional): how the node gets the project image. ``send`` (the default): the head sends its own.
-  ``build``: the node builds it, with the versions of the head's (see :mod:`enb.parallel._node_build`).
+- ``image_source`` (optional): how the node gets the project image. ``build`` (the default): the node builds it, with
+  the versions of the head's (see :mod:`enb.parallel._node_build`), unless it already has the image built from the same
+  inputs. ``send``: the head sends its own image, unless the node has one with the same id. With ``image``, nothing is
+  built nor sent.
 - ``engine`` (optional): the container engine of the node. By default, podman if the node has it and else docker.
 
 A file in the former format (one row per remote node, with the columns ``head_ip``, ``node_interface`` and
@@ -84,8 +87,8 @@ if TYPE_CHECKING:
 
 REQUIRED_COLUMNS = ("address", "node_ip")
 OPTIONAL_COLUMNS = ("engine", "image", "image_source", "cpu_limit", "datasets", "ram_floor")
-#: The values of the image_source column, the default first
-IMAGE_SOURCES = ("send", "build")
+#: The values of the image_source column, the default first (with an image given for the node, nothing is built or sent)
+IMAGE_SOURCES = ("build", "send")
 #: The columns that only the former format (one row per remote node, the head not included) had
 FORMER_FORMAT_COLUMNS = ("head_ip", "node_interface", "head_interface")
 DEFAULT_NODE_ENGINE = "podman"
@@ -186,7 +189,7 @@ class ClusterNode:
     datasets: str = ".*"
     #: If True, the engine is the one the node has (podman, else docker), looked for when the node is prepared
     detect_engine: bool = False
-    #: One of IMAGE_SOURCES: the node is sent the image of the head, or builds it
+    #: One of IMAGE_SOURCES: the node builds the image, or is sent the image of the head
     image_source: str = IMAGE_SOURCES[0]
     #: Fraction of the RAM of the machine that its rows keep free (see enb.tables._ram_gate), or None: what the options say
     ram_floor: float | None = None
@@ -283,7 +286,8 @@ def _node_from_row(path: str, row: Mapping[str, str], columns: Iterable[str], he
     values["detect_engine"] = not values.get("engine")
     values["engine"] = values.get("engine") or DEFAULT_NODE_ENGINE
     values["image"] = values.get("image") or None
-    values["image_source"] = values.get("image_source", "").lower() or IMAGE_SOURCES[0]
+    # With an image of its own, a node neither builds nor is sent anything
+    values["image_source"] = values.get("image_source", "").lower() or ("send" if values["image"] else IMAGE_SOURCES[0])
     if values["image_source"] not in IMAGE_SOURCES:
         raise ValueError(f"Invalid image_source in the cluster file {path} (row {values['address']}): "
                          f"{values['image_source']!r}. It is {' or '.join(IMAGE_SOURCES)}, or empty.")
@@ -576,8 +580,8 @@ def ensure_image(node: ClusterNode, local_engine: str, image: str,
                  node_build: enb.parallel._node_build.NodeBuild | None = None,
                  log: Callable[[str], None] | None = None) -> bool:
     """Make sure the node has the project image, sending it from the host (`<engine> save | ssh <engine> load`)
-    unless the node has one with the same id; a node with image_source=build builds it instead, from what node_build
-    gives. Nothing is done if the CSV selects an image for the node. Return True if the image of the node changed.
+    unless the node has one with the same id; a node with image_source=build (the default) builds it instead, from what
+    node_build gives. Nothing is done if the CSV selects an image for the node. Return True if the image of the node changed.
     `log` tells what is being done (by default, only at the debug level: nothing is printed while a stage runs)."""
     if node.image:
         return False

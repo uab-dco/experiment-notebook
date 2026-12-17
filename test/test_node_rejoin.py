@@ -119,7 +119,7 @@ class LinkTest(unittest.TestCase):
             patcher = mock.patch.object(enb.logger, name, side_effect=lambda *a, **k: self.printed.append(a))
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.node = cluster_module.ClusterNode("node4", "192.0.2.2", "192.0.2.1")
+        self.node = cluster_module.ClusterNode("node4", "192.0.2.2", "192.0.2.1", image_source="send")
 
     def make(self, rejoin_seconds=60, node=None, **kwargs):
         remote_cluster = cluster_module.Cluster([node or self.node], "podman", "img", self.project, 11000, 1000,
@@ -470,19 +470,19 @@ class TestLinkedPaths(LinkTest):
             os.makedirs(os.path.join(self.project, "datasets"))
             os.symlink(os.path.join(outside, "big"), os.path.join(self.project, "datasets", "big"))
             mounts = [(os.path.join(outside, "big"), "/x/big")]
-            node = cluster_module.ClusterNode("node4", "192.0.2.2", "192.0.2.1", datasets="other")
+            node = cluster_module.ClusterNode("node4", "192.0.2.2", "192.0.2.1", datasets="other", image_source="send")
             self.assertEqual([], self.make(node=node, mounts=mounts).node_volumes(node))
-            node = cluster_module.ClusterNode("node4", "192.0.2.2", "192.0.2.1", datasets="big")
+            node = cluster_module.ClusterNode("node4", "192.0.2.2", "192.0.2.1", datasets="big", image_source="send")
             with self.assertRaisesRegex(RuntimeError, "is not in node4"):
                 self.make(node=node, mounts=mounts).node_volumes(node)
             # not a part of the dataset (e.g., a folder of binaries): always needed
-            node = cluster_module.ClusterNode("node4", "192.0.2.2", "192.0.2.1", datasets="other")
+            node = cluster_module.ClusterNode("node4", "192.0.2.2", "192.0.2.1", datasets="other", image_source="send")
             with self.assertRaisesRegex(RuntimeError, "is not in node4"):
                 self.make(node=node, mounts=[(os.path.join(outside, "other"), "/x/bin")]).node_volumes(node)
 
 
 class TestProjectMount(unittest.TestCase):
-    NODE = cluster_module.ClusterNode("node4", "192.0.2.2", "192.0.2.1")
+    NODE = cluster_module.ClusterNode("node4", "192.0.2.2", "192.0.2.1", image_source="send")
 
     def test_the_two_processes_are_connected_to_each_other(self):
         mount = cluster_module.ProjectMount(["sh", "-c", "echo to-client; read x; echo got $x >&2; sleep 30"],

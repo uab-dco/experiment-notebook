@@ -1,8 +1,9 @@
 # One row per node, the head (the computer that runs `enb run`) included. The same file is used in every node.
 # address: what is passed to ssh (e.g., a Host alias of ~/.ssh/config), not used in the row of the head.
 # node_ip: the address of the node, at which the other nodes reach it. The head is the row whose node_ip is an address of this computer.
-# Optional columns: cpu_limit, datasets, image, engine, image_source (send, the default: the head sends its image
-# to the node; build: the node builds it itself, with the same versions; it needs internet access).
+# Optional columns: cpu_limit, datasets, image, engine, image_source (build, the default: the node builds the
+# image itself, with the same versions as the head's, unless it has it already; it needs internet access. send: the head
+# sends its image to the node).
 # ram_floor: fraction of the RAM of that machine (the head too) that is kept free, e.g. 0.15: rows wait while less is
 # available, also with ram_fraction 0 (not with ram_gate False). Empty: what the options say.
 address,node_ip,cpu_limit,ram_floor

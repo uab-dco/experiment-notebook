@@ -3,6 +3,8 @@
 
 # Current development version v2.0.0-dev
 
+- **Change (cluster nodes build the image by default):** the `image_source` column of the cluster CSV is now `build` when it is empty: each node builds the image with its own engine (it needs internet access, and nothing is built again while the inputs do not change), so a row without the column never sends the image. Write `send` in that column for the nodes that the head should send its image to (before, that was the default). A node with its own `image` still gets neither.
+
 - **Fixed (`enb touch`, `enb run`, `enb report`):** the number after the point of a stage is a whole number, so `s4.10_*.py` now comes after `s4.9_*.py` (it used to be read as 4.1 and came before). A selector such as `4.10` or `4.2-4.10` follows the same rule.
 
 - **Fix (progress panel):** the estimated remaining time no longer disappears when rows take longer than 30 s: it is estimated over a period that stretches with the longest wait for a row so far. Slow speeds are shown as time per row instead of `0.00 rows/s`. The speed stays in the rows bar, with a tiny plot of it over the run after the jobs bar, and the remaining time next to the elapsed one, in the corner of the box.

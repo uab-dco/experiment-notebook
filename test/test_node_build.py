@@ -155,11 +155,12 @@ class TestColumn(unittest.TestCase):
             return enb.parallel._cluster.read_cluster_csv(path, ["10.0.0.1"])
 
     def test_values(self):
-        nodes = self.read("a,10.0.0.2,,\nb,10.0.0.3,Build,\nc,10.0.0.4,send,reg/x:1\n")
-        self.assertEqual(["send", "build", "send"], [n.image_source for n in nodes])
+        nodes = self.read("a,10.0.0.2,,\nb,10.0.0.3,Build,\nc,10.0.0.4,send,reg/x:1\nd,10.0.0.5,,reg/x:1\ne,10.0.0.6,SEND,\n")
+        # build is the default; a node with an image of its own is neither built for nor sent anything
+        self.assertEqual(["build", "build", "send", "send", "send"], [n.image_source for n in nodes])
         with tempfile.TemporaryDirectory() as tmp:
             path = write(tmp, "c.csv", "address,node_ip\nhead,10.0.0.1\na,10.0.0.2\n")
-            self.assertEqual("send", enb.parallel._cluster.read_cluster_csv(path, ["10.0.0.1"])[0].image_source)
+            self.assertEqual("build", enb.parallel._cluster.read_cluster_csv(path, ["10.0.0.1"])[0].image_source)
 
     def test_invalid(self):
         with self.assertRaisesRegex(ValueError, "Invalid image_source.*row a.*'pull'"):
@@ -275,7 +276,7 @@ class TestBuildInNode(NodeBuildTest):
         self.assertEqual(("joined", 2), (link.state, self.engines.builds))
 
     def test_each_node_as_its_row_says(self):
-        other = enb.parallel._cluster.ClusterNode("node5", "192.0.2.3", "192.0.2.1")
+        other = enb.parallel._cluster.ClusterNode("node5", "192.0.2.3", "192.0.2.1", image_source="send")
         cluster = self.cluster(self.node, other)
         with mock.patch.object(enb.logger, "verbose") as verbose:
             for link in cluster.create_links():
