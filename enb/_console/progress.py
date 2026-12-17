@@ -956,7 +956,7 @@ def batch_label(progress: reporting.TableProgress) -> str:
     seconds = progress.next_save_seconds
     if progress.batch_rows is None:
         return " - "
-    return " " if seconds is None else f" save in {format_duration(seconds)} "
+    return " " if seconds is None else f" Save {format_duration(seconds)} "
 
 
 class _RowProgressBar(_ProgressTextColumn):
@@ -997,8 +997,7 @@ BATCH_BAR_MIN_PANEL_WIDTH = 70
 
 class _BatchBarColumn(_ProgressTextColumn):
     """The small bar of its own at the end of the line of the rows, over the last bar of the lines of the hosts, after a
-    space that sets it apart from the bar of the rows: the text is the time until the results are stored (`save in
-    4m12s`), or what the table is doing instead if it is not computing rows (saving, loading, ...), and the filled part
+    space that sets it apart from the bar of the rows: the text is the time until the results are stored (`Save 4m12s`), or what the table is doing instead if it is not computing rows (saving, loading, ...), and the filled part
     is the fraction of that time that has elapsed since the last store."""
 
     def __init__(self, progress_tracker: ConsoleReporter) -> None:
@@ -1021,6 +1020,8 @@ class _BatchBarColumn(_ProgressTextColumn):
             if elapsed > 0:
                 filled = max(1, filled)
         label = batch_label(progress)
+        if len(label) > width - 2:  # a line of the bar is always left at each side of the label
+            label = label[:max(0, width - 3)].rstrip() + "…" if width > 3 else ""
         style = tracker.style_bar_batch if progress.status is None else tracker.style_bar_status
         return labeled_bar(tracker, width, filled, label, style)
 

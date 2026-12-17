@@ -6,6 +6,7 @@ __since__ = "2026/11/09"
 
 import types
 import unittest
+from unittest import mock
 
 import rich.console
 import rich.text
@@ -579,7 +580,7 @@ class TestPanelColumns(unittest.TestCase):
             self.assertEqual(" - ", enb._console.progress.batch_label(model))  # no batch yet
             model.start_chunk(400)
             self.assertEqual(0, model.batch_done)
-            self.assertEqual(" save in 5m00s ", enb._console.progress.batch_label(model))
+            self.assertEqual(" Save 5m00s ", enb._console.progress.batch_label(model))
             clock[0] = 220.0
             model.completed_rows = 100
             self.assertEqual(100, model.batch_done)
@@ -590,7 +591,7 @@ class TestPanelColumns(unittest.TestCase):
             style = enb._console.progress.ConsoleReporter.style_bar_batch
             bar = enb._console.progress._BatchBarColumn(tracker).get_render_str(80)
             self.assertEqual(32, bar.count(f"[{style}]━"))
-            self.assertIn(" save in 3m00s ", plain(bar))
+            self.assertIn(" Save 3m00s ", plain(bar))
             clock[0] = 100.0
             self.assertEqual(0, enb._console.progress._BatchBarColumn(tracker).get_render_str(80).count(f"[{style}]━"))
             clock[0] = 400.0  # overdue: all of it
@@ -608,10 +609,26 @@ class TestPanelColumns(unittest.TestCase):
             model.start_chunk(10)
             self.assertEqual(" ", enb._console.progress.batch_label(model))
 
+    def test_the_batch_label_always_has_a_line_at_each_side(self):
+        tracker = self.tracker(total=1000, completed=0, speed=2.0)
+        model = tracker.progress
+        model.save_period, model.last_saved_at = 300, 0.0
+        model.start_chunk(400)
+        model.next_save_seconds  # noqa
+        for width in (16, 12, 9):
+            text = plain(enb._console.progress._BatchBarColumn(tracker).get_render_str(width))
+            self.assertEqual(width, len(text), text)
+            self.assertNotIn(text[0], " ")  # a line of the bar, not the padding of the label
+            self.assertNotIn(text[-1], " ")
+        with mock.patch.object(type(model), "status", new_callable=mock.PropertyMock, return_value="saving the rows"):
+            text = plain(enb._console.progress._BatchBarColumn(tracker).get_render_str(16))
+            self.assertEqual(16, len(text))
+            self.assertTrue(text[0] in "─━" and text[-1] in "─━", text)
+
     def test_the_batch_bar_ends_the_line_of_the_rows_over_the_disk_bar(self):
         lines = TestBarsAreAligned().render(1, width=130)
         self.assertIn("Rows:", lines[1])
-        self.assertTrue(lines[1].rstrip(" │").endswith(("─", "━", " - ")) or "save in" in lines[1], lines[1])
+        self.assertTrue(lines[1].rstrip(" │").endswith(("─", "━", " - ")) or "Save " in lines[1], lines[1])
         self.assertEqual(len(lines[1]), len(lines[2]))
         disk = lines[2].index("Disk:") - 1
         self.assertGreaterEqual(len(lines[1]) - 2 - enb._console.progress.BATCH_BAR_WIDTH, disk - 4)
