@@ -48,6 +48,18 @@ class TestRunBox(RecorderCase):
         self.assertIn("does not answer", messages[0].text)
         self.assertIn("cluster · 3 machines", messages[0].text)
 
+    def test_what_enb_run_does_is_a_row_of_the_box(self):
+        recorder = self.recorder()
+        box = runbox.RunBox("s1_a")
+        box.shown = True
+        box.start()
+        box.say("the enb source in /x changed, updating the copy in /y")
+        box.say("starting s1_a in the container...")
+        box.finish()
+        text = [m for m in recorder.messages if m.data][0].text
+        self.assertIn("run        the enb source in /x changed", text)
+        self.assertIn("run        starting s1_a in the container...", text)
+
     def test_nothing_is_shown_without_the_verbosity(self):
         recorder = self.recorder()
         box = runbox.RunBox("s1_a")

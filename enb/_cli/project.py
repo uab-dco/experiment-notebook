@@ -259,7 +259,7 @@ def _write_enb_source_marker(run_dir: str, fingerprints: tuple[str, str]) -> Non
         marker.write("\n".join(fingerprints) + "\n")
 
 
-def refresh_enb_source(project_dir: str) -> bool:
+def refresh_enb_source(project_dir: str, notes: list[str] | None = None) -> bool:
     """If enb runs from a source tree (an editable or local install) and the container definition of the project
     already has a copy of it (run/enb_src), copy it again when the source changed since it was made, so that the
     image is rebuilt with the enb that is being run, not the one of the first `enb run`. Only a change in the
@@ -281,7 +281,11 @@ def refresh_enb_source(project_dir: str) -> bool:
         return False
     changed = len(stored) != 2 or fingerprints[1] != stored[1]
     if changed:
-        enb.logger.verbose(f"enb run: the enb source in {source_root} changed, updating the copy in {destination}")
+        text = f"the enb source in {source_root} changed, updating the copy in {destination}"
+        if notes is None:
+            enb.logger.verbose(f"enb run: {text}")
+        else:
+            notes.append(text)  # the box of `enb run` shows it
         _copy_enb_source(source_root, destination)
     _write_enb_source_marker(run_dir, fingerprints)
     return changed
@@ -1376,8 +1380,9 @@ def run_project(selector: str | None = None, project_dir: str = ".", engine: str
         enb.logger.error(f"No stage scripts (s<x.y>_*.py or stage<x.y>_*.py) found in {project_dir}")
         return 1
     created = create_container_definition(project_dir)
+    run_notes = []
     if not created:
-        refresh_enb_source(project_dir)
+        refresh_enb_source(project_dir, run_notes)
     found_engine = find_engine(engine)
     if created and not dry_run:
         discard_previous_build(found_engine, project_dir)
@@ -1415,8 +1420,12 @@ def run_project(selector: str | None = None, project_dir: str = ".", engine: str
                          _runbox.node_data(remote_cluster))
     if dry_run:
         box.shown = False
+        for note in run_notes:
+            enb.logger.verbose(f"enb run: {note}")
     else:
         box.start()
+        for note in run_notes:
+            box.say(note)
     stage_times = {}  # script -> seconds that it took, of the stages that finished
     run_started = time.time()
     try:
@@ -1446,9 +1455,9 @@ def run_project(selector: str | None = None, project_dir: str = ".", engine: str
                 enb.logger.debug(f"enb run: running {stage_names[index - 1]}")
                 if index == 1 and remote_cluster is not None and not _check_cluster(remote_cluster, box):
                     return 1
-                box.finish()  # from here on the stage writes to the terminal
                 # Between here and the first thing that the stage writes, the container starts and enb is imported
-                enb.logger.verbose(f"Starting {stage_names[index - 1]} in the container...")
+                box.say(f"starting {stage_names[index - 1]} in the container...")
+                box.finish()  # from here on the stage writes to the terminal
                 # The stage learns how long the previous ones took, and when it started
                 started = time.time()
                 command = [*command[:2], *timing_variables(stage_times, started, run_started), *command[2:]]

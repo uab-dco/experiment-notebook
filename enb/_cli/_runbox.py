@@ -126,6 +126,12 @@ class RunBox:
         if self._live is not None:
             self._live.update(boxes.box(self.data), refresh=True)
 
+    def say(self, text: str) -> None:
+        """Add a line about what `enb run` does (it is a row of the box; when a live box is cleared, it is logged)."""
+        self.data.setdefault("messages", []).append(text)
+        if self._live is not None:
+            self._live.update(boxes.box(self.data), refresh=True)
+
     def finish(self) -> None:
         """The box drawn in place is cleared (what it noted about machines that do not answer is logged as warnings).
         Where it was not drawn in place, it is printed now."""
@@ -134,6 +140,8 @@ class RunBox:
         self._finished = True
         if self._live is not None:
             self._live.stop()
+            for message in self.data.get("messages", []):
+                enb.logger.verbose(f"enb run: {message}")
             for node in self.data["nodes"]:
                 if node.get("note"):
                     enb.logger.warn(f"enb cluster: {node['name']} {node['note']}.")

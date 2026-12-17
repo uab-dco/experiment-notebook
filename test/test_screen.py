@@ -132,6 +132,25 @@ class TestScreen(unittest.TestCase):
         self.assertEqual(["Table Squares done in 4.8s (8 rows)", "Table Cubes failed after 500ms (2 rows)",
                           "Stage runs done in 2m05s (10 rows)"], lines)
 
+    def test_f1_shows_and_hides_the_shortcuts(self):
+        scr = screen.Screen()
+        console = rich.console.Console(file=io.StringIO(), force_terminal=False, width=100, height=30, color_system=None)
+
+        def frame():
+            console.file.seek(0)
+            console.file.truncate()
+            console.print(screen._ScreenView(scr), end="")
+            return console.file.getvalue()
+
+        self.assertNotIn("PgUp / PgDn", frame())
+        scr.on_key("f1")
+        shown = frame()
+        self.assertIn("PgUp / PgDn", shown)
+        self.assertIn("─ log ", shown)
+        self.assertEqual(30, len(shown.splitlines()))
+        scr.on_key("f1")
+        self.assertNotIn("PgUp / PgDn", frame())
+
     def test_the_reporter_of_a_table_uses_the_screen_only_where_it_is_wanted(self):
         self.assertFalse(screen.Screen.wanted())  # not under enb run, and not a terminal
         with mock.patch.dict(os.environ, {"ENB_STAGES": "s0_a.py"}), \

@@ -25,8 +25,11 @@ import time
 from typing import TYPE_CHECKING
 
 import rich.console
+import rich.box
 import rich.live
+import rich.panel
 import rich.segment
+import rich.table
 import rich.text
 
 import enb
@@ -45,6 +48,9 @@ MIN_LOG_ROWS = 6
 REFRESH_PER_SECOND = 4
 #: The keys that move the log: name -> (what, rows or None for all)
 SCROLL_KEYS = {"pageup": "back", "pagedown": "forward", "home": "start", "end": "end"}
+#: The shortcuts that the help shows (F1): (keys, what they do)
+SHORTCUTS = [("PgUp / PgDn", "scroll the log a page back / forward"), ("Home / End", "oldest line / follow the newest"),
+             ("F1", "show or hide this summary"), ("Ctrl-C", "stop the run")]
 #: Styles of the log lines by level, and of their time
 LEVEL_STYLES = {"error": "#ff5555", "core": "#ff5555", "warn": "#ff9f1c", "debug": "#707070", "info": "#8a8a8a"}
 TIME_STYLE = "#8a8a8a"
@@ -135,7 +141,7 @@ class LogArea:
         end = len(lines) - self.offset
         shown = lines[max(0, end - visible):end]
         title = rich.text.Text(f"─ log ", style=BORDER_STYLE)
-        hint = "PgUp/PgDn scroll · Home/End" if len(lines) > visible else ""
+        hint = "PgUp/PgDn scroll · F1 shortcuts"
         if self.offset:
             hint = f"{self.offset} newer lines below · {hint}"
         if hint:
@@ -267,6 +273,9 @@ class _ScreenView:
             from enb._console.progress import _ConfigurationAbove, _PanelBelow  # pylint: disable=import-outside-toplevel
             top = rich.console.Group(_ConfigurationAbove(reporter), _PanelBelow(reporter))
             lines = console.render_lines(top, options.update(height=None), pad=True)
+        if screen.help_shown:
+            help_lines = console.render_lines(self.help_panel(), options.update(width=width, height=None), pad=True)
+            lines = lines[:max(0, height - MIN_LOG_ROWS - len(help_lines))] + help_lines
         lines = lines[:max(0, height - 2)]
         yield from self._join(lines)
         rows = height - len(lines)
@@ -274,6 +283,15 @@ class _ScreenView:
             log_lines = [console.render_lines(row, options.update(width=width, height=1), pad=True)[0]
                          for row in screen.log_area.lines(width, rows)]
             yield from self._join(log_lines)
+
+    @staticmethod
+    def help_panel() -> rich.console.RenderableType:
+        """The summary of the shortcuts."""
+        table = rich.table.Table.grid(padding=(0, 2))
+        for keys, what in SHORTCUTS:
+            table.add_row(rich.text.Text(keys, style="bold"), what)
+        return rich.panel.Panel(table, title="shortcuts", title_align="left", border_style=BORDER_STYLE,
+                                box=rich.box.ROUNDED, padding=(0, 1))
 
     @staticmethod
     def _join(lines: list[list[rich.segment.Segment]]) -> rich.console.RenderResult:
@@ -294,6 +312,8 @@ class Screen:
         self.console = None
         self.keys = None
         self.active = False
+        #: True while the summary of the shortcuts is shown (F1)
+        self.help_shown = False
         self._saved = None
         self._lock = threading.RLock()
         #: What stays in the terminal when the screen is given back: one line per table that ended (shown with -vv), and
@@ -343,6 +363,9 @@ class Screen:
 
     def on_key(self, name: str) -> None:
         """A key was pressed: the log area gets those that scroll it, the others go to the handlers."""
+        if name == "f1":
+            self.help_shown = not self.help_shown
+            return
         if name in SCROLL_KEYS:
             self.log_area.scroll(name)
             return

@@ -466,6 +466,8 @@ def _run_box(data: Mapping[str, Any]) -> Box:
     grid.add_column(width=len("container"), no_wrap=True)
     grid.add_column(overflow="fold")
     grid.add_row(_label("container"), _container_row(data))
+    for message in data.get("messages") or []:
+        grid.add_row(_label("run"), rich.text.Text(message, no_wrap=True, overflow="ellipsis"))
     title = rich.text.Text("enb run", style=enb.logger.banner_enb_name_style)
     sections = [(title, grid)]
     nodes = data.get("nodes") or []
