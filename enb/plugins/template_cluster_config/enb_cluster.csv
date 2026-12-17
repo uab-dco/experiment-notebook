@@ -4,8 +4,9 @@
 # Optional columns: cpu_limit, datasets, image, engine, image_source (build, the default: the node builds the
 # image itself, with the same versions as the head's, unless it has it already; it needs internet access. send: the head
 # sends its image to the node).
-# ram_floor: fraction of the RAM of that machine (the head too) that is kept free, e.g. 0.15: rows wait while less is
-# available, also with ram_fraction 0 (not with ram_gate False). Empty: what the options say.
+# memory_limit: the memory that the rows may use in that machine (the head too), as a percentage or fraction of its RAM, e.g.
+# 85%: rows wait while less than the rest is available, also with the memory_limit option 0 (not with ram_gate False);
+# over 100% lets it use its swap. Empty: what the options say. (ram_floor is the former form: the fraction kept free, 0.15.)
 address,node_ip,cpu_limit,ram_floor
 # head,192.168.1.2,,0.15
 # node1,192.168.1.3,,

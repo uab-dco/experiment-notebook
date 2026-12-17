@@ -145,8 +145,9 @@ class Experiment(enb.tables.Table):
                  csv_experiment_path: str | None = None, csv_dataset_path: str | None = None,
                  dataset_info_table: enb.datasets.files.FilePropertiesTable | type[enb.datasets.files.FilePropertiesTable] | None = None,
                  overwrite_file_properties: bool | None = False, task_families: Sequence[TaskFamily] | None = None,
-                 ram_fraction: float | None = None, input_ram_scale: float | None = None,
-                 min_ram_scale: float | None = None, dataset: Dataset | Cohort | None = None) -> None:
+                 ram_fraction: float | str | None = None, input_ram_scale: float | None = None,
+                 min_ram_scale: float | None = None, dataset: Dataset | Cohort | None = None,
+                 memory_limit: float | str | None = None) -> None:
         """
         :param dataset: the input files, as an :class:`enb.Dataset` or one of its cohorts (the same object that
           `dataset=` takes in any other table). It is the preferred name of `dataset_paths`; give only one of them.
@@ -182,8 +183,10 @@ class Experiment(enb.tables.Table):
           instances. It is used to set the "family_label" column for each row.
           If the codec is not found within the families, a default label is set
           indicating so.
-        :param ram_fraction: fraction of the RAM that may be in use while rows are computed (default 0.9; 0 disables
-          the limit). See :meth:`enb.tables.Table.__init__`.
+        :param memory_limit: the memory that rows may use: a percentage of the RAM (`"90%"`, the default; over 100%
+          lets the swap be used), a fraction (`0.9`) or a size (`"24GB"`); 0 disables the limit. See
+          :meth:`enb.tables.Table.__init__`.
+        :param ram_fraction: former name of `memory_limit`.
         :param min_ram_scale: lower bound of the RAM that a row is expected to need, as a factor of the size of its
           input file (1 by default).
         :param input_ram_scale: deprecated name of `min_ram_scale`.
@@ -284,7 +287,7 @@ class Experiment(enb.tables.Table):
         super().__init__(csv_support_path=csv_experiment_path,
                          index=self.dataset_info_table.indices + [
                              self.task_name_column],
-                         ram_fraction=ram_fraction, input_ram_scale=input_ram_scale,
+                         ram_fraction=ram_fraction, memory_limit=memory_limit, input_ram_scale=input_ram_scale,
                          min_ram_scale=min_ram_scale, dataset=self._dataset_given,
                          # The file field is a path, unless the class declares something else
                          path_fields=self.dataset_info_table.indices[:1] if self.path_fields is None else None)

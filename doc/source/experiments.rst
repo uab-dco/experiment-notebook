@@ -278,8 +278,8 @@ To check that your code respects the contract, compute your table once with `reu
 and once with ``True`` (using different persistence files) and compare the resulting DataFrames, ignoring
 columns that measure time or memory.
 
-Preventing out-of-memory events (`ram_fraction` and `min_ram_scale`)
---------------------------------------------------------------------
+Preventing out-of-memory events (`memory_limit` and `min_ram_scale`)
+---------------------------------------------------------------------
 
 Rows are computed in parallel, so many of them may be using memory at the same time. To use as much of the memory as
 possible without running out of it, |enb| measures what each row needs and starts the rows to compute as they fit
@@ -293,8 +293,8 @@ possible without running out of it, |enb| measures what each row needs and start
 - Rows are started in order, so the rows of the same file (the order of dispatch is controlled by the
   `dispatch_order` attribute of |Experiment|, all the tasks of a file together by default) tend to run together
   and read the same, cached, file. A new row only starts when the memory in use (or what is expected for the running
-  rows, if that is more) plus what the new row is expected to need is within `ram_fraction` (0.9 by default) of the
-  memory of the machine (and within 97% of the cgroup memory limit, if any). A row always runs if it is the only one.
+  rows, if that is more) plus what the new row is expected to need is within the `memory_limit` (90% of the RAM by default) of the
+  machine (and within 97% of the cgroup memory limit, if any). A row always runs if it is the only one.
 - While no row of a kind and input size finished, only 2 such rows run at once (the number doubles every 30 seconds),
   and each is assumed to need at least what the running rows use on average.
 - `min_ram_scale` (1 by default) is a lower bound: a row counts for at least the size of its input times it
@@ -302,15 +302,18 @@ possible without running out of it, |enb| measures what each row needs and start
 - Swapped memory counts as in use, both for the limit and for what each row needed. |enb| does not kill rows to free
   memory: a spike beyond the limit goes to swap (the containers of `enb run` may use all the swap of the host), and
   new rows wait.
-- A `ram_fraction` of 0 disables the limit. With ray (several computers), the limit works differently, see
-  :ref:`ram_gate`.
+- The `memory_limit` is one value for the memory that the rows may use: a percentage of the RAM (``90%``), the same as a
+  fraction (``0.9``), or a size (``24GB``, ``512M``, powers of 1024). Above the RAM (``120%``, or a size over it) the swap
+  may be used up to that limit; 0 or ``off`` disables the limit. In `enb.ini` a percent sign is written twice
+  (``memory_limit = 90%%``) or the fraction is used. `ram_fraction` is its former name. With ray (several computers),
+  the limit works differently, see :ref:`ram_gate`.
 
 Both can be passed to the initializer of the table or experiment (subclasses of |Experiment| should accept them
 and pass them on)::
 
-    exp = MyExperiment(tasks=tasks, ram_fraction=0.6, min_ram_scale=2)
+    exp = MyExperiment(tasks=tasks, memory_limit="60%", min_ram_scale=2)
 
-When they are not given (or are ``None``), the `--ram_fraction` and `--min_ram_scale` command-line
+When they are not given (or are ``None``), the `--memory_limit` and `--min_ram_scale` command-line
 options (or the entries of `enb.ini`) are used. Custom tables with a different notion of input can override
 `Table.row_input_bytes(index)`, the input size of a row in bytes, and `Table.row_ram_key(index)`, its kind. By
 default, if the index (or the first element of a tuple or list index, as in an |Experiment|) is an existing path, the
@@ -337,14 +340,15 @@ is low. Nothing is printed about this wait. The workers of a node coordinate, on
 - The waiting is not part of the time of a row. The jobs bars of the progress box count the rows that are computing,
   not those that wait.
 
-The floor is the `ram_gate_floor` option, a fraction of the RAM of the node. If it is not set, it is what
-`ram_fraction` leaves free: 0.1 with the default 0.9. With a `ram_fraction` of 1 or more, the RAM is not looked at (only
-``/dev/shm``), so that the swap can be used. `ram_fraction` is that of the script (the head), the same for all nodes::
+The floor is the `ram_gate_floor` option, a fraction of the RAM of the node. If it is not set, it is what the
+`memory_limit` leaves free: 10% with the default 90%. With a `memory_limit` of 100% or more, the RAM is not looked at (only
+``/dev/shm``), so that the swap can be used. `memory_limit` is that of the script (the head), as a percentage or fraction
+(a size is turned into a fraction of the RAM of the head), the same for all nodes::
 
     enb run experiment.py --ssh_csv cluster.csv --ram_gate_floor 0.2
     enb run experiment.py --ssh_csv cluster.csv --ram_gate False
 
-`--ram_gate False` (or a `ram_fraction` of 0, except in the computers with a `ram_floor`) lets every row start as soon
+`--ram_gate False` (or a `memory_limit` of 0, except in the computers with a `memory_limit` or `ram_floor` in the cluster CSV) lets every row start as soon
 as it has a CPU. Both can also be set in `enb.ini`.
 
 .. _ram_gate_warmup:
@@ -376,7 +380,8 @@ own floor, the head included::
 
 Here ``node1`` keeps 20% of its RAM free, and ``node2`` does what the options say.
 
-- A computer with a value is held back with that floor, whatever `ram_fraction` (also 0) and `ram_gate_floor` say.
+- A computer with a value is held back with that floor, whatever `memory_limit` (also 0) and `ram_gate_floor` say. The `memory_limit` column gives the same as `ram_floor` as
+  a percentage or fraction of the RAM of that computer (``85%`` is a `ram_floor` of 0.15; 100% or more, none).
   `--ram_gate False` still turns everything off. With ``0``, only ``/dev/shm`` is looked at.
 - The floor is a fraction of the physical RAM of the computer, compared with what is available in it, whatever uses it.
   Inside a container that is still the RAM of the computer. The container of the head has a memory limit (95% of the

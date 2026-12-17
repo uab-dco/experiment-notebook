@@ -655,8 +655,9 @@ class Table(metaclass=MetaTable):
 
     def __init__(self, index: str | list[str] = "index", csv_support_path: str | None = None,
                  column_to_properties: Mapping[str, ColumnProperties] | None = None,
-                 progress_report_period: float | None = None, ram_fraction: float | None = None,
+                 progress_report_period: float | None = None, ram_fraction: float | str | None = None,
                  input_ram_scale: float | None = None, min_ram_scale: float | None = None,
+                 memory_limit: float | str | None = None,
                  dataset: Dataset | Cohort | Iterable | None = None,
                  persist: bool = True,
                  path_fields: bool | str | Iterable[str] | None = None) -> None:
@@ -680,14 +681,16 @@ class Table(metaclass=MetaTable):
           that defines the columns of the table and how to obtain the cell values
         :param progress_report_period: if not None, it must be a positive number of seconds
           that are waited between progress report messages (if applicable).
-        :param ram_fraction: fraction of the RAM of the machine that may be in use while rows are computed (and not more
-          than 97% of the memory limit of the container). A row starts while the memory in use plus what it is expected
-          to need fits; what rows need is measured and learned while they run (see
-          :func:`enb.tables._ram_budget.dispatch_within_budget`, :meth:`row_input_bytes` and :meth:`row_ram_key`). A row always
-          runs if it is the only one. With ray, the rows are not planned like this: in each node they wait while its
-          available RAM is under what `ram_fraction` leaves free (see the `ram_gate` and `ram_gate_floor` options).
-          If None, the `ram_fraction` option is used (0.9 by default); 0 disables the limit. Only applies to the rows
-          that are computed, not to those loaded from persistence.
+        :param memory_limit: the memory that the rows may use while they are computed (and not more than 97% of the
+          memory limit of the container): a percentage of the RAM of the machine (`"90%"`), a fraction (`0.9`) or a
+          size (`"24GB"`, powers of 1024). Over the RAM (e.g., `"120%"`) the swap may be used too; 0 disables the limit.
+          A row starts while the memory in use plus what it is expected to need fits; what rows need is measured and
+          learned while they run (see :func:`enb.tables._ram_budget.dispatch_within_budget`, :meth:`row_input_bytes`
+          and :meth:`row_ram_key`). A row always runs if it is the only one. With ray, the rows are not planned like
+          this: in each node they wait while its available RAM is under what the limit leaves free (see the `ram_gate`
+          option and the `memory_limit` column of the cluster CSV). If None, the `memory_limit` option is used (90% by
+          default). Only applies to the rows that are computed, not to those loaded from persistence.
+        :param ram_fraction: former name of `memory_limit`.
         :param min_ram_scale: lower bound of the RAM that a row is expected to need, as a factor of the size returned by
           :meth:`row_input_bytes`: if None, the `min_ram_scale` option (1 by default). It only matters if it is larger
           than what is measured.
@@ -744,7 +747,7 @@ class Table(metaclass=MetaTable):
                 f"Invalid progress_report_period {progress_report_period}")
         self.progress_report_period = progress_report_period
         self.ram_fraction, self.min_ram_scale = enb.tables._ram_budget.validate_parameters(
-            ram_fraction, min_ram_scale, input_ram_scale)
+            ram_fraction, min_ram_scale, input_ram_scale, memory_limit)
 
         # Table instances are intended to be instantiated and their get_df method called.
         # This variable helps send a user-friendly message if a Table subclass is instantiated
@@ -2097,7 +2100,7 @@ class Table(metaclass=MetaTable):
                         on_finished=rows_finished if saver or counter else None)
             else:
                 enb.logger.debug(f"RAM target: {ram_target / 2 ** 20:.0f} MiB "
-                                 f"(ram_fraction={self.ram_fraction}, min_ram_scale={self.min_ram_scale}); "
+                                 f"(memory_limit={self.ram_fraction:.0%}, min_ram_scale={self.min_ram_scale}); "
                                  f"largest input: {max(input_sizes, default=0) / 2 ** 20:.0f} MiB")
                 pending_ids = enb.tables._ram_budget.dispatch_within_budget(
                     [starters[p] for p in positions], [input_sizes[p] for p in positions], ram_target,

@@ -50,13 +50,13 @@ class LossyPhotometryExperiment(enb.compression.LossyCompressionExperiment):
                  dataset_info_table=None,
                  overwrite_file_properties=False,
                  task_families=None,
-                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None, dataset=None) -> None:
+                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None, dataset=None, memory_limit=None) -> None:
 
         super().__init__(codecs=codecs, dataset_paths=dataset_paths, csv_experiment_path=csv_experiment_path,
                          csv_dataset_path=csv_dataset_path,
                          dataset_info_table=dataset_info_table, overwrite_file_properties=overwrite_file_properties,
                          task_families=task_families,
-                         ram_fraction=ram_fraction, input_ram_scale=input_ram_scale, min_ram_scale=min_ram_scale,
+                         ram_fraction=ram_fraction, memory_limit=memory_limit, input_ram_scale=input_ram_scale, min_ram_scale=min_ram_scale,
                          dataset=dataset)
 
         self.threshold = threshold

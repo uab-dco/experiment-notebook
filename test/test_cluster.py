@@ -186,6 +186,20 @@ class TestRamFloorColumn(unittest.TestCase):
         self.assertEqual(0.15, definition.head.ram_floor)
         self.assertEqual([0.0, None], [n.ram_floor for n in definition.nodes])
 
+    def test_the_memory_limit_column_is_the_same_floor(self):
+        definition = self.read("address,node_ip,memory_limit\na,10.0.0.1,85%\nb,10.0.0.2,0.9\nc,10.0.0.3,120%\n"
+                               "d,10.0.0.4,off\ne,10.0.0.5,\n")
+        floors = [n.ram_floor for n in [definition.head, *definition.nodes]]
+        self.assertEqual([0.15, 0.1, 0.0, 0.0, None], [None if f is None else round(f, 6) for f in floors])
+
+    def test_the_memory_limit_column_is_checked(self):
+        for text, message in (("24GB", "size is not allowed"), ("lots", "Invalid memory_limit"), ("-5%", "negative")):
+            with self.subTest(text), self.assertRaisesRegex(
+                    ValueError, rf"Invalid memory_limit in the cluster file .*c\.csv \(row b\).*{message}"):
+                self.read(f"address,node_ip,memory_limit\na,10.0.0.1,\nb,10.0.0.2,{text}\n")
+        with self.assertRaisesRegex(ValueError, r"The row a of the cluster file .*both memory_limit and ram_floor"):
+            self.read("address,node_ip,memory_limit,ram_floor\na,10.0.0.1,80%,0.1\nb,10.0.0.2,,\n")
+
     def test_without_the_column_no_machine_has_one(self):
         definition = self.read("address,node_ip\na,10.0.0.1\nb,10.0.0.2\n")
         self.assertEqual([None, None], [n.ram_floor for n in [definition.head, *definition.nodes]])

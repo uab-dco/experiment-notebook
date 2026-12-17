@@ -914,7 +914,7 @@ def merge_nodes(snapshot: list[dict[str, Any]], states: list[dict[str, Any]]) ->
     for node in head + nodes:
         node["datasets"] = enb.parallel._ray.normalized_pattern(None if node["head"] else patterns.get(node.get("ip")))
     floors = enb.tables._ram_gate.machine_floors()
-    run_floor = enb.tables._ram_gate.floor_fraction(enb.config.options.ram_fraction)
+    run_floor = enb.tables._ram_gate.floor_fraction(enb.tables._ram_budget.default_memory_limit())
     for node in head + nodes:
         floor = floors.get(node.get("ip"), run_floor)
         node["reserved"] = floor_reserved(floor)

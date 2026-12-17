@@ -95,7 +95,7 @@ class Settings:
                                    analysis=_relative(options.analysis_dir))
         sections["computing"] = dict(
             cpu_limit=options.cpu_limit if options.cpu_limit else "all",
-            ram_fraction=options.ram_fraction,
+            memory_limit=options.ram_fraction if options.ram_fraction is not None else options.memory_limit,
             cluster=_relative(options.ssh_cluster_csv_path) if options.ssh_cluster_csv_path else "none")
         sections["run"] = dict(
             quick=options.quick or "off",

@@ -502,7 +502,7 @@ class TestMinRamScaleParameter(unittest.TestCase):
         enb.tables._ram_budget._deprecation_issued[0] = False
 
     def test_defaults_and_new_name(self):
-        self.assertEqual((options.ram_fraction, options.min_ram_scale), enb.tables._ram_budget.validate_parameters(None, None))
+        self.assertEqual((0.9, options.min_ram_scale), enb.tables._ram_budget.validate_parameters(None, None))
         self.assertEqual((0.5, 7.0), enb.tables._ram_budget.validate_parameters(0.5, 7))
         self.assertFalse(enb.tables._ram_budget._deprecation_issued[0])
         with self.assertRaises(ValueError):
@@ -525,6 +525,62 @@ class TestMinRamScaleParameter(unittest.TestCase):
         self.assertEqual(6.0, table.input_ram_scale)
         with mock.patch.object(enb.logger, "warn"):
             self.assertEqual(5.0, enb.tables.Table(index="i", input_ram_scale=5).min_ram_scale)
+
+
+class TestMemoryLimit(unittest.TestCase):
+    """The single parameter that limits the memory of the rows: a percentage, a fraction or a size."""
+
+    def parse(self, value, total=2 ** 36, **kwargs):
+        return enb._misc.parse_memory_limit(value, host_total=total, **kwargs)
+
+    def test_forms(self):
+        for value, expected in (("90%", 0.9), ("0.9", 0.9), (0.9, 0.9), ("120%", 1.2), (1.2, 1.2), ("24GB", 0.375),
+                                ("24g", 0.375), ("1.5 GiB", 1.5 / 64), ("512M", 0.5 / 64), ("0", 0.0), (0, 0.0),
+                                ("off", 0.0), (None, 0.0), (" 50 % ", 0.5)):
+            self.assertAlmostEqual(expected, self.parse(value), msg=repr(value))
+
+    def test_invalid(self):
+        for value in ("abc", "-1", "-5%", "inf", "nan", "24x", True, "%", "GB"):
+            with self.assertRaisesRegex(ValueError, "Invalid memory_limit"):
+                self.parse(value)
+        with self.assertRaisesRegex(ValueError, "Invalid ram_fraction"):
+            self.parse("x", name="ram_fraction")
+        with self.assertRaisesRegex(ValueError, "size is not allowed"):
+            self.parse("24GB", allow_sizes=False)
+        self.assertEqual(0.8, self.parse("80%", allow_sizes=False))
+
+    def test_priority_and_swap(self):
+        validate = enb.tables._ram_budget.validate_parameters
+        self.assertEqual((0.5, 1.0), validate(None, None, None, "50%"))
+        self.assertEqual((0.6, 1.0), validate("60%", None, None, None))  # former name
+        self.assertEqual((0.5, 1.0), validate(0.6, None, None, "50%"))  # the new one has priority
+        self.assertEqual((1.2, 1.0), validate(None, None, None, "120%"))  # over the RAM: the swap may be used
+        self.assertEqual((0.0, 1.0), validate(None, None, None, "off"))
+        saved = options.memory_limit, options.ram_fraction
+        try:
+            options.memory_limit = "70%"
+            self.assertEqual((0.7, 1.0), validate(None, None))
+            options.ram_fraction = "0.3"  # the option with its former name
+            self.assertEqual((0.3, 1.0), validate(None, None))
+        finally:
+            options.memory_limit, options.ram_fraction = saved
+        with self.assertRaises(ValueError):
+            validate(None, None, None, "-1")
+
+    def test_tables_take_it(self):
+        self.assertEqual(0.8, enb.tables.Table(index="i", memory_limit="80%").ram_fraction)
+        self.assertEqual(1.5, enb.tables.Table(index="i", memory_limit=1.5).ram_fraction)
+        self.assertEqual(0.4, enb.tables.Table(index="i", ram_fraction=0.4).ram_fraction)
+
+    def test_the_option_is_checked(self):
+        saved = options.memory_limit
+        try:
+            options.memory_limit = "50%"
+            self.assertEqual("50%", options.memory_limit)
+            with self.assertRaisesRegex(ValueError, "Invalid memory_limit"):
+                options.memory_limit = "lots"
+        finally:
+            options.memory_limit = saved
 
 
 class TestParameters(unittest.TestCase):

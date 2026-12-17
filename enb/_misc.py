@@ -10,6 +10,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2021/07/11"
 
 from typing import TYPE_CHECKING
+import math
 import re
 import gc
 import ctypes
@@ -301,3 +302,56 @@ def release_free_memory(force: bool = False) -> bool:
     except Exception:  # pylint: disable=broad-except
         pass
     return True
+
+
+#: Units of a memory limit given as a size (powers of 1024, like `podman run --memory`): "24GB", "512m", "1.5 GiB"
+SIZE_UNITS = {"": 1, "b": 1, "k": 2 ** 10, "m": 2 ** 20, "g": 2 ** 30, "t": 2 ** 40}
+_SIZE_RE = re.compile(r"^\s*([0-9]*\.?[0-9]+)\s*([kmgt]?)(?:i?b)?\s*$", re.IGNORECASE)
+_NO_LIMIT_TEXTS = ("", "off", "none", "no", "false")
+
+
+class _SizeNotAllowed(ValueError):
+    pass
+
+
+def parse_memory_limit(value: object, host_total: float | None = None, name: str = "memory_limit",
+                       allow_sizes: bool = True) -> float:
+    """Return the memory limit `value` as a fraction of the RAM of the machine (`host_total` bytes, by default that of
+    this machine): 0 means no limit, and more than 1 means that the swap may be used too. `value` is:
+
+    - a percentage, `"90%"` (`"120%"`: the RAM and 20% of it in swap),
+    - a number: the fraction, `0.9` (as `"90%"`) or `1.2`; `0` or `"off"`: no limit,
+    - a size, `"24GB"`, `"512M"`, `"1.5GiB"` (powers of 1024): that much memory, as a fraction of `host_total`.
+
+    Sizes are refused if `allow_sizes` is False (e.g., for a limit that is that of another machine).
+    ValueError says what is wrong with an invalid value."""
+    text = str(value).strip().lower()
+    if value is None or text in _NO_LIMIT_TEXTS:
+        return 0.0
+    if isinstance(value, bool):
+        raise ValueError(f"Invalid {name} {value!r}: use a percentage (90%), a fraction (0.9) or a size (24GB), or 0 for no limit.")
+    try:
+        if text.endswith("%"):
+            fraction = float(text[:-1]) / 100
+        else:
+            try:
+                fraction = float(text)
+            except ValueError:
+                match = _SIZE_RE.match(text)
+                if match is None or not match.group(2) and not text.endswith("b"):
+                    raise
+                if not allow_sizes:
+                    raise _SizeNotAllowed()
+                size = float(match.group(1)) * SIZE_UNITS[match.group(2)]
+                fraction = size / (host_total if host_total is not None else psutil.virtual_memory().total)
+    except _SizeNotAllowed:
+        raise ValueError(f"Invalid {name} {value!r}: a size is not allowed here, use a percentage (90%) or a "
+                         "fraction (0.9) of the RAM of the machine.") from None
+    except ValueError:
+        raise ValueError(f"Invalid {name} {value!r}: use a percentage (90%), a fraction (0.9) or a size (24GB), "
+                         "or 0 for no limit.") from None
+    if not math.isfinite(fraction):
+        raise ValueError(f"Invalid {name} {value!r}: it must be a finite number.")
+    if fraction < 0:
+        raise ValueError(f"Invalid {name} {value!r}: it cannot be negative (0 disables the limit).")
+    return fraction

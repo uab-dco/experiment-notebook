@@ -282,18 +282,29 @@ class ExecutionOptions:
         """
         return _parse_bool(value)
 
-    @OptionsBase.property(type=float)
-    def ram_fraction(self, value) -> float:
-        """Default of the `ram_fraction` parameter of the tables (default 0.9): fraction of the RAM of the machine that
-        may be in use while rows are computed (never more than 97%% of the memory limit of the container, if any). A row
-        starts while the memory in use plus what it is expected to need, learned from the rows that finish, fits (a row
-        always runs if it is the only one running). 0 disables the limit. With ray, the rows are not planned like
-        this: in each node they wait while its available RAM is low (see `ram_gate` and `ram_gate_floor`).
+    @OptionsBase.property(type=str)
+    def memory_limit(self, value) -> str:
+        """Default of the `memory_limit` parameter of the tables (default 90%%): the memory that the rows may use. It is
+        a percentage of the RAM of the machine (`90%%`, `120%%`), the same as a fraction (`0.9`, `1.2`), or a size
+        (`24GB`, `512M`: powers of 1024). More than the RAM (over 100%%, or a size above it) lets the rows use the swap
+        up to that limit; 0 or `off` disables the limit. It is never more than 97%% of the memory limit of the container,
+        if any. A row starts while the memory in use plus what it is expected to need, learned from the rows that
+        finish, fits (a row always runs if it is the only one running). With ray, the rows are not planned like this:
+        in each node they wait while its available RAM is low (see `ram_gate`; `memory_limit` is also a column of the
+        cluster CSV, for a limit per machine).
         """
-        value = float(value)
-        if value < 0:
-            raise ValueError(f"ram_fraction must not be negative, not {value}")
-        return value
+        from .. import _misc
+        _misc.parse_memory_limit(value)  # raises ValueError if it is not valid
+        return str(value)
+
+    @OptionsBase.property(type=str)
+    def ram_fraction(self, value) -> str | None:
+        """Former name of `memory_limit` (not set by default). If it is set, it is used instead of `memory_limit`."""
+        if value is None or str(value).lower() == "none":
+            return None
+        from .. import _misc
+        _misc.parse_memory_limit(value, name="ram_fraction")
+        return str(value)
 
     @OptionsBase.property(type=_parse_bool, choices=[True, False])
     def ram_gate(self, value) -> bool:

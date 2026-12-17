@@ -99,9 +99,13 @@ that you can start the run from any of them. Lines starting with ``#`` are comme
      - Optional. How the node gets the project image. ``build`` or empty: the node builds it (see `Building the image
        in the node`_). ``send``: the head sends its own. With ``image``, nothing is built nor sent, and ``build`` cannot
        be written.
+   * - ``memory_limit``
+     - Optional. The memory that the rows may use in that computer (the head too), as a percentage or fraction of its RAM
+       (``85%``, ``0.85``). Over 100% lets it use its swap; ``0`` or ``off``: no limit. It is the same as a ``ram_floor`` of
+       1 minus it (do not give both). Empty: what the options say. See :ref:`ram_floor`.
    * - ``ram_floor``
      - Optional. The fraction of the RAM of that computer (the head too) that is kept free: at least 0 and less than
-       1, e.g. ``0.15``. One more row only starts there while that much stays available, also if ``ram_fraction`` is 0
+       1, e.g. ``0.15``. One more row only starts there while that much stays available, also if ``memory_limit`` is 0
        (see :ref:`ram_floor`). Empty: what the options say. An invalid value stops ``enb run`` at startup.
 
 **Which row is the head?** The one whose ``node_ip`` is an address of one of the network interfaces of the computer that

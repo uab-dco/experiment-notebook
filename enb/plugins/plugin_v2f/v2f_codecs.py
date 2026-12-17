@@ -181,7 +181,7 @@ class ShadowLossyExperiment(enb.compression.LossyCompressionExperiment):
                  reconstructed_dir_path=None,
                  compressed_copy_dir_path=None,
                  task_families=None,
-                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None, dataset=None) -> None:
+                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None, dataset=None, memory_limit=None) -> None:
         super().__init__(codecs=codecs,
                          dataset_paths=dataset_paths,
                          csv_experiment_path=csv_experiment_path,
@@ -191,7 +191,7 @@ class ShadowLossyExperiment(enb.compression.LossyCompressionExperiment):
                          reconstructed_dir_path=reconstructed_dir_path,
                          compressed_copy_dir_path=compressed_copy_dir_path,
                          task_families=task_families,
-                         ram_fraction=ram_fraction, input_ram_scale=input_ram_scale, min_ram_scale=min_ram_scale,
+                         ram_fraction=ram_fraction, memory_limit=memory_limit, input_ram_scale=input_ram_scale, min_ram_scale=min_ram_scale,
                          dataset=dataset)
         verify_shadow_position_pairs(shadow_position_pairs)
         self.shadow_position_pairs = sorted(shadow_position_pairs)

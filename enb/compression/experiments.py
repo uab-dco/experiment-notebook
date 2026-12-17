@@ -399,9 +399,9 @@ class CompressionExperiment(enb.experiments.Experiment):
                  dataset_info_table: enb.datasets.files.FilePropertiesTable | type[enb.datasets.files.FilePropertiesTable] | None = None,
                  overwrite_file_properties: bool | None = False, reconstructed_dir_path: str | None = None,
                  compressed_copy_dir_path: str | None = None, task_families: Sequence[TaskFamily] | None = None,
-                 ram_fraction: float | None = None, input_ram_scale: float | None = None,
+                 ram_fraction: float | str | None = None, input_ram_scale: float | None = None,
                  skip_decompression: bool = False, min_ram_scale: float | None = None,
-                 dataset: Dataset | Cohort | None = None) -> None:
+                 dataset: Dataset | Cohort | None = None, memory_limit: float | str | None = None) -> None:
         """
         :param dataset: the input files, as an :class:`enb.Dataset` or one of its cohorts. It is the preferred
           name of `dataset_paths`; give only one of them (otherwise a ValueError is raised). Giving a dataset
@@ -436,7 +436,8 @@ class CompressionExperiment(enb.experiments.Experiment):
           instances. It is used to set the "family_label" column for each row.
           If the codec is not found within the families, a default label is set
           indicating so.
-        :param ram_fraction: see :meth:`enb.experiments.Experiment.__init__`.
+        :param ram_fraction: former name of `memory_limit`.
+        :param memory_limit: see :meth:`enb.experiments.Experiment.__init__`.
         :param min_ram_scale: see :meth:`enb.experiments.Experiment.__init__`. Compression experiments
           typically hold the original, compressed and reconstructed data: consider values above 1.
         :param input_ram_scale: deprecated name of `min_ram_scale`.
@@ -488,7 +489,7 @@ class CompressionExperiment(enb.experiments.Experiment):
                          dataset_info_table=imageinfo_table,
                          overwrite_file_properties=overwrite_file_properties,
                          task_families=task_families,
-                         ram_fraction=ram_fraction, input_ram_scale=input_ram_scale,
+                         ram_fraction=ram_fraction, memory_limit=memory_limit, input_ram_scale=input_ram_scale,
                          min_ram_scale=min_ram_scale, dataset=dataset)
         self.reconstructed_dir_path = reconstructed_dir_path
         self.compressed_copy_dir_path = compressed_copy_dir_path

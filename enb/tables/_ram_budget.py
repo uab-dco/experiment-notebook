@@ -79,14 +79,21 @@ _deprecation_issued = [False]
 ray_note_issued = [False]
 
 
-def validate_parameters(ram_fraction: float | None, min_ram_scale: float | None = None,
-                        input_ram_scale: float | None = None) -> tuple[float, float]:
-    """Return (ram_fraction, min_ram_scale) with the values of the `ram_fraction` and `min_ram_scale` options (0.8 and
-    1 by default) applied for None values. ram_fraction == 0 disables the limit.
+parse_memory_limit = enb._misc.parse_memory_limit
+
+
+def validate_parameters(ram_fraction: Any = None, min_ram_scale: float | None = None,
+                        input_ram_scale: float | None = None, memory_limit: Any = None) -> tuple[float, float]:
+    """Return (fraction of the RAM that rows may use, min_ram_scale). The limit is the first that is not None of
+    `memory_limit`, `ram_fraction` (its former name), the `ram_fraction` option (also a former name) and the
+    `memory_limit` option (90% by default); see :func:`parse_memory_limit`. 0 disables the limit, more than 1 lets the
+    swap be used. `min_ram_scale` is that of the option (1 by default) for None.
 
     `input_ram_scale` is the deprecated name of `min_ram_scale`: it is used (and a warning is issued, once) if
     min_ram_scale is not given, either as the parameter or as the `input_ram_scale` option."""
-    ram_fraction = options.ram_fraction if ram_fraction is None else float(ram_fraction)
+    limit = default_memory_limit() if memory_limit is None and ram_fraction is None else \
+        parse_memory_limit(memory_limit if memory_limit is not None else ram_fraction,
+                           name="memory_limit" if memory_limit is not None else "ram_fraction")
     deprecated = input_ram_scale if input_ram_scale is not None else options.input_ram_scale
     if deprecated is not None and not _deprecation_issued[0]:
         _deprecation_issued[0] = True
@@ -98,11 +105,17 @@ def validate_parameters(ram_fraction: float | None, min_ram_scale: float | None 
         raise ValueError(f"min_ram_scale={min_ram_scale} and its deprecated name input_ram_scale={input_ram_scale} "
                          "were both given with different values: use only min_ram_scale.")
     min_ram_scale = float(min_ram_scale)
-    if ram_fraction < 0:
-        raise ValueError(f"Invalid ram_fraction {ram_fraction}: it cannot be negative (0 disables the limit).")
     if min_ram_scale < 0:
         raise ValueError(f"Invalid min_ram_scale {min_ram_scale}: it cannot be negative.")
-    return ram_fraction, min_ram_scale
+    return limit, min_ram_scale
+
+
+def default_memory_limit() -> float:
+    """The memory limit of the options as a fraction of the RAM of this machine: the `memory_limit` option, or the
+    `ram_fraction` option (its former name) if that is set."""
+    if options.ram_fraction is not None:
+        return parse_memory_limit(options.ram_fraction, name="ram_fraction")
+    return parse_memory_limit(options.memory_limit)
 
 
 #: Rows whose input is at least this big are assumed to need several times their input before anything is measured

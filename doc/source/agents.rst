@@ -172,8 +172,8 @@ Resource limits
 
 - Run **one** |enb| process at a time on the machine: it already parallelizes. No ``make -j``, no two stages at once,
   and no parallel code of your own around ``get_df()``.
-- ``--cpu_limit N`` caps the workers. ``--ram_fraction F`` (0.9 by default) is the fraction of the RAM that may be in
-  use while rows start: |enb| learns how much each kind of row needs and holds rows back to fit
+- ``--cpu_limit N`` caps the workers. ``--memory_limit L`` (90% by default; also a fraction such as 0.9 or a size such as 24GB; over 100% lets the swap be
+  used) is the memory that may be in use while rows start: |enb| learns how much each kind of row needs and holds rows back to fit
   (see :doc:`experiments`).
 - Timing columns are only meaningful when nothing else heavy runs; ``--repetitions N`` averages the times.
 - Keep heavy outputs and scratch runs out of synced folders (Dropbox and the like).

@@ -3,6 +3,8 @@
 
 # Current development version v2.0.0-dev
 
+- **New (`memory_limit`, one value for the memory of the rows):** the memory that rows may use is given by a single option, `--memory_limit` (also the `memory_limit` parameter of tables and experiments, and a `memory_limit` column of the cluster CSV): a percentage of the RAM (`90%`, the default), a fraction (`0.9`) or a size (`24GB`, `512M`). Above the RAM (`120%`) the swap may be used up to the limit; `0` or `off` disables it. In `enb.ini` write `memory_limit = 90%%` or the fraction. `ram_fraction` (option and parameter) is its former name and keeps working; the `ram_floor` column too (a `memory_limit` of 1 minus it). Per machine in a cluster, only percentages and fractions can be given.
+
 - **Change (progress panel):** the limit of the memory has one mark (`|`), in the bar where it falls: the RAM bar, or the swap bar if the limit is above the RAM. The swap bar of a limit within the RAM is dotted all along, without a second mark.
 
 - **Change (progress panel):** the times in the top right corner (`43.0s ⏱+ 01m 02s`) keep a constant width: it grows with the longest text so far, and it does not shrink when the expected time goes or the digits get fewer, so the label does not move or flicker.

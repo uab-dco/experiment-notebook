@@ -40,6 +40,10 @@ The cluster CSV is the same file in every node of the cluster. It has one row pe
 - ``cpu_limit`` (optional): the number of CPUs ray may use in the node (in the head: ``--ray_head_cpus`` has priority).
 - ``datasets`` (optional): which dataset entries the node may run (see enb.parallel._ray.path_matches). It is ignored in
   the row of the head, which runs every entry (so that the file can be the same everywhere).
+- ``memory_limit`` (optional): the memory that the rows may use in that machine (the head too), as a percentage or fraction
+  of its RAM (``80%``, ``0.8``). Over 100% lets it use its swap; 0 or ``off``: no limit. One more row only starts there
+  while that much stays available (see enb.tables._ram_gate), also if the ``memory_limit`` option is 0. It is the same as a
+  ``ram_floor`` of 1 minus it (do not give both). Empty: what the options say.
 - ``ram_floor`` (optional): the fraction of the RAM of that machine (the head too) that is kept free, at least 0 and
   less than 1: one more row only starts there while that is so (see enb.tables._ram_gate). With a value, the rows of
   the machine are held back even if `ram_fraction` is 0 (not with `ram_gate` False). Empty: what the options say.
@@ -88,7 +92,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 
 REQUIRED_COLUMNS = ("address", "node_ip")
-OPTIONAL_COLUMNS = ("engine", "image", "image_source", "cpu_limit", "datasets", "ram_floor")
+OPTIONAL_COLUMNS = ("engine", "image", "image_source", "cpu_limit", "datasets", "memory_limit", "ram_floor")
 #: The values of the image_source column, the default first (with an image given for the node, nothing is built or sent)
 IMAGE_SOURCES = ("build", "send")
 #: The columns that only the former format (one row per remote node, the head not included) had
@@ -299,8 +303,24 @@ def _node_from_row(path: str, row: Mapping[str, str], columns: Iterable[str], he
     cpu_limit = values.get("cpu_limit")
     values["cpu_limit"] = int(cpu_limit) if cpu_limit else None
     values["datasets"] = enb.parallel._ray.normalized_pattern(values.get("datasets"))
+    memory_limit = values.pop("memory_limit", None)
     values["ram_floor"] = _ram_floor(path, values["address"], values.get("ram_floor"))
+    if memory_limit:
+        if values["ram_floor"] is not None:
+            raise ValueError(f"The row {values['address']} of the cluster file {path} has both memory_limit and "
+                             "ram_floor (its former form): use only memory_limit.")
+        values["ram_floor"] = _memory_limit_floor(path, values["address"], memory_limit)
     return ClusterNode(head_ip=head_ip, **values)
+
+
+def _memory_limit_floor(path: str, address: str, text: str) -> float:
+    """The ram_floor that the value of the memory_limit column of a row gives (a percentage or fraction of the RAM of
+    that machine, over 100% to let it use its swap, 0 or off for no limit). Raise ValueError if it is not valid."""
+    try:
+        limit = enb._misc.parse_memory_limit(text, allow_sizes=False, name="memory_limit")
+    except ValueError as ex:
+        raise ValueError(f"Invalid memory_limit in the cluster file {path} (row {address}): {ex}") from None
+    return max(0.0, 1.0 - limit) if limit else 0.0
 
 
 def _ram_floor(path: str, address: str, text: str | None) -> float | None:
