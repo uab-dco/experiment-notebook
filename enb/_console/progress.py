@@ -975,9 +975,49 @@ def summary_line(tracker: ConsoleReporter, name: str | None, entry: Mapping[str,
     return line
 
 
+#: Characters of a block of the jobs of a machine: running, waiting for memory and idle; and the heights of a group of
+#: CPUs that are drawn as one character, from none to all running
+BLOCK_RUNNING, BLOCK_WAITING, BLOCK_IDLE = "■", "▣", "□"
+BLOCK_LEVELS = "▁▂▃▄▅▆▇█"
+#: Characters that the count of jobs after the blocks takes (` 12/24`)
+BLOCK_COUNT_WIDTH = 8
+
+
+def job_blocks(tracker: ConsoleReporter, running: int, allowed: int, per_char: int = 1, waiting: int = 0) -> str:
+    """The markup of the jobs of a machine as blocks, one per CPU (`allowed`): full for the ones running, with a mark
+    for the ones that wait for memory (they have a CPU but do not run) and empty for the idle ones. When there are more
+    CPUs than characters, `per_char` CPUs share a character, drawn as a column as high as the share of them that run
+    (so that the scale is the same in all the machines: one character is always `per_char` CPUs)."""
+    styles = (tracker.style_bar_complete, tracker.style_bar_status.split()[0], tracker.style_bar_track)
+    if per_char <= 1:
+        glyphs = [(BLOCK_RUNNING, styles[0])] * running + [(BLOCK_WAITING, "#e6c15c")] * waiting
+        glyphs = glyphs[:allowed] + [(BLOCK_IDLE, styles[2])] * max(0, allowed - len(glyphs))
+    else:
+        glyphs = []
+        for start in range(0, allowed, per_char):
+            members = min(per_char, allowed - start)
+            active = max(0, min(members, running - start))
+            level = round(len(BLOCK_LEVELS) * active / members)
+            if level:
+                glyphs.append((BLOCK_LEVELS[level - 1], styles[0]))
+            elif waiting and start < running + waiting:
+                glyphs.append((BLOCK_LEVELS[0], "#e6c15c"))
+            else:
+                glyphs.append((BLOCK_LEVELS[0], styles[2]))
+    return "".join(f"[{style}]{glyph}[/{style}]" for glyph, style in glyphs)
+
+
+def blocks_per_char(tracker: ConsoleReporter, room: int) -> int:
+    """How many CPUs share a character in the blocks of the jobs so that the machine with the most CPUs fits in `room`
+    characters: the same for all the lines of the box."""
+    progress = tracker.progress
+    most = max([node.get("cpus") or 0 for node in progress.nodes] + [progress.max_jobs or 0, 1])
+    return max(1, math.ceil(most / max(1, room)))
+
+
 def host_line(tracker: ConsoleReporter, name: str | None, running: int, allowed: int, usage: Mapping[str, Any] | None,
               width: int, indent: int = 0, reserved: Mapping[str, float] | None = None, ram_scale: float | None = None,
-              speed: str | None = None, bars: Sequence[tuple[str, str]] = HOST_BARS) -> str:
+              speed: str | None = None, bars: Sequence[tuple[str, str]] = HOST_BARS, waiting: int = 0) -> str:
     """The line of a host: the bars of its jobs (the CPUs in use over the CPUs it has), CPU, RAM, swap and disk (see
     `usage_bars`; the last ones are dropped if the line is narrow). With several hosts (`name` is not None), the line
     starts with the name of the host and the rows it computed (see `ConsoleReporter.host_columns`). What the
@@ -986,10 +1026,23 @@ def host_line(tracker: ConsoleReporter, name: str | None, running: int, allowed:
     `ram_scale` is the RAM scale of the dispatcher, shown in the label of the RAM bar as `RAM (x4.4):  40%`. `speed` is
     the markup of the speed column (see `usage_bars`); with it and without `name`, the host name column is blank, so
     that all the columns of the line are those of the line of the rows.
-    `reserved` maps "ram" and "swap" to the fraction of each that may not be used, drawn at the right end of its bar."""
+    `reserved` maps "ram" and "swap" to the fraction of each that may not be used, drawn at the right end of its bar.
+    With only the jobs in `bars` (JOB_BARS), they are not a bar but blocks, one per CPU (see `job_blocks`), and their
+    count; `waiting` is how many of the CPUs wait for memory."""
     line = " " * indent
     rest = width - indent
-    if rest >= 6:
+    if rest >= 6 and bars is JOB_BARS:
+        host = None if name is None and not speed else host_prefix(tracker, tracker.host_columns(rest), name or "")
+        taken = (rich.text.Text.from_markup(host).cell_len + 1 if host else 0) \
+            + (rich.text.Text.from_markup(speed).cell_len + 1 if speed else 0)
+        per_char = blocks_per_char(tracker, rest - taken - BLOCK_COUNT_WIDTH)
+        most = max([node.get("cpus") or 0 for node in tracker.progress.nodes] + [tracker.progress.max_jobs or 0, allowed])
+        digits = len(str(most))
+        padding = " " * (math.ceil(most / per_char) - math.ceil(allowed / per_char))  # the counts are in a column
+        count = f" [{tracker.style_text_unit}]{running:>{digits}}/{allowed:<{digits}}[/{tracker.style_text_unit}]"
+        line += " ".join(part for part in (host, speed) if part) + (" " if host or speed else "") \
+            + job_blocks(tracker, running, allowed, per_char, waiting) + padding + count
+    elif rest >= 6:
         labels = {}
         total, used = (usage or {}).get("ram_total"), (usage or {}).get("ram_used")
         if ram_scale is not None:
@@ -1032,7 +1085,8 @@ class _JobsProgressColumn(_ProgressTextColumn):
         name = head["name"] if head else None
         return host_line(tracker, name, running, allowed, usage, width,
                          reserved=progress.reserved, ram_scale=None if head else progress.ram_scale,
-                         speed=tracker.speed_markup(name), bars=tracker.host_bars)
+                         speed=tracker.speed_markup(name), bars=tracker.host_bars,
+                         waiting=(head.get("waiting") or 0) if head else 0)
 
 
 def batch_label(progress: reporting.TableProgress) -> str:
@@ -1202,7 +1256,7 @@ class _NodeBlocks:
                 bars = host_line(tracker, node["name"], max(0, node["running"] - (node.get("waiting") or 0)),
                                  node["cpus"], dict(node.get("usage") or {}, cpu=node.get("cpu")), width,
                                  indent=indent, reserved=node.get("reserved"), speed=tracker.speed_markup(node["name"]),
-                                 bars=tracker.host_bars)
+                                 bars=tracker.host_bars, waiting=node.get("waiting") or 0)
             if bars is not None:
                 lines.append(bars)
             if node.get("state", "joined") != "joined" or node.get("error"):

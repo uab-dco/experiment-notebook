@@ -168,14 +168,15 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
         progress_lines = text[text.index("╭─ Table"):]
         for label in ("CPU:", "RAM:", "Swap:", "Disk:"):
             self.assertNotIn(label, progress_lines)
-        self.assertIn("Jobs:", progress_lines)  # the jobs stay
+        self.assertIn("■", progress_lines)  # the jobs stay: a block for each CPU
+        self.assertIn("4/8", progress_lines)
         self.assertIn("Rows:", progress_lines)
 
     def test_the_progress_box_is_at_the_bottom_of_the_current_stage_column_and_narrower(self):
         reporter, lines = self.draw()
         panel_top = next(position for position, line in enumerate(lines) if "╭─ Table" in line[1:])
-        divider = lines[panel_top - 3].index("│", 3)
-        self.assertEqual(divider, lines[panel_top - 3].rindex("│", 0, len(lines[panel_top - 3]) - 2))
+        header = next(line for line in lines if "current stage" in line)
+        divider = header.index("│", 3)
         self.assertGreater(lines[panel_top].index("╭"), divider)  # inside the right column
         self.assertTrue(reporter.panel_embedded)
         self.assertLess(reporter.embedded_width, 120)
@@ -195,3 +196,35 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
     def test_a_single_machine_has_its_resources_above_too(self):
         reporter, lines = self.draw(nodes=1)
         self.assertTrue(any("● " in line and "RAM" in line for line in lines), lines)
+
+
+class TestJobBlocks(unittest.TestCase):
+    def tracker(self):
+        from test_progress import new_box  # pylint: disable=import-outside-toplevel
+        return new_box(100, info=True)
+
+    @staticmethod
+    def plain(markup):
+        import rich.text  # pylint: disable=import-outside-toplevel
+        return rich.text.Text.from_markup(markup).plain
+
+    def test_one_block_per_cpu_running_waiting_and_idle(self):
+        tracker = self.tracker()
+        blocks = progress.job_blocks(tracker, running=3, allowed=8, per_char=1, waiting=2)
+        self.assertEqual("■■■▣▣□□□", self.plain(blocks))
+        self.assertEqual("■■■■", self.plain(progress.job_blocks(tracker, 9, 4, 1)))  # never more than the CPUs
+
+    def test_with_many_cpus_a_character_is_a_group_whose_height_is_the_share_running(self):
+        tracker = self.tracker()
+        blocks = self.plain(progress.job_blocks(tracker, running=6, allowed=16, per_char=4))
+        self.assertEqual(4, len(blocks))  # 16 CPUs in groups of 4
+        self.assertEqual("█▄▁▁", blocks)
+        self.assertEqual(3, len(self.plain(progress.job_blocks(tracker, 0, 10, per_char=4))))  # the last group is 2
+
+    def test_the_scale_is_the_same_for_all_the_machines(self):
+        tracker = self.tracker()
+        tracker.progress.nodes = [dict(name="a", cpus=64), dict(name="b", cpus=8)]
+        per_char = progress.blocks_per_char(tracker, room=16)
+        self.assertEqual(4, per_char)  # the machine with the most CPUs fits
+        self.assertEqual(2, len(self.plain(progress.job_blocks(tracker, 0, 8, per_char))))  # 8 CPUs: 2 characters
+        self.assertEqual(1, progress.blocks_per_char(tracker, room=100))
