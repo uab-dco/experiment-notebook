@@ -147,7 +147,7 @@ def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
     rows.append(("persistence", f"{persistence['folder']} · every {persistence['save_period_s']:g} s"))
     rows.append(("outputs", f"{short(outputs['plots'])} · {short(outputs['analysis'])}"))
     computing, run = settings["computing"], settings["run"]
-    parts = [f"{computing['cpu_limit']} CPUs", f"RAM {100 * computing['ram_fraction']:g}%", f"cohort {run['cohort']}"]
+    parts = [f"{computing['cpu_limit']} CPUs", f"memory limit {computing['memory_limit']}", f"cohort {run['cohort']}"]
     if run["quick"] != "off":
         parts.append(f"quick {run['quick']}")
     if run["force"]:

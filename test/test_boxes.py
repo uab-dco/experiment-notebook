@@ -28,7 +28,7 @@ MOCKUP = """\
 │ cluster      cluster.csv                                         │
 │ persistence  /data/paper123_exp/final/persistence · every 300 s  │
 │ outputs      plots/… · analysis/…                                │
-│ computing    20 CPUs · RAM 0% · cohort all                       │
+│ computing    20 CPUs · memory limit off · cohort all             │
 ├─ cluster · 3 of 3 machines · 32 CPUs ────────────────────────────┤
 │ head-host      20 CPUs    head       all datasets                │
 │ 192.0.2.11      4 CPUs    joined     7 dataset groups            │
@@ -43,7 +43,7 @@ def settings_data(**changes):
         stage=f"{STAGE}.py", project=".", datasets={"/data/paper123_datasets": {"all files": None}},
         persistence=dict(folder="/data/paper123_exp/final/persistence", save_period_s=300),
         outputs=dict(plots=f"plots/{STAGE}", analysis=f"analysis/{STAGE}"),
-        computing=dict(cpu_limit=20, ram_fraction=0, cluster="cluster.csv"),
+        computing=dict(cpu_limit=20, memory_limit="off", cluster="cluster.csv"),
         run=dict(quick="off", force=False, render_only=False, cohort="all"))
     data.update(changes)
     return data
@@ -114,7 +114,7 @@ class TestStartupBox(unittest.TestCase):
                 self.assertRegex(text, rf"192\.0\.2\.14 +8 CPUs +joined +{others} +6 dataset groups")
 
     def test_without_a_cluster_there_is_no_cluster_section(self):
-        settings = settings_data(computing=dict(cpu_limit=20, ram_fraction=0, cluster="none"))
+        settings = settings_data(computing=dict(cpu_limit=20, memory_limit="off", cluster="none"))
         text = boxes.box_text(dict(kind="startup", settings=settings, nodes=[]))
         self.assertNotIn("cluster", text)
         self.assertEqual([80] * 6, [len(line) for line in text.split("\n")])

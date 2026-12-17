@@ -126,7 +126,7 @@ class Settings:
         row("persistence", f"{s['persistence']['folder']} (saved every {s['persistence']['save_period_s']:g} s)")
         row("outputs", f"plots {s['outputs']['plots']}, analysis {s['outputs']['analysis']}")
         c = s["computing"]
-        row("computing", f"CPUs {c['cpu_limit']}, RAM {100 * c['ram_fraction']:g}%, cluster {c['cluster']}")
+        row("computing", f"CPUs {c['cpu_limit']}, memory limit {c['memory_limit']}, cluster {c['cluster']}")
         r = s["run"]
         row("run", f"quick {r['quick']}, force {'yes' if r['force'] else 'no'}, "
                    f"render only {'yes' if r['render_only'] else 'no'}, cohort {r['cohort']}")
