@@ -566,6 +566,8 @@ class _TimedPanel(rich.panel.Panel):
         self.times_width = max(self.times_width, rich.cells.cell_len(text))
         right = rich.text.Text(text + " " * (self.times_width - rich.cells.cell_len(text)), style=tracker.style_text_time)
         # The border takes 2 characters on each side of the title, and the panel pads the title with 1 on each side
+        if tracker.embedded_width is not None:  # inside the box above: the times follow the title, with no gap
+            return rich.text.Text.assemble(left, " " if left.cell_len else "", right)
         gap = width - 6 - left.cell_len - right.cell_len
         if gap < 3:
             return left

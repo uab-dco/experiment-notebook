@@ -583,7 +583,12 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
     if data.get("stages"):
         if data.get("expanded"):
             scroll = bool(data.get("scroll"))
-            steps = step_rows(data["steps"], True, scroll=scroll) if data.get("steps") else None
+            shown = data.get("steps") or []
+            if data.get("progress") is not None:
+                # the table that runs has its progress, times and bar in its box: not in the list too
+                shown = [dict(step, seconds=None, remaining=None, fraction=None) if step["state"] == "running" else step
+                         for step in shown]
+            steps = step_rows(shown, True, scroll=scroll) if shown else None
             sections.append((_heading("Stages"),
                              _StagesAndCurrent(stage_tree(data["stages"], scroll=scroll), steps, data.get("progress"))))
         else:

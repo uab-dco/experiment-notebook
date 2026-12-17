@@ -324,6 +324,32 @@ class TestAlignment(unittest.TestCase):
         reporter.embedded_width = None
 
 
+from test_boxes import settings_data  # noqa: E402  pylint: disable=wrong-import-position,wrong-import-order
+
+
+class TestRunningTableInTheList(unittest.TestCase):
+    def test_the_running_table_has_no_bar_or_times_in_the_list_when_its_progress_box_is_in_the_box(self):
+        steps = [dict(label="Done", state="done", seconds=3.0, fraction=1.0),
+                 dict(label="Running", state="running", seconds=5.0, remaining=9.0, fraction=0.4)]
+        text = lambda progress: boxes.box_text(dict(kind="startup", settings=settings_data(), nodes=[], steps=steps,
+                                                    stages=[dict(label="0", state="current", name="a")], expanded=True,
+                                                    progress=progress), width=90)
+        with_box = text(lambda width: rich.text.Text("the progress box"))
+        running = next(line for line in with_box.splitlines() if "Running" in line)
+        self.assertNotIn("⏱", running)
+        self.assertNotIn("%", running)
+        self.assertIn("⏱", next(line for line in with_box.splitlines() if "Done" in line))
+        self.assertIn("⏱", next(line for line in text(None).splitlines() if "Running" in line))
+
+    def test_the_times_follow_the_title_of_the_progress_box_inside_the_box(self):
+        from test_progress import new_box  # pylint: disable=import-outside-toplevel
+        reporter = new_box(10, info=True)
+        reporter.embedded_width = 70
+        title = reporter.panel.timed_title(80).plain
+        self.assertRegex(title, r"^test_progress.py:\d+ \S+s ⏱")
+        reporter.embedded_width = None
+
+
 class TestScrolling(unittest.TestCase):
     LONG = "A long description of what the stage does, that needs more room than there is to be read"
 
