@@ -782,6 +782,16 @@ class _ProgressTextColumn(_ProgressColumn, rich.progress.TextColumn):
                 )
 
 
+def _with_remaining(steps: list[dict[str, Any]], reporter: ConsoleReporter) -> list[dict[str, Any]]:
+    """The steps, with the time expected to remain (`remaining`) in the table that is running now, if it is known."""
+    remaining = reporter.row_task.time_remaining if reporter.row_task is not None else None
+    if remaining:
+        running = [step for step in steps if step["kind"] == "table" and step["state"] == "running"]
+        if running:
+            running[-1]["remaining"] = remaining
+    return steps
+
+
 class _ConfigurationAbove:
     """The box of the settings, the stages and the machines of the cluster, drawn above the box of the table while it is
     live. It is read every time that it is drawn, so that it follows `enb.config.options` and the nodes. It is not
@@ -803,7 +813,7 @@ class _ConfigurationAbove:
                      for node in reporter.progress.nodes]
             settings.last_nodes[:] = nodes  # the final box of the stage keeps the cluster section
             data = dict(kind="startup", settings=settings.current_dict(), stages=plan.stage_plan(),
-                        steps=enb._console.steps.steps(), nodes=nodes)
+                        steps=_with_remaining(enb._console.steps.steps(), reporter), nodes=nodes)
             # One checkbox per row if the terminal has the height for it, else one row of them
             reserved = len(console.render_lines(reporter.panel, console_options, pad=False))
             expanded = boxes.box(dict(data, expanded=True))

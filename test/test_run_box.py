@@ -72,6 +72,20 @@ class TestRunBox(RecorderCase):
         self.assertIn("container  built", text)
         self.assertIn("\x1b[1A", text)  # the cursor goes back up to draw over the previous drawing
         self.assertTrue(box._finished)
+        self.assertTrue(text.endswith("\x1b[1A\x1b[2K"), repr(text[-60:]))  # the last thing it does is erase the box
+
+    def test_the_box_is_cleared_when_the_stage_starts_and_the_notes_are_logged(self):
+        out = io.StringIO()
+        console = enb._console.boxes.rich.console.Console(file=out, force_terminal=True, width=80, color_system=None)
+        with mock.patch.object(runbox.rich.console, "Console", return_value=console), \
+                mock.patch.object(enb.logger, "warn") as warn:
+            box = runbox.RunBox("s1_a", nodes=[dict(name="hw", head=False, cpus=4, note=None)])
+            box.shown = True
+            box.start()
+            box.update(notes={"hw": "does not answer"})
+            box.finish()
+        self.assertTrue(out.getvalue().endswith("\x1b[1A\x1b[2K"), repr(out.getvalue()[-80:]))  # erased
+        warn.assert_called_once_with("enb cluster: hw does not answer.")
 
 
 class TestBuildSteps(unittest.TestCase):

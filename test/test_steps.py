@@ -5,6 +5,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/12/17"
 
 import io
+import types
 import unittest
 from unittest import mock
 
@@ -95,6 +96,22 @@ class TestChecklist(unittest.TestCase):
         console.print(boxes.step_rows(self.STEPS, expanded=True, now=0.0))
         self.assertEqual(["☑ A           ⏱ 1m01s", "☐ B            ⏱ 5.0s", "☐ plots of B           5 plots"],
                          [line.rstrip() for line in console.file.getvalue().splitlines()])
+
+    def test_the_running_table_shows_the_time_expected_to_remain_after_a_plus(self):
+        steps_ = [dict(self.STEPS[0]), dict(self.STEPS[1], remaining=24.0), dict(self.STEPS[2])]
+        console = rich.console.Console(width=80, force_terminal=False, file=io.StringIO())
+        console.print(boxes.step_rows(steps_, expanded=True))
+        lines = [line.rstrip() for line in console.file.getvalue().splitlines()]
+        self.assertTrue(lines[1].endswith("⏱ 5.0s +24s"), lines)
+        self.assertNotIn("+", lines[0] + lines[2])
+        from test_progress import new_box  # pylint: disable=import-outside-toplevel
+        reporter = new_box(10, info=True)
+        reporter.row_task = types.SimpleNamespace(completed=3, total=10, speed=1.0, finished=False, time_remaining=61.0,
+                                                  elapsed=4)
+        found = progress._with_remaining([dict(item) for item in self.STEPS], reporter)
+        self.assertEqual([None, 61.0, None], [item.get("remaining") for item in found])
+        reporter.row_task.time_remaining = None
+        self.assertNotIn("remaining", progress._with_remaining([dict(self.STEPS[1])], reporter)[0])
 
     def test_the_box_has_the_rows_of_the_steps_and_expands_only_if_it_fits(self):
         from test_progress import new_box  # pylint: disable=import-outside-toplevel

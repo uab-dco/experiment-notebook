@@ -32,6 +32,7 @@ import os
 import re
 import time
 
+import rich.box
 import rich.console
 import rich.segment
 import rich.table
@@ -176,33 +177,24 @@ def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
     return rows
 
 
-#: Style of the stages and steps of the checklist, by state (see enb._console.plan). The current one blinks between
-#: BLINK_STYLES: bright and dim green
-STAGE_STYLES = {"done": "#3fb950", "current": "bold #3fb950", "scheduled": "", "discarded": "#707070"}
-BLINK_STYLES = ("bold #3fb950", "dim #3fb950")
+#: Style of the stages and steps of the checklist, by state (see enb._console.plan): the current one in a bright green,
+#: the ones done in this run in a darker green, the ones to come in the regular font and the discarded ones in gray
+STAGE_STYLES = {"done": "#2e8b43", "current": "bold #5cf07a", "scheduled": "", "discarded": "#707070"}
 #: Style of the time that a stage took (or has taken so far)
 STAGE_TIME_STYLE = "#8a8a8a"
-#: Seconds that the current stage takes to go from one style to the other and back
-BLINK_SECONDS = 1.0
 #: The checkbox of a stage or step that is done, and of the others; and the icon before the times
 CHECKED, UNCHECKED, CLOCK = "☑", "☐", "⏱"
 #: The states of the steps (see enb._console.steps) as those of the stages
 STEP_STATES = {"done": "done", "running": "current", "planned": "scheduled"}
 
 
-def blink_style(now: float | None = None) -> str:
-    """The style of the current stage at the time `now` (seconds): it alternates between the two BLINK_STYLES, half of
-    BLINK_SECONDS each."""
-    return BLINK_STYLES[int(2 * (time.monotonic() if now is None else now) / BLINK_SECONDS) % 2]
-
-
 def _checkbox(state: str, label: str, seconds: float | None, detail: str | None, now: float | None,
               times: bool, name: str | None = None) -> rich.text.Text:
-    """A checkbox with its label: checked and green if done, empty and pulsing if current, empty if it is to come
-    and in gray if discarded. After it come its `name` (in the style of its state), its `detail` in gray (a long one is
+    """A checkbox with its label: checked and dark green if done, empty and bright green if current, empty if it is to
+    come and in gray if discarded. After it come its `name` (in the style of its state), its `detail` in gray (a long one is
     cut with an ellipsis where the row ends) and, if `times`, the `seconds` it took (or has taken) after a clock."""
     text = rich.text.Text(no_wrap=True, overflow="ellipsis")
-    style = blink_style(now) if state == "current" else STAGE_STYLES.get(state, "")
+    style = STAGE_STYLES.get(state, "")
     text.append(f"{CHECKED if state == 'done' else UNCHECKED} {label}", style=style)
     if times and seconds is not None:
         text.append(f"  {CLOCK} {format_duration(seconds)}", style=STAGE_TIME_STYLE)
@@ -213,20 +205,23 @@ def _checkbox(state: str, label: str, seconds: float | None, detail: str | None,
     return text
 
 
-def _aligned(rows: Iterable[tuple[int, str, str, float | None, str | None, str | None]], now: float | None
-             ) -> rich.console.RenderableType:
-    """Rows of checkboxes `(indent, state, label, seconds, name, detail)` in columns: the checkbox with its label, the
-    time after a clock (right-aligned, so that the times line up) and the name with the detail in gray."""
+def _aligned(rows: Iterable[tuple], now: float | None) -> rich.console.RenderableType:
+    """Rows of checkboxes `(indent, state, label, seconds, name, detail[, remaining])` in columns: the checkbox with its
+    label, the time after a clock and, if it is known, the time expected to remain after a `+` (right-aligned, so that
+    the times line up) and the name with the detail in gray."""
     grid = rich.table.Table.grid(padding=(0, 2))
     grid.add_column(no_wrap=True)
     grid.add_column(no_wrap=True, justify="right")
     grid.add_column(no_wrap=True, overflow="ellipsis")
-    for indent, state, label, seconds, name, detail in rows:
-        style = blink_style(now) if state == "current" else STAGE_STYLES.get(state, "")
+    for indent, state, label, seconds, name, detail, *more in rows:
+        remaining = more[0] if more else None
+        style = STAGE_STYLES.get(state, "")
         box = rich.text.Text(f"{' ' * indent}{CHECKED if state == 'done' else UNCHECKED} {label}", style=style,
                              no_wrap=True)
         clock = rich.text.Text(f"{CLOCK} {format_duration(seconds)}" if seconds is not None else "",
                                style=STAGE_TIME_STYLE, no_wrap=True)
+        if remaining:
+            clock.append(f" +{format_duration(remaining)}", style=STAGE_TIME_STYLE)
         extra = rich.text.Text(no_wrap=True, overflow="ellipsis")
         if name:
             extra.append(name, style="bold" if state == "current" else "")
@@ -300,8 +295,8 @@ def step_rows(steps: Iterable[Mapping[str, Any]], expanded: bool = False, now: f
                 row.append("  ")
             row.append_text(_checkbox(STEP_STATES[step["state"]], step["label"], None, None, now, False))
         return row
-    return _aligned([(0, STEP_STATES[step["state"]], step["label"], step.get("seconds"), None, step.get("detail"))
-                     for step in steps], now)
+    return _aligned([(0, STEP_STATES[step["state"]], step["label"], step.get("seconds"), None, step.get("detail"),
+                      step.get("remaining")) for step in steps], now)
 
 
 #: Color of the dot of a machine of the cluster: green when it is in the cluster, blue while it is on its way, orange when
@@ -345,9 +340,10 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
     if data.get("stages"):
         if data.get("expanded"):
             # The tree of the stages, and beside it the steps of the current one
-            side = rich.table.Table.grid(padding=(0, 4))
-            side.add_column(no_wrap=True)
-            side.add_column(no_wrap=True, overflow="ellipsis")
+            side = rich.table.Table(box=rich.box.SQUARE, show_edge=False, padding=(0, 1), pad_edge=False,
+                                    border_style=ConsoleReporter.style_border, header_style=ConsoleReporter.style_text_label)
+            side.add_column("stages", no_wrap=True)
+            side.add_column("current stage", no_wrap=True, overflow="ellipsis")
             side.add_row(stage_tree(data["stages"]), step_rows(data["steps"], True) if data.get("steps") else "")
             sections.append((_title("stages"), side))
         else:

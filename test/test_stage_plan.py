@@ -84,7 +84,7 @@ class TestStagePlan(unittest.TestCase):
         self.assertEqual("☑ 0  ☐ 1  ☐ 2  ☐ 3", text.plain)  # compacted: no times
         styles = {text.plain[span.start:span.end]: str(span.style) for span in text.spans}
         self.assertEqual(boxes.STAGE_STYLES["done"], styles["☑ 0"])
-        self.assertEqual(boxes.BLINK_STYLES[0], styles["☐ 1"])
+        self.assertEqual(boxes.STAGE_STYLES["current"], styles["☐ 1"])
         self.assertNotIn("on ", styles["☐ 1"])
         self.assertNotIn("☐ 2", styles)  # the regular font: no style
         self.assertEqual(boxes.STAGE_STYLES["discarded"], styles["☐ 3"])
@@ -118,12 +118,16 @@ class TestStagePlan(unittest.TestCase):
         self.assertEqual("search", plan.stage_title("/x/s1_search.py"))
         self.assertEqual("a_b", plan.stage_title("stage3.4_a_b.py"))
 
-    def test_the_current_stage_blinks(self):
-        bright, dim = boxes.blink_style(0.0), boxes.blink_style(boxes.BLINK_SECONDS / 2)
-        self.assertEqual(boxes.BLINK_STYLES, (bright, dim))
-        self.assertNotEqual(bright, dim)
-        self.assertEqual(bright, boxes.blink_style(boxes.BLINK_SECONDS))
-        self.assertEqual(bright, boxes.blink_style(boxes.BLINK_SECONDS / 4))  # a blink, not a fade
+    def test_the_current_stage_is_bright_green_and_the_done_ones_a_darker_green_and_nothing_blinks(self):
+        done, current = boxes.STAGE_STYLES["done"], boxes.STAGE_STYLES["current"]
+        self.assertTrue(current.startswith("bold #"))
+        self.assertNotEqual(done, current)
+        rgb = lambda style: tuple(int(style[-6:][i:i + 2], 16) for i in (0, 2, 4))
+        self.assertGreater(sum(rgb(current)), sum(rgb(done)))
+        first = self.text_of(boxes.stage_tree([dict(label="0", state="current", seconds=None, name="a")], now=0.0))
+        later = self.text_of(boxes.stage_tree([dict(label="0", state="current", seconds=None, name="a")], now=0.5))
+        self.assertEqual(first, later)
+        self.assertFalse(hasattr(boxes, "blink_style"))
 
 
 class TestConfigurationBox(unittest.TestCase):

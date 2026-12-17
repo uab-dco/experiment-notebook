@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The box that `enb run` shows while it prepares the first stage: one box, redrawn in place, for the container and the
-machines of the cluster, instead of a message per step. When the stage starts it stays as it is, as a record of what was
-booted (the machines as configured, not their state, which the progress box of the stage shows live).
+machines of the cluster, instead of a message per step. When the stage starts it is cleared from the screen, so that no box of it is left
+behind: the progress of the stage shows the machines live. What it said that is not there (the machines that do not
+answer) is then logged as warnings.
 
 It is shown from `-v`, like the progress box. Where the output is not a terminal it is printed once, when the stage
 starts.
@@ -107,7 +108,7 @@ class RunBox:
             return
         console = rich.console.Console()
         if console.is_terminal:
-            self._live = rich.live.Live(boxes.box(self.data), console=console, auto_refresh=False, transient=False)
+            self._live = rich.live.Live(boxes.box(self.data), console=console, auto_refresh=False, transient=True)
             self._live.start(refresh=True)
 
     def update(self, container: str | None = None, notes: Mapping[str, str] | None = None,
@@ -126,11 +127,15 @@ class RunBox:
             self._live.update(boxes.box(self.data), refresh=True)
 
     def finish(self) -> None:
-        """The box stays as it is. Where it was not drawn in place, it is printed now."""
+        """The box drawn in place is cleared (what it noted about machines that do not answer is logged as warnings).
+        Where it was not drawn in place, it is printed now."""
         if self._finished:
             return
         self._finished = True
         if self._live is not None:
             self._live.stop()
+            for node in self.data["nodes"]:
+                if node.get("note"):
+                    enb.logger.warn(f"enb cluster: {node['name']} {node['note']}.")
         elif self.shown:
             boxes.log_box(self.data, enb.logger.level_verbose)
