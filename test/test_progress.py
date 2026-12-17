@@ -95,13 +95,13 @@ class TestBarsAreAligned(unittest.TestCase):
         for node_count, width in ((1, 112), (1, 140), (3, 112), (3, 140)):
             with self.subTest(nodes=node_count, width=width):
                 lines = self.render(node_count, width=width)
-                columns = {line.index("Speed:") for line in lines if "Speed:" in line}
+                columns = {line.index("rows/s") for line in lines if "rows/s" in line}
                 self.assertEqual(1, len(columns), "\n".join(lines))
-                self.assertEqual(node_count + 1 if node_count > 1 else 2, sum("Speed:" in line for line in lines))
+                self.assertEqual(node_count + 1 if node_count > 1 else 2, sum("rows/s" in line for line in lines))
                 self.assertEqual(1, len({self.starts(line)[0] for line in lines[1:3 + (node_count > 1) * 2]
                                          if "Jobs" in line or "Progress" in line}),
                                  "\n".join(lines))
-        self.assertNotIn("Speed:", "\n".join(self.render(3, width=80)))
+        self.assertNotIn("rows/s", "\n".join(self.render(3, width=80)))
 
 
 class TestPanelColumns(unittest.TestCase):
@@ -151,12 +151,12 @@ class TestPanelColumns(unittest.TestCase):
         for width, plot in ((140, True), (110, False)):
             tracker.console = rich.console.Console(width=width, file=io.StringIO(), force_terminal=False)
             rows, jobs = self.lines(tracker, width - 6)
-            self.assertIn("Speed: 12.35 rows/s", rows)
-            self.assertIn("Speed: 12.35 rows/s", jobs)  # a single host: the total and the line of the host
+            self.assertIn("12.35 rows/s", rows)
+            self.assertIn("12.35 rows/s", jobs)  # a single host: the total and the line of the host
             self.assertEqual(plot, any(0x2800 < ord(c) <= 0x28ff for c in rows), rows)
-            self.assertEqual(rows.index("Speed:"), jobs.index("Speed:"))
-            self.assertEqual(tracker.host_columns().width, rows.index("Speed:") - 1)
-            self.assertLess(jobs.index("Speed:"), jobs.index("Jobs:"))
+            self.assertEqual(rows.index("12.35"), jobs.index("12.35"))
+            self.assertEqual(tracker.host_columns().width, rows.index("12.35") - 1)
+            self.assertLess(jobs.index("12.35"), jobs.index("Jobs:"))
         tracker.console = rich.console.Console(width=90, file=io.StringIO(), force_terminal=False)
         self.assertNotIn("Speed", self.lines(tracker, 84)[1])  # too narrow
         self.assertEqual(0, tracker.speed_width())
@@ -908,7 +908,7 @@ class TestRowsByNode(unittest.TestCase):
                 lines = self.panel_lines(tracker, width)
                 self.assertEqual(3, len(lines), lines)
                 for line, name, count in zip(lines, ("host-a", "node-b", "node-c"), ("100", "250", "50")):
-                    self.assertRegex(line, rf"^  {name} +{count} (Speed: +\S+ rows/s +)?[━─]")
+                    self.assertRegex(line, rf"^  {name} +{count} ( *\S+ rows/s +)?[━─]")
                     self.assertNotIn("Rows", line)
                     self.assertEqual(width - 4, len(line), line)
                 # names, counts (aligned to the right) and bars are in columns
@@ -935,9 +935,9 @@ class TestRowsByNode(unittest.TestCase):
         self.assertEqual(summary, tracker.progress.snapshot().summary)
         lines = self.panel_lines(tracker, 150)
         self.assertEqual(3, len(lines), lines)
-        self.assertRegex(lines[0], r"^  host-a +100 \(25%\) +(Speed: +\S+ rows/s +)?[━─]")
-        self.assertRegex(lines[1], r"^  node-b +250 \(62%\) +(Speed: +\S+ rows/s +)?[━─]")
-        self.assertRegex(lines[2], r"^  node-c +50 \(12%\) \| 1 failed (Speed: +\S+ rows/s +)?[━─]")
+        self.assertRegex(lines[0], r"^  host-a +100 \(25%\) +( *\S+ rows/s +)?[━─]")
+        self.assertRegex(lines[1], r"^  node-b +250 \(62%\) +( *\S+ rows/s +)?[━─]")
+        self.assertRegex(lines[2], r"^  node-c +50 \(12%\) \| 1 failed ( *\S+ rows/s +)?[━─]")
         self.assertTrue(all("Avg. Jobs" in line and "Peak RAM" in line and "Rows" not in line for line in lines), lines)
         self.assertEqual(1, len({line.index("Avg. Jobs") for line in lines}), lines)
         # in a narrower box the share is left out, so that all the bars fit

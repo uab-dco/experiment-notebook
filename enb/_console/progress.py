@@ -561,10 +561,10 @@ def fitted_width(label: str) -> int:
     return len(label) + 2
 
 
-#: Characters of the plot of the speed (a braille line, two samples per character) and of its text, `Speed: 12.35 rows/s`
+#: Characters of the plot of the speed (a braille line, two samples per character) and of its text, `12.35 rows/s` (the unit says what it is)
 SPEED_PLOT_WIDTH = 10
 SPEED_VALUE_WIDTH = 12
-SPEED_TEXT_WIDTH = len("Speed: ") + SPEED_VALUE_WIDTH
+SPEED_TEXT_WIDTH = SPEED_VALUE_WIDTH
 #: Panel widths from which the speed has its text and the plot after it
 SPEED_TEXT_MIN_WIDTH = 100
 SPEED_PLOT_MIN_WIDTH = 120
@@ -607,14 +607,13 @@ def speed_plot(values: Sequence[float], top: float, width: int = SPEED_PLOT_WIDT
 
 
 def speed_cell(tracker: ConsoleReporter, speed: float | None, history: Sequence[float], top: float, width: int) -> str:
-    """Markup of the speed column, exactly `width` cells wide: `Speed: 12.35 rows/s` and a line plot of the rows per
+    """Markup of the speed column, exactly `width` cells wide: `12.35 rows/s` and a line plot of the rows per
     second so far, scaled to `top` (the same for all the lines of the box). Narrower than the text and plot, only the
     text is shown, if it fits; 0 gives an empty string."""
     if width < SPEED_TEXT_WIDTH:
         return ""
-    label, value = tracker.style_text_label, tracker.style_text_speed
-    text = (f"[{label}]Speed:[/{label}] "
-            f"[{value}]{speed_text(speed) or '-':>{SPEED_VALUE_WIDTH}}[/{value}]")
+    value = tracker.style_text_speed
+    text = f"[{value}]{speed_text(speed) or '- rows/s':>{SPEED_VALUE_WIDTH}}[/{value}]"
     if width < SPEED_TEXT_WIDTH + 1 + SPEED_PLOT_WIDTH:
         return text + " " * (width - SPEED_TEXT_WIDTH)
     plot = speed_plot(history, top)
