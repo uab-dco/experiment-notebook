@@ -536,7 +536,7 @@ class TableProgress:
         node is in its dict:
 
         - `name` (the address in the cluster CSV; the host name for the head), `head` (True or False), `ip`.
-        - `state`: one of enb.parallel._ray.NODE_STATES ("connecting", "joining", "joined", "down", "error"), `since`
+        - `state`: one of enb.parallel._ray.NODE_STATES ("connecting", "building", "joining", "joined", "down", "error"), `since`
           (seconds since the epoch, or None), `error` (the last one, or None) and `next_retry` (when it is tried again,
           or None). The head is always "joined".
         - `waiting` (rows that have a CPU but wait until the memory of the node allows them to start, part of

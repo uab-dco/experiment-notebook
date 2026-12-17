@@ -249,20 +249,40 @@ class TestBuildInNode(NodeBuildTest):
         return enb.parallel._cluster.Cluster(list(nodes), "podman", "enb-run-p", self.tmp.name, 11000, 1000,
                                              node_build=self.node_build())
 
-    def test_a_failed_build_is_a_setup_error_of_the_node_before_the_first_stage(self):
-        self.engines.build_status = (1, "ERROR: disk full")
-        (node, message), = self.cluster(self.node).check_nodes()
-        self.assertEqual(self.node, node)
-        self.assertIn("Cannot build the image in node4 (status 1): ERROR: disk full", message)
-        self.assertEqual([enb.parallel._node_build.BUILD_TIMEOUT_SECONDS], self.engines.build_timeouts)
+    def test_checking_does_not_wait_for_a_build(self):
+        """The stage starts without a node that has to build its image: its link builds it and joins it."""
+        self.engines.build_status = (1, "ERROR: disk full")  # not even tried before the first stage
+        cluster = self.cluster(self.node)
+        self.assertEqual([], cluster.check_nodes())
+        self.assertEqual(0, self.engines.builds)
+        self.assertEqual({}, cluster.absent)
 
-    def test_checking_builds_and_tells_it(self):
-        with mock.patch.object(enb.logger, "verbose") as verbose:
-            self.assertEqual([], self.cluster(self.node).check_nodes())
-        told = " ".join(str(c) for c in verbose.call_args_list)
-        self.assertIn("building the image enb-run-p in node4", told)
-        self.assertEqual(1, self.engines.builds)
+    def test_the_node_is_building_and_then_joined(self):
+        cluster = self.cluster(self.node)
+        self.assertEqual([], cluster.check_nodes())
+        link, = cluster.create_links()
+        seen = []
+        real = enb.parallel._cluster.ensure_image
+
+        def spy(*args, **kwargs):
+            seen.append(link.state)
+            return real(*args, **kwargs)
+
+        with mock.patch.object(enb.parallel._cluster, "ensure_image", spy):
+            link.step()
+        self.assertEqual(["building"], seen)
+        self.assertEqual(("joined", 1), (link.state, self.engines.builds))
         self.assertIsNone(getattr(enb.parallel._cluster._Commands.context, "timeout", None))
+
+    def test_a_node_with_the_current_image_is_checked_completely(self):
+        cluster = self.cluster(self.node)
+        cluster.create_links()[0].step()  # builds it
+        self.assertFalse(cluster.needs_build(self.node))
+        builds = self.engines.builds
+        self.assertEqual([], cluster.check_nodes())
+        self.assertEqual(builds, self.engines.builds)
+        self.assertTrue(any("run" in c[-1] and "--rm" in c[-1] for c in self.engines.calls),
+                        "the container of the check is run")
 
     def test_a_node_whose_build_fails_is_tried_again_while_the_stage_runs(self):
         cluster = self.cluster(self.node)

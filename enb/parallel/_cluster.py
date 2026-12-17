@@ -10,7 +10,9 @@ of that node (podman, rootless, or docker). This module does the work of the hos
   whatever the user's ``~/.ssh/config`` resolves for that address; the user has to make
   ``ssh <address> true`` work without any interaction),
 - before the first stage, it checks every node (see :meth:`Cluster.check_nodes`): one that does not answer is left
-  out for the moment, one that answers but is set up wrong stops the run,
+  out for the moment, one that answers but is set up wrong stops the run. A node that has to build its image is
+  only checked as far as that goes: the stage starts without it and it joins when the image is ready (state
+  "building"),
 - it sends what the image is built from, for the nodes that build it themselves (the default; see
   :mod:`enb.parallel._node_build`), or sends the image (``<engine> save | ssh <address> <engine> load``) if the node does
   not have it already, with ``image_source`` ``send``,
@@ -1099,9 +1101,11 @@ class Cluster:
         mount, found = None, node
         try:
             found = check_node(node)
-            # Before the first stage, a build (that can take long) is told of; a node that is sent the image, not
-            ensure_image(found, self.local_engine, self.image, self.node_build,
-                         enb.logger.verbose if found.image_source == "build" else None)
+            if self.needs_build(found):
+                # It can take long: the stage starts without this node, whose link builds the image and joins it
+                return None
+            # A node that is sent the image is told of it only at the debug level
+            ensure_image(found, self.local_engine, self.image, self.node_build)
             stop_node(found, self.project_dir)  # one left by a killed run would still be using the mount
             mount = mount_project(found, self.project_dir)
             volumes = self.node_volumes(found)
@@ -1126,6 +1130,11 @@ class Cluster:
                     _Commands.context.stop_event = stop_event
                     mount.stop()
         return None
+
+    def needs_build(self, node: ClusterNode) -> bool:
+        """True if the node builds its image and does not have it built from the current inputs yet."""
+        return (node.image_source == "build" and not node.image and self.node_build is not None
+                and not enb.parallel._node_build.has_current_image(node, self.node_build, self.image))
 
     def alive_nodes(self, now: float) -> set[str] | None:
         """The addresses of the nodes that ray has, as the head last wrote them, or None if it did not lately."""
@@ -1242,6 +1251,7 @@ class NodeLink:
     `as_dict`) is one of enb.parallel._ray.NODE_STATES:
 
     - "connecting": not reached yet in this run.
+    - "building": it answers and is building its project image (`image_source` build); the head does not wait for it.
     - "joining": it answers and is being set up (image, project mount, ray container).
     - "joined": its ray container runs.
     - "down": it cannot be reached, or it left the ray cluster.
@@ -1347,7 +1357,12 @@ class NodeLink:
         remote_cluster = self.cluster
         project_dir = remote_cluster.project_dir
         self.node = node = check_node(self.row)
+        building = remote_cluster.needs_build(node)
+        if building:
+            self._set(enb.parallel._ray.NODE_BUILDING, None)
         ensure_image(node, remote_cluster.local_engine, remote_cluster.image, remote_cluster.node_build)
+        if building:
+            self._set(enb.parallel._ray.NODE_JOINING, None)
         self.dirty = True
         stop_node(node, project_dir)  # one left by a killed run, or by the connection that was lost
         self._stop_mount()

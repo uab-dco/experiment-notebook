@@ -61,8 +61,8 @@ CLUSTER_HEAD_IP_VARIABLE = "ENB_CLUSTER_HEAD_IP"
 CLUSTER_NODES_VARIABLE = "ENB_CLUSTER_NODES"
 CLUSTER_NODES_FILE_VARIABLE = "ENB_CLUSTER_NODES_FILE"
 #: The states of a remote node, as `enb run` sees it (see enb.parallel._cluster.NodeLink)
-NODE_STATES = (NODE_CONNECTING, NODE_JOINING, NODE_JOINED, NODE_DOWN, NODE_ERROR) = (
-    "connecting", "joining", "joined", "down", "error")
+NODE_STATES = (NODE_CONNECTING, NODE_BUILDING, NODE_JOINING, NODE_JOINED, NODE_DOWN, NODE_ERROR) = (
+    "connecting", "building", "joining", "joined", "down", "error")
 #: Seconds that the head waits at the start for the first answer of a node before going on without it
 CONTACT_WAIT_SECONDS = 5
 #: CPUs of the head, from the cpu_limit of its row in the cluster CSV (the option ray_head_cpus has priority)
@@ -219,9 +219,10 @@ def project_mount_broken(path: str | None = None) -> bool:
 
 
 def count_absent_nodes(states: Sequence[Mapping[str, Any]], waited_seconds: float) -> int:
-    """The number of nodes that are not about to join: those down or in error, and those that did not answer the
-    first time within CONTACT_WAIT_SECONDS."""
-    return sum(1 for node in states if node["state"] in (NODE_DOWN, NODE_ERROR)
+    """The number of nodes that are not about to join: those down or in error, those that are building their image
+    (that can take long: they join when it is ready) and those that did not answer the first time within
+    CONTACT_WAIT_SECONDS."""
+    return sum(1 for node in states if node["state"] in (NODE_DOWN, NODE_ERROR, NODE_BUILDING)
                or (node["state"] == NODE_CONNECTING and waited_seconds >= CONTACT_WAIT_SECONDS))
 
 

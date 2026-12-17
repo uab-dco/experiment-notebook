@@ -422,6 +422,12 @@ def _long_command(seconds: float) -> Iterator[None]:
         context.timeout = previous
 
 
+def has_current_image(node: ClusterNode, node_build: NodeBuild, image: str) -> bool:
+    """True if the node has the project image built from the current inputs, so that `build_in_node` would build
+    nothing."""
+    return _image_label(node, image) == node_build.inputs().digest
+
+
 def build_in_node(node: ClusterNode, node_build: NodeBuild, image: str,
                   log: Callable[[str], None] | None = None) -> bool:
     """Make sure the node has the project image, building it there with the versions of the head unless it has one

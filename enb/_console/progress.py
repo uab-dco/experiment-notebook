@@ -847,7 +847,7 @@ class _RowProgressBar(_ProgressTextColumn):
 
 
 #: Color of the state of a node that is not as it should, in its note
-NODE_STATE_STYLES = {"connecting": "#3f7fff", "joining": "#3f7fff", "down": "#ff9f1c", "error": "#ff3b30",
+NODE_STATE_STYLES = {"connecting": "#3f7fff", "building": "#3f7fff", "joining": "#3f7fff", "down": "#ff9f1c", "error": "#ff3b30",
                      "joined": "#ff3b30"}
 
 

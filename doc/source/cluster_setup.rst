@@ -152,8 +152,8 @@ level, see :doc:`command_line_interface`).
 What happens
 ++++++++++++
 
-1. After the image is built, and before the first stage, |enb| checks every node: it connects to it, has the node build the image
-   (or sends it),
+1. After the image is built, and before the first stage, |enb| checks every node: it connects to it, sends the image (if it is
+   set to be sent; a node that builds its image is not waited for, see below),
    mounts the project, looks for the data it needs and starts a container that reads the project and reaches the head.
    A node that does not answer (off, unreachable) is left out for the moment and the run starts without it. A node
    that answers but is set up wrong (``ssh`` refuses the connection, there is no container engine or ``sshfs``, the
@@ -309,7 +309,8 @@ packages (``pip freeze``, the ones you did not list included, ``ray`` among them
 They are recorded in ``image_versions.json``, in the folder of the container definition of the project. The node is
 sent the Containerfile (with the base image given by that digest and pip constrained to those versions),
 ``dependencies.txt``, the list of versions and, if |enb| is installed from source, its copy of |enb|; then it runs
-``<engine> build``. The first build takes about as long as that of the head; later ones reuse the layer cache of the
+``<engine> build``. The stage does not wait for a build: it starts when the nodes that have their image are checked, the progress box
+shows the node as ``building`` and it joins when its image is ready. The first build takes about as long as that of the head; later ones reuse the layer cache of the
 node, and nothing is built while the inputs do not change (the image is labelled with their hash). The image it
 replaces is removed. The engines of the head and the node may differ (e.g., docker and podman).
 

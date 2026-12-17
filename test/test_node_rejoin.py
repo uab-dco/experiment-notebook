@@ -659,9 +659,10 @@ class TestRayMessages(unittest.TestCase):
 
 class TestHeadWait(unittest.TestCase):
     def test_missing_nodes_are_not_waited_for(self):
-        states = [dict(state=state) for state in ("down", "error", "connecting", "joining", "joined")]
-        self.assertEqual(2, ray_module.count_absent_nodes(states, 0))
-        self.assertEqual(3, ray_module.count_absent_nodes(states, ray_module.CONTACT_WAIT_SECONDS))
+        states = [dict(state=state) for state in ("down", "error", "connecting", "building", "joining", "joined")]
+        # a node that builds its image joins when it is ready: the head does not wait for it
+        self.assertEqual(3, ray_module.count_absent_nodes(states, 0))
+        self.assertEqual(4, ray_module.count_absent_nodes(states, ray_module.CONTACT_WAIT_SECONDS))
 
     def test_states_file(self):
         with mock.patch.dict(os.environ):
