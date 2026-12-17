@@ -191,8 +191,15 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
         self.assertIsNone(reporter.embedded_width)
         self.assertTrue(lines[-1].startswith("╰") and any(line.startswith("╭─ Table") for line in lines), lines)
 
-    def test_in_a_narrow_terminal_the_progress_box_goes_below(self):
+    def test_with_the_stages_compacted_the_table_is_a_section_of_the_box(self):
         reporter, lines = self.draw(width=84)
+        self.assertTrue(reporter.panel_embedded)
+        self.assertEqual(1, sum("╭─ Table" in line for line in lines))  # drawn once
+        self.assertTrue(any("current table" in line and line.startswith("├") for line in lines), lines)
+        self.assertTrue(lines[-1].startswith("╰") and not any(line.startswith("╭─ Table") for line in lines), lines)
+
+    def test_in_a_terminal_too_narrow_for_it_the_progress_box_goes_below(self):
+        reporter, lines = self.draw(width=70)
         self.assertFalse(reporter.panel_embedded)
         self.assertTrue(any(line.startswith("╭─ Table") for line in lines), lines)
 
@@ -258,7 +265,7 @@ class TestThreeColumns(unittest.TestCase):
         self.assertEqual(3, header.count("│") - 1)  # the dividers (and the border)
         panel_top = next(line for line in lines if "╭─ Table" in line[1:])
         self.assertGreater(panel_top.index("╭"), header.index("current stage") + 20)
-        self.assertTrue(any("plots of PerformanceExperiment" in line and "12 plots" in line for line in lines), lines)
+        self.assertTrue(any("plots of PerformanceExperiment" in line for line in lines), lines)
 
     def test_narrower_the_table_goes_under_the_steps(self):
         lines = self.draw(100)

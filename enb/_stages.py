@@ -296,7 +296,8 @@ def report_manifest() -> dict[str, Any]:
                        if not c.startswith("__") and c not in ("row_created", "row_updated")]
         except Exception:  # pylint: disable=broad-except
             continue
-        tables.append(dict(name=status["table"], rows=status["stored_rows"], columns=columns))
+        tables.append(dict(name=status["table"], rows=status["stored_rows"], columns=columns,
+                           folder=status["folder"], expected_rows=status["expected_rows"]))
     plots = []
     for analysis in [a for a in _registry["analyses"] if isinstance(a, Analysis)]:
         plots.extend(analysis.report_plots())

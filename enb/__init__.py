@@ -120,6 +120,7 @@ from ._console import progress as _progress
 from ._console import startup as _startup
 from ._console import steps as _steps
 from ._console import screen as _screen
+from ._console import estimate as _estimate
 from ._console.steps import step, steps
 
 # Temporary fix until the dill library is fixed

@@ -90,24 +90,35 @@ def stage_plan(environ: Mapping[str, str] | None = None, argv0: str | None = Non
     if started is not None:
         seconds[current] = max(0.0, now - started)
     folder = os.path.dirname(os.path.abspath(argv0))
+    from enb._console import estimate  # pylint: disable=import-outside-toplevel
+    fractions = estimate.stage_fractions({name: os.path.join(folder, name) for name in names})
     stages = [{"label": stage_label(name), "state": states.get(name, DISCARDED), "seconds": seconds.get(name),
-               "name": stage_title(name), "description": describe_stage(os.path.join(folder, name))}
+               "name": stage_title(name), "description": describe_stage(os.path.join(folder, name)),
+               "fraction": 1.0 if states.get(name) == DONE else fractions.get(name)}
               for name in names]
     return _collapse(stages)
 
 
+_descriptions: dict[tuple[str, float], str | None] = {}
+
+
 def describe_stage(path: str) -> str | None:
     """The first line of the docstring of the stage script `path`, which says what the stage does (None if it has no
-    docstring or it cannot be read)."""
+    docstring or it cannot be read). It is remembered while the file does not change."""
+    try:
+        key = (path, os.stat(path).st_mtime)
+    except OSError:
+        return None
+    if key in _descriptions:
+        return _descriptions[key]
     try:
         with open(path, encoding="utf-8") as file:
             docstring = ast.get_docstring(ast.parse(file.read()))
     except (OSError, SyntaxError, ValueError):
-        return None
-    for line in (docstring or "").splitlines():
-        if line.strip():
-            return line.strip()
-    return None
+        docstring = None
+    found = next((line.strip() for line in (docstring or "").splitlines() if line.strip()), None)
+    _descriptions[key] = found
+    return found
 
 
 def _read_times(text: str) -> dict[str, float]:
@@ -119,6 +130,11 @@ def _read_times(text: str) -> dict[str, float]:
         except ValueError:
             pass
     return times
+
+
+def _mean(values: list[float | None]) -> float | None:
+    """The mean of the values, or None if one of them is not known."""
+    return None if not values or any(value is None for value in values) else sum(values) / len(values)
 
 
 def _collapse(stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -134,6 +150,7 @@ def _collapse(stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if group not in done:
                 done.add(group)
                 collapsed.append({"label": group, "state": DISCARDED, "seconds": None, "name": None, "description": None,
+                                  "fraction": _mean([member.get("fraction") for member in members]),
                                   "count": len(members)})
         else:
             collapsed.append(stage)

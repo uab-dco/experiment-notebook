@@ -661,6 +661,16 @@ class LoggingOptions(OptionsBase):
         log.logger.show_prefix_level = log.logger.get_level(value)
         
     @OptionsBase.property(type=_parse_bool, choices=[True, False])
+    def estimate_progress(self, value) -> bool:
+        """If True (the default), the live box of `enb run` shows how much of each stage and table is already stored
+        in the persistence, as a small bar, estimated from the rows that each table needed the last time that it ran
+        (while the script of the stage does not change) and from a check of the stages that nothing is known about, which
+        runs in the background with the lowest priority and a time limit. Set it to False to not read or write these
+        estimates and not check anything.
+        """
+        return _parse_bool(value)
+
+    @OptionsBase.property(type=_parse_bool, choices=[True, False])
     def live_screen(self, value) -> bool:
         """If True (the default), `enb run` in a terminal with -v or more uses the whole screen for the progress: the
         box with the stages and the tables at the top and the log messages, with the time since the start, in an area

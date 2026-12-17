@@ -447,7 +447,10 @@ def current() -> Screen:
 
 
 def stop_screen() -> None:
-    """Give the screen back (see :meth:`Screen.stop`); it is called when the stage ends, also if it failed."""
+    """Give the screen back (see :meth:`Screen.stop`); it is called when the stage ends, also if it failed. The checks
+    of the other stages that run in the background are stopped too."""
+    from enb._console import estimate  # pylint: disable=import-outside-toplevel
+    estimate.stop_checks()
     if _Holder.screen is not None:
         _Holder.screen.stop()
 

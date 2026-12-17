@@ -184,6 +184,13 @@ def live_box_is_shown() -> bool:
 last_nodes: list[dict] = []
 
 
+def _finished(stages: list[dict]) -> list[dict]:
+    """The stages of the plan at the end of the run: the current one is done, unless it failed."""
+    if enb._stages._failed[0]:  # pylint: disable=protected-access
+        return stages
+    return [dict(stage, state="done", fraction=1.0) if stage["state"] == "current" else stage for stage in stages]
+
+
 def show_final() -> None:
     """When the stage ends, and its progress was drawn live (see `live_box_is_shown`), write the box of the settings once
     with everything that the stage did (the live one is cleared with each table): the stages and steps checked, with
@@ -197,7 +204,8 @@ def show_final() -> None:
             return
         from enb._console import plan  # pylint: disable=import-outside-toplevel
         enb._console.boxes.log_box(
-            dict(kind="startup", settings=current_dict(), stages=plan.stage_plan(), steps=enb._console.steps.steps(),
+            dict(kind="startup", settings=current_dict(), stages=_finished(plan.stage_plan()),
+                 steps=enb._console.steps.steps(),
                  expanded=True, nodes=list(last_nodes), project_path=plan.project_path()), enb.logger.level_verbose)
     except Exception as ex:  # pylint: disable=broad-except
         enb.logger.debug(f"Cannot show the final box of the stage: {ex!r}")

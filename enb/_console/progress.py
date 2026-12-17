@@ -248,6 +248,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         """Start the live display: in the screen of the process if it is used (the box stays up between the tables),
         else of its own."""
         from enb._console import screen  # pylint: disable=import-outside-toplevel
+        enb._console.estimate.start_checks()
         self.in_screen = screen.Screen.wanted() or screen.current().active
         if self.in_screen:
             screen.current().attach(self)
@@ -845,10 +846,18 @@ class _ProgressTextColumn(_ProgressColumn, rich.progress.TextColumn):
 def _with_remaining(steps: list[dict[str, Any]], reporter: ConsoleReporter) -> list[dict[str, Any]]:
     """The steps, with the time expected to remain (`remaining`) in the table that is running now, if it is known."""
     remaining = reporter.row_task.time_remaining if reporter.row_task is not None else None
-    if remaining:
-        running = [step for step in steps if step["kind"] == "table" and step["state"] == "running"]
-        if running:
-            running[-1]["remaining"] = remaining
+    running = [step for step in steps if step["kind"] == "table" and step["state"] == "running"]
+    if remaining and running:
+        running[-1]["remaining"] = remaining
+    for step in steps:
+        if step["kind"] != "table":
+            continue
+        if step["state"] == "done":
+            step["fraction"] = 1.0
+        elif step["state"] == "running" and reporter.row_task is not None and reporter.row_task.total:
+            step["fraction"] = min(1.0, reporter.row_task.completed / reporter.row_task.total)
+        else:
+            step["fraction"] = enb._console.estimate.table_fraction(step["label"])
     return steps
 
 
@@ -928,8 +937,17 @@ class _ConfigurationAbove:
                 reporter.panel_embedded = reporter.embedded_width is not None  # else the progress goes below
                 yield expanded
             else:
+                # The stages compacted (one row), with the table that runs in a section of the box if it fits
                 reporter.embedded_width = None
-                yield boxes.box(data)
+                compact = boxes.box(dict(data, progress=progress))
+                lines = len(console.render_lines(compact, console_options, pad=False))
+                if lines <= (reporter.available_height or console.size.height - 1) \
+                        and reporter.embedded_width is not None and reporter.embedded_width >= EMBEDDED_MIN_WIDTH:
+                    reporter.panel_embedded = True
+                    yield compact
+                else:
+                    reporter.embedded_width = None
+                    yield boxes.box(data)
         except Exception as ex:  # pylint: disable=broad-except
             reporter.panel_embedded, reporter.embedded_width = False, None
             enb.logger.debug(f"Cannot draw the settings above the progress: {ex!r}")

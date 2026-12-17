@@ -34,6 +34,7 @@ import time
 
 import rich.box
 import rich.console
+import rich.measure
 import rich.segment
 import rich.table
 import rich.text
@@ -205,14 +206,11 @@ def _aligned(rows: Iterable[tuple], now: float | None) -> rich.console.Renderabl
     the times line up) and the name with the detail in gray."""
     rows = list(rows)
     with_remaining = any(len(row) > 6 and row[6] for row in rows)
-    grid = rich.table.Table.grid(padding=(0, 2))
-    grid.add_column(no_wrap=True)
-    grid.add_column(no_wrap=True, justify="right")  # the clocks, right-aligned: their ends line up
-    if with_remaining:
-        grid.add_column(no_wrap=True, justify="right")  # what is expected to remain, as a column of its own
-    grid.add_column(no_wrap=True, overflow="ellipsis")
+    with_bar = any(len(row) > 7 and row[7] is not None for row in rows)
+    built = []
     for indent, state, label, seconds, name, detail, *more in rows:
         remaining = more[0] if more else None
+        fraction = more[1] if len(more) > 1 else None
         style = STAGE_STYLES.get(state, "")
         box = rich.text.Text(f"{' ' * indent}{CHECKED if state == 'done' else UNCHECKED} {label}", style=style,
                              no_wrap=True)
@@ -226,8 +224,63 @@ def _aligned(rows: Iterable[tuple], now: float | None) -> rich.console.Renderabl
             extra.append(name, style=discarded or ("bold" if state == "current" else ""))
         if detail:
             extra.append(f"{'  ' if name else ''}{detail}", style=discarded or STAGE_TIME_STYLE)
-        grid.add_row(*([box, clock, left_over, extra] if with_remaining else [box, clock, extra]))
-    return grid
+        cells = [box, _fraction_bar(fraction, state), clock, left_over, extra]
+        built.append(cells)
+    return _AlignedRows(built, [True, with_bar, True, with_remaining, True])
+
+
+class _AlignedRows:
+    """Rows of cells (the checkbox with its label, the bar, the clock, the time that remains, the name and detail) in
+    columns that are as wide as their content, except the last, which is cut with an ellipsis to what is left."""
+
+    PADDING = 2
+
+    def __init__(self, rows: list[list[rich.text.Text]], used: list[bool]) -> None:
+        self.rows = rows
+        self.used = used
+
+    def __rich_measure__(self, console: rich.console.Console,
+                         options: rich.console.ConsoleOptions) -> rich.measure.Measurement:
+        shown = [position for position, show in enumerate(self.used) if show]
+        natural = sum(max([row[position].cell_len for row in self.rows] + [0]) for position in shown) \
+            + self.PADDING * (len(shown) - 1)
+        fixed = natural - max([row[shown[-1]].cell_len for row in self.rows] + [0])
+        return rich.measure.Measurement(min(options.max_width, fixed + 1), min(options.max_width, natural))
+
+    def __rich_console__(self, console: rich.console.Console,
+                         options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
+        shown = [position for position, show in enumerate(self.used) if show]
+        widths = {position: max([row[position].cell_len for row in self.rows] + [0]) for position in shown[:-1]}
+        last = shown[-1]
+        room = max(1, options.max_width - sum(widths.values()) - self.PADDING * (len(shown) - 1))
+        grid = rich.table.Table.grid(padding=(0, self.PADDING))
+        for position in shown[:-1]:
+            grid.add_column(no_wrap=True, justify="right" if position in (2, 3) else "left", width=widths[position])
+        grid.add_column(no_wrap=True, overflow="ellipsis", width=room)
+        for row in self.rows:
+            extra = row[last].copy()
+            extra.truncate(room, overflow="ellipsis")
+            grid.add_row(*[row[position] for position in shown[:-1]], extra)
+        yield grid
+
+
+#: Width of the bar of the stored rows
+FRACTION_BAR_WIDTH = 6
+
+
+def _fraction_bar(fraction: float | None, state: str) -> rich.text.Text:
+    """A small bar `━━━━────  63%` of how much is stored (estimated); empty if that is not known."""
+    if fraction is None:
+        return rich.text.Text("")
+    fraction = min(1.0, max(0.0, fraction))
+    filled = round(fraction * FRACTION_BAR_WIDTH)
+    percent = f"{int(fraction * 100):3d}%" if fraction < 0.995 else "100%"
+    style = STAGE_STYLES.get(state, "") or "#c2c2c2"
+    bar = rich.text.Text(no_wrap=True)
+    bar.append("━" * filled, style=style)
+    bar.append("─" * (FRACTION_BAR_WIDTH - filled), style="#505050")
+    bar.append(f" {percent}", style=STAGE_STYLES["discarded"] if state == "discarded" else STAGE_TIME_STYLE)
+    return bar
 
 
 def stage_rows(stages: Iterable[Mapping[str, Any]], now: float | None = None) -> rich.text.Text:
@@ -245,14 +298,16 @@ def _group_of(stage: Mapping[str, Any]) -> str:
     return str(stage["label"]).split(".")[0]
 
 
-def _aggregate(members: Sequence[Mapping[str, Any]]) -> tuple[str, float | None]:
+def _aggregate(members: Sequence[Mapping[str, Any]]) -> tuple[str, float | None, float | None]:
     """The state of a group of stages (current if one of them is, done if all are, discarded if all are, else to
     come) and the time that its stages took."""
     states = {member["state"] for member in members}
     state = "current" if "current" in states else "done" if states == {"done"} else \
         "discarded" if states == {"discarded"} else "scheduled"
     times = [member["seconds"] for member in members if member.get("seconds") is not None]
-    return state, sum(times) if times else None
+    fractions = [member.get("fraction") for member in members]
+    mean = None if any(fraction is None for fraction in fractions) else sum(fractions) / len(fractions)
+    return state, sum(times) if times else None, mean
 
 
 def stage_tree(stages: Iterable[Mapping[str, Any]], now: float | None = None) -> rich.console.RenderableType:
@@ -267,16 +322,16 @@ def stage_tree(stages: Iterable[Mapping[str, Any]], now: float | None = None) ->
     def stage_row(stage: Mapping[str, Any], indent: int) -> None:
         count = stage.get("count")
         rows.append((indent, stage["state"], stage["label"], stage.get("seconds"), stage.get("name"),
-                     f"{count} stages" if count else stage.get("description")))
+                     f"{count} stages" if count else stage.get("description"), None, stage.get("fraction")))
 
     for group, members in groups.items():
         if len(members) == 1:
             stage_row(members[0], 0)
             continue
-        state, seconds = _aggregate(members)
+        state, seconds, fraction = _aggregate(members)
         # the group of the stage that runs has no time of its own: its stages have it
         rows.append((0, state, group, None if state == "current" else seconds, None,
-                     f"{len(members)} stages" if state != "current" else None))
+                     f"{len(members)} stages" if state != "current" else None, None, fraction))
         if state == "current":
             for member in members:
                 stage_row(member, 4)
@@ -297,7 +352,7 @@ def step_rows(steps: Iterable[Mapping[str, Any]], expanded: bool = False, now: f
             row.append_text(_checkbox(STEP_STATES[step["state"]], step["label"], None, None, now, False))
         return row
     return _aligned([(0, STEP_STATES[step["state"]], step["label"], step.get("seconds"), None, step.get("detail"),
-                      step.get("remaining")) for step in steps], now)
+                      step.get("remaining"), step.get("fraction")) for step in steps], now)
 
 
 #: Color of the dot of a machine of the cluster: green when it is in the cluster, blue while it is on its way, orange when
@@ -365,6 +420,17 @@ class _MinHeight:
         for line in [blank] * max(0, self.rows - len(lines)) + lines:
             yield from line
             yield rich.segment.Segment.line()
+
+
+class _AtWidth:
+    """What `function` draws for the width that is available."""
+
+    def __init__(self, function: Callable[[int], rich.console.RenderableType]) -> None:
+        self.function = function
+
+    def __rich_console__(self, console: rich.console.Console,
+                         options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
+        yield self.function(options.max_width)
 
 
 class _SideBySide:
@@ -436,6 +502,8 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
             if data.get("steps"):
                 rows.append(step_rows(data["steps"]))
             sections.append((rich.text.Text(""), rich.console.Group(*rows)))
+            if data.get("progress") is not None:  # compacted stages: the table that runs has a section of its own
+                sections.append((_title("current table"), _AtWidth(data["progress"])))
     elif data.get("steps"):  # a script that is not a stage of a project: the steps and the table
         sections.append((_title("steps"), step_rows(data["steps"], bool(data.get("expanded")))))
     return Box(sections)
