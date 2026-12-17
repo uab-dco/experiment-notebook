@@ -90,9 +90,11 @@ class TestChecklist(unittest.TestCase):
         text = boxes.step_rows(self.STEPS, now=0.0)
         self.assertEqual("☑ A  ☐ B  ☐ plots of B", text.plain)
 
-    def test_expanded_it_is_a_row_per_step_with_detail_and_times(self):
-        rows = [row.plain for row in boxes.step_rows(self.STEPS, expanded=True, now=0.0).renderables]
-        self.assertEqual(["☑ A  ⏱ 1m01s", "☐ B  ⏱ 5.0s", "☐ plots of B (5 plots)"], rows)
+    def test_expanded_it_is_a_row_per_step_with_the_times_aligned_and_the_detail_after_them(self):
+        console = rich.console.Console(width=80, force_terminal=False, file=io.StringIO())
+        console.print(boxes.step_rows(self.STEPS, expanded=True, now=0.0))
+        self.assertEqual(["☑ A           ⏱ 1m01s", "☐ B            ⏱ 5.0s", "☐ plots of B           5 plots"],
+                         [line.rstrip() for line in console.file.getvalue().splitlines()])
 
     def test_the_box_has_the_rows_of_the_steps_and_expands_only_if_it_fits(self):
         from test_progress import new_box  # pylint: disable=import-outside-toplevel
@@ -110,7 +112,7 @@ class TestChecklist(unittest.TestCase):
             return console.file.getvalue()
 
         tall, short = draw(60), draw(12)
-        self.assertIn("☑ A  ⏱ 1m01s", tall)
+        self.assertIn("⏱ 1m01s", tall)
         self.assertIn("☑ A  ☐ B  ☐ plots of B", short)
         self.assertNotIn("⏱", short)
 

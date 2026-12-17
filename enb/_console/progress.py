@@ -799,6 +799,7 @@ class _ConfigurationAbove:
         try:
             nodes = [dict(name=node["name"], head=node.get("head"), cpus=node.get("cpus"), state=node.get("state"))
                      for node in reporter.progress.nodes]
+            settings.last_nodes[:] = nodes  # the final box of the stage keeps the cluster section
             data = dict(kind="startup", settings=settings.current_dict(), stages=plan.stage_plan(),
                         steps=enb._console.steps.steps(), nodes=nodes)
             # One checkbox per row if the terminal has the height for it, else one row of them

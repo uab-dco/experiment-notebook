@@ -6,6 +6,7 @@ __since__ = "2026/12/17"
 
 import io
 import os
+import shutil
 import tempfile
 import unittest
 from unittest import mock
@@ -83,23 +84,46 @@ class TestStagePlan(unittest.TestCase):
         self.assertEqual("☑ 0  ☐ 1  ☐ 2  ☐ 3", text.plain)  # compacted: no times
         styles = {text.plain[span.start:span.end]: str(span.style) for span in text.spans}
         self.assertEqual(boxes.STAGE_STYLES["done"], styles["☑ 0"])
-        self.assertTrue(styles["☐ 1"].startswith("bold #"))
+        self.assertEqual(boxes.BLINK_STYLES[0], styles["☐ 1"])
         self.assertNotIn("on ", styles["☐ 1"])
         self.assertNotIn("☐ 2", styles)  # the regular font: no style
         self.assertEqual(boxes.STAGE_STYLES["discarded"], styles["☐ 3"])
 
-    def test_expanded_there_is_a_row_per_stage_with_the_times_after_a_clock(self):
-        found = [dict(label="0", state="done", seconds=125.0), dict(label="1", state="current", seconds=61.0),
-                 dict(label="2", state="scheduled")]
-        group = boxes.stage_rows(found, expanded=True, now=0.0)
-        self.assertEqual(["☑ 0  ⏱ 2m05s", "☐ 1  ⏱ 1m01s", "☐ 2"], [row.plain for row in group.renderables])
+    @staticmethod
+    def text_of(renderable, width=80):
+        console = rich.console.Console(width=width, force_terminal=False, file=io.StringIO())
+        console.print(renderable)
+        return [line.rstrip() for line in console.file.getvalue().splitlines()]
 
-    def test_the_current_stage_pulses_between_white_and_green(self):
-        low, high = boxes.pulse_style(0.0), boxes.pulse_style(boxes.PULSE_SECONDS / 2)
-        self.assertEqual("bold #ffffff", low)
-        self.assertEqual("bold #3fb950", high)
-        self.assertEqual(low, boxes.pulse_style(boxes.PULSE_SECONDS))
-        self.assertNotIn(boxes.pulse_style(boxes.PULSE_SECONDS / 8), (low, high))
+    def test_the_stages_are_a_tree_and_only_the_current_group_is_expanded_with_the_times_aligned(self):
+        found = [dict(label="0", state="done", seconds=125.0, name="make_data"),
+                 dict(label="1.1", state="done", seconds=60.0, name="a"),
+                 dict(label="1.2", state="done", seconds=40.0, name="b"),
+                 dict(label="2.1", state="done", seconds=10.0, name="c"),
+                 dict(label="2.2", state="current", seconds=61.0, name="performance_runs"),
+                 dict(label="2.3", state="scheduled", seconds=None, name="plots"),
+                 dict(label="3", state="discarded", seconds=None, name=None, count=4)]
+        self.assertEqual(["☑ 0        ⏱ 2m05s  make_data",
+                          "☑ 1        ⏱ 1m40s  2 stages",
+                          "☐ 2        ⏱ 1m11s",
+                          "    ☑ 2.1    ⏱ 10s  c",
+                          "    ☐ 2.2  ⏱ 1m01s  performance_runs",
+                          "    ☐ 2.3           plots",
+                          "☐ 3                 4 stages"], self.text_of(boxes.stage_tree(found, now=0.0)))
+
+    def test_the_stage_name_comes_from_the_script_name(self):
+        found = plan.stage_plan({plan.STAGES_VARIABLE: "s1_search.py,s2.5_make_plots.py,stage3_none.py",
+                                 plan.STAGE_VARIABLE: "s1_search.py"}, "/nowhere/s1_search.py")
+        self.assertEqual(["search", "make_plots", "none"], [stage["name"] for stage in found])
+        self.assertEqual("search", plan.stage_title("/x/s1_search.py"))
+        self.assertEqual("a_b", plan.stage_title("stage3.4_a_b.py"))
+
+    def test_the_current_stage_blinks(self):
+        bright, dim = boxes.blink_style(0.0), boxes.blink_style(boxes.BLINK_SECONDS / 2)
+        self.assertEqual(boxes.BLINK_STYLES, (bright, dim))
+        self.assertNotEqual(bright, dim)
+        self.assertEqual(bright, boxes.blink_style(boxes.BLINK_SECONDS))
+        self.assertEqual(bright, boxes.blink_style(boxes.BLINK_SECONDS / 4))  # a blink, not a fade
 
 
 class TestConfigurationBox(unittest.TestCase):

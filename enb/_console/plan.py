@@ -45,6 +45,11 @@ def stage_label(script: str) -> str | None:
     return match.group(1) if match else None
 
 
+def stage_title(script: str) -> str:
+    """The name of a stage script without its number and extension: `search` for `s1.5_search.py`."""
+    return re.sub(r"^(?:stage|s)\d+(?:\.\d+)?_", "", os.path.basename(script)).removesuffix(".py")
+
+
 def _order(label: str) -> tuple[int, ...]:
     return tuple(int(part) for part in label.split("."))
 
@@ -55,8 +60,9 @@ def stage_plan(environ: Mapping[str, str] | None = None, argv0: str | None = Non
     SCHEDULED or DISCARDED). They are the stage scripts that are next to the running script, those that `enb run` runs
     (see STAGES_VARIABLE) being DONE, CURRENT or SCHEDULED and the others DISCARDED. A group of at least COLLAPSE_MIN
     stages X.* that are all discarded is one item with the label X (and `count` of them). Empty if the running script is
-    not a stage, or the plan cannot be read. Each stage has its `seconds` too (see STAGE_TIMES_VARIABLE): what the finished
-    ones took and what the current one has taken so far, else None; a collapsed group has none."""
+    not a stage, or the plan cannot be read. Each stage has its `name` (see :func:`stage_title`) and its `seconds` (see
+    STAGE_TIMES_VARIABLE): what the finished ones took and what the current one has taken so far, else None; a collapsed
+    group has none of them."""
     environ = os.environ if environ is None else environ
     argv0 = argv0 if argv0 is not None else (sys.argv[0] if sys.argv else "")
     current = os.path.basename(environ.get(STAGE_VARIABLE) or argv0 or "")
@@ -78,7 +84,8 @@ def stage_plan(environ: Mapping[str, str] | None = None, argv0: str | None = Non
     seconds = {name: times.get(name) if states.get(name) == DONE else None for name in names}
     if started is not None:
         seconds[current] = max(0.0, now - started)
-    stages = [{"label": stage_label(name), "state": states.get(name, DISCARDED), "seconds": seconds.get(name)}
+    stages = [{"label": stage_label(name), "state": states.get(name, DISCARDED), "seconds": seconds.get(name),
+               "name": stage_title(name)}
               for name in names]
     return _collapse(stages)
 
@@ -106,7 +113,8 @@ def _collapse(stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if len(members) >= COLLAPSE_MIN and all(member["state"] == DISCARDED for member in members):
             if group not in done:
                 done.add(group)
-                collapsed.append({"label": group, "state": DISCARDED, "seconds": None, "count": len(members)})
+                collapsed.append({"label": group, "state": DISCARDED, "seconds": None, "name": None,
+                                  "count": len(members)})
         else:
             collapsed.append(stage)
     return collapsed
