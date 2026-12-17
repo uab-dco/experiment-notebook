@@ -434,7 +434,7 @@ def build_in_node(node: ClusterNode, node_build: NodeBuild, image: str,
     built from the same inputs. Return True if the image of the node changed. Raise RuntimeError if the image cannot
     be built, or if it does not get the versions of the head (the previous image of the node is then kept)."""
     cluster = enb.parallel._cluster
-    log = log or enb.logger.verbose
+    log = log or enb.logger.debug  # the progress box shows the state of each node
     inputs = node_build.inputs()
     if _image_label(node, image) == inputs.digest:
         return False

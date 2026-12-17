@@ -35,6 +35,7 @@ import urllib.request
 
 import enb
 import enb.parallel._cluster
+from enb._cli import _runbox
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -719,32 +720,44 @@ def short(text: str, width: int = MAX_STEP_LINE) -> str:
     return text if len(text) <= width else text[:width - 3] + "..."
 
 
-def run_build(command: Sequence[str], cwd: str) -> int:
+def run_build(command: Sequence[str], cwd: str, box: _runbox.RunBox | None = None) -> int:
     """Run the image build command, reporting through enb.logger: a `verbose` message when the build starts and another when
     the container is ready, and all the output of the build, including one short message per build step
     (`STEP n/m: ...`) and the podman, pip, apt and harmless runc warning lines, at the `debug` level, and, if the build fails, the status and the output of the build (minus HARMLESS_BUILD_OUTPUT_RE)
-    as `error` messages (unless the `debug` level already showed it). Return the exit status."""
+    as `error` messages (unless the `debug` level already showed it). Return the exit status. With a `box` (a
+    :class:`enb._cli._runbox.RunBox`), the steps are shown in it instead, and it is finished before an error is logged."""
     captured = []
-    enb.logger.verbose("enb run: building the container")
+    if box is None:
+        enb.logger.verbose("enb run: building the container")
+    else:
+        box.update(container="building")
     with subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           text=True, errors="replace", bufsize=1) as process:
         for line in process.stdout:
             text = line.rstrip("\n")
             match = STEP_RE.match(text.strip())
             if match:
+                step = f"building, step {match.group(1)}/{match.group(2)}: {short(match.group(3), 70)}"
                 enb.logger.debug(f"enb run: building the container, step {match.group(1)}/{match.group(2)}: "
                                  f"{short(match.group(3), 70)}")
+                if box is not None:
+                    box.update(container=step)
             else:
                 enb.logger.debug(text)
             if not HARMLESS_BUILD_OUTPUT_RE.search(line):
                 captured.append(line)
         status = process.wait()
     if status != 0:
+        if box is not None:
+            box.update(container=f"building failed (status {status})")
+            box.finish()
         if not enb.logger.debug_active:
             enb.logger.error("".join(captured).rstrip("\n"))
         enb.logger.error(f"enb run: building the container failed (status {status})")
-    else:
+    elif box is None:
         enb.logger.verbose("enb run: the container is ready")
+    else:
+        box.update(container="built")
     return status
 
 
@@ -1276,6 +1289,7 @@ def _create_cluster(cluster_csv: str, script_args: Sequence[str], engine: str, p
                                          ray_port_count, mounts, rejoin_seconds=rejoin,
                                          dataset_dir=dataset_dir(project_dir, script_args), node_build=node_build)
     remote_cluster.object_store_gb = float(object_store) if object_store else None
+    remote_cluster.head_node = definition.head
     if dry_run:
         remote_cluster.status_dir = os.path.join(tempfile.gettempdir(), "enb_cluster_<random>")
     else:
@@ -1300,15 +1314,25 @@ def _create_cluster(cluster_csv: str, script_args: Sequence[str], engine: str, p
     return remote_cluster, extra_args
 
 
-def _check_cluster(remote_cluster: enb.parallel._cluster.Cluster) -> bool:
-    """Before the first stage, check the nodes of the cluster. Return False, after telling what is wrong, if a node
-    answers but is set up wrong."""
-    enb.logger.verbose("enb run: checking the nodes of the cluster")
+def _check_cluster(remote_cluster: enb.parallel._cluster.Cluster, box: _runbox.RunBox) -> bool:
+    """Before the first stage, check the nodes of the cluster. The nodes that do not answer are noted in the `box`
+    (and logged as warnings if it is not shown). Return False, after telling what is wrong, if a node answers but is
+    set up wrong."""
+    enb.logger.debug("enb run: checking the nodes of the cluster")
     wrong = remote_cluster.check_nodes()
+    notes = {}
     for ip, (state, message) in remote_cluster.absent.items():
         address = next(node.address for node in remote_cluster.nodes if node.node_ip == ip)
-        enb.logger.warn(f"enb cluster: {address} does not answer ({message}). The run starts without it, and it is "
-                        "tried again while the stages run.")
+        notes[address] = f"does not answer ({' '.join(message.split())}): the run starts without it, and it is tried " \
+                         "again while the stages run"
+    box.update(notes=notes)
+    box.finish()
+    if not box.shown:
+        for address, note in notes.items():
+            enb.logger.warn(f"enb cluster: {address} {note}.")
+    if notes:
+        enb.logger.debug(enb.parallel._cluster.ufw_message(remote_cluster.nodes, remote_cluster.ray_port,
+                                                           remote_cluster.ray_port_count))
     for node, message in wrong:
         enb.logger.error(f"enb cluster: the node {node.address} is set up wrong:\n{message}")
     if wrong:
@@ -1383,49 +1407,54 @@ def run_project(selector: str | None = None, project_dir: str = ".", engine: str
     commands = run_commands(project_dir, stages, found_engine or engine or "podman", script_args, engine_opts,
                             symlink_depth=symlink_depth, mounts=mounts, extra_args=extra_args)
     stage_names = [name for _, name in stages]
-    if remote_cluster is not None:
-        for line in enb.parallel._cluster.filter_summary(remote_cluster.nodes):
-            enb.logger.verbose(line)
-        enb.logger.info(enb.parallel._cluster.ufw_message(remote_cluster.nodes, remote_cluster.ray_port,
-                                                remote_cluster.ray_port_count))
-    for index, command in enumerate(commands):
-        if dry_run:
-            print("+ " + shlex.join(command))
-            if remote_cluster is not None and index == 0:
-                for line in remote_cluster.dry_run_commands():
-                    print("+ " + line)
-                for line in enb.parallel._cluster.filter_summary(remote_cluster.nodes):
-                    print(line)
-                print("\n" + enb.parallel._cluster.ufw_message(remote_cluster.nodes, remote_cluster.ray_port,
-                                                      remote_cluster.ray_port_count) + "\n")
-            sys.stdout.flush()
-            continue
-        # Only the image build is captured; the stages run with the terminal attached, untouched
-        if index == 0:
-            if build_is_up_to_date(found_engine, project_dir):
-                enb.logger.verbose("enb run: the container is up to date (no change in the Containerfile or "
-                                   f"{DEPENDENCIES_FILE_NAME}), not building it")
+    box = _runbox.RunBox(", ".join(name.removesuffix(".py") for name in stage_names),
+                         _runbox.node_data(remote_cluster))
+    if dry_run:
+        box.shown = False
+    else:
+        box.start()
+    try:
+        for index, command in enumerate(commands):
+            if dry_run:
+                print("+ " + shlex.join(command))
+                if remote_cluster is not None and index == 0:
+                    for line in remote_cluster.dry_run_commands():
+                        print("+ " + line)
+                    for line in enb.parallel._cluster.filter_summary(remote_cluster.nodes):
+                        print(line)
+                    print("\n" + enb.parallel._cluster.ufw_message(remote_cluster.nodes, remote_cluster.ray_port,
+                                                          remote_cluster.ray_port_count) + "\n")
+                sys.stdout.flush()
                 continue
-            previous_image_id = image_id(found_engine, image_name(project_dir))
-            status = run_build(command, project_dir)
-            if status == 0:
-                write_build_hash(project_dir)
-                remove_replaced_image(found_engine, previous_image_id, image_name(project_dir))
-        else:
-            enb.logger.verbose(f"enb run: running {stage_names[index - 1]}")
-            if index == 1 and remote_cluster is not None and not _check_cluster(remote_cluster):
-                return 1
-            if remote_cluster is None:
-                status = subprocess.call(command, cwd=project_dir)
+            # Only the image build is captured; the stages run with the terminal attached, untouched
+            if index == 0:
+                if build_is_up_to_date(found_engine, project_dir):
+                    box.update(container=f"up to date (no change in the Containerfile or {DEPENDENCIES_FILE_NAME})")
+                    continue
+                previous_image_id = image_id(found_engine, image_name(project_dir))
+                status = run_build(command, project_dir, box)
+                if status == 0:
+                    write_build_hash(project_dir)
+                    remove_replaced_image(found_engine, previous_image_id, image_name(project_dir))
             else:
-                status = _call_with_cluster(command, project_dir, remote_cluster)
+                enb.logger.debug(f"enb run: running {stage_names[index - 1]}")
+                if index == 1 and remote_cluster is not None and not _check_cluster(remote_cluster, box):
+                    return 1
+                box.finish()  # from here on the stage writes to the terminal
+                if remote_cluster is None:
+                    status = subprocess.call(command, cwd=project_dir)
+                else:
+                    status = _call_with_cluster(command, project_dir, remote_cluster)
+                if status != 0:
+                    enb.logger.error(f"enb run: {stage_names[index - 1]} failed (status {status})")
             if status != 0:
-                enb.logger.error(f"enb run: {stage_names[index - 1]} failed (status {status})")
-        if status != 0:
-            if created:
-                enb.logger.error(FIRST_RUN_MESSAGE.format(run=project_run_dir(project_dir), deps=DEPENDENCIES_FILE_NAME,
-                                               cont=CONTAINER_FILE_NAME))
-            return status
+                box.finish()
+                if created:
+                    enb.logger.error(FIRST_RUN_MESSAGE.format(run=project_run_dir(project_dir),
+                                                              deps=DEPENDENCIES_FILE_NAME, cont=CONTAINER_FILE_NAME))
+                return status
+    finally:
+        box.finish()
     if not dry_run:
-        enb.logger.verbose(f"enb run: finished ({', '.join(stage_names)})")
+        enb.logger.debug(f"enb run: finished ({', '.join(stage_names)})")
     return 0

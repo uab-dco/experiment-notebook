@@ -159,6 +159,6 @@ def show_once() -> None:
         return
     try:
         enb._console.boxes.log_box(
-            dict(kind="startup", settings=settings().as_dict(), nodes=enb._console.reporting.read_nodes()), level)
+            dict(kind="startup", settings=settings().as_dict(), nodes=[]), level)
     except Exception as ex:  # pylint: disable=broad-except
         enb.logger.debug(f"Cannot show the settings of the run: {ex!r}")

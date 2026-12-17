@@ -964,6 +964,8 @@ class Cluster:
         self.rejoin_seconds = rejoin_seconds
         #: node_ip -> (state, message) of the nodes that did not answer when they were checked
         self.absent = {}
+        #: The ClusterNode of the head (the row of the cluster CSV that is this machine), if known: for the report
+        self.head_node = None
         #: One NodeLink per node, those of the current stage (or of the last one)
         self.links = []
         self._threads = []

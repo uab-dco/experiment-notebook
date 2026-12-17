@@ -6,8 +6,13 @@ A box is a log message (see :mod:`enb._console.reporting`) whose `data` is a dic
 drawn from `data` alone, so that another interface can show the same. Its `text` is the box without colors, for the
 reporters that only want text. `data` is one of:
 
-- ``{"kind": "startup", "settings": ..., "nodes": [...]}``: what ``enb.settings().as_dict()`` gives, and the nodes of a
-  ray cluster as in :attr:`enb._console.reporting.TableProgress.nodes` (an empty list without a cluster).
+- ``{"kind": "startup", "settings": ..., "nodes": [...]}``: what ``enb.settings().as_dict()`` gives (`nodes` is kept for
+  other interfaces and is empty: the box does not list the machines of a cluster, whose state changes; the progress
+  box does).
+- ``{"kind": "run", "title": ..., "container": ..., "nodes": [{"name", "head", "cpus", "ram_floor", "datasets",
+  "note"}, ...]}``: what ``enb run`` prepared before the stage starts: the container and the machines of the cluster as
+  they were configured (not their state, which changes: the progress box shows it live). `cpus` is None for all the CPUs
+  and `note` is a short text, or None.
 - ``{"kind": "table", "title": ..., "rows": [{column: value, ...}, ...]}``: see :func:`report_table`.
 """
 
@@ -20,6 +25,7 @@ from typing import TYPE_CHECKING
 import collections.abc
 import io
 import os
+import re
 
 import rich.console
 import rich.segment
@@ -40,6 +46,8 @@ TEXT_WIDTH = 80
 MIN_COLUMN_WIDTH = 6
 #: Narrowest column of the node names in the box of the settings, and widest one
 NODE_NAME_WIDTH, MAX_NODE_NAME_WIDTH = 13, 28
+#: Longest text of the datasets filter of a node in the box
+MAX_FILTER_WIDTH = 40
 
 
 class Box:
@@ -117,7 +125,15 @@ def describe_filter(pattern: str | None) -> str:
         return f"{len(cohorts)} cohorts" if len(cohorts) > 3 else \
             f"cohort{'s' if len(cohorts) > 1 else ''} {', '.join(cohorts)}"
     alternatives = split_alternatives(pattern)
-    return f"{len(alternatives)} dataset groups" if len(alternatives) > 1 else f"only {pattern}"
+    if len(alternatives) > 1:
+        return f"{len(alternatives)} dataset groups"
+    # A pattern like ^(?!original/).*(a|b|c): the names between the parentheses are what it selects
+    named = [m for m in re.findall(r"\(([^()?][^()]*\|[^()]*)\)", pattern)]
+    if named:
+        names = named[-1].split("|")
+        shown = ", ".join(names[:3]) + (f", … ({len(names)})" if len(names) > 3 else "")
+        return f"only {shown}"
+    return f"only {pattern}" if len(pattern) <= MAX_FILTER_WIDTH else f"only {pattern[:MAX_FILTER_WIDTH - 1]}…"
 
 
 def _stage_name(settings: Mapping[str, Any]) -> str:
@@ -126,14 +142,6 @@ def _stage_name(settings: Mapping[str, Any]) -> str:
 
 def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
     """The (label, text) rows of the settings."""
-    stage = _stage_name(settings)
-
-    def short(path: str | None) -> str:
-        # The folder named after the stage is not repeated: it is in the title
-        if path and os.path.basename(path) == stage and os.path.dirname(path):
-            return os.path.join(os.path.dirname(path), "…")
-        return str(path)
-
     rows = []
     if settings["project"] != ".":
         rows.append(("project", settings["project"]))
@@ -145,7 +153,8 @@ def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
         rows.append(("cluster", settings["computing"]["cluster"]))
     persistence, outputs = settings["persistence"], settings["outputs"]
     rows.append(("persistence", f"{persistence['folder']} · every {persistence['save_period_s']:g} s"))
-    rows.append(("outputs", f"{short(outputs['plots'])} · {short(outputs['analysis'])}"))
+    rows.append(("plots", str(outputs["plots"])))
+    rows.append(("analysis", str(outputs["analysis"])))
     computing, run = settings["computing"], settings["run"]
     parts = [f"{computing['cpu_limit']} CPUs", f"memory limit {computing['memory_limit']}", f"cohort {run['cohort']}"]
     if run["quick"] != "off":
@@ -158,34 +167,6 @@ def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
     return rows
 
 
-def _node_section(nodes: Sequence[Mapping[str, Any]]) -> tuple[rich.text.Text, rich.console.RenderableType]:
-    """The section of the cluster: its title and one line per node."""
-    joined = [node for node in nodes if node.get("state", "joined") == "joined"]
-    gpus = sum(node.get("gpus", 0) for node in joined)
-    title = _title(f"cluster · {len(joined)} of {len(nodes)} machine{'s' if len(nodes) != 1 else ''} · "
-                   f"{sum(node['cpus'] for node in joined)} CPUs"
-                   + (f" · {gpus} GPU{'s' if gpus != 1 else ''}" if gpus else ""))
-    # The head is named by its host name, like in the progress box; the column of the state says which one it is
-    names = [str(node["name"]) for node in nodes]
-    name_width = min(MAX_NODE_NAME_WIDTH, max([NODE_NAME_WIDTH] + [len(name) for name in names]))
-    cpus = [f"{node['cpus']} CPUs" if node["cpus"] or node.get("state", "joined") == "joined" else "-"
-            for node in nodes]
-    cpus_width = max(len(text) for text in cpus)
-    lines = []
-    for node, name, cpu_text in zip(nodes, names, cpus):
-        state = node.get("state", "joined")
-        shown = "head" if node["head"] else state
-        line = rich.text.Text(no_wrap=True, overflow="ellipsis")
-        line.append(f"{name[:name_width]:<{name_width}}  {cpu_text:>{cpus_width}}    ")
-        line.append(f"{shown:<11}", style=NODE_STATE_STYLES[state] if state != "joined" else "")
-        if "ram_floor" in node:  # the fraction of its RAM that its rows keep free
-            floor = node["ram_floor"]
-            line.append(f"{'no RAM floor' if floor is None else f'RAM floor {100 * floor:g}%':<16}")
-        line.append(describe_filter(node.get("datasets")))
-        lines.append(line)
-    return title, rich.console.Group(*lines)
-
-
 def _startup_box(data: Mapping[str, Any]) -> Box:
     settings = data["settings"]
     grid = rich.table.Table.grid(padding=(0, 2))
@@ -194,9 +175,40 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
     for label, text in _setting_rows(settings):
         grid.add_row(_label(label), rich.text.Text(text))
     title = rich.text.Text.assemble(("enb", enb.logger.banner_enb_name_style), " · ", _title(_stage_name(settings)))
+    # The nodes are not listed here: their state changes and the box would go stale, the progress box shows it live
+    return Box([(title, grid)])
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The box of enb run
+
+def _run_box(data: Mapping[str, Any]) -> Box:
+    grid = rich.table.Table.grid(padding=(0, 2))
+    grid.add_column(width=len("container"), no_wrap=True)
+    grid.add_column(overflow="fold")
+    grid.add_row(_label("container"), rich.text.Text(data["container"]))
+    title = rich.text.Text.assemble(("enb run", enb.logger.banner_enb_name_style), " · ", _title(data["title"]))
     sections = [(title, grid)]
-    if data.get("nodes"):
-        sections.append(_node_section(data["nodes"]))
+    nodes = data.get("nodes") or []
+    if nodes:
+        names = [str(node["name"]) for node in nodes]
+        name_width = min(MAX_NODE_NAME_WIDTH, max([NODE_NAME_WIDTH] + [len(name) for name in names]))
+        cpus = ["all CPUs" if node["cpus"] is None else f"{node['cpus']} CPUs" for node in nodes]
+        cpus_width = max(len(text) for text in cpus)
+        lines = []
+        for node, name, cpu_text in zip(nodes, names, cpus):
+            line = rich.text.Text(no_wrap=True, overflow="ellipsis")
+            line.append(f"{name[:name_width]:<{name_width}}  {'head' if node['head'] else 'node':<4}  "
+                        f"{cpu_text:>{cpus_width}}    ")
+            floor = node.get("ram_floor")  # None: what the options say, not known here
+            line.append(f"{'' if floor is None else f'RAM floor {100 * floor:g}%':<16}")
+            line.append(describe_filter(node.get("datasets")))
+            lines.append(line)
+            if node.get("note"):
+                lines.append(rich.text.Text(f"{'':<{name_width}}  {node['note']}", style=NODE_STATE_STYLES["down"],
+                                            no_wrap=True, overflow="ellipsis"))
+        sections.append((_title(f"cluster · {len(nodes)} machine{'s' if len(nodes) != 1 else ''}"),
+                         rich.console.Group(*lines)))
     return Box(sections)
 
 
@@ -250,7 +262,7 @@ def _table_box(data: Mapping[str, Any]) -> Box:
 
 def box(data: Mapping[str, Any]) -> Box:
     """The renderable of a box, made from its data alone (see the module documentation)."""
-    return dict(startup=_startup_box, table=_table_box)[data["kind"]](data)
+    return dict(startup=_startup_box, run=_run_box, table=_table_box)[data["kind"]](data)
 
 
 def box_text(data: Mapping[str, Any], width: int = TEXT_WIDTH) -> str:

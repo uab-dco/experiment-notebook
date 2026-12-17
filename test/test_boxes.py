@@ -27,13 +27,11 @@ MOCKUP = """\
 │ datasets     /data/paper123_datasets (all files)                 │
 │ cluster      cluster.csv                                         │
 │ persistence  /data/paper123_exp/final/persistence · every 300 s  │
-│ outputs      plots/… · analysis/…                                │
+│ plots        plots/s3.4_performance_runs_landsat                 │
+│ analysis     analysis/s3.4_performance_runs_landsat              │
 │ computing    20 CPUs · memory limit off · cohort all             │
-├─ cluster · 3 of 3 machines · 32 CPUs ────────────────────────────┤
-│ head-host      20 CPUs    head       all datasets                │
-│ 192.0.2.11      4 CPUs    joined     7 dataset groups            │
-│ 192.0.2.14      8 CPUs    joined     6 dataset groups            │
 ╰──────────────────────────────────────────────────────────────────╯"""
+
 
 FILTERS = [dict(node_ip="192.0.2.11", pattern="a|b|c|d|e|f|g"), dict(node_ip="192.0.2.14", pattern="h|i|j|k|l|m")]
 
@@ -94,30 +92,17 @@ class RecorderCase(unittest.TestCase):
 
 
 class TestStartupBox(unittest.TestCase):
-    def test_the_box_of_a_cluster(self):
+    def test_the_box_has_the_settings_but_not_the_machines_of_the_cluster(self):
         with with_filters():
             nodes = reporting.merge_nodes(ray_snapshot(), node_states())
         data = dict(kind="startup", settings=settings_data(), nodes=nodes)
-        self.assertEqual(MOCKUP, boxes.box_text(data, width=68))
-
-    def test_the_floor_of_each_machine(self):
-        floors = {enb.parallel._ray.CLUSTER_RAM_FLOORS_VARIABLE: json.dumps({"192.0.2.13": 0.15, "192.0.2.11": 0})}
-        settings = settings_data()
-        for ram_fraction, others in ((0, "no RAM floor"), (0.9, "RAM floor 10%")):
-            with with_filters(), mock.patch.dict(os.environ, floors), option("ram_fraction", ram_fraction), \
-                    option("ram_gate", True), option("ram_gate_floor", None):
-                nodes = reporting.merge_nodes(ray_snapshot(), node_states())
-            text = boxes.box_text(dict(kind="startup", settings=settings, nodes=nodes), width=80)
-            with self.subTest(ram_fraction=ram_fraction):
-                self.assertRegex(text, r"head-host +20 CPUs +head +RAM floor 15% +all datasets")
-                self.assertRegex(text, r"192\.0\.2\.11 +4 CPUs +joined +RAM floor 0% +7 dataset groups")
-                self.assertRegex(text, rf"192\.0\.2\.14 +8 CPUs +joined +{others} +6 dataset groups")
+        self.assertEqual(MOCKUP, boxes.box_text(data, width=68))  # the state of the nodes would go stale there
 
     def test_without_a_cluster_there_is_no_cluster_section(self):
         settings = settings_data(computing=dict(cpu_limit=20, memory_limit="off", cluster="none"))
         text = boxes.box_text(dict(kind="startup", settings=settings, nodes=[]))
         self.assertNotIn("cluster", text)
-        self.assertEqual([80] * 6, [len(line) for line in text.split("\n")])
+        self.assertEqual([80] * 7, [len(line) for line in text.split("\n")])
         self.assertNotIn("\x1b", text)
 
     def test_settings_that_are_not_the_default_ones_are_shown(self):
@@ -128,25 +113,50 @@ class TestStartupBox(unittest.TestCase):
                          "cohort scenes · quick 2 · force · render only", f"enb · {STAGE} "):
             self.assertIn(expected, text)
 
-    def test_missing_nodes(self):
-        with with_filters():
-            nodes = reporting.merge_nodes(ray_snapshot()[:2], node_states(b=dict(state="down", error="No route")))
-        text = boxes.box_text(dict(kind="startup", settings=settings_data(), nodes=nodes))
-        self.assertIn("cluster · 2 of 3 machines · 24 CPUs", text)
-        self.assertRegex(text, r"192\.0\.2\.14 +- +down +6 dataset groups")
-
     def test_a_narrow_box_keeps_the_width(self):
-        with with_filters():
-            nodes = reporting.merge_nodes(ray_snapshot(), node_states())
-        text = boxes.box_text(dict(kind="startup", settings=settings_data(), nodes=nodes), width=44)
+        text = boxes.box_text(dict(kind="startup", settings=settings_data(), nodes=[]), width=44)
         self.assertEqual({44}, {len(line) for line in text.split("\n")})
+
+
+class TestRunBox(unittest.TestCase):
+    NODES = [dict(name="head-host", head=True, cpus=None, ram_floor=0.1, datasets=".*", note=None),
+             dict(name="192.0.2.11", head=False, cpus=8, ram_floor=0.2, datasets="mhdc|a|b|c|d", note=None),
+             dict(name="192.0.2.14", head=False, cpus=None, ram_floor=None, datasets="a|b|c",
+                  note="does not answer (No route): tried again later")]
+
+    def box(self, nodes=None, width=68, **changes):
+        data = dict(kind="run", title=STAGE, container="up to date", nodes=self.NODES if nodes is None else nodes)
+        return boxes.box_text(dict(data, **changes), width=width)
+
+    def test_the_machines_as_configured_and_the_note_of_the_one_that_did_not_answer(self):
+        text = self.box(width=80)
+        self.assertRegex(text, r"head-host +head +all CPUs +RAM floor 10% +all datasets")
+        self.assertRegex(text, r"192\.0\.2\.11 +node +8 CPUs +RAM floor 20% +5 dataset groups")
+        self.assertRegex(text, r"192\.0\.2\.14 +node +all CPUs +3 dataset groups")
+        self.assertIn("does not answer (No route): tried again later", text)
+        self.assertIn("cluster · 3 machines", text)
+        for stale in ("joined", "joining", "down", "building"):
+            self.assertNotIn(stale, text)
+
+    def test_without_nodes_there_is_only_the_container(self):
+        text = self.box(nodes=[], container="built")
+        self.assertIn("container  built", text)
+        self.assertNotIn("cluster", text)
+
+    def test_the_width_is_kept(self):
+        for width in (44, 68, 120):
+            with self.subTest(width=width):
+                self.assertEqual({width}, {len(line) for line in self.box(width=width).split("\n")})
+
 
     def test_the_filters_of_the_nodes(self):
         with with_filters():
             nodes = reporting.merge_nodes(ray_snapshot(), node_states())
         self.assertEqual([".*", "a|b|c|d|e|f|g", "h|i|j|k|l|m"], [node["datasets"] for node in nodes])
         for pattern, shown in ((".*", "all datasets"), (None, "all datasets"), ("mhdc", "only mhdc"),
-                               ("raw/(a|b)", "only raw/(a|b)"), ("x[|]y|z", "2 dataset groups"),
+                               ("raw/(a|b)", "only a, b"), ("x[|]y|z", "2 dataset groups"),
+                               ("^(?!original/).*(mhdc|aviris|sparks|s2|hypso1|landsat7)", "only mhdc, aviris, sparks, … (6)"),
+                               ("^" + "x" * 60, "only " + "^" + "x" * 38 + "…"),
                                ("cohort:scenes", "cohort scenes"), ("cohort:a|b", "cohorts a, b"),
                                ("cohort:a|b|c|d", "4 cohorts")):
             self.assertEqual(shown, boxes.describe_filter(pattern), pattern)
@@ -174,9 +184,9 @@ class TestShowOnce(RecorderCase):
         data = json.loads(json.dumps(message.data))  # plain values only
         self.assertEqual("startup", data["kind"])
         self.assertEqual(data["settings"], json.loads(json.dumps(enb.settings().as_dict())))
-        self.assertEqual(["head-host", "192.0.2.11", "192.0.2.14"], [node["name"] for node in data["nodes"]])
+        self.assertEqual([], data["nodes"])  # the machines are in the progress box, live
         self.assertEqual(message.text, boxes.box_text(message.data))
-        self.assertIn("32 CPUs", message.text)
+        self.assertNotIn("CPUs ·", message.text.split("computing")[0])
 
     def test_nothing_in_a_worker(self):
         self.assertEqual([], self.show(is_parallel_process=True))

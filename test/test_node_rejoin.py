@@ -436,12 +436,26 @@ class TestNodesChecked(LinkTest):
 
     def test_enb_run_stops_before_the_first_stage(self):
         self.world.engine = False
-        self.assertFalse(enb._cli.project._check_cluster(self.make()))
+        self.assertFalse(enb._cli.project._check_cluster(self.make(), self.box()))
         self.assertIn("nothing was run", str(self.printed))
         self.world.engine, self.world.reachable = True, False
         del self.printed[:]
-        self.assertTrue(enb._cli.project._check_cluster(self.make()))
+        box = self.box()
+        self.assertTrue(enb._cli.project._check_cluster(self.make(), box))
+        # without the box shown, the node that does not answer is a warning; with it, a note in the box
         self.assertIn("does not answer", str(self.printed))
+        shown = self.box(shown=True)
+        del self.printed[:]
+        self.assertTrue(enb._cli.project._check_cluster(self.make(), shown))
+        self.assertEqual([], [p for p in self.printed if "does not answer" in str(p)])
+        self.assertTrue(any("does not answer" in (node["note"] or "") for node in shown.data["nodes"]))
+
+    def box(self, shown=False):
+        cluster = self.make()
+        box = enb._cli._runbox.RunBox("stage", enb._cli._runbox.node_data(cluster))
+        box.shown = shown
+        box.finish = lambda: None  # nothing is drawn in the tests
+        return box
 
     def test_the_head_is_listened_on_for_the_check(self):
         with cluster_module.listening("127.0.0.1", 0) as is_listening:
