@@ -759,21 +759,40 @@ class TestRun(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout)
             self.assertEqual(re.findall(r"s[\d.]+_\w+\.py", plain(result.stdout)), order)
 
+    def test_stage_order_has_whole_number_after_the_point(self):
+        """s4.10 comes after s4.9 (and s4.2), as the decimal part is a whole number and not a fraction."""
+        names = ["s4.0_a.py", "s4.1_b.py", "s4.2_c.py", "s4.9_d.py", "s4.10_e.py", "s4.11_f.py", "s5_g.py"]
+        with tempfile.TemporaryDirectory() as d:
+            for name in reversed(names):
+                open(os.path.join(d, name), "w").close()
+                os.utime(os.path.join(d, name), (1000, 1000))
+            self.assertEqual([n for _, n in enb._cli.project.list_stages(d)], names)
+            self.assertEqual([n for _, n in enb._cli.project.touch_stages(d)], names)
+            times = [os.stat(os.path.join(d, n)).st_mtime_ns for n in names]
+            self.assertEqual(times, sorted(times))
+            stages = enb._cli.project.list_stages(d)
+            select = enb._cli.project.select_stages
+            self.assertEqual([n for _, n in select(stages, "4.10")], ["s4.10_e.py"])
+            self.assertEqual([n for _, n in select(stages, "4.1")], ["s4.1_b.py"])
+            self.assertEqual([n for _, n in select(stages, "4.2-4.10")], names[2:5])
+            self.assertEqual([n for _, n in select(stages, "4")], names[:6])
+
     def test_select_stages(self):
-        stages = [(0.0, "s0_a.py"), (0.5, "s0.5_b.py"), (1.0, "s1_c.py"), (1.5, "s1.5_d.py"), (2.0, "s2_e.py")]
+        N = enb._cli.project.StageNumber.parse
+        stages = [(N("0"), "s0_a.py"), (N("0.5"), "s0.5_b.py"), (N("1"), "s1_c.py"), (N("1.5"), "s1.5_d.py"), (N("2"), "s2_e.py")]
         # An exact decimal selector, with or without the leading "s", matches only that substage
-        self.assertEqual(enb._cli.project.select_stages(stages, "1.5"), [(1.5, "s1.5_d.py")])
-        self.assertEqual(enb._cli.project.select_stages(stages, "s1.5"), [(1.5, "s1.5_d.py")])
+        self.assertEqual(enb._cli.project.select_stages(stages, "1.5"), [(N("1.5"), "s1.5_d.py")])
+        self.assertEqual(enb._cli.project.select_stages(stages, "s1.5"), [(N("1.5"), "s1.5_d.py")])
         # A bare integer, with or without the leading "s", matches every substage of that group
-        self.assertEqual(enb._cli.project.select_stages(stages, "0"), [(0.0, "s0_a.py"), (0.5, "s0.5_b.py")])
-        self.assertEqual(enb._cli.project.select_stages(stages, "s0"), [(0.0, "s0_a.py"), (0.5, "s0.5_b.py")])
-        self.assertEqual(enb._cli.project.select_stages(stages, "s0.0"), [(0.0, "s0_a.py")])
+        self.assertEqual(enb._cli.project.select_stages(stages, "0"), [(N("0"), "s0_a.py"), (N("0.5"), "s0.5_b.py")])
+        self.assertEqual(enb._cli.project.select_stages(stages, "s0"), [(N("0"), "s0_a.py"), (N("0.5"), "s0.5_b.py")])
+        self.assertEqual(enb._cli.project.select_stages(stages, "s0.0"), [(N("0"), "s0_a.py")])
         # A bare integer range selects every substage of every group in it, inclusive
         self.assertEqual(enb._cli.project.select_stages(stages, "0-1"), stages[:4])
         self.assertEqual(enb._cli.project.select_stages(stages, "s0-1"), stages[:4])
         self.assertEqual(enb._cli.project.select_stages(stages, "1-2"), stages[2:])
-        self.assertEqual(enb._cli.project.select_stages(stages, "some/dir/s0_a.py"), [(0.0, "s0_a.py")])
-        self.assertEqual(enb._cli.project.select_stages(stages, "s0_a"), [(0.0, "s0_a.py")])
+        self.assertEqual(enb._cli.project.select_stages(stages, "some/dir/s0_a.py"), [(N("0"), "s0_a.py")])
+        self.assertEqual(enb._cli.project.select_stages(stages, "s0_a"), [(N("0"), "s0_a.py")])
         self.assertEqual(enb._cli.project.select_stages(stages), stages)
         with self.assertRaises(ValueError):
             enb._cli.project.select_stages(stages, "7")

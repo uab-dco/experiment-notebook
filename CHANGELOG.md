@@ -3,6 +3,8 @@
 
 # Current development version v2.0.0-dev
 
+- **Fixed (`enb touch`, `enb run`, `enb report`):** the number after the point of a stage is a whole number, so `s4.10_*.py` now comes after `s4.9_*.py` (it used to be read as 4.1 and came before). A selector such as `4.10` or `4.2-4.10` follows the same rule.
+
 - **Fix (progress panel):** the estimated remaining time no longer disappears when rows take longer than 30 s: it is estimated over a period that stretches with the longest wait for a row so far. Slow speeds are shown as time per row instead of `0.00 rows/s`. The speed is shown after the jobs bar, with a tiny plot of it over the run, and the remaining time next to the elapsed one, in the corner of the box.
 
 - **Fix (ray clusters):** a run no longer fails with `Network is unreachable` when a machine has no route to the internet. `enb` used to learn the address of each machine from its route to `8.8.8.8`; it now uses the address that ray was started with, and `enb.tools.get_node_ip` only reads the network interfaces.

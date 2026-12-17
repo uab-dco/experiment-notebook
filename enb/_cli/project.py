@@ -52,6 +52,37 @@ FIRST_RUN_MESSAGE = (
     "  >> {deps} in the project dir (one pip requirement per line, e.g. `tifffile==2026.10.15`).\n"
     "  >> The container is rebuilt when that file or the Containerfile change; `enb clean` removes it.\n")
 #: A stage script name: `s<x.y>_<name>.py` or `stage<x.y>_<name>.py` (a project uses one of the two, not both)
+class StageNumber(tuple):
+    """The number x.y of a stage: the pair of whole numbers (x, y), so that `s4.10` comes after `s4.9` (it is not the
+    decimal 4.1). Without a ".y" part, y is 0. Formatting gives back "x" or "x.y"."""
+
+    def __new__(cls, major: int, minor: int = 0):
+        return super().__new__(cls, (int(major), int(minor)))
+
+    @classmethod
+    def parse(cls, text: str) -> "StageNumber":
+        """Return the number written as `x` or `x.y`."""
+        major, _, minor = text.partition(".")
+        return cls(int(major), int(minor or 0))
+
+    @property
+    def major(self) -> int:
+        return self[0]
+
+    @property
+    def minor(self) -> int:
+        return self[1]
+
+    def __str__(self):
+        return f"{self[0]}.{self[1]}" if self[1] else str(self[0])
+
+    def __format__(self, spec):
+        return format(str(self), "" if spec == "g" else spec)
+
+    def __repr__(self):
+        return f"StageNumber({str(self)!r})"
+
+
 STAGE_RE = re.compile(r"^(s|stage)(\d+(?:\.\d+)?)_.+\.py$")
 #: A stage selector: an optional leading "s", a number, and an optional "-number" for a range, e.g. "0", "s0",
 #: "1.5", "0-2", "s0-2". A bare integer endpoint selects/extends to its whole stage group (e.g. "0" is every
@@ -414,14 +445,14 @@ def _dist_installed() -> bool:
 
 # ------------------------------------------------------------------------------------------------ run
 
-def list_stages(project_dir: str = ".") -> list[tuple[float, str]]:
+def list_stages(project_dir: str = ".") -> list[tuple[StageNumber, str]]:
     """Return the list of (number, file name) of the stage scripts of project_dir (`s<x.y>_*.py` or
-    `stage<x.y>_*.py`, not both: ValueError), ordered by number (as a float) and then by name."""
+    `stage<x.y>_*.py`, not both: ValueError), ordered by number (a :class:`StageNumber`: `s4.10` is after `s4.9`) and then by name."""
     stages, prefixes = [], set()
     for name in os.listdir(project_dir):
         match = STAGE_RE.match(name)
         if match and os.path.isfile(os.path.join(project_dir, name)):
-            stages.append((float(match.group(2)), name))
+            stages.append((StageNumber.parse(match.group(2)), name))
             prefixes.add(match.group(1))
     if len(prefixes) > 1:
         raise ValueError(f"The stages in {project_dir} mix the names s<x.y>_*.py and stage<x.y>_*.py: "
@@ -429,7 +460,7 @@ def list_stages(project_dir: str = ".") -> list[tuple[float, str]]:
     return sorted(stages)
 
 
-def touch_stages(project_dir: str = ".") -> list[tuple[float, str]]:
+def touch_stages(project_dir: str = ".") -> list[tuple[StageNumber, str]]:
     """Set the modification time of the stage scripts of project_dir so that it grows in the order in which
     `enb run` executes them: the first stage is the oldest and the last one gets the current time, one second
     apart, so that `ls -tr` lists them in execution order. Return the list of the touched (number, file name)."""
@@ -446,7 +477,7 @@ def stage_name(script: str) -> str:
     return re.sub(r"^(?:stage|s)\d+(?:\.\d+)?_", "", script)[:-len(".py")]
 
 
-def _select_by_stage_name(stages: list[tuple[float, str]], text: str) -> list[tuple[float, str]]:
+def _select_by_stage_name(stages: list[tuple[StageNumber, str]], text: str) -> list[tuple[StageNumber, str]]:
     """The stages whose name (see :func:`stage_name`) is `text`, or contains it if none is equal to it. If several
     stages have that name, ValueError lists them with their numbers so that the user can choose."""
     text = text[:-len(".py")] if text.endswith(".py") else text
@@ -459,7 +490,7 @@ def _select_by_stage_name(stages: list[tuple[float, str]], text: str) -> list[tu
     return matches
 
 
-def select_stages(stages: list[tuple[float, str]], selector: str | None = None) -> list[tuple[float, str]]:
+def select_stages(stages: list[tuple[StageNumber, str]], selector: str | None = None) -> list[tuple[StageNumber, str]]:
     """Return the stages (see :func:`list_stages`) selected by selector: None for all of them, a stage selector
     (see :data:`STAGE_SELECTOR_RE`: a number x.y, an optional leading "s" or "stage", and an optional "-number" range;
     e.g. "0"/"s0" selects every substage of group 0, "0-2"/"s0-2" every substage of groups 0 through 2, and
@@ -471,14 +502,14 @@ def select_stages(stages: list[tuple[float, str]], selector: str | None = None) 
     match = STAGE_SELECTOR_RE.match(selector)
     if match:
         low_text, high_text = match.group(1), match.group(2)
-        low = float(low_text)
+        low = StageNumber.parse(low_text)
         if high_text is None:
-            high, high_inclusive = (low + 1, False) if "." not in low_text else (low, True)
+            high, high_inclusive = (StageNumber(low.major + 1), False) if "." not in low_text else (low, True)
         else:
-            high = float(high_text)
+            high = StageNumber.parse(high_text)
             high_inclusive = "." in high_text
             if not high_inclusive:
-                high += 1
+                high = StageNumber(high.major + 1)
         selected = [s for s in stages if low <= s[0] <= high] if high_inclusive \
             else [s for s in stages if low <= s[0] < high]
     else:
