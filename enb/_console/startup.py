@@ -4,7 +4,8 @@ cluster to join, which can take a while with nothing else on the screen.
 
 ``with phase("starting ray"):`` shows, from `-v`, a line with a spinner, the text and the seconds that it has taken, which
 disappears when the block ends. The text can change meanwhile (``phase.update("waiting for the nodes: 1 of 2")``). Where
-the output is not a terminal, or another live display is active, the text is logged instead (once for each text).
+the output is not a terminal, or another live display is active, the text is logged instead (once for each text), except in
+the screen of `enb run` (see :mod:`enb._console.screen`), where it is not logged.
 """
 
 from __future__ import annotations
@@ -58,7 +59,15 @@ class Phase:
         return grid
 
 
+#: The texts that were logged already: each is logged once per process (the tables that follow find the workers started)
+_logged: set[str] = set()
+
+
 def _log(phase: Phase) -> None:
+    from enb._console import screen  # pylint: disable=import-outside-toplevel
+    if screen.current().active or phase.text in _logged:
+        return  # the screen is live, and the box shows what the run is doing
+    _logged.add(phase.text)
     enb.logger.verbose(f"{phase.text}...")
 
 

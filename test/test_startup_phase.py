@@ -30,6 +30,7 @@ class TestPhase(unittest.TestCase):
         with mock.patch.object(enb.logger, "is_wanted", return_value=True), \
                 mock.patch.object(enb.parallel._ray, "is_parallel_process", return_value=False), \
                 mock.patch("rich.get_console", return_value=console), \
+                mock.patch.object(startup, "_logged", set()), \
                 mock.patch.object(enb.logger, "verbose") as verbose:
             with startup.phase("Waiting for the nodes (0 of 2)") as item:
                 item.update("Waiting for the nodes (0 of 2)")
@@ -38,6 +39,23 @@ class TestPhase(unittest.TestCase):
                          [call.args[0] for call in verbose.call_args_list])
         self.assertEqual([], startup._stack)
         self.assertIsNone(startup._live)
+
+    def test_a_text_is_logged_once_per_process_and_never_in_the_screen(self):
+        import enb._console.screen as screen  # pylint: disable=import-outside-toplevel
+        console = rich.console.Console(file=io.StringIO(), force_terminal=False)
+        with mock.patch.object(enb.logger, "is_wanted", return_value=True), \
+                mock.patch.object(enb.parallel._ray, "is_parallel_process", return_value=False), \
+                mock.patch("rich.get_console", return_value=console), \
+                mock.patch.object(startup, "_logged", set()), \
+                mock.patch.object(enb.logger, "verbose") as verbose:
+            for _ in range(3):  # one table after the other
+                with startup.phase("Starting the parallel workers"):
+                    pass
+            self.assertEqual(1, verbose.call_count)
+            with mock.patch.object(screen.current(), "active", True):
+                with startup.phase("Another wait"):
+                    pass
+            self.assertEqual(1, verbose.call_count)
 
     def test_a_terminal_gets_a_line_that_goes_away(self):
         output = io.StringIO()

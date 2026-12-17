@@ -316,5 +316,18 @@ class TestScripts(unittest.TestCase):
         self.assertNotIn("╭─ Squares ─", output)
 
 
+
+class TestTitleStyle(unittest.TestCase):
+    def test_the_word_is_not_colored_and_the_folder_is_bold(self):
+        import rich.console  # pylint: disable=import-outside-toplevel
+        from enb._console import settings  # pylint: disable=import-outside-toplevel
+        console = rich.console.Console(width=100, force_terminal=True, file=io.StringIO(), color_system="truecolor")
+        console.print(boxes.box(dict(kind="startup", settings=settings.current_dict(), nodes=[],
+                                     project_path="/data/exp")))
+        first = console.file.getvalue().splitlines()[0]
+        self.assertIn("\x1b[0mExperiment", first)  # after the border style ends, with no style of its own
+        self.assertIn("\x1b[1m /data/exp\x1b[0m", first)
+
+
 if __name__ == "__main__":
     unittest.main()
