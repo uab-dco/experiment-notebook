@@ -63,11 +63,34 @@ def run_stage() -> None:
     Calling it is optional: it is called automatically when the script ends normally."""
     from enb.analysis.plots import Analysis  # pylint: disable=import-outside-toplevel
     analyses = [a for a in _registry["analyses"] if isinstance(a, Analysis)]
+    steps = enb._console.steps
+    for analysis in analyses:  # what is going to be done is known: the checklist of the stage shows it
+        plan_analysis(analysis)
     for analysis in analyses:
         # All the tables first: if some row fails, no plot is drawn (see enb.tables.failed_rows)
         analysis.compute_table()
     for analysis in analyses:
-        analysis.run()
+        with steps.STEPS.step(_plots_label(analysis), _plots_detail(analysis), kind=steps.PLOTS):
+            analysis.run()
+
+
+def plan_analysis(analysis: Any) -> None:
+    """List what an analysis is going to do (its table and its plots) in the steps of the stage, as soon as it is
+    declared and again when it has more plots."""
+    steps = enb._console.steps
+    if analysis.experiment is not None:
+        steps.STEPS.plan(steps.TABLE, type(analysis.experiment).__name__)
+    if analysis.plots:
+        steps.STEPS.plan(steps.PLOTS, _plots_label(analysis), _plots_detail(analysis))
+
+
+def _plots_label(analysis: Any) -> str:
+    """The name of the step of the plots of an analysis."""
+    return f"plots of {type(analysis.experiment).__name__}" if analysis.experiment is not None else "plots"
+
+
+def _plots_detail(analysis: Any) -> str:
+    return f"{len(analysis.plots)} plot{'s' if len(analysis.plots) != 1 else ''}"
 
 
 def _short_path(path: str) -> str:
@@ -341,6 +364,7 @@ def _at_exit() -> None:
             sys.stdout.flush()
             sys.stderr.flush()
             _exit_now()
+    enb._console.settings.show_final()
 
 
 def install() -> None:

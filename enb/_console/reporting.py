@@ -431,6 +431,7 @@ class TableProgress:
         self._node_hosts = {}  # {node of a ray cluster (see add_computed_row): (key of _host_rows, name)}
 
     def __enter__(self) -> TableProgress:
+        enb._console.steps.STEPS.start(enb._console.steps.TABLE, self.table.__class__.__name__)
         self._notify("on_start")
         return self
 
@@ -441,6 +442,8 @@ class TableProgress:
             self._nodes_thread.stopped.set()
         self.sample_summary(last=True)
         self._notify("on_stop")
+        enb._console.steps.STEPS.finish(enb._console.steps.TABLE, self.table.__class__.__name__,
+                                        done=exc_type is None)
 
     def _notify(self, method_name: str) -> None:
         if method_name == "on_change":

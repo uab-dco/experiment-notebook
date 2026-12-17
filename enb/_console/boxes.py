@@ -6,8 +6,10 @@ A box is a log message (see :mod:`enb._console.reporting`) whose `data` is a dic
 drawn from `data` alone, so that another interface can show the same. Its `text` is the box without colors, for the
 reporters that only want text. `data` is one of:
 
-- ``{"kind": "startup", "settings": ..., "stages": [...], "nodes": [...]}``: what ``enb.settings().as_dict()`` gives,
-  the stages of the run (``{"label", "state"}``, see :mod:`enb._console.plan`) and, in the box that stays below the
+- ``{"kind": "startup", "settings": ..., "stages": [...], "steps": [...], "expanded": ..., "nodes": [...]}``: what
+  ``enb.settings().as_dict()`` gives, the stages of the run (``{"label", "state", "seconds"}``, see
+  :mod:`enb._console.plan`), the steps of the current stage (see :mod:`enb._console.steps`), whether to write a checkbox
+  per row (with the times) or all in one and, in the box that stays below the
   progress, the machines of the cluster with their live state (``{"name", "head", "cpus", "state"}``). The box that is
   written once to the log has neither of them in its nodes: their state changes, and it would go stale.
 - ``{"kind": "run", "title": ..., "container": ..., "nodes": [{"name", "head", "cpus", "ram_floor", "datasets",
@@ -170,13 +172,18 @@ def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
     return rows
 
 
-#: Style of the stages in the checklist, by state (see enb._console.plan). The current one pulses between these two
-STAGE_STYLES = {"done": "#3fb950", "current": "bold #9b5ccb", "scheduled": "", "discarded": "#707070"}
-PULSE_COLORS = ("#9b5ccb", "#e3c7ff")
+#: Style of the stages and steps of the checklist, by state (see enb._console.plan). The current one pulses between
+#: PULSE_COLORS: white and green
+STAGE_STYLES = {"done": "#3fb950", "current": "bold #3fb950", "scheduled": "", "discarded": "#707070"}
+PULSE_COLORS = ("#ffffff", "#3fb950")
 #: Style of the time that a stage took (or has taken so far)
 STAGE_TIME_STYLE = "#8a8a8a"
 #: Seconds that the current stage takes to go from one color to the other and back
 PULSE_SECONDS = 1.6
+#: The checkbox of a stage or step that is done, and of the others; and the icon before the times
+CHECKED, UNCHECKED, CLOCK = "☑", "☐", "⏱"
+#: The states of the steps (see enb._console.steps) as those of the stages
+STEP_STATES = {"done": "done", "running": "current", "planned": "scheduled"}
 
 
 def pulse_style(now: float | None = None) -> str:
@@ -187,20 +194,51 @@ def pulse_style(now: float | None = None) -> str:
     return "bold #" + "".join(f"{round(a + (b - a) * phase):02x}" for a, b in zip(low, high))
 
 
-def stage_checklist(stages: Iterable[Mapping[str, str]], now: float | None = None) -> rich.text.Text:
-    """The numbers of the stages in order: a check mark before those already run, the current one in bold with a
-    pulsing color, the scheduled ones in the regular font and the discarded ones in gray. The stages that run or ran
-    have the time they took after their number."""
+def _checkbox(state: str, label: str, seconds: float | None, detail: str | None, now: float | None,
+              times: bool) -> rich.text.Text:
+    """A checkbox with its label: checked and green if done, empty and pulsing if current, empty if it is to come
+    and in gray if discarded. The `seconds` it took (or has taken) follow after a clock, if `times`."""
     text = rich.text.Text(no_wrap=True, overflow="ellipsis")
-    for position, stage in enumerate(stages):
-        if position:
-            text.append("  ")
-        state = stage["state"]
-        label = f"✓{stage['label']}" if state == "done" else stage["label"]
-        text.append(label, style=pulse_style(now) if state == "current" else STAGE_STYLES.get(state, ""))
-        if stage.get("seconds") is not None:
-            text.append(f" {format_duration(stage['seconds'])}", style=STAGE_TIME_STYLE)
+    style = pulse_style(now) if state == "current" else STAGE_STYLES.get(state, "")
+    text.append(f"{CHECKED if state == 'done' else UNCHECKED} {label}", style=style)
+    if detail:
+        text.append(f" ({detail})", style=STAGE_TIME_STYLE)
+    if times and seconds is not None:
+        text.append(f"  {CLOCK} {format_duration(seconds)}", style=STAGE_TIME_STYLE)
     return text
+
+
+def stage_rows(stages: Iterable[Mapping[str, Any]], expanded: bool = False, now: float | None = None
+               ) -> rich.console.RenderableType:
+    """The stages in order as checkboxes: in one row (compacted, without the times) or one per row (expanded, each with
+    the time that it took, or has taken so far, after a clock)."""
+    stages = list(stages)
+    if not expanded:
+        row = rich.text.Text(no_wrap=True, overflow="ellipsis")
+        for position, stage in enumerate(stages):
+            if position:
+                row.append("  ")
+            row.append_text(_checkbox(stage["state"], stage["label"], None, None, now, False))
+        return row
+    return rich.console.Group(*[_checkbox(stage["state"], stage["label"], stage.get("seconds"), None, now, True)
+                                for stage in stages])
+
+
+def step_rows(steps: Iterable[Mapping[str, Any]], expanded: bool = False, now: float | None = None
+              ) -> rich.console.RenderableType:
+    """The steps of the current stage (the tables that are computed, the plots that are drawn, the code in
+    :func:`enb.step`) as checkboxes, in one row or one per row, like :func:`stage_rows`; the expanded form has the
+    detail (e.g., `5 plots`) and the times."""
+    steps = list(steps)
+    if not expanded:
+        row = rich.text.Text(no_wrap=True, overflow="ellipsis")
+        for position, step in enumerate(steps):
+            if position:
+                row.append("  ")
+            row.append_text(_checkbox(STEP_STATES[step["state"]], step["label"], None, None, now, False))
+        return row
+    return rich.console.Group(*[_checkbox(STEP_STATES[step["state"]], step["label"], step.get("seconds"),
+                                          step.get("detail"), now, True) for step in steps])
 
 
 #: Color of the dot of a machine of the cluster: green when it is in the cluster, blue while it is on its way, orange when
@@ -230,8 +268,11 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
     grid = rich.table.Table.grid(padding=(0, 2))
     grid.add_column(width=len("persistence"), no_wrap=True)
     grid.add_column(overflow="fold")
+    expanded = bool(data.get("expanded"))
     if data.get("stages"):
-        grid.add_row(_label("stages"), stage_checklist(data["stages"]))
+        grid.add_row(_label("stages"), stage_rows(data["stages"], expanded))
+    if data.get("steps"):
+        grid.add_row(_label("steps"), step_rows(data["steps"], expanded))
     for label, text in _setting_rows(settings):
         grid.add_row(_label(label), rich.text.Text(text))
     title = rich.text.Text("enb", style=enb.logger.banner_enb_name_style)  # no stage: the checklist has them

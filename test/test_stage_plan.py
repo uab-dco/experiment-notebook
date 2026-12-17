@@ -77,21 +77,27 @@ class TestStagePlan(unittest.TestCase):
         self.assertEqual([], plan.stage_plan({}, "/work/analysis.py"))
 
     def test_the_checklist_styles(self):
-        found = [dict(label="0", state="done"), dict(label="1", state="current"), dict(label="2", state="scheduled"),
-                 dict(label="3", state="discarded")]
-        text = boxes.stage_checklist(found, now=0.0)
-        self.assertEqual("✓0  1  2  3", text.plain)
+        found = [dict(label="0", state="done", seconds=125.0), dict(label="1", state="current", seconds=61.0),
+                 dict(label="2", state="scheduled"), dict(label="3", state="discarded")]
+        text = boxes.stage_rows(found, now=0.0)
+        self.assertEqual("☑ 0  ☐ 1  ☐ 2  ☐ 3", text.plain)  # compacted: no times
         styles = {text.plain[span.start:span.end]: str(span.style) for span in text.spans}
-        self.assertEqual(boxes.STAGE_STYLES["done"], styles["✓0"])
-        self.assertTrue(styles["1"].startswith("bold #"))
-        self.assertNotIn("on ", styles["1"])
-        self.assertNotIn("2", styles)  # the regular font: no style
-        self.assertEqual(boxes.STAGE_STYLES["discarded"], styles["3"])
+        self.assertEqual(boxes.STAGE_STYLES["done"], styles["☑ 0"])
+        self.assertTrue(styles["☐ 1"].startswith("bold #"))
+        self.assertNotIn("on ", styles["☐ 1"])
+        self.assertNotIn("☐ 2", styles)  # the regular font: no style
+        self.assertEqual(boxes.STAGE_STYLES["discarded"], styles["☐ 3"])
 
-    def test_the_current_stage_pulses_between_two_colors(self):
+    def test_expanded_there_is_a_row_per_stage_with_the_times_after_a_clock(self):
+        found = [dict(label="0", state="done", seconds=125.0), dict(label="1", state="current", seconds=61.0),
+                 dict(label="2", state="scheduled")]
+        group = boxes.stage_rows(found, expanded=True, now=0.0)
+        self.assertEqual(["☑ 0  ⏱ 2m05s", "☐ 1  ⏱ 1m01s", "☐ 2"], [row.plain for row in group.renderables])
+
+    def test_the_current_stage_pulses_between_white_and_green(self):
         low, high = boxes.pulse_style(0.0), boxes.pulse_style(boxes.PULSE_SECONDS / 2)
-        self.assertEqual("bold " + boxes.PULSE_COLORS[0], low)
-        self.assertEqual("bold " + boxes.PULSE_COLORS[1], high)
+        self.assertEqual("bold #ffffff", low)
+        self.assertEqual("bold #3fb950", high)
         self.assertEqual(low, boxes.pulse_style(boxes.PULSE_SECONDS))
         self.assertNotIn(boxes.pulse_style(boxes.PULSE_SECONDS / 8), (low, high))
 
@@ -107,7 +113,7 @@ class TestConfigurationBox(unittest.TestCase):
                  dict(name="other", head=False, cpus=12, state="joining")]
         text = boxes.box_text(self.data(nodes=nodes), 100)
         self.assertIn("stages", text)
-        self.assertIn("✓0  1  2", text)
+        self.assertIn("☑ 0  ☐ 1  ☐ 2", text)
         self.assertIn("cluster · 2 machines · 28 CPUs", text)
         self.assertIn("other", text)
         self.assertIn("joining", text)
@@ -145,7 +151,7 @@ class TestConfigurationBox(unittest.TestCase):
             console.print(below)
             live = console.export_text()
             self.assertIn("persistence", live)
-            self.assertIn("0  1", live)
+            self.assertIn("☐ 0", live)
             box.configuration_hidden = True
             console.file = io.StringIO()
             console.print(below)

@@ -179,6 +179,23 @@ def live_box_is_shown() -> bool:
             and bool(options.force_live_progress or sys.stdout.isatty()))
 
 
+def show_final() -> None:
+    """When the stage ends, and its progress was drawn live (see `live_box_is_shown`), write the box of the settings once
+    with everything that the stage did (the live one is cleared with each table): the stages and steps checked, with
+    their times."""
+    if enb.parallel._ray.is_parallel_process() or multiprocess.parent_process() is not None:
+        return
+    try:
+        if not live_box_is_shown():
+            return
+        from enb._console import plan  # pylint: disable=import-outside-toplevel
+        enb._console.boxes.log_box(
+            dict(kind="startup", settings=current_dict(), stages=plan.stage_plan(), steps=enb._console.steps.steps(),
+                 expanded=True, nodes=[]), enb.logger.level_verbose)
+    except Exception as ex:  # pylint: disable=broad-except
+        enb.logger.debug(f"Cannot show the final box of the stage: {ex!r}")
+
+
 def show_once() -> None:
     """With `-v` or more, show the box of the settings the first time that this is called in the main process, unless
     the progress shows it (see `live_box_is_shown`). Call it once ray is started, if it is used."""

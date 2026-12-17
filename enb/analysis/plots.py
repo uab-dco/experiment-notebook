@@ -758,6 +758,7 @@ class Analysis:
         self.requests = []
         with _stages._lock:
             _stages._registry["analyses"].append(self)
+        _stages.plan_analysis(self)
 
     def __copy__(self) -> NoReturn:
         raise TypeError("An Analysis cannot be copied: declare another one with enb.Analysis(...) and add its plots.")
@@ -879,6 +880,7 @@ class Analysis:
                     raise ValueError(f"Two different plots have name={spec.name!r}, and they would write the same "
                                      f"files: give each its own name (or none).")
         self.plots.append((spec, transform))
+        _stages.plan_analysis(self)
         return self
 
     def compute_table(self) -> None:

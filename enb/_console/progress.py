@@ -226,7 +226,9 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
             console=rich.console.Console(
                 force_terminal=True,
                 force_interactive=True)
-            if enb.config.options.force_live_progress else None)
+            if enb.config.options.force_live_progress else None,
+            # With the checklist of steps above, a finished table is not left behind: the checklist keeps its trace
+            transient=enb._console.settings.live_box_is_shown())
 
         # Keep track of current instances so that the console of the most recent progress can be employed
         ConsoleReporter._current_instance_stack.append(self)
@@ -797,8 +799,15 @@ class _ConfigurationAbove:
         try:
             nodes = [dict(name=node["name"], head=node.get("head"), cpus=node.get("cpus"), state=node.get("state"))
                      for node in reporter.progress.nodes]
-            yield boxes.box(dict(kind="startup", settings=settings.current_dict(), stages=plan.stage_plan(),
-                                 nodes=nodes))
+            data = dict(kind="startup", settings=settings.current_dict(), stages=plan.stage_plan(),
+                        steps=enb._console.steps.steps(), nodes=nodes)
+            # One checkbox per row if the terminal has the height for it, else one row of them
+            reserved = len(console.render_lines(reporter.panel, console_options, pad=False))
+            expanded = boxes.box(dict(data, expanded=True))
+            if len(console.render_lines(expanded, console_options, pad=False)) + reserved < console.size.height:
+                yield expanded
+            else:
+                yield boxes.box(data)
         except Exception as ex:  # pylint: disable=broad-except
             enb.logger.debug(f"Cannot draw the settings above the progress: {ex!r}")
 
