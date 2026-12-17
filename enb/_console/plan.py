@@ -2,9 +2,9 @@
 """The plan of the stages of an `enb run`, as the stage that runs knows it.
 
 `enb run` tells every stage script which stages it runs, in order, and which one the script is, in two environment
-variables of the container. The box of the settings uses them to show a checklist of stages: the ones already run, the
-current one and the ones that are still scheduled. A stage that is run by hand, with no such variables, knows only its
-own script and the stage scripts next to it.
+variables of the container. The box of the settings uses them to show a checklist of the stages of the project: the ones already run, the
+current one, the ones that are still scheduled and the ones that this run does not run (discarded). A stage that is run
+by hand, with no such variables, knows only its own script: the other stage scripts next to it are shown as discarded.
 """
 
 from __future__ import annotations
@@ -15,18 +15,26 @@ __since__ = "2026/12/17"
 import os
 import re
 import sys
+import time
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from typing import Any
 
 #: Comma-separated script names of the stages that this `enb run` runs, in order
 STAGES_VARIABLE = "ENB_STAGES"
 #: The script name of the stage that is running
 STAGE_VARIABLE = "ENB_STAGE"
+#: Comma-separated `script=seconds` of the stages that `enb run` already finished, and when (seconds since the epoch) the
+#: running one was started: the checklist shows how long each stage took
+STAGE_TIMES_VARIABLE = "ENB_STAGE_TIMES"
+STAGE_STARTED_VARIABLE = "ENB_STAGE_STARTED"
 
 #: States of a stage in the plan
-DONE, CURRENT, SCHEDULED, OTHER = "done", "current", "scheduled", "other"
+DONE, CURRENT, SCHEDULED, DISCARDED = "done", "current", "scheduled", "discarded"
+#: The stages X.1, X.2, ... of a group that are all discarded are shown as X if there are at least this many
+COLLAPSE_MIN = 3
 
 _STAGE_RE = re.compile(r"^(?:stage|s)(\d+(?:\.\d+)?)_.+\.py$")
 
@@ -41,24 +49,67 @@ def _order(label: str) -> tuple[int, ...]:
     return tuple(int(part) for part in label.split("."))
 
 
-def stage_plan(environ: Mapping[str, str] | None = None, argv0: str | None = None) -> list[dict[str, str]]:
+def stage_plan(environ: Mapping[str, str] | None = None, argv0: str | None = None,
+               now: float | None = None) -> list[dict[str, Any]]:
     """The stages to show, in order: dictionaries with their `label` (the number) and `state` (DONE, CURRENT,
-    SCHEDULED or OTHER). With the variables of `enb run`, the stages that it runs; without them, the stage scripts that
-    are next to the running script (only the current one is known, the others are OTHER). Empty if the running script
-    is not a stage, or the plan cannot be read."""
+    SCHEDULED or DISCARDED). They are the stage scripts that are next to the running script, those that `enb run` runs
+    (see STAGES_VARIABLE) being DONE, CURRENT or SCHEDULED and the others DISCARDED. A group of at least COLLAPSE_MIN
+    stages X.* that are all discarded is one item with the label X (and `count` of them). Empty if the running script is
+    not a stage, or the plan cannot be read. Each stage has its `seconds` too (see STAGE_TIMES_VARIABLE): what the finished
+    ones took and what the current one has taken so far, else None; a collapsed group has none."""
     environ = os.environ if environ is None else environ
     argv0 = argv0 if argv0 is not None else (sys.argv[0] if sys.argv else "")
     current = os.path.basename(environ.get(STAGE_VARIABLE) or argv0 or "")
     if stage_label(current) is None:
         return []
     planned = [name for name in environ.get(STAGES_VARIABLE, "").split(",") if stage_label(name)]
-    if current in planned:
-        position = planned.index(current)
-        states = [DONE] * position + [CURRENT] + [SCHEDULED] * (len(planned) - position - 1)
-    else:
-        planned = _sibling_stages(argv0) or [current]
-        states = [CURRENT if name == current else OTHER for name in planned]
-    return [{"label": stage_label(name), "state": state} for name, state in zip(planned, states)]
+    if current not in planned:
+        planned = [current]
+    position = planned.index(current)
+    states = {name: DONE if index < position else CURRENT if index == position else SCHEDULED
+              for index, name in enumerate(planned)}
+    names = sorted(set(_sibling_stages(argv0)) | set(planned), key=lambda name: (_order(stage_label(name)), name))
+    times = _read_times(environ.get(STAGE_TIMES_VARIABLE, ""))
+    try:
+        started = float(environ.get(STAGE_STARTED_VARIABLE, ""))
+    except ValueError:
+        started = None
+    now = time.time() if now is None else now
+    seconds = {name: times.get(name) if states.get(name) == DONE else None for name in names}
+    if started is not None:
+        seconds[current] = max(0.0, now - started)
+    stages = [{"label": stage_label(name), "state": states.get(name, DISCARDED), "seconds": seconds.get(name)}
+              for name in names]
+    return _collapse(stages)
+
+
+def _read_times(text: str) -> dict[str, float]:
+    times = {}
+    for item in text.split(","):
+        name, _, value = item.partition("=")
+        try:
+            times[name] = float(value)
+        except ValueError:
+            pass
+    return times
+
+
+def _collapse(stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The stages with each group of COLLAPSE_MIN or more discarded ones of the same number X shown as one (`X`)."""
+    groups: dict[str, list[dict[str, str]]] = {}
+    for stage in stages:
+        groups.setdefault(stage["label"].split(".")[0], []).append(stage)
+    collapsed, done = [], set()
+    for stage in stages:
+        group = stage["label"].split(".")[0]
+        members = groups[group]
+        if len(members) >= COLLAPSE_MIN and all(member["state"] == DISCARDED for member in members):
+            if group not in done:
+                done.add(group)
+                collapsed.append({"label": group, "state": DISCARDED, "seconds": None, "count": len(members)})
+        else:
+            collapsed.append(stage)
+    return collapsed
 
 
 def _sibling_stages(argv0: str) -> list[str]:
@@ -74,3 +125,10 @@ def plan_variables(scripts: Sequence[str], current: str) -> list[str]:
     """The `-e NAME=value` options of `<engine> run` that give the stage `current` the plan of `scripts`."""
     return ["-e", f"{STAGES_VARIABLE}={','.join(os.path.basename(script) for script in scripts)}",
             "-e", f"{STAGE_VARIABLE}={os.path.basename(current)}"]
+
+
+def timing_variables(times: Mapping[str, float], started: float) -> list[str]:
+    """The `-e NAME=value` options of `<engine> run` that tell a stage how long the stages `times` (script name ->
+    seconds) took and that it starts at `started` (seconds since the epoch)."""
+    return ["-e", f"{STAGE_TIMES_VARIABLE}={','.join(f'{os.path.basename(name)}={seconds:.3f}' for name, seconds in times.items())}",
+            "-e", f"{STAGE_STARTED_VARIABLE}={started:.3f}"]

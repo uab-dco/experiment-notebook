@@ -117,6 +117,7 @@ from .parallel import _ray as _parallel_ray
 # Live progress display
 from ._console import reporting as _reporting
 from ._console import progress as _progress
+from ._console import startup as _startup
 
 # Temporary fix until the dill library is fixed
 parallel.parallel_fix_dill_crash()

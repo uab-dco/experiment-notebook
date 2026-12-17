@@ -619,9 +619,14 @@ class HeadNode:
         take part from the start. Missing nodes are not waited for: `enb run` keeps trying to join them, and the
         progress box shows their state. Report the cluster."""
         started = time.time()
-        with logger.debug_context(f"Waiting for the {expected} remote node(s) of the cluster to join"):
+        with enb._console.startup.phase(f"Waiting for the nodes of the cluster to join (0 of {expected})") as waiting:
+            def joined_nodes() -> int:
+                count = self._joined_nodes()
+                waiting.update(f"Waiting for the nodes of the cluster to join ({count} of {expected})")
+                return count
+
             joined, absent = wait_until_nodes_joined(
-                self._joined_nodes, lambda: count_absent_nodes(cluster_node_states(), time.time() - started),
+                joined_nodes, lambda: count_absent_nodes(cluster_node_states(), time.time() - started),
                 expected)
         if joined < expected:
             logger.debug(f"enb cluster: {joined} of {expected} remote node(s) joined so far "
@@ -705,9 +710,10 @@ def init_ray() -> None:
             os.environ["RAY_DEBUG_DISABLE_MEMORY_MONITOR"] = "1"  # old ray versions
             os.environ["RAY_memory_monitor_refresh_ms"] = "0"  # current ones: no memory monitor, no preemptive kills
 
-        _head_node = HeadNode(ray_port=options.ray_port,
-                              ray_port_count=options.ray_port_count)
-        _head_node.start()
+        with enb._console.startup.phase("Starting ray"):
+            _head_node = HeadNode(ray_port=options.ray_port,
+                                  ray_port_count=options.ray_port_count)
+            _head_node.start()
         options.head_address = _head_node.get_node_ip()
 
 

@@ -25,8 +25,10 @@ __since__ = "2026/12/13"
 from typing import TYPE_CHECKING
 import collections.abc
 import io
+import math
 import os
 import re
+import time
 
 import rich.console
 import rich.segment
@@ -35,7 +37,7 @@ import rich.text
 
 import enb
 from ..config import options
-from .progress import ConsoleReporter, NODE_STATE_STYLES
+from .progress import ConsoleReporter, NODE_STATE_STYLES, format_duration
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -168,20 +170,43 @@ def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
     return rows
 
 
-#: Style of the stages in the checklist, by state (see enb._console.plan)
-STAGE_STYLES = {"done": "#3fb950", "current": "bold #ffffff on #9b5ccb", "scheduled": "#c9c9c9", "other": "#707070"}
+#: Style of the stages in the checklist, by state (see enb._console.plan). The current one pulses between these two
+STAGE_STYLES = {"done": "#3fb950", "current": "bold #9b5ccb", "scheduled": "", "discarded": "#707070"}
+PULSE_COLORS = ("#9b5ccb", "#e3c7ff")
+#: Style of the time that a stage took (or has taken so far)
+STAGE_TIME_STYLE = "#8a8a8a"
+#: Seconds that the current stage takes to go from one color to the other and back
+PULSE_SECONDS = 1.6
 
 
-def stage_checklist(stages: Iterable[Mapping[str, str]]) -> rich.text.Text:
-    """The numbers of the stages in order, a check mark before those already run and brackets around the current one,
-    with a color for each state."""
+def pulse_style(now: float | None = None) -> str:
+    """The style of the current stage at the time `now` (seconds): bold, with a color that goes back and forth
+    between PULSE_COLORS."""
+    phase = 0.5 - 0.5 * math.cos(2 * math.pi * (time.monotonic() if now is None else now) / PULSE_SECONDS)
+    low, high = (tuple(int(color[i:i + 2], 16) for i in (1, 3, 5)) for color in PULSE_COLORS)
+    return "bold #" + "".join(f"{round(a + (b - a) * phase):02x}" for a, b in zip(low, high))
+
+
+def stage_checklist(stages: Iterable[Mapping[str, str]], now: float | None = None) -> rich.text.Text:
+    """The numbers of the stages in order: a check mark before those already run, the current one in bold with a
+    pulsing color, the scheduled ones in the regular font and the discarded ones in gray. The stages that run or ran
+    have the time they took after their number."""
     text = rich.text.Text(no_wrap=True, overflow="ellipsis")
     for position, stage in enumerate(stages):
         if position:
             text.append("  ")
-        label = {"done": f"✓{stage['label']}", "current": f"[{stage['label']}]"}.get(stage["state"], stage["label"])
-        text.append(label, style=STAGE_STYLES.get(stage["state"], ""))
+        state = stage["state"]
+        label = f"✓{stage['label']}" if state == "done" else stage["label"]
+        text.append(label, style=pulse_style(now) if state == "current" else STAGE_STYLES.get(state, ""))
+        if stage.get("seconds") is not None:
+            text.append(f" {format_duration(stage['seconds'])}", style=STAGE_TIME_STYLE)
     return text
+
+
+#: Color of the dot of a machine of the cluster: green when it is in the cluster, blue while it is on its way, orange when
+#: it does not answer and red when it failed
+NODE_DOT_STYLES = {"joined": "#3fb950", "connecting": "#3f7fff", "building": "#3f7fff", "joining": "#3f7fff",
+                   "down": "#ff9f1c", "error": "#ff3b30"}
 
 
 def _machines(nodes: Sequence[Mapping[str, Any]]) -> rich.console.RenderableType:
@@ -191,11 +216,11 @@ def _machines(nodes: Sequence[Mapping[str, Any]]) -> rich.console.RenderableType
     for node in nodes:
         state = node.get("state") or "joined"
         line = rich.text.Text(no_wrap=True, overflow="ellipsis")
-        line.append("● ", style=NODE_STATE_STYLES.get(state, ConsoleReporter.style_text_completed))
+        line.append("● ", style=NODE_DOT_STYLES.get(state, ConsoleReporter.style_text_completed))
         line.append(f"{str(node['name'])[:name_width]:<{name_width}}  {'head' if node.get('head') else 'node':<4}  ")
         line.append(f"{node['cpus']} CPUs" if node.get("cpus") else "", style=ConsoleReporter.style_text_unit)
         if state != "joined":
-            line.append(f"  {state}", style=NODE_STATE_STYLES.get(state, ""))
+            line.append(f"  {state}", style=NODE_DOT_STYLES.get(state, ""))
         lines.append(line)
     return rich.console.Group(*lines)
 
@@ -209,7 +234,7 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
         grid.add_row(_label("stages"), stage_checklist(data["stages"]))
     for label, text in _setting_rows(settings):
         grid.add_row(_label(label), rich.text.Text(text))
-    title = rich.text.Text.assemble(("enb", enb.logger.banner_enb_name_style), " · ", _title(_stage_name(settings)))
+    title = rich.text.Text("enb", style=enb.logger.banner_enb_name_style)  # no stage: the checklist has them
     sections = [(title, grid)]
     nodes = data.get("nodes") or []
     if len(nodes) > 1:
@@ -227,7 +252,7 @@ def _run_box(data: Mapping[str, Any]) -> Box:
     grid.add_column(width=len("container"), no_wrap=True)
     grid.add_column(overflow="fold")
     grid.add_row(_label("container"), rich.text.Text(data["container"]))
-    title = rich.text.Text.assemble(("enb run", enb.logger.banner_enb_name_style), " · ", _title(data["title"]))
+    title = rich.text.Text("enb run", style=enb.logger.banner_enb_name_style)
     sections = [(title, grid)]
     nodes = data.get("nodes") or []
     if nodes:

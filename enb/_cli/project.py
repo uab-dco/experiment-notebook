@@ -36,7 +36,7 @@ import urllib.request
 import enb
 import enb.parallel._cluster
 from enb._cli import _runbox
-from enb._console.plan import plan_variables
+from enb._console.plan import plan_variables, timing_variables
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -1416,6 +1416,7 @@ def run_project(selector: str | None = None, project_dir: str = ".", engine: str
         box.shown = False
     else:
         box.start()
+    stage_times = {}  # script -> seconds that it took, of the stages that finished
     try:
         for index, command in enumerate(commands):
             if dry_run:
@@ -1444,10 +1445,16 @@ def run_project(selector: str | None = None, project_dir: str = ".", engine: str
                 if index == 1 and remote_cluster is not None and not _check_cluster(remote_cluster, box):
                     return 1
                 box.finish()  # from here on the stage writes to the terminal
+                # Between here and the first thing that the stage writes, the container starts and enb is imported
+                enb.logger.verbose(f"Starting {stage_names[index - 1]} in the container...")
+                # The stage learns how long the previous ones took, and when it started
+                started = time.time()
+                command = [*command[:2], *timing_variables(stage_times, started), *command[2:]]
                 if remote_cluster is None:
                     status = subprocess.call(command, cwd=project_dir)
                 else:
                     status = _call_with_cluster(command, project_dir, remote_cluster)
+                stage_times[stages[index - 1][1]] = time.time() - started
                 if status != 0:
                     enb.logger.error(f"enb run: {stage_names[index - 1]} failed (status {status})")
             if status != 0:

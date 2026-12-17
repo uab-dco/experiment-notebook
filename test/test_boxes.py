@@ -23,7 +23,7 @@ ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STAGE = "s3.4_performance_runs_landsat"
 
 MOCKUP = """\
-╭─ enb · s3.4_performance_runs_landsat ────────────────────────────╮
+╭─ enb ────────────────────────────────────────────────────────────╮
 │ datasets     /data/paper123_datasets (all files)                 │
 │ cluster      cluster.csv                                         │
 │ persistence  /data/paper123_exp/final/persistence · every 300 s  │
@@ -108,7 +108,7 @@ class TestStartupBox(unittest.TestCase):
                                  datasets={"data": {"scenes": 2, "masks": 1}, "other": {"all": 4}})
         text = boxes.box_text(dict(kind="startup", settings=settings, nodes=[]), width=100)
         for expected in ("project      sub/dir", "datasets     data: scenes 2, masks 1", "             other: all 4",
-                         "cohort scenes · quick 2 · force · render only", f"enb · {STAGE} "):
+                         "cohort scenes · quick 2 · force · render only", "╭─ enb ─"):
             self.assertIn(expected, text)
 
     def test_a_narrow_box_keeps_the_width(self):
@@ -191,9 +191,10 @@ class TestShowOnce(RecorderCase):
 
 
 class TestRayStartMessages(RecorderCase):
-    """What was printed while ray was started goes to the debug log, as the box of the settings tells it."""
+    """What was printed while ray was started goes to the debug log, as the box of the settings tells it, except the
+    line that says what is waited for (see enb._console.startup)."""
 
-    def test_only_debug_messages(self):
+    def test_only_debug_messages_and_what_is_waited_for(self):
         _ray = enb.parallel._ray
         ray = mock.MagicMock()
         ray.is_initialized.return_value = False
@@ -216,9 +217,10 @@ class TestRayStartMessages(RecorderCase):
             _ray.init_ray()
         texts = [message.text for message in recorder.messages]
         for expected in ("Initializing ray cluster", "Stoping any previous", "Starting ray",
-                         "Initializing ray client", "Waiting for the 1 remote", "cluster consists of 2"):
+                         "Initializing ray client", "Waiting for the nodes of the cluster", "cluster consists of 2"):
             self.assertTrue(any(expected in text for text in texts), (expected, texts))
-        self.assertEqual({"debug"}, {message.level for message in recorder.messages})
+        self.assertEqual({"debug"}, {message.level for message in recorder.messages
+                                     if not message.text.startswith(("Starting ray...", "Waiting for the nodes"))})
 
 
 class TestReportTable(RecorderCase):
@@ -297,9 +299,9 @@ class TestScripts(unittest.TestCase):
     def test_the_box_comes_once_before_the_progress_with_v(self):
         for flags in (["-v"], ["-vv"]):
             output = self.run_script(*flags)
-            self.assertEqual(1, output.count("╭─ enb · s1_squares "), output)
-            self.assertLess(output.index("╭─ enb · s1_squares "), output.index("╭─ Squares"), output)
-            box = output[output.index("╭─ enb · "):]
+            self.assertEqual(1, output.count("╭─ enb ─"), output)
+            self.assertLess(output.index("╭─ enb ─"), output.index("╭─ Squares"), output)
+            box = output[output.index("╭─ enb ─"):]
             box = box[:box.index("╯")]
             self.assertNotIn("\x1b", box)  # not a terminal: no colors
             self.assertIn("persistence  persistence · every", box)
@@ -312,7 +314,7 @@ class TestScripts(unittest.TestCase):
 
     def test_no_boxes_without_v(self):
         output = self.run_script()
-        self.assertNotIn("enb · ", output)
+        self.assertNotIn("╭─ enb ─", output)
         self.assertNotIn("╭─ Squares ─", output)
 
 

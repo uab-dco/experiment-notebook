@@ -1337,7 +1337,8 @@ class Table(metaclass=MetaTable):
         # a cluster configuration file was found. Otherwise, the multiprocessing
         # library is employed. See the parallel_decorator and enb.parallel._ray
         # modules for more information.
-        enb.parallel.init()
+        with enb._console.startup.phase("Starting the parallel workers"):
+            enb.parallel.init()
         # Once per process, before the first progress box and once ray knows the machines of the cluster
         enb._console.settings.show_once()
 

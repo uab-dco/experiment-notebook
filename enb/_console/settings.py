@@ -171,7 +171,7 @@ def current_dict() -> dict[str, Any]:
 
 
 def live_box_is_shown() -> bool:
-    """True if the box of the settings is drawn below the progress of the tables, and so it is not written to the log
+    """True if the box of the settings is drawn above the progress of the tables, and so it is not written to the log
     (it is drawn again whenever the progress is, so that it follows the options): with `-v` or more, if the progress is
     live in a terminal."""
     from enb._console.progress import is_progress_enabled  # pylint: disable=import-outside-toplevel

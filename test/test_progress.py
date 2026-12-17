@@ -59,7 +59,7 @@ class TestBarsAreAligned(unittest.TestCase):
     def test_several_hosts(self):
         lines = self.render(3)
         rows_start = self.starts(lines[1])[0]
-        for line in lines[3:6]:
+        for line in lines[2:5]:
             self.assertEqual(rows_start, self.starts(line)[0], "\n".join(lines))
 
     def test_long_names_and_narrow_boxes(self):
@@ -72,11 +72,11 @@ class TestBarsAreAligned(unittest.TestCase):
                     self.assertEqual([width] * len(lines), [len(line) for line in lines], text)
                     # (a narrow box may have no room for the bar of the line of the rows)
                     rows_start = (self.starts(lines[1]) or self.starts(lines[2]))[0]
-                    for line in lines[3:6]:
+                    for line in lines[2:5]:
                         self.assertEqual(rows_start, self.starts(line)[0], text)
                         self.assertIn("4/4", line)
         # names are cut to HOST_NAME_WIDTH, and more if the box is narrow
-        self.assertIn("a-very-long-head ", self.render(3, names=names)[3])
+        self.assertIn("a-very-long-head ", self.render(3, names=names)[2])
         tracker = new_box(96)
         tracker.progress.counts_rows = True
         tracker.progress.nodes = [dict(name=name, rows=0) for name in names]
@@ -85,10 +85,9 @@ class TestBarsAreAligned(unittest.TestCase):
 
     def test_one_host(self):
         lines = self.render(1)
-        self.assertEqual(self.starts(lines[1])[0], self.starts(lines[3])[0], "\n".join(lines))
-        self.assertEqual(self.starts(lines[1])[0], self.starts(lines[2])[0], "\n".join(lines))  # the batch bar too
+        self.assertEqual(self.starts(lines[1])[0], self.starts(lines[2])[0], "\n".join(lines))
         lines = self.render(1, width=80)  # without the speed, the rows bar is over the second bar of the line
-        first = self.starts(lines[3])[0]
+        first = self.starts(lines[2])[0]
         self.assertEqual(first + enb._console.progress.fitted_width(" Jobs: 999/999 ") + 1,
                          self.starts(lines[1])[0], "\n".join(lines))
 
@@ -99,8 +98,8 @@ class TestBarsAreAligned(unittest.TestCase):
                 columns = {line.index("Speed:") for line in lines if "Speed:" in line}
                 self.assertEqual(1, len(columns), "\n".join(lines))
                 self.assertEqual(node_count + 1 if node_count > 1 else 2, sum("Speed:" in line for line in lines))
-                self.assertEqual(1, len({self.starts(line)[0] for line in lines[1:4 + (node_count > 1) * 2]
-                                         if "Jobs" in line or "Progress" in line or "Batch" in line}),
+                self.assertEqual(1, len({self.starts(line)[0] for line in lines[1:3 + (node_count > 1) * 2]
+                                         if "Jobs" in line or "Progress" in line}),
                                  "\n".join(lines))
         self.assertNotIn("Speed:", "\n".join(self.render(3, width=80)))
 
@@ -537,7 +536,7 @@ class TestPanelColumns(unittest.TestCase):
         self.assertNotIn(enb._console.progress.heat_style(0.25), (enb._console.progress.heat_style(0), enb._console.progress.heat_style(0.5)))
 
     def batch_bar(self, tracker, width=60):
-        return plain(enb._console.progress._RowProgressBar(tracker).get_batch_render_str(width))
+        return plain(enb._console.progress._BatchBarColumn(tracker).get_render_str(width))
 
     def test_the_status_is_in_the_batch_bar_and_the_jobs_bar_only_has_jobs(self):
         from unittest import mock
@@ -552,9 +551,10 @@ class TestPanelColumns(unittest.TestCase):
             self.assertIn(" Jobs:  6/12 ", self.jobs_bar(tracker, line))
             self.assertNotIn("preparing", line)
         with model.activity(enb._console.reporting.Status.SAVING, "1000 rows to persistence"):
-            self.assertIn(" saving 1000 rows to persistence ", self.batch_bar(tracker, 80))
+            self.assertIn(" saving ", self.batch_bar(tracker, enb._console.progress.BATCH_BAR_WIDTH))
+            self.assertNotIn("1000 rows", self.batch_bar(tracker, enb._console.progress.BATCH_BAR_WIDTH))
             self.assertIn(enb._console.progress.ConsoleReporter.style_bar_status,
-                          enb._console.progress._RowProgressBar(tracker).get_batch_render_str(80))
+                          enb._console.progress._BatchBarColumn(tracker).get_render_str(80))
             with mock.patch.object(enb._console.reporting, "cpu_usage", return_value=0.25):
                 _, line = self.lines(tracker, 300)
             self.assertNotIn("saving", line)
@@ -588,10 +588,10 @@ class TestPanelColumns(unittest.TestCase):
             self.assertEqual((400, 100, 180.0), (snapshot.batch_rows, snapshot.batch_done, snapshot.next_save_seconds))
             # a mark where the save is expected at the current speed: 100 + 1.5 * 180 = 370 of 400 (not under the label)
             with mock.patch.object(type(model), "speed", new_callable=mock.PropertyMock, return_value=1.5):
-                bar = enb._console.progress._RowProgressBar(tracker).get_batch_render_str(80)
+                bar = enb._console.progress._BatchBarColumn(tracker).get_render_str(80)
                 self.assertIn(enb._console.progress.ConsoleReporter.style_bar_save_mark, bar)
             with mock.patch.object(type(model), "speed", new_callable=mock.PropertyMock, return_value=5.0):  # 1000: done
-                bar = enb._console.progress._RowProgressBar(tracker).get_batch_render_str(80)
+                bar = enb._console.progress._BatchBarColumn(tracker).get_render_str(80)
                 self.assertNotIn(enb._console.progress.ConsoleReporter.style_bar_save_mark, bar)
             # the store resets the time, and the end of the batch the batch
             with model.activity("saving"):
@@ -604,10 +604,14 @@ class TestPanelColumns(unittest.TestCase):
             model.start_chunk(10)
             self.assertEqual(" ", enb._console.progress.batch_label(model))
 
-    def test_the_batch_line_is_the_second_one_of_the_box(self):
+    def test_the_batch_bar_ends_the_line_of_the_rows_over_the_disk_bar(self):
         lines = TestBarsAreAligned().render(1, width=130)
-        self.assertIn("Batch:", lines[2])
         self.assertIn("Rows:", lines[1])
+        self.assertTrue(lines[1].rstrip(" │").endswith(("─", "━", " - ")) or "save in" in lines[1], lines[1])
+        self.assertEqual(len(lines[1]), len(lines[2]))
+        disk = lines[2].index("Disk:") - 1
+        self.assertGreaterEqual(len(lines[1]) - 2 - enb._console.progress.BATCH_BAR_WIDTH, disk - 4)
+        self.assertNotIn(" - ", TestBarsAreAligned().render(1, width=60)[1])  # a narrow box has no room for it
 
     def test_cpu_usage_is_a_cached_fraction(self):
         enb._console.reporting._Readings.cpu.update(time=0.0, value=None)
@@ -895,7 +899,7 @@ class TestRowsByNode(unittest.TestCase):
                                        file=__import__("io").StringIO())
         tracker.console = console
         console.print(tracker.panel)
-        return [line[2:-2] for line in console.export_text().splitlines()[3:-1]]
+        return [line[2:-2] for line in console.export_text().splitlines()[2:-1]]
 
     def test_the_live_line_of_each_node_has_its_count_next_to_its_name(self):
         tracker = self.box()

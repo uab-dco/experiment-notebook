@@ -169,9 +169,10 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
 
         # Define the upper and lower progress rows
         self.upper_progress = rich.progress.Progress(
-            _BatchBlankSpinnerColumn(self, style=self.style_spinner),
+            rich.progress.SpinnerColumn(style=self.style_spinner),
             row_progress_column,
             self.row_progress_bar,
+            _BatchBarColumn(self),
             expand=True,
         )
         self.lower_progress = rich.progress.Progress(
@@ -182,8 +183,6 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
 
         # The tasks that rich needs (what is shown is read from the model)
         self.row_task_id = self.upper_progress.add_task("Rows", total=progress.row_count, pulse=False)
-        #: The second line of the box: the batch (chunk) being computed, see `_RowProgressColumn` and `_BatchBar`
-        self.batch_task_id = self.upper_progress.add_task("Batch", total=progress.row_count, pulse=False)
         self.lower_progress.add_task("Chunk", total=None)
 
         # Display the rows bar and, below it, one line per host (this machine, and the remote nodes of a ray cluster)
@@ -223,7 +222,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         self.configuration_hidden = False
         # Force live progress report if requested via CLI or .ini files
         super().__init__(
-            rich.console.Group(self.panel, _ConfigurationBelow(self)),
+            rich.console.Group(_ConfigurationAbove(self), self.panel),
             console=rich.console.Console(
                 force_terminal=True,
                 force_interactive=True)
@@ -780,8 +779,8 @@ class _ProgressTextColumn(_ProgressColumn, rich.progress.TextColumn):
                 )
 
 
-class _ConfigurationBelow:
-    """The box of the settings, the stages and the machines of the cluster, drawn below the box of the table while it is
+class _ConfigurationAbove:
+    """The box of the settings, the stages and the machines of the cluster, drawn above the box of the table while it is
     live. It is read every time that it is drawn, so that it follows `enb.config.options` and the nodes. It is not
     in the final box of the table, which stays in the terminal: the next one has its own below it."""
 
@@ -802,24 +801,11 @@ class _ConfigurationBelow:
             yield boxes.box(dict(kind="startup", settings=settings.current_dict(), stages=plan.stage_plan(),
                                  nodes=nodes))
         except Exception as ex:  # pylint: disable=broad-except
-            enb.logger.debug(f"Cannot draw the settings below the progress: {ex!r}")
+            enb.logger.debug(f"Cannot draw the settings above the progress: {ex!r}")
 
     def __rich_measure__(self, console: rich.console.Console,
                          console_options: rich.console.ConsoleOptions) -> rich.measure.Measurement:
         return rich.measure.Measurement(console_options.max_width, console_options.max_width)
-
-
-class _BatchBlankSpinnerColumn(rich.progress.SpinnerColumn):
-    """The spinner of the line of the rows; the line of the batch has a blank in its place."""
-
-    def __init__(self, progress_tracker: ConsoleReporter, **kwargs) -> None:
-        super().__init__(**kwargs)
-        self.progress_tracker = progress_tracker
-
-    def render(self, task: rich.progress.Task) -> rich.console.RenderableType:
-        if task.id == self.progress_tracker.batch_task_id:
-            return rich.text.Text(" ")
-        return super().render(task)
 
 
 class _RowProgressColumn(_ProgressTextColumn):
@@ -844,25 +830,6 @@ class _RowProgressColumn(_ProgressTextColumn):
                 f"[{tracker.style_text_separator}]/[/{tracker.style_text_separator}]"
                 f"[{tracker.style_text_total}]{total}[/{tracker.style_text_total}]{padding}"
                 + (f" {speed}" if speed else ""))
-
-    def batch_render_str(self) -> str:
-        """The first columns of the line of the batch: `Batch: x/y` under `Rows: x/y`, and blank under the speed."""
-        tracker = self.progress_tracker
-        progress = tracker.progress
-        speed = tracker.speed_markup()
-        width = tracker.host_columns().width if speed or tracker.shows_host_names() else tracker.jobs_bar_width()
-        total = progress.batch_rows
-        text = "-" if total is None else f"{min(progress.batch_done, total):0{len(str(total))}d}/{total}"
-        padding = " " * max(0, width - len(f"Batch: {text}"))
-        return (f"[{tracker.style_text_label}]Batch[/{tracker.style_text_label}]"
-                f"[{tracker.style_text_separator}]:[/{tracker.style_text_separator}] "
-                f"[{tracker.style_text_completed}]{text}[/{tracker.style_text_completed}]{padding}"
-                + (f" {' ' * tracker.speed_width()}" if speed else ""))
-
-    def render(self, task: rich.progress.Task) -> rich.text.Text:
-        if task.id == self.progress_tracker.batch_task_id:
-            return rich.progress.Text.from_markup(self.batch_render_str())
-        return rich.progress.Text.from_markup(self.get_render_str())
 
 
 def host_prefix(tracker: ConsoleReporter, columns: HostColumns, name: str) -> str:
@@ -964,8 +931,7 @@ def batch_label(progress: reporting.TableProgress) -> str:
     else the time until the results are stored again."""
     status = progress.status
     if status is not None:
-        detail = progress.status_detail
-        return f" {status}{f' {detail}' if detail else ''} "
+        return f" {status} "
     seconds = progress.next_save_seconds
     if progress.batch_rows is None:
         return " - "
@@ -983,29 +949,7 @@ class _RowProgressBar(_ProgressTextColumn):
         super().__init__(progress_tracker, width, table_column=_flex_column())
 
     def render(self, task: rich.progress.Task):
-        if task.id == self.progress_tracker.batch_task_id:
-            return _FlexRenderable(self.get_batch_render_str)
         return _FlexRenderable(self.get_render_str)
-
-    def get_batch_render_str(self, width: int | None = None) -> str:
-        """The bar of the batch (chunk) that is computed now, with what the table is doing or when its results are
-        stored next, and a mark where that is expected at the current speed."""
-        tracker = self.progress_tracker
-        progress = tracker.progress
-        width = width or self.DEFAULT_WIDTH
-        rows, done = progress.batch_rows, progress.batch_done
-        filled = 0 if not rows else min(width, round(width * done / rows))
-        if done and rows:
-            filled = max(1, filled)
-        mark = None
-        seconds, speed = progress.next_save_seconds, progress.speed
-        if rows and seconds is not None and speed and progress.status is None:
-            expected = (done + speed * seconds) / rows  # fraction of the batch done when the results are stored
-            if expected < 1:
-                mark = min(width - 1, max(filled, round(width * expected)))
-        label = batch_label(progress)
-        style = tracker.style_bar_complete if progress.status is None else tracker.style_bar_status
-        return labeled_bar(tracker, width, filled, label, style, mark=mark)
 
     def label(self) -> str:
         """The text in the center of the bar: `Progress:` and the completion percentage."""
@@ -1022,6 +966,45 @@ class _RowProgressBar(_ProgressTextColumn):
         stored = round(width * tracker.progress.stored_rows / task.total) if task.total else 0
         return labeled_bar(tracker, width, filled, self.label(),
                            tracker.style_bar_finished if task.finished else None, stored=stored)
+
+
+#: Width of the bar of the batch: that of the bars of the disk and swap of the lines of the hosts, which it is over
+BATCH_BAR_WIDTH = fitted_width(f" Disk: {WIDEST_FIGURE} ") + FITTED_EXTRA_WIDTH
+#: Narrowest panel (characters) that has the bar of the batch
+BATCH_BAR_MIN_PANEL_WIDTH = 70
+
+
+class _BatchBarColumn(_ProgressTextColumn):
+    """The small bar at the end of the line of the rows, over the last bar of the lines of the hosts: how much of the
+    batch (chunk) that is computed is done, with the time until its results are stored (`save in 4m12s`), or what the
+    table is doing instead if it is not computing rows (saving, loading, ...). A `|` marks where, at the current speed,
+    the results will be stored, if it is not under the text."""
+
+    def __init__(self, progress_tracker: ConsoleReporter) -> None:
+        super().__init__(progress_tracker, BATCH_BAR_WIDTH, table_column=rich.table.Column(no_wrap=True))
+
+    def render(self, task: rich.progress.Task) -> rich.text.Text:
+        if self.progress_tracker.console.width < BATCH_BAR_MIN_PANEL_WIDTH:
+            return rich.text.Text("")
+        return rich.progress.Text.from_markup(self.get_render_str())
+
+    def get_render_str(self, width: int | None = None) -> str:
+        tracker = self.progress_tracker
+        progress = tracker.progress
+        width = width or BATCH_BAR_WIDTH
+        rows, done = progress.batch_rows, progress.batch_done
+        filled = 0 if not rows else min(width, round(width * done / rows))
+        if done and rows:
+            filled = max(1, filled)
+        mark = None
+        seconds, speed = progress.next_save_seconds, progress.speed
+        if rows and seconds is not None and speed and progress.status is None:
+            expected = (done + speed * seconds) / rows  # fraction of the batch done when the results are stored
+            if expected < 1:
+                mark = min(width - 1, max(filled, round(width * expected)))
+        label = batch_label(progress)
+        style = tracker.style_bar_complete if progress.status is None else tracker.style_bar_status
+        return labeled_bar(tracker, width, filled, label, style, mark=mark)
 
 
 #: Color of the state of a node that is not as it should, in its note

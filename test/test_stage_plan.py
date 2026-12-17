@@ -30,10 +30,34 @@ class TestStagePlan(unittest.TestCase):
         self.assertEqual("12", plan.stage_label("/x/y/stage12_search.py"))
         self.assertIsNone(plan.stage_label("search.py"))
 
-    def test_the_plan_of_enb_run_has_done_current_and_scheduled_stages(self):
-        found = plan.stage_plan(self.ENVIRON, "/work/s1.5_b.py")
-        self.assertEqual(["0", "1.5", "2", "10"], [stage["label"] for stage in found])
-        self.assertEqual(["done", "current", "scheduled", "scheduled"], [stage["state"] for stage in found])
+    def folder_with(self, names):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for name in names:
+            open(os.path.join(folder.name, name), "w").close()
+        return folder.name
+
+    def test_the_plan_of_enb_run_has_done_current_scheduled_and_discarded_stages(self):
+        folder = self.folder_with(["s0_a.py", "s1.5_b.py", "s2_c.py", "s3_x.py", "s10_d.py", "notes.py"])
+        environ = dict(self.ENVIRON, **{plan.STAGES_VARIABLE: "s0_a.py,s1.5_b.py,s2_c.py,s10_d.py"})
+        found = plan.stage_plan(environ, os.path.join(folder, "s1.5_b.py"))
+        self.assertEqual([("0", "done"), ("1.5", "current"), ("2", "scheduled"), ("3", "discarded"),
+                          ("10", "scheduled")], [(stage["label"], stage["state"]) for stage in found])
+
+    def test_many_discarded_stages_of_a_group_are_one_item(self):
+        names = ["s2_a.py", "s3.1_a.py", "s3.2_a.py", "s3.3_a.py", "s3.4_a.py", "s4.1_a.py", "s4.2_a.py"]
+        folder = self.folder_with(names)
+        environ = {plan.STAGES_VARIABLE: "s3.4_a.py,s4.2_a.py", plan.STAGE_VARIABLE: "s3.4_a.py"}
+        found = plan.stage_plan(environ, os.path.join(folder, "s3.4_a.py"))
+        # 3.1, 3.2 and 3.3 are not all of group 3, 4.1 is alone in its group's discarded ones: shown one by one
+        self.assertEqual([("2", "discarded"), ("3.1", "discarded"), ("3.2", "discarded"), ("3.3", "discarded"),
+                          ("3.4", "current"), ("4.1", "discarded"), ("4.2", "scheduled")],
+                         [(stage["label"], stage["state"]) for stage in found])
+        folder = self.folder_with(["s3.1_a.py", "s3.2_a.py", "s3.3_a.py", "s4.1_a.py", "s4.2_a.py", "s5_a.py"])
+        environ = {plan.STAGES_VARIABLE: "s5_a.py", plan.STAGE_VARIABLE: "s5_a.py"}
+        found = plan.stage_plan(environ, os.path.join(folder, "s5_a.py"))
+        self.assertEqual([("3", "discarded"), ("4.1", "discarded"), ("4.2", "discarded"), ("5", "current")],
+                         [(stage["label"], stage["state"]) for stage in found])
 
     def test_the_variables_of_a_command(self):
         arguments = plan.plan_variables(["s0_a.py", "s1_b.py"], "s1_b.py")
@@ -43,29 +67,37 @@ class TestStagePlan(unittest.TestCase):
         self.assertIn("ENB_STAGE=s0_a.py", command[1])
         self.assertIn("ENB_STAGE=s1_b.py", command[2])
 
-    def test_by_hand_only_the_current_stage_is_known(self):
-        with tempfile.TemporaryDirectory() as folder:
-            for name in ("s2_c.py", "s10_d.py", "s1_b.py", "notes.py"):
-                open(os.path.join(folder, name), "w").close()
-            found = plan.stage_plan({}, os.path.join(folder, "s2_c.py"))
-        self.assertEqual([("1", "other"), ("2", "current"), ("10", "other")],
+    def test_by_hand_the_others_are_discarded(self):
+        folder = self.folder_with(["s2_c.py", "s10_d.py", "s1_b.py", "notes.py"])
+        found = plan.stage_plan({}, os.path.join(folder, "s2_c.py"))
+        self.assertEqual([("1", "discarded"), ("2", "current"), ("10", "discarded")],
                          [(stage["label"], stage["state"]) for stage in found])
 
     def test_a_script_that_is_not_a_stage_has_no_plan(self):
         self.assertEqual([], plan.stage_plan({}, "/work/analysis.py"))
 
-    def test_the_checklist_marks_each_state_in_color_and_without_it(self):
-        found = plan.stage_plan(self.ENVIRON, "x")
-        text = boxes.stage_checklist(found)
-        self.assertEqual("✓0  [1.5]  2  10", text.plain)
-        styles = {text.plain[span.start:span.end]: span.style for span in text.spans}
+    def test_the_checklist_styles(self):
+        found = [dict(label="0", state="done"), dict(label="1", state="current"), dict(label="2", state="scheduled"),
+                 dict(label="3", state="discarded")]
+        text = boxes.stage_checklist(found, now=0.0)
+        self.assertEqual("✓0  1  2  3", text.plain)
+        styles = {text.plain[span.start:span.end]: str(span.style) for span in text.spans}
         self.assertEqual(boxes.STAGE_STYLES["done"], styles["✓0"])
-        self.assertEqual(boxes.STAGE_STYLES["current"], styles["[1.5]"])
-        self.assertEqual(boxes.STAGE_STYLES["scheduled"], styles["2"])
+        self.assertTrue(styles["1"].startswith("bold #"))
+        self.assertNotIn("on ", styles["1"])
+        self.assertNotIn("2", styles)  # the regular font: no style
+        self.assertEqual(boxes.STAGE_STYLES["discarded"], styles["3"])
+
+    def test_the_current_stage_pulses_between_two_colors(self):
+        low, high = boxes.pulse_style(0.0), boxes.pulse_style(boxes.PULSE_SECONDS / 2)
+        self.assertEqual("bold " + boxes.PULSE_COLORS[0], low)
+        self.assertEqual("bold " + boxes.PULSE_COLORS[1], high)
+        self.assertEqual(low, boxes.pulse_style(boxes.PULSE_SECONDS))
+        self.assertNotIn(boxes.pulse_style(boxes.PULSE_SECONDS / 8), (low, high))
 
 
 class TestConfigurationBox(unittest.TestCase):
-    DATA = dict(kind="startup", stages=[dict(label="0", state="done"), dict(label="1", state="current")], nodes=[])
+    DATA = dict(kind="startup", stages=[dict(label="0", state="done"), dict(label="1", state="current"), dict(label="2", state="discarded")], nodes=[])
 
     def data(self, **kwargs):
         return dict(self.DATA, settings=settings.current_dict(), **kwargs)
@@ -75,11 +107,19 @@ class TestConfigurationBox(unittest.TestCase):
                  dict(name="other", head=False, cpus=12, state="joining")]
         text = boxes.box_text(self.data(nodes=nodes), 100)
         self.assertIn("stages", text)
-        self.assertIn("✓0  [1]", text)
+        self.assertIn("✓0  1  2", text)
         self.assertIn("cluster · 2 machines · 28 CPUs", text)
         self.assertIn("other", text)
         self.assertIn("joining", text)
         self.assertNotIn("cluster ·", boxes.box_text(self.data(nodes=nodes[:1]), 100))  # a single machine
+
+    def test_the_dot_of_a_joined_machine_is_not_red(self):
+        self.assertEqual("#3fb950", boxes.NODE_DOT_STYLES["joined"])
+        nodes = [dict(name="head", head=True, cpus=16, state="joined"),
+                 dict(name="other", head=False, cpus=12, state="error")]
+        group = boxes._machines(nodes)  # pylint: disable=protected-access
+        dots = [line.spans[0].style for line in group.renderables]
+        self.assertEqual(["#3fb950", "#ff3b30"], dots)
 
     def test_the_box_follows_the_options(self):
         before = settings.current_dict()
@@ -93,19 +133,19 @@ class TestConfigurationBox(unittest.TestCase):
         self.assertNotEqual(1234.5, settings.current_dict()["persistence"]["save_period_s"])
 
 
-    def test_the_progress_draws_the_box_below_it_while_live_and_not_when_done(self):
+    def test_the_progress_draws_the_box_above_it_while_live_and_not_when_done(self):
         from test_progress import new_box  # pylint: disable=import-outside-toplevel
         box = new_box(10, info=True)
         box.progress.nodes = []
         console = rich.console.Console(width=110, force_terminal=False, file=io.StringIO(), record=True)
-        below = progress._ConfigurationBelow(box)
+        below = progress._ConfigurationAbove(box)
         with mock.patch.object(settings, "live_box_is_shown", return_value=True), \
                 mock.patch.dict(os.environ, {plan.STAGES_VARIABLE: "s0_a.py,s1_b.py", plan.STAGE_VARIABLE: "s0_a.py"}), \
                 mock.patch("sys.argv", ["/work/s0_a.py"]):
             console.print(below)
             live = console.export_text()
             self.assertIn("persistence", live)
-            self.assertIn("[0]  1", live)
+            self.assertIn("0  1", live)
             box.configuration_hidden = True
             console.file = io.StringIO()
             console.print(below)
