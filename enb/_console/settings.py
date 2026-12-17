@@ -195,7 +195,7 @@ def show_final() -> None:
         from enb._console import plan  # pylint: disable=import-outside-toplevel
         enb._console.boxes.log_box(
             dict(kind="startup", settings=current_dict(), stages=plan.stage_plan(), steps=enb._console.steps.steps(),
-                 expanded=True, nodes=list(last_nodes)), enb.logger.level_verbose)
+                 expanded=True, nodes=list(last_nodes), project_path=plan.project_path()), enb.logger.level_verbose)
     except Exception as ex:  # pylint: disable=broad-except
         enb.logger.debug(f"Cannot show the final box of the stage: {ex!r}")
 
@@ -216,6 +216,7 @@ def show_once() -> None:
         return
     try:
         enb._console.boxes.log_box(
-            dict(kind="startup", settings=settings().as_dict(), stages=plan.stage_plan(), nodes=[]), level)
+            dict(kind="startup", settings=settings().as_dict(), stages=plan.stage_plan(), nodes=[],
+                 project_path=plan.project_path()), level)
     except Exception as ex:  # pylint: disable=broad-except
         enb.logger.debug(f"Cannot show the settings of the run: {ex!r}")

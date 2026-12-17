@@ -1195,7 +1195,7 @@ def run_commands(project_dir: str, stages: Iterable[tuple[float, str]], engine: 
     stages = list(stages)
     for _, script in stages:
         commands.append([engine, "run", "--rm", *tty_args, "-e", "PYTHONUNBUFFERED=1",
-                         *plan_variables([name for _, name in stages], script), *user_args,
+                         *plan_variables([name for _, name in stages], script, project_dir), *user_args,
                          *default_shm_size_args(engine_opts), *gpu_args(engine, engine_opts)[0],
                          *memory_args(engine, engine_opts)[0], *extra_args, *engine_opts,
                          "-v", f"{project_dir}:/work", *link_args,

@@ -151,29 +151,23 @@ def _stage_name(settings: Mapping[str, Any]) -> str:
 
 
 def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
-    """The (label, text) rows of the settings."""
-    rows = []
-    if settings["project"] != ".":
-        rows.append(("project", settings["project"]))
-    for root, counts in settings["datasets"].items():
-        text = f"{root} (all files)" if list(counts.values()) == [None] \
-            else f"{root}: " + ", ".join(f"{name} {count}" for name, count in counts.items())
-        rows.append(("" if rows and rows[-1][0] in ("datasets", "") else "datasets", text))
-    if settings["computing"]["cluster"] != "none":
-        rows.append(("cluster", settings["computing"]["cluster"]))
-    persistence, outputs = settings["persistence"], settings["outputs"]
-    rows.append(("persistence", f"{persistence['folder']} · every {persistence['save_period_s']:g} s"))
-    rows.append(("plots", str(outputs["plots"])))
-    rows.append(("analysis", str(outputs["analysis"])))
-    computing, run = settings["computing"], settings["run"]
-    parts = [f"{computing['cpu_limit']} CPUs", f"memory limit {computing['memory_limit']}", f"cohort {run['cohort']}"]
+    """The (label, text) rows of the settings: only the standard ones that say how the run computes, not what it reads
+    or writes (the datasets, the plots and the analysis folders are those of the script): how often the results are
+    saved, the limits of the resources, and the options of the run that are not the default."""
+    persistence, computing, run = settings["persistence"], settings["computing"], settings["run"]
+    rows = [("save", f"every {persistence['save_period_s']:g} s")]
+    rows.append(("limits", f"CPUs {computing['cpu_limit']} · memory {computing['memory_limit']}"))
+    parts = []
+    if run["cohort"] != "all":
+        parts.append(f"cohort {run['cohort']}")
     if run["quick"] != "off":
         parts.append(f"quick {run['quick']}")
     if run["force"]:
         parts.append("force")
     if run["render_only"]:
         parts.append("render only")
-    rows.append(("computing", " · ".join(parts)))
+    if parts:
+        rows.append(("options", " · ".join(parts)))
     return rows
 
 
@@ -275,7 +269,9 @@ def stage_tree(stages: Iterable[Mapping[str, Any]], now: float | None = None) ->
             stage_row(members[0], 0)
             continue
         state, seconds = _aggregate(members)
-        rows.append((0, state, group, seconds, None, f"{len(members)} stages" if state != "current" else None))
+        # the group of the stage that runs has no time of its own: its stages have it
+        rows.append((0, state, group, None if state == "current" else seconds, None,
+                     f"{len(members)} stages" if state != "current" else None))
         if state == "current":
             for member in members:
                 stage_row(member, 4)
@@ -369,17 +365,22 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
     bottom of the current stage)."""
     settings = data["settings"]
     grid = rich.table.Table.grid(padding=(0, 2))
-    grid.add_column(width=len("persistence"), no_wrap=True)
+    grid.add_column(width=len("options"), no_wrap=True)
     grid.add_column(overflow="fold")
     for label, text in _setting_rows(settings):
         grid.add_row(_label(label), rich.text.Text(text))
-    sections = []
+    # The title is enb and the project folder; the sections come in the order in which they change: what is configured,
+    # the machines (their state is live) and the stages
+    path = data.get("project_path")
+    title = rich.text.Text("enb", style=enb.logger.banner_enb_name_style)
+    if path:
+        title.append(f" {path}", style=ConsoleReporter.style_title_atable)
+    sections = [(title, grid)]
     nodes = data.get("nodes") or []
     if len(nodes) > 1 or (nodes and any(node.get("bars") is not None for node in nodes)):
         cpus = sum(node.get("cpus") or 0 for node in nodes)
-        title = f"cluster · {len(nodes)} machines" if len(nodes) > 1 else "machine"
-        sections.append((_title(title + (f" · {cpus} CPUs" if cpus else "")), _machines(nodes)))
-    sections.append((_title("run"), grid))
+        name = f"cluster · {len(nodes)} machines" if len(nodes) > 1 else "machine"
+        sections.append((_title(name + (f" · {cpus} CPUs" if cpus else "")), _machines(nodes)))
     if data.get("stages"):
         if data.get("expanded"):
             def current(width: int) -> rich.console.RenderableType:
@@ -394,8 +395,6 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
             if data.get("steps"):
                 rows.append(step_rows(data["steps"]))
             sections.append((_title("stages"), rich.console.Group(*rows)))
-    if len(sections) == 1:  # only the settings (the box of the log): the box is what it is
-        sections[0] = (rich.text.Text(""), sections[0][1])
     return Box(sections)
 
 

@@ -890,6 +890,7 @@ class _ConfigurationAbove:
             nodes = machine_nodes(reporter)
             settings.last_nodes[:] = [{key: value for key, value in node.items() if key != "bars"} for node in nodes]
             data = dict(kind="startup", settings=settings.current_dict(), stages=plan.stage_plan(),
+                        project_path=plan.project_path(),
                         steps=_with_remaining(enb._console.steps.steps(), reporter), nodes=nodes)
 
             def progress(width: int) -> rich.console.RenderableType:

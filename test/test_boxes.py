@@ -23,13 +23,9 @@ ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STAGE = "s3.4_performance_runs_landsat"
 
 MOCKUP = """\
-╭──────────────────────────────────────────────────────────────────╮
-│ datasets     /data/paper123_datasets (all files)                 │
-│ cluster      cluster.csv                                         │
-│ persistence  /data/paper123_exp/final/persistence · every 300 s  │
-│ plots        plots/s3.4_performance_runs_landsat                 │
-│ analysis     analysis/s3.4_performance_runs_landsat              │
-│ computing    20 CPUs · memory limit off · cohort all             │
+╭─ enb /data/paper123_exp ─────────────────────────────────────────╮
+│ save     every 300 s                                             │
+│ limits   CPUs 20 · memory off                                    │
 ╰──────────────────────────────────────────────────────────────────╯"""
 
 
@@ -93,23 +89,25 @@ class RecorderCase(unittest.TestCase):
 
 class TestStartupBox(unittest.TestCase):
     def test_the_box_has_the_settings(self):
-        data = dict(kind="startup", settings=settings_data(), nodes=[])
+        data = dict(kind="startup", settings=settings_data(), nodes=[], project_path="/data/paper123_exp")
         self.assertEqual(MOCKUP, boxes.box_text(data, width=68))  # the logged box has no machines: they go stale
 
     def test_without_a_cluster_there_is_no_cluster_section(self):
         settings = settings_data(computing=dict(cpu_limit=20, memory_limit="off", cluster="none"))
         text = boxes.box_text(dict(kind="startup", settings=settings, nodes=[]))
         self.assertNotIn("cluster", text)
-        self.assertEqual([80] * 7, [len(line) for line in text.split("\n")])
+        self.assertEqual([80] * 4, [len(line) for line in text.split("\n")])
         self.assertNotIn("\x1b", text)
 
-    def test_settings_that_are_not_the_default_ones_are_shown(self):
+    def test_only_the_standard_settings_are_shown_and_what_is_not_the_default(self):
         settings = settings_data(project="sub/dir", run=dict(quick=2, force=True, render_only=True, cohort="scenes"),
                                  datasets={"data": {"scenes": 2, "masks": 1}, "other": {"all": 4}})
         text = boxes.box_text(dict(kind="startup", settings=settings, nodes=[]), width=100)
-        for expected in ("project      sub/dir", "datasets     data: scenes 2, masks 1", "             other: all 4",
-                         "cohort scenes · quick 2 · force · render only"):
-            self.assertIn(expected, text)
+        self.assertIn("options  cohort scenes · quick 2 · force · render only", text)
+        for hidden in ("datasets", "plots", "analysis", "persistence", "project", "cluster"):
+            self.assertNotIn(hidden, text)
+        text = boxes.box_text(dict(kind="startup", settings=settings_data(), nodes=[]), width=100)
+        self.assertNotIn("options", text)  # all the defaults
 
     def test_a_narrow_box_keeps_the_width(self):
         text = boxes.box_text(dict(kind="startup", settings=settings_data(), nodes=[]), width=44)
@@ -299,12 +297,12 @@ class TestScripts(unittest.TestCase):
     def test_the_box_comes_once_before_the_progress_with_v(self):
         for flags in (["-v"], ["-vv"]):
             output = self.run_script(*flags)
-            self.assertEqual(1, output.count("│ persistence  persistence"), output)
-            self.assertLess(output.index("│ persistence  persistence"), output.index("╭─ Squares"), output)
-            box = output[output.rindex("╭", 0, output.index("│ persistence  persistence")):]
+            self.assertEqual(1, output.count("│ save     every"), output)
+            self.assertLess(output.index("│ save     every"), output.index("╭─ Squares"), output)
+            box = output[output.rindex("╭", 0, output.index("│ save     every")):]
             box = box[:box.index("╯")]
             self.assertNotIn("\x1b", box)  # not a terminal: no colors
-            self.assertIn("persistence  persistence · every", box)
+            self.assertIn("╭─ enb ", box)
 
     def test_report_table_starts_its_own_line(self):
         for flags in (["-v"], ["-vv"]):
@@ -314,7 +312,7 @@ class TestScripts(unittest.TestCase):
 
     def test_no_boxes_without_v(self):
         output = self.run_script()
-        self.assertNotIn("│ persistence  persistence", output)
+        self.assertNotIn("│ save     every", output)
         self.assertNotIn("╭─ Squares ─", output)
 
 

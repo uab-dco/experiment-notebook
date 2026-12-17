@@ -105,11 +105,28 @@ class TestStagePlan(unittest.TestCase):
                  dict(label="3", state="discarded", seconds=None, name=None, count=4)]
         self.assertEqual(["☑ 0        ⏱ 2m05s  make_data",
                           "☑ 1        ⏱ 1m40s  2 stages",
-                          "☐ 2        ⏱ 1m11s",
+                          "☐ 2",
                           "    ☑ 2.1    ⏱ 10s  c",
                           "    ☐ 2.2  ⏱ 1m01s  performance_runs",
                           "    ☐ 2.3           plots",
                           "☐ 3                 4 stages"], self.text_of(boxes.stage_tree(found, now=0.0)))
+
+    def test_the_project_path_is_given_to_the_stage_and_is_the_title_of_the_box(self):
+        variables = plan.plan_variables(["s1_a.py"], "s1_a.py", "/data/exp/../exp2")
+        self.assertIn("ENB_PROJECT=/data/exp2", variables)
+        self.assertNotIn("ENB_PROJECT", " ".join(plan.plan_variables(["s1_a.py"], "s1_a.py")))
+        self.assertEqual("/data/exp2", plan.project_path({"ENB_PROJECT": "/data/exp2"}))
+        self.assertEqual(os.getcwd(), plan.project_path({}))
+        text = boxes.box_text(dict(kind="startup", settings=settings.current_dict(), nodes=[],
+                                   project_path="/data/exp2"), width=60)
+        self.assertTrue(text.startswith("╭─ enb /data/exp2 ─"), text)
+
+    def test_the_time_of_the_group_of_the_running_stage_is_not_shown(self):
+        found = [dict(label="3.3", state="done", seconds=10.0, name="a"),
+                 dict(label="3.4", state="current", seconds=5.0, name="b")]
+        rows = self.text_of(boxes.stage_tree(found, now=0.0))
+        self.assertEqual("☐ 3", rows[0].rstrip())
+        self.assertIn("⏱ 10s", rows[1])
 
     def test_the_stage_name_comes_from_the_script_name(self):
         found = plan.stage_plan({plan.STAGES_VARIABLE: "s1_search.py,s2.5_make_plots.py,stage3_none.py",
@@ -183,7 +200,7 @@ class TestConfigurationBox(unittest.TestCase):
                 mock.patch("sys.argv", ["/work/s0_a.py"]):
             console.print(below)
             live = console.export_text()
-            self.assertIn("persistence", live)
+            self.assertIn("save", live)
             self.assertIn("☐ 0", live)
             box.configuration_hidden = True
             console.file = io.StringIO()

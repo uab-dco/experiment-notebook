@@ -30,6 +30,8 @@ STAGE_VARIABLE = "ENB_STAGE"
 #: running one was started: the checklist shows how long each stage took
 STAGE_TIMES_VARIABLE = "ENB_STAGE_TIMES"
 STAGE_STARTED_VARIABLE = "ENB_STAGE_STARTED"
+#: Absolute path of the project folder (in the host: the stage sees it as /work)
+PROJECT_VARIABLE = "ENB_PROJECT"
 
 #: States of a stage in the plan
 DONE, CURRENT, SCHEDULED, DISCARDED = "done", "current", "scheduled", "discarded"
@@ -129,10 +131,18 @@ def _sibling_stages(argv0: str) -> list[str]:
     return sorted(names, key=lambda name: (_order(stage_label(name)), name))
 
 
-def plan_variables(scripts: Sequence[str], current: str) -> list[str]:
-    """The `-e NAME=value` options of `<engine> run` that give the stage `current` the plan of `scripts`."""
+def plan_variables(scripts: Sequence[str], current: str, project_dir: str | None = None) -> list[str]:
+    """The `-e NAME=value` options of `<engine> run` that give the stage `current` the plan of `scripts` and, if it is
+    given, the path of the project folder."""
     return ["-e", f"{STAGES_VARIABLE}={','.join(os.path.basename(script) for script in scripts)}",
-            "-e", f"{STAGE_VARIABLE}={os.path.basename(current)}"]
+            "-e", f"{STAGE_VARIABLE}={os.path.basename(current)}",
+            *(["-e", f"{PROJECT_VARIABLE}={os.path.abspath(project_dir)}"] if project_dir else [])]
+
+
+def project_path(environ: Mapping[str, str] | None = None) -> str:
+    """The absolute path of the project folder: the one that `enb run` says, else the working folder."""
+    environ = os.environ if environ is None else environ
+    return environ.get(PROJECT_VARIABLE) or os.getcwd()
 
 
 def timing_variables(times: Mapping[str, float], started: float) -> list[str]:
