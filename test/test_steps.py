@@ -267,6 +267,26 @@ class TestThreeColumns(unittest.TestCase):
         self.assertGreater(panel_top.index("╭"), header.index("current stage") + 20)
         self.assertTrue(any("plots of PerformanceExperiment" in line for line in lines), lines)
 
+    def test_long_stage_descriptions_do_not_take_the_room_of_the_table(self):
+        from test_progress import new_box  # pylint: disable=import-outside-toplevel
+        reporter = new_box(1000, info=True)
+        reporter.progress.nodes = []
+        console = rich.console.Console(width=124, height=42, force_terminal=False, file=io.StringIO(), color_system=None)
+        stages = [dict(label=str(number), state="scheduled", seconds=None, fraction=0.5, count=None,
+                       name="performance_runs_irish",
+                       description="A long description of what this stage does and what it needs to do it well")
+                  for number in range(6)]
+        with mock.patch.object(settings, "live_box_is_shown", return_value=True), \
+                mock.patch.object(enb._console.plan, "stage_plan", return_value=stages), \
+                mock.patch.dict(os.environ, {"ENB_STAGES": "s0_a.py", "ENB_STAGE": "s0_a.py"}), \
+                mock.patch("sys.argv", ["/work/s0_a.py"]):
+            console.print(rich.console.Group(progress._ConfigurationAbove(reporter), progress._PanelBelow(reporter)))
+        lines = console.file.getvalue().splitlines()
+        self.assertTrue(reporter.panel_embedded, "\n".join(lines))
+        self.assertTrue(any("current stage" in line for line in lines), "\n".join(lines))  # not the compact box
+        self.assertFalse(any(line.startswith("├─ current table") for line in lines), "\n".join(lines))
+        self.assertEqual(1, sum("╭─ Table" in line for line in lines))
+
     def test_narrower_the_table_goes_under_the_steps(self):
         lines = self.draw(100)
         header = next(line for line in lines if "current stage" in line)

@@ -449,8 +449,9 @@ class _SideBySide:
                          options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
         total = options.max_width
         # what the stages say about themselves is cut before the table loses its room
-        left = min(max(len("stages"), console.measure(self.left, options=options).maximum),
-                   total // 4 if total >= 150 else total // 2)
+        # and in a terminal without room for three columns, the column of the steps keeps the room that the table needs
+        left_most = total // 4 if total >= 150 else max(24, total - 3 - TABLE_COLUMN_MIN_WIDTH)
+        left = min(max(len("stages"), console.measure(self.left, options=options).maximum), left_most)
         steps = self.steps if self.steps is not None else rich.text.Text("")
         middle = min(max(len("current stage"), console.measure(steps, options=options).maximum), STEPS_COLUMN_MAX_WIDTH)
         table = rich.table.Table(box=rich.box.SQUARE, show_edge=False, padding=(0, 1), pad_edge=False,
