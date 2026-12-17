@@ -12,6 +12,7 @@ from __future__ import annotations
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/12/17"
 
+import ast
 import os
 import re
 import sys
@@ -88,10 +89,25 @@ def stage_plan(environ: Mapping[str, str] | None = None, argv0: str | None = Non
     seconds = {name: times.get(name) if states.get(name) == DONE else None for name in names}
     if started is not None:
         seconds[current] = max(0.0, now - started)
+    folder = os.path.dirname(os.path.abspath(argv0))
     stages = [{"label": stage_label(name), "state": states.get(name, DISCARDED), "seconds": seconds.get(name),
-               "name": stage_title(name)}
+               "name": stage_title(name), "description": describe_stage(os.path.join(folder, name))}
               for name in names]
     return _collapse(stages)
+
+
+def describe_stage(path: str) -> str | None:
+    """The first line of the docstring of the stage script `path`, which says what the stage does (None if it has no
+    docstring or it cannot be read)."""
+    try:
+        with open(path, encoding="utf-8") as file:
+            docstring = ast.get_docstring(ast.parse(file.read()))
+    except (OSError, SyntaxError, ValueError):
+        return None
+    for line in (docstring or "").splitlines():
+        if line.strip():
+            return line.strip()
+    return None
 
 
 def _read_times(text: str) -> dict[str, float]:
@@ -117,7 +133,7 @@ def _collapse(stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if len(members) >= COLLAPSE_MIN and all(member["state"] == DISCARDED for member in members):
             if group not in done:
                 done.add(group)
-                collapsed.append({"label": group, "state": DISCARDED, "seconds": None, "name": None,
+                collapsed.append({"label": group, "state": DISCARDED, "seconds": None, "name": None, "description": None,
                                   "count": len(members)})
         else:
             collapsed.append(stage)

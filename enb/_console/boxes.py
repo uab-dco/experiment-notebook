@@ -203,9 +203,13 @@ def _aligned(rows: Iterable[tuple], now: float | None) -> rich.console.Renderabl
     """Rows of checkboxes `(indent, state, label, seconds, name, detail[, remaining])` in columns: the checkbox with its
     label, the time after a clock and, if it is known, the time expected to remain after a `+` (right-aligned, so that
     the times line up) and the name with the detail in gray."""
+    rows = list(rows)
+    with_remaining = any(len(row) > 6 and row[6] for row in rows)
     grid = rich.table.Table.grid(padding=(0, 2))
     grid.add_column(no_wrap=True)
-    grid.add_column(no_wrap=True, justify="right")
+    grid.add_column(no_wrap=True, justify="right")  # the clocks, right-aligned: their ends line up
+    if with_remaining:
+        grid.add_column(no_wrap=True, justify="right")  # what is expected to remain, as a column of its own
     grid.add_column(no_wrap=True, overflow="ellipsis")
     for indent, state, label, seconds, name, detail, *more in rows:
         remaining = more[0] if more else None
@@ -214,15 +218,15 @@ def _aligned(rows: Iterable[tuple], now: float | None) -> rich.console.Renderabl
                              no_wrap=True)
         clock = rich.text.Text(f"{CLOCK} {format_duration(seconds)}" if seconds is not None else "",
                                style=STAGE_TIME_STYLE, no_wrap=True)
-        if remaining:
-            clock.append(f" +{format_duration(remaining)}", style=STAGE_TIME_STYLE)
+        left_over = rich.text.Text(f"+{format_duration(remaining)}" if remaining else "", style=STAGE_TIME_STYLE,
+                                   no_wrap=True)
         extra = rich.text.Text(no_wrap=True, overflow="ellipsis")
         discarded = STAGE_STYLES["discarded"] if state == "discarded" else None  # stages that this run does not run
         if name:
             extra.append(name, style=discarded or ("bold" if state == "current" else ""))
         if detail:
             extra.append(f"{'  ' if name else ''}{detail}", style=discarded or STAGE_TIME_STYLE)
-        grid.add_row(box, clock, extra)
+        grid.add_row(*([box, clock, left_over, extra] if with_remaining else [box, clock, extra]))
     return grid
 
 
@@ -263,7 +267,7 @@ def stage_tree(stages: Iterable[Mapping[str, Any]], now: float | None = None) ->
     def stage_row(stage: Mapping[str, Any], indent: int) -> None:
         count = stage.get("count")
         rows.append((indent, stage["state"], stage["label"], stage.get("seconds"), stage.get("name"),
-                     f"{count} stages" if count else None))
+                     f"{count} stages" if count else stage.get("description")))
 
     for group, members in groups.items():
         if len(members) == 1:
@@ -342,6 +346,27 @@ STEPS_COLUMN_MAX_WIDTH = 64
 #: Narrowest the table can be in a column of its own (the progress box does not fit in less)
 TABLE_COLUMN_MIN_WIDTH = 72
 
+#: Rows that the stages section has at least when the table is in a column of its own, so that the box does not change
+#: its height with the number of machines (the progress box of a table with three machines is 7 rows)
+TABLE_MIN_ROWS = 8
+
+
+class _MinHeight:
+    """`renderable`, at the bottom of at least `rows` rows (the blank rows are above it)."""
+
+    def __init__(self, renderable: rich.console.RenderableType, rows: int) -> None:
+        self.renderable = renderable
+        self.rows = rows
+
+    def __rich_console__(self, console: rich.console.Console,
+                         options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
+        lines = console.render_lines(self.renderable, options.update(height=None), pad=True)
+        blank = [rich.segment.Segment(" " * options.max_width)]
+        for line in [blank] * max(0, self.rows - len(lines)) + lines:
+            yield from line
+            yield rich.segment.Segment.line()
+
+
 class _SideBySide:
     """The stages (`left`), the steps of the current stage (`steps`) and the table that is computed (`table`, a function
     of the width that it has that gives what is drawn), in columns with dividers and a heading each. The columns of the
@@ -357,7 +382,9 @@ class _SideBySide:
     def __rich_console__(self, console: rich.console.Console,
                          options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
         total = options.max_width
-        left = min(max(len("stages"), console.measure(self.left, options=options).maximum), total // 2)
+        # what the stages say about themselves is cut before the table loses its room
+        left = min(max(len("stages"), console.measure(self.left, options=options).maximum),
+                   total // 4 if total >= 150 else total // 2)
         steps = self.steps if self.steps is not None else rich.text.Text("")
         middle = min(max(len("current stage"), console.measure(steps, options=options).maximum), STEPS_COLUMN_MAX_WIDTH)
         table = rich.table.Table(box=rich.box.SQUARE, show_edge=False, padding=(0, 1), pad_edge=False,
@@ -367,8 +394,8 @@ class _SideBySide:
         if self.table is not None and third >= TABLE_COLUMN_MIN_WIDTH:
             table.add_column("stages", no_wrap=True, width=left)
             table.add_column("current stage", no_wrap=True, overflow="ellipsis", width=middle)
-            table.add_column("current table", no_wrap=True, overflow="ellipsis", width=third)
-            table.add_row(self.left, steps, self.table(third))
+            table.add_column("current table", no_wrap=True, overflow="ellipsis", width=third, vertical="bottom")
+            table.add_row(self.left, steps, _MinHeight(self.table(third), TABLE_MIN_ROWS))
         else:
             right = max(1, total - left - 3)
             rows = [steps] + ([rich.text.Text(""), self.table(right)] if self.table is not None else [])

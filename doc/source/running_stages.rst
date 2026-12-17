@@ -43,7 +43,7 @@ two forms in a project, not both). The number may have decimals: ``s1.5_tune.py`
 between ``s1_*.py`` and ``s2_*.py``. The stages are ordered by that number, read as a decimal number
 (so ``s2`` comes before ``s10``). The first line of the docstring of a stage should be a short, descriptive sentence of
 what it does (without a ``Stage 3.4:`` prefix). ``enb run`` shows the name of each stage (the file name without the
-number and ``.py``) in the checklist of stages, so choose descriptive names. Each stage is an ordinary |enb| script. It runs with the project folder as its
+number and ``.py``) and that line in the checklist of stages, so choose descriptive names. Likewise, set the class attribute ``description`` of a table to a short sentence that says what it accomplishes (else the first line of its own docstring is shown) and it is listed next to the table in the current stage. Each stage is an ordinary |enb| script. It runs with the project folder as its
 working folder, so paths such as ``datasets/`` just work, and the other Python files at the root of the project (for
 instance a ``common.py`` with shared functions) can be imported with a plain ``import common``. Nothing needs to be
 done to make this so (``import enb`` also makes the folder of the script the working folder when you run it with

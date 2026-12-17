@@ -79,7 +79,7 @@ def plan_analysis(analysis: Any) -> None:
     declared and again when it has more plots."""
     steps = enb._console.steps
     if analysis.experiment is not None:
-        steps.STEPS.plan(steps.TABLE, type(analysis.experiment).__name__)
+        steps.STEPS.plan(steps.TABLE, type(analysis.experiment).__name__, steps.describe_table(analysis.experiment))
     if analysis.plots:
         steps.STEPS.plan(steps.PLOTS, _plots_label(analysis), _plots_detail(analysis))
 

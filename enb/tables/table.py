@@ -606,6 +606,10 @@ class Table(metaclass=MetaTable):
 
     See |tables| for more detailed help and examples.
     """
+    #: A short sentence that says what the table accomplishes (e.g., "Compression ratio of each codec"). The live
+    #: progress of `enb run` shows it next to the table in the checklist of the stage. If None (default), the first line
+    #: of the docstring of the class is shown, if the class has one of its own. It can also be set on an instance.
+    description = None
     #: Default input sample extension.
     #: If affects the result of `enb.tables.table.get_all_test_files`,
     dataset_files_extension = ""

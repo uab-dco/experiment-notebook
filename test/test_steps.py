@@ -6,6 +6,7 @@ __since__ = "2026/12/17"
 
 import io
 import os
+import tempfile
 import types
 import unittest
 from unittest import mock
@@ -103,8 +104,10 @@ class TestChecklist(unittest.TestCase):
         console = rich.console.Console(width=80, force_terminal=False, file=io.StringIO())
         console.print(boxes.step_rows(steps_, expanded=True))
         lines = [line.rstrip() for line in console.file.getvalue().splitlines()]
-        self.assertTrue(lines[1].endswith("⏱ 5.0s +24s"), lines)
+        self.assertTrue(lines[1].endswith("⏱ 5.0s  +24s"), lines)
         self.assertNotIn("+", lines[0] + lines[2])
+        # the clocks end in the same column, and so do the times that remain
+        self.assertEqual(lines[0].index("1m01s") + 5, lines[1].index("5.0s") + 4)
         from test_progress import new_box  # pylint: disable=import-outside-toplevel
         reporter = new_box(10, info=True)
         reporter.row_task = types.SimpleNamespace(completed=3, total=10, speed=1.0, finished=False, time_remaining=61.0,
@@ -262,3 +265,54 @@ class TestThreeColumns(unittest.TestCase):
         header = next(line for line in lines if "current stage" in line)
         self.assertNotIn("current table", header)
         self.assertEqual(3, header.count("│"))
+
+
+class TestDescriptions(unittest.TestCase):
+    def test_a_table_is_described_by_its_attribute_or_the_first_line_of_its_own_docstring(self):
+        class Plain(enb.Table):
+            pass
+
+        class Documented(enb.Table):
+            """Compression ratio of each codec.
+
+            More details that are not shown.
+            """
+
+        class Declared(Documented):
+            description = "  What it   accomplishes  "
+
+        self.assertIsNone(enb._console.steps.describe_table(Plain()))
+        self.assertEqual("Compression ratio of each codec.", enb._console.steps.describe_table(Documented()))
+        self.assertEqual("What it accomplishes", enb._console.steps.describe_table(Declared()))
+        instance = Plain()
+        instance.description = "Set on the instance"
+        self.assertEqual("Set on the instance", enb._console.steps.describe_table(instance))
+
+    def test_the_description_of_a_running_table_is_the_detail_of_its_step(self):
+        from test_progress import new_box  # pylint: disable=import-outside-toplevel
+        enb._console.steps.STEPS.reset()
+        self.addCleanup(enb._console.steps.STEPS.reset)
+
+        class Documented(enb.Table):
+            """Squares of the index."""
+
+        enb._console.steps.STEPS.start(enb._console.steps.TABLE, "Documented",
+                                       enb._console.steps.describe_table(Documented()))
+        self.assertEqual("Squares of the index.", enb._console.steps.steps()[0]["detail"])
+
+    def test_the_stages_have_the_first_line_of_their_docstring(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in (("s0_a.py", '"""Write the files.\n\nMore."""\n'), ("s1_b.py", "x = 1\n"),
+                               ("s2_c.py", "def broken(:\n")):
+                with open(os.path.join(folder, name), "w", encoding="utf-8") as file:
+                    file.write(text)
+            stages = enb._console.plan.stage_plan({"ENB_STAGES": "s0_a.py,s1_b.py,s2_c.py", "ENB_STAGE": "s0_a.py"},
+                                                  argv0=os.path.join(folder, "s0_a.py"))
+        self.assertEqual(["Write the files.", None, None], [stage["description"] for stage in stages])
+
+    def test_the_stages_show_their_description_gray_when_not_run(self):
+        console = rich.console.Console(width=100, force_terminal=True, file=io.StringIO(), color_system="truecolor")
+        console.print(boxes.stage_tree([dict(label="1", state="discarded", seconds=None, name="b",
+                                             description="Does b.")]))
+        self.assertIn("Does b.", console.file.getvalue())
+        self.assertIn("38;2;112;112;112mb", console.file.getvalue())  # the name is gray (#707070)

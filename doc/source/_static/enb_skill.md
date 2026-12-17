@@ -33,7 +33,8 @@ my_experiment/
 
 - A stage is `s<number>_<name>.py`. The first line of its module docstring is a one-line description of what it does
   (no `Stage 3.4:` prefix); inputs, outputs and usage go after a blank line. `enb run` shows the name, without the
-  number and `.py`, in the checklist of stages: name it after what it does. Do not import stages from other stages (importing runs them, and names with a
+  number and `.py`, and that line in the checklist of stages: name it after what it does. A table says what it
+  accomplishes with a `description = "..."` class attribute (else the first line of its own docstring is shown). Do not import stages from other stages (importing runs them, and names with a
   dot such as `s1.5_tune.py` cannot be imported): put shared classes in a plain module such as `common.py` and
   `import common` from each stage.
 - Do not write `os.chdir(...)`. `import enb` already changes to the script's folder, and `enb run` runs every stage

@@ -442,7 +442,8 @@ class TableProgress:
         self._node_hosts = {}  # {node of a ray cluster (see add_computed_row): (key of _host_rows, name)}
 
     def __enter__(self) -> TableProgress:
-        enb._console.steps.STEPS.start(enb._console.steps.TABLE, self.table.__class__.__name__)
+        enb._console.steps.STEPS.start(enb._console.steps.TABLE, self.table.__class__.__name__,
+                                       enb._console.steps.describe_table(self.table))
         self._notify("on_start")
         return self
 
