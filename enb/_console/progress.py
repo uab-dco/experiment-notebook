@@ -609,8 +609,8 @@ def speed_plot(values: Sequence[float], top: float, width: int = SPEED_PLOT_WIDT
 
 
 def speed_cell(tracker: ConsoleReporter, speed: float | None, history: Sequence[float], top: float, width: int) -> str:
-    """Markup of the speed column, exactly `width` cells wide: `12.35 rows/s` and a line plot of the rows per
-    second so far, scaled to `top` (the same for all the lines of the box). Narrower than the text and plot, only the
+    """Markup of the speed column, exactly `width` cells wide: a line plot of the rows per second so far, scaled to
+    `top` (the same for all the lines of the box), and `12.35 rows/s` after it. Narrower than the plot and text, only the
     text is shown, if it fits; 0 gives an empty string."""
     if width < SPEED_TEXT_WIDTH:
         return ""
@@ -619,7 +619,7 @@ def speed_cell(tracker: ConsoleReporter, speed: float | None, history: Sequence[
     if width < SPEED_TEXT_WIDTH + 1 + SPEED_PLOT_WIDTH:
         return text + " " * (width - SPEED_TEXT_WIDTH)
     plot = speed_plot(history, top)
-    return f"{text} [{tracker.style_bar_complete}]{plot}[/{tracker.style_bar_complete}]" \
+    return f"[{tracker.style_bar_complete}]{plot}[/{tracker.style_bar_complete}] {text}" \
            + " " * (width - SPEED_TEXT_WIDTH - 1 - SPEED_PLOT_WIDTH)
 
 
@@ -843,7 +843,7 @@ class _RowProgressColumn(_ProgressTextColumn):
 
 def host_prefix(tracker: ConsoleReporter, columns: HostColumns, name: str) -> str:
     """Markup of what goes before the bars of the line of a host: its name and its rows. With `name` "", blank."""
-    text = rich.markup.escape(f"{name[:columns.name_width]:<{columns.name_width}}")
+    text = rich.markup.escape(f"{name[:columns.name_width]:>{columns.name_width}}")
     markup = f"[{tracker.style_text_label}]{text}[/{tracker.style_text_label}]"
     if columns.figure_width:
         figure = f"{columns.figures.get(name, ''):>{columns.figure_width}}"

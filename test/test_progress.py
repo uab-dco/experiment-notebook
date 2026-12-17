@@ -155,7 +155,7 @@ class TestPanelColumns(unittest.TestCase):
             self.assertIn("12.35 rows/s", jobs)  # a single host: the total and the line of the host
             self.assertEqual(plot, any(0x2800 < ord(c) <= 0x28ff for c in rows), rows)
             self.assertEqual(rows.index("12.35"), jobs.index("12.35"))
-            self.assertEqual(tracker.host_columns().width, rows.index("12.35") - 1)
+            self.assertEqual(tracker.host_columns().width, rows.index("12.35") - 1 - (enb._console.progress.SPEED_PLOT_WIDTH + 1 if plot else 0))
             self.assertLess(jobs.index("12.35"), jobs.index("Jobs:"))
         tracker.console = rich.console.Console(width=90, file=io.StringIO(), force_terminal=False)
         self.assertNotIn("Speed", self.lines(tracker, 84)[1])  # too narrow
@@ -718,7 +718,7 @@ class TestNodeBlocks(unittest.TestCase):
         name_width = tracker.host_columns(118).name_width
         self.assertLess(name_width, enb._console.progress.HOST_NAME_WIDTH)
         start = 2 + name_width + 1
-        self.assertEqual("  " + "node-c".ljust(name_width) + " ", lines[0][:start])
+        self.assertEqual("  " + "node-c".rjust(name_width) + " ", lines[0][:start])
         self.assertIn(" Jobs: 5/8 ", lines[0][start:start + tracker.jobs_bar_width()])
         self.assertIn("host-b", lines[1])
         self.assertIn("12/12", lines[1])
@@ -734,7 +734,7 @@ class TestNodeBlocks(unittest.TestCase):
         model.max_jobs, model.running_jobs = 20, 13
         column = enb._console.progress._JobsProgressColumn(tracker)
         row = plain(column.get_render_str(120))
-        self.assertTrue(row.startswith("host-a".ljust(tracker.host_columns(120).name_width) + " "), row)
+        self.assertTrue(row.startswith("host-a".rjust(tracker.host_columns(120).name_width) + " "), row)
         self.assertNotIn("RAM (x", row)  # the RAM scale is only shown without a cluster
         self.assertIn(" Jobs: 0/0 ", row)  # the head has no CPUs: no 13/20 of the cluster
         model.nodes[0].update(cpus=4, running=3)
@@ -839,8 +839,8 @@ class TestSummary(unittest.TestCase):
         self.assertEqual(12, summary[1]["cpus"])
         self.assertEqual((50, 20), (summary[1]["ram_peak"], summary[1]["swap_peak"]))
         self.assertEqual(2, len(lines))
-        self.assertTrue(lines[0].startswith("host-a "), lines[0])
-        self.assertTrue(lines[1].startswith("  node-c "), lines[1])
+        self.assertTrue(lines[0].lstrip().startswith("host-a "), lines[0])
+        self.assertTrue(lines[1].lstrip().startswith("node-c "), lines[1])
         self.assertIn(" Avg. Jobs: 18/24 ", lines[0])
         self.assertIn(" Avg. Jobs:  9/12 ", lines[1])
         self.assertNotIn("swap", lines[1])
@@ -908,7 +908,7 @@ class TestRowsByNode(unittest.TestCase):
                 lines = self.panel_lines(tracker, width)
                 self.assertEqual(3, len(lines), lines)
                 for line, name, count in zip(lines, ("host-a", "node-b", "node-c"), ("100", "250", "50")):
-                    self.assertRegex(line, rf"^  {name} +{count} ( *\S+ rows/s +)?[━─]")
+                    self.assertRegex(line, rf"^ *{name} +{count} +( *\S+ rows/s +)?[━─]")
                     self.assertNotIn("Rows", line)
                     self.assertEqual(width - 4, len(line), line)
                 # names, counts (aligned to the right) and bars are in columns
@@ -922,7 +922,7 @@ class TestRowsByNode(unittest.TestCase):
         tracker = self.box()
         tracker.progress.counts_rows = False
         self.assertEqual(0, tracker.host_columns(120).figure_width)
-        self.assertRegex(self.lines(tracker, 120)[1], r"^  node-b +[━─]")
+        self.assertRegex(self.lines(tracker, 120)[1], r"^ *node-b [━─]")
         tracker = self.box(nodes_read=("host-a",))
         self.assertEqual([], tracker.host_rows_figures())
 
@@ -935,8 +935,8 @@ class TestRowsByNode(unittest.TestCase):
         self.assertEqual(summary, tracker.progress.snapshot().summary)
         lines = self.panel_lines(tracker, 150)
         self.assertEqual(3, len(lines), lines)
-        self.assertRegex(lines[0], r"^  host-a +100 \(25%\) +( *\S+ rows/s +)?[━─]")
-        self.assertRegex(lines[1], r"^  node-b +250 \(62%\) +( *\S+ rows/s +)?[━─]")
+        self.assertRegex(lines[0], r"^ *host-a 100 \(25%\) +( *\S+ rows/s +)?[━─]")
+        self.assertRegex(lines[1], r"^ *node-b 250 \(62%\) +( *\S+ rows/s +)?[━─]")
         self.assertRegex(lines[2], r"^  node-c +50 \(12%\) \| 1 failed ( *\S+ rows/s +)?[━─]")
         self.assertTrue(all("Avg. Jobs" in line and "Peak RAM" in line and "Rows" not in line for line in lines), lines)
         self.assertEqual(1, len({line.index("Avg. Jobs") for line in lines}), lines)
@@ -948,7 +948,7 @@ class TestRowsByNode(unittest.TestCase):
         # narrower boxes keep one line per host, with its bars in columns
         lines = self.panel_lines(tracker, 54)
         self.assertEqual(3, len(lines), lines)
-        self.assertRegex(lines[1], r"^  node-b +250 ")
+        self.assertRegex(lines[1], r"^ *node-b 250 ")
         self.assertIn("50 | 1 failed", lines[2])
         self.assertEqual(1, len({line.index("Avg. Jobs") for line in lines}), lines)
 
@@ -966,7 +966,7 @@ class TestRowsByNode(unittest.TestCase):
         tracker = self.box()
         tracker.progress.nodes[1].update(state="down", cpus=0, since=None, error="No route to host")
         lines = self.lines(tracker, 120)
-        self.assertRegex(lines[1], r"^  node-b +250 down: No route to host$")
+        self.assertRegex(lines[1], r"^ *node-b 250 down: No route to host$")
         self.assertEqual(lines[2].index("━"), lines[1].index("down"), lines)
         self.assertNotIn("rows", lines[1])
 
