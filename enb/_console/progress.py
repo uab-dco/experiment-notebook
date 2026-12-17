@@ -535,15 +535,13 @@ def speed_text(speed: float | None) -> str:
 
 
 def speed_cell(tracker: ConsoleReporter) -> str:
-    """Markup of the speed of the computation: a tiny plot of the rows per second so far, scaled to its maximum, and
-    the current speed."""
+    """Markup of the speed of the computation: a tiny plot of the rows per second so far, scaled to its maximum (the
+    current speed is written in the line of the rows)."""
     history = tracker.progress.speed_history(SPEED_PLOT_WIDTH)
     top = max(history, default=0)
     plot = "".join(SPEED_PLOT_LEVELS[min(len(SPEED_PLOT_LEVELS) - 1, int(len(SPEED_PLOT_LEVELS) * value / top))]
                    for value in history) if top else ""
-    text = speed_text(tracker.row_task.speed)[:SPEED_TEXT_WIDTH]
-    return (f"[{tracker.style_bar_complete}]{plot:<{SPEED_PLOT_WIDTH}}[/{tracker.style_bar_complete}]"
-            f" [{tracker.style_text_speed}]{text:<{SPEED_TEXT_WIDTH}}[/{tracker.style_text_speed}]")
+    return f"[{tracker.style_bar_complete}]{plot:<{SPEED_PLOT_WIDTH}}[/{tracker.style_bar_complete}]"
 
 
 def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width: int,
@@ -591,7 +589,7 @@ def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width:
     bars = list(bars)
     if speed is not None:
         bars.insert(1, ("speed", ""))
-        fitted["speed"] = SPEED_PLOT_WIDTH + 1 + SPEED_TEXT_WIDTH
+        fitted["speed"] = SPEED_PLOT_WIDTH
 
     def needed(chosen: Sequence[tuple[str, str]]) -> int:
         return sum(fitted.get(key, MIN_BAR_WIDTH) for key, _ in chosen) + len(chosen) - 1 + name_width
@@ -818,8 +816,8 @@ class _JobsProgressColumn(_ProgressTextColumn):
 
 
 class _RowProgressBar(_ProgressTextColumn):
-    """The bar of the rows completed (to the end of the row), with the percentage centered in it. The speed is in the
-    line of the jobs (or here, while that line is not shown) and the times are in the top right corner."""
+    """The bar of the rows completed (to the end of the row), with the percentage and the speed centered in it. The
+    plot of the speed is in the line of the jobs and the times are in the top right corner."""
 
     DEFAULT_WIDTH = 60
 
@@ -830,12 +828,10 @@ class _RowProgressBar(_ProgressTextColumn):
         return _FlexRenderable(self.get_render_str)
 
     def label(self) -> str:
-        """The text in the center of the bar: completion percentage and, if there is no line with the jobs, the speed
-        (if known)."""
+        """The text in the center of the bar: completion percentage and the speed (if known)."""
         task = self.row_task
         parts = [f"{100 * task.completed / task.total if task.total else 0:.1f}%"]
-        tracker = self.progress_tracker
-        if task.speed and not tracker.shows_jobs_line and len(tracker.progress.nodes) < 2:
+        if task.speed:
             parts.append(speed_text(task.speed))
         return " " + "  ".join(parts) + " "
 

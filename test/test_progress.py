@@ -85,7 +85,7 @@ class TestBarsAreAligned(unittest.TestCase):
 
     def test_one_host(self):
         lines = self.render(1)
-        speed_width = enb._console.progress.SPEED_PLOT_WIDTH + enb._console.progress.SPEED_TEXT_WIDTH + 2
+        speed_width = enb._console.progress.SPEED_PLOT_WIDTH + 1
         self.assertEqual(self.starts(lines[1])[0], self.starts(lines[2])[2] - speed_width, "\n".join(lines))
 
 
@@ -109,7 +109,7 @@ class TestPanelColumns(unittest.TestCase):
         self.assertEqual("Rows: 050/200", rows.rstrip())
         # at least as wide as the first bar of the lines below, so that the rows bar starts where the CPU bar does
         self.assertEqual(tracker.jobs_bar_width(), len(rows))
-        self.assertIn("12.35 rows/s", jobs)
+        self.assertNotIn("rows/s", jobs)  # it is in the rows bar
         bar = self.bar(tracker)
         self.assertEqual(60, len(bar))
         self.assertIn(" 25.0%  12.35 rows/s ", bar)
@@ -124,15 +124,16 @@ class TestPanelColumns(unittest.TestCase):
         rows, _ = self.lines(self.tracker(total=10 ** 9, completed=5, speed=None))
         self.assertEqual("Rows: 0000000005/1000000000", rows)
 
-    def test_the_speed_is_after_the_jobs_bar_with_a_plot(self):
+    def test_the_plot_of_the_speed_is_after_the_jobs_bar(self):
         tracker = self.tracker(total=200, completed=50, speed=12.345)
         tracker.progress.speed_history = lambda points: [1, 2, 3, 4, 5, 6, 7, 8]
         _, jobs = self.lines(tracker, 160)
         start = tracker.jobs_bar_width() + 1
-        self.assertEqual("▂▃▄▅▆▇██ 12.35 rows/s", jobs[start:start + 21].rstrip())
-        self.assertIn("CPU", jobs[start + 20:])
-        _, narrow = self.lines(tracker, 60)  # no room for it
-        self.assertNotIn("rows/s", narrow)
+        self.assertEqual("▂▃▄▅▆▇██", jobs[start:start + 8])
+        self.assertNotIn("rows/s", jobs)
+        self.assertIn("CPU", jobs[start + 8:])
+        _, narrow = self.lines(tracker, 40)  # no room for it
+        self.assertNotIn("▂▃▄▅▆▇██", narrow)
 
     def test_texts_of_the_speed(self):
         text = enb._console.progress.speed_text
@@ -302,7 +303,7 @@ class TestPanelColumns(unittest.TestCase):
             _, line = self.lines(tracker, 130)
             self.assertIn(" RAM (x4.4): 60% ", line)
             self.assertNotIn("MScale", line)
-            _, narrow = self.lines(tracker, 80)  # no room for the scale
+            _, narrow = self.lines(tracker, 72)  # no room for the scale
             self.assertIn(" RAM: 60% ", narrow)
 
     def test_the_ram_that_may_not_be_used_is_tinted_at_the_right_with_a_mark(self):
