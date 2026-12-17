@@ -132,6 +132,23 @@ class TestScreen(unittest.TestCase):
         self.assertEqual(["Table Squares done in 4.8s (8 rows)", "Table Cubes failed after 500ms (2 rows)",
                           "Stage runs done in 2m05s (10 rows)"], lines)
 
+    def test_text_for_a_stream_of_the_program_is_not_logged(self):
+        # dill captures sys.stdout while it disassembles a function with dis.dis, which uses print
+        import contextlib  # pylint: disable=import-outside-toplevel
+        scr = screen.Screen()
+        reporting.Reporters.log.remove(reporting.Reporters.console_log)  # as while the screen is used
+        reporting.Reporters.log.append(screen.ScreenLog(scr.buffer))
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                print("LOAD_FAST x")
+                print("LOAD_GLOBAL y", file=out)
+        finally:
+            reporting.Reporters.log.pop()
+            reporting.Reporters.log.append(reporting.Reporters.console_log)
+        self.assertEqual("LOAD_FAST x\nLOAD_GLOBAL y\n", out.getvalue())
+        self.assertEqual([], scr.buffer.snapshot())
+
     def test_f1_shows_and_hides_the_shortcuts(self):
         scr = screen.Screen()
         console = rich.console.Console(file=io.StringIO(), force_terminal=False, width=100, height=30, color_system=None)

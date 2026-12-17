@@ -217,10 +217,11 @@ def _aligned(rows: Iterable[tuple], now: float | None) -> rich.console.Renderabl
         if remaining:
             clock.append(f" +{format_duration(remaining)}", style=STAGE_TIME_STYLE)
         extra = rich.text.Text(no_wrap=True, overflow="ellipsis")
+        discarded = STAGE_STYLES["discarded"] if state == "discarded" else None  # stages that this run does not run
         if name:
-            extra.append(name, style="bold" if state == "current" else "")
+            extra.append(name, style=discarded or ("bold" if state == "current" else ""))
         if detail:
-            extra.append(f"{'  ' if name else ''}{detail}", style=STAGE_TIME_STYLE)
+            extra.append(f"{'  ' if name else ''}{detail}", style=discarded or STAGE_TIME_STYLE)
         grid.add_row(box, clock, extra)
     return grid
 
@@ -361,7 +362,7 @@ class _SideBySide:
         middle = min(max(len("current stage"), console.measure(steps, options=options).maximum), STEPS_COLUMN_MAX_WIDTH)
         table = rich.table.Table(box=rich.box.SQUARE, show_edge=False, padding=(0, 1), pad_edge=False,
                                  border_style=ConsoleReporter.style_border,
-                                 header_style=ConsoleReporter.style_text_label)
+                                 header_style="bold")
         third = total - left - middle - 6  # two dividers, with their padding
         if self.table is not None and third >= TABLE_COLUMN_MIN_WIDTH:
             table.add_column("stages", no_wrap=True, width=left)
@@ -402,12 +403,12 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
     if data.get("stages"):
         if data.get("expanded"):
             steps = step_rows(data["steps"], True) if data.get("steps") else None
-            sections.append((_title("stages"), _SideBySide(stage_tree(data["stages"]), steps, data.get("progress"))))
+            sections.append((rich.text.Text(""), _SideBySide(stage_tree(data["stages"]), steps, data.get("progress"))))
         else:
             rows = [stage_rows(data["stages"])]
             if data.get("steps"):
                 rows.append(step_rows(data["steps"]))
-            sections.append((_title("stages"), rich.console.Group(*rows)))
+            sections.append((rich.text.Text(""), rich.console.Group(*rows)))
     elif data.get("steps"):  # a script that is not a stage of a project: the steps and the table
         sections.append((_title("steps"), step_rows(data["steps"], bool(data.get("expanded")))))
     return Box(sections)

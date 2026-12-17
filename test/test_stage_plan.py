@@ -157,7 +157,7 @@ class TestConfigurationBox(unittest.TestCase):
         nodes = [dict(name="head", head=True, cpus=16, state="joined"),
                  dict(name="other", head=False, cpus=12, state="joining")]
         text = boxes.box_text(self.data(nodes=nodes), 100)
-        self.assertIn("stages", text)
+        self.assertNotIn("─ stages", text)  # no title in the border
         self.assertIn("☑ 0  ☐ 1  ☐ 2", text)
         self.assertIn("cluster · 2 machines · 28 CPUs", text)
         self.assertIn("other", text)

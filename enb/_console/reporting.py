@@ -61,6 +61,7 @@ import math
 import os
 import shutil
 import socket
+import sys
 import threading
 import time
 import weakref
@@ -169,6 +170,14 @@ class Reporter:
     def on_log(self, message: LogMessage) -> None:
         """Called for each log message (a :class:`LogMessage`) of the levels given by `log_level`. What this method logs
         or prints is not given back to it."""
+
+
+def foreign_file(file: object) -> object | None:
+    """`file` if it is a stream of the program (e.g., what `print(..., file=out)` or code that captures the standard
+    output asks for) and not the terminal of the process; else None. Such text is not part of the log."""
+    if file is None or file in (sys.__stdout__, sys.__stderr__) or getattr(file, "enb_standard", False):
+        return None
+    return file
 
 
 @dataclasses.dataclass(frozen=True)

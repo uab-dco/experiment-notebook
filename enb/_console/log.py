@@ -77,6 +77,10 @@ class ConsoleLogReporter(reporting.Reporter):
     def on_log(self, message: reporting.LogMessage) -> None:
         logger_instance = self.logger
         level = logger_instance.name_to_level[message.level]
+        foreign = reporting.foreign_file(message.file)
+        if foreign is not None and message.data is None and not message.rule:
+            foreign.write(f"{message.text}{message.end}")  # e.g. dill captures what dis.dis prints
+            return
         file = message.file or sys.stdout
         last_end, last_level = self.last_end, self.last_level
 
@@ -613,6 +617,8 @@ class Logger(metaclass=Singleton):
         """Method used to substitute print if configured to do so.
         If file is None, then sys.stdout is used by default.
         """
+        if file is None:
+            file = reporting.foreign_file(sys.stdout)  # code that captures the output (contextlib.redirect_stdout)
         self.message(f"{sep.join((str(a) for a in args))}", end=end, file=file)
 
     def __repr__(self) -> str:

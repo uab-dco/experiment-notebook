@@ -161,6 +161,11 @@ class ScreenLog(reporting.Reporter):
     def on_log(self, message: reporting.LogMessage) -> None:
         if message.data is not None or message.rule:
             return  # the box is on the screen, and the rules are of the log of a terminal
+        foreign = reporting.foreign_file(message.file)
+        if foreign is not None:  # not for the log: e.g. dill captures what dis.dis prints
+            if reporting.Reporters.console_log not in reporting.Reporters.log:  # (that one writes it, if it is there)
+                foreign.write(f"{message.text}{message.end}")
+            return
         self.buffer.add(message.text, message.level, message.end, message.time or None, message.style)
 
 
@@ -170,6 +175,8 @@ class _Tee:
     def __init__(self, buffer: LogBuffer, level: str) -> None:
         self.buffer, self.level = buffer, level
         self.encoding, self.errors = "utf-8", "replace"
+        #: Marks the stream as the terminal of the process (see :func:`enb._console.reporting.foreign_file`)
+        self.enb_standard = True
 
     def write(self, text: str) -> int:
         if text:
