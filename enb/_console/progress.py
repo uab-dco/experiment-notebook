@@ -293,8 +293,9 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
 
     @property
     def host_bars(self) -> Sequence[tuple[str, str]]:
-        """The bars of the lines of the hosts of the progress box."""
-        return JOB_BARS if self.split_bars else HOST_BARS
+        """The bars of the lines of the hosts of the progress box: none if the box above has the workers and resources of the
+        machines (the lines only have the host, its rows and its speed)."""
+        return () if self.split_bars else HOST_BARS
 
     @property
     def summary_bars(self) -> Sequence[tuple[str, str]]:
@@ -857,6 +858,10 @@ def _with_remaining(steps: list[dict[str, Any]], reporter: ConsoleReporter) -> l
 EMBEDDED_MIN_WIDTH = 72
 
 
+#: Most characters that the blocks of the workers of a machine take, in the line of the machine
+MACHINE_BLOCKS_MAX_WIDTH = 32
+
+
 def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
     """The machines of the box above, each with `bars`: a function of the width that gives the markup of its CPU, RAM,
     swap and disk bars. The machines of the ray cluster, or this one if there is no cluster."""
@@ -864,17 +869,36 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
     if progress.nodes:
         machines = [dict(name=node["name"], head=node.get("head"), cpus=node.get("cpus"), state=node.get("state"),
                          running=max(0, (node.get("running") or 0) - (node.get("waiting") or 0)),
+                         waiting=node.get("waiting") or 0,
                          usage=dict(node.get("usage") or {}, cpu=node.get("cpu")), reserved=node.get("reserved"),
                          ram_scale=None) for node in progress.nodes]
     else:
         machines = [dict(name=socket.gethostname(), head=True, cpus=progress.max_jobs, state="joined",
-                         running=progress.running_jobs, usage=progress.host_usage(), reserved=progress.reserved,
+                         running=progress.running_jobs, waiting=progress.waiting_rows, usage=progress.host_usage(),
+                         reserved=progress.reserved,
                          ram_scale=progress.ram_scale)]
 
+    most = max([machine["cpus"] or 0 for machine in machines] + [1])
+
     def bars_of(machine: Mapping[str, Any]) -> Callable[[int], str]:
-        return lambda width: host_line(reporter, None, machine["running"], machine["cpus"] or 0, machine["usage"],
-                                       width, reserved=machine["reserved"], ram_scale=machine["ram_scale"],
-                                       bars=RESOURCE_BARS)
+        def bars(width: int) -> str:
+            # the workers of the machine as blocks, one per CPU (the same scale in all the machines, as in the table), with
+            # their count, and after them the bars of the resources, in the rest of the line
+            cpus, digits = machine["cpus"] or 0, len(str(most))
+            per_char = max(1, math.ceil(most / max(1, min(MACHINE_BLOCKS_MAX_WIDTH, width // 3))))
+            blocks = math.ceil(most / per_char)
+            taken = blocks + 1 + 2 * digits + 1 + 2
+            if width - taken < 24:  # the line is too narrow for the bars after the blocks
+                return host_line(reporter, None, machine["running"], cpus, machine["usage"], width,
+                                 reserved=machine["reserved"], ram_scale=machine["ram_scale"], bars=RESOURCE_BARS)
+            style = reporter.style_text_unit
+            workers = job_blocks(reporter, machine["running"], cpus, per_char, machine["waiting"]) \
+                + " " * (blocks - math.ceil(cpus / per_char)) \
+                + f" [{style}]{machine['running']:>{digits}}/{cpus:<{digits}}[/{style}]"
+            return workers + "  " + host_line(reporter, None, machine["running"], cpus, machine["usage"], width - taken,
+                                              reserved=machine["reserved"], ram_scale=machine["ram_scale"],
+                                              bars=RESOURCE_BARS)
+        return bars
 
     return [dict(machine, bars=bars_of(machine)) for machine in machines]
 

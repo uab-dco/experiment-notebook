@@ -23,11 +23,11 @@ ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STAGE = "s3.4_performance_runs_landsat"
 
 MOCKUP = """\
-╭─ Experiment /data/paper123_exp ──────────────────────────────────╮
+╭─ enb @ /data/paper123_exp ───────────────────────────────────────╮
 │ Configuration                                                    │
 │ dataset  /data/paper123_datasets · all files                     │
 │ save     every 300 s                                             │
-│ limits   CPUs 20 · memory off                                    │
+│ limits   CPUs 20 · memory unlimited                              │
 ╰──────────────────────────────────────────────────────────────────╯"""
 
 
@@ -304,7 +304,7 @@ class TestScripts(unittest.TestCase):
             box = output[output.rindex("╭", 0, output.index("│ save     every")):]
             box = box[:box.index("╯")]
             self.assertNotIn("\x1b", box)  # not a terminal: no colors
-            self.assertIn("╭─ Experiment ", box)
+            self.assertIn("╭─ enb @ ", box)
 
     def test_report_table_starts_its_own_line(self):
         for flags in (["-v"], ["-vv"]):
@@ -337,8 +337,30 @@ class TestTitleStyle(unittest.TestCase):
         console.print(boxes.box(dict(kind="startup", settings=settings.current_dict(), nodes=[],
                                      project_path="/data/exp")))
         first = console.file.getvalue().splitlines()[0]
-        self.assertIn("\x1b[0mExperiment", first)  # after the border style ends, with no style of its own
-        self.assertIn("\x1b[1m /data/exp\x1b[0m", first)
+        self.assertIn("\x1b[0menb @ ", first)  # after the border style ends, with no style of its own
+        self.assertIn("\x1b[1m/data/exp\x1b[0m", first)
+
+
+class TestMemoryText(unittest.TestCase):
+    def test_no_limit_is_unlimited(self):
+        for value in ("0", 0, "off", "0%", "OFF"):
+            self.assertEqual("unlimited", boxes.memory_text(value), value)
+        for value in ("90%", "1.2", "24GB", "wrong"):
+            self.assertEqual(value, boxes.memory_text(value))
+
+
+class TestStagesAtFullWidth(unittest.TestCase):
+    def test_the_stages_have_the_whole_width_and_the_current_stage_is_apart_under_them(self):
+        stages = [dict(label=str(number), state="scheduled", seconds=None, fraction=None, count=None, name="perf",
+                       description="A long description that needs a lot of room to be read until the end") for number in range(3)]
+        steps = [dict(label="Table", state="running", seconds=1.0)]
+        text = boxes.box_text(dict(kind="startup", settings=settings_data(), nodes=[], stages=stages, steps=steps,
+                                   expanded=True), width=110)
+        lines = text.splitlines()
+        self.assertEqual(3, sum("until the end" in line for line in lines), text)
+        self.assertNotIn("…", text)
+        header = next(position for position, line in enumerate(lines) if "current stage" in line)
+        self.assertGreater(header, max(position for position, line in enumerate(lines) if "until the end" in line))
 
 
 if __name__ == "__main__":

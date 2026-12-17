@@ -177,6 +177,17 @@ def _stage_name(settings: Mapping[str, Any]) -> str:
     return settings["stage"].removesuffix(".py")
 
 
+def memory_text(limit: Any) -> str:
+    """The memory limit as it is shown: `unlimited` if it is 0 or `off` (no limit), else as it was given."""
+    from enb import _misc  # pylint: disable=import-outside-toplevel
+    try:
+        if _misc.parse_memory_limit(limit) == 0:
+            return "unlimited"
+    except (ValueError, TypeError):
+        pass
+    return str(limit)
+
+
 def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
     """The (label, text) rows of the settings: only the standard ones: the dataset(s) that the run uses (the folder and the
     cohorts that are chosen, with their files), how often the results are saved, the limits of the resources, and the
@@ -188,7 +199,7 @@ def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
             ", ".join(f"{name} {count}" for name, count in counts.items())
         rows.append(("dataset" if not position else "", f"{root} · {chosen}"))
     rows.append(("save", f"every {persistence['save_period_s']:g} s"))
-    rows.append(("limits", f"CPUs {computing['cpu_limit']} · memory {computing['memory_limit']}"))
+    rows.append(("limits", f"CPUs {computing['cpu_limit']} · memory {memory_text(computing['memory_limit'])}"))
     parts = []
     if run["cohort"] != "all":
         parts.append(f"cohort {run['cohort']}")
@@ -470,42 +481,40 @@ class _AtWidth:
         yield self.function(options.max_width)
 
 
-class _SideBySide:
-    """The stages (`left`), the steps of the current stage (`steps`) and the table that is computed (`table`, a function
-    of the width that it has that gives what is drawn), in columns with dividers and a heading each. The columns of the
-    stages and of the steps are as wide as their content; the table has the rest, if it is wide enough, else it is drawn
-    under the steps, in their column."""
+class _StagesAndCurrent:
+    """The stages (`stages`), each in a row of the whole width, and under them, apart, what the current stage does: its
+    steps (`steps`) and the table that is computed (`table`, a function of the width that it has that gives what is
+    drawn), in two columns with a divider and a heading. The column of the steps is as wide as its content; the table has
+    the rest, if it is wide enough, else it is drawn under the steps, in their column."""
 
-    def __init__(self, left: rich.console.RenderableType, steps: rich.console.RenderableType | None,
+    def __init__(self, stages: rich.console.RenderableType, steps: rich.console.RenderableType | None,
                  table: Callable[[int], rich.console.RenderableType] | None) -> None:
-        self.left = left
+        self.stages = stages
         self.steps = steps
         self.table = table
 
     def __rich_console__(self, console: rich.console.Console,
                          options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
         total = options.max_width
-        # what the stages say about themselves is cut before the table loses its room
-        # and in a terminal without room for three columns, the column of the steps keeps the room that the table needs
-        left_most = total // 4 if total >= 150 else max(24, total - 3 - TABLE_COLUMN_MIN_WIDTH)
-        left = min(max(len("stages"), console.measure(self.left, options=options).maximum), left_most)
+        yield self.stages
+        if self.steps is None and self.table is None:
+            return
         steps = self.steps if self.steps is not None else rich.text.Text("")
         middle = min(max(len("current stage"), console.measure(steps, options=options).maximum), STEPS_COLUMN_MAX_WIDTH)
+        # in a terminal without room for the table beside the steps, it is under them, with their column as wide as it can be
+        beside = self.table is not None and total - middle - 3 >= TABLE_COLUMN_MIN_WIDTH
         table = rich.table.Table(box=rich.box.SQUARE, show_edge=False, padding=(0, 1), pad_edge=False,
-                                 border_style=ConsoleReporter.style_border,
-                                 header_style="bold")
-        third = total - left - middle - 6  # two dividers, with their padding
-        if self.table is not None and third >= TABLE_COLUMN_MIN_WIDTH:
-            table.add_column("stages", no_wrap=True, width=left)
+                                 border_style=ConsoleReporter.style_border, header_style="bold")
+        yield rich.text.Text("")
+        if beside:
+            third = total - middle - 3  # the divider, with its padding
             table.add_column("current stage", no_wrap=True, overflow="ellipsis", width=middle)
             table.add_column("", no_wrap=True, overflow="ellipsis", width=third, vertical="bottom")
-            table.add_row(self.left, steps, _MinHeight(self.table(third), TABLE_MIN_ROWS))
+            table.add_row(steps, _MinHeight(self.table(third), TABLE_MIN_ROWS))
         else:
-            right = max(1, total - left - 3)
-            rows = [steps] + ([rich.text.Text(""), self.table(right)] if self.table is not None else [])
-            table.add_column("stages", no_wrap=True, width=left)
-            table.add_column("current stage", no_wrap=True, overflow="ellipsis", width=right)
-            table.add_row(self.left, rich.console.Group(*rows))
+            table.add_column("current stage", no_wrap=True, overflow="ellipsis", width=total)
+            rows = [steps] + ([rich.text.Text(""), self.table(total)] if self.table is not None else [])
+            table.add_row(rich.console.Group(*rows))
         yield table
 
 
@@ -522,9 +531,10 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
     # The title is enb and the project folder; the sections come in the order in which they change: what is configured,
     # the machines (their state is live) and the stages
     path = data.get("project_path")
-    title = rich.text.Text("Experiment")  # no color: the folder of the project is what is in bold
+    title = rich.text.Text("enb")  # no color: the folder of the project is what is in bold
     if path:
-        title.append(f" {path}", style="bold")
+        title.append(" @ ")
+        title.append(str(path), style="bold")
     sections = [(_heading("Configuration"), grid)]
     nodes = data.get("nodes") or []
     if len(nodes) > 1 or (nodes and any(node.get("bars") is not None for node in nodes)):
@@ -536,7 +546,7 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
         if data.get("expanded"):
             steps = step_rows(data["steps"], True) if data.get("steps") else None
             sections.append((_heading("Stages"),
-                             _SideBySide(stage_tree(data["stages"]), steps, data.get("progress"))))
+                             _StagesAndCurrent(stage_tree(data["stages"]), steps, data.get("progress"))))
         else:
             rows = [stage_rows(data["stages"])]
             if data.get("steps"):

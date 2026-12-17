@@ -171,8 +171,10 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
         progress_lines = text[text.index("╭─ Table"):]
         for label in ("CPU:", "RAM:", "Swap:", "Disk:"):
             self.assertNotIn(label, progress_lines)
-        self.assertIn("■", progress_lines)  # the jobs stay: a block for each CPU
-        self.assertIn("4/8", progress_lines)
+        self.assertNotIn("■", progress_lines)  # the jobs are in the lines of the machines: a block for each CPU
+        for line in machines:
+            self.assertIn("■", line)
+            self.assertRegex(line, r"\d+/\d+")
         self.assertIn("Rows:", progress_lines)
 
     def test_the_progress_box_is_at_the_bottom_of_the_current_stage_column_and_narrower(self):
@@ -264,7 +266,7 @@ class TestThreeColumns(unittest.TestCase):
         lines = self.draw(190)
         header = next(line for line in lines if "current stage" in line)
         self.assertNotIn("current table", header)  # the table has no label
-        self.assertEqual(3, header.count("│") - 1)  # the dividers (and the border)
+        self.assertEqual(1, header.count("│") - 2)  # the divider (and the borders)
         panel_top = next(line for line in lines if "╭─ Table" in line[1:])
         self.assertGreater(panel_top.index("╭"), header.index("current stage") + 20)
         self.assertTrue(any("plots of PerformanceExperiment" in line for line in lines), lines)
@@ -293,7 +295,7 @@ class TestThreeColumns(unittest.TestCase):
         lines = self.draw(100)
         header = next(line for line in lines if "current stage" in line)
         self.assertNotIn("current table", header)
-        self.assertEqual(3, header.count("│"))
+        self.assertEqual(2, header.count("│"))  # the borders: no divider, the table is under the steps
 
 
 class TestDescriptions(unittest.TestCase):

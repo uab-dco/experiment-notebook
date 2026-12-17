@@ -30,6 +30,11 @@ _lock = threading.Lock()
 _shown = False
 
 
+def _memory_text(limit: "Any") -> str:
+    from enb._console import boxes  # pylint: disable=import-outside-toplevel
+    return boxes.memory_text(limit)
+
+
 def _display(path: object) -> str:
     """The path as it will really be used, in a form that is safe to paste in a report: relative to the project root
     if it is inside it; `~/...` if it is outside it but inside the home folder (so the user name is never shown);
@@ -126,7 +131,7 @@ class Settings:
         row("persistence", f"{s['persistence']['folder']} (saved every {s['persistence']['save_period_s']:g} s)")
         row("outputs", f"plots {s['outputs']['plots']}, analysis {s['outputs']['analysis']}")
         c = s["computing"]
-        row("computing", f"CPUs {c['cpu_limit']}, memory limit {c['memory_limit']}, cluster {c['cluster']}")
+        row("computing", f"CPUs {c['cpu_limit']}, memory limit {_memory_text(c['memory_limit'])}, cluster {c['cluster']}")
         r = s["run"]
         row("run", f"quick {r['quick']}, force {'yes' if r['force'] else 'no'}, "
                    f"render only {'yes' if r['render_only'] else 'no'}, cohort {r['cohort']}")
