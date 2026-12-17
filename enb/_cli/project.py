@@ -567,7 +567,9 @@ def manual_requirements(project_dir: str) -> str:
 
 def image_name(project_dir: str) -> str:
     base = re.sub(r"[^a-z0-9_.-]+", "-", os.path.basename(os.path.abspath(project_dir)).lower()).strip("-.")
-    return f"enb-run-{base or 'project'}"
+    # The folder name alone is shared by every project of that name (e.g. two `exp/` folders): the path tells them apart
+    where = hashlib.sha256(os.path.realpath(project_dir).encode()).hexdigest()[:8]
+    return f"enb-run-{base or 'project'}-{where}"
 
 
 MAX_SYMLINK_MOUNTS = 256

@@ -869,5 +869,17 @@ class TestRun(unittest.TestCase):
             self.assertNotEqual(enb_cli("run", "9", "--dry-run", cwd=d).returncode, 0)
 
 
+
+class TestImageName(unittest.TestCase):
+    def test_folders_with_the_same_name_have_different_images(self):
+        with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
+            first, second = os.path.join(one, "exp"), os.path.join(two, "exp")
+            os.mkdir(first)
+            os.mkdir(second)
+            self.assertRegex(enb._cli.project.image_name(first), r"^enb-run-exp-[0-9a-f]{8}$")
+            self.assertNotEqual(enb._cli.project.image_name(first), enb._cli.project.image_name(second))
+            self.assertEqual(enb._cli.project.image_name(first), enb._cli.project.image_name(first + "/../exp"))
+
+
 if __name__ == '__main__':
     unittest.main()
