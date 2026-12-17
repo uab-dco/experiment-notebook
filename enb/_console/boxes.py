@@ -336,26 +336,44 @@ def _machines(nodes: Sequence[Mapping[str, Any]]) -> rich.console.RenderableType
     return _MachineLines(nodes)
 
 
-class _SideBySide:
-    """The stages (`left`) and the current stage (`right`, a function of the width that it has that gives what is
-    drawn), in two columns with a divider and a heading each. The left column is as wide as its content, the right one
-    has the rest."""
+#: Widest the column of the steps of the current stage is
+STEPS_COLUMN_MAX_WIDTH = 64
+#: Narrowest the table can be in a column of its own (the progress box does not fit in less)
+TABLE_COLUMN_MIN_WIDTH = 72
 
-    def __init__(self, left: rich.console.RenderableType, right: Callable[[int], rich.console.RenderableType]) -> None:
+class _SideBySide:
+    """The stages (`left`), the steps of the current stage (`steps`) and the table that is computed (`table`, a function
+    of the width that it has that gives what is drawn), in columns with dividers and a heading each. The columns of the
+    stages and of the steps are as wide as their content; the table has the rest, if it is wide enough, else it is drawn
+    under the steps, in their column."""
+
+    def __init__(self, left: rich.console.RenderableType, steps: rich.console.RenderableType | None,
+                 table: Callable[[int], rich.console.RenderableType] | None) -> None:
         self.left = left
-        self.right = right
+        self.steps = steps
+        self.table = table
 
     def __rich_console__(self, console: rich.console.Console,
                          options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
         total = options.max_width
         left = min(max(len("stages"), console.measure(self.left, options=options).maximum), total // 2)
-        right = max(1, total - left - 3)  # the divider and the padding at each side of it
+        steps = self.steps if self.steps is not None else rich.text.Text("")
+        middle = min(max(len("current stage"), console.measure(steps, options=options).maximum), STEPS_COLUMN_MAX_WIDTH)
         table = rich.table.Table(box=rich.box.SQUARE, show_edge=False, padding=(0, 1), pad_edge=False,
                                  border_style=ConsoleReporter.style_border,
                                  header_style=ConsoleReporter.style_text_label)
-        table.add_column("stages", no_wrap=True, width=left)
-        table.add_column("current stage", no_wrap=True, overflow="ellipsis", width=right)
-        table.add_row(self.left, self.right(right))
+        third = total - left - middle - 6  # two dividers, with their padding
+        if self.table is not None and third >= TABLE_COLUMN_MIN_WIDTH:
+            table.add_column("stages", no_wrap=True, width=left)
+            table.add_column("current stage", no_wrap=True, overflow="ellipsis", width=middle)
+            table.add_column("current table", no_wrap=True, overflow="ellipsis", width=third)
+            table.add_row(self.left, steps, self.table(third))
+        else:
+            right = max(1, total - left - 3)
+            rows = [steps] + ([rich.text.Text(""), self.table(right)] if self.table is not None else [])
+            table.add_column("stages", no_wrap=True, width=left)
+            table.add_column("current stage", no_wrap=True, overflow="ellipsis", width=right)
+            table.add_row(self.left, rich.console.Group(*rows))
         yield table
 
 
@@ -383,18 +401,15 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
         sections.append((_title(name + (f" · {cpus} CPUs" if cpus else "")), _machines(nodes)))
     if data.get("stages"):
         if data.get("expanded"):
-            def current(width: int) -> rich.console.RenderableType:
-                rows = [step_rows(data["steps"], True)] if data.get("steps") else []
-                if data.get("progress") is not None:
-                    rows += [rich.text.Text(""), data["progress"](width)]
-                return rich.console.Group(*rows)
-
-            sections.append((_title("stages"), _SideBySide(stage_tree(data["stages"]), current)))
+            steps = step_rows(data["steps"], True) if data.get("steps") else None
+            sections.append((_title("stages"), _SideBySide(stage_tree(data["stages"]), steps, data.get("progress"))))
         else:
             rows = [stage_rows(data["stages"])]
             if data.get("steps"):
                 rows.append(step_rows(data["steps"]))
             sections.append((_title("stages"), rich.console.Group(*rows)))
+    elif data.get("steps"):  # a script that is not a stage of a project: the steps and the table
+        sections.append((_title("steps"), step_rows(data["steps"], bool(data.get("expanded")))))
     return Box(sections)
 
 

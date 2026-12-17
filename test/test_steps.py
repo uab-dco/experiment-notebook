@@ -228,3 +228,37 @@ class TestJobBlocks(unittest.TestCase):
         self.assertEqual(4, per_char)  # the machine with the most CPUs fits
         self.assertEqual(2, len(self.plain(progress.job_blocks(tracker, 0, 8, per_char))))  # 8 CPUs: 2 characters
         self.assertEqual(1, progress.blocks_per_char(tracker, room=100))
+
+
+class TestThreeColumns(unittest.TestCase):
+    def draw(self, width):
+        from test_progress import new_box  # pylint: disable=import-outside-toplevel
+        reporter = new_box(1000, info=True)
+        reporter.progress.nodes = [dict(name="node-a", ip="x", hostname="d", head=True, cpus=8, running=4, cpu=.5,
+                                        usage={}, state="joined")]
+        console = rich.console.Console(width=width, height=60, force_terminal=False, file=io.StringIO(),
+                                       color_system=None)
+        steps_ = [dict(kind="table", label="PerformanceExperiment", detail=None, state="running", seconds=5.0, runs=1),
+                  dict(kind="plots", label="plots of PerformanceExperiment", detail="12 plots", state="planned",
+                       seconds=None, runs=0)]
+        with mock.patch.object(settings, "live_box_is_shown", return_value=True), \
+                mock.patch.object(enb._console.steps, "steps", return_value=steps_), \
+                mock.patch.dict(os.environ, {"ENB_STAGES": "s0_a.py,s1_b.py", "ENB_STAGE": "s1_b.py"}), \
+                mock.patch("sys.argv", ["/work/s1_b.py"]):
+            console.print(rich.console.Group(progress._ConfigurationAbove(reporter), progress._PanelBelow(reporter)))
+        return console.file.getvalue().splitlines()
+
+    def test_wide_the_table_is_a_third_column_beside_the_stages_and_the_current_stage(self):
+        lines = self.draw(190)
+        header = next(line for line in lines if "current stage" in line)
+        self.assertIn("current table", header)
+        self.assertEqual(3, header.count("│") - 1)  # the dividers (and the border)
+        panel_top = next(line for line in lines if "╭─ Table" in line[1:])
+        self.assertGreater(panel_top.index("╭"), header.index("current stage") + 20)
+        self.assertTrue(any("plots of PerformanceExperiment" in line and "12 plots" in line for line in lines), lines)
+
+    def test_narrower_the_table_goes_under_the_steps(self):
+        lines = self.draw(100)
+        header = next(line for line in lines if "current stage" in line)
+        self.assertNotIn("current table", header)
+        self.assertEqual(3, header.count("│"))

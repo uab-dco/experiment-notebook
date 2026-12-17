@@ -661,6 +661,15 @@ class LoggingOptions(OptionsBase):
         log.logger.show_prefix_level = log.logger.get_level(value)
         
     @OptionsBase.property(type=_parse_bool, choices=[True, False])
+    def live_screen(self, value) -> bool:
+        """If True (the default), `enb run` in a terminal with -v or more uses the whole screen for the progress: the
+        box with the stages and the tables at the top and the log messages, with the time since the start, in an area
+        at the bottom that can be scrolled with PgUp and PgDn. Nothing of it is left in the scrollback; the log and the
+        final box are written when the stage ends. Set it to False to write the progress in the scrollback as it goes.
+        """
+        return _parse_bool(value)
+
+    @OptionsBase.property(type=_parse_bool, choices=[True, False])
     def force_live_progress(self, value) -> bool:
         """If True, the progress panels shown by Table are forced to be updated live
         even if the output is not an interactive terminal.

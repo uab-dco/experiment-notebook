@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Tests of the screen that `enb run` uses for the progress: the box at the top, the log with times at the bottom."""
+
+__author__ = "Miguel Hernández-Cabronero"
+__since__ = "2026/12/18"
+
+import io
+import os
+import re
+import sys
+import time
+import unittest
+from unittest import mock
+
+import rich.console
+
+from test_all import options  # pylint: disable=unused-import
+
+import enb
+import enb._console.progress as progress
+import enb._console.reporting as reporting
+import enb._console.screen as screen
+import enb._console.settings as settings
+
+
+class TestLogBuffer(unittest.TestCase):
+    def test_lines_have_the_time_since_the_start_and_partial_lines_are_joined(self):
+        buffer = screen.LogBuffer(started=100.0)
+        buffer.add("hello", "message", "\n", when=105.0)
+        buffer.add("par", "message", "", when=110.0)
+        buffer.add("tial", "message", "\n", when=111.0)
+        buffer.add("a\nb", "warn", "\n", when=125.0)
+        self.assertEqual([(5.0, "message", "hello"), (10.0, "message", "partial"), (25.0, "warn", "a"),
+                          (25.0, "warn", "b")], [line[:3] for line in buffer.snapshot()])
+        buffer.add("open", "message", "", when=130.0)
+        self.assertEqual("open", buffer.snapshot()[-1][2])  # the line that is not finished is shown
+
+    def test_the_time_is_formatted_from_the_start_of_the_experiment(self):
+        self.assertEqual("+00:00:00", screen.format_elapsed(0.4))
+        self.assertEqual("+00:12:34", screen.format_elapsed(754))
+        self.assertEqual("+101:02:03", screen.format_elapsed(101 * 3600 + 123))
+
+    def test_the_row_has_the_time_and_is_cut_to_the_width(self):
+        row = screen.log_row((65.0, "message", "x" * 100, None), 30)
+        self.assertEqual("+00:01:05 " + "x" * 19 + "…", row.plain)
+
+
+class TestKeys(unittest.TestCase):
+    def test_the_names_of_the_keys(self):
+        names = screen.KeyReader.names
+        self.assertEqual(["pageup", "pagedown", "home", "end"], names(b"\x1b[5~\x1b[6~\x1b[H\x1b[F"))
+        self.assertEqual(["f1", "a", "tab"], names(b"\x1bOPa\t"))
+        self.assertEqual(["x"], names(b"\x1b[99~x"))  # a sequence that is not known is ignored
+
+
+class TestLogArea(unittest.TestCase):
+    def area(self, count=30):
+        buffer = screen.LogBuffer(started=0.0)
+        for number in range(count):
+            buffer.add(f"message {number}", "message", "\n", when=float(number))
+        return screen.LogArea(buffer)
+
+    def test_it_follows_the_end_and_scrolls_back_and_forward(self):
+        area = self.area()
+        rows = area.lines(60, 6)
+        self.assertEqual(6, len(rows))
+        self.assertTrue(rows[0].plain.startswith("─ log "))
+        self.assertEqual(["message 25", "message 26", "message 27", "message 28", "message 29"],
+                         [row.plain.split(" ", 1)[1] for row in rows[1:]])
+        area.scroll("pageup")
+        rows = area.lines(60, 6)
+        self.assertEqual("message 24", rows[-1].plain.split(" ", 1)[1])
+        self.assertIn("5 newer lines below", rows[0].plain)
+        area.scroll("home")
+        self.assertEqual("message 0", area.lines(60, 6)[1].plain.split(" ", 1)[1])
+        area.scroll("pagedown")
+        area.scroll("end")
+        self.assertEqual(0, area.offset)
+
+    def test_a_short_log_is_padded_to_the_rows(self):
+        rows = self.area(2).lines(40, 6)
+        self.assertEqual(6, len(rows))
+        self.assertEqual(["", "", ""], [row.plain for row in rows[3:]])
+
+
+class TestScreen(unittest.TestCase):
+    def setUp(self):
+        self.out = io.StringIO()
+        self.console = rich.console.Console(file=self.out, force_terminal=True, width=120, height=40,
+                                            color_system=None)
+        self.logs = list(reporting.Reporters.log)
+        self.addCleanup(self.restore)
+
+    def restore(self):
+        screen.stop_screen()
+        reporting.Reporters.log[:] = self.logs
+
+    def test_the_log_goes_to_the_area_and_is_written_when_the_screen_is_given_back(self):
+        from test_progress import new_box  # pylint: disable=import-outside-toplevel
+        reporter = new_box(10, info=True)
+        reporter.progress.nodes = []
+        scr = screen.Screen()
+        with mock.patch.object(settings, "live_box_is_shown", return_value=True), \
+                mock.patch.dict(os.environ, {"ENB_STAGES": "s0_a.py,s1_b.py", "ENB_STAGE": "s1_b.py"}), \
+                mock.patch("sys.argv", ["/work/s1_b.py"]):
+            scr.start(self.console, capture=False, keys=False)
+            scr.reporter = reporter
+            self.assertNotIn(reporting.Reporters.console_log, reporting.Reporters.log)
+            enb.logger.warn("something happened")
+            console = rich.console.Console(file=io.StringIO(), force_terminal=False, width=120, height=40, color_system=None)
+            console.print(screen._ScreenView(scr), end="")
+            frame = console.file.getvalue().splitlines()
+        self.assertTrue(frame[0].startswith("╭─ enb"), frame[0])
+        self.assertEqual(40, len(frame))
+        log = next(position for position, line in enumerate(frame) if line.startswith("─ log "))
+        self.assertTrue(any(re.match(r"\+\d+:\d\d:\d\d .*something happened", line) for line in frame[log:]),
+                        frame[log:])
+        scr.stop()
+        self.assertIn("something happened", self.out.getvalue().split("\x1b[?1049l")[-1])  # after the screen
+        self.assertIn(reporting.Reporters.console_log, reporting.Reporters.log)  # the console log is back
+
+    def test_one_line_per_table_and_one_for_the_stage_stay_in_the_terminal(self):
+        scr = screen.current()
+        with mock.patch.dict(os.environ, {"ENB_STAGE": "s3.4_runs.py", "ENB_STAGE_STARTED": str(time.time() - 125)}):
+            scr.start(self.console, capture=False, keys=False)
+            scr.record_table("Squares", 8, 4.8)
+            scr.record_table("Cubes", 2, 0.5, failed=True)
+            lines = []
+            with mock.patch.object(enb.logger, "info", side_effect=lines.append), \
+                    mock.patch.object(enb.logger, "verbose", side_effect=lines.append):
+                scr.stop()
+        self.assertEqual(["Table Squares done in 4.8s (8 rows)", "Table Cubes failed after 500ms (2 rows)",
+                          "Stage runs done in 2m05s (10 rows)"], lines)
+
+    def test_the_reporter_of_a_table_uses_the_screen_only_where_it_is_wanted(self):
+        self.assertFalse(screen.Screen.wanted())  # not under enb run, and not a terminal
+        with mock.patch.dict(os.environ, {"ENB_STAGES": "s0_a.py"}), \
+                mock.patch.object(settings, "live_box_is_shown", return_value=True), \
+                mock.patch.object(sys.stdin, "isatty", return_value=False):
+            self.assertFalse(screen.Screen.wanted())  # the keyboard is not a terminal
+
+    def test_the_run_start_given_by_enb_run_is_the_origin_of_the_times(self):
+        with mock.patch.dict(os.environ, {"ENB_RUN_STARTED": "1000.5"}):
+            self.assertEqual(1000.5, enb._console.plan.run_started())
+            self.assertEqual(1000.5, screen.Screen().buffer.started)
+        self.assertIn("ENB_RUN_STARTED=1000.500",
+                      enb._console.plan.timing_variables({}, 1001.0, 1000.5))
+
+
+if __name__ == "__main__":
+    unittest.main()

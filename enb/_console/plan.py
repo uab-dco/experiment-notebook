@@ -32,6 +32,8 @@ STAGE_TIMES_VARIABLE = "ENB_STAGE_TIMES"
 STAGE_STARTED_VARIABLE = "ENB_STAGE_STARTED"
 #: Absolute path of the project folder (in the host: the stage sees it as /work)
 PROJECT_VARIABLE = "ENB_PROJECT"
+#: Epoch seconds when `enb run` started (the time of the log is counted from it)
+RUN_STARTED_VARIABLE = "ENB_RUN_STARTED"
 
 #: States of a stage in the plan
 DONE, CURRENT, SCHEDULED, DISCARDED = "done", "current", "scheduled", "discarded"
@@ -145,8 +147,17 @@ def project_path(environ: Mapping[str, str] | None = None) -> str:
     return environ.get(PROJECT_VARIABLE) or os.getcwd()
 
 
-def timing_variables(times: Mapping[str, float], started: float) -> list[str]:
+def run_started(environ: Mapping[str, str] | None = None) -> float | None:
+    """The epoch time at which `enb run` started, as it told the stage, or None."""
+    try:
+        return float((os.environ if environ is None else environ).get(RUN_STARTED_VARIABLE))
+    except (TypeError, ValueError):
+        return None
+
+
+def timing_variables(times: Mapping[str, float], started: float, run_started: float | None = None) -> list[str]:
     """The `-e NAME=value` options of `<engine> run` that tell a stage how long the stages `times` (script name ->
     seconds) took and that it starts at `started` (seconds since the epoch)."""
     return ["-e", f"{STAGE_TIMES_VARIABLE}={','.join(f'{os.path.basename(name)}={seconds:.3f}' for name, seconds in times.items())}",
-            "-e", f"{STAGE_STARTED_VARIABLE}={started:.3f}"]
+            "-e", f"{STAGE_STARTED_VARIABLE}={started:.3f}",
+            *(["-e", f"{RUN_STARTED_VARIABLE}={run_started:.3f}"] if run_started else [])]

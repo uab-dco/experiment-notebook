@@ -446,6 +446,9 @@ class TableProgress:
         self._notify("on_stop")
         enb._console.steps.STEPS.finish(enb._console.steps.TABLE, self.table.__class__.__name__,
                                         done=exc_type is None)
+        if enb._console.screen.current().active:
+            enb._console.screen.current().record_table(self.table.__class__.__name__, self.completed_rows,
+                                                       self.elapsed, failed=exc_type is not None)
 
     def _notify(self, method_name: str) -> None:
         if method_name == "on_change":

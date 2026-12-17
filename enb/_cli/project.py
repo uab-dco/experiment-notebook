@@ -1418,6 +1418,7 @@ def run_project(selector: str | None = None, project_dir: str = ".", engine: str
     else:
         box.start()
     stage_times = {}  # script -> seconds that it took, of the stages that finished
+    run_started = time.time()
     try:
         for index, command in enumerate(commands):
             if dry_run:
@@ -1450,7 +1451,7 @@ def run_project(selector: str | None = None, project_dir: str = ".", engine: str
                 enb.logger.verbose(f"Starting {stage_names[index - 1]} in the container...")
                 # The stage learns how long the previous ones took, and when it started
                 started = time.time()
-                command = [*command[:2], *timing_variables(stage_times, started), *command[2:]]
+                command = [*command[:2], *timing_variables(stage_times, started, run_started), *command[2:]]
                 if remote_cluster is None:
                     status = subprocess.call(command, cwd=project_dir)
                 else:

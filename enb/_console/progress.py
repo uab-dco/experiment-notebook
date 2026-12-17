@@ -227,6 +227,10 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         self.embedded_width = None
         #: True while the box above has the progress box in it (see `_ConfigurationAbove`)
         self.panel_embedded = False
+        #: True if the live display is the screen of the process (see :mod:`enb._console.screen`)
+        self.in_screen = False
+        #: Rows that the box above has at most (the height of the console if None)
+        self.available_height = None
         # Force live progress report if requested via CLI or .ini files
         super().__init__(
             rich.console.Group(_ConfigurationAbove(self), _PanelBelow(self)),
@@ -239,6 +243,23 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
 
         # Keep track of current instances so that the console of the most recent progress can be employed
         ConsoleReporter._current_instance_stack.append(self)
+
+    def start(self, refresh: bool = False) -> None:
+        """Start the live display: in the screen of the process if it is used (the box stays up between the tables),
+        else of its own."""
+        from enb._console import screen  # pylint: disable=import-outside-toplevel
+        self.in_screen = screen.Screen.wanted() or screen.current().active
+        if self.in_screen:
+            screen.current().attach(self)
+            self.console = screen.current().console
+        else:
+            super().start(refresh)
+
+    def stop(self) -> None:
+        """Stop the live display (the screen of the process, if it is used, goes on until the stage ends)."""
+        if self.in_screen:
+            return
+        super().stop()
 
     def on_start(self, progress: reporting.TableProgress) -> None:
         """Show the box: also what the nodes of a ray cluster do and, once it is done, the summary of what each host
@@ -255,8 +276,10 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
 
     def on_stop(self, progress: reporting.TableProgress) -> None:
         """Stop the live display."""
-        self.configuration_hidden = True
         self.stop()
+        if self.in_screen:
+            return  # the box stays on the screen, with the table as it ended, until the next table
+        self.configuration_hidden = True
         if not self.console.is_terminal and not self.console.is_jupyter:
             self.console.line()  # rich leaves the line of the bottom border open: what follows must not join it
 
@@ -900,9 +923,9 @@ class _ConfigurationAbove:
             # One checkbox per row, with the progress box in the current stage, if the terminal has the height for it
             expanded = boxes.box(dict(data, expanded=True, progress=progress))
             lines = len(console.render_lines(expanded, console_options, pad=False))
-            if reporter.embedded_width is not None and reporter.embedded_width >= EMBEDDED_MIN_WIDTH \
-                    and lines < console.size.height:
-                reporter.panel_embedded = True
+            if lines <= (reporter.available_height or console.size.height - 1) \
+                    and (reporter.embedded_width is None or reporter.embedded_width >= EMBEDDED_MIN_WIDTH):
+                reporter.panel_embedded = reporter.embedded_width is not None  # else the progress goes below
                 yield expanded
             else:
                 reporter.embedded_width = None

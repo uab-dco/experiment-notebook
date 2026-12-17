@@ -1,0 +1,425 @@
+#!/usr/bin/env python3
+"""The whole terminal for the progress of a stage run by `enb run`: the box with the settings, the machines, the stages
+and the table that is computed, at the top, always from the same line; and at the bottom an area with the log messages,
+each with the time since the experiment started, that can be scrolled with the keyboard.
+
+The terminal's alternate screen is used, so nothing of it is left in the scrollback: when the stage ends, the screen is
+given back, and what was logged and the final box are written to the terminal.
+
+It is used only where the progress is live (see :func:`enb._console.settings.live_box_is_shown`), under `enb run`
+(which gives the stage the plan in the environment) and in a terminal; the option `live_screen` turns it off.
+"""
+
+from __future__ import annotations
+
+__author__ = "Miguel Hernández-Cabronero"
+__since__ = "2026/12/18"
+
+import atexit
+import collections
+import os
+import select
+import sys
+import threading
+import time
+from typing import TYPE_CHECKING
+
+import rich.console
+import rich.live
+import rich.segment
+import rich.text
+
+import enb
+from enb._console import plan, reporting
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from typing import Any
+
+#: Lines that the log keeps
+MAX_LOG_LINES = 20000
+#: Rows that the log area has at least, with its first one; if the box is taller than the screen allows, it is made
+#: compact first
+MIN_LOG_ROWS = 6
+#: Seconds between the redraws of the screen
+REFRESH_PER_SECOND = 4
+#: The keys that move the log: name -> (what, rows or None for all)
+SCROLL_KEYS = {"pageup": "back", "pagedown": "forward", "home": "start", "end": "end"}
+#: Styles of the log lines by level, and of their time
+LEVEL_STYLES = {"error": "#ff5555", "core": "#ff5555", "warn": "#ff9f1c", "debug": "#707070", "info": "#8a8a8a"}
+TIME_STYLE = "#8a8a8a"
+BORDER_STYLE = "#adadad bold"
+
+#: When this process started, for the time of the log if `enb run` did not give that of the experiment
+_PROCESS_STARTED = time.time()
+
+
+def format_elapsed(seconds: float) -> str:
+    """Time since the start of the experiment as `+01:02:03` (hours, minutes and seconds)."""
+    seconds = max(0, int(seconds))
+    return f"+{seconds // 3600:02d}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
+
+
+class LogBuffer:
+    """The messages of the log, one line each: (seconds since the experiment started, level name, text, style)."""
+
+    def __init__(self, started: float | None = None) -> None:
+        self.started = _PROCESS_STARTED if started is None else started
+        self.lines: collections.deque[tuple[float, str, str, str | None]] = collections.deque(maxlen=MAX_LOG_LINES)
+        self._partial = ""
+        self._partial_first = None
+        self._lock = threading.Lock()
+
+    def add(self, text: str, level: str = "message", end: str = "\n", when: float | None = None,
+            style: str | None = None) -> None:
+        """Add a message. One that does not end its line is continued by the next one."""
+        when = time.time() if when is None else when
+        with self._lock:
+            if self._partial_first is None:
+                self._partial_first = when
+            pieces = (self._partial + text + end).split("\n")
+            for position, piece in enumerate(pieces[:-1]):
+                self.lines.append(((self._partial_first if position == 0 else when) - self.started, level, piece, style))
+            if len(pieces) > 1:
+                self._partial_first = when if pieces[-1] else None
+            self._partial = pieces[-1]
+
+    def snapshot(self) -> list[tuple[float, str, str, str | None]]:
+        """The lines so far, with the one that is not finished last."""
+        with self._lock:
+            lines = list(self.lines)
+            if self._partial:
+                lines.append(((self._partial_first or time.time()) - self.started, "message", self._partial, None))
+        return lines
+
+
+def log_row(line: tuple[float, str, str, str | None], width: int) -> rich.text.Text:
+    """A row of the log area: the time since the start of the experiment and the message, cut to `width`."""
+    seconds, level, text, style = line
+    row = rich.text.Text(no_wrap=True, overflow="ellipsis")
+    row.append(f"{format_elapsed(seconds)} ", style=TIME_STYLE)
+    plain = rich.text.Text.from_markup(text).plain if "[/" in text else text
+    row.append(plain.replace("\t", "    ").replace("\r", ""), style=style or LEVEL_STYLES.get(level, ""))
+    row.truncate(max(1, width), overflow="ellipsis")
+    return row
+
+
+class LogArea:
+    """The area of the log at the bottom of the screen, which can be scrolled back."""
+
+    def __init__(self, buffer: LogBuffer) -> None:
+        self.buffer = buffer
+        #: Rows above the last line that the area is scrolled back; 0 follows the log
+        self.offset = 0
+        self.rows = 1
+
+    def scroll(self, key: str) -> None:
+        """Move the area: `pageup`/`pagedown` by a page, `home` to the oldest line, `end` to the newest."""
+        total = len(self.buffer.snapshot())
+        page = max(1, self.rows - 1)
+        if key == "pageup":
+            self.offset = min(max(0, total - page), self.offset + page)
+        elif key == "pagedown":
+            self.offset = max(0, self.offset - page)
+        elif key == "home":
+            self.offset = max(0, total - page)
+        elif key == "end":
+            self.offset = 0
+
+    def lines(self, width: int, rows: int) -> list[rich.text.Text]:
+        """The `rows` rows of the area (the first is its border), `width` characters wide."""
+        self.rows = rows
+        lines = self.buffer.snapshot()
+        visible = max(0, rows - 1)
+        self.offset = min(self.offset, max(0, len(lines) - visible))
+        end = len(lines) - self.offset
+        shown = lines[max(0, end - visible):end]
+        title = rich.text.Text(f"─ log ", style=BORDER_STYLE)
+        hint = "PgUp/PgDn scroll · Home/End" if len(lines) > visible else ""
+        if self.offset:
+            hint = f"{self.offset} newer lines below · {hint}"
+        if hint:
+            title.append(f"· {hint} ", style=TIME_STYLE)
+        title.append("─" * max(0, width - title.cell_len), style=BORDER_STYLE)
+        rows_text = [title] + [log_row(line, width) for line in shown]
+        rows_text += [rich.text.Text("")] * (rows - len(rows_text))
+        return rows_text
+
+
+class ScreenLog(reporting.Reporter):
+    """The reporter that puts the log messages in the log area while the screen is used."""
+
+    def __init__(self, buffer: LogBuffer) -> None:
+        self.buffer = buffer
+
+    def on_log(self, message: reporting.LogMessage) -> None:
+        if message.data is not None or message.rule:
+            return  # the box is on the screen, and the rules are of the log of a terminal
+        self.buffer.add(message.text, message.level, message.end, message.time or None, message.style)
+
+
+class _Tee:
+    """Stand-in of the standard output and error while the screen is used: what is written goes to the log area."""
+
+    def __init__(self, buffer: LogBuffer, level: str) -> None:
+        self.buffer, self.level = buffer, level
+        self.encoding, self.errors = "utf-8", "replace"
+
+    def write(self, text: str) -> int:
+        if text:
+            self.buffer.add(text, self.level, "")
+        return len(text)
+
+    def flush(self) -> None:
+        pass
+
+    def isatty(self) -> bool:
+        return False
+
+    def fileno(self) -> int:
+        raise OSError("the screen has no file descriptor")
+
+
+class KeyReader(threading.Thread):
+    """Reads the keys of the terminal (without waiting for Enter, and leaving Ctrl-C as it is) and gives their names to
+    `handler`: `pageup`, `pagedown`, `home`, `end`, `f1`..., or the character."""
+
+    ESCAPES = {b"\x1b[5~": "pageup", b"\x1b[6~": "pagedown", b"\x1b[H": "home", b"\x1b[F": "end", b"\x1b[1~": "home",
+               b"\x1b[4~": "end", b"\x1bOH": "home", b"\x1bOF": "end", b"\x1bOP": "f1", b"\x1b[11~": "f1",
+               b"\x1b[A": "up", b"\x1b[B": "down", b"\x1b[C": "right", b"\x1b[D": "left", b"\t": "tab"}
+
+    def __init__(self, handler: Callable[[str], None], fd: int | None = None) -> None:
+        super().__init__(daemon=True, name="enb-keys")
+        self.handler = handler
+        self.fd = sys.__stdin__.fileno() if fd is None else fd
+        self._halt = threading.Event()
+        self._saved = None
+
+    def start(self) -> None:
+        import termios  # pylint: disable=import-outside-toplevel
+        import tty  # pylint: disable=import-outside-toplevel
+        self._saved = termios.tcgetattr(self.fd)
+        tty.setcbreak(self.fd)
+        super().start()
+
+    def stop(self) -> None:
+        """Stop reading and give the terminal back as it was."""
+        self._halt.set()
+        if self._saved is not None:
+            import termios  # pylint: disable=import-outside-toplevel
+            try:
+                termios.tcsetattr(self.fd, termios.TCSADRAIN, self._saved)
+            except (termios.error, OSError):
+                pass
+            self._saved = None
+
+    def run(self) -> None:
+        while not self._halt.is_set():
+            try:
+                ready, _, _ = select.select([self.fd], [], [], 0.2)
+                if not ready:
+                    continue
+                data = os.read(self.fd, 64)
+            except (OSError, ValueError):
+                return
+            for name in self.names(data):
+                try:
+                    self.handler(name)
+                except Exception as ex:  # pylint: disable=broad-except
+                    enb.logger.debug(f"Key handler failed: {ex!r}")
+
+    @classmethod
+    def names(cls, data: bytes) -> list[str]:
+        """The names of the keys in `data` (what was read at once)."""
+        names = []
+        while data:
+            for sequence in sorted(cls.ESCAPES, key=len, reverse=True):
+                if data.startswith(sequence):
+                    names.append(cls.ESCAPES[sequence])
+                    data = data[len(sequence):]
+                    break
+            else:
+                if data[:1] == b"\x1b" and len(data) > 1:  # a sequence that is not known: ignore it
+                    data = data[2:]
+                    while data and data[:1] not in b"~ABCDEFHPQRS" and len(data) > 0 and data[0] < 0x40:
+                        data = data[1:]
+                    data = data[1:]
+                else:
+                    names.append(data[:1].decode("utf-8", "replace"))
+                    data = data[1:]
+        return names
+
+
+class _ScreenView:
+    """What the screen shows: the box at the top, from its first line, and the log in the rows that are left."""
+
+    def __init__(self, screen: Screen) -> None:
+        self.screen = screen
+
+    def __rich_console__(self, console: rich.console.Console,
+                         options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
+        screen, reporter = self.screen, self.screen.reporter
+        height = options.height or console.size.height
+        width = options.max_width
+        lines: list[list[rich.segment.Segment]] = []
+        if reporter is not None:
+            reporter.available_height = max(1, height - MIN_LOG_ROWS)
+            from enb._console.progress import _ConfigurationAbove, _PanelBelow  # pylint: disable=import-outside-toplevel
+            top = rich.console.Group(_ConfigurationAbove(reporter), _PanelBelow(reporter))
+            lines = console.render_lines(top, options.update(height=None), pad=True)
+        lines = lines[:max(0, height - 2)]
+        yield from self._join(lines)
+        rows = height - len(lines)
+        if rows >= 2:
+            log_lines = [console.render_lines(row, options.update(width=width, height=1), pad=True)[0]
+                         for row in screen.log_area.lines(width, rows)]
+            yield from self._join(log_lines)
+
+    @staticmethod
+    def _join(lines: list[list[rich.segment.Segment]]) -> rich.console.RenderResult:
+        for line in lines:
+            yield from line
+            yield rich.segment.Segment.line()
+
+
+class Screen:
+    """The screen of the process, see the module documentation. Use the one of :func:`current`."""
+
+    def __init__(self) -> None:
+        self.buffer = LogBuffer(plan.run_started())
+        self.log_area = LogArea(self.buffer)
+        #: The progress (ConsoleReporter) of the table that is shown, which stays after the table ends until the next one
+        self.reporter = None
+        self.live = None
+        self.console = None
+        self.keys = None
+        self.active = False
+        self._saved = None
+        self._lock = threading.RLock()
+        #: What stays in the terminal when the screen is given back: one line per table that ended (shown with -vv), and
+        #: the rows that the stage computed, for the line of the stage (shown with -v)
+        self.table_lines: list[str] = []
+        self.rows = 0
+        #: Functions that get the name of each key that is not of the log (for the controls of the run)
+        self.key_handlers: list[Callable[[str], bool | None]] = []
+
+    @staticmethod
+    def wanted() -> bool:
+        """True if the progress should use the screen: under `enb run`, live in a terminal, in the main process."""
+        try:
+            from enb._console import settings  # pylint: disable=import-outside-toplevel
+            import multiprocess  # pylint: disable=import-outside-toplevel
+            return bool(os.environ.get(plan.STAGES_VARIABLE)) and enb.config.options.live_screen \
+                and settings.live_box_is_shown() and sys.stdin.isatty() and sys.__stdout__.isatty() \
+                and not enb.parallel._ray.is_parallel_process() and multiprocess.parent_process() is None
+        except Exception:  # pylint: disable=broad-except
+            return False
+
+    def start(self, console: rich.console.Console | None = None, capture: bool = True, keys: bool = True) -> None:
+        """Take the screen. `capture` makes the standard output and error go to the log area, and `keys` reads the
+        keyboard (both for the real terminal; turned off in tests)."""
+        with self._lock:
+            if self.active:
+                return
+            self.active = True
+            self.console = console or rich.console.Console(file=sys.__stdout__, force_terminal=True)
+            self._saved = (list(reporting.Reporters.log), sys.stdout, sys.stderr)
+            if reporting.Reporters.console_log in reporting.Reporters.log:
+                reporting.Reporters.log.remove(reporting.Reporters.console_log)
+            reporting.Reporters.log.append(ScreenLog(self.buffer))
+            if capture:
+                sys.stdout, sys.stderr = _Tee(self.buffer, "message"), _Tee(self.buffer, "error")
+            self.live = rich.live.Live(_ScreenView(self), console=self.console, screen=True, auto_refresh=True,
+                                       refresh_per_second=REFRESH_PER_SECOND, redirect_stdout=False,
+                                       redirect_stderr=False, vertical_overflow="crop")
+            self.live.start()
+            if keys:
+                try:
+                    self.keys = KeyReader(self.on_key)
+                    self.keys.start()
+                except Exception as ex:  # pylint: disable=broad-except
+                    self.keys = None
+                    enb.logger.debug(f"The keyboard cannot be read: {ex!r}")
+
+    def on_key(self, name: str) -> None:
+        """A key was pressed: the log area gets those that scroll it, the others go to the handlers."""
+        if name in SCROLL_KEYS:
+            self.log_area.scroll(name)
+            return
+        for handler in self.key_handlers:
+            if handler(name):
+                return
+
+    def record_table(self, name: str, rows: int, seconds: float, failed: bool = False) -> None:
+        """A table ended: its line is written to the terminal when the screen is given back."""
+        from enb._console.progress import format_duration  # pylint: disable=import-outside-toplevel
+        self.rows += rows
+        verb = "failed after" if failed else "done in"
+        self.table_lines.append(f"Table {name} {verb} {format_duration(seconds)} ({rows} rows)")
+
+    def stage_line(self, failed: bool) -> str:
+        """The line of the stage that ends, with its name, time and rows."""
+        from enb._console.progress import format_duration  # pylint: disable=import-outside-toplevel
+        name = plan.stage_title(os.environ.get(plan.STAGE_VARIABLE) or os.path.basename(sys.argv[0]))
+        try:
+            started = float(os.environ.get(plan.STAGE_STARTED_VARIABLE))
+        except (TypeError, ValueError):
+            started = _PROCESS_STARTED
+        return (f"Stage {name} {'failed after' if failed else 'done in'} {format_duration(time.time() - started)} "
+                f"({self.rows} rows)")
+
+    def attach(self, reporter: Any) -> None:
+        """The progress of a table starts: it is what the box shows from now on."""
+        self.start()
+        self.reporter = reporter
+
+    def stop(self) -> None:
+        """Give the terminal back, and write to it what was logged since. Does nothing if the screen is not taken."""
+        with self._lock:
+            if not self.active:
+                return
+            self.active = False
+            if self.keys is not None:
+                self.keys.stop()
+                self.keys = None
+            try:
+                self.live.stop()
+            finally:
+                logs, stdout, stderr = self._saved
+                sys.stdout, sys.stderr = stdout, stderr
+                reporting.Reporters.log[:] = logs
+            console = self.console
+            for line in self.buffer.snapshot():
+                console.print(log_row(line, console.width))
+            self.buffer.lines.clear()
+            self.write_summary()
+
+    def write_summary(self) -> None:
+        """Leave in the terminal one line per table (-vv) and one for the stage (-v)."""
+        for line in self.table_lines:
+            enb.logger.info(line)
+        enb.logger.verbose(self.stage_line(bool(getattr(enb._stages, "_failed", [False])[0])))
+        self.table_lines.clear()
+
+
+class _Holder:
+    """Where the screen of the process is kept: in an attribute of a class, not of the module, so that it is not part
+    of what is sent to the workers (dill copies the global names of the functions that it sends, and the screen has
+    a console, threads and locks that cannot be pickled)."""
+    screen: Screen | None = None
+
+
+def current() -> Screen:
+    """The screen of this process (see :class:`Screen`)."""
+    if _Holder.screen is None:
+        _Holder.screen = Screen()
+    return _Holder.screen
+
+
+def stop_screen() -> None:
+    """Give the screen back (see :meth:`Screen.stop`); it is called when the stage ends, also if it failed."""
+    if _Holder.screen is not None:
+        _Holder.screen.stop()
+
+
+atexit.register(stop_screen)

@@ -330,6 +330,7 @@ def _is_test_runner() -> bool:
 def _exit_now() -> None:
     """End with a failing status from an exit handler, which cannot change it otherwise: the handlers that are still to
     run are skipped, so their temporary files are removed here."""
+    enb._console.screen.stop_screen()
     enb.parallel._remove_worker_records()  # pylint: disable=protected-access
     os._exit(1)
 
@@ -342,6 +343,7 @@ def _at_exit() -> None:
     when enb is imported too, and of Ray, so that the plots (and the tables that they need) are computed with all of
     them still working."""
     if _failed[0]:
+        enb._console.screen.stop_screen()
         return
     if is_check_mode():
         _write_report_manifest()

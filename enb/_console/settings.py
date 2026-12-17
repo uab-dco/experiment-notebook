@@ -174,9 +174,10 @@ def live_box_is_shown() -> bool:
     """True if the box of the settings is drawn above the progress of the tables, and so it is not written to the log
     (it is drawn again whenever the progress is, so that it follows the options): with `-v` or more, if the progress is
     live in a terminal."""
+    from enb._console import screen  # pylint: disable=import-outside-toplevel
     from enb._console.progress import is_progress_enabled  # pylint: disable=import-outside-toplevel
     return (enb.logger.is_wanted(enb.logger.level_verbose) and is_progress_enabled()
-            and bool(options.force_live_progress or sys.stdout.isatty()))
+            and bool(options.force_live_progress or sys.stdout.isatty() or screen.current().active))
 
 
 #: The machines of the cluster as the live box drew them last, for the box that ends the stage
@@ -189,6 +190,8 @@ def show_final() -> None:
     their times."""
     if enb.parallel._ray.is_parallel_process() or multiprocess.parent_process() is not None:
         return
+    from enb._console import screen  # pylint: disable=import-outside-toplevel
+    screen.stop_screen()  # the terminal is given back, with the log written to it
     try:
         if not live_box_is_shown():
             return
