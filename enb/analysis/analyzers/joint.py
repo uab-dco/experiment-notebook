@@ -26,11 +26,17 @@ class ScalarNumericJointAnalyzer(Analyzer):
     """Analyze scalar numeric data, providing joint (simultaneous)
     grouping by two categories. This is useful to produce tables
     of averages, e.g., for each corpus/task combination.
+
+    With `weight_by=<column>` (and optionally `weight_mode`, see :mod:`enb.analysis.analyzers._weights`), the rows of
+    each cell, and of each "All" row, column and cell, are split by the value of that column and every part weighs the
+    same in the average and the standard deviation of that cell. The median is NaN and the cells also have the number
+    of parts in the statistic `groups`. A reference group takes the same weighted average.
     """
     _ini_section = "enb.analysis.ScalarNumericJointAnalyzer"
     valid_render_modes = {"table"}
     _supports_facets = False
     _supports_splits = False
+    _supports_weights = True
     selected_render_modes = set(valid_render_modes)
     # Show the global "All" row
     show_global_row = False
@@ -543,7 +549,10 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
         """Add column_functions to this summary table that generate the scalar data
         description of data_column grouped by (x_column, y_column).
         """
-        for descriptor in ["min", "max", "avg", "std", "median", "count"]:
+        descriptors = ["min", "max", "avg", "std", "median", "count"]
+        if self.analyzer._weights is not None:
+            descriptors.append("groups")
+        for descriptor in descriptors:
             self.add_column_function(
                 self,
                 fun=functools.partial(self.set_joint_scalar_description,
@@ -569,6 +578,13 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
         row[f"{x_column}_{y_column}_{data_column}_std"] = dict()
         row[f"{x_column}_{y_column}_{data_column}_median"] = dict()
         row[f"{x_column}_{y_column}_{data_column}_count"] = dict()
+        weights = _self.analyzer._weights
+        if weights is not None:
+            row[f"{x_column}_{y_column}_{data_column}_groups"] = dict()
+
+        def stats_of(cell_df: pd.DataFrame) -> dict:
+            return _self.numeric_series_to_stat_dict(
+                cell_df[data_column], weight_keys=None if weights is None else cell_df[weights.column])
 
         full_df = _self.label_to_df[group_label]
         full_df = full_df[full_df[data_column].notna()
@@ -587,15 +603,15 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
                 full_df[data_column] = full_df[data_column].astype(float)
             if _self.reference_group in self.category_to_values[x_column]:
                 for y_category in self.category_to_values[y_column]:
-                    reference_average = full_df[
+                    reference_average = _self.pool_mean(full_df[
                         (full_df[y_column] == y_category)
-                        & (full_df[x_column] == _self.reference_group)][data_column].mean()
+                        & (full_df[x_column] == _self.reference_group)], data_column)
                     full_df.loc[full_df[y_column] == y_category, data_column] -= reference_average
             elif _self.reference_group in self.category_to_values[y_column]:
                 for x_category in self.category_to_values[x_column]:
-                    reference_average = full_df[
+                    reference_average = _self.pool_mean(full_df[
                         (full_df[x_column] == x_category)
-                        & (full_df[y_column] == _self.reference_group)][data_column].mean()
+                        & (full_df[y_column] == _self.reference_group)], data_column)
                     full_df.loc[full_df[x_column] == x_category, data_column] -= reference_average
             # Without a value of the reference there is no difference: those cells are empty, not 0
             full_df = full_df[full_df[data_column].notna()]
@@ -606,7 +622,7 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
                 continue
             if _self.y_header_list and str(y_category) not in _self.y_header_list:
                 continue
-            for stat, value in _self.numeric_series_to_stat_dict(split_df[data_column]).items():
+            for stat, value in stats_of(split_df).items():
                 row[f"{x_column}_{y_column}_{data_column}_{stat}"][
                     (str(x_category), str(y_category))] = value
 
@@ -619,7 +635,7 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
                 global_df = full_df
 
             for x_category, split_df in global_df.groupby(x_column):
-                for stat, value in _self.numeric_series_to_stat_dict(split_df[data_column]).items():
+                for stat, value in stats_of(split_df).items():
                     row[f"{x_column}_{y_column}_{data_column}_{stat}"][
                         (str(x_category), None)] = value
 
@@ -632,7 +648,7 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
                 global_df = full_df
 
             for y_category, split_df in global_df.groupby(y_column):
-                for stat, value in _self.numeric_series_to_stat_dict(split_df[data_column]).items():
+                for stat, value in stats_of(split_df).items():
                     row[f"{x_column}_{y_column}_{data_column}_{stat}"][(None, y_category)] = value
 
         # Add the "All"x"All" cell
@@ -643,7 +659,7 @@ class ScalarNumericJointSummary(ScalarNumericSummary):
             if _self.y_header_list:
                 global_df = global_df[global_df[y_column].isin(_self.y_header_list)]
             if len(global_df):  # without values this cell is empty, like any other, not 0
-                for stat, value in _self.numeric_series_to_stat_dict(global_df[data_column]).items():
+                for stat, value in stats_of(global_df).items():
                     row[f"{x_column}_{y_column}_{data_column}_{stat}"][(None, None)] = value
 
     def compute_plottable_data_one_case(self, *args, **kwargs):

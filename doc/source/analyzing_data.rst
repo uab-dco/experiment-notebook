@@ -1128,6 +1128,46 @@ shown in their names, since they would differ from panel to panel. A column with
 their own subfolder of the analysis folder, and the returned dataframe has all the panels, in the column `facet_value`.
 
 
+.. _sec_weights:
+
+Statistics in which every group weighs the same
+-----------------------------------------------
+
+By default every row weighs the same in the mean, standard deviation, histogram and cumulative distribution that an
+analyzer computes for each group (and for its "All" group). When the rows come in parts of different size (e.g., the
+scenes of several instruments, with a different number of scenes per instrument), pass ``weight_by`` with the name of
+the column that defines the parts: the rows pooled in each statistic are split by its value and every part weighs the
+same, however many rows it has. The column can be any column of the dataframe.
+
+For the parts A (the values 1, 2, 3) and B (the value 10):
+
+=================================  ======  ====
+rows pooled                        mean    std
+=================================  ======  ====
+every row the same (default)       4.00    4.08
+``weight_mode="group"``            6.00    4.95
+``weight_mode="group_means"``      6.00    5.66
+=================================  ======  ====
+
+The mean is the mean of the means of the parts in both modes. They differ in the spread. ``"group"`` (the default
+with ``weight_by``) is the standard deviation of the rows, each with the weight of its part, with the usual correction
+for weights: with the weights *w* of the rows (adding up to 1), ``sum(w (x - mean)^2) / (1 - sum(w^2))`` is the
+variance, which is the usual one, with *n - 1* in the denominator, when the weights are equal (the same number of rows
+in every part, or a single part). ``"group_means"`` is the standard deviation of the means of the parts. ``"rows"``
+is the default.
+
+.. code-block:: python
+
+    analysis.plot(enb.analysis.Histogram("bpp", group_by="codec", weight_by="instrument"))
+    ScalarNumericAnalyzer().get_df(df, ["bpp"], group_by="codec", weight_by="instrument", weight_mode="group_means")
+
+The weights are applied inside every group of ``group_by`` and in its "All" group, and in the cells and the "All" row,
+column and cell of |ScalarNumericJointAnalyzer| tables. The minimum, the maximum and the count are those of the rows;
+the median is NaN (it is not defined with weights yet), the histograms and the CDF are relative frequencies in which each
+row adds its weight, and the extra statistic ``<column>_groups`` is the number of parts. A baseline (``reference_group``)
+is subtracted with the same weighted mean. The statistics that would silently mix both rules are refused with an error
+(the boxplot, the histogram with counts, and all the other analyzers).
+
 .. _sec_splits:
 
 Splits: a tail with its own scale

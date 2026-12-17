@@ -14,6 +14,7 @@ from enb.analysis.analyzers.base import (Analyzer, AnalyzerSummary, _check_rende
 from enb.analysis._plotjob import PlotJob
 from enb.tables import clean_column_name
 from enb.analysis import draw
+from ._weights import row_weights, weighted_stats
 from .values import histogram_edges, symmetric_counts, symmetric_edges
 import enb
 
@@ -27,8 +28,21 @@ if TYPE_CHECKING:
 @enb.config.aini.managed_attributes
 class ScalarNumericAnalyzer(Analyzer):
     """Analyzer subclass for scalar columns with numeric values.
+
+    **Weights.** By default, every row weighs the same in the mean, standard deviation, histogram and cumulative
+    distribution of each group. With `weight_by=<column>` (and optionally `weight_mode`), given to `get_df` or `plan`,
+    the rows of each group are split by the value of that column, and every part weighs the same whatever its number
+    of rows (the column can be any one of the dataframe). `weight_mode="group"` (the default with `weight_by`) uses the
+    weights of the rows in the standard deviation, with the correction for weights (see
+    :func:`enb.analysis.analyzers._weights.weighted_stats`); `"group_means"` gives the standard deviation of the means of
+    the parts. In both, "avg" is the mean of those means, "min", "max" and "count" are those of the rows, the median is
+    NaN (it is not defined for weights yet), the histogram and the CDF count each row with its weight (so the
+    histogram is always in relative frequency), the horizontal bar is the weighted mean, and the extra column
+    `<column>_groups` has the number of parts. The boxplot, and the histogram with counts, are refused with
+    weights: select the render modes explicitly (e.g., `selected_render_modes=["histogram", "hbar"]`).
     """
     _ini_section = "enb.analysis.ScalarNumericAnalyzer"
+    _supports_weights = True
     # The following attributes are directly used for analysis/plotting,
     # and can be modified before any call to get_df. These values may be
     # updated based on .ini files, see the documentation of the
@@ -76,6 +90,16 @@ class ScalarNumericAnalyzer(Analyzer):
     sort_by_average = False
     # If True, modes that allow it show the individual samples
     show_individual_samples = False
+
+    def _weights_refused(self, modes: set[str]) -> str | None:
+        """See :meth:`enb.analysis.Analyzer._weights_refused`: the boxplot (it needs weighted quartiles) and the
+        histogram with counts (a weighted count means nothing)."""
+        if "boxplot" in modes:
+            return ('the boxplot is not available yet (it needs weighted quartiles): select the other render modes, '
+                    'e.g., selected_render_modes=["histogram", "hbar"].')
+        if "histogram" in modes and self.histogram_show_counts:
+            return "histogram_show_counts is not available (a weighted count means nothing): use the relative frequencies."
+        return None
 
     def update_render_kwargs_one_case(
             self, column_selection: str | Sequence, reference_group: str | tuple | None, render_mode: str,
@@ -489,8 +513,7 @@ class ScalarNumericSummary(AnalyzerSummary):
             for group_label, group_df in self.split_groups():
                 if group_label == self.reference_group:
                     self.reference_avg_by_column = {
-                        c: self.remove_nans_and_report(group_df[c], c, group_label).mean()
-                        for c in self.target_columns
+                        c: self.pool_mean(group_df, c, group_label) for c in self.target_columns
                     }
 
                     self.reference_df = self.reference_df.copy()
@@ -507,11 +530,32 @@ class ScalarNumericSummary(AnalyzerSummary):
         else:
             self.reference_avg_by_column = None
 
+    def pool_mean(self, group_df: pd.DataFrame, column_name: str, group_label: object = None) -> float:
+        """The mean of the finite values of a column of `group_df`, with every group of the `weight_by` column weighing
+        the same if the request has it."""
+        series = self.remove_nans_and_report(group_df[column_name], column_name, group_label)
+        weights = self.analyzer._weights
+        if weights is None or not len(series):
+            return series.mean()
+        keys = self.finite_keys(group_df[column_name], group_df[weights.column])
+        return weighted_stats(series.to_numpy(dtype=float), keys, weights.mode)["avg"]
+
+    def finite_weights(self, group_df: pd.DataFrame, column_name: str) -> np.ndarray | None:
+        """The weight of each of the finite values of a column of `group_df` (adding up to 1), or None if every row
+        weighs the same."""
+        weights = self.analyzer._weights
+        if weights is None:
+            return None
+        return row_weights(self.finite_keys(group_df[column_name], group_df[weights.column]))
+
     def add_scalar_description_columns(self, column_name: str) -> None:
         """Add the scalar description columns for a given column_name in the
         |DataFrame| instance being analyzed.
         """
-        for descriptor in ["min", "max", "avg", "std", "median", "count"]:
+        descriptors = ["min", "max", "avg", "std", "median", "count"]
+        if self.analyzer._weights is not None:
+            descriptors.append("groups")
+        for descriptor in descriptors:
             self.add_column_function(
                 self,
                 fun=functools.partial(self.set_scalar_description,
@@ -525,22 +569,38 @@ class ScalarNumericSummary(AnalyzerSummary):
         """
         _self, group_label, row = args
         column_name = kwargs["column_selection"]
-        full_series = _self.label_to_df[group_label][column_name]
+        group_df = _self.label_to_df[group_label]
+        full_series = group_df[column_name]
+        weights = _self.analyzer._weights
+        keys = None if weights is None else group_df[weights.column]
         stat_dict = _self.cached_statistics(
             "scalar", group_label, [column_name],
-            lambda: _self.numeric_series_to_stat_dict(full_series, group_label=group_label))
+            lambda: _self.numeric_series_to_stat_dict(full_series, group_label=group_label, weight_keys=keys))
         for stat, value in stat_dict.items():
             row[f"{column_name}_{stat}"] = value
 
-    def numeric_series_to_stat_dict(self, series: pd.Series, group_label: str | None = None) -> dict[str, Any]:
+    def finite_keys(self, series: pd.Series, keys: pd.Series | None) -> np.ndarray | None:
+        """The values of the `weight_by` column of the rows of `series` that have a finite value, in the order of
+        :meth:`remove_nans`, or None if `keys` is None. Both have the same rows."""
+        if keys is None:
+            return None
+        keep = series.replace([np.inf, -np.inf], np.nan, inplace=False).infer_objects(copy=False).notna().to_numpy()
+        return keys.to_numpy()[keep]
+
+    def numeric_series_to_stat_dict(self, series: pd.Series, group_label: str | None = None,
+                                    weight_keys: pd.Series | None = None) -> dict[str, Any]:
         """Convert a series of numeric data into a dictionary of
         stats ('avg', 'min', 'max', 'std', 'count').
 
         :param series: series of numeric scalar data to be analyzed.
           Infinite and nan values are removed before processing.
+        :param weight_keys: if not None, the value of the `weight_by` column of each row of `series`: every part of the
+          rows with the same value weighs the same in 'avg' and 'std' (see
+          :func:`enb.analysis.analyzers._weights.weighted_stats`), 'median' is NaN and 'groups' is the number of parts.
         :return: a dictionary of stats for `series`.
         """
         finite_series = self.remove_nans(series)
+        finite_keys = self.finite_keys(series, weight_keys)
 
         if len(series) != len(finite_series):
             if len(finite_series) > 0:
@@ -560,6 +620,9 @@ class ScalarNumericSummary(AnalyzerSummary):
         stat_dict = dict()
 
         stat_dict["count"] = len(finite_series)
+
+        if finite_keys is not None:
+            return self._weighted_stat_dict(finite_series, finite_keys, stat_dict)
 
         if len(np.unique(finite_series.values)) > 1:
             description_df = finite_series.describe()
@@ -581,6 +644,19 @@ class ScalarNumericSummary(AnalyzerSummary):
             stat_dict["std"] = 0
             stat_dict["median"] = 0
 
+        return stat_dict
+
+    def _weighted_stat_dict(self, finite_series: pd.Series, finite_keys: np.ndarray,
+                            stat_dict: dict[str, Any]) -> dict[str, Any]:
+        """Add the statistics of `finite_series` with every group of `finite_keys` weighing the same to `stat_dict`
+        (see `numeric_series_to_stat_dict`)."""
+        if not len(finite_series):
+            stat_dict.update(min=0, max=0, avg=0, std=0, groups=0)
+        else:
+            stat_dict.update(min=finite_series.min(), max=finite_series.max(),
+                             **weighted_stats(finite_series.to_numpy(dtype=float), finite_keys,
+                                              self.analyzer._weights.mode))
+        stat_dict["median"] = float("nan")
         return stat_dict
 
     def _warn_no_finite_data(self, render_mode: str, column_name: str, group_label: object) -> None:
@@ -658,12 +734,17 @@ class ScalarNumericSummary(AnalyzerSummary):
             finite_reference = self.remove_nans(self.reference_df[column_name])
             analysis_range = (finite_reference.min(), finite_reference.max())
 
+        row_weight = self.finite_weights(group_df, column_name)
+        if row_weight is not None and _self.analyzer.histogram_show_counts:
+            raise ValueError("histogram_show_counts is not available with weight_by: a weighted count means nothing. "
+                             "Use the relative frequencies.")
         if _self.analyzer.histogram_symmetric:
             bin_edges = symmetric_edges(*analysis_range, _self.analyzer.histogram_bin_count,
                                         _self.analyzer.histogram_bin_width)
-            inside = finite_only_series[(finite_only_series >= analysis_range[0])
-                                        & (finite_only_series <= analysis_range[1])]
-            hist_y_values = symmetric_counts(inside, bin_edges)
+            inside_mask = ((finite_only_series >= analysis_range[0]) & (finite_only_series <= analysis_range[1])).to_numpy()
+            inside = finite_only_series[inside_mask]
+            hist_y_values = symmetric_counts(inside, bin_edges,
+                                             weights=None if row_weight is None else row_weight[inside_mask])
         else:
             bins = _self.analyzer.histogram_bin_count
             if _self.analyzer.histogram_bin_width is not None:
@@ -672,10 +753,12 @@ class ScalarNumericSummary(AnalyzerSummary):
                 finite_only_series,
                 bins=bins,
                 range=analysis_range,
+                weights=row_weight,
                 density=False)
 
         # Verify that the histogram uses all data
-        if sum(hist_y_values) != len(finite_only_series):
+        if (not np.isclose(sum(hist_y_values), 1.0) if row_weight is not None
+                else sum(hist_y_values) != len(finite_only_series)):
             justified_difference = False
             error_msg = f"Not all samples are included in the scalar " \
                         f"value histogram for {column_name} " \
@@ -767,7 +850,7 @@ class ScalarNumericSummary(AnalyzerSummary):
             _self._warn_no_finite_data(render_mode, column_name, group_label)
             row[_column_name] = []
             return
-        mean = finite_only_series.mean()
+        mean = _self.pool_mean(group_df, column_name, group_label)
         value_labels = None
         if _self.analyzer.hbar_value_labels:
             number_format = _self.analyzer.hbar_value_format
@@ -795,8 +878,16 @@ class ScalarNumericSummary(AnalyzerSummary):
             _self._warn_no_finite_data(render_mode, column_name, group_label)
             row[_column_name] = []
             return
-        values = np.sort(finite_only_series.values.astype(float))
-        fractions = np.arange(1, len(values) + 1) / len(values)
+        values = finite_only_series.values.astype(float)
+        row_weight = self.finite_weights(_self.label_to_df[group_label], column_name)
+        if row_weight is None:
+            values = np.sort(values)
+            fractions = np.arange(1, len(values) + 1) / len(values)
+        else:
+            order = np.argsort(values, kind="stable")
+            values = values[order]
+            fractions = np.minimum(1.0, np.cumsum(row_weight[order]))
+            fractions[-1] = 1.0
         row[_column_name] = [draw.StepData(
             x_values=[float(values[0])] + [float(v) for v in values],
             y_values=[0.0] + [float(f) for f in fractions],

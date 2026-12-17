@@ -1102,10 +1102,10 @@ def symmetric_edges(low: float, high: float, bins: int | None, bin_width: float 
     return (np.arange(first, last + 2) - 0.5) * width
 
 
-def symmetric_counts(values: Sequence, edges: np.ndarray) -> np.ndarray:
-    """How many values are in each bin of symmetric_edges. A value on an edge counts in the bin nearer to 0, so that
-    values symmetric around 0 give a symmetric histogram."""
-    return np.histogram(np.asarray(values, dtype=float) * (1 - 1e-9), bins=edges)[0]
+def symmetric_counts(values: Sequence, edges: np.ndarray, weights: Sequence | None = None) -> np.ndarray:
+    """How many values are in each bin of symmetric_edges (the sum of their `weights`, if given). A value on an edge
+    counts in the bin nearer to 0, so that values symmetric around 0 give a symmetric histogram."""
+    return np.histogram(np.asarray(values, dtype=float) * (1 - 1e-9), bins=edges, weights=weights)[0]
 
 
 def histogram_edges(low: float, high: float, bins: int | None, bin_width: float | None) -> np.ndarray:

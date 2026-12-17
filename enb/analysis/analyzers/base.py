@@ -35,6 +35,7 @@ from enb.tables import clean_column_name
 from enb.analysis import draw
 from enb.config import options
 from enb.experiments import TaskFamily
+from enb.analysis.analyzers._weights import check_keys, parse_weighting
 from enb.analysis._plotjob import FACET_OPTIONS, FacetConfig, PlotConfig, PlotJob, PlotResult, PlotBatchError, PlotJobRunner
 
 if TYPE_CHECKING:
@@ -414,6 +415,10 @@ class Analyzer(enb.tables.Table):
     _supports_splits = True
     # An enb.analysis._plotjob.Declared if enb.analysis.Analysis uses this instance for one of its plots
     _declared = None
+    # Whether the `weight_by` and `weight_mode` options (statistics in which every group weighs the same) are available
+    _supports_weights = False
+    # The _weights.WeightSpec of the request that is being reduced, or None if every row weighs the same
+    _weights = None
 
     # Main title to be displayed
     plot_title = None
@@ -644,6 +649,34 @@ class Analyzer(enb.tables.Table):
         self._group_levels_as_facets(request)
         self._check_facets(request)
         self._check_splits(request)
+        self._check_weights(request)
+
+    def _check_weights(self, request: PlotRequest) -> None:
+        """Check the `weight_by` and `weight_mode` options of the request (see :mod:`enb.analysis.analyzers._weights`).
+        Raise a ValueError if they are wrong, or if the analyzer cannot weigh its statistics that way: it is refused
+        instead of being ignored, so that a figure never mixes both rules."""
+        spec = parse_weighting(request.render_kwargs.get("weight_by"), request.render_kwargs.get("weight_mode"))
+        if spec is None:
+            return
+        name = self.__class__.__name__
+        if not self._supports_weights:
+            raise ValueError(f"{name} does not support weight_by (statistics in which every group weighs the same) "
+                             f"yet: it is available for ScalarNumericAnalyzer and ScalarNumericJointAnalyzer.")
+        if spec.column not in request.full_df.columns:
+            close = difflib.get_close_matches(spec.column, [str(c) for c in request.full_df.columns], n=3)
+            raise ValueError(f"weight_by={spec.column!r} is not a column of the dataframe."
+                             + (f" Did you mean {' or '.join(repr(c) for c in close)}?" if close else ""))
+        check_keys(request.full_df[spec.column], spec.column)
+        modes = request.selected_render_modes
+        modes = {modes} if isinstance(modes, str) else set(self.selected_render_modes if modes is None else modes)
+        refused = self._weights_refused(modes)
+        if refused:
+            raise ValueError(f"{name} with weight_by: {refused}")
+
+    def _weights_refused(self, modes: set[str]) -> str | None:
+        """Hook for subclasses that support `weight_by`: the reason why the render `modes` (or the options of the
+        analyzer) cannot be used with it, or None."""
+        return None
 
     def _group_levels_as_facets(self, request: PlotRequest) -> None:
         """If the only render mode is the histogram and group_by has two columns, the second one defines the panels
@@ -711,6 +744,8 @@ class Analyzer(enb.tables.Table):
         facet_by = request.render_kwargs.get("facet_by")
         if isinstance(facet_by, str):
             columns.append(facet_by)
+        if isinstance(request.render_kwargs.get("weight_by"), str):
+            columns.append(request.render_kwargs["weight_by"])
         group_by = request.group_by
         if group_by is None:
             pass
@@ -954,6 +989,7 @@ class Analyzer(enb.tables.Table):
                            column_to_properties: _ColumnToProperties | None, show_global: bool | None,
                            show_count: bool | None, **render_kwargs) -> tuple[pd.DataFrame, list[PlotJob]]:
         # pylint: disable=arguments-differ,too-many-arguments
+        weights = parse_weighting(render_kwargs.pop("weight_by", None), render_kwargs.pop("weight_mode", None))
         group_layout = render_kwargs.pop("group_layout", "auto")
         if group_layout not in ("auto", "flat"):
             raise ValueError(f"group_layout must be 'auto' or 'flat', not {group_layout!r}.")
@@ -978,6 +1014,7 @@ class Analyzer(enb.tables.Table):
                 f"re-analysis with {self.__class__.__name__}.")
 
         try:
+            self._weights = weights
             original_srm = self.selected_render_modes
             if isinstance(selected_render_modes, str):
                 selected_render_modes = [selected_render_modes]
@@ -1068,6 +1105,7 @@ class Analyzer(enb.tables.Table):
         finally:
             self.selected_render_modes = original_srm
             self.show_reference_group = original_show_reference_group
+            self._weights = None
 
 
     def render_all_modes(
@@ -1672,7 +1710,8 @@ class AnalyzerSummary(enb.tables.SummaryTable):
             group_key = tuple((f.label, tuple(f.task_names)) for f in group_by)
         else:
             group_key = repr(group_by)
-        key = (token, group_key, bool(self.include_all_group), self.reference_group,
+        weights = self.analyzer._weights
+        key = (token, group_key, bool(self.include_all_group), self.reference_group, weights and weights.key,
                tuple(sorted(self.analyzer.selected_render_modes)), kind, group_label, tuple(columns))
         try:
             value = cache[key]

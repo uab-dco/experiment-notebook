@@ -85,7 +85,8 @@ def known_plot_options(analyzer_name: str) -> frozenset[str]:
     names |= {f.name for f in dataclasses.fields(enb.analysis._plotjob.PlotConfig)}
     names |= set(enb.analysis._plotjob.DATA_SIDE_OPTIONS)
     names |= {f.name for f in dataclasses.fields(enb.analysis._plotjob.FacetConfig)}
-    names |= {"output_analysis_dir", "facet_by", "facet_order", "max_facet_count", "group_layout", "group_label_separator"}
+    names |= {"output_analysis_dir", "facet_by", "facet_order", "max_facet_count", "group_layout", "group_label_separator",
+              "weight_by", "weight_mode"}
     names |= {n for n in dir(analyzer) if not n.startswith("_") and not callable(getattr(analyzer, n, None))}
     names -= {"self", "full_df", "target_columns", "group_by", "reference_group", "kwargs", "render_kwargs"}
     return frozenset(names)
@@ -819,6 +820,7 @@ class Analysis:
         elif columns is not None and not transform:
             wanted = [c for column in spec.columns for c in ([column] if isinstance(column, str) else column)]
             wanted += spec.group_columns() + ([spec.facet_by] if isinstance(spec.facet_by, str) else [])
+            wanted += [spec.options["weight_by"]] if isinstance(spec.options.get("weight_by"), str) else []
             for column in dict.fromkeys(wanted):
                 if column not in columns:
                     found.append(f"{type(spec).__name__}: {column!r} is not a column of the table.{_did_you_mean(column, columns)}")
