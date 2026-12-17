@@ -43,7 +43,7 @@ from ..config import options
 from .progress import ConsoleReporter, NODE_STATE_STYLES, format_duration
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
     from typing import IO, Any
 
 #: Width of the box in the text of its message
@@ -305,25 +305,68 @@ NODE_DOT_STYLES = {"joined": "#3fb950", "connecting": "#3f7fff", "building": "#3
                    "down": "#ff9f1c", "error": "#ff3b30"}
 
 
+class _MachineLines:
+    """The lines of the machines of the cluster: a dot with the color of its state, the name, its role and CPUs, and
+    after them, if the node has `bars` (a function of the width left that gives the markup of the bars of its CPU, RAM,
+    swap and disk), those bars, which are as wide as the line allows."""
+
+    def __init__(self, nodes: Sequence[Mapping[str, Any]]) -> None:
+        self.nodes = nodes
+
+    def __rich_console__(self, console: rich.console.Console,
+                         options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
+        nodes = self.nodes
+        name_width = min(MAX_NODE_NAME_WIDTH, max([NODE_NAME_WIDTH] + [len(str(node["name"])) for node in nodes]))
+        cpus_width = max([len(f"{node['cpus']} CPUs") if node.get("cpus") else 0 for node in nodes])
+        for node in nodes:
+            state = node.get("state") or "joined"
+            line = rich.text.Text(no_wrap=True, overflow="ellipsis")
+            line.append("● ", style=NODE_DOT_STYLES.get(state, ConsoleReporter.style_text_completed))
+            line.append(f"{str(node['name'])[:name_width]:<{name_width}}  {'head' if node.get('head') else 'node':<4}  ")
+            line.append(f"{(str(node['cpus']) + ' CPUs') if node.get('cpus') else '':>{cpus_width}}",
+                        style=ConsoleReporter.style_text_unit)
+            if state != "joined":
+                line.append(f"  {state}", style=NODE_DOT_STYLES.get(state, ""))
+            elif node.get("bars") is not None:
+                room = options.max_width - line.cell_len - 2
+                if room >= 6:
+                    line.append("  ")
+                    line.append_text(rich.text.Text.from_markup(node["bars"](room)))
+            yield line
+
+
 def _machines(nodes: Sequence[Mapping[str, Any]]) -> rich.console.RenderableType:
-    """The lines of the machines of the cluster: a dot with the color of its state, the name, its role and CPUs."""
-    name_width = min(MAX_NODE_NAME_WIDTH, max([NODE_NAME_WIDTH] + [len(str(node["name"])) for node in nodes]))
-    lines = []
-    for node in nodes:
-        state = node.get("state") or "joined"
-        line = rich.text.Text(no_wrap=True, overflow="ellipsis")
-        line.append("● ", style=NODE_DOT_STYLES.get(state, ConsoleReporter.style_text_completed))
-        line.append(f"{str(node['name'])[:name_width]:<{name_width}}  {'head' if node.get('head') else 'node':<4}  ")
-        line.append(f"{node['cpus']} CPUs" if node.get("cpus") else "", style=ConsoleReporter.style_text_unit)
-        if state != "joined":
-            line.append(f"  {state}", style=NODE_DOT_STYLES.get(state, ""))
-        lines.append(line)
-    return rich.console.Group(*lines)
+    """The lines of the machines of the cluster (see :class:`_MachineLines`)."""
+    return _MachineLines(nodes)
+
+
+class _SideBySide:
+    """The stages (`left`) and the current stage (`right`, a function of the width that it has that gives what is
+    drawn), in two columns with a divider and a heading each. The left column is as wide as its content, the right one
+    has the rest."""
+
+    def __init__(self, left: rich.console.RenderableType, right: Callable[[int], rich.console.RenderableType]) -> None:
+        self.left = left
+        self.right = right
+
+    def __rich_console__(self, console: rich.console.Console,
+                         options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
+        total = options.max_width
+        left = min(max(len("stages"), console.measure(self.left, options=options).maximum), total // 2)
+        right = max(1, total - left - 3)  # the divider and the padding at each side of it
+        table = rich.table.Table(box=rich.box.SQUARE, show_edge=False, padding=(0, 1), pad_edge=False,
+                                 border_style=ConsoleReporter.style_border,
+                                 header_style=ConsoleReporter.style_text_label)
+        table.add_column("stages", no_wrap=True, width=left)
+        table.add_column("current stage", no_wrap=True, overflow="ellipsis", width=right)
+        table.add_row(self.left, self.right(right))
+        yield table
 
 
 def _startup_box(data: Mapping[str, Any]) -> Box:
-    """The sections, in this order: the machines (if the cluster has more than one), the settings of the run and the
-    stages of the run with the steps of the current one (the progress of the current table is drawn below the box)."""
+    """The sections, in this order: the machines, the settings of the run and the stages of the run with the steps of the
+    current one (and, if `progress` is a function of its width, the progress of the table that is computed, at the
+    bottom of the current stage)."""
     settings = data["settings"]
     grid = rich.table.Table.grid(padding=(0, 2))
     grid.add_column(width=len("persistence"), no_wrap=True)
@@ -332,20 +375,20 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
         grid.add_row(_label(label), rich.text.Text(text))
     sections = []
     nodes = data.get("nodes") or []
-    if len(nodes) > 1:
+    if len(nodes) > 1 or (nodes and any(node.get("bars") is not None for node in nodes)):
         cpus = sum(node.get("cpus") or 0 for node in nodes)
-        sections.append((_title(f"cluster · {len(nodes)} machines" + (f" · {cpus} CPUs" if cpus else "")),
-                         _machines(nodes)))
+        title = f"cluster · {len(nodes)} machines" if len(nodes) > 1 else "machine"
+        sections.append((_title(title + (f" · {cpus} CPUs" if cpus else "")), _machines(nodes)))
     sections.append((_title("run"), grid))
     if data.get("stages"):
         if data.get("expanded"):
-            # The tree of the stages, and beside it the steps of the current one
-            side = rich.table.Table(box=rich.box.SQUARE, show_edge=False, padding=(0, 1), pad_edge=False,
-                                    border_style=ConsoleReporter.style_border, header_style=ConsoleReporter.style_text_label)
-            side.add_column("stages", no_wrap=True)
-            side.add_column("current stage", no_wrap=True, overflow="ellipsis")
-            side.add_row(stage_tree(data["stages"]), step_rows(data["steps"], True) if data.get("steps") else "")
-            sections.append((_title("stages"), side))
+            def current(width: int) -> rich.console.RenderableType:
+                rows = [step_rows(data["steps"], True)] if data.get("steps") else []
+                if data.get("progress") is not None:
+                    rows += [rich.text.Text(""), data["progress"](width)]
+                return rich.console.Group(*rows)
+
+            sections.append((_title("stages"), _SideBySide(stage_tree(data["stages"]), current)))
         else:
             rows = [stage_rows(data["stages"])]
             if data.get("steps"):

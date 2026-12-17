@@ -17,6 +17,7 @@ import inspect
 import collections
 import contextlib
 import re
+import socket
 import rich
 import rich.progress
 import rich.panel
@@ -222,9 +223,13 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
 
         #: Set when the table is done: the final box that stays in the terminal has no settings below it
         self.configuration_hidden = False
+        #: The width of the progress box when it is drawn inside the box above, in its `current stage` column, else None
+        self.embedded_width = None
+        #: True while the box above has the progress box in it (see `_ConfigurationAbove`)
+        self.panel_embedded = False
         # Force live progress report if requested via CLI or .ini files
         super().__init__(
-            rich.console.Group(_ConfigurationAbove(self), self.panel),
+            rich.console.Group(_ConfigurationAbove(self), _PanelBelow(self)),
             console=rich.console.Console(
                 force_terminal=True,
                 force_interactive=True)
@@ -254,6 +259,27 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         self.stop()
         if not self.console.is_terminal and not self.console.is_jupyter:
             self.console.line()  # rich leaves the line of the bottom border open: what follows must not join it
+
+    @property
+    def split_bars(self) -> bool:
+        """True if the CPU, RAM, swap and disk of each machine are in the box above (see `_ConfigurationAbove`), and the
+        lines of the hosts here only have their jobs."""
+        from enb._console import settings  # pylint: disable=import-outside-toplevel
+        return settings.live_box_is_shown()
+
+    @property
+    def host_bars(self) -> Sequence[tuple[str, str]]:
+        """The bars of the lines of the hosts of the progress box."""
+        return JOB_BARS if self.split_bars else HOST_BARS
+
+    @property
+    def summary_bars(self) -> Sequence[tuple[str, str]]:
+        """The bars of the summary of the hosts, once done."""
+        return SUMMARY_JOB_BARS if self.split_bars else SUMMARY_BARS
+
+    def panel_width(self) -> int:
+        """The width of the progress box: that of the space that the box above gives it, else of the console."""
+        return self.embedded_width or self.console.width
 
     def shows_host_names(self) -> bool:
         """True if the lines of the hosts start with the name of the host (several hosts)."""
@@ -294,7 +320,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         of the box in the console). Names longer than HOST_NAME_WIDTH are cut. In narrow lines, the shorter form of the
         rows is used and then names are cut further (down to SHORT_HOST_NAME_WIDTH), so that the jobs bar fits; once
         done, so that as many of the three bars as possible fit."""
-        width = width or self.console.width - 6  # the border and padding of the box, and the separator column
+        width = width or self.panel_width() - 6  # the border and padding of the box, and the separator column
         progress = self.progress
         names = [entry["name"] for entry in (progress.summary if progress.stopped else [])] \
             + [node["name"] for node in progress.nodes]
@@ -305,7 +331,8 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         targets = [jobs_width]
         if progress.stopped:
             jobs_width += len(SUMMARY_BARS[0][1]) - len("Jobs")  # its label is "Avg. Jobs"
-            targets = [jobs_width + others * (MIN_BAR_WIDTH + 1) for others in range(len(SUMMARY_BARS) - 1, -1, -1)]
+            targets = [jobs_width + others * (MIN_BAR_WIDTH + 1)
+                       for others in range(len(self.summary_bars) - 1, -1, -1)]
         variants = self.host_rows_figures() or [{}]
         for bars_width in targets:
             for figures in variants:
@@ -323,7 +350,9 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
 
     def speed_width(self) -> int:
         """Width of the speed column of all the lines of the box (see `speed_cell`), 0 if the box is too narrow."""
-        width = self.console.width
+        width = self.panel_width()
+        if self.split_bars:  # the lines of the hosts have little else: the speed has room in narrower boxes
+            width += SPLIT_SPEED_EXTRA_WIDTH
         if width >= SPEED_PLOT_MIN_WIDTH:
             return SPEED_TEXT_WIDTH + 1 + SPEED_PLOT_WIDTH
         return SPEED_TEXT_WIDTH if width >= SPEED_TEXT_MIN_WIDTH else 0
@@ -543,6 +572,12 @@ class _FlexRenderable:
 HOST_BARS = (("jobs", "Jobs"), ("cpu", "CPU"), ("ram", "RAM"), ("swap", "Swap"), ("disk", "Disk"))
 #: Bars of the summary of a host, shown once the computation is done: key, label
 SUMMARY_BARS = (("jobs", "Avg. Jobs"), ("cpu", "Avg. CPU"), ("ram", "Peak RAM"))
+#: The bars of a host that stay in the progress box when the live box has the others (see `ConsoleReporter.split_bars`),
+#: and those that go in the line of the machine, in the upper part of the box
+JOB_BARS = (("jobs", "Jobs"),)
+RESOURCE_BARS = (("cpu", "CPU"), ("ram", "RAM"), ("swap", "Swap"), ("disk", "Disk"))
+SUMMARY_JOB_BARS = (("jobs", "Avg. Jobs"),)
+SUMMARY_RESOURCE_BARS = (("cpu", "Avg. CPU"), ("ram", "Peak RAM"))
 #: The bars whose width fits their label; the others share the rest of the line
 FITTED_BARS = ("jobs", "swap", "disk")
 #: The bars that are dropped, in this order, from a line where they do not all fit
@@ -572,6 +607,8 @@ SPEED_TEXT_WIDTH = SPEED_VALUE_WIDTH
 #: Panel widths from which the speed has its text and the plot after it
 SPEED_TEXT_MIN_WIDTH = 100
 SPEED_PLOT_MIN_WIDTH = 120
+#: Characters that the panel widths count for more for the speed when the lines of the hosts only have the jobs
+SPLIT_SPEED_EXTRA_WIDTH = 45
 #: The dots of the characters of a braille plot: of the left and of the right column, from the top to the bottom
 BRAILLE_DOTS = ((0x01, 0x02, 0x04, 0x40), (0x08, 0x10, 0x20, 0x80))
 
@@ -792,9 +829,49 @@ def _with_remaining(steps: list[dict[str, Any]], reporter: ConsoleReporter) -> l
     return steps
 
 
+#: Narrowest the progress box can be to be drawn in the current stage column (else it goes below the box)
+EMBEDDED_MIN_WIDTH = 72
+
+
+def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
+    """The machines of the box above, each with `bars`: a function of the width that gives the markup of its CPU, RAM,
+    swap and disk bars. The machines of the ray cluster, or this one if there is no cluster."""
+    progress = reporter.progress
+    if progress.nodes:
+        machines = [dict(name=node["name"], head=node.get("head"), cpus=node.get("cpus"), state=node.get("state"),
+                         running=max(0, (node.get("running") or 0) - (node.get("waiting") or 0)),
+                         usage=dict(node.get("usage") or {}, cpu=node.get("cpu")), reserved=node.get("reserved"),
+                         ram_scale=None) for node in progress.nodes]
+    else:
+        machines = [dict(name=socket.gethostname(), head=True, cpus=progress.max_jobs, state="joined",
+                         running=progress.running_jobs, usage=progress.host_usage(), reserved=progress.reserved,
+                         ram_scale=progress.ram_scale)]
+
+    def bars_of(machine: Mapping[str, Any]) -> Callable[[int], str]:
+        return lambda width: host_line(reporter, None, machine["running"], machine["cpus"] or 0, machine["usage"],
+                                       width, reserved=machine["reserved"], ram_scale=machine["ram_scale"],
+                                       bars=RESOURCE_BARS)
+
+    return [dict(machine, bars=bars_of(machine)) for machine in machines]
+
+
+class _PanelBelow:
+    """The progress box of the table, drawn below the box above, unless the box above has it in its current stage."""
+
+    def __init__(self, reporter: ConsoleReporter) -> None:
+        self.reporter = reporter
+
+    def __rich_console__(self, console: rich.console.Console,
+                         console_options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
+        if not self.reporter.panel_embedded:
+            yield self.reporter.panel
+
+
 class _ConfigurationAbove:
-    """The box of the settings, the stages and the machines of the cluster, drawn above the box of the table while it is
-    live. It is read every time that it is drawn, so that it follows `enb.config.options` and the nodes. It is not
+    """The box of the machines (with the CPU, RAM, swap and disk of each), the settings and the stages, drawn above the
+    box of the table while it is live. When the terminal has the height, the progress box of the table is in the
+    `current stage` column of the stages, at its bottom, narrower because it only has the jobs of each host; else it is
+    below. It is read every time that it is drawn, so that it follows `enb.config.options` and the nodes. It is not
     in the final box of the table, which stays in the terminal: the next one has its own below it."""
 
     def __init__(self, reporter: ConsoleReporter) -> None:
@@ -803,25 +880,34 @@ class _ConfigurationAbove:
     def __rich_console__(self, console: rich.console.Console,
                          console_options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
         reporter = self.reporter
+        reporter.panel_embedded, reporter.embedded_width = False, None
         if reporter.configuration_hidden:
             return
         from enb._console import boxes, plan, settings  # pylint: disable=import-outside-toplevel
         if not settings.live_box_is_shown():
             return
         try:
-            nodes = [dict(name=node["name"], head=node.get("head"), cpus=node.get("cpus"), state=node.get("state"))
-                     for node in reporter.progress.nodes]
-            settings.last_nodes[:] = nodes  # the final box of the stage keeps the cluster section
+            nodes = machine_nodes(reporter)
+            settings.last_nodes[:] = [{key: value for key, value in node.items() if key != "bars"} for node in nodes]
             data = dict(kind="startup", settings=settings.current_dict(), stages=plan.stage_plan(),
                         steps=_with_remaining(enb._console.steps.steps(), reporter), nodes=nodes)
-            # One checkbox per row if the terminal has the height for it, else one row of them
-            reserved = len(console.render_lines(reporter.panel, console_options, pad=False))
-            expanded = boxes.box(dict(data, expanded=True))
-            if len(console.render_lines(expanded, console_options, pad=False)) + reserved < console.size.height:
+
+            def progress(width: int) -> rich.console.RenderableType:
+                reporter.embedded_width = width
+                return reporter.panel
+
+            # One checkbox per row, with the progress box in the current stage, if the terminal has the height for it
+            expanded = boxes.box(dict(data, expanded=True, progress=progress))
+            lines = len(console.render_lines(expanded, console_options, pad=False))
+            if reporter.embedded_width is not None and reporter.embedded_width >= EMBEDDED_MIN_WIDTH \
+                    and lines < console.size.height:
+                reporter.panel_embedded = True
                 yield expanded
             else:
+                reporter.embedded_width = None
                 yield boxes.box(data)
         except Exception as ex:  # pylint: disable=broad-except
+            reporter.panel_embedded, reporter.embedded_width = False, None
             enb.logger.debug(f"Cannot draw the settings above the progress: {ex!r}")
 
     def __rich_measure__(self, console: rich.console.Console,
@@ -869,7 +955,8 @@ def host_prefix(tracker: ConsoleReporter, columns: HostColumns, name: str) -> st
 
 
 def summary_line(tracker: ConsoleReporter, name: str | None, entry: Mapping[str, Any], width: int, indent: int = 0,
-                 reserved: Mapping[str, float] | None = None, speed: str | None = None) -> str:
+                 reserved: Mapping[str, float] | None = None, speed: str | None = None,
+                 bars: Sequence[tuple[str, str]] = SUMMARY_BARS) -> str:
     """The line of a host once the computation is done: bars like those of `host_line` with the average jobs and CPU and
     the peak RAM of the `entry` of :attr:`enb._console.reporting.TableProgress.summary`. `name` as in `host_line`; next
     to it, if rows were computed, how many by this host, their share and the failed ones (see
@@ -882,14 +969,14 @@ def summary_line(tracker: ConsoleReporter, name: str | None, entry: Mapping[str,
                      ram_used=entry["ram_peak"], ram_total=entry["ram_total"],
                      swap_used=entry["swap_peak"], swap_total=entry["swap_total"])
         host = None if name is None and not speed else host_prefix(tracker, tracker.host_columns(rest), name or "")
-        line += usage_bars(tracker, usage, rest, bars=SUMMARY_BARS, host=host,
+        line += usage_bars(tracker, usage, rest, bars=bars, host=host,
                            reserved=reserved, speed=speed)
     return line
 
 
 def host_line(tracker: ConsoleReporter, name: str | None, running: int, allowed: int, usage: Mapping[str, Any] | None,
               width: int, indent: int = 0, reserved: Mapping[str, float] | None = None, ram_scale: float | None = None,
-              speed: str | None = None) -> str:
+              speed: str | None = None, bars: Sequence[tuple[str, str]] = HOST_BARS) -> str:
     """The line of a host: the bars of its jobs (the CPUs in use over the CPUs it has), CPU, RAM, swap and disk (see
     `usage_bars`; the last ones are dropped if the line is narrow). With several hosts (`name` is not None), the line
     starts with the name of the host and the rows it computed (see `ConsoleReporter.host_columns`). What the
@@ -908,7 +995,7 @@ def host_line(tracker: ConsoleReporter, name: str | None, running: int, allowed:
             figure = percent_text(None if used is None or not total else min(1.0, used / total))
             labels["ram"] = f" RAM (x{round(ram_scale, 1):g}): {figure} "
         host = None if name is None and not speed else host_prefix(tracker, tracker.host_columns(rest), name or "")
-        line += usage_bars(tracker, dict(usage or {}, jobs=(running, allowed)), rest, labels=labels,
+        line += usage_bars(tracker, dict(usage or {}, jobs=(running, allowed)), rest, bars=bars, labels=labels,
                            reserved=reserved, host=host, speed=speed)
     return line
 
@@ -934,7 +1021,7 @@ class _JobsProgressColumn(_ProgressTextColumn):
         if summary:
             name = summary[0]["name"] if tracker.shows_host_names() else None
             return summary_line(tracker, name, summary[0], width, reserved=progress.reserved,
-                                speed=tracker.speed_markup(name))
+                                speed=tracker.speed_markup(name), bars=tracker.summary_bars)
         # With remote nodes, this line is that of the head (the jobs and CPUs of the head), the others are below
         head = next((node for node in progress.nodes if node["head"]), None) if len(progress.nodes) > 1 else None
         running, allowed = (head["running"], head["cpus"]) if head else (progress.running_jobs, progress.max_jobs)
@@ -944,7 +1031,7 @@ class _JobsProgressColumn(_ProgressTextColumn):
         name = head["name"] if head else None
         return host_line(tracker, name, running, allowed, usage, width,
                          reserved=progress.reserved, ram_scale=None if head else progress.ram_scale,
-                         speed=tracker.speed_markup(name))
+                         speed=tracker.speed_markup(name), bars=tracker.host_bars)
 
 
 def batch_label(progress: reporting.TableProgress) -> str:
@@ -1004,7 +1091,7 @@ class _BatchBarColumn(_ProgressTextColumn):
         super().__init__(progress_tracker, BATCH_BAR_WIDTH + 1, table_column=rich.table.Column(no_wrap=True))
 
     def render(self, task: rich.progress.Task) -> rich.text.Text:
-        if self.progress_tracker.console.width < BATCH_BAR_MIN_PANEL_WIDTH:
+        if self.progress_tracker.panel_width() < BATCH_BAR_MIN_PANEL_WIDTH:
             return rich.text.Text("")
         return rich.progress.Text.from_markup(" " + self.get_render_str())
 
@@ -1107,12 +1194,14 @@ class _NodeBlocks:
             bars = None
             if entry is not None:
                 bars = summary_line(tracker, entry["name"], entry, width, indent=indent,
-                                    reserved=reserved[node["name"]], speed=tracker.speed_markup(node["name"]))
+                                    reserved=reserved[node["name"]], speed=tracker.speed_markup(node["name"]),
+                                    bars=tracker.summary_bars)
             elif node["cpus"] or node.get("state", "joined") == "joined":
                 # the rows that wait for memory have a CPU, but are not running
                 bars = host_line(tracker, node["name"], max(0, node["running"] - (node.get("waiting") or 0)),
                                  node["cpus"], dict(node.get("usage") or {}, cpu=node.get("cpu")), width,
-                                 indent=indent, reserved=node.get("reserved"), speed=tracker.speed_markup(node["name"]))
+                                 indent=indent, reserved=node.get("reserved"), speed=tracker.speed_markup(node["name"]),
+                                 bars=tracker.host_bars)
             if bars is not None:
                 lines.append(bars)
             if node.get("state", "joined") != "joined" or node.get("error"):
@@ -1120,7 +1209,7 @@ class _NodeBlocks:
                                        stopped=progress.stopped))
         for entry in entries.values():
             lines.append(summary_line(tracker, entry["name"], entry, width, indent=indent,
-                                      speed=tracker.speed_markup(entry["name"])))
+                                      speed=tracker.speed_markup(entry["name"]), bars=tracker.summary_bars))
         return lines
 
     def __rich_console__(self, console: rich.console.Console,

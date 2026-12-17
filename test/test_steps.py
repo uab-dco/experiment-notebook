@@ -5,6 +5,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/12/17"
 
 import io
+import os
 import types
 import unittest
 from unittest import mock
@@ -136,3 +137,61 @@ class TestChecklist(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestProgressInTheCurrentStage(unittest.TestCase):
+    """The CPU, RAM, swap and disk are in the machines section above, and the progress box of the table is at the bottom of
+    the `current stage` column, with only the jobs of each host."""
+
+    def draw(self, height=60, width=120, nodes=2):
+        from test_progress import new_box  # pylint: disable=import-outside-toplevel
+        reporter = new_box(1000, info=True)
+        usage = dict(ram_total=100, ram_used=48, swap_total=100, swap_used=3, disk_total=100, disk_used=41)
+        reporter.progress.nodes = [dict(name=name, ip="x", hostname=name, head=position == 0, cpus=8, running=4, cpu=.5,
+                                        usage=usage, state="joined")
+                                   for position, name in enumerate(["node-a", "node-b"][:nodes])]
+        console = rich.console.Console(width=width, height=height, force_terminal=False, file=io.StringIO())
+        with mock.patch.object(settings, "live_box_is_shown", return_value=True), \
+                mock.patch.dict(os.environ, {"ENB_STAGES": "s0_a.py,s1_b.py", "ENB_STAGE": "s1_b.py"}), \
+                mock.patch("sys.argv", ["/work/s1_b.py"]):
+            console.print(rich.console.Group(progress._ConfigurationAbove(reporter), progress._PanelBelow(reporter)))
+        return reporter, console.file.getvalue().splitlines()
+
+    def test_the_resources_are_in_the_line_of_each_machine_and_not_in_the_progress_box(self):
+        reporter, lines = self.draw()
+        text = "\n".join(lines)
+        machines = [line for line in lines if "● " in line]
+        self.assertEqual(2, len(machines), text)
+        for line in machines:
+            for label in ("CPU:", "RAM:", "Swap:", "Disk:"):
+                self.assertIn(label, line)
+        progress_lines = text[text.index("╭─ Table"):]
+        for label in ("CPU:", "RAM:", "Swap:", "Disk:"):
+            self.assertNotIn(label, progress_lines)
+        self.assertIn("Jobs:", progress_lines)  # the jobs stay
+        self.assertIn("Rows:", progress_lines)
+
+    def test_the_progress_box_is_at_the_bottom_of_the_current_stage_column_and_narrower(self):
+        reporter, lines = self.draw()
+        panel_top = next(position for position, line in enumerate(lines) if "╭─ Table" in line[1:])
+        divider = lines[panel_top - 3].index("│", 3)
+        self.assertEqual(divider, lines[panel_top - 3].rindex("│", 0, len(lines[panel_top - 3]) - 2))
+        self.assertGreater(lines[panel_top].index("╭"), divider)  # inside the right column
+        self.assertTrue(reporter.panel_embedded)
+        self.assertLess(reporter.embedded_width, 120)
+        self.assertEqual(1, sum("╭─ Table" in line for line in lines))  # drawn once
+
+    def test_in_a_short_terminal_the_progress_box_goes_below(self):
+        reporter, lines = self.draw(height=14)
+        self.assertFalse(reporter.panel_embedded)
+        self.assertIsNone(reporter.embedded_width)
+        self.assertTrue(lines[-1].startswith("╰") and any(line.startswith("╭─ Table") for line in lines), lines)
+
+    def test_in_a_narrow_terminal_the_progress_box_goes_below(self):
+        reporter, lines = self.draw(width=84)
+        self.assertFalse(reporter.panel_embedded)
+        self.assertTrue(any(line.startswith("╭─ Table") for line in lines), lines)
+
+    def test_a_single_machine_has_its_resources_above_too(self):
+        reporter, lines = self.draw(nodes=1)
+        self.assertTrue(any("● " in line and "RAM" in line for line in lines), lines)

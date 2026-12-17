@@ -151,8 +151,13 @@ class TestConfigurationBox(unittest.TestCase):
         self.assertEqual("#3fb950", boxes.NODE_DOT_STYLES["joined"])
         nodes = [dict(name="head", head=True, cpus=16, state="joined"),
                  dict(name="other", head=False, cpus=12, state="error")]
-        group = boxes._machines(nodes)  # pylint: disable=protected-access
-        dots = [line.spans[0].style for line in group.renderables]
+        console = rich.console.Console(width=80, force_terminal=True, color_system="truecolor", file=io.StringIO())
+        console.print(boxes._machines(nodes))  # pylint: disable=protected-access
+        out = console.file.getvalue()
+        dots = [style for style in ("38;2;63;185;80", "38;2;255;59;48") if style in out]
+        self.assertEqual(2, len(dots))
+        self.assertLess(out.index("38;2;63;185;80"), out.index("38;2;255;59;48"))
+        dots = ["#3fb950", "#ff3b30"]
         self.assertEqual(["#3fb950", "#ff3b30"], dots)
 
     def test_the_box_follows_the_options(self):
