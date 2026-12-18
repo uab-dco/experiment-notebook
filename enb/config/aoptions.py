@@ -333,6 +333,22 @@ class ExecutionOptions:
         return value
 
     @OptionsBase.property(type=float)
+    def ram_gate_percentile(self, value) -> float:
+        """With ray and `ram_gate` (default 100): which of the memory that the finished rows of a kind and input size needed
+        is expected of the next row, as a percentile of their peaks. 100 is the most that any of them needed: safe,
+        but a few big rows make the gate hold back many others, so that RAM is left unused. With a lower value, e.g.
+        50 (the median) or 90, the rows are planned for a typical peak: more rows run at once, and a row that needs
+        more than that can push the machine into swap, with `memory_limit` (the floor of RAM that must stay
+        available for a row to start) as the only safety net. It is used once 10 rows of the kind and size finished
+        (before that, the largest is used), and the peak of a running row no longer raises what the others of its
+        kind are expected to need.
+        """
+        value = float(value)
+        if not 0 < value <= 100:
+            raise ValueError(f"ram_gate_percentile must be over 0 and at most 100, not {value}")
+        return value
+
+    @OptionsBase.property(type=float)
     def min_ram_scale(self, value) -> float:
         """Default of the `min_ram_scale` parameter of the tables (default 1): lower bound of the RAM that a row is
         expected to need, as a factor of the size of its input: 1 means at least one full copy of the input, 2 two copies.

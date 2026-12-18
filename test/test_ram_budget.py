@@ -318,6 +318,29 @@ class TestDispatchSpeed(unittest.TestCase):
         self.assertLess(time.time() - start, 5)
 
 
+class TestPercentileEstimate(unittest.TestCase):
+    def test_a_percentile_of_the_finished_rows_is_expected_instead_of_the_largest(self):
+        model = enb.tables._ram_budget.MemoryModel()
+        for footprint in range(1, 21):
+            model.observe("k", MB, footprint * GB)
+        self.assertAlmostEqual(1.1 * 20 * GB, model.estimate("k", MB), delta=0.01 * GB)
+        self.assertAlmostEqual(1.1 * 20 * GB, model.estimate("k", MB, percentile=100), delta=0.01 * GB)
+        self.assertAlmostEqual(1.1 * 10.5 * GB, model.estimate("k", MB, percentile=50), delta=0.01 * GB)
+        self.assertAlmostEqual(1.1 * 18.1 * GB, model.estimate("k", MB, percentile=90), delta=0.01 * GB)
+
+    def test_with_few_rows_the_largest_is_used(self):
+        model = enb.tables._ram_budget.MemoryModel()
+        for footprint in range(1, 6):
+            model.observe("k", MB, footprint * GB)
+        self.assertAlmostEqual(1.1 * 5 * GB, model.estimate("k", MB, percentile=50), delta=0.01 * GB)
+
+    def test_the_first_rows_of_the_workers_do_not_count_as_samples(self):
+        model = enb.tables._ram_budget.MemoryModel()
+        for _ in range(12):
+            model.observe("k", MB, 9 * GB, first=True)
+        self.assertEqual({}, model.samples)
+
+
 class TestMemoryModel(unittest.TestCase):
     def test_a_fixed_cost_on_small_inputs_is_not_taken_as_a_ratio(self):
         """A codec needs about the same 4 GiB for any small input: that must not be read as a huge expansion factor

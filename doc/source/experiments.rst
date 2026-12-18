@@ -351,6 +351,17 @@ The floor is the `ram_gate_floor` option, a fraction of the RAM of the node. If 
 `--ram_gate False` (or a `memory_limit` of 0, except in the computers with a `memory_limit` or `ram_floor` in the cluster CSV) lets every row start as soon
 as it has a CPU. Both can also be set in `enb.ini`.
 
+**Planning for a typical peak.** By default a row is expected to need the most that a finished row of its kind and
+input size needed, plus the growth that every running row is still expected to make. A few big rows (e.g., one peak of
+11 GB among rows that average 5 GB) make the gate hold back many others, so that part of the RAM stays unused. The
+`ram_gate_percentile` option (default 100) plans for a percentile of the peaks instead, e.g. 50 (the median) or 90::
+
+    enb run experiment.py --ssh_csv cluster.csv --ram_gate_percentile 80
+
+It is used for a kind and size once 10 rows of it finished (before that, the largest is used), and the peak of a running
+row no longer raises what the others of its kind are expected to need. A row that needs more than the percentile can push
+the machine into swap: the floor (`memory_limit`, `ram_floor`) only decides whether one more row starts.
+
 .. _ram_gate_warmup:
 
 **The first rows.** What a row uses when it starts says little about what it will need: many allocate their memory long

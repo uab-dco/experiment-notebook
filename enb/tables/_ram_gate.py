@@ -270,6 +270,8 @@ def _load_model(folder: str, run: str) -> _ram_budget.MemoryModel:
     for kind, classes in data.get("keys", {}).items():
         model.keys[kind] = {int(size_class): tuple(point) for size_class, point in classes.items()}
     model._first_rows.update((kind, size_class) for kind, size_class in data.get("first", []))
+    for kind, classes in data.get("samples", {}).items():
+        model.samples[kind] = {int(size_class): list(values) for size_class, values in classes.items()}
     return model
 
 
@@ -277,7 +279,8 @@ def _save_model(folder: str, run: str, model: _ram_budget.MemoryModel) -> None:
     """Write the model of a run. Call with the folder locked."""
     path = _weights_path(folder, run)
     with open(path + ".tmp", "w") as weights_file:
-        json.dump(dict(keys=model.keys, first=list(model._first_rows), finished=model.finished), weights_file)
+        json.dump(dict(keys=model.keys, first=list(model._first_rows), finished=model.finished, samples=model.samples),
+                  weights_file)
     os.replace(path + ".tmp", path)
 
 
@@ -412,7 +415,8 @@ class Ticket:
             if run not in models:
                 models[run] = _load_model(self.folder, run)
             kind, size = row["kind"], row["size"]
-            expected = models[run].estimate(kind, size, row["min_scale"])
+            percentile = self.request.get("percentile") or 100.0  # the same for all the rows: that of the new one
+            expected = models[run].estimate(kind, size, row["min_scale"], percentile)
             # What the running rows of its kind use so far. A bigger input needs at least as much as a smaller one, and
             # in proportion to it if no finished row was as big. A bigger row only says that a smaller one needs its share
             # in proportion to the input, once finished rows tell what their sizes need
@@ -420,6 +424,8 @@ class Ticket:
             for other in running:
                 if other["run"] != run or other["kind"] != kind:
                     continue
+                if percentile < 100 and not unfinished:
+                    continue  # a typical footprint is wanted: the peak of one running row does not set that of the others
                 ratio = size / other["size"] if size and other["size"] else 1.0
                 if ratio < 1:
                     scale = 1.0 if unfinished else ratio

@@ -48,8 +48,8 @@ def nothing_logged(case):
         call.assert_not_called()
 
 
-def request(kind="kind", size=0, floor=0.1, run="run", min_scale=1.0):
-    return dict(floor=floor, kind=kind, size=size, run=run, min_scale=min_scale)
+def request(kind="kind", size=0, floor=0.1, run="run", min_scale=1.0, percentile=100.0):
+    return dict(floor=floor, kind=kind, size=size, run=run, min_scale=min_scale, percentile=percentile)
 
 
 class GateCase(unittest.TestCase):
@@ -237,6 +237,52 @@ class TestAdmission(GateCase):
     def test_the_folder_is_private(self):
         self.ticket()
         self.assertEqual(0o700, os.stat(self.folder).st_mode & 0o777)
+
+
+class TestPercentile(GateCase):
+    """With `percentile` below 100 the rows are planned for a typical peak, not for the largest one seen."""
+
+    def learn_many(self):
+        for footprint in [GB] * 11 + [12 * GB]:
+            self.learn(footprint)
+
+    def admits_a_second_row(self, percentile, peak=None):
+        """True if a second row starts while another one of the same kind runs, planned with `percentile`."""
+        running = self.ticket(percentile=percentile)
+        self.assertIsNone(running.try_admit())
+        if peak is not None:
+            running.note_memory(peak)
+        second = self.ticket(percentile=percentile)
+        admitted = second.try_admit() is None
+        for ticket in (second, running):
+            ticket.release()
+        return admitted
+
+    def test_the_largest_peak_holds_rows_back_and_a_typical_one_does_not(self):
+        self.learn_many()
+        self.available = 10 * GB  # the floor is 1.6 GB of 16: 8.4 GB of headroom
+        self.assertFalse(self.admits_a_second_row(100.0))  # 12 GB x 1.1 is expected of each
+        self.assertTrue(self.admits_a_second_row(50.0))  # the median peak is 1 GB
+
+    def test_the_peak_of_a_running_row_does_not_set_what_the_others_need_with_a_percentile(self):
+        self.learn_many()
+        self.available = 6 * GB
+        self.assertFalse(self.admits_a_second_row(100.0, peak=10 * GB))
+        self.assertTrue(self.admits_a_second_row(50.0, peak=10 * GB))
+
+    def test_few_rows_use_the_largest_and_old_model_files_without_samples_still_load(self):
+        for footprint in [GB] * 5 + [12 * GB]:
+            self.learn(footprint)
+        model = ram_gate._load_model(self.folder, "run")
+        self.assertAlmostEqual(13.2 * GB, model.estimate("kind", 0, 1.0, 50.0), delta=0.01 * GB)  # under 10 rows
+        path = ram_gate._weights_path(self.folder, "run")
+        with open(path) as file:
+            data = json.load(file)
+        data.pop("samples")
+        with open(path, "w") as file:
+            json.dump(data, file)
+        self.assertAlmostEqual(13.2 * GB, ram_gate._load_model(self.folder, "run").estimate("kind", 0, 1.0, 50.0),
+                               delta=0.01 * GB)
 
 
 class TestWarmUp(GateCase):

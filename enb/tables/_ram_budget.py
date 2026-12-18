@@ -126,6 +126,10 @@ UNMEASURED_BIG_ROW_SCALE = 4.0
 EXTRAPOLATION_SCALE = 2.0
 #: Margin applied to the estimates made from measurements
 ESTIMATE_MARGIN = 1.1
+#: With a percentile below 100 (see `MemoryModel.estimate`), the footprints of a size class are only used from this many
+#: finished rows on (with fewer, the largest is used) and the last SAMPLES_KEPT of them are kept
+MIN_PERCENTILE_SAMPLES = 10
+SAMPLES_KEPT = 400
 #: Rows of a kind and size not measured yet that may run at once at first; the number doubles every RAMP_SECONDS
 PROBING_ROWS = 2
 RAMP_SECONDS = 30.0
@@ -367,6 +371,8 @@ class MemoryModel:
         self._fits = {}  # key -> what `_fit` computes, until a new measurement of that key
         self._first_rows = set()  # (key, size class) only measured by first rows of workers
         self._typical_ratios = {}  # (key, size class) -> average ratio of typical to peak RAM of its rows
+        #: key -> {size class: the footprints of the rows that finished (the last SAMPLES_KEPT), for the percentiles}
+        self.samples = {}
 
     @staticmethod
     def _size_class(size: float) -> int:
@@ -380,6 +386,11 @@ class MemoryModel:
         Return True if that changed how much RAM rows are known to need."""
         size_class = self._size_class(size)
         self.finished[key] = self.finished.get(key, 0) + 1
+        if footprint > 0 and not first:  # the first row of a worker includes what the worker keeps afterwards
+            kept = self.samples.setdefault(key, {}).setdefault(size_class, [])
+            kept.append(footprint)
+            del kept[:-SAMPLES_KEPT]
+            self._fits.clear()
         classes = self.keys.setdefault(key, {})
         previous = classes.get(size_class)
         if typical is not None and footprint > 0:
@@ -401,7 +412,7 @@ class MemoryModel:
             new = (max(replaced[0], size), footprint)
         if new != previous:
             classes[size_class] = new
-            self._fits.pop(key, None)
+            self._fits.clear()
         if replaced is not None:
             return new[1] != replaced[1]
         return previous is None or new[1] != previous[1]
@@ -410,15 +421,31 @@ class MemoryModel:
         """The RAM that rows of this kind and size use on average, as a fraction of their peak (1 if unknown)."""
         return self._typical_ratios.get((key, self._size_class(size)), 1.0)
 
-    def _fit(self, key: Hashable) -> tuple[list[float], list[float], tuple[float, float] | None] | None:
+    def _percentile_footprint(self, key: Hashable, size_class: int, percentile: float, largest: float) -> float:
+        """The footprint that `percentile` percent of the rows of the size class needed at most (linear interpolation),
+        or `largest` if the percentile is 100 or too few rows are known."""
+        kept = sorted(self.samples.get(key, {}).get(size_class, ()))
+        if percentile >= 100 or len(kept) < MIN_PERCENTILE_SAMPLES:
+            return largest
+        position = (len(kept) - 1) * max(0.0, percentile) / 100
+        low = int(position)
+        high = min(low + 1, len(kept) - 1)
+        return min(largest, kept[low] + (kept[high] - kept[low]) * (position - low))
+
+    def _fit(self, key: Hashable, percentile: float = 100.0
+             ) -> tuple[list[float], list[float], tuple[float, float] | None] | None:
         """Return (sizes, largest footprint up to each size, line), where sizes is the sorted list of the largest input of
         each size class and line is (intercept, slope) of a line above every measurement, or None if all the inputs
-        measured have similar sizes. Return None if nothing of this key was measured."""
+        measured have similar sizes. Return None if nothing of this key was measured. With a `percentile` below 100,
+        "largest footprint" is that percentile of the footprints of the rows of each size class (see
+        `_percentile_footprint`)."""
         try:
-            return self._fits[key]
+            return self._fits[key, percentile]
         except KeyError:
             pass
-        points = sorted(self.keys.get(key, {}).values())
+        classes = self.keys.get(key, {})
+        points = sorted((size, self._percentile_footprint(key, size_class, percentile, footprint))
+                        for size_class, (size, footprint) in classes.items())
         fit = None
         if points:
             sizes = [x for x, _ in points]
@@ -433,7 +460,7 @@ class MemoryModel:
                 slope = max(0.0, sum((x - mean_x) * (y - mean_y) for x, y in points) / variance) if variance else 0.0
                 line = (max(y - slope * x for x, y in points), slope)
             fit = (sizes, largest_so_far, line)
-        self._fits[key] = fit
+        self._fits[key, percentile] = fit
         return fit
 
     def is_measured(self, key: Hashable, size: float) -> bool:
@@ -446,10 +473,12 @@ class MemoryModel:
         fit = self._fit(key)
         return fit is not None and fit[0][-1] * 1.01 >= size
 
-    def estimate(self, key: Hashable, size: float, min_scale: float = 1.0) -> float:
-        """RAM in bytes that a row of the given key and input size is expected to need, at least `min_scale * size`."""
+    def estimate(self, key: Hashable, size: float, min_scale: float = 1.0, percentile: float = 100.0) -> float:
+        """RAM in bytes that a row of the given key and input size is expected to need, at least `min_scale * size`. By
+        default it is the most that finished rows of that size needed; with a `percentile` below 100 it is the footprint
+        that that percent of them needed at most (once MIN_PERCENTILE_SAMPLES finished)."""
         floor = size * min_scale
-        fit = self._fit(key)
+        fit = self._fit(key, percentile)
         if fit is None:
             # Nothing finished: assume the input is expanded, if it is big enough for that to matter
             return max(floor, size * UNMEASURED_BIG_ROW_SCALE if size >= BIG_ROW_BYTES else 0)
