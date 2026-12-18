@@ -2768,7 +2768,8 @@ class Table(metaclass=MetaTable):
         a potential bug in their scripts that prevent the actual utilities of enb to be employed.
         """
         try:
-            if not self._was_get_df_called:
+            # Under `enb check` the script stops at the first computation: the tables after it are not expected to be used
+            if not self._was_get_df_called and not enb._stages.is_check_mode():
                 msg = f"\nWARNING: Instance {self} was initialized " \
                       f"but its get_df() method was never called.\nThis is not the expected " \
                       f"behaviour. Please check the documentation in case of doubt."
