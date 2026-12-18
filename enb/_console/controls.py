@@ -8,6 +8,8 @@ from __future__ import annotations
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/12/18"
 
+import os
+
 #: The time that the whole width of the plots of the speed stands for (seconds), to choose from: round times, so that the
 #: scale written after the plot is easy to read. The plot has the same scale all the experiment (each character is that time
 #: over its width), begins with one character and grows to the left up to the width that it has, then shows the last part
@@ -75,27 +77,34 @@ def _memory_default() -> float:
 
 def open_editor(kind: str, machines: list[dict] | None = None) -> None:
     """Open the editor of the `kind` ("cpu" or "memory") limit. `machines` are the dicts of the machines of the box (`name`,
-    `cpus`, `total_cpus`); by default, those that the box last drew."""
+    `cpus`, `total_cpus`, `max_cpus`, `usage`); by default, those that the box last drew.
+
+    The most CPUs of a machine is what may run there whatever the limit (`max_cpus`: the processes of the local pool, or
+    the CPUs that ray has in the node, e.g. its `cpu_limit` in the cluster CSV), and its value at first is what applies
+    now. The most memory is its RAM and swap. With a `memory_limit` of 0 (unlimited), the memory limit starts as
+    `unlimited` (0), and setting it limits the memory from then on; going past the most brings `unlimited` back."""
     import enb.parallel._limits as limits  # pylint: disable=import-outside-toplevel
     if machines is None:
         from enb._console import settings  # pylint: disable=import-outside-toplevel
         machines = list(settings.last_nodes)
     if not machines:
         import socket  # pylint: disable=import-outside-toplevel
-        import os  # pylint: disable=import-outside-toplevel
-        machines = [dict(name=socket.gethostname(), cpus=os.cpu_count(), total_cpus=os.cpu_count())]
-    biggest = max([int(m.get("usable_cpus") or m.get("total_cpus") or m.get("cpus") or 1) for m in machines])
+        from enb.config import options  # pylint: disable=import-outside-toplevel
+        pool = options.cpu_limit if options.cpu_limit and options.cpu_limit > 0 else (os.cpu_count() or 1)
+        machines = [dict(name=socket.gethostname(), cpus=pool, total_cpus=os.cpu_count(), max_cpus=pool)]
     targets = []
     if kind == "cpu":
         everywhere = limits.get("cpu")
+        # what may run in each machine whatever the limit
+        maximums = [int(m.get("max_cpus") or m.get("cpus") or m.get("total_cpus") or 1) for m in machines]
+        biggest = max(maximums)
         targets.append(dict(name=limits.EVERYWHERE, node=None, maximum=biggest,
-                            current=biggest if everywhere is None else everywhere))
-        for machine in machines:
+                            current=biggest if everywhere is None else min(int(everywhere), biggest)))
+        for machine, maximum in zip(machines, maximums):
             own = limits.get("cpu", machine["name"])
-            maximum = int(machine.get("usable_cpus") or machine.get("total_cpus") or machine.get("cpus") or 1)
-            allowed = machine.get("cpus") or maximum
+            chosen = own if own is not None else everywhere
             targets.append(dict(name=machine["name"], node=machine["name"], maximum=maximum,
-                                current=own if own is not None else min(allowed, everywhere or allowed)))
+                                current=maximum if chosen is None else max(1, min(int(chosen), maximum))))
     else:
         everywhere = limits.get("memory")
         default = _memory_default()
@@ -127,12 +136,14 @@ def close_editor(confirm: bool) -> None:
         if target["value"] == target["current"]:
             continue
         changed = True
+        # 0 is a memory limit of `unlimited`, that of the options (see open_editor)
+        value = None if kind == "memory" and not target["value"] else target["value"]
         if target["node"] is None:  # all the machines: the limits of each one are replaced
             for node in list(limits.Limits.nodes):
                 limits.set_limit(kind, None, node)
-            limits.set_limit(kind, target["value"])
+            limits.set_limit(kind, value)
         else:
-            limits.set_limit(kind, target["value"], target["node"])
+            limits.set_limit(kind, value, target["node"])
     if changed:
         try:
             import enb.tables._ram_gate  # pylint: disable=import-outside-toplevel
@@ -147,6 +158,11 @@ def _step(target: dict, direction: int) -> None:
     import enb.parallel._limits as limits  # pylint: disable=import-outside-toplevel
     if Editor.kind == "cpu":
         target["value"] = int(min(target["maximum"], max(1, target["value"] + direction)))
+    elif not target["value"]:  # unlimited (a memory_limit of 0): the first step down is the most, the RAM and swap
+        if direction < 0:
+            target["value"] = target["maximum"]
+    elif direction > 0 and target["value"] >= target["maximum"] and not _memory_default():
+        target["value"] = 0  # past the most, unlimited again, as the options say
     else:
         value = round((target["value"] + direction * limits.MEMORY_STEP) / limits.MEMORY_STEP) * limits.MEMORY_STEP
         target["value"] = round(min(target["maximum"], max(limits.MIN_MEMORY, value)), 4)
@@ -154,20 +170,44 @@ def _step(target: dict, direction: int) -> None:
 
 def value_text(kind: str | None, value: float | int) -> str:
     """The value of a limit as the editor writes it: a number of CPUs or a percentage of the RAM."""
-    return f"{int(value)} CPUs" if kind == "cpu" else f"{value:.0%}"
+    if kind == "cpu":
+        return f"{int(value)} CPU" + ("s" if int(value) != 1 else "")
+    return f"{value:.0%}" if value else "unlimited"
+
+
+def not_applied() -> str | None:
+    """Why the limits would not apply to the stage that runs, or None: with ray, the nodes only hold the rows that wait in
+    their gate, which the `ram_gate` option turns off."""
+    try:
+        from enb.config import options  # pylint: disable=import-outside-toplevel
+        import enb.parallel._ray  # pylint: disable=import-outside-toplevel
+        if enb.parallel._ray.is_ray_enabled() and not options.ram_gate:
+            return "not applied in the nodes: ram_gate is off"
+    except Exception:  # pylint: disable=broad-except
+        pass
+    return None
 
 
 def editor_lines(width: int, rows: int):
     """The `rows` rows (the first is the title) that the screen shows instead of the log while the editor is open:
-    one per machine, the selected one marked, with the value that is being chosen and what applies now."""
+    one per machine, the selected one marked, with the value that is being chosen, what applies now and the most that it
+    can be. If not all the machines fit, the rows follow the selected one and the title tells which it is (`2/9`). The
+    keys are written at the right of the title if they fit in `width`."""
     import rich.text  # pylint: disable=import-outside-toplevel
     kind, targets = Editor.kind, Editor.targets
+    rows = max(1, rows)
     what = "CPU limit" if kind == "cpu" else "Memory limit (RAM, then swap over 100%)"
-    title = rich.text.Text(no_wrap=True)
+    visible = rows - 1
+    title = rich.text.Text(no_wrap=True, overflow="ellipsis")
     title.append(what, style="bold")
-    hint = "↑↓ machine  ←→ change  Enter apply  Esc cancel"
-    title.append(" " * max(2, width - title.cell_len - len(hint)) + hint, style="#8a8a8a")
-    visible = max(0, rows - 1)
+    if not_applied():
+        title.append(f"  ({not_applied()})", style="#ff9f1c")
+    if len(targets) > visible:
+        title.append(f"  {Editor.selected + 1}/{len(targets)}", style="#8a8a8a")
+    for hint in ("↑↓ machine  ←→ change  Enter apply  Esc cancel", "Enter apply  Esc cancel"):
+        if title.cell_len + 2 + len(hint) <= width:
+            title.append(" " * (width - title.cell_len - len(hint)) + hint, style="#8a8a8a")
+            break
     first = min(max(0, Editor.selected - visible + 1), max(0, len(targets) - visible))
     out = [title]
     name_width = max([len(t["name"]) for t in targets] + [1])
@@ -180,8 +220,8 @@ def editor_lines(width: int, rows: int):
         row.append(f"  {value_text(kind, target['value']):>9}", style="bold #28c9ff" if selected else "")
         if target["value"] != target["current"]:
             row.append(f"  (now {value_text(kind, target['current'])})", style="#8a8a8a")
-        if kind == "memory":  # RAM and swap of the machine
-            row.append(f"  at most {value_text(kind, target['maximum'])}", style="#8a8a8a")
+        # what the machine can run (the processes of the pool or the CPUs of ray), or its RAM and swap
+        row.append(f"  at most {value_text(kind, target['maximum'])}", style="#8a8a8a")
         out.append(row)
     out += [rich.text.Text("")] * (rows - len(out))
     return out

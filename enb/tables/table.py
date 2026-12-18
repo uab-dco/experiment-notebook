@@ -2078,17 +2078,20 @@ class Table(metaclass=MetaTable):
                 if saver:
                     saver.add(completed)
 
-            # Rows are started right away, unless the RAM they use limits how many run at once
+            # Rows are started right away, unless the RAM they use limits how many run at once. With the local pool,
+            # the dispatcher starts them also when their RAM is not limited, so that the limits that the user sets
+            # while the stage runs apply (see enb.parallel._limits); with ray, the gate of the nodes does it
             ram_target = self._ram_target_bytes()
+            dispatched = ram_target is not None or not enb.parallel._ray.is_ray_enabled()
             input_sizes, ram_keys = None, None
-            if ram_target is not None:
+            if dispatched:
                 input_sizes = [self.row_input_bytes(index) for index in target_indices]
                 ram_keys = [self.row_ram_key(index) for index in target_indices]
                 self.__dict__.pop("_input_size_cache", None)  # not part of the table that workers receive
         def run_rows(positions: list[int], done_before: int) -> list:
             """Start the rows at these positions of target_indices, wait until all are complete and return their
             results (an exception in the place of those that failed or were lost)."""
-            if ram_target is None:
+            if not dispatched:
                 pending_ids = []
                 with _progress_activity(progress_tracker, enb._console.reporting.Status.SUBMITTING,
                                         f"0/{len(positions)}"):
@@ -2107,11 +2110,13 @@ class Table(metaclass=MetaTable):
                         if progress_tracker else None,
                         on_finished=rows_finished if saver or counter else None)
             else:
-                enb.logger.debug(f"RAM target: {ram_target / 2 ** 20:.0f} MiB "
-                                 f"(memory_limit={self.ram_fraction:.0%}, min_ram_scale={self.min_ram_scale}); "
-                                 f"largest input: {max(input_sizes, default=0) / 2 ** 20:.0f} MiB")
+                if ram_target is not None:
+                    enb.logger.debug(f"RAM target: {ram_target / 2 ** 20:.0f} MiB "
+                                     f"(memory_limit={self.ram_fraction:.0%}, min_ram_scale={self.min_ram_scale}); "
+                                     f"largest input: {max(input_sizes, default=0) / 2 ** 20:.0f} MiB")
                 pending_ids = enb.tables._ram_budget.dispatch_within_budget(
-                    [starters[p] for p in positions], [input_sizes[p] for p in positions], ram_target,
+                    [starters[p] for p in positions], [input_sizes[p] for p in positions],
+                    math.inf if ram_target is None else ram_target, plan_memory=ram_target is not None,
                     keys=[ram_keys[p] for p in positions], min_scale=self.min_ram_scale,
                     state=self.__dict__.setdefault("_ram_state", {}),
                     on_completed=(lambda n: progress_tracker.update_chunk_completed_rows(done_before + n))

@@ -349,8 +349,9 @@ class _ScreenView:
         yield from self._join(lines)
         rows = height - len(lines)
         if rows >= 2:
+            texts = controls.editor_lines(width, rows) if controls.editing() else screen.log_area.lines(width, rows)
             log_lines = [console.render_lines(row, options.update(width=width, height=1), pad=True)[0]
-                         for row in screen.log_area.lines(width, rows)]
+                         for row in texts]
             yield from self._join(log_lines)
 
     @staticmethod

@@ -164,6 +164,28 @@ Resources
 - **Stopping:** press Ctrl-C once; workers and external codecs are stopped, locks released, and what was already saved
   is kept. A second Ctrl-C forces the exit. Running again resumes the work.
 
+Changing the limits while a stage runs
+++++++++++++++++++++++++++++++++++++++
+
+In the screen of ``enb run`` (when the output is a terminal), the bottom border of the box lists keys that change how
+the stage runs, without stopping it:
+
+- **F5** (CPU limit) and **F6** (memory limit) open an editor in the place of the log. Up and down choose all the
+  machines or one of them, left and right change the value (one CPU, or 5% of the RAM, per key press), Enter applies
+  and Esc cancels. The value for all the machines replaces those set for each one.
+- **F7** changes the time that each character of the speed plots stands for (1 minute to 1 day).
+
+A CPU limit cannot go over what may run in a machine: the processes of the pool (``cpu_limit``, or all the CPUs), or
+the CPUs that ray has in a node (its ``cpu_limit`` in the cluster CSV); the editor shows that maximum (``at most``).
+The memory limit cannot go over the RAM plus the swap of the machine. With a ``memory_limit`` of 0 the memory limit
+starts as ``unlimited``; once set, the rows are planned within it, and going past the maximum makes it unlimited again.
+
+The new limits apply to the rows that start afterwards: rows that are running go on, and so do the few that were
+already waiting in the pool for a process. With a cluster, the head sends
+them to each node, where they hold the rows that wait in its gate (the ``ram_gate`` option, on by default). They apply
+to the stage that is running only and are **not recorded**: the next stage and the next run start from the options
+and ``.ini`` files, which are the place to change what runs next time.
+
 Several computers
 +++++++++++++++++
 

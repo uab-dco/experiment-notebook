@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import time
+import math
 import unittest
 from unittest import mock
 
@@ -220,6 +221,41 @@ class TestLiveLimits(DispatcherCase):
         self.dispatch([10 * GB] * 60, 100 * GB, live=live, on_completed=lower_later)
         self.assertGreaterEqual(max(FakeFuture.concurrency), 7)
         self.assertLessEqual(max(FakeFuture.concurrency[-10:]), 3)
+
+
+class TestUnlimitedMemory(DispatcherCase):
+    """With a `memory_limit` of 0 the rows of the local pool are dispatched too (`plan_memory` False), so that the limits that
+    the user sets while the stage runs apply."""
+
+    def test_nothing_holds_the_rows_back_but_the_queue_of_the_pool(self):
+        # rows that are not measured yet, and a machine with no RAM available: nothing is held while there are workers
+        self.dispatch([10 * GB] * 40, math.inf, plan_memory=False, workers=8,
+                      meter=FakeMeter(total=100 * GB, available=GB))
+        self.assertEqual(40, len(FakeFuture.start_order))
+        self.assertEqual(8 + enb.tables._ram_budget.MIN_QUEUED_ROWS, max(FakeFuture.concurrency) + 1)
+
+    def test_a_cpu_limit_and_a_memory_limit_set_while_the_rows_run_apply(self):
+        limits = {"cap": None, "target": None}
+
+        def live():
+            return limits["cap"], limits["target"]
+
+        def change(count):
+            if count >= 10:
+                limits["cap"] = 3
+            if count >= 25:
+                limits["cap"], limits["target"] = None, 30 * GB
+
+        reports = []
+        with mock.patch.object(enb.tables._ram_budget, "REPORT_PERIOD", 0):
+            self.dispatch([10 * GB] * 60, math.inf, plan_memory=False, workers=8, live=live, on_completed=change,
+                          state={"model": measured_model(10 * GB)}, on_calibration=reports.append)
+        concurrency = FakeFuture.concurrency
+        self.assertGreaterEqual(max(concurrency[:10]), 8)  # nothing limits them at first
+        self.assertLessEqual(max(concurrency[16:25]), 3)  # the CPU limit
+        self.assertLessEqual(max(concurrency[-10:]), 2)  # 30 GiB hold 2 rows of 10 GiB with the margin
+        self.assertTrue(reports)  # what limits the rows is shown once the memory is planned
+        self.assertTrue(all(report["target"] == 30 * GB for report in reports))
 
 
 class TestSharedPeaks(DispatcherCase):
