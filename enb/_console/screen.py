@@ -345,7 +345,7 @@ class _ScreenView:
         """The lines of the box with its last border replaced by the log section (a blank row, the title of the section, the
         rows of the log with a scroll bar in the border if it does not fit) and then the border, with the label of the
         shortcuts at its right."""
-        bottom, lines = lines[-1], lines[:max(0, height - 2 - 3)]
+        bottom, lines = lines[-1], lines[:-1][:max(0, height - 2 - 3)]
         border = next((segment.style for segment in bottom if segment.text.strip()), None)
         rows = max(0, height - len(lines) - 2)  # the rows of the section: its title and the log
         out = list(lines)
