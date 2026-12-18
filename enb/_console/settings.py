@@ -249,6 +249,41 @@ def live_box_is_shown() -> bool:
 
 #: The machines of the cluster as the live box drew them last, for the box that ends the stage
 last_nodes: list[dict] = []
+#: What each machine did in the tables of the stage, by name, for the box that ends it (see `add_summary`)
+last_summary: dict[str, dict] = {}
+
+
+def add_summary(entries: list[dict], seconds: float) -> None:
+    """Add what the machines did in a table that took `seconds` (`entries`: see `TableProgress.summary`) to what they did
+    in the stage: the rows they computed, the time of the tables and the averages of the CPU and the workers, weighted
+    by the time of each table."""
+    with _lock:
+        for entry in entries:
+            total = last_summary.setdefault(entry["name"], dict(head=entry["head"], rows=0, seconds=0.0, cpu=0.0,
+                                                                  cpu_seconds=0.0, jobs=0.0, jobs_seconds=0.0))
+            total["rows"] += entry.get("rows") or 0
+            total["seconds"] += seconds
+            if entry.get("cpu") is not None:
+                total["cpu"] += entry["cpu"] * seconds
+                total["cpu_seconds"] += seconds
+            if entry.get("jobs") is not None:
+                total["jobs"] += entry["jobs"] * seconds
+                total["jobs_seconds"] += seconds
+
+
+def final_nodes() -> list[dict]:
+    """The machines of `last_nodes` with, in `final`, what each did in the stage: the averages of its `workers` and `cpu` (a
+    fraction, or None), the `rows` it computed and the rows per second (`speed`, or None)."""
+    nodes = []
+    for node in last_nodes:
+        total = last_summary.get(node["name"])
+        final = None
+        if total is not None:
+            final = dict(workers=total["jobs"] / total["jobs_seconds"] if total["jobs_seconds"] else None,
+                         cpu=total["cpu"] / total["cpu_seconds"] if total["cpu_seconds"] else None,
+                         rows=total["rows"], speed=total["rows"] / total["seconds"] if total["seconds"] and total["rows"] else None)
+        nodes.append(dict(node, final=final))
+    return nodes
 
 
 def _finished(stages: list[dict]) -> list[dict]:
@@ -270,10 +305,14 @@ def show_final() -> None:
         if not live_box_is_shown():
             return
         from enb._console import plan  # pylint: disable=import-outside-toplevel
+        stages = _finished(plan.stage_plan())
+        # the stages are the summary of the experiment: the tables are below them only if a single stage was run
+        single = sum(stage["state"] in ("done", "current") for stage in stages) == 1
+        steps = [dict(step, fraction=1.0 if step["state"] == "done" else step.get("fraction"))
+                 for step in enb._console.steps.steps()] if single else []
         enb._console.boxes.log_box(
-            dict(kind="startup", settings=current_dict(), stages=_finished(plan.stage_plan()),
-                 steps=enb._console.steps.steps(),
-                 expanded=True, nodes=list(last_nodes), project_path=plan.project_path()), enb.logger.level_verbose)
+            dict(kind="startup", settings=current_dict(), stages=stages, steps=steps, steps_title="Tables",
+                 expanded=True, nodes=final_nodes(), project_path=plan.project_path()), enb.logger.level_verbose)
     except Exception as ex:  # pylint: disable=broad-except
         enb.logger.debug(f"Cannot show the final box of the stage: {ex!r}")
 

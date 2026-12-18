@@ -494,6 +494,9 @@ class _MachineLines:
         if not nodes:
             return
         name_width = min(MAX_NODE_NAME_WIDTH, max(len(str(node["name"])) for node in nodes))
+        if any(node.get("final") for node in nodes):  # the run is done: what each machine did
+            yield from self._summary(nodes, name_width)
+            return
         header = next((node["header"] for node in nodes if node.get("header") and _has_bars(node)), None)
         if header is not None:  # the labels of the columns, over the name and over the blocks and bars of the machines
             room = options.max_width - (2 + name_width + 1)
@@ -523,6 +526,34 @@ class _MachineLines:
                 room = options.max_width - line.cell_len
                 if room >= 6:
                     line.append_text(rich.text.Text.from_markup(node["bars"](room)))
+            yield line
+
+
+    @staticmethod
+    def _summary(nodes: Sequence[Mapping[str, Any]], name_width: int) -> rich.console.RenderResult:
+        """Once the run is done, a table of what each machine did: the average of its workers and of its CPU, the rows that
+        it computed and its rows per second, with the labels of the columns over them."""
+        from .progress import speed_text  # pylint: disable=import-outside-toplevel
+        cells = []
+        for node in nodes:
+            final = node.get("final") or {}
+            cells.append((f"{final['workers']:.1f}" if final.get("workers") is not None else "-",
+                          f"{100 * final['cpu']:.0f}%" if final.get("cpu") is not None else "-",
+                          f"{final['rows']:,}" if final else "-", speed_text(final.get("speed")) or "-"))
+        labels = ("Workers", "CPU", "Rows", "Rows/s")
+        widths = [max(len(label), *(len(row[position]) for row in cells)) for position, label in enumerate(labels)]
+        header = rich.text.Text(no_wrap=True, overflow="ellipsis", style=COLUMN_LABEL_STYLE)
+        header.append("  " + f"{'Node':<{name_width}}")
+        for label, width in zip(labels, widths):
+            header.append(f"  {label:>{width}}")
+        yield header
+        for node, row in zip(nodes, cells):
+            line = rich.text.Text(no_wrap=True, overflow="ellipsis")
+            line.append(f"{HEAD_DOT if node.get('head') else NODE_DOT} ",
+                        style=NODE_DOT_STYLES.get(node.get("state") or "joined", ConsoleReporter.style_text_completed))
+            line.append(f"{str(node['name'])[:name_width]:<{name_width}}")
+            for text, width in zip(row, widths):
+                line.append(f"  {text:>{width}}")
             yield line
 
 
@@ -562,14 +593,15 @@ class _Paragraph:
 
 
 def _stages_and_steps(stages: rich.console.RenderableType, shown: Sequence[Mapping[str, Any]], scroll: bool,
-                      progress: Callable[..., rich.console.RenderableType] | None) -> rich.console.RenderableType:
+                      progress: Callable[..., rich.console.RenderableType] | None,
+                      title: str = "Current stage") -> rich.console.RenderableType:
     """The stages, each in a row of the whole width, and under them, apart, the steps of the current stage. If there is
     `progress` (a function of the width that it has and the description of the table that it shows), the progress box of
     the table that runs takes the place of the row of that table in the steps, at the whole width."""
     rows = [stages]
     if shown or progress is not None:
         rows.append(rich.text.Text(""))
-        rows.append(_heading("Current stage"))  # right above the checklist, with no other line
+        rows.append(_heading(title))  # right above the checklist, with no other line
         running = next((position for position, step in enumerate(shown) if step["state"] == "running"), None) \
             if progress is not None else None
         if running is None:
@@ -613,8 +645,8 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
         if data.get("expanded"):
             scroll = bool(data.get("scroll"))
             shown = data.get("steps") or []
-            sections.append((_heading("Experiment stages"), _stages_and_steps(stage_tree(data["stages"], scroll=scroll), shown,
-                                                                   scroll, data.get("progress"))))
+            sections.append((_heading("Experiment stages"), _stages_and_steps(stage_tree(data["stages"], scroll=scroll), shown, scroll, data.get("progress"),
+                                                                   data.get("steps_title", "Current stage"))))
         else:
             rows = [stage_rows(data["stages"], live=bool(data.get("scroll")))]
             progress = data.get("progress")

@@ -282,6 +282,10 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
     def on_stop(self, progress: reporting.TableProgress) -> None:
         """Stop the live display."""
         self.stop()
+        try:  # what each machine did goes to the summary at the end of the stage
+            enb._console.settings.add_summary(progress.summary, progress.elapsed)
+        except Exception as ex:  # pylint: disable=broad-except
+            enb.logger.debug(f"Cannot summarize what the machines did: {ex!r}")
         if self.in_screen:
             return  # the box stays on the screen, with the table as it ended, until the next table
         self.configuration_hidden = True

@@ -318,6 +318,48 @@ class TestScripts(unittest.TestCase):
 
 
 
+class TestFinalSummary(unittest.TestCase):
+    NODES = [dict(name="head", head=True, cpus=8, state="joined",
+                  final=dict(workers=7.46, cpu=0.634, rows=1230, speed=2.4)),
+             dict(name="node-b", head=False, cpus=4, state="joined",
+                  final=dict(workers=3.9, cpu=None, rows=412, speed=None))]
+
+    def box(self, **changes):
+        stages = [dict(label="0", state="done", name="a", description="A.", seconds=4.0, fraction=1.0),
+                  dict(label="1", state="done", name="b", description="B.", seconds=9.0, fraction=1.0)]
+        steps = [dict(label="Squares", state="done", seconds=3.0, detail=None, fraction=1.0, kind="table")]
+        data = dict(kind="startup", settings=settings_data(), nodes=self.NODES, stages=stages, steps=steps,
+                    expanded=True, steps_title="Tables")
+        return boxes.box_text(dict(data, **changes), width=100)
+
+    def test_each_machine_has_its_averages_rows_and_speed(self):
+        text = self.box(steps=[])
+        self.assertRegex(text, r"Node +Workers +CPU +Rows +Rows/s")
+        self.assertRegex(text, r"■ head +7\.5 +63% +1,230 +2\.40 rows/s")
+        self.assertRegex(text, r"● node-b +3\.9 +- +412 +-")
+
+    def test_the_steps_are_below_the_stages_with_their_own_title_and_the_current_stage_is_dropped(self):
+        text = self.box()
+        self.assertNotIn("Current stage", text)
+        self.assertLess(text.index("Experiment stages"), text.index("Tables"))
+        self.assertIn("Squares", text[text.index("Tables"):])
+        self.assertNotIn("Tables", self.box(steps=[]))
+
+
+class TestStageSummary(unittest.TestCase):
+    def test_the_averages_are_weighted_by_the_time_of_each_table_and_the_rows_add_up(self):
+        from enb._console import settings  # pylint: disable=import-outside-toplevel
+        with mock.patch.object(settings, "last_summary", {}), \
+                mock.patch.object(settings, "last_nodes", [dict(name="h", head=True, cpus=4)]):
+            settings.add_summary([dict(name="h", head=True, rows=10, cpu=0.5, jobs=2.0)], 10.0)
+            settings.add_summary([dict(name="h", head=True, rows=30, cpu=1.0, jobs=4.0)], 30.0)
+            final = settings.final_nodes()[0]["final"]
+        self.assertEqual(40, final["rows"])
+        self.assertAlmostEqual(0.875, final["cpu"])
+        self.assertAlmostEqual(3.5, final["workers"])
+        self.assertAlmostEqual(1.0, final["speed"])
+
+
 class TestDatasetRow(unittest.TestCase):
     def test_the_chosen_dataset_is_in_the_configuration(self):
         settings = settings_data(datasets={"/data/a": {"scenes": 2, "masks": 1}, "/data/b": {"all files": None}})
