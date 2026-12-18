@@ -1367,8 +1367,15 @@ class NodeLink:
     def _watch(self) -> float | None:
         if self._mount_lost():
             # Its rows cannot read the project anymore: remove the container, so that they run elsewhere
+            try:  # how the two programs that serve it ended: only for the debug log, never a reason to fail
+                statuses = [process.poll() for process in self.mount.processes]
+                output = self.mount.error_output()
+            except Exception:  # pylint: disable=broad-except
+                statuses, output = [], ""
             reachable = stop_node(self.node, self.cluster.project_dir)
             self._stop_mount(reachable)
+            enb.logger.debug(f"The mount of the project in {self.node.address} ended (exit status of the sftp server and of "
+                             f"the sshfs client: {statuses})" + (f": {output[-500:]}" if output else ""))
             return self.fail(enb.parallel._ray.NODE_DOWN,
                              "lost the mount of the project folder" if reachable else "lost the connection with it")
         in_ray = self._in_ray()

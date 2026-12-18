@@ -723,6 +723,15 @@ class TestPanelColumns(unittest.TestCase):
         self.assertEqual(first, enb._console.reporting.cpu_usage(now=100.2))
         enb._console.reporting._Readings.cpu.update(time=0.0, value=None)
 
+    def test_cpu_usage_is_that_of_the_whole_machine_not_only_of_the_workers(self):
+        import psutil  # pylint: disable=import-outside-toplevel
+        enb._console.reporting._Readings.cpu.update(time=0.0, value=None)
+        with mock.patch.object(psutil, "cpu_percent", return_value=37.5) as meter:
+            self.assertEqual(0.375, enb._console.reporting.cpu_usage(now=500.0))
+            self.assertEqual(0.375, enb._console.reporting.cpu_usage(now=500.1, on_ray_node=True))  # cached
+        meter.assert_called_once_with(None)
+        enb._console.reporting._Readings.cpu.update(time=0.0, value=None)
+
 
 class TestWorkerBlocks(unittest.TestCase):
     def blocks(self, running, allowed, total, per_char=1, waiting=0):

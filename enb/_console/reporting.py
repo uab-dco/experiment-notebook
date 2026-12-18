@@ -938,7 +938,7 @@ _USAGE_CACHE_SECONDS = 1.0
 class _Readings:
     """The last readings (class attributes for the reason given in :class:`Reporters`)."""
     usage = {"time": 0.0, "value": None}
-    cpu = {"time": 0.0, "value": None, "processes": {}}
+    cpu = {"time": 0.0, "value": None}
     #: The ray actor class that samples a node, once created
     node_monitor_class = []
 
@@ -970,44 +970,19 @@ def system_usage(project_root: str | None = None, now: float | None = None) -> d
     return usage
 
 
-def _ray_node_root(psutil: ModuleType):
-    """The raylet process above this one (the root of the workers of this ray node), or this process."""
-    process = psutil.Process()
-    try:
-        ancestor = process
-        while ancestor is not None:
-            if ancestor.name() == "raylet":
-                return ancestor
-            ancestor = ancestor.parent()
-    except psutil.Error:
-        pass
-    return process
-
-
 def cpu_usage(now: float | None = None, on_ray_node: bool = False) -> float | None:
-    """Return the fraction (0 to 1) of the CPU capacity of this machine that this process and all of its descendants
-    (the workers) are using, measured since the previous call (read at most once per _USAGE_CACHE_SECONDS), or None
-    if it cannot be read. Remote nodes of a cluster are not included here (see `node_sample`). With `on_ray_node`
-    (a process started by ray on a node), the workers are those of the raylet that started it."""
+    """Return the fraction (0 to 1) of the CPU capacity of this machine that is in use by all the processes (not only
+    enb's workers: a machine that also does other things shows it), measured since the previous call (read at most once
+    per _USAGE_CACHE_SECONDS), or None if it cannot be read. Inside a container it is that of the machine, like
+    the memory. Remote nodes of a cluster are not included here (see `node_sample`). `on_ray_node` is kept for the callers
+    that tell that they run in a ray node: the whole machine is read in any case."""
     now = time.time() if now is None else now
     if _Readings.cpu["value"] is not None and now - _Readings.cpu["time"] < _USAGE_CACHE_SECONDS:
         return _Readings.cpu["value"]
     value = None
     try:
         import psutil  # pylint: disable=import-outside-toplevel
-        known = _Readings.cpu["processes"]
-        me = _ray_node_root(psutil) if on_ray_node else psutil.Process()
-        current = {process.pid: process for process in [me] + me.children(recursive=True)}
-        total = 0.0
-        for pid, process in current.items():
-            process = known.setdefault(pid, process)  # the object that has the baseline of the previous reading
-            try:
-                total += process.cpu_percent(None)
-            except psutil.Error:
-                pass
-        for pid in set(known) - set(current):
-            del known[pid]
-        value = min(1.0, total / (100.0 * (psutil.cpu_count() or 1)))
+        value = min(1.0, max(0.0, psutil.cpu_percent(None) / 100.0))
     except Exception:  # pylint: disable=broad-except
         pass
     _Readings.cpu.update(time=now, value=value)
@@ -1015,8 +990,8 @@ def cpu_usage(now: float | None = None, on_ray_node: bool = False) -> float | No
 
 
 def node_sample(disk_path: str = "/tmp") -> dict[str, Any]:
-    """What a ray node reports to the head for the progress panel: the CPU used by the workers (a fraction of the
-    capacity of the machine), the usage of the memory and of the disk of `disk_path` (see `system_usage`) and the rows
+    """What a ray node reports to the head for the progress panel: the CPU in use in the machine (a fraction of its
+    capacity), the usage of the memory and of the disk of `disk_path` (see `system_usage`) and the rows
     that wait for memory."""
     import enb.tables._ram_gate  # pylint: disable=import-outside-toplevel,redefined-outer-name,reimported
     return dict(cpu=cpu_usage(on_ray_node=True), usage=system_usage(disk_path),
