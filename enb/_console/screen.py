@@ -50,21 +50,17 @@ REFRESH_PER_SECOND = 4
 #: The keys that move the log: name -> (what, rows or None for all)
 SCROLL_KEYS = {"pageup": "back", "pagedown": "forward", "home": "start", "end": "end", "up": "line back",
                "down": "line forward"}
-#: The shortcuts that the help shows (F1): (keys, what they do)
-SHORTCUTS = [("↑ / ↓", "scroll the log a line back / forward"), ("PgUp / PgDn", "scroll the log a page back / forward"),
-             ("Home / End", "oldest line / follow the newest"), ("F2", "change the CPU and memory limits (of all the machines or one)"),
-             ("F3", "change the time that each character of the plots of the speed stands for"),
-             ("F1", "show or hide this summary"), ("Ctrl-C", "stop the run")]
-#: The keys that scroll the log, as the title of its section says (only when the log does not fit), the thumb and the track
-#: of its scroll bar, and the label of the shortcuts in the bottom border of the box
-SCROLL_HINT = "↑↓ PgUp PgDn"
+#: The keys that scroll the log, written at the right end of the title of its section (only when the log does not fit; the
+#: arrows next to the keys that do the same), and the thumb and the track of its scroll bar
+SCROLL_HINT = "↑ PgUp  PgDn ↓"
 SCROLL_THUMB, SCROLL_TRACK = "█", "┊"
-F1_LABEL = "F1 shortcuts"
 #: Styles of the log lines by level, and of their time
 LEVEL_STYLES = {"error": "#ff5555", "core": "#ff5555", "warn": "#ff9f1c", "debug": "#707070", "info": "#8a8a8a"}
 TIME_STYLE = "#8a8a8a"
-#: The prefix of the messages of the levels that call for attention, in the color of the message
-LEVEL_PREFIXES = {"warn": "[W] ", "error": "[E] ", "core": "[C] "}
+#: The column of the criticality of the rows of the log: empty for the messages of the default level, and the name of the level
+#: in brackets, in the color of the message, for warnings and errors (the other levels have not been decided yet)
+LEVEL_LABELS = {"warn": "[warning]", "error": "[error]"}
+LEVEL_COLUMN_WIDTH = max(len(label) for label in LEVEL_LABELS.values())
 #: Style of the name of the stage in the rows of the log
 STAGE_NAME_STYLE = "#6f8fb0"
 BORDER_STYLE = "#adadad bold"
@@ -112,26 +108,32 @@ class LogBuffer:
         return lines
 
 
-#: Most characters of the number of the stage that are written in each row of the log
-STAGE_NAME_WIDTH = 6
+#: Most characters of the stage (its number and name) that are written in each row of the log
+STAGE_NAME_WIDTH = 20
 
 
 def current_stage_name() -> str:
-    """The number of the stage that this process runs, as in the roadmap (e.g. `3.4`), or "" if it is not a stage."""
+    """The stage that this process runs as in the roadmap, its number and its name (e.g. `3.4 performance`), or "" if it is
+    not a stage."""
     script = os.environ.get(plan.STAGE_VARIABLE) or (os.path.basename(sys.argv[0]) if sys.argv and sys.argv[0] else "")
-    return plan.stage_number(script) if script else ""
+    if not script:
+        return ""
+    return f"{plan.stage_number(script)} {plan.stage_title(script)}".strip()
 
 
 def log_row(line: tuple[float, str, str, str | None], width: int, stage: str | None = None) -> rich.text.Text:
-    """A row of the log area: the time since the start of the experiment, the number of the `stage` that wrote it (if it is given) and the message, cut to `width`."""
+    """A row of the log area: the time since the start of the experiment, the `stage` that wrote it (if it is given, cut to
+    STAGE_NAME_WIDTH), the criticality of the message (see `LEVEL_LABELS`) and the message, cut to `width`."""
     seconds, level, text, style = line
     row = rich.text.Text(no_wrap=True, overflow="ellipsis")
     row.append(f"{format_elapsed(seconds)} ", style=TIME_STYLE)
     if stage:
-        row.append(f"{stage[:STAGE_NAME_WIDTH]:<{min(len(stage), STAGE_NAME_WIDTH)}} ", style=STAGE_NAME_STYLE)
+        row.append(f"{stage[:STAGE_NAME_WIDTH]} ", style=STAGE_NAME_STYLE)
+    label = LEVEL_LABELS.get(level)
+    message_style = style or LEVEL_STYLES.get(level, "")
+    row.append(f"{label or '':<{LEVEL_COLUMN_WIDTH}} ", style=message_style if label else "")
     plain = rich.text.Text.from_markup(text).plain if "[/" in text else text
-    plain = LEVEL_PREFIXES.get(level, "") + plain.replace("\t", "    ").replace("\r", "")
-    row.append(plain, style=style or LEVEL_STYLES.get(level, ""))
+    row.append(plain.replace("\t", "    ").replace("\r", ""), style=message_style)
     row.truncate(max(1, width), overflow="ellipsis")
     return row
 
@@ -162,10 +164,10 @@ class LogArea:
         elif key == "down":
             self.offset = max(0, self.offset - 1)
 
-    def lines(self, width: int, rows: int, f1_hint: bool = False) -> list[rich.text.Text]:
-        """The `rows` rows of the area (the first is its title), `width` characters wide. The title is `Log` in bold and, only
-        if the log does not fit and can be scrolled, the keys that scroll it (not in bold); `f1_hint` adds that of the
-        shortcuts, for when the area is not in the box of the screen (where it is in the bottom border)."""
+    def lines(self, width: int, rows: int) -> list[rich.text.Text]:
+        """The `rows` rows of the area (the first is its title), `width` characters wide. The title is `Log` in bold, the number
+        of newer lines than those shown if it is scrolled back and, at its right end and only if the log does not fit and can
+        be scrolled, the keys that scroll it (not in bold)."""
         self.rows = rows
         lines = self.buffer.snapshot()
         visible = max(0, rows - 1)
@@ -173,15 +175,11 @@ class LogArea:
         end = len(lines) - self.offset
         shown = lines[max(0, end - visible):end]
         title = rich.text.Text("Log", style="bold", no_wrap=True)
-        hints = []
-        if len(lines) > visible:
-            hints.append(SCROLL_HINT)
         if self.offset:
-            hints.append(f"{self.offset} newer lines below")
-        if f1_hint:
-            hints.append("F1 shortcuts")
-        if hints:
-            title.append("  " + " · ".join(hints), style=TIME_STYLE)
+            title.append(f"  {self.offset} newer lines below", style=TIME_STYLE)
+        if len(lines) > visible:
+            hint = SCROLL_HINT
+            title.append(" " * max(2, width - title.cell_len - len(hint)) + hint, style=TIME_STYLE)
         stage = current_stage_name()
         rows_text = [title] + [log_row(line, width, stage) for line in shown]
         rows_text += [rich.text.Text("")] * (rows - len(rows_text))
@@ -244,7 +242,7 @@ class KeyReader(threading.Thread):
     `handler`: `pageup`, `pagedown`, `home`, `end`, `f1`..., or the character."""
 
     ESCAPES = {b"\x1b[5~": "pageup", b"\x1b[6~": "pagedown", b"\x1b[H": "home", b"\x1b[F": "end", b"\x1b[1~": "home",
-               b"\x1b[4~": "end", b"\x1bOH": "home", b"\x1bOF": "end", b"\x1bOP": "f1", b"\x1b[11~": "f1", b"\x1bOQ": "f2", b"\x1b[12~": "f2", b"\x1bOR": "f3", b"\x1b[13~": "f3",
+               b"\x1b[4~": "end", b"\x1bOH": "home", b"\x1bOF": "end", b"\x1b[15~": "f5", b"\x1b[17~": "f6", b"\x1b[18~": "f7", b"\x1b[19~": "f8",
                b"\x1b[A": "up", b"\x1b[B": "down", b"\x1b[C": "right", b"\x1b[D": "left", b"\t": "tab"}
 
     def __init__(self, handler: Callable[[str], None], fd: int | None = None) -> None:
@@ -337,11 +335,7 @@ class _ScreenView:
                 lines = console.render_lines(startup_box, options.update(height=None), pad=True)
             except Exception as ex:  # pylint: disable=broad-except
                 enb.logger.debug(f"Cannot draw the box of the startup: {ex!r}")
-        if screen.help_shown:
-            help_lines = console.render_lines(self.help_panel(), options.update(width=width, height=None), pad=True)
-            lines = lines[:max(0, height - MIN_LOG_ROWS - len(help_lines))] + help_lines
-        inside = (not screen.help_shown and lines and self._is_bottom(lines[-1])
-                  and (reporter is None or reporter.panel_embedded))
+        inside = (lines and self._is_bottom(lines[-1]) and (reporter is None or reporter.panel_embedded))
         if inside:
             yield from self._join(self._with_log(console, options, lines, width, height))
             return
@@ -350,7 +344,7 @@ class _ScreenView:
         rows = height - len(lines)
         if rows >= 2:
             log_lines = [console.render_lines(row, options.update(width=width, height=1), pad=True)[0]
-                         for row in screen.log_area.lines(width, rows, f1_hint=True)]
+                         for row in screen.log_area.lines(width, rows)]
             yield from self._join(log_lines)
 
     @staticmethod
@@ -383,22 +377,24 @@ class _ScreenView:
                     end = [rich.segment.Segment(bar[position - 1], rich.style.Style.parse(TIME_STYLE if thumb else "dim")),
                            side]
                 out.append([rich.segment.Segment("│ ", border), *line, *end])
-        label = f" {F1_LABEL} "
-        fill = max(0, width - 3 - len(label))
-        out.append([rich.segment.Segment("╰" + "─" * fill, border), rich.segment.Segment(" "),
-                    rich.segment.Segment("F1", rich.style.Style(bold=True)),
-                    rich.segment.Segment(F1_LABEL[2:], rich.style.Style.parse(TIME_STYLE)),
-                    rich.segment.Segment(" ─╯", border)])
+        out.append(self._bottom_border(width, border))
         return out
 
     @staticmethod
-    def help_panel() -> rich.console.RenderableType:
-        """The summary of the shortcuts."""
-        table = rich.table.Table.grid(padding=(0, 2))
-        for keys, what in SHORTCUTS:
-            table.add_row(rich.text.Text(keys, style="bold"), what)
-        return rich.panel.Panel(table, title="shortcuts", title_align="left", border_style=BORDER_STYLE,
-                                box=rich.box.ROUNDED, padding=(0, 1))
+    def _bottom_border(width: int, border: rich.style.Style | None) -> list[rich.segment.Segment]:
+        """The bottom border of the box, with the shortcuts of the keys that change something while the run goes on at its
+        right, separated from the corner by a line character."""
+        shortcuts = controls.shortcuts()
+        text = "  ".join(f"{key} {what}" for key, what in shortcuts)
+        segments = []
+        for position, (key, what) in enumerate(shortcuts):
+            segments += ([rich.segment.Segment("  ")] if position else []) + [
+                rich.segment.Segment(key, rich.style.Style(bold=True)),
+                rich.segment.Segment(f" {what}", rich.style.Style.parse(TIME_STYLE))]
+        if not shortcuts:
+            return [rich.segment.Segment("╰" + "─" * max(0, width - 2) + "╯", border)]
+        fill = max(0, width - 5 - len(text))
+        return [rich.segment.Segment("╰" + "─" * fill + " ", border), *segments, rich.segment.Segment(" ─╯", border)]
 
     @staticmethod
     def _join(lines: list[list[rich.segment.Segment]]) -> rich.console.RenderResult:
@@ -420,7 +416,6 @@ class Screen:
         self.keys = None
         self.active = False
         #: True while the summary of the shortcuts is shown (F1)
-        self.help_shown = False
         self._saved = None
         self._lock = threading.RLock()
         #: What stays in the terminal when the screen is given back: one line per table that ended (shown with -vv), and
@@ -470,9 +465,6 @@ class Screen:
 
     def on_key(self, name: str) -> None:
         """A key was pressed: the log area gets those that scroll it, the others go to the handlers."""
-        if name == "f1":
-            self.help_shown = not self.help_shown
-            return
         if name in SCROLL_KEYS:
             self.log_area.scroll(name)
             return

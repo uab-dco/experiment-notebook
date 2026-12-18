@@ -840,14 +840,14 @@ class TestBox(BoxTest):
         node_d = [line for line in lines if "node-d" in line]
         self.assertIn("error 1m25s, retrying: Neither podman", node_d[0])
         self.assertIn("…", node_d[0])
-        self.assertIn("Jobs: 5/8", [line for line in lines if "node-b" in line][0])
+        self.assertIn("Jobs:5/8", [line for line in lines if "node-b" in line][0])
 
     def test_a_node_that_ray_has_but_enb_run_cannot_reach_has_bars_and_a_note(self):
         tracker = self.box()
         self.poll(tracker, self.SNAPSHOT, [state("node-b", "10.0.0.2", "error", error="Permission denied")])
         lines = self.render(tracker).splitlines()
         position = next(i for i, line in enumerate(lines) if "node-b" in line)
-        self.assertIn("Jobs: 5/8", lines[position])
+        self.assertIn("Jobs:5/8", lines[position])
         self.assertIn("error 3m05s: Permission denied", lines[position + 1])
 
     def test_the_lines_of_the_nodes_are_shown_without_the_info_level(self):
@@ -871,7 +871,7 @@ class TestBox(BoxTest):
         self.assertEqual(1, len(node_c), text)
         self.assertIn("down 3m05s: No route to host", node_c[0])
         self.assertNotIn("retry", text)
-        self.assertIn("Avg. Jobs: 5/8", [line for line in text.splitlines() if "node-b" in line][0])
+        self.assertIn("Avg. Jobs:5/8", [line for line in text.splitlines() if "node-b" in line][0])
 
 
 if __name__ == '__main__':

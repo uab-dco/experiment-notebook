@@ -40,26 +40,31 @@ class TestLogBuffer(unittest.TestCase):
         self.assertEqual("+00:12:34", screen.format_elapsed(754))
         self.assertEqual("+101:02:03", screen.format_elapsed(101 * 3600 + 123))
 
-    def test_the_row_has_the_stage_that_wrote_it_after_the_time(self):
-        row = screen.log_row((65.0, "warn", "careful", None), 60, "3.4")
-        self.assertEqual("+00:01:05 3.4 [W] careful", row.plain)  # warnings and errors have a prefix in brackets
-        self.assertEqual("+00:01:05 [E] failed", screen.log_row((65.0, "error", "failed", None), 60).plain)
-        self.assertEqual("+00:01:05 fine", screen.log_row((65.0, "info", "fine", None), 60).plain)
+    def test_the_row_has_the_stage_that_wrote_it_and_a_column_for_the_criticality(self):
+        row = screen.log_row((65.0, "warn", "careful", None), 80, "3.4 tune")
+        self.assertEqual("+00:01:05 3.4 tune [warning] careful", row.plain)
+        self.assertEqual("+00:01:05 3.4 tune [error]   failed",
+                         screen.log_row((65.0, "error", "failed", None), 80, "3.4 tune").plain)
+        # the messages of the default level (and the others, for now) leave the column empty, so that the messages align
+        self.assertEqual("+00:01:05 3.4 tune           fine",
+                         screen.log_row((65.0, "message", "fine", None), 80, "3.4 tune").plain)
+        self.assertEqual("+00:01:05           fine", screen.log_row((65.0, "info", "fine", None), 80).plain)
         with mock.patch.dict(os.environ, {"ENB_STAGE": "s3.4_performance.py"}):
-            self.assertEqual("3.4", screen.current_stage_name())  # the number, not the name
+            self.assertEqual("3.4 performance", screen.current_stage_name())  # the number and the name
         with mock.patch.dict(os.environ, {"ENB_STAGE": "stage12_x.py"}):
-            self.assertEqual("12", screen.current_stage_name())
+            self.assertEqual("12 x", screen.current_stage_name())
 
     def test_the_row_has_the_time_and_is_cut_to_the_width(self):
-        row = screen.log_row((65.0, "message", "x" * 100, None), 30)
-        self.assertEqual("+00:01:05 " + "x" * 19 + "…", row.plain)
+        row = screen.log_row((65.0, "message", "x" * 100, None), 40)
+        self.assertEqual(40, len(row.plain))
+        self.assertTrue(row.plain.startswith("+00:01:05           x") and row.plain.endswith("x…"), row.plain)
 
 
 class TestKeys(unittest.TestCase):
     def test_the_names_of_the_keys(self):
         names = screen.KeyReader.names
         self.assertEqual(["pageup", "pagedown", "home", "end"], names(b"\x1b[5~\x1b[6~\x1b[H\x1b[F"))
-        self.assertEqual(["f1", "a", "tab"], names(b"\x1bOPa\t"))
+        self.assertEqual(["f6", "a", "tab"], names(b"\x1b[17~a\t"))
         self.assertEqual(["x"], names(b"\x1b[99~x"))  # a sequence that is not known is ignored
 
 
@@ -78,7 +83,7 @@ class TestLogArea(unittest.TestCase):
         rows = area.lines(60, 6)
         self.assertEqual(6, len(rows))
         self.assertTrue(rows[0].plain.startswith("Log "))
-        self.assertIn("↑↓ PgUp PgDn", rows[0].plain)  # the log does not fit: it can be scrolled
+        self.assertTrue(rows[0].plain.rstrip().endswith("↑ PgUp  PgDn ↓"))  # the log does not fit: it can be scrolled
         self.assertEqual("bold", str(rows[0].style))  # the title (not underlined); the keys are in a gray span
         self.assertEqual(None, area.scrollbar(40))  # it fits
         thumbs = area.scrollbar(5)
@@ -88,13 +93,13 @@ class TestLogArea(unittest.TestCase):
         self.assertEqual(screen.SCROLL_THUMB, area.scrollbar(5)[0])
         area.scroll("end")
         self.assertEqual(["message 25", "message 26", "message 27", "message 28", "message 29"],
-                         [row.plain.split(" ", 1)[1] for row in rows[1:]])
+                         [re.sub(r"^\+\d+:\d\d:\d\d\s+", "", row.plain) for row in rows[1:]])
         area.scroll("pageup")
         rows = area.lines(60, 6)
-        self.assertEqual("message 24", rows[-1].plain.split(" ", 1)[1])
+        self.assertEqual("message 24", re.sub(r"^\+\d+:\d\d:\d\d\s+", "", rows[-1].plain))
         self.assertIn("5 newer lines below", rows[0].plain)
         area.scroll("home")
-        self.assertEqual("message 0", area.lines(60, 6)[1].plain.split(" ", 1)[1])
+        self.assertEqual("message 0", re.sub(r"^\+\d+:\d\d:\d\d\s+", "", area.lines(60, 6)[1].plain))
         area.scroll("pagedown")
         area.scroll("end")
         self.assertEqual(0, area.offset)
@@ -136,7 +141,7 @@ class TestScreen(unittest.TestCase):
         self.assertTrue(frame[0].startswith("╭─ enb @ "), frame[0])
         self.assertEqual(40, len(frame))
         log = next(position for position, line in enumerate(frame) if line.startswith("│ Log"))  # a section of the box
-        self.assertRegex(frame[-1], r"^╰─+ F1 shortcuts ─╯$")  # the label of the shortcuts, in the bottom border
+        self.assertRegex(frame[-1], r"^╰─+ F6 plot time scale ─╯$")  # the shortcuts, in the bottom border
         self.assertEqual(1, sum(line.startswith("╰") for line in frame), frame)  # one box: the log is inside
         self.assertTrue(any(re.match(r"│ \+\d+:\d\d:\d\d .*something happened", line) for line in frame[log:]),
                         frame[log:])
@@ -215,24 +220,17 @@ class TestScreen(unittest.TestCase):
         self.assertEqual("LOAD_FAST x\nLOAD_GLOBAL y\n", out.getvalue())
         self.assertEqual([], scr.buffer.snapshot())
 
-    def test_f1_shows_and_hides_the_shortcuts(self):
+    def test_the_shortcuts_of_the_controls_are_in_the_bottom_border_and_f6_changes_the_scale(self):
         scr = screen.Screen()
         console = rich.console.Console(file=io.StringIO(), force_terminal=False, width=100, height=30, color_system=None)
-
-        def frame():
-            console.file.seek(0)
-            console.file.truncate()
-            console.print(screen._ScreenView(scr), end="")
-            return console.file.getvalue()
-
-        self.assertNotIn("PgUp / PgDn", frame())
-        scr.on_key("f1")
-        shown = frame()
-        self.assertIn("PgUp / PgDn", shown)
-        self.assertIn("Log ", shown)
+        console.print(screen._ScreenView(scr), end="")
+        shown = console.file.getvalue()
         self.assertEqual(30, len(shown.splitlines()))
-        scr.on_key("f1")
-        self.assertNotIn("PgUp / PgDn", frame())
+        self.assertEqual(["F6"], [key for key, _ in screen.controls.shortcuts()])
+        before = screen.controls.Controls.speed_resolution
+        scr.on_key("f6")
+        self.assertNotEqual(before, screen.controls.Controls.speed_resolution)
+        self.addCleanup(setattr, screen.controls.Controls, "speed_resolution", before)
 
     def test_the_reporter_of_a_table_uses_the_screen_only_where_it_is_wanted(self):
         self.assertFalse(screen.Screen.wanted())  # not under enb run, and not a terminal
