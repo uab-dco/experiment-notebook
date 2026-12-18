@@ -29,13 +29,14 @@ MB = 2 ** 20
 
 @contextlib.contextmanager
 def option(name, value):
-    """Set an option of enb while the block runs."""
-    previous = getattr(options, name)
-    setattr(options, name, value)
+    """Set an option of enb (or one of the internal values of the dispatch) while the block runs."""
+    holder = enb.tables._ram_budget.tuning if hasattr(enb.tables._ram_budget.tuning, name) else options
+    previous = getattr(holder, name)
+    setattr(holder, name, value)
     try:
         yield
     finally:
-        setattr(options, name, previous)
+        setattr(holder, name, previous)
 
 
 @contextlib.contextmanager
@@ -104,11 +105,6 @@ class TestFloor(unittest.TestCase):
             self.assertIsNone(ram_gate.floor_fraction(0))
         with option("ram_gate", False):
             self.assertIsNone(ram_gate.floor_fraction(0.9))
-
-    def test_invalid_floors_are_refused(self):
-        for value in (-0.1, 1, 2):
-            with self.assertRaises(ValueError):
-                options.ram_gate_floor = value
 
 
 class TestAdmission(GateCase):
@@ -285,6 +281,22 @@ class TestPercentile(GateCase):
             json.dump(data, file)
         self.assertAlmostEqual(13.2 * GB, ram_gate._load_model(self.folder, "run").estimate("kind", 0, 1.0, 50.0),
                                delta=0.01 * GB)
+
+
+class TestInternalTuning(unittest.TestCase):
+    def test_the_dispatch_is_tuned_inside_and_not_by_options(self):
+        tuning = enb.tables._ram_budget.tuning
+        self.assertEqual((True, None, 50.0, True), (tuning.ram_gate, tuning.ram_gate_floor, tuning.ram_gate_percentile,
+                                                    tuning.ram_gate_evict))
+        for name in ("ram_gate", "ram_gate_floor", "ram_gate_percentile", "ram_gate_evict", "min_ram_scale",
+                     "input_ram_scale"):
+            self.assertFalse(hasattr(type(options), name), name)  # not options of the .ini files nor the command line
+
+    def test_the_requests_of_the_rows_carry_the_internal_values(self):
+        table = enb.tables.Table(index="i")
+        with mock.patch.object(ram_gate, "machine_floors", return_value={"192.0.2.1": 0.1}):
+            [request] = table._ram_gate_requests([0])
+        self.assertEqual((50.0, True), (request["percentile"], request["evict"]))
 
 
 class TestWhyARowWaits(GateCase):

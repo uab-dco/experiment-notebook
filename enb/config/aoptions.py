@@ -290,7 +290,7 @@ class ExecutionOptions:
         up to that limit; 0 or `off` disables the limit. It is never more than 97%% of the memory limit of the container,
         if any. A row starts while the memory in use plus what it is expected to need, learned from the rows that
         finish, fits (a row always runs if it is the only one running). With ray, the rows are not planned like this:
-        in each node they wait while its available RAM is low (see `ram_gate`; `memory_limit` is also a column of the
+        in each node they wait while its available RAM is low (`memory_limit` is also a column of the
         cluster CSV, for a limit per machine).
         """
         from .. import _misc
@@ -305,84 +305,6 @@ class ExecutionOptions:
         from .. import _misc
         _misc.parse_memory_limit(value, name="ram_fraction")
         return str(value)
-
-    @OptionsBase.property(type=_parse_bool, choices=[True, False])
-    def ram_gate(self, value) -> bool:
-        """With ray: if True (default), the rows of each node of the cluster wait, one decision at a time, while its
-        memory is low: its available RAM under the floor (see `ram_gate_floor`) or /dev/shm almost full. One row per
-        node always runs, and a row that waits long is handed back, so that its CPU is used by another row or it runs
-        in another node. If False (or with `ram_fraction` 0, in the machines without a `ram_floor` in the cluster CSV),
-        rows start as soon as ray gives them a CPU. It has no effect without ray, where `ram_fraction` limits the
-        rows.
-        """
-        return _parse_bool(value)
-
-    @OptionsBase.property(type=float)
-    def ram_gate_floor(self, value) -> float | None:
-        """With ray and `ram_gate`: fraction of the RAM of a node (or of the memory limit of its container) that must
-        remain available for one more row to start there. Not set by default: it is then what `ram_fraction` leaves
-        free (0.1 with the default 0.9), and nothing if `ram_fraction` is 1 or more, so that the swap can be used.
-        0: the RAM is not looked at (only /dev/shm). The `ram_floor` column of the cluster CSV gives a machine its own
-        floor, which has priority over this option.
-        """
-        if value is None:
-            return None
-        value = float(value)
-        if not 0 <= value < 1:
-            raise ValueError(f"ram_gate_floor must be at least 0 and less than 1, not {value}")
-        return value
-
-    @OptionsBase.property(type=_parse_bool, choices=[True, False])
-    def ram_gate_evict(self, value) -> bool:
-        """With ray and `ram_gate` (default False): kill a row when its node is about to run out of RAM (less than 3%%
-        available), instead of planning every row for the worst case. The row that most exceeds what it was expected to need
-        (else the youngest) is killed with its worker and the programs it runs, one eviction per 15 seconds and node, and
-        never the only row of the node. The head computes it again, planned for at least what it had needed until 20 rows
-        of its kind and input size finish. Together with a low `ram_gate_percentile` (e.g., 50) it lets the rows use
-        the RAM of the node, at the price of some rows computed twice: sensible when rows are short. Rows shorter than
-        a fraction of a second are not measured, so they are never killed.
-        """
-        return _parse_bool(value)
-
-    @OptionsBase.property(type=float)
-    def ram_gate_percentile(self, value) -> float:
-        """With ray and `ram_gate` (default 100): which of the memory that the finished rows of a kind and input size needed
-        is expected of the next row, as a percentile of their peaks. 100 is the most that any of them needed: safe,
-        but a few big rows make the gate hold back many others, so that RAM is left unused. With a lower value, e.g.
-        50 (the median) or 90, the rows are planned for a typical peak: more rows run at once, and a row that needs
-        more than that can push the machine into swap, with `memory_limit` (the floor of RAM that must stay
-        available for a row to start) as the only safety net. It is used once 10 rows of the kind and size finished
-        (before that, the largest is used), and the peak of a running row no longer raises what the others of its
-        kind are expected to need.
-        """
-        value = float(value)
-        if not 0 < value <= 100:
-            raise ValueError(f"ram_gate_percentile must be over 0 and at most 100, not {value}")
-        return value
-
-    @OptionsBase.property(type=float)
-    def min_ram_scale(self, value) -> float:
-        """Default of the `min_ram_scale` parameter of the tables (default 1): lower bound of the RAM that a row is
-        expected to need, as a factor of the size of its input: 1 means at least one full copy of the input, 2 two copies.
-        What the rows need is measured while they run, so this only matters if it is larger than that. See
-        `ram_fraction`.
-        """
-        value = float(value)
-        if value < 0:
-            raise ValueError(f"min_ram_scale must not be negative, not {value}")
-        return value
-
-    @OptionsBase.property(type=float)
-    def input_ram_scale(self, value) -> float | None:
-        """Deprecated name of `min_ram_scale` (not set by default); it is used, with a warning, if `min_ram_scale` is
-        not given.
-        """
-        if value is None:
-            return None
-        value = float(value)
-        if value < 0:
-            raise ValueError(f"input_ram_scale must not be negative, not {value}")
-        return value
 
     @OptionsBase.property(nargs="+", type=str)
     def selected_columns(self, value) -> None:

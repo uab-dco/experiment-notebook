@@ -1159,9 +1159,9 @@ class TestJobsBarWhileRowsWait(unittest.TestCase):
     def setUp(self):
         self.patch(enb.parallel._ray, "is_ray_enabled", return_value=True)
         self.patch(enb.parallel._ray, "cluster_cpu_count", return_value=8)
-        previous = enb.config.options.ram_gate
-        enb.config.options.ram_gate = True
-        self.addCleanup(setattr, enb.config.options, "ram_gate", previous)
+        previous = enb.tables._ram_budget.tuning.ram_gate
+        enb.tables._ram_budget.tuning.ram_gate = True
+        self.addCleanup(setattr, enb.tables._ram_budget.tuning, "ram_gate", previous)
         self.tracker = new_box(100, info=True)
         self.model = self.tracker.progress
         self.model.reporters = []

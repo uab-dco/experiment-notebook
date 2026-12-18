@@ -297,8 +297,9 @@ possible without running out of it, |enb| measures what each row needs and start
   machine (and within 97% of the cgroup memory limit, if any). A row always runs if it is the only one.
 - While no row of a kind and input size finished, only 2 such rows run at once (the number doubles every 30 seconds),
   and each is assumed to need at least what the running rows use on average.
-- `min_ram_scale` (1 by default) is a lower bound: a row counts for at least the size of its input times it
-  (`input_ram_scale` is its deprecated name).
+- `min_ram_scale` (a parameter of the table, 1 by default) is a lower bound until rows of the kind finish: a row counts
+  for at least the size of its input times it (`input_ram_scale` is its deprecated name). With ray, once rows finished it
+  is not used any more: what they measured decides.
 - Swapped memory counts as in use, both for the limit and for what each row needed. |enb| does not kill rows to free
   memory: a spike beyond the limit goes to swap (the containers of `enb run` may use all the swap of the host), and
   new rows wait.
@@ -313,8 +314,8 @@ and pass them on)::
 
     exp = MyExperiment(tasks=tasks, memory_limit="60%", min_ram_scale=2)
 
-When they are not given (or are ``None``), the `--memory_limit` and `--min_ram_scale` command-line
-options (or the entries of `enb.ini`) are used. Custom tables with a different notion of input can override
+When they are not given (or are ``None``), the `--memory_limit` command-line
+option (or its entry of `enb.ini`) is used, and 1 for `min_ram_scale`. Custom tables with a different notion of input can override
 `Table.row_input_bytes(index)`, the input size of a row in bytes, and `Table.row_ram_key(index)`, its kind. By
 default, if the index (or the first element of a tuple or list index, as in an |Experiment|) is an existing path, the
 size is that of the file it finally points to (symbolic links are dereferenced); otherwise it is 0, and what the rows
@@ -322,7 +323,7 @@ of that kind need is learned all the same.
 
 .. _ram_gate:
 
-Memory of the nodes of a cluster (`ram_gate`)
+Memory of the nodes of a cluster
 ---------------------------------------------
 
 With ray (:doc:`cluster_setup`), ray gives each node one row per CPU, whatever the memory they need. The head does
@@ -340,38 +341,23 @@ is low. Nothing is printed about this wait. The workers of a node coordinate, on
 - The waiting is not part of the time of a row. The jobs bars of the progress box count the rows that are computing,
   not those that wait.
 
-The floor is the `ram_gate_floor` option, a fraction of the RAM of the node. If it is not set, it is what the
-`memory_limit` leaves free: 10% with the default 90%. With a `memory_limit` of 100% or more, the RAM is not looked at (only
-``/dev/shm``), so that the swap can be used. `memory_limit` is that of the script (the head), as a percentage or fraction
-(a size is turned into a fraction of the RAM of the head), the same for all nodes::
+What you control is the **memory limit**: the `memory_limit` option (the same for all the computers), the `memory_limit`
+column of the cluster CSV (one computer's own, see :ref:`ram_floor`) and the F6 editor of the live screen, which starts
+from those values and changes them while the stage runs. A limit of 90% keeps 10% of the RAM of the node free for one more
+row to start there; with 100% or more the RAM is not looked at (only ``/dev/shm``), so that the swap can be used; 0 lets
+every row start as soon as it has a CPU (except in the computers with a `memory_limit` in the cluster CSV)::
 
-    enb run experiment.py --ssh_csv cluster.csv --ram_gate_floor 0.2
-    enb run experiment.py --ssh_csv cluster.csv --ram_gate False
+    enb run experiment.py --ssh_csv cluster.csv --memory_limit 85%
 
-`--ram_gate False` (or a `memory_limit` of 0, except in the computers with a `memory_limit` or `ram_floor` in the cluster CSV) lets every row start as soon
-as it has a CPU. Both can also be set in `enb.ini`.
-
-**Planning for a typical peak.** By default a row is expected to need the most that a finished row of its kind and
-input size needed, plus the growth that every running row is still expected to make. A few big rows (e.g., one peak of
-11 GB among rows that average 5 GB) make the gate hold back many others, so that part of the RAM stays unused. The
-`ram_gate_percentile` option (default 100) plans for a percentile of the peaks instead, e.g. 50 (the median) or 90::
-
-    enb run experiment.py --ssh_csv cluster.csv --ram_gate_percentile 80
-
-It is used for a kind and size once 10 rows of it finished (before that, the largest is used), and the peak of a running
-row no longer raises what the others of its kind are expected to need. A row that needs more than the percentile can push
-the machine into swap: the floor (`memory_limit`, `ram_floor`) only decides whether one more row starts.
-
-**Letting a row be killed instead.** With `ram_gate_evict` (default False), when the RAM available in a node falls under
-3% of it and another row runs there, the row that most exceeds what it was expected to need (else the youngest) is killed,
-with its worker and the programs it runs, never the only row of the node and at most one per 15 seconds. The head computes
-it again (as a lost row), planned for at least the memory that it had needed, until 20 rows of its kind and input size finish.
-With a low percentile it lets the rows use the RAM of the node, at the price of rows computed twice, which is little when
-the rows are short. In an `.ini` file of the project, or of a stage::
-
-    [enb.config.options]
-    ram_gate_percentile = 50
-    ram_gate_evict = True
+The rest is chosen by enb so that the limit is reached, and is not an option: once 10 rows of a kind and input size
+finished, a row is expected to need the median of their peaks (before that, the most that any of them needed, and at least
+the `min_ram_scale` of its table times its input, if the table sets one), and the peak of a running row does not raise
+what the others of its kind are expected to need. A row that needs more than that can push the node near its limit, so
+when the RAM available in a node falls under 3% of it and another row runs there, the row that most exceeds what it was
+expected to need (else the youngest) is killed, with its worker and the programs it runs, never the only row of the node and
+at most one per 15 seconds. The head computes it again (as a lost row), planned for at least the memory that it had needed,
+until 20 rows of its kind and input size finish. A few rows are therefore computed twice, which is little when the rows are
+short. With ``-vv``, a row that waits says every minute what it waits for.
 
 .. _ram_gate_warmup:
 
@@ -402,9 +388,9 @@ own floor, the head included::
 
 Here ``node1`` keeps 20% of its RAM free, and ``node2`` does what the options say.
 
-- A computer with a value is held back with that floor, whatever `memory_limit` (also 0) and `ram_gate_floor` say. The `memory_limit` column gives the same as `ram_floor` as
-  a percentage or fraction of the RAM of that computer (``85%`` is a `ram_floor` of 0.15; 100% or more, none).
-  `--ram_gate False` still turns everything off. With ``0``, only ``/dev/shm`` is looked at.
+- A computer with a value is held back with that floor, whatever the `memory_limit` option says (also 0). The `memory_limit` column gives the same as `ram_floor` as
+  a percentage or fraction of the RAM of that computer (``85%`` is a `ram_floor` of 0.15; 100% or more, none). With ``0``,
+  only ``/dev/shm`` is looked at. The F6 editor shows that value (``85%``) for the computer, and changing it there replaces it while the stage runs.
 - The floor is a fraction of the physical RAM of the computer, compared with what is available in it, whatever uses it.
   Inside a container that is still the RAM of the computer. The container of the head has a memory limit (95% of the
   RAM, unless `--engine-opts` sets another one), and the rows also stay below 97% of that limit, so that nothing is

@@ -187,7 +187,7 @@ Memory of the nodes
 +++++++++++++++++++
 
 The rows of a node wait while its memory is low, so that a computer with many CPUs and little RAM does not run out of
-it (see :ref:`ram_gate`, also for the ``ram_gate_floor`` and ``ram_gate`` options). The ``ram_floor`` column gives a
+it (see :ref:`ram_gate`). The ``ram_floor`` column gives a
 computer a margin of its own, e.g., a larger one for a head that is also in use for other things.
 
 Missing nodes

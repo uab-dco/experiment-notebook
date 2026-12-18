@@ -606,7 +606,7 @@ class TestMinRamScaleParameter(unittest.TestCase):
         enb.tables._ram_budget._deprecation_issued[0] = False
 
     def test_defaults_and_new_name(self):
-        self.assertEqual((0.9, options.min_ram_scale), enb.tables._ram_budget.validate_parameters(None, None))
+        self.assertEqual((0.9, enb.tables._ram_budget.tuning.min_ram_scale), enb.tables._ram_budget.validate_parameters(None, None))
         self.assertEqual((0.5, 7.0), enb.tables._ram_budget.validate_parameters(0.5, 7))
         self.assertFalse(enb.tables._ram_budget._deprecation_issued[0])
         with self.assertRaises(ValueError):
@@ -697,13 +697,13 @@ class TestParameters(unittest.TestCase):
             enb.tables._ram_budget.validate_parameters(0.8, -1)
 
     def test_options_give_the_defaults(self):
-        old = (options.ram_fraction, options.input_ram_scale)
+        old = (options.ram_fraction, enb.tables._ram_budget.tuning.input_ram_scale)
         try:
-            options.ram_fraction, options.input_ram_scale = 0.3, 4
+            options.ram_fraction, enb.tables._ram_budget.tuning.input_ram_scale = 0.3, 4
             self.assertEqual(enb.tables._ram_budget.validate_parameters(None, None), (0.3, 4.0))
             self.assertEqual(enb.tables._ram_budget.validate_parameters(0.5, None), (0.5, 4.0))
         finally:
-            options.ram_fraction, options.input_ram_scale = old
+            options.ram_fraction, enb.tables._ram_budget.tuning.input_ram_scale = old
 
     def test_available_ram_is_positive(self):
         self.assertGreater(enb.tables._ram_budget.available_ram_bytes(), 0)

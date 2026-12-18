@@ -82,25 +82,48 @@ ray_note_issued = [False]
 parse_memory_limit = enb._misc.parse_memory_limit
 
 
+class Tuning:
+    """How the rows are dispatched according to the memory of the machines, which is not part of the interface: what the
+    user controls are the memory limit and the CPU limit (the `memory_limit` and `cpu_limit` options, columns of the cluster
+    CSV, and the F5 and F6 editors of the live screen), and these values are chosen so that the memory limit is reached
+    without the user having to know about them. They are attributes so that tests can change them."""
+    #: Hold rows back, with ray, in the node where they run while its memory is low (see enb.tables._ram_gate)
+    ram_gate = True
+    #: The fraction of the RAM that stays available, if it is not what the memory limit leaves free (None)
+    ram_gate_floor = None
+    #: Once enough rows of a kind finished, a row is expected to need the median of their peaks, not the largest: the
+    #: memory limit is then reached, and eviction (below) is the safety net for the rows that need more
+    ram_gate_percentile = 50.0
+    #: A row is killed, and computed again, if its node is about to run out of RAM (see enb.tables._ram_gate)
+    ram_gate_evict = True
+    #: Lower bound of what a row needs, as a factor of its input, until rows of its kind finish (tables may set their own)
+    min_ram_scale = 1.0
+    #: The deprecated name of the `min_ram_scale` parameter of the tables, if it was set by the tests
+    input_ram_scale = None
+
+
+tuning = Tuning()
+
+
 def validate_parameters(ram_fraction: Any = None, min_ram_scale: float | None = None,
                         input_ram_scale: float | None = None, memory_limit: Any = None) -> tuple[float, float]:
     """Return (fraction of the RAM that rows may use, min_ram_scale). The limit is the first that is not None of
     `memory_limit`, `ram_fraction` (its former name), the `ram_fraction` option (also a former name) and the
     `memory_limit` option (90% by default); see :func:`parse_memory_limit`. 0 disables the limit, more than 1 lets the
-    swap be used. `min_ram_scale` is that of the option (1 by default) for None.
+    swap be used. `min_ram_scale` is 1 for None (see :class:`Tuning`).
 
     `input_ram_scale` is the deprecated name of `min_ram_scale`: it is used (and a warning is issued, once) if
-    min_ram_scale is not given, either as the parameter or as the `input_ram_scale` option."""
+    min_ram_scale is not given."""
     limit = default_memory_limit() if memory_limit is None and ram_fraction is None else \
         parse_memory_limit(memory_limit if memory_limit is not None else ram_fraction,
                            name="memory_limit" if memory_limit is not None else "ram_fraction")
-    deprecated = input_ram_scale if input_ram_scale is not None else options.input_ram_scale
+    deprecated = input_ram_scale if input_ram_scale is not None else tuning.input_ram_scale
     if deprecated is not None and not _deprecation_issued[0]:
         _deprecation_issued[0] = True
         enb.logger.warn("input_ram_scale is deprecated: it was renamed min_ram_scale, and it is only a lower bound "
                         "of the scale: enb raises it by itself if the rows use more RAM than that.")
     if min_ram_scale is None:
-        min_ram_scale = deprecated if deprecated is not None else options.min_ram_scale
+        min_ram_scale = deprecated if deprecated is not None else tuning.min_ram_scale
     elif input_ram_scale is not None and float(input_ram_scale) != float(min_ram_scale):
         raise ValueError(f"min_ram_scale={min_ram_scale} and its deprecated name input_ram_scale={input_ram_scale} "
                          "were both given with different values: use only min_ram_scale.")

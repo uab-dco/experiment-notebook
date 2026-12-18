@@ -55,7 +55,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
     from typing import Any
 
-#: With eviction (option `ram_gate_evict`): a row of the node is killed when less than this fraction of its RAM is available
+#: With eviction (`Tuning.ram_gate_evict`): a row of the node is killed when less than this fraction of its RAM is available
 EVICT_FLOOR_FRACTION = 0.03
 #: Seconds between the debug messages of a row that waits, saying what it waits for
 WAIT_LOG_SECONDS = 60.0
@@ -109,21 +109,20 @@ def patience(deferrals: int) -> float:
 
 def floor_fraction(ram_fraction: float) -> float | None:
     """The fraction of the RAM of a node that must stay available for one more row to start, for a table with this
-    `ram_fraction`: the `ram_gate_floor` option or, if it is None, what `ram_fraction` leaves free (nothing if it is 1
-    or more: the user wants the swap to be used). 0 means that the RAM is not looked at (only /dev/shm is).
-    None if rows are never held back: the `ram_gate` option is False, or `ram_fraction` is 0 (no limits)."""
-    if not options.ram_gate or not ram_fraction:
+    `ram_fraction`: what it leaves free (nothing if it is 1 or more: the user wants the swap to be used). 0 means that
+    the RAM is not looked at (only /dev/shm is). None if rows are never held back: `ram_fraction` is 0 (no limits)."""
+    tuning = _ram_budget.tuning
+    if not tuning.ram_gate or not ram_fraction:
         return None
-    if options.ram_gate_floor is not None:
-        return float(options.ram_gate_floor)
+    if tuning.ram_gate_floor is not None:
+        return float(tuning.ram_gate_floor)
     return max(0.0, 1.0 - ram_fraction)
 
 
 def machine_floors() -> dict[str, float]:
     """The floors of the machines that have their own (the `ram_floor` column of the cluster CSV): a dict node_ip ->
-    fraction of the RAM, empty if there are none or the `ram_gate` option is False. They do not depend on
-    `ram_fraction`, nor on the `ram_gate_floor` option."""
-    return enb.parallel._ray.cluster_ram_floors() if options.ram_gate else {}
+    fraction of the RAM, empty if there are none. They do not depend on `ram_fraction`."""
+    return enb.parallel._ray.cluster_ram_floors() if _ram_budget.tuning.ram_gate else {}
 
 
 def _request_in_this_node(request: dict[str, Any]) -> dict[str, Any] | None:

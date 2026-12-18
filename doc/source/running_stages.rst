@@ -182,7 +182,7 @@ starts as ``unlimited``; once set, the rows are planned within it, and going pas
 
 The new limits apply to the rows that start afterwards: rows that are running go on, and so do the few that were
 already waiting in the pool for a process. With a cluster, the head sends
-them to each node, where they hold the rows that wait in its gate (the ``ram_gate`` option, on by default). They apply
+them to each node, where they hold the rows that wait in its gate. They apply
 to the stage that is running only and are **not recorded**: the next stage and the next run start from the options
 and ``.ini`` files, which are the place to change what runs next time.
 

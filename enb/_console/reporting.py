@@ -516,7 +516,7 @@ class TableProgress:
 
     def _count_waiting_rows(self) -> int:
         """The rows waiting for memory in this machine and in the remote nodes of a ray cluster."""
-        if not enb.config.options.ram_gate or not enb.parallel._ray.is_ray_enabled():
+        if not enb.tables._ram_budget.tuning.ram_gate or not enb.parallel._ray.is_ray_enabled():
             return 0
         return enb.tables._ram_gate.waiting_count() \
             + sum(node.get("waiting") or 0 for node in self._nodes if not node.get("head"))

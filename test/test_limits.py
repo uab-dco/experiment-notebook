@@ -231,6 +231,21 @@ class TestEditorBounds(TestEditor):
         limits.set_limit("cpu", 2, limits.this_machine())
         self.assertEqual(2, enb._console.progress.machine_nodes(reporter)[0]["cpus"])
 
+    def test_the_memory_limit_of_a_machine_starts_from_its_cluster_csv_value(self):
+        usage = dict(ram_total=100, swap_total=100)
+        machines = [dict(name="a", usage=usage, ram_floor=0.1), dict(name="b", usage=usage, ram_floor=0.67),
+                    dict(name="c", usage=usage, ram_floor=None)]
+        with mock.patch.object(controls, "_memory_default", return_value=0.0):  # unlimited by the options
+            controls.open_editor("memory", machines)
+            self.assertEqual([0, 0.9, 0.33, 0], [t["current"] for t in controls.Editor.targets])
+            self.assertIn("90%", controls.editor_lines(80, 5)[2].plain)
+            self.assertIn("33%", controls.editor_lines(80, 5)[3].plain)
+            self.assertIn("unlimited", controls.editor_lines(80, 5)[4].plain)
+            # what the user sets for a machine is above the csv value
+            limits.set_limit("memory", 0.5, "a")
+            controls.open_editor("memory", machines)
+            self.assertEqual(0.5, controls.Editor.targets[1]["current"])
+
     def test_an_unlimited_memory_can_be_limited_and_unlimited_again(self):
         machines = [dict(name="a", usage=dict(ram_total=100, swap_total=0))]
         with mock.patch.object(controls, "_memory_default", return_value=0.0):
@@ -273,11 +288,11 @@ class TestEditorBounds(TestEditor):
     def test_the_editor_says_when_the_nodes_cannot_apply_the_limits(self):
         controls.open_editor("cpu", self.MACHINES)
         self.assertNotIn("ram_gate", controls.editor_lines(120, 3)[0].plain)
-        saved = enb.config.options.ram_gate
-        self.addCleanup(setattr, enb.config.options, "ram_gate", saved)
-        enb.config.options.ram_gate = False
+        saved = enb.tables._ram_budget.tuning.ram_gate
+        self.addCleanup(setattr, enb.tables._ram_budget.tuning, "ram_gate", saved)
+        enb.tables._ram_budget.tuning.ram_gate = False
         with mock.patch("enb.parallel._ray.is_ray_enabled", return_value=True):
-            self.assertIn("ram_gate is off", controls.editor_lines(120, 3)[0].plain)
+            self.assertIn("the RAM gate is off", controls.editor_lines(120, 3)[0].plain)
 
     def test_the_editor_replaces_the_log_also_outside_the_box(self):
         import io  # pylint: disable=import-outside-toplevel

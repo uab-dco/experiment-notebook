@@ -115,7 +115,11 @@ def open_editor(kind: str, machines: list[dict] | None = None) -> None:
                             current=default if everywhere is None else everywhere))
         for machine, maximum in zip(machines, maximums):
             own = limits.get("memory", machine["name"])
-            current = own if own is not None else (default if everywhere is None else everywhere)
+            # what the cluster CSV says of the machine (its memory_limit, kept as the fraction of RAM that stays free) is
+            # the limit that applies to it until it is changed here
+            from_csv = None if machine.get("ram_floor") is None else round(1.0 - float(machine["ram_floor"]), 4)
+            current = own if own is not None else (
+                from_csv if from_csv is not None else (default if everywhere is None else everywhere))
             targets.append(dict(name=machine["name"], node=machine["name"], maximum=maximum,
                                 current=min(current, maximum)))
     for target in targets:
@@ -179,10 +183,10 @@ def not_applied() -> str | None:
     """Why the limits would not apply to the stage that runs, or None: with ray, the nodes only hold the rows that wait in
     their gate, which the `ram_gate` option turns off."""
     try:
-        from enb.config import options  # pylint: disable=import-outside-toplevel
+        import enb.tables._ram_budget  # pylint: disable=import-outside-toplevel
         import enb.parallel._ray  # pylint: disable=import-outside-toplevel
-        if enb.parallel._ray.is_ray_enabled() and not options.ram_gate:
-            return "not applied in the nodes: ram_gate is off"
+        if enb.parallel._ray.is_ray_enabled() and not enb.tables._ram_budget.tuning.ram_gate:
+            return "not applied in the nodes: the RAM gate is off"
     except Exception:  # pylint: disable=broad-except
         pass
     return None
