@@ -238,6 +238,7 @@ import enb.tables._storage
 import enb.tables._fingerprints
 import enb.tables._live
 import enb.tables._ram_budget
+import enb.tables._ram_cache
 import enb.tables._ram_gate
 from enb.config import options
 from enb._misc import get_defining_class_name
@@ -2272,6 +2273,8 @@ class Table(metaclass=MetaTable):
         if floor is None and not machine_floors and not live:
             return [None] * len(indices)
         run = enb.tables._ram_gate.run_token()
+        if not enb.parallel._ray.is_parallel_process():
+            enb.tables._ram_cache.start(run)  # what the nodes learned in earlier runs (see enb run)
         # Which machine will compute a row is not known here: it takes the floor of its own (see admitted)
         common = dict(floor=floor, run=run, live=live, percentile=enb.tables._ram_budget.tuning.ram_gate_percentile,
                       evict=enb.tables._ram_budget.tuning.ram_gate_evict,

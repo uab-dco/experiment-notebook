@@ -688,9 +688,15 @@ class TestRunTokenOptions(unittest.TestCase):
             csv_path = os.path.join(tmp, "cluster.csv")
             with open(csv_path, "w") as csv_file:
                 csv_file.write("address,node_ip\nhead,192.0.2.1\nnode4,192.0.2.2\n")
-            with mock.patch.object(enb.parallel._cluster, "local_addresses", return_value=set(HEAD)):
+            with mock.patch.object(enb.parallel._cluster, "local_addresses", return_value=set(HEAD)), \
+                    mock.patch.object(enb, "user_config_dir", os.path.join(tmp, "config")):
                 remote_cluster, extra_args = enb._cli.project._create_cluster(csv_path, [], "podman", tmp, [], dry_run=False)
+                model_dir = os.path.join(enb._cli.project.project_run_dir(tmp), enb._cli.project.RAM_MODEL_DIR_NAME)
             try:
+                self.assertTrue(os.path.isdir(model_dir))  # kept with the container definition, which `enb clean` removes
+                self.assertIn(f"{model_dir}:{enb.tables._ram_cache.DIR_IN_CONTAINER}", " ".join(extra_args))
+                self.assertIn(f"{enb.tables._ram_cache.RAM_MODEL_DIR_VARIABLE}={enb.tables._ram_cache.DIR_IN_CONTAINER}",
+                              " ".join(extra_args))
                 token_file = os.path.join(remote_cluster.status_dir, enb.parallel._cluster.RAY_TOKEN_FILE_NAME)
                 with open(token_file) as token_text:
                     self.assertEqual(remote_cluster.token, token_text.read())

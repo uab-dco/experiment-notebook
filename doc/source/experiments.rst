@@ -359,6 +359,16 @@ at most one per 15 seconds. The head computes it again (as a lost row), planned 
 until 20 rows of its kind and input size finish. A few rows are therefore computed twice, which is little when the rows are
 short. With ``-vv``, a row that waits says every minute what it waits for.
 
+A row whose worker or machine dies (killed for using too much RAM, evicted, or a node that is lost) is not done: the head
+starts it again at once, up to 3 times in a row (then it is reported lost when the rows of the table are collected, as
+any lost row), does not count it in the rows that are done and writes a warning for each.
+
+What the nodes learn is kept for the next run: ``enb run`` gives the head container a folder next to the container
+definition of the project (``~/.config/enb/run/<project>/ram_model``, which `enb clean` removes with it). Every 30
+seconds, and when the run ends, the head saves there what the nodes learned (the peaks of the finished rows and their
+number), and gives it to every node that joins, so that a restart does not begin with the few rows at a time of
+:ref:`ram_gate_warmup` for rows that are known. Delete that folder, or run `enb clean`, to forget it.
+
 .. _ram_gate_warmup:
 
 **The first rows.** What a row uses when it starts says little about what it will need: many allocate their memory long

@@ -35,6 +35,7 @@ import urllib.request
 
 import enb
 import enb.parallel._cluster
+import enb.tables._ram_cache
 from enb._cli import _runbox
 from enb._console.plan import plan_variables, timing_variables
 
@@ -90,6 +91,10 @@ STAGE_RE = re.compile(r"^(s|stage)(\d+(?:\.\d+)?)_.+\.py$")
 #: "1.5", "0-2", "s0-2". A bare integer endpoint selects/extends to its whole stage group (e.g. "0" is every
 #: s0*, including both s0_foo.py and s0.5_bar.py); a decimal endpoint is an exact boundary.
 STAGE_SELECTOR_RE = re.compile(r"^(?:stage|s)?(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?$")
+
+#: Folder of the container definition of the project where `enb run` keeps what the nodes learn of the RAM of the rows
+RAM_MODEL_DIR_NAME = "ram_model"
+
 
 def project_run_dir(project_dir: str) -> str:
     """Return the folder with the container definition of the project, outside of it: <enb.user_config_dir>/run/
@@ -1334,6 +1339,9 @@ def _create_cluster(cluster_csv: str, script_args: Sequence[str], engine: str, p
         remote_cluster.status_dir = tempfile.mkdtemp(prefix="enb_cluster_")
         atexit.register(shutil.rmtree, remote_cluster.status_dir, ignore_errors=True)
         remote_cluster.write_head_token()
+    ram_model_dir = os.path.join(project_run_dir(project_dir), RAM_MODEL_DIR_NAME)
+    if not dry_run:
+        os.makedirs(ram_model_dir, exist_ok=True)
     filters = enb.parallel._cluster.filters_json(nodes)
     extra_args = (["-e", f"{enb.parallel._ray.CLUSTER_FILTERS_VARIABLE}={filters}"] if filters else [])
     if definition.head.cpu_limit:
@@ -1347,6 +1355,9 @@ def _create_cluster(cluster_csv: str, script_args: Sequence[str], engine: str, p
                   "-e", f"{enb.parallel._ray.CLUSTER_NODES_FILE_VARIABLE}="
                         f"{enb.parallel._cluster.STATUS_DIR_IN_CONTAINER}/{enb.parallel._cluster.NODES_FILE_NAME}",
                   "-v", f"{remote_cluster.status_dir}:{enb.parallel._cluster.STATUS_DIR_IN_CONTAINER}",
+                  # What the nodes learn of the RAM that rows need is kept with the container definition (`enb clean` removes it)
+                  "-v", f"{ram_model_dir}:{enb.tables._ram_cache.DIR_IN_CONTAINER}",
+                  "-e", f"{enb.tables._ram_cache.RAM_MODEL_DIR_VARIABLE}={enb.tables._ram_cache.DIR_IN_CONTAINER}",
                   *remote_cluster.head_options(),
                   "-v", f"{cluster_csv}:{cluster_csv}:ro"]
     return remote_cluster, extra_args

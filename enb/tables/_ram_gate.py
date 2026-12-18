@@ -294,6 +294,16 @@ def _read_json(path: str) -> dict[str, Any]:
         return {}
 
 
+def remove_old_weights(folder: str) -> None:
+    """Remove from the gate `folder` the models of runs that ended long ago."""
+    with contextlib.suppress(OSError):
+        for name in os.listdir(folder):
+            path = os.path.join(folder, name)
+            with contextlib.suppress(OSError):
+                if name.startswith("weights-") and time.time() - os.path.getmtime(path) > OLD_WEIGHTS_SECONDS:
+                    os.remove(path)
+
+
 def _weights_path(folder: str, run: str) -> str:
     return os.path.join(folder, f"weights-{run}.json")
 
@@ -586,11 +596,7 @@ class Ticket:
             _save_model(self.folder, run, model)
 
     def _remove_old_weights(self) -> None:
-        for name in os.listdir(self.folder):
-            path = os.path.join(self.folder, name)
-            with contextlib.suppress(OSError):
-                if name.startswith("weights-") and time.time() - os.path.getmtime(path) > OLD_WEIGHTS_SECONDS:
-                    os.remove(path)
+        remove_old_weights(self.folder)
 
     @contextlib.contextmanager
     def suspended(self) -> Iterator[None]:
