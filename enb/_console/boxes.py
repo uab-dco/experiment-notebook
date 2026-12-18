@@ -522,10 +522,15 @@ class _MachineLines:
                 line.append(f"{(str(node['cpus']) + ' CPUs') if node.get('cpus') else '':>{cpus_width}}",
                             style=ConsoleReporter.style_text_unit)
             if state != "joined":
+                # what the machine is doing (joining, building...) is centered in what the line has left, where its bars will be
                 since = node.get("since")
-                line.append(f"  {state}", style=NODE_DOT_STYLES.get(state, ""))
+                label = rich.text.Text(state, style=NODE_DOT_STYLES.get(state, ""), no_wrap=True)
                 if since is not None:
-                    line.append(f" {_short_wait(max(0, time.time() - since))}", style=STAGE_TIME_STYLE)
+                    label.append(f" {_short_wait(max(0, time.time() - since))}", style=STAGE_TIME_STYLE)
+                room = max(0, options.max_width - line.cell_len - 1)
+                left = max(1, (room - label.cell_len) // 2)
+                line.append(" " * left)
+                line.append_text(label)
             elif has_bars:
                 room = options.max_width - line.cell_len
                 if room >= 6:

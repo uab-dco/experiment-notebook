@@ -445,3 +445,20 @@ class TestFinishedTables(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMachineStateCentered(unittest.TestCase):
+    def test_the_state_of_a_machine_that_is_not_in_yet_is_centered_in_what_its_line_has_left(self):
+        import io  # pylint: disable=import-outside-toplevel
+        import rich.console  # pylint: disable=import-outside-toplevel
+        nodes = [dict(name="alpha", head=True, state="joined"), dict(name="beta", cpus=8, state="joining"),
+                 dict(name="gamma", state="building")]
+        console = rich.console.Console(width=60, file=io.StringIO(), color_system=None)
+        console.print(boxes._machines(nodes))
+        lines = console.file.getvalue().splitlines()
+        room_start = 2 + len("alpha") + 2 + len("8 CPUs")  # the dot, the name, and the CPUs
+        for line, state in ((lines[1], "joining"), (lines[2], "building")):
+            label = len(line.rstrip()) - line.index(state)
+            before = line.index(state) - room_start
+            after = (60 - 1 - room_start) - before - label
+            self.assertLessEqual(abs(before - after), 1, line)
