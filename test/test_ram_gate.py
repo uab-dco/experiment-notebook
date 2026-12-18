@@ -287,6 +287,21 @@ class TestPercentile(GateCase):
                                delta=0.01 * GB)
 
 
+class TestWhyARowWaits(GateCase):
+    def test_the_debug_log_says_what_holds_a_row(self):
+        for footprint in [GB] * 11 + [12 * GB]:
+            self.learn(footprint)
+        self.available = 10 * GB
+        running = self.ticket(percentile=100.0)
+        self.assertIsNone(running.try_admit())
+        waiting = self.ticket(percentile=100.0)
+        self.assertEqual("memory", waiting.try_admit())
+        self.assertIn("expected to need 13.2 GiB", waiting.waiting_for)
+        self.assertIn("over the", waiting.waiting_for)
+        for ticket in (waiting, running):
+            ticket.release()
+
+
 class TestEviction(GateCase):
     """With `evict`, when the node is about to run out of RAM the row that most exceeds what it was expected to need is
     killed (here: recorded), and rows like it are expected to need what it had needed."""

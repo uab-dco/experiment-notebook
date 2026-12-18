@@ -39,6 +39,7 @@ import json
 import math
 import os
 import random
+import socket
 import stat
 import sys
 import tempfile
@@ -56,6 +57,8 @@ if TYPE_CHECKING:
 
 #: With eviction (option `ram_gate_evict`): a row of the node is killed when less than this fraction of its RAM is available
 EVICT_FLOOR_FRACTION = 0.03
+#: Seconds between the debug messages of a row that waits, saying what it waits for
+WAIT_LOG_SECONDS = 60.0
 #: Seconds after an eviction without another one in the node, so that the memory that it frees is seen
 EVICT_COOLDOWN_SECONDS = 15.0
 #: A row that started less than this ago (seconds) may not have allocated its memory yet
@@ -381,6 +384,8 @@ class Ticket:
         self.footprint, self.first = None, False
         self._started = 0.0
         self._peak = 0
+        #: Why the row does not start now, in words (for the debug log)
+        self.waiting_for = ""
         #: The peak when the memory of the row last grew (see GROWTH_BYTES), and when that was
         self._mark, self._grew = 0, 0.0
         #: Held while the file of the row is changed: the thread that measures the row writes in it too
@@ -424,6 +429,7 @@ class Ticket:
         """Why the row cannot start while these others run in the node, or None if it can."""
         shm = _shm_usage()
         if shm is not None and shm[0] < SHM_FLOOR_FRACTION * shm[1]:
+            self.waiting_for = "the free space of /dev/shm is low"
             return "memory"
         floor = self.request["floor"]
         # What the user changed while the stage runs (see enb.parallel._limits) for this node: at most that many rows run at
@@ -431,6 +437,7 @@ class Ticket:
         live = enb.parallel._limits.read_in_node(self.folder, self.request["run"]) if self.request.get("live") \
             else {}
         if live.get("cpu") is not None and len(running) >= max(1, int(live["cpu"])):
+            self.waiting_for = f"the CPU limit of the node ({int(live['cpu'])}) is reached"
             return "turn"
         if live.get("memory") is not None:
             floor = max(0.0, 1.0 - float(live["memory"]))
@@ -475,10 +482,12 @@ class Ticket:
             # What a row of a kind not measured yet needs is not known until it is seen: one at a time. (Those of
             # measured kinds do not hold the others: what they need is kept free for them, see below)
             if any(not measured and now - row["started"] < SETTLE_SECONDS for row, _, measured in rows):
+                self.waiting_for = f"a row of a kind not measured yet started less than {SETTLE_SECONDS:g} s ago"
                 return "turn"
             run, kind = self.request["run"], self.request["kind"]
             if not _warmed_up(self.request, known, models[run].finished.get(kind, 0),
                               [(row, measured) for row, _, measured in rows], now):
+                self.waiting_for = f"too few rows are known for more to start ({len(running)} run: ramp-up rule)"
                 return "turn"
             # What this row and the running ones have not allocated yet. The margin of the estimates is for this row
             # only: a running one that reached what its kind needed has nothing more to take
@@ -490,6 +499,9 @@ class Ticket:
             available, total = _node_memory()
             headroom = available - floor * total
         if expected > headroom:
+            self.waiting_for = (f"it is expected to need {needed / 2 ** 30:.1f} GiB and the {len(running)} running rows "
+                                f"{(expected - needed) / 2 ** 30:.1f} GiB more, over the {max(0.0, headroom) / 2 ** 30:.1f} GiB "
+                                f"that may be used (floor {floor:.0%} of the RAM kept free)")
             return "memory"
         return None
 
@@ -605,7 +617,12 @@ def _wait_for_turn(request: dict[str, Any]) -> Ticket:
     try:
         longest = request.get("patience")
         deadline = None if longest is None else time.monotonic() + longest
+        logged = None
         while ticket.try_admit() is not None:
+            now = time.monotonic()
+            if logged is None or now - logged >= WAIT_LOG_SECONDS:
+                logged = now
+                enb.logger.debug(f"A row of {request['kind']} waits in {socket.gethostname()}: {ticket.waiting_for}")
             if deadline is not None and time.monotonic() >= deadline:
                 node = enb.parallel._ray.worker_node()
                 raise RowDeferred(node[0] if node else None)

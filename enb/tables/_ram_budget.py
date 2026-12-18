@@ -505,8 +505,11 @@ class MemoryModel:
     def estimate(self, key: Hashable, size: float, min_scale: float = 1.0, percentile: float = 100.0) -> float:
         """RAM in bytes that a row of the given key and input size is expected to need, at least `min_scale * size`. By
         default it is the most that finished rows of that size needed; with a `percentile` below 100 it is the footprint
-        that that percent of them needed at most (once MIN_PERCENTILE_SAMPLES finished)."""
+        that that percent of them needed at most (once MIN_PERCENTILE_SAMPLES finished), and then `min_scale` no longer
+        applies: it only stands for what is not measured yet."""
         floor = size * min_scale
+        if percentile < 100 and len(self.samples.get(key, {}).get(self._size_class(size), ())) >= MIN_PERCENTILE_SAMPLES:
+            floor = 0.0  # a typical footprint was asked for and enough rows measured it: what they needed decides
         fit = self._fit(key, percentile)
         if fit is None:
             # Nothing finished: assume the input is expanded, if it is big enough for that to matter

@@ -364,6 +364,18 @@ class TestPercentileEstimate(unittest.TestCase):
         self.assertAlmostEqual(1.1 * 10.5 * GB, model.estimate("k", MB, percentile=50), delta=0.01 * GB)
         self.assertAlmostEqual(1.1 * 18.1 * GB, model.estimate("k", MB, percentile=90), delta=0.01 * GB)
 
+    def test_the_minimum_scale_stands_for_what_is_not_measured_and_no_longer_applies_to_a_percentile_once_measured(self):
+        model = enb.tables._ram_budget.MemoryModel()
+        for footprint in range(1, 21):
+            model.observe("k", GB, footprint * GB / 2)  # 0.5 to 10 GB for an input of 1 GB
+        self.assertAlmostEqual(16 * GB, model.estimate("k", GB, min_scale=16.0), delta=0.01 * GB)  # the largest: the floor holds
+        self.assertAlmostEqual(16 * GB, model.estimate("k", GB, min_scale=16.0, percentile=100), delta=0.01 * GB)
+        self.assertAlmostEqual(1.1 * 5.25 * GB, model.estimate("k", GB, min_scale=16.0, percentile=50), delta=0.01 * GB)
+        few = enb.tables._ram_budget.MemoryModel()
+        for footprint in range(1, 6):
+            few.observe("k", GB, footprint * GB / 2)
+        self.assertAlmostEqual(16 * GB, few.estimate("k", GB, min_scale=16.0, percentile=50), delta=0.01 * GB)
+
     def test_with_few_rows_the_largest_is_used(self):
         model = enb.tables._ram_budget.MemoryModel()
         for footprint in range(1, 6):
