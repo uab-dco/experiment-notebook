@@ -55,7 +55,6 @@ MIN_COLUMN_WIDTH = 6
 #: Narrowest column of the node names in the box of the settings, and widest one
 NODE_NAME_WIDTH, MAX_NODE_NAME_WIDTH = 13, 28
 #: Longest text of the datasets filter of a node in the box
-MAX_FILTER_WIDTH = 40
 
 
 class Box:
@@ -142,46 +141,16 @@ def _title(text: str) -> rich.text.Text:
 # ---------------------------------------------------------------------------------------------------------------------
 # The box of the settings
 
-def split_alternatives(pattern: str) -> list[str]:
-    """The alternatives of a regular expression: what `|` separates outside parentheses and brackets."""
-    parts, current, depth, in_class, escaped = [], "", 0, False, False
-    for char in pattern:
-        if escaped:
-            escaped = False
-        elif char == "\\":
-            escaped = True
-        elif in_class:
-            in_class = char != "]"
-        elif char == "[":
-            in_class = True
-        elif char in "()":
-            depth += 1 if char == "(" else -1
-        elif char == "|" and not depth:
-            parts.append(current)
-            current = ""
-            continue
-        current += char
-    return parts + [current]
-
-
 def describe_filter(pattern: str | None) -> str:
-    """Short text of the datasets filter of a node (see enb.parallel._ray.normalized_pattern)."""
+    """Short text of the datasets filter of a node (see enb.parallel._ray.normalized_pattern): the names of its cohorts or
+    of its named regular expression, never the expression itself (`custom filter` if it has no name)."""
     if pattern in (None, "", ".*"):
         return "all datasets"
     cohorts = enb.parallel._ray.filter_cohorts(pattern)
     if cohorts is not None:
         return f"{len(cohorts)} cohorts" if len(cohorts) > 3 else \
             f"cohort{'s' if len(cohorts) > 1 else ''} {', '.join(cohorts)}"
-    alternatives = split_alternatives(pattern)
-    if len(alternatives) > 1:
-        return f"{len(alternatives)} dataset groups"
-    # A pattern like ^(?!original/).*(a|b|c): the names between the parentheses are what it selects
-    named = [m for m in re.findall(r"\(([^()?][^()]*\|[^()]*)\)", pattern)]
-    if named:
-        names = named[-1].split("|")
-        shown = ", ".join(names[:3]) + (f", … ({len(names)})" if len(names) > 3 else "")
-        return f"only {shown}"
-    return f"only {pattern}" if len(pattern) <= MAX_FILTER_WIDTH else f"only {pattern[:MAX_FILTER_WIDTH - 1]}…"
+    return enb.parallel._ray.filter_name(pattern) or "custom filter"
 
 
 def _stage_name(settings: Mapping[str, Any]) -> str:
@@ -212,26 +181,45 @@ def dataset_text(counts: Mapping[str, int | None], size: int | None, cohorts: st
     return text if size is None else f"{text} · {format_bytes(size)}"
 
 
+def table_dataset_text(atable: object) -> str | None:
+    """The dataset of a table as its box shows it: `scenes,masks · 3,120 samples · 4.2 GB` (the names of its cohorts, or `all`; the
+    number and size of their samples). None if the table has no dataset (it computes its own inputs). The sizes are looked
+    up once per dataset."""
+    dataset = getattr(atable, "dataset", None)
+    if dataset is None:
+        return None
+    key = id(dataset)
+    if key not in _DATASET_TEXTS:
+        from .settings import _sizes  # pylint: disable=import-outside-toplevel
+        try:
+            if hasattr(dataset, "active_cohorts"):  # an enb.Dataset: the cohorts that --cohort leaves
+                cohorts = dataset.active_cohorts()
+                names = ",".join(cohort.name for cohort in cohorts) if dataset.has_cohorts else "all"
+            elif hasattr(dataset, "abspaths") and hasattr(dataset, "name"):  # one cohort of it
+                cohorts, names = [dataset], dataset.name
+            else:
+                cohorts = None
+            if cohorts is None:
+                _DATASET_TEXTS[key] = None
+            else:
+                counts = {cohort.name: len(cohort.abspaths()) for cohort in cohorts}
+                size = _sizes(path for cohort in cohorts for path in cohort.abspaths())
+                _DATASET_TEXTS[key] = dataset_text(counts, size, names)
+        except Exception:  # pylint: disable=broad-except
+            _DATASET_TEXTS[key] = None
+    return _DATASET_TEXTS[key]
+
+
+#: What `table_dataset_text` found, by dataset (it is not looked at again, e.g., each time that the box is drawn)
+_DATASET_TEXTS: dict[int, str | None] = {}
+
+
 def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
-    """The (label, text) rows of the settings: only the standard ones: the dataset(s) that the run uses (the folder, the
-    cohorts that are chosen, and the number and size of their samples), the limits of the CPUs and of the memory
-    (those that the user changed while the stage runs replace the options), and the options of the run that are not the default (the plots and analysis
+    """The (label, text) rows of the settings: only the options of the run that are not the default. The dataset is in
+    the box of the table that uses it, and the limits of the CPUs and of the memory in the machines (the plots and analysis
     folders are those of the script, and how often the results are saved is in the progress boxes)."""
-    computing, run = settings["computing"], settings["run"]
+    run = settings["run"]
     rows = []
-    sizes, cohorts = settings.get("dataset_sizes") or {}, settings.get("dataset_cohorts") or {}
-    for position, (root, counts) in enumerate((settings.get("datasets") or {}).items()):
-        rows.append(("dataset" if not position else "",
-                     f"{root} · {dataset_text(counts, sizes.get(root), cohorts.get(root, 'all'))}"))
-    cpus, memory = computing["cpu_limit"], computing["memory_limit"]
-    # what the user changed while the stage runs (see enb.parallel._limits) replaces the options, and tells if some machines differ
-    chosen_cpus, chosen_memory = enb.parallel._limits.get("cpu"), enb.parallel._limits.get("memory")
-    cpus = cpus if chosen_cpus is None else chosen_cpus
-    memory = memory if chosen_memory is None else f"{chosen_memory:.0%}"
-    own = enb.parallel._limits.Limits.nodes
-    differ = {kind: any(limits.get(kind) is not None for limits in own.values()) for kind in ("cpu", "memory")}
-    rows.append(("cpu limit", ("all CPUs" if cpus == "all" else f"{cpus} CPUs") + (" · some machines differ" if differ["cpu"] else "")))
-    rows.append(("mem limit", memory_text(memory) + (" · some machines differ" if differ["memory"] else "")))
     parts = []
     if run["cohort"] != "all":
         parts.append(f"cohort {run['cohort']}")
@@ -652,7 +640,7 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
     if path:
         title.append(" @ ")
         title.append(str(path), style="bold")
-    sections = [(rich.text.Text(""), grid)]  # the settings need no subtitle
+    sections = [(rich.text.Text(""), grid)] if grid.row_count else []  # the settings need no subtitle
     nodes = data.get("nodes") or []
     note = data.get("cluster_note")  # what the run waits for from the cluster, before its machines are joined
     if len(nodes) > 1 or (nodes and any(node.get("bars") is not None for node in nodes)) or note is not None:

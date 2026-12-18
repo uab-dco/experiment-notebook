@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -24,10 +25,7 @@ STAGE = "s3.4_performance_runs_landsat"
 
 MOCKUP = """\
 ╭─ enb @ /data/paper123_exp ───────────────────────────────────────╮
-│ dataset    /data/paper123_datasets · all files                   │
-│ cpu limit  20 CPUs                                               │
-│ mem limit  unlimited                                             │
-╰──────────────────────────────────────────────────────────────────╯"""
+╰──────────────────────────────────────────────────────────────────╯"""  # the dataset and the limits are not here
 
 
 FILTERS = [dict(node_ip="192.0.2.11", pattern="a|b|c|d|e|f|g"), dict(node_ip="192.0.2.14", pattern="h|i|j|k|l|m")]
@@ -97,7 +95,7 @@ class TestStartupBox(unittest.TestCase):
         settings = settings_data(computing=dict(cpu_limit=20, memory_limit="off", cluster="none"))
         text = boxes.box_text(dict(kind="startup", settings=settings, nodes=[]))
         self.assertNotIn("cluster", text)
-        self.assertEqual([80] * 5, [len(line) for line in text.split("\n")])
+        self.assertEqual([80] * 2, [len(line) for line in text.split("\n")])
         self.assertNotIn("\x1b", text)
 
     def test_only_the_standard_settings_are_shown_and_what_is_not_the_default(self):
@@ -128,8 +126,8 @@ class TestRunBox(unittest.TestCase):
     def test_the_machines_as_configured_and_the_note_of_the_one_that_did_not_answer(self):
         text = self.box(width=80)
         self.assertRegex(text, r"head-host +head +all CPUs +memory limit 90% +all datasets")
-        self.assertRegex(text, r"192\.0\.2\.11 +node +8 CPUs +memory limit 80% +5 dataset groups")
-        self.assertRegex(text, r"192\.0\.2\.14 +node +all CPUs +3 dataset groups")
+        self.assertRegex(text, r"192\.0\.2\.11 +node +8 CPUs +memory limit 80% +custom filter")
+        self.assertRegex(text, r"192\.0\.2\.14 +node +all CPUs +custom filter")
         self.assertIn("does not answer (No route): tried again later", text)
         self.assertIn("cluster · 3 machines", text)
         for stale in ("joined", "joining", "down", "building"):
@@ -150,10 +148,8 @@ class TestRunBox(unittest.TestCase):
         with with_filters():
             nodes = reporting.merge_nodes(ray_snapshot(), node_states())
         self.assertEqual([".*", "a|b|c|d|e|f|g", "h|i|j|k|l|m"], [node["datasets"] for node in nodes])
-        for pattern, shown in ((".*", "all datasets"), (None, "all datasets"), ("mhdc", "only mhdc"),
-                               ("raw/(a|b)", "only a, b"), ("x[|]y|z", "2 dataset groups"),
-                               ("^(?!original/).*(mhdc|aviris|sparks|s2|hypso1|landsat7)", "only mhdc, aviris, sparks, … (6)"),
-                               ("^" + "x" * 60, "only " + "^" + "x" * 38 + "…"),
+        for pattern, shown in ((".*", "all datasets"), (None, "all datasets"), ("mhdc", "custom filter"),
+                               ("raw/(a|b)", "custom filter"), ("lowres=^raw/low", "lowres"),
                                ("cohort:scenes", "cohort scenes"), ("cohort:a|b", "cohorts a, b"),
                                ("cohort:a|b|c|d", "4 cohorts")):
             self.assertEqual(shown, boxes.describe_filter(pattern), pattern)
@@ -298,9 +294,9 @@ class TestScripts(unittest.TestCase):
     def test_the_box_comes_once_before_the_progress_with_v(self):
         for flags in (["-v"], ["-vv"]):
             output = self.run_script(*flags)
-            self.assertEqual(1, output.count("│ cpu limit "), output)
-            self.assertLess(output.index("│ cpu limit "), output.index("╭─ Squares"), output)
-            box = output[output.rindex("╭", 0, output.index("│ cpu limit ")):]
+            self.assertEqual(1, output.count("╭─ enb @ "), output)
+            self.assertLess(output.index("╭─ enb @ "), output.index("╭─ Squares"), output)
+            box = output[output.index("╭─ enb @ "):]
             box = box[:box.index("╯")]
             self.assertNotIn("\x1b", box)  # not a terminal: no colors
             self.assertIn("╭─ enb @ ", box)
@@ -313,7 +309,7 @@ class TestScripts(unittest.TestCase):
 
     def test_no_boxes_without_v(self):
         output = self.run_script()
-        self.assertNotIn("│ cpu limit ", output)
+        self.assertNotIn("╭─ enb @ ", output)
         self.assertNotIn("╭─ Squares ─", output)
 
 
@@ -360,19 +356,32 @@ class TestStageSummary(unittest.TestCase):
         self.assertAlmostEqual(1.0, final["speed"])
 
 
-class TestDatasetRow(unittest.TestCase):
-    def test_the_chosen_dataset_is_in_the_configuration(self):
-        settings = settings_data(datasets={"/data/a": {"scenes": 2, "masks": 1}, "/data/b": {"all files": None}})
-        text = boxes.box_text(dict(kind="startup", settings=settings, nodes=[]), width=100)
-        self.assertIn("dataset    /data/a · all · 3 samples", text)
-        self.assertRegex(text, r"\n│            /data/b · all files")
-        self.assertLess(text.index("/data/a"), text.index("cpu limit"))
-        self.assertNotIn("Configuration", text)  # the settings need no subtitle
-        self.assertNotIn("save", text)  # how often is in the progress boxes
-        sized = settings_data(datasets={"/data/a": {"scenes": 2, "masks": 1}}, dataset_sizes={"/data/a": 4_200_000_000},
-                              dataset_cohorts={"/data/a": "scenes"})
-        self.assertIn("dataset    /data/a · scenes · 3 samples · 4 GB",
-                      boxes.box_text(dict(kind="startup", settings=sized, nodes=[]), width=100))
+class TestDatasetOfTheTable(unittest.TestCase):
+    """The dataset, its cohorts, samples and size are in the box of the table that uses it, not in the box above."""
+
+    def make(self, cohorts=None):
+        import enb.datasets.dataset as datasets  # pylint: disable=import-outside-toplevel
+        folder = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, folder, True)
+        for name, size in (("a/1.raw", 1000), ("a/2.raw", 2000), ("b/3.raw", 500)):
+            os.makedirs(os.path.join(folder, os.path.dirname(name)), exist_ok=True)
+            with open(os.path.join(folder, name), "wb") as raw:
+                raw.write(b"x" * size)
+        return datasets.Dataset(folder, cohorts=cohorts)
+
+    def test_a_dataset_with_cohorts_and_one_cohort_of_it(self):
+        boxes._DATASET_TEXTS.clear()
+        dataset = self.make({"scenes": "a/*.raw", "masks": "b/*.raw"})
+        table = types.SimpleNamespace(dataset=dataset)
+        self.assertEqual("scenes,masks · 3 samples · 4 kB", boxes.table_dataset_text(table))
+        table = types.SimpleNamespace(dataset=dataset["scenes"])
+        self.assertEqual("scenes · 2 samples · 3 kB", boxes.table_dataset_text(table))
+
+    def test_a_dataset_without_cohorts_is_all_and_a_table_without_dataset_has_no_row(self):
+        boxes._DATASET_TEXTS.clear()
+        self.assertEqual("all · 3 samples · 4 kB", boxes.table_dataset_text(types.SimpleNamespace(dataset=self.make())))
+        self.assertIsNone(boxes.table_dataset_text(types.SimpleNamespace(dataset=None)))
+        self.assertIsNone(boxes.table_dataset_text(types.SimpleNamespace()))
 
 
 class TestTitleStyle(unittest.TestCase):

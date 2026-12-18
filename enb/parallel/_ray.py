@@ -316,9 +316,39 @@ def filter_cohorts(pattern: str) -> list[str] | None:
     return [name.strip().removeprefix(COHORT_PREFIX).strip() for name in pattern.split("|")]
 
 
+#: A regular expression of a node filter can start with its name and an equal sign, e.g. `lowres=^raw/lowres`: the name is
+#: what the boxes show of it (not the expression)
+NAMED_FILTER = re.compile(r"^([A-Za-z_][\w-]*)=(.+)$", re.DOTALL)
+
+
+def filter_name(pattern: str | None) -> str | None:
+    """The name of a node filter that is a named regular expression (`name=expression`), or None."""
+    match = NAMED_FILTER.match((pattern or "").strip())
+    return match.group(1) if match else None
+
+
+def filter_regex(pattern: str | None) -> str:
+    """The regular expression of a node filter that is not a `cohort:` filter, without its name if it has one."""
+    pattern = (pattern or "").strip()
+    match = NAMED_FILTER.match(pattern)
+    return match.group(2) if match else pattern
+
+
+def filter_label(pattern: str | None) -> str:
+    """The name that the boxes show for the dataset entries that a node runs: `all`, the names of its cohorts, the name of
+    its regular expression, or `custom` if it has none (the expression itself is never shown)."""
+    pattern = normalized_pattern(pattern)
+    if pattern == ".*":
+        return "all"
+    names = filter_cohorts(pattern)
+    if names is not None:
+        return ",".join(names)
+    return filter_name(pattern) or "custom"
+
+
 def normalized_pattern(pattern: str | None) -> str:
     """Return the node filter: empty or a lone `*` mean every dataset entry (`.*`); otherwise a `cohort:` filter or a
-    regular expression. Raise ValueError if it is neither."""
+    regular expression, which may have a name (`name=expression`). Raise ValueError if it is neither."""
     pattern = (pattern or "").strip()
     if pattern in ("", "*"):
         return ".*"
@@ -332,7 +362,7 @@ def normalized_pattern(pattern: str | None) -> str:
         raise ValueError(f"The datasets filter of a cluster node cannot mix cohorts and a regular expression: "
                          f"{pattern!r} (write, e.g., cohort:scenes|masks, or only the regular expression).")
     try:
-        re.compile(pattern)
+        re.compile(filter_regex(pattern))
     except re.error as ex:
         raise ValueError(f"Invalid regular expression {pattern!r} in the datasets filter of a cluster node: "
                          f"{ex}") from ex
@@ -388,7 +418,7 @@ def path_matches(relative_path: str, pattern: str | None) -> bool:
     """True if the regular expression (searched, not anchored) matches the path of the dataset entry relative to the
     base dataset dir, with '/' as separator, e.g. `raw/cohort2/landsat8_biome/scene.raw`. Alternatives can be joined with
     `|`, e.g. `mhdc|aviris_moffett`."""
-    return re.search(normalized_pattern(pattern), relative_path) is not None
+    return re.search(filter_regex(normalized_pattern(pattern)), relative_path) is not None
 
 
 #: (cohort name, number of datasets declared) -> real paths of the files of the cohort

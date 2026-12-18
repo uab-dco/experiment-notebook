@@ -194,18 +194,6 @@ class TestWhatTheBoxShows(LimitsCase):
         self.assertEqual({}, reporting.reserved_for_fraction(2.0, 100, 50))
         self.assertEqual({}, reporting.reserved_for_fraction(0, 100, 50))
 
-    def test_the_settings_rows_show_the_limits_set_while_the_stage_runs(self):
-        import enb._console.boxes as boxes  # pylint: disable=import-outside-toplevel
-        from test_boxes import settings_data  # pylint: disable=import-outside-toplevel
-        before = dict(boxes._setting_rows(settings_data()))
-        limits.set_limit("cpu", 6)
-        limits.set_limit("memory", 0.75)
-        limits.set_limit("memory", 0.5, "a")
-        rows = dict(boxes._setting_rows(settings_data()))
-        self.assertEqual("6 CPUs", rows["cpu limit"])
-        self.assertEqual("75% · some machines differ", rows["mem limit"])
-        self.assertNotEqual(before["mem limit"], rows["mem limit"])
-
 
 if __name__ == "__main__":
     unittest.main()

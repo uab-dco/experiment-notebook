@@ -77,6 +77,10 @@ class _RowView:
     elapsed = property(lambda self: self.progress.elapsed)
 
 
+#: Most characters of the names of the cohorts that a machine runs, in its line, and their style
+COHORT_NAMES_WIDTH, COHORT_STYLE = 16, "#9b5ccb"
+
+
 class HostColumns(NamedTuple):
     """What goes before the bars of the lines of the hosts, when there are several (see
     `ConsoleReporter.host_columns`): the name of the host and, next to it, the rows it computed."""
@@ -86,11 +90,16 @@ class HostColumns(NamedTuple):
     figure_width: int
     #: Name of each host -> the text of its rows
     figures: dict
+    #: Width of the names of the dataset entries (cohorts) that each host runs, 0 if they are not shown (all the hosts run all)
+    cohort_width: int = 0
+    #: Name of each host -> the names of its cohorts
+    cohorts: dict = {}
 
     @property
     def width(self) -> int:
-        """Width of the two columns and the space between them."""
-        return self.name_width + (self.figure_width + 1 if self.figure_width else 0)
+        """Width of the columns and the spaces between them."""
+        return self.name_width + (self.cohort_width + 1 if self.cohort_width else 0) \
+            + (self.figure_width + 1 if self.figure_width else 0)
 
 
 @managed_attributes
@@ -204,14 +213,14 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
                  f"{atable.__class__.__name__}"
                  f"[/{self._instance_to_title_style(atable)}]")
 
-        # Display the caller information for info and higher verbose level
+        # With the information level, where in the code the table is run: the file and the line, between brackets
         if enb.logger.level_active(enb.logger.level_info.name):
             for record in inspect.stack():
                 if os.path.dirname(record.filename).startswith(enb.enb_installation_dir):
                     continue
-                title += (f"[not bold][{enb.logger.style_info}]"
-                          f" < {os.path.basename(record.filename)}:{record.lineno}"
-                          f"[/{enb.logger.style_info}][/not bold]")
+                shown = os.path.relpath(record.filename) if os.path.abspath(record.filename).startswith(os.getcwd()) \
+                    else record.filename
+                title += f" [not bold][{enb.logger.style_info}]\\[{rich.markup.escape(shown)}:{record.lineno}][/{enb.logger.style_info}][/not bold]"
                 break
 
         # Combine all widgets into a single renderable for this progress tracker
@@ -348,6 +357,19 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         width = len(str(max(progress.row_count, *(node.get("rows", 0) for node in nodes))))
         return [{node["name"]: f"{node.get('rows', 0):>{width}}" for node in nodes}]
 
+    def dataset_text(self) -> str | None:
+        """The dataset of the table that this box shows (see `enb._console.boxes.table_dataset_text`), or None."""
+        from enb._console import boxes  # pylint: disable=import-outside-toplevel
+        return boxes.table_dataset_text(self.progress.table)
+
+    def host_cohorts(self) -> dict[str, str]:
+        """The names of the dataset entries that each machine runs (its `datasets` filter: the names of its cohorts, of its
+        named expression, `custom`, or `all`), by the name of the machine, or empty if every machine runs all of them."""
+        nodes = self.progress.nodes
+        if not nodes or all(enb.parallel._ray.default_pattern(node.get("datasets")) for node in nodes):
+            return {}
+        return {node["name"]: enb.parallel._ray.filter_label(node.get("datasets")) for node in nodes}
+
     def host_columns(self, width: int | None = None) -> HostColumns:
         """The columns before the bars of the lines of the hosts, for lines `width` characters wide (by default, those
         of the box in the console). Names longer than HOST_NAME_WIDTH are cut. In narrow lines, the shorter form of the
@@ -367,10 +389,13 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
             targets = [jobs_width + others * (MIN_BAR_WIDTH + 1)
                        for others in range(len(self.summary_bars) - 1, -1, -1)]
         variants = self.host_rows_figures() or [{}]
+        cohorts = self.host_cohorts()
+        cohort_width = min(COHORT_NAMES_WIDTH, max(map(len, cohorts.values()), default=0))
+        cohort_part = cohort_width + 1 if cohort_width else 0
         for bars_width in targets:
             for figures in variants:
                 figure_width = max(map(len, figures.values()), default=0)
-                room = width - bars_width - (figure_width + 1 if figure_width else 0) - 1
+                room = width - bars_width - (figure_width + 1 if figure_width else 0) - cohort_part - 1
                 if room >= longest:
                     break
             if room >= shortest:
@@ -379,7 +404,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         # The bar of the rows, above, starts where the first bar of these lines does (see _RowProgressColumn)
         rows_text_width = len("Rows: /") + 2 * len(str(progress.row_count))
         name_width = max(name_width, rows_text_width - (figure_width + 1 if figure_width else 0))
-        return HostColumns(name_width, figure_width, figures)
+        return HostColumns(name_width, figure_width, figures, cohort_width, cohorts)
 
     def speed_width(self) -> int:
         """Width of the speed column of all the lines of the box (see `speed_cell`), 0 if the box is too narrow."""
@@ -620,18 +645,26 @@ class _TimedPanel(rich.panel.Panel):
         self.title = self.timed_title(width)
         description = self.progress_tracker.embedded_description if self.progress_tracker.embedded_width is not None \
             else None
-        if not description:
+        dataset = self.progress_tracker.dataset_text()
+        if not description and not dataset:
             yield from super().__rich_console__(console, options)
             return
-        # inside the box above, what the table does is the first thing in it (a few rows at most)
-        text = rich.text.Text(description, style=self.progress_tracker.style_text_unit)
-        lines = text.wrap(console, max(1, width - 4))
-        if len(lines) > DESCRIPTION_MAX_ROWS:
-            lines = lines[:DESCRIPTION_MAX_ROWS]
-            lines[-1].truncate(max(1, width - 5), overflow="ellipsis")
-            lines[-1].append("…")
+        # inside the box above, what the table does is the first thing in it (a few rows at most), then its dataset
+        lines = []
+        if description:
+            text = rich.text.Text(description, style=self.progress_tracker.style_text_unit)
+            lines = text.wrap(console, max(1, width - 4))
+            if len(lines) > DESCRIPTION_MAX_ROWS:
+                lines = lines[:DESCRIPTION_MAX_ROWS]
+                lines[-1].truncate(max(1, width - 5), overflow="ellipsis")
+                lines[-1].append("…")
+        if dataset:
+            row = rich.text.Text(no_wrap=True, overflow="ellipsis")
+            row.append("dataset ", style=self.progress_tracker.style_text_label)
+            row.append(dataset)
+            lines.append(row)
         original = self.renderable
-        self.renderable = rich.console.Group(*lines, rich.text.Text(""), original)  # a blank row below it
+        self.renderable = rich.console.Group(*lines, rich.text.Text(""), original)  # a blank row below them
         try:
             yield from super().__rich_console__(console, options)
         finally:
@@ -1217,6 +1250,9 @@ def host_prefix(tracker: ConsoleReporter, columns: HostColumns, name: str) -> st
     """Markup of what goes before the bars of the line of a host: its name and its rows. With `name` "", blank."""
     text = rich.markup.escape(f"{name[:columns.name_width]:>{columns.name_width}}")
     markup = f"[{tracker.style_text_label}]{text}[/{tracker.style_text_label}]"
+    if columns.cohort_width:  # what the machine runs of the dataset, after its name
+        names = rich.markup.escape(f"{columns.cohorts.get(name, '')[:columns.cohort_width]:<{columns.cohort_width}}")
+        markup += f" [{COHORT_STYLE}]{names}[/{COHORT_STYLE}]"
     if columns.figure_width:
         figure = f"{columns.figures.get(name, ''):>{columns.figure_width}}"
         padding, count, rest = re.match(r"( *)(\d*)(.*)", figure).groups()

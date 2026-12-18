@@ -204,7 +204,8 @@ class TestConfigurationBox(unittest.TestCase):
                 mock.patch("sys.argv", ["/work/s0_a.py"]):
             console.print(below)
             live = console.export_text()
-            self.assertIn("cpu limit", live)
+            self.assertIn("Node", live)
+            self.assertNotIn("cpu limit", live)  # the limits are in the machines
             self.assertRegex(live, "[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] 0")  # the stage that runs
             box.configuration_hidden = True
             console.file = io.StringIO()

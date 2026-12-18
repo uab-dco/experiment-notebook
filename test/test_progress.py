@@ -1282,5 +1282,71 @@ class TestRamPlusSwap(unittest.TestCase):
         self.assertNotIn("+", plain(enb._console.progress.machine_nodes(reporter)[0]["header"](110)))
 
 
+class TestCohortsOfTheMachines(unittest.TestCase):
+    NODES = [dict(name="head", ip="10.0.0.1", head=True, cpus=4, running=0, datasets=".*"),
+             dict(name="node-b", ip="10.0.0.2", head=False, cpus=4, running=0, datasets="cohort:scenes|masks"),
+             dict(name="node-c", ip="10.0.0.3", head=False, cpus=4, running=0, datasets="lowres=^raw/low"),
+             dict(name="node-d", ip="10.0.0.4", head=False, cpus=4, running=0, datasets="^raw/(a|b)")]
+
+    def test_the_lines_of_the_machines_have_what_each_one_runs_only_if_it_differs(self):
+        tracker = new_box(10, info=True)
+        tracker.progress.nodes = [dict(node) for node in self.NODES]
+        columns = tracker.host_columns(100)
+        self.assertEqual({"head": "all", "node-b": "scenes,masks", "node-c": "lowres", "node-d": "custom"}, columns.cohorts)
+        self.assertEqual(len("scenes,masks"), columns.cohort_width)
+        self.assertIn("scenes,masks", plain(enb._console.progress.host_prefix(tracker, columns, "node-b")))
+        self.assertNotIn("^raw", plain(enb._console.progress.host_prefix(tracker, columns, "node-d")))  # never the expression
+        narrow = tracker.host_columns(60)  # the room that the cohorts take is not left to the bars and the plot
+        self.assertGreater(columns.width, columns.name_width + columns.cohort_width)
+        self.assertLessEqual(narrow.name_width, columns.name_width)
+        tracker.progress.nodes = [dict(node, datasets=".*") for node in self.NODES]
+        self.assertEqual({}, tracker.host_cohorts())
+        self.assertEqual(0, tracker.host_columns(100).cohort_width)
+
+    def test_a_filter_can_have_a_name_that_is_all_that_is_shown(self):
+        ray = enb.parallel._ray
+        self.assertEqual("lowres", ray.filter_name("lowres=^raw/low"))
+        self.assertIsNone(ray.filter_name("^raw/low"))
+        self.assertEqual("^raw/low", ray.filter_regex("lowres=^raw/low"))
+        self.assertEqual("lowres", ray.filter_label("lowres=^raw/low"))
+        self.assertEqual("custom", ray.filter_label("^raw/low"))
+        self.assertEqual("scenes,masks", ray.filter_label("cohort:scenes|masks"))
+        self.assertEqual("all", ray.filter_label(""))
+        self.assertTrue(ray.path_matches("raw/low/1.raw", "lowres=^raw/low"))
+        self.assertFalse(ray.path_matches("raw/high/1.raw", "lowres=^raw/low"))
+        with self.assertRaises(ValueError):
+            ray.normalized_pattern("lowres=([")
+
+
+class TestTableBox(unittest.TestCase):
+    @staticmethod
+    def table_with(dataset):
+        model = enb._console.reporting.TableProgress(enb.tables.Table(index="i"), row_count=10, chunk_size=None)
+        model.table.dataset = dataset
+        return enb._console.progress.ConsoleReporter(model)
+
+    def test_the_dataset_is_under_the_description_with_a_blank_row_before_the_progress(self):
+        import io  # pylint: disable=import-outside-toplevel
+        from unittest import mock
+        tracker = self.table_with(object())
+        tracker.embedded_width, tracker.embedded_description = 100, "Measure each codec"
+        with mock.patch.object(enb._console.boxes, "table_dataset_text", return_value="scenes · 2 samples · 3 kB"):
+            console = rich.console.Console(width=100, file=io.StringIO(), force_terminal=False)
+            console.print(tracker.panel)
+        lines = console.file.getvalue().splitlines()
+        self.assertTrue(lines[1].startswith("│ Measure each codec"), lines)
+        self.assertTrue(lines[2].startswith("│ dataset scenes · 2 samples · 3 kB"), lines)
+        self.assertEqual("", lines[3].strip("│ "))  # a row of space before the progress elements
+        self.assertIn("Rows:", lines[4])
+
+    def test_the_title_has_the_file_and_line_between_brackets_only_with_the_information_level(self):
+        plain_title = new_box(10, info=False).panel.title
+        self.assertNotIn("test_progress", plain_title)
+        with_info = new_box(10, info=True).panel.title
+        self.assertRegex(with_info, r"Table:.*Table.* .*\\\[test_progress\.py:\d+\]")  # escaped: it is markup
+        self.assertNotIn("<", with_info)
+        self.assertNotIn("dataset", plain_title)
+
+
 if __name__ == '__main__':
     unittest.main()
