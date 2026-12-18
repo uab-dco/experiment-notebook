@@ -503,7 +503,7 @@ def labeled_bar(tracker: ConsoleReporter, width: int, filled: int, label: str, f
     centered in it (e.g. ' 24/36 ' or ' 34% '). The letters of the label follow the bar: they have the color of the
     fill where they are over the filled part and the color of the text labels where they are over the track.
     The last `reserved` characters are a part that may not be used (e.g., the RAM above the limit of the rows): where
-    not filled, it is a faint dotted line, and a `|` marks where it begins unless that would cover the label or its padding,
+    not filled, it is a faint dotted line, and a `|` marks where it begins (over the name of the label, its `%` or its blanks, but not over a digit of the figure),
     or the whole bar is reserved (then it is the bar where the limit falls that has the mark, and only that one).
     The first `stored` characters of the filled part are a dotted line (the rows that were loaded from persistence).
     `mark` is the position of a `|` (e.g., where the next save of the results is expected), unless it is over the label
@@ -522,7 +522,7 @@ def labeled_bar(tracker: ConsoleReporter, width: int, filled: int, label: str, f
         else:
             style, char = (tracker.style_text_label, label[position - label_start]) if in_label \
                 else (tracker.style_bar_track, "─")
-        if position == limit and limit > 0 and not in_label:
+        if position == limit and limit > 0 and not (in_label and label[position - label_start].isdigit()):
             style, char = tracker.style_bar_reserved_mark, "|"
         elif position == mark and not in_label:
             style, char = tracker.style_bar_save_mark, "|"

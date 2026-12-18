@@ -435,14 +435,15 @@ class TestPanelColumns(unittest.TestCase):
         self.assertEqual(3, markup.count(f"[{tracker.style_bar_reserved}]┈"))
         self.assertIn(f"[{tracker.style_bar_reserved_mark}]|", markup)
         self.assertNotIn("|", plain(enb._console.progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=0)))
-        # no mark over the label or its padding (the label is at columns 15-24): the part is still tinted
-        for reserved in (16, 20, 25):
+        # the mark may be over the name, the `%` or the blanks of the label (at columns 15-24) but not over a digit
+        labeled = lambda reserved: plain(enb._console.progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=reserved))
+        for reserved, column in ((25, 15), (24, 16), (21, 19), (20, 20), (17, 23), (16, 24), (15, 25)):
+            self.assertEqual("|", labeled(reserved)[column], (reserved, labeled(reserved)))
+        for reserved in (19, 18):  # the limit falls on a digit: no mark, the part is still tinted
             markup = enb._console.progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=reserved)
             self.assertNotIn("|", plain(markup))
-            self.assertIn(" RAM: 25% ", plain(markup))
+            self.assertIn("25%", plain(markup))
             self.assertIn(f"[{tracker.style_bar_reserved}]", markup)
-        # right after the label's padding there is room for the mark
-        self.assertEqual("|", plain(enb._console.progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=15))[25])
         # a use above the limit keeps the color of the fill
         markup = enb._console.progress.labeled_bar(tracker, 40, 39, " RAM: 97% ", enb._console.progress.heat_style(0.97), reserved=4)
         self.assertEqual(2, markup[markup.index("|"):].count(f"[{enb._console.progress.heat_style(0.97)}]━"))
