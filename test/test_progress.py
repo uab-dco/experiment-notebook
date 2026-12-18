@@ -707,7 +707,7 @@ class TestWorkerBlocks(unittest.TestCase):
         plain_blocks = lambda *args, **kwargs: re.sub(r"\[/?[^\]]*\]", "", enb._console.progress.worker_blocks(
             new_box(3), *args, **kwargs))
         self.assertEqual("■■■■■■■···", plain_blocks(8, 20, 32, limit=10))
-        self.assertEqual("■■■■■□□□□□", plain_blocks(4, 10, 10, limit=10))  # they fit: nothing is cut
+        self.assertEqual("■■■■■■■■■■", plain_blocks(4, 10, 10, limit=10))  # they fit (idle ones are filled too): nothing is cut
         self.assertEqual("···", plain_blocks(8, 20, 32, limit=3))
 
     def test_with_groups_of_cpus_a_character_is_as_high_as_the_share_running(self):
