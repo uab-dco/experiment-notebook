@@ -556,8 +556,7 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
     sections = [(_heading("Configuration"), grid)]
     nodes = data.get("nodes") or []
     if len(nodes) > 1 or (nodes and any(node.get("bars") is not None for node in nodes)):
-        detail = f"{len(nodes)} machines" if len(nodes) > 1 else ""
-        sections.append((_heading("Cluster" if len(nodes) > 1 else "Machine", detail), _machines(nodes)))
+        sections.append((_heading("Cluster" if len(nodes) > 1 else "Machine"), _machines(nodes)))
     if data.get("stages"):
         if data.get("expanded"):
             scroll = bool(data.get("scroll"))
