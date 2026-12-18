@@ -270,6 +270,24 @@ def stage_selects_no_cluster(ini_path: str | None) -> bool:
     return value.strip().strip("'\"").lower() in ("", "none")
 
 
+def stage_cluster_csv(ini_path: str | None, project_dir: str) -> str | None:
+    """The absolute path of the cluster file that the `.ini` file of a stage (see `enb.config.aini.stage_ini_path`)
+    selects with `ssh_cluster_csv_path`, relative to the project, or None if it selects none (or no cluster: see
+    :func:`stage_selects_no_cluster`)."""
+    if not ini_path:
+        return None
+    import configparser  # pylint: disable=import-outside-toplevel
+    parser = configparser.ConfigParser()
+    try:
+        parser.read(ini_path)
+        value = parser.get("enb.config.options", "ssh_cluster_csv_path").strip().strip("'\"")
+    except (configparser.Error, OSError, UnicodeDecodeError):
+        return None
+    if value.lower() in ("", "none"):
+        return None
+    return os.path.abspath(os.path.join(project_dir, value))
+
+
 def ray_ports(script_args: Iterable[str]) -> tuple[int, int]:
     """Return (ray_port, ray_port_count) as selected in the script options, or their defaults."""
     port = script_option_value(script_args, ("--ray_port",))

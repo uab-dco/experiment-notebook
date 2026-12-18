@@ -1282,6 +1282,22 @@ def dataset_dir(project_dir: str, script_args: Sequence[str] = ()) -> str:
     return os.path.abspath(os.path.join(project_dir, value or "datasets"))
 
 
+def stages_cluster_csv(project_dir: str, names: Sequence[str]) -> tuple[str | None, str | None]:
+    """(path, problem) of the cluster file that the `.ini` files of the stages `names` select with `ssh_cluster_csv_path`
+    (relative to the project), for when it is not given in the command line: a single cluster is used in the whole
+    `enb run`, so all those that select one have to select the same. The path is None if none does, or if they differ
+    (the problem then says it, and the cluster of enb.ini is used)."""
+    chosen = {enb.parallel._cluster.stage_cluster_csv(enb.config.aini.stage_ini_path(project_dir, name), project_dir)
+              for name in names} - {None}
+    if len(chosen) == 1:
+        return chosen.pop(), None
+    if chosen:
+        return None, ("The stages select different cluster files in their .ini files (" + ", ".join(
+            sorted(os.path.basename(path) for path in chosen)) + "): the one of enb.ini is used for all. Run the "
+                      "stages separately, or select the file with --ssh_cluster_csv_path.")
+    return None, None
+
+
 def _create_cluster(cluster_csv: str, script_args: Sequence[str], engine: str, project_dir: str,
                     mounts: list[tuple[str, str]], dry_run: bool = False) -> tuple[enb.parallel._cluster.Cluster, list[str]]:
     """Return (cluster, extra_args): the :class:`enb.parallel._cluster.Cluster` of the remote nodes defined in the CSV, and the
@@ -1409,6 +1425,12 @@ def run_project(selector: str | None = None, project_dir: str = ".", engine: str
     sync_project_dependencies(project_dir)
     remote_cluster, mounts, extra_args = None, None, ()
     cluster_csv = enb.parallel._cluster.cluster_csv_path(script_args)
+    if not cluster_csv:
+        cluster_csv, problem = stages_cluster_csv(project_dir, [name for _, name in stages])
+        if cluster_csv:
+            script_args = [*script_args, "--ssh_cluster_csv_path", cluster_csv]
+        if problem:
+            enb.logger.warn(problem)
     if not cluster_csv and enb.config.options.ssh_cluster_csv_path \
             and os.path.samefile(project_dir, os.getcwd()):
         # Selected in an enb.ini (or the like) read by this enb process, whose working dir is the project: it is

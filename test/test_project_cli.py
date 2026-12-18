@@ -509,6 +509,24 @@ class TestRun(unittest.TestCase):
                 self.assertEqual(path, enb.config.aini.stage_ini_path(folder, "s0_a.py"))
             self.assertIsNone(enb.config.aini.stage_ini_path(folder, "s1_b.py"))
 
+    def test_the_cluster_file_of_the_ini_of_the_stages_is_used_by_enb_run(self):
+        import tempfile  # pylint: disable=import-outside-toplevel
+        choose = enb._cli.project.stages_cluster_csv
+        with tempfile.TemporaryDirectory() as folder:
+            def write(name, text):
+                with open(os.path.join(folder, name), "w") as ini_file:
+                    ini_file.write(f"[enb.config.options]\n{text}\n")
+            self.assertEqual((None, None), choose(folder, ["s0_a.py"]))  # no ini: what enb.ini says
+            write("s0_a.ini", "ssh_cluster_csv_path = other.csv")
+            self.assertEqual((os.path.join(folder, "other.csv"), None), choose(folder, ["s0_a.py", "s1_b.py"]))
+            write("s1_b.ini", "ssh_cluster_csv_path = None")  # no cluster in that stage: it does not choose one
+            self.assertEqual((os.path.join(folder, "other.csv"), None), choose(folder, ["s0_a.py", "s1_b.py"]))
+            write("s1_b.ini", "ssh_cluster_csv_path = more.csv")
+            found, problem = choose(folder, ["s0_a.py", "s1_b.py"])
+            self.assertIsNone(found)
+            self.assertIn("different cluster files", problem)
+            self.assertEqual((os.path.join(folder, "other.csv"), None), choose(folder, ["s0_a.py"]))
+
     def test_run_command_shm_size_default_and_opts(self):
         ram = enb._cli.project.host_ram_bytes()
         self.assertGreater(ram, 0)
