@@ -110,10 +110,30 @@ def node_limits(node: str) -> dict[str, float | int | None]:
     return dict(cpu=effective("cpu", node), memory=effective("memory", node))
 
 
+class _Published:
+    """What the head sent to the nodes: the ids of the ray nodes that have the limits, the thread that sends them to the
+    nodes that join later, and the lock that lets one sending at a time."""
+    nodes: set[str] = set()
+    watcher: threading.Thread | None = None
+    lock = threading.Lock()
+
+
+#: Seconds between two looks of the head for nodes that joined after the limits were sent
+WATCH_SECONDS = 5.0
+
+
+def any_set() -> bool:
+    """True if the user set any limit (for all the machines or for one) in this run."""
+    with Limits.lock:
+        return Limits.cpu is not None or Limits.memory is not None or any(
+            value is not None for limits in Limits.nodes.values() for value in limits.values())
+
+
 def publish(run: str) -> None:
     """With ray, write the limits that apply to each node in the file of its gate folder (see :mod:`enb.tables._ram_gate`),
     for the rows of the run with the token `run`. It does nothing if ray is not in use. Call it from a thread: it waits for
-    the nodes."""
+    the nodes. From then on, a thread sends them also to the nodes that join the cluster later (e.g., a node that was
+    lost and joins again, whose gate folder is new)."""
     import enb  # pylint: disable=import-outside-toplevel
     import enb.parallel._ray  # pylint: disable=import-outside-toplevel
     if not enb.parallel._ray.is_ray_enabled():
@@ -121,19 +141,56 @@ def publish(run: str) -> None:
     try:
         import ray  # pylint: disable=import-outside-toplevel
         from ray.util.scheduling_strategies import NodeAffinitySchedulingStrategy  # pylint: disable=import-outside-toplevel
-        write = ray.remote(num_cpus=0)(_write_in_node)
-        names = enb.parallel._ray.cluster_node_names()
-        pending = []
-        for node in ray.nodes():
-            if not node.get("Alive"):
-                continue
-            head = node.get("NodeManagerAddress") == enb.parallel._ray.own_node_ip()
-            name = this_machine() if head else names.get(node.get("NodeManagerAddress"), node.get("NodeManagerHostname"))
-            pending.append(write.options(scheduling_strategy=NodeAffinitySchedulingStrategy(
-                node_id=node["NodeID"], soft=False)).remote(run, node_limits(name)))
-        ray.get(pending, timeout=30)
+        with _Published.lock:
+            write = ray.remote(num_cpus=0)(_write_in_node)
+            names = enb.parallel._ray.cluster_node_names()
+            pending, nodes = [], set()
+            for node in ray.nodes():
+                if not node.get("Alive"):
+                    continue
+                head = node.get("NodeManagerAddress") == enb.parallel._ray.own_node_ip()
+                name = this_machine() if head else names.get(node.get("NodeManagerAddress"),
+                                                             node.get("NodeManagerHostname"))
+                pending.append(write.options(scheduling_strategy=NodeAffinitySchedulingStrategy(
+                    node_id=node["NodeID"], soft=False)).remote(run, node_limits(name)))
+                nodes.add(node["NodeID"])
+            ray.get(pending, timeout=30)
+            _Published.nodes = nodes
+            if _Published.watcher is None or not _Published.watcher.is_alive():
+                _Published.watcher = threading.Thread(target=_watch, args=(run,), daemon=True, name="enb-limits-watch")
+                _Published.watcher.start()
     except Exception as ex:  # pylint: disable=broad-except
         enb.logger.debug(f"The limits could not be sent to the nodes: {ex!r}")
+
+
+def new_nodes() -> set[str]:
+    """The ids of the alive ray nodes that did not get the limits (empty if ray is not running)."""
+    import ray  # pylint: disable=import-outside-toplevel
+    if not ray.is_initialized():
+        return set()
+    return {node["NodeID"] for node in ray.nodes() if node.get("Alive")} - _Published.nodes
+
+
+def watch_once(run: str) -> bool:
+    """Send the limits to all the nodes if some joined after they were sent and any limit is set. Return False once ray
+    does not run any more (nothing more to watch)."""
+    import ray  # pylint: disable=import-outside-toplevel
+    if not ray.is_initialized():
+        return False
+    if any_set() and new_nodes():
+        publish(run)
+    return True
+
+
+def _watch(run: str) -> None:
+    """In the head, while ray runs: send the limits again when nodes joined after they were sent (see `watch_once`)."""
+    while True:
+        time.sleep(WATCH_SECONDS)
+        try:
+            if not watch_once(run):
+                return
+        except Exception:  # pylint: disable=broad-except
+            return
 
 
 def _write_in_node(run: str, limits: dict[str, float | int | None]) -> None:

@@ -317,6 +317,25 @@ class TestGateOfTheNodes(LimitsCase):
             self.assertTrue(os.path.basename(ram_gate.gate_folder()).startswith("enb_ram_gate_"))
 
 
+class TestNodesThatJoinLater(LimitsCase):
+    def test_the_limits_are_sent_again_when_a_node_joins_if_any_is_set(self):
+        import types  # pylint: disable=import-outside-toplevel
+        alive = [dict(NodeID="A", Alive=True)]
+        fake_ray = types.SimpleNamespace(is_initialized=lambda: True, nodes=lambda: alive)
+        self.addCleanup(setattr, limits._Published, "nodes", set(limits._Published.nodes))
+        limits._Published.nodes = {"A"}
+        with mock.patch.dict(sys.modules, {"ray": fake_ray}), mock.patch.object(limits, "publish") as publish:
+            self.assertTrue(limits.watch_once("run"))
+            alive.append(dict(NodeID="B", Alive=True))
+            self.assertTrue(limits.watch_once("run"))
+            publish.assert_not_called()  # nothing set: a node without the file has no limits either
+            limits.set_limit("cpu", 2, "b")
+            self.assertTrue(limits.watch_once("run"))
+            publish.assert_called_once_with("run")
+            fake_ray.is_initialized = lambda: False
+            self.assertFalse(limits.watch_once("run"))  # the stage ended
+
+
 class TestLimitsOfAProcess(LimitsCase):
     def test_a_new_table_of_the_stage_keeps_them_and_a_new_stage_starts_from_the_options(self):
         limits.set_limit("cpu", 2, limits.this_machine())
