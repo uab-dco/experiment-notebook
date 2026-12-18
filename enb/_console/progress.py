@@ -944,8 +944,11 @@ def _with_stage_progress(stages: Sequence[Mapping[str, Any]], steps: Sequence[Ma
 EMBEDDED_MIN_WIDTH = 72
 
 
-#: Most characters that the blocks of the workers of a machine take, in the line of the machine
-MACHINE_BLOCKS_MAX_WIDTH = 32
+#: Width that the bars of the resources need at least in the line of a machine (the blocks of the CPUs get what is left
+#: over); if not all the CPUs of the machines fit in it, the last ones are not shown but `CPUS_CUT`
+RESOURCES_MIN_WIDTH = 52
+MACHINE_BLOCKS_MIN_WIDTH = 8
+CPUS_CUT = "···"
 
 
 def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
@@ -977,8 +980,6 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
             # blocks, with the slashes in columns), and after them the bars of the resources in the rest of the line
             cpus = machine["cpus"] or 0
             total = max(cpus, machine["total_cpus"] or 0)
-            per_char = max(1, math.ceil(most / max(1, min(MACHINE_BLOCKS_MAX_WIDTH, width // 3))))
-            blocks = math.ceil(most / per_char)
             # running/allowed/total of the machine: the numbers right-aligned in columns as wide as they need, so that the
             # slashes of all the machines are in a column
             idle, left_out = max(0, cpus - machine["running"]), max(0, total - cpus)
@@ -987,12 +988,15 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
                      f"[{BLOCK_ALLOWED_STYLE}]{idle:>{digits}}[/{BLOCK_ALLOWED_STYLE}]/"
                      f"[{BLOCK_LIMITED_STYLE}]{left_out:>{left_digits}}[/{BLOCK_LIMITED_STYLE}]")
             label_width = 2 * digits + left_digits + 2
+            # a block for each CPU of the machine with the most; if the line is too narrow for all of them, the last
+            # displayable ones are replaced by CPUS_CUT, in all the machines that have more CPUs than blocks fit
+            blocks = min(most, max(MACHINE_BLOCKS_MIN_WIDTH, width - label_width - 3 - RESOURCES_MIN_WIDTH))
             taken = label_width + 1 + blocks + 2
             if width - taken < 24:  # the line is too narrow for the bars after the blocks
                 return host_line(reporter, None, machine["running"], cpus, machine["usage"], width,
                                  reserved=machine["reserved"], ram_scale=machine["ram_scale"], bars=RESOURCE_BARS, blink=True)
-            workers = f"{label} " + worker_blocks(reporter, machine["running"], cpus, total, per_char,
-                                                  machine["waiting"]) + " " * (blocks - math.ceil(total / per_char))
+            workers = f"{label} " + worker_blocks(reporter, machine["running"], cpus, total, 1, machine["waiting"],
+                                                  limit=blocks) + " " * max(0, blocks - total)
             return workers + "  " + host_line(reporter, None, machine["running"], cpus, machine["usage"], width - taken,
                                               reserved=machine["reserved"], ram_scale=machine["ram_scale"],
                                               bars=RESOURCE_BARS, blink=True)
@@ -1170,11 +1174,12 @@ BLOCK_LIMITED, BLOCK_LIMITED_STYLE = "□", "dim"
 
 
 def worker_blocks(tracker: ConsoleReporter, running: int, allowed: int, total: int, per_char: int = 1,
-                  waiting: int = 0) -> str:
+                  waiting: int = 0, limit: int | None = None) -> str:
     """The markup of all the CPUs (`total`) of a machine as blocks: green and filled the ones that are running, purple
     and filled the ones that may run (`allowed`) but are not, an outline in the regular text color, dim, the ones that the limit leaves out. As in
     `job_blocks`, `per_char` CPUs can share a character, drawn as a column as high as the share of them that run (green)
-    or, if none runs, that may run (purple); `waiting` is how many of the running ones wait for memory (yellow)."""
+    or, if none runs, that may run (purple); `waiting` is how many of the running ones wait for memory (yellow). If there are more
+    characters than `limit`, the last ones are `CPUS_CUT`."""
     wait = "#e6c15c"
     glyphs = []
     for start in range(0, max(total, allowed), per_char):
@@ -1191,6 +1196,9 @@ def worker_blocks(tracker: ConsoleReporter, running: int, allowed: int, total: i
                            else BLOCK_RUNNING, BLOCK_ALLOWED_STYLE))
         else:
             glyphs.append((BLOCK_LIMITED if per_char == 1 else BLOCK_LEVELS[0], BLOCK_LIMITED_STYLE))
+    if limit is not None and len(glyphs) > limit:  # not all fit: the last displayable ones are replaced by dots
+        cut = min(len(CPUS_CUT), limit)
+        glyphs = glyphs[:limit - cut] + [(dot, BLOCK_LIMITED_STYLE) for dot in CPUS_CUT[:cut]]
     return "".join(f"[{style}]{glyph}[/{style}]" for glyph, style in glyphs)
 
 
