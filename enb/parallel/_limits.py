@@ -151,6 +151,7 @@ def publish(run: str) -> None:
                 head = node.get("NodeManagerAddress") == enb.parallel._ray.own_node_ip()
                 name = this_machine() if head else names.get(node.get("NodeManagerAddress"),
                                                              node.get("NodeManagerHostname"))
+                enb.logger.debug(f"Limits sent to {name}: {node_limits(name)}")
                 pending.append(write.options(scheduling_strategy=NodeAffinitySchedulingStrategy(
                     node_id=node["NodeID"], soft=False)).remote(run, node_limits(name)))
                 nodes.add(node["NodeID"])

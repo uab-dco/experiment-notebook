@@ -398,8 +398,8 @@ class Ticket:
         self.footprint, self.first = None, False
         self._started = 0.0
         self._peak = 0
-        #: Why the row does not start now, in words (for the debug log)
-        self.waiting_for = ""
+        #: Why the row does not start now, in words (for the debug log), and what it started with
+        self.waiting_for = self.starts_with = ""
         #: The peak when the memory of the row last grew (see GROWTH_BYTES), and when that was
         self._mark, self._grew = 0, 0.0
         #: Held while the file of the row is changed: the thread that measures the row writes in it too
@@ -437,6 +437,8 @@ class Ticket:
             new_path = self.path[:-len(_WAITING)] + _RUNNING
             os.rename(self.path, new_path)
             self.path = new_path
+            enb.logger.debug(f"A row of {self.request['kind']} starts in {socket.gethostname()} ({len(running)} run): "
+                             f"{self.starts_with or 'no first row to hold back'}")
         return None
 
     def _why_not(self, running: list[dict[str, Any]]) -> str | None:
@@ -458,6 +460,7 @@ class Ticket:
             if floor == 0.0 and not self.request.get("of_machine"):
                 floor = None
         if not floor:
+            self.starts_with = f"no floor (limits of the node: {live or 'none'}; floor of the request {self.request['floor']})"
             return None
         models = {}
 
@@ -517,6 +520,9 @@ class Ticket:
                                 f"{(expected - needed) / 2 ** 30:.1f} GiB more, over the {max(0.0, headroom) / 2 ** 30:.1f} GiB "
                                 f"that may be used (floor {floor:.0%} of the RAM kept free)")
             return "memory"
+        self.starts_with = (f"it is expected to need {needed / 2 ** 30:.1f} GiB and the running rows {(expected - needed) / 2 ** 30:.1f}"
+                            f" GiB more, under the {max(0.0, headroom) / 2 ** 30:.1f} GiB that may be used (floor {floor:.0%}; "
+                            f"limits of the node: {live or 'none'})")
         return None
 
     def _evict_if_needed(self, peak: float) -> None:
