@@ -430,5 +430,18 @@ class TestRunTime(unittest.TestCase):
         self.assertNotIn("⏱", narrow)  # it does not fit next to the title
 
 
+class TestFinishedTables(unittest.TestCase):
+    def test_the_description_of_a_finished_table_is_in_the_darker_green_and_the_one_that_is_planned_is_not(self):
+        import rich.console  # pylint: disable=import-outside-toplevel
+        steps = [dict(state="done", label="Rows", seconds=40.0, detail="Slow rows of the stage", fraction=1.0),
+                 dict(state="planned", label="Totals", seconds=None, detail="Add up the rows", fraction=None)]
+        console = rich.console.Console(width=100, force_terminal=True, file=io.StringIO(), color_system="truecolor")
+        console.print(boxes.step_rows(steps, True))
+        done, planned = console.file.getvalue().splitlines()[:2]
+        green = "38;2;46;139;67"  # #2e8b43
+        self.assertIn(f"{green}mSlow rows of the stage", done)
+        self.assertNotIn(green, planned)
+
+
 if __name__ == "__main__":
     unittest.main()

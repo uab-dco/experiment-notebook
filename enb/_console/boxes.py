@@ -303,10 +303,11 @@ def _aligned(rows: Iterable[tuple], now: float | None, scroll: bool = False, by_
                                    no_wrap=True)
         discarded = STAGE_STYLES["discarded"] if state == "discarded" else None  # stages that this run does not run
         # the names are in a column of their own, so that the descriptions after them are aligned
-        name_cell = rich.text.Text(name or "", style=style if by_state else discarded or ("bold" if state == "current" else ""),
-                                   no_wrap=True)
-        extra = rich.text.Text(detail or "", style=style if by_state else discarded or STAGE_TIME_STYLE, no_wrap=True,
-                               overflow="ellipsis")
+        finished = style if state == "done" else None  # what is done has its name and description in its darker green
+        name_cell = rich.text.Text(name or "", style=style if by_state else discarded or finished
+                                   or ("bold" if state == "current" else ""), no_wrap=True)
+        extra = rich.text.Text(detail or "", style=style if by_state else discarded or finished or STAGE_TIME_STYLE,
+                               no_wrap=True, overflow="ellipsis")
         built.append([box, _fraction_bar(fraction, state), clock, left_over, name_cell, extra])
     with_names = any(row[4].cell_len for row in built)
     return _AlignedRows(built, [True, with_bar, True, with_remaining, with_names, True],
