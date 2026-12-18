@@ -1032,8 +1032,6 @@ MACHINE_BLOCKS_MIN_WIDTH = 8
 CPUS_CUT = "···"
 #: Style of the labels of the columns of the machines
 COLUMN_LABEL_STYLE = "#8a8a8a"
-#: Width of the label of the percentages: the figure keeps its place whatever its digits
-MACHINE_FIGURE_WIDTH = len(" 100% ")
 
 
 def machine_columns(width: int, label_width: int, most: int) -> tuple[int, list[str], dict[str, int]]:
@@ -1064,7 +1062,8 @@ def machine_bar(tracker: ConsoleReporter, width: int, fraction: float | None, ke
     figure = percent_text(fraction).strip()
     filled = 0 if not fraction else max(1, round(width * fraction))
     style = None if fraction is None else CPU_STYLE if key == "cpu" else heat_style(fraction)
-    return labeled_bar(tracker, width, filled, f" {figure} ", style, block=MACHINE_FIGURE_WIDTH,
+    # no `block`: the figure is centered like the label of its column (the header), whatever its digits
+    return labeled_bar(tracker, width, filled, f" {figure} ", style,
                        reserved=max(1, round(width * share)) if share > 0 and fraction is not None else 0)
 
 
@@ -1141,7 +1140,7 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
         """The labels of the columns, over the blocks and bars of `bars`."""
         blocks, keys, widths = machine_columns(width, label_width, most + 1)
         names = dict(MACHINE_BARS)
-        parts = [f"{'Workers':<{label_width + 1 + blocks}} "]
+        parts = [f"{'Workers':^{label_width + 1 + blocks}}"]  # over the count and the blocks together
         parts += [f"{names[key]:^{widths[key]}}" for key in keys if widths[key] > 0]
         return f"[{COLUMN_LABEL_STYLE}]{' '.join(parts)}[/{COLUMN_LABEL_STYLE}]"
 

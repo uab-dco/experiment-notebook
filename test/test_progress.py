@@ -1348,5 +1348,26 @@ class TestTableBox(unittest.TestCase):
         self.assertNotIn("dataset", plain_title)
 
 
+class TestColumnLabelsOverTheirFigures(unittest.TestCase):
+    def test_each_label_is_centered_over_the_figure_of_its_bar_and_workers_over_the_count_and_blocks(self):
+        import re  # pylint: disable=import-outside-toplevel
+        reporter = new_box(10)
+        for used in (5, 30, 100):
+            reporter.progress.nodes = [dict(name="h", head=True, cpus=4, running=1, total_cpus=4, usage=dict(
+                cpu=used / 100, ram_used=used, ram_total=100, swap_used=used, swap_total=100, disk_used=used,
+                disk_total=100))]
+            node = enb._console.progress.machine_nodes(reporter)[0]
+            for width in (50, 51, 60, 61, 77):
+                header, bars = plain(node["header"](width)), plain(node["bars"](width))
+                center = lambda match: (match.start() + match.end()) / 2
+                labels = [center(match) for match in re.finditer(r"CPU|RAM|Swap|Disk", header)]
+                figures = [center(match) for match in re.finditer(r"\d+%", bars)]
+                for label, figure in zip(labels[-len(figures):], figures):
+                    self.assertLessEqual(abs(label - figure), 1.0, (used, width, header, bars))
+                blocks = re.search(r"\d+/ *\d+/ *\d+ +[■□]+", bars)
+                workers = header.index("Workers") + len("Workers") / 2
+                self.assertLessEqual(abs(workers - (blocks.start() + blocks.end()) / 2), 3.0, (header, bars))
+
+
 if __name__ == '__main__':
     unittest.main()
