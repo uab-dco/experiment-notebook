@@ -426,6 +426,7 @@ class TableProgress:
         self._nodes = []  # see `nodes` and `update_nodes`
         self._nodes_thread = None
         self._reserved = None  # not computed yet
+        self._reserved_version = None
         self._started_at = time.monotonic()
         self._stopped_at = None
         self._job_seconds = 0.0  # integral of running_jobs over time, up to _jobs_changed_at
@@ -818,8 +819,9 @@ class TableProgress:
     @property
     def reserved(self) -> dict[str, float]:
         """Fractions of the RAM and swap of this machine that the rows may not use (see `reserved_fractions`)."""
-        if self._reserved is None:
-            self._reserved = reserved_fractions(self.table)
+        version = enb.parallel._limits.Limits.version  # the user may change the memory limit while the stage runs
+        if self._reserved is None or self._reserved_version != version:
+            self._reserved, self._reserved_version = reserved_fractions(self.table), version
         return self._reserved
 
     def host_usage(self) -> dict[str, Any]:
@@ -1193,6 +1195,19 @@ def ram_reserved_fraction(atable: object) -> float | None:
     return reserved_fractions(atable).get("ram")
 
 
+def reserved_for_fraction(fraction: float, ram_total: float | None, swap_total: float | None) -> dict[str, float]:
+    """The reserved fractions (see `reserved_fractions`) of a machine whose rows may use `fraction` of its RAM (more than 1:
+    that much of the RAM and then the swap). Empty if there is no limit (0)."""
+    if not fraction:
+        return {}
+    if fraction < 1:
+        return {"ram": 1.0 - fraction, **({"swap": 1.0} if swap_total else {})}
+    if swap_total and ram_total:
+        left = 1.0 - (fraction - 1.0) * ram_total / swap_total
+        return {"swap": left} if left > 0 else {}
+    return {}
+
+
 def reserved_fractions(atable: object) -> dict[str, float]:
     """Return the fractions of the RAM ("ram") and of the swap ("swap") of this machine that the rows of `atable` may
     not use, without the keys of what they may use entirely. Without ray, the limit is `ram_fraction` of the RAM (and
@@ -1203,6 +1218,9 @@ def reserved_fractions(atable: object) -> dict[str, float]:
         meter = enb.tables._ram_budget.MemoryMeter()
         swap_total = enb.tables._ram_budget.host_swap_total()
         ram_fraction = getattr(atable, "ram_fraction", 0)
+        chosen = enb.parallel._limits.local_memory_fraction()  # set by the user while the stage runs
+        if chosen is not None:
+            ram_fraction = chosen
         with_ray = enb.parallel._ray.is_ray_enabled()
         floor = enb.tables._ram_gate.machine_floors().get(
             enb.parallel._ray.managed_head_ip(), enb.tables._ram_gate.floor_fraction(ram_fraction)) if with_ray else None

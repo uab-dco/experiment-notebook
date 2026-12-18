@@ -1046,10 +1046,15 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
                          reserved=progress.reserved,
                          ram_scale=progress.ram_scale)]
 
-    for machine in machines:  # the CPU limit that the user set while the stage runs (see enb.parallel._limits)
+    for machine in machines:  # the limits that the user set while the stage runs (see enb.parallel._limits)
         chosen = enb.parallel._limits.effective("cpu", machine["name"])
         if chosen is not None:
             machine["cpus"] = max(1, min(int(chosen), machine["total_cpus"] or int(chosen)))
+        memory = enb.parallel._limits.effective("memory", machine["name"])
+        if memory is not None:
+            usage = machine["usage"] or {}
+            machine["reserved"] = reporting.reserved_for_fraction(float(memory), usage.get("ram_total"),
+                                                                  usage.get("swap_total"))
     most = max([machine["total_cpus"] or machine["cpus"] or 0 for machine in machines] + [1])
     most_allowed = max([machine["cpus"] or 0 for machine in machines] + [1])
     most_left_out = max([max(0, (machine["total_cpus"] or 0) - (machine["cpus"] or 0)) for machine in machines] + [0])

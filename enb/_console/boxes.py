@@ -215,7 +215,7 @@ def dataset_text(counts: Mapping[str, int | None], size: int | None, cohorts: st
 def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
     """The (label, text) rows of the settings: only the standard ones: the dataset(s) that the run uses (the folder, the
     cohorts that are chosen, and the number and size of their samples), the limits of the CPUs and of the memory
-    (the key that changes them, `LIMITS_KEY`), and the options of the run that are not the default (the plots and analysis
+    (those that the user changed while the stage runs replace the options), and the options of the run that are not the default (the plots and analysis
     folders are those of the script, and how often the results are saved is in the progress boxes)."""
     computing, run = settings["computing"], settings["run"]
     rows = []
@@ -223,9 +223,15 @@ def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
     for position, (root, counts) in enumerate((settings.get("datasets") or {}).items()):
         rows.append(("dataset" if not position else "",
                      f"{root} · {dataset_text(counts, sizes.get(root), cohorts.get(root, 'all'))}"))
-    cpus = computing["cpu_limit"]
-    rows.append(("cpu limit", "all CPUs" if cpus == "all" else f"{cpus} CPUs"))
-    rows.append(("mem limit", memory_text(computing["memory_limit"])))
+    cpus, memory = computing["cpu_limit"], computing["memory_limit"]
+    # what the user changed while the stage runs (see enb.parallel._limits) replaces the options, and tells if some machines differ
+    chosen_cpus, chosen_memory = enb.parallel._limits.get("cpu"), enb.parallel._limits.get("memory")
+    cpus = cpus if chosen_cpus is None else chosen_cpus
+    memory = memory if chosen_memory is None else f"{chosen_memory:.0%}"
+    own = enb.parallel._limits.Limits.nodes
+    differ = {kind: any(limits.get(kind) is not None for limits in own.values()) for kind in ("cpu", "memory")}
+    rows.append(("cpu limit", ("all CPUs" if cpus == "all" else f"{cpus} CPUs") + (" · some machines differ" if differ["cpu"] else "")))
+    rows.append(("mem limit", memory_text(memory) + (" · some machines differ" if differ["memory"] else "")))
     parts = []
     if run["cohort"] != "all":
         parts.append(f"cohort {run['cohort']}")
