@@ -734,9 +734,9 @@ class TestWorkerBlocks(unittest.TestCase):
         self.assertEqual("■■■■", self.blocks(4, 4, 4))
         self.assertEqual("□□□□", self.blocks(0, 0, 4))
 
-    def test_the_running_are_green_the_allowed_are_a_green_outline_and_the_limited_out_are_a_dim_outline(self):
+    def test_the_running_are_green_the_allowed_are_a_purple_outline_and_the_limited_out_are_a_dim_outline(self):
         markup = enb._console.progress.worker_blocks(new_box(3), 1, 2, 3)
-        self.assertEqual("[#3fb950]■[/#3fb950][#3fb950]□[/#3fb950][dim]□[/dim]", markup)
+        self.assertEqual("[#3fb950]■[/#3fb950][#9b5ccb]□[/#9b5ccb][dim]□[/dim]", markup)
 
     def test_when_not_all_the_cpus_fit_the_last_displayable_ones_are_dots(self):
         import re  # pylint: disable=import-outside-toplevel

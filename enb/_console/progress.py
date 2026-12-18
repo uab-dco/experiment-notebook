@@ -1265,16 +1265,16 @@ def job_blocks(tracker: ConsoleReporter, running: int, allowed: int, per_char: i
 
 #: The CPUs that run (a green block), the ones that may be used but do not (a purple block) and the ones that the limit
 #: leaves out (an outline in the regular color, dim)
-BLOCK_USED_STYLE = BLOCK_ALLOWED_STYLE = "#3fb950"
+BLOCK_USED_STYLE, BLOCK_ALLOWED_STYLE = "#3fb950", "#9b5ccb"
 BLOCK_LIMITED, BLOCK_LIMITED_STYLE = "□", "dim"
 
 
 def worker_blocks(tracker: ConsoleReporter, running: int, allowed: int, total: int, per_char: int = 1,
                   waiting: int = 0, limit: int | None = None, mark: bool = False) -> str:
-    """The markup of all the CPUs (`total`) of a machine as blocks: green and filled the ones that are running, green
+    """The markup of all the CPUs (`total`) of a machine as blocks: green and filled the ones that are running, purple
     and empty the ones that may run (`allowed`) but are not, an outline in the regular text color, dim, the ones that the limit leaves out. As in
     `job_blocks`, `per_char` CPUs can share a character, drawn as a column as high as the share of them that run (green)
-    or, if none runs, that may run (green); `waiting` is how many of the running ones wait for memory (yellow). If there are more
+    or, if none runs, that may run (purple); `waiting` is how many of the running ones wait for memory (yellow). If there are more
     characters than `limit`, the last ones are `CPUS_CUT`. With `mark`, the mark of the CPU limit (which does not blink) is between the CPUs that
     may run and those that the limit leaves out."""
     wait = "#e6c15c"
