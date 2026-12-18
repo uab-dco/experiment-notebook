@@ -102,6 +102,11 @@ class RowDeferred(Exception):
         return self.args[0] if self.args else None
 
 
+#: Times that a row whose worker or machine died is started again right away (more than that, it is reported lost when the
+#: rows of the table are collected, see :mod:`enb.tables._failures`)
+MAX_LOST_RESTARTS = 3
+
+
 def patience(deferrals: int) -> float:
     """Seconds that a row that was handed back `deferrals` times may wait this time."""
     return min(MAX_PATIENCE_SECONDS, PATIENCE_SECONDS * 2 ** min(deferrals, 16))
@@ -684,6 +689,7 @@ def wait_for_rows(row_ids: Sequence, restart: Callable[[int, int, str | None], A
     row_ids = list(row_ids)
     pending = {row_id: position for position, row_id in enumerate(row_ids)}
     deferrals = [0] * len(row_ids)
+    losses = [0] * len(row_ids)
     while pending:
         done, _ = enb.parallel.get_completed_pending_ids(list(pending), timeout=poll_period)
         finished, free_cpus = [], None
@@ -691,7 +697,17 @@ def wait_for_rows(row_ids: Sequence, restart: Callable[[int, int, str | None], A
             position = pending.pop(row_id)
             deferred = _deferred(row_id)
             if deferred is None:
-                finished.append(row_id)
+                reason = _lost(row_id) if losses[position] < MAX_LOST_RESTARTS else None
+                if reason is None:
+                    finished.append(row_id)
+                    continue
+                # The worker or machine of the row died (e.g., it was killed for using too much RAM): it is not done. Start it
+                # again now, not when all the rows are done, so that it is neither counted as done nor lost for hours
+                losses[position] += 1
+                enb.logger.warn(f"A row was lost, so it is not done ({reason}); starting it again "
+                                f"({losses[position]} of {MAX_LOST_RESTARTS})")
+                row_ids[position] = restart(position, deferrals[position], None)
+                pending[row_ids[position]] = position
                 continue
             if free_cpus is None:
                 free_cpus = {node["node_id"]: _usable_cpus(node) - node["running"]
@@ -719,6 +735,16 @@ def _usable_cpus(node: dict[str, Any]) -> int:
     not sent to a node that would hold them too."""
     chosen = enb.parallel._limits.effective("cpu", node.get("name"))
     return node["cpus"] if chosen is None else min(node["cpus"], max(1, int(chosen)))
+
+
+def _lost(row_id: object) -> str | None:
+    """Why the complete row of this id was lost (the process or machine that was computing it died), None if it was not."""
+    try:
+        enb.parallel.get([row_id])
+    except Exception as ex:  # pylint: disable=broad-except
+        if enb.parallel.is_lost_error(ex):
+            return enb.tables._failures.reason_of(ex)
+    return None
 
 
 def _deferred(row_id: object) -> RowDeferred | None:

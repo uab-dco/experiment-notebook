@@ -747,6 +747,35 @@ class TestDeferral(GateCase):
         self.assertEqual(3, completed[-1])
 
 
+    def test_the_head_starts_at_once_the_rows_that_were_lost_and_does_not_count_them_as_done(self):
+        lost = enb.parallel.WorkerLostError("worker died")
+        results = {"a": "A", "x0": lost, "x1": lost, "x2": "X", "y0": lost, "y1": lost, "y2": lost, "y3": lost}
+        restarts, completed, finished, warnings = [], [], [], []
+
+        def get(ids):
+            if isinstance(results[ids[0]], Exception):
+                raise results[ids[0]]
+            return [results[ids[0]]]
+
+        def restart(position, deferrals, node):
+            restarts.append((position, deferrals, node))
+            return f"{'x' if position == 1 else 'y'}{sum(1 for r in restarts if r[0] == position)}"
+
+        with mock.patch.object(enb.parallel, "get_completed_pending_ids", lambda ids, timeout: (list(ids), [])), \
+                mock.patch.object(enb.parallel, "get", get), \
+                mock.patch.object(enb.logger, "warn", warnings.append):
+            ids = ram_gate.wait_for_rows(["a", "x0", "y0"], restart, on_completed=completed.append,
+                                         on_finished=finished.extend)
+        self.assertEqual(["a", "x2", "y3"], ids)
+        # The one that was lost twice computes; the other one, lost more than MAX_LOST_RESTARTS times, is left to be
+        # reported as lost when the rows are collected
+        self.assertEqual(2 + ram_gate.MAX_LOST_RESTARTS, len(restarts))
+        self.assertEqual(["a", "x2", "y3"], finished)
+        self.assertEqual(2 + ram_gate.MAX_LOST_RESTARTS, len(warnings))
+        self.assertIn("lost", warnings[0])
+        self.assertEqual(3, completed[-1])
+
+
 #: What another process runs: a gate like that of GateCase with no memory available, in the folder of its argument
 CHILD_SETUP = """
 import os, sys, time
