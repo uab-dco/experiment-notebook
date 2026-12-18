@@ -33,7 +33,7 @@ import rich.table
 import rich.text
 
 import enb
-from enb._console import plan, reporting
+from enb._console import controls, plan, reporting
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -196,7 +196,7 @@ class KeyReader(threading.Thread):
     `handler`: `pageup`, `pagedown`, `home`, `end`, `f1`..., or the character."""
 
     ESCAPES = {b"\x1b[5~": "pageup", b"\x1b[6~": "pagedown", b"\x1b[H": "home", b"\x1b[F": "end", b"\x1b[1~": "home",
-               b"\x1b[4~": "end", b"\x1bOH": "home", b"\x1bOF": "end", b"\x1bOP": "f1", b"\x1b[11~": "f1",
+               b"\x1b[4~": "end", b"\x1bOH": "home", b"\x1bOF": "end", b"\x1bOP": "f1", b"\x1b[11~": "f1", b"\x1bOQ": "f2", b"\x1b[12~": "f2", b"\x1bOR": "f3", b"\x1b[13~": "f3",
                b"\x1b[A": "up", b"\x1b[B": "down", b"\x1b[C": "right", b"\x1b[D": "left", b"\t": "tab"}
 
     def __init__(self, handler: Callable[[str], None], fd: int | None = None) -> None:
@@ -337,7 +337,7 @@ class Screen:
         self.table_lines: list[str] = []
         self.rows = 0
         #: Functions that get the name of each key that is not of the log (for the controls of the run)
-        self.key_handlers: list[Callable[[str], bool | None]] = []
+        self.key_handlers: list[Callable[[str], bool | None]] = [controls.handle_key]
 
     @staticmethod
     def wanted() -> bool:

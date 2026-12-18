@@ -747,22 +747,53 @@ class TableProgress:
             end += max(0.0, now - last_time - max(self._longest_gap, self.SPEED_PERIOD))
         return (start, end) if end > start else None
 
-    def speed_history(self, points: int) -> list[float]:
-        """The rows per second over the computation so far, in `points` periods of the same length, or an empty list
-        if no row was computed. A wait for a row only shows once it is longer than the previous ones."""
+    def _plot_window(self, points: int, resolution: float | None) -> tuple[float, float, int] | None:
+        """(start, end, periods) of what the plots of the speed show, or None if there is nothing to show. Without
+        `resolution` it is the whole computation in `points` periods; with it (the seconds of each period) it is as many periods
+        as the computation has taken, at least one and at most `points`, ending when the plots end (so that the scale is
+        the same all along and, from `points` periods on, the plot follows the last part)."""
         span = self._speed_span()
-        return [] if span is None else binned_speeds(list(self._history), *span, points)
+        if span is None:
+            return None
+        start, end = span
+        if not resolution:
+            return start, end, points
+        periods = min(points, max(1, math.ceil((end - start) / resolution)))
+        return end - periods * resolution, end, periods
+
+    def _binned(self, history: list[tuple[float, int]], points: int, resolution: float | None) -> list[float]:
+        """The speeds of `history` in the periods of the plots (see `_plot_window`). The first period is measured only
+        over the time that the computation has been going on in it."""
+        window = self._plot_window(points, resolution)
+        if window is None:
+            return []
+        start, end, periods = window
+        began = self._history[0][0]
+        if history[0][0] > start:
+            history = [(start, 0)] + history
+        speeds = binned_speeds(history, start, end, periods)
+        step = (end - start) / periods
+        observed = start + step - began
+        if resolution and speeds and 0 < observed < step:
+            speeds[0] *= step / observed  # the computation began inside the first period
+        return speeds
+
+    def speed_history(self, points: int, resolution: float | None = None) -> list[float]:
+        """The rows per second over the computation so far, in `points` periods of the same length, or an empty list
+        if no row was computed. With `resolution`, each period has those seconds and there are fewer than `points`
+        while the computation is shorter (see `_plot_window`). A wait for a row only shows once it is longer than the
+        previous ones."""
+        return self._binned(list(self._history), points, resolution)
 
     def host_speed(self, name: str) -> float | None:
         """Rows per second that the host `name` (as in :attr:`nodes`) computed lately, or None if not known."""
         host = next((h for h in self._host_rows.values() if h.name == name), None)
         return None if host is None else host.speed(self._stopped_at or time.monotonic(), self.SPEED_PERIOD)
 
-    def host_speed_history(self, name: str, points: int) -> list[float]:
+    def host_speed_history(self, name: str, points: int, resolution: float | None = None) -> list[float]:
         """As :meth:`speed_history`, for the rows that the host `name` computed, over the same period."""
         host = next((h for h in self._host_rows.values() if h.name == name), None)
-        span = self._speed_span()
-        return [] if host is None or span is None else binned_speeds(list(host.history), *span, points)
+        return [] if host is None else self._binned(list(host.history), points, resolution)
 
     @property
     def time_remaining(self) -> float | None:

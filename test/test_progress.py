@@ -4,6 +4,7 @@
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/09"
 
+import collections
 import types
 import unittest
 import unittest.mock
@@ -145,7 +146,7 @@ class TestPanelColumns(unittest.TestCase):
     def test_the_speed_has_its_text_and_a_line_plot_in_a_column_before_the_bars(self):
         import io
         tracker = self.tracker(total=200, completed=50, speed=12.345)
-        tracker.progress.speed_history = lambda points: [1, 2, 3, 4, 5, 6, 7, 8] * 2
+        tracker.progress.speed_history = lambda points, resolution=None: [1, 2, 3, 4, 5, 6, 7, 8] * 2
         from unittest import mock
         patch = mock.patch.object(type(tracker.progress), "speed", new_callable=mock.PropertyMock, return_value=12.345)
         patch.start()
@@ -169,7 +170,7 @@ class TestPanelColumns(unittest.TestCase):
         self.assertEqual(" " * 14, plot([1, 2], 0))
         self.assertEqual(" ▁▂▃▄▅▆▇", plot([0, 1, 2, 3, 4, 5, 6, 7], 8, 8))  # seven heights, blocks; zero has none
         self.assertEqual(" ▁▂", plot([0, 1, 2], 8, 3))
-        self.assertEqual("▁▄  ", plot([0.5, 4], 8, 4))  # what is not known yet is blank
+        self.assertEqual("  ▁▄", plot([0.5, 4], 8, 4))  # what is not known yet is blank
         # the same values are lower, as a whole, on a larger scale
         self.assertEqual("▇▇▇▇", plot([7] * 4, 7, 4))  # the highest is not a full block
         self.assertEqual("▂▂▂▂", plot([7] * 4, 28, 4))
@@ -179,9 +180,9 @@ class TestPanelColumns(unittest.TestCase):
     def test_all_the_plots_share_the_scale_of_the_whole_computation(self):
         tracker = self.tracker(total=200, completed=50, speed=1.0)
         progress = tracker.progress
-        progress.speed_history = lambda points: [2.0, 8.0, 4.0]
+        progress.speed_history = lambda points, resolution=None: [2.0, 8.0, 4.0]
         progress.host_speed = lambda name: 3.0
-        progress.host_speed_history = lambda name, points: [1.0, 2.0, 1.0]
+        progress.host_speed_history = lambda name, points, resolution=None: [1.0, 2.0, 1.0]
         import io
         tracker.console = rich.console.Console(width=140, file=io.StringIO(), force_terminal=False)
         total, node = plain(tracker.speed_markup()), plain(tracker.speed_markup("node"))
@@ -194,9 +195,9 @@ class TestPanelColumns(unittest.TestCase):
         import io  # pylint: disable=import-outside-toplevel
         tracker = self.tracker(total=200, completed=50, speed=1.0)
         progress = tracker.progress
-        progress.speed_history = lambda points: [2.0, 8.0, 4.0]
+        progress.speed_history = lambda points, resolution=None: [2.0, 8.0, 4.0]
         progress.host_speed = lambda name: 3.0
-        progress.host_speed_history = lambda name, points: [1.0, 2.0, 1.0]
+        progress.host_speed_history = lambda name, points, resolution=None: [1.0, 2.0, 1.0]
         tracker.console = rich.console.Console(width=140, file=io.StringIO(), force_terminal=False)
         tracker.shows_host_names = lambda: True
         with unittest.mock.patch.object(type(tracker), "split_bars", new_callable=unittest.mock.PropertyMock,
@@ -207,6 +208,22 @@ class TestPanelColumns(unittest.TestCase):
         self.assertTrue(node.lstrip().startswith("3.00 rows/s"), node)  # the text, then the plot
         self.assertEqual(100 - tracker.host_columns(100).width - 1, len(node))
         self.assertIn(enb._console.progress.speed_plot([1.0, 2.0, 1.0], 8.0, 10).strip(), node)
+
+    def test_the_plots_have_a_fixed_scale_that_starts_with_a_character_and_grows_to_the_left(self):
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        progress = tracker.progress
+        progress._stopped_at = 1000.0
+        progress.completed_rows = progress.row_count  # finished
+        for seconds, expected in ((5, 1), (25, 3), (100, 10), (400, 14)):  # 10 s each character, at most 14
+            progress._history = collections.deque([(1000.0 - seconds, 0), (1000.0, 10 * seconds)])
+            speeds = progress.speed_history(14, 10.0)
+            self.assertEqual(expected, len(speeds), seconds)
+            self.assertTrue(all(abs(speed - 10.0) < 1e-6 for speed in speeds), speeds)
+        line = enb._console.progress.speed_plot(speeds[:3], 10.0, 14)
+        self.assertEqual(" " * 11, line[:11])  # what is before the computation is blank, the data is at the right
+        import io  # pylint: disable=import-outside-toplevel
+        tracker.console = rich.console.Console(width=140, file=io.StringIO(), force_terminal=False)
+        self.assertIn("2m20s", plain(tracker.speed_markup(first=True)))  # the time that the plot spans, only in one line
 
     def test_the_part_loaded_from_persistence_is_a_dotted_line(self):
         tracker = self.tracker(total=200, completed=100, speed=None)
@@ -1042,7 +1059,7 @@ class TestRowsByNode(unittest.TestCase):
                 lines = self.panel_lines(tracker, width)
                 self.assertEqual(3, len(lines), lines)
                 for line, name, count in zip(lines, ("host-a", "node-b", "node-c"), ("100", "250", "50")):
-                    self.assertRegex(line, rf"^ *{name} +{count} +( *\S+ rows/s +)?[━─]")
+                    self.assertRegex(line, rf"^ *{name} +{count} +( *\S+ rows/s +(\S+ +)?)?[━─]")
                     self.assertNotIn("Rows", line)
                     self.assertEqual(width - 4, len(line), line)
                 # names, counts (aligned to the right) and bars are in columns

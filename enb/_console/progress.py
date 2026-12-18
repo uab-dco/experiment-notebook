@@ -198,7 +198,9 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
             lower = _WithSeveralHosts(progress, lower)
         self.group = rich.console.Group(self.upper_progress, lower, _NodeBlocks(self))
 
-        title = (f"[{self._instance_to_title_style(atable)}]"
+        # `Table: ` in a neutral hue, then the name of the table (or analyzer, ...) with its own color
+        title = (f"[{self.style_text_label}]Table:[/{self.style_text_label}] "
+                 f"[{self._instance_to_title_style(atable)}]"
                  f"{atable.__class__.__name__}"
                  f"[/{self._instance_to_title_style(atable)}]")
 
@@ -381,15 +383,17 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         if self.split_bars:  # the lines of the hosts have little else: the speed has room in narrower boxes
             width += SPLIT_SPEED_EXTRA_WIDTH
         if width >= SPEED_PLOT_MIN_WIDTH:
-            return SPEED_TEXT_WIDTH + 1 + SPEED_PLOT_WIDTH
+            return SPEED_TEXT_WIDTH + 1 + SPEED_PLOT_WIDTH + SPEED_SCALE_SLOT
         return SPEED_TEXT_WIDTH if width >= SPEED_TEXT_MIN_WIDTH else 0
 
-    def speed_markup(self, name: str | None = None, line_width: int | None = None) -> str | None:
+    def speed_markup(self, name: str | None = None, line_width: int | None = None, first: bool = False) -> str | None:
         """Markup of the speed column (see `speed_cell`) of the line of the host `name`, or of the whole computation if
-        `name` is None. All the plots are on the scale of the fastest moment of the whole computation. None if the
-        box is too narrow for the speed. With the box above and several hosts, the whole computation has only the text
-        of its speed and the line of each host (`line_width` characters wide) the plot of its speed in all the width
-        that its name, rows and speed text leave."""
+        `name` is None. All the plots are on the scale of the fastest moment of the whole computation, and each character
+        of them is the same time (see :mod:`enb._console.controls`). None if the box is too narrow for the speed. With the box
+        above and several hosts, the whole computation has only the text of its speed and the line of each host
+        (`line_width` characters wide) the plot of its speed in all the width that its name, rows and speed text leave.
+        With `first`, the time that the plot spans is written after it (only in one line)."""
+        from enb._console import controls  # pylint: disable=import-outside-toplevel
         width = self.speed_width()
         if not width:
             return None
@@ -399,14 +403,16 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
             return speed_cell(self, progress.speed, [], 0, SPEED_TEXT_WIDTH)
         if per_host and line_width:
             width = max(SPEED_TEXT_WIDTH, line_width - self.host_columns(line_width).width - 1)
-        points = max(SPEED_PLOT_WIDTH, width - SPEED_TEXT_WIDTH - 1)
-        total = progress.speed_history(points)
+        points = max(SPEED_PLOT_WIDTH, width - SPEED_TEXT_WIDTH - 1 - SPEED_SCALE_SLOT)
+        resolution = controls.speed_resolution()
+        total = progress.speed_history(points, resolution)
         if name is None:
             speed, history = progress.speed, total
         else:
-            speed, history = progress.host_speed(name), progress.host_speed_history(name, points)
+            speed, history = progress.host_speed(name), progress.host_speed_history(name, points, resolution)
+        scale = format_duration(points * resolution) if first or name is None else ""
         return speed_cell(self, speed, history, max(max(total, default=0), max(history, default=0)), width,
-                          plot_after=bool(per_host and line_width))
+                          plot_after=bool(per_host and line_width), scale=scale)
 
     def jobs_bar_width(self) -> int:
         """Width in characters of the jobs bar: it fits its label with up to 999/999 jobs (more digits if there can be
@@ -689,6 +695,9 @@ SPEED_PLOT_WIDTH = 14
 PLOT_LEVELS = "▁▂▃▄▅▆▇"
 SPEED_VALUE_WIDTH = 12
 SPEED_TEXT_WIDTH = SPEED_VALUE_WIDTH
+#: After the plot of the speed, a blank and the time that it spans (e.g. `10m00s`, in the first line only: the others keep the room)
+SPEED_SCALE_WIDTH = 6
+SPEED_SCALE_SLOT = 1 + SPEED_SCALE_WIDTH
 #: Panel widths from which the speed has its text and the plot after it
 SPEED_TEXT_MIN_WIDTH = 100
 SPEED_PLOT_MIN_WIDTH = 120
@@ -712,35 +721,39 @@ def speed_text(speed: float | None) -> str:
 
 def speed_plot(values: Sequence[float | None], top: float, width: int = SPEED_PLOT_WIDTH) -> str:
     """A plot of `width` characters of seven heights (blocks) that follows `values` (the rows per second, in equal periods,
-    at most `width` of them): the higher the block, the faster, up to `top` at the top. Zero (and what is not known) has
-    no block, and neither has the part of the time axis that has no data yet, after the values. Blank if there are no values."""
+    at most `width` of them): the higher the block, the faster, up to `top` at the top. The last value is at the right
+    end: with fewer values than characters, the first characters (the time before the computation began) are blank, so
+    that the plot grows to the left. Zero has no block. Blank if there are no values."""
     if not values or not top:
         return " " * width
     values = list(values)[-width:]
     top_level = len(PLOT_LEVELS) - 1
     line = "".join(" " if not value or value <= 0 else
                    PLOT_LEVELS[min(top_level, max(0, int(len(PLOT_LEVELS) * value / top)))] for value in values)
-    return line + " " * (width - len(line))
+    return " " * (width - len(line)) + line
 
 
 def speed_cell(tracker: ConsoleReporter, speed: float | None, history: Sequence[float], top: float, width: int,
-               plot_after: bool = False) -> str:
-    """Markup of the speed column, exactly `width` cells wide: a line plot of the rows per second so far, scaled to
+               plot_after: bool = False, scale: str | None = None) -> str:
+    """Markup of the speed column, exactly `width` cells wide: a plot of the rows per second so far, scaled to
     `top` (the same for all the lines of the box), and `12.35 rows/s` after it, or before it with `plot_after`. Narrower
     than the plot and text, only the text is shown, if it fits; 0 gives an empty string. The plot is all the width that the
-    text leaves."""
+    text and the room of the time scale leave; the underline of its bottom is the axis of the time, only where there is
+    data. `scale` (None for none) is the time that the plot spans, written after it."""
     if width < SPEED_TEXT_WIDTH:
         return ""
     value = tracker.style_text_speed
     text = f"[{value}]{speed_text(speed) or '- rows/s':>{SPEED_VALUE_WIDTH}}[/{value}]"
     if width < SPEED_TEXT_WIDTH + 1 + SPEED_PLOT_WIDTH:
         return text + " " * (width - SPEED_TEXT_WIDTH)
-    plot_width = width - SPEED_TEXT_WIDTH - 1
-    # the underline is the axis of the time at the bottom of the plot, also where there is nothing to draw
-    plot = f"[{tracker.style_bar_complete} underline]{speed_plot(history, top, plot_width)}[/]"
+    plot_width = width - SPEED_TEXT_WIDTH - 1 - SPEED_SCALE_SLOT
+    line = speed_plot(history, top, plot_width)
+    data = min(plot_width, len(history)) if history and top else 0
+    plot = line[:plot_width - data] + (f"[{tracker.style_bar_complete} underline]{line[plot_width - data:]}[/]" if data else "")
+    label = f" [{COLUMN_LABEL_STYLE}]{(scale or ''):<{SPEED_SCALE_WIDTH}}[/{COLUMN_LABEL_STYLE}]"
     if plot_after:
-        return f"{text} {plot}"
-    return f"{plot} {text}" + " " * (width - SPEED_TEXT_WIDTH - 1 - plot_width)
+        return f"{text} {plot}{label}"
+    return f"{plot} {text}{label}"
 
 
 def percent_text(fraction: float | None) -> str:
@@ -965,7 +978,7 @@ EMBEDDED_MIN_WIDTH = 72
 
 #: The bars of a machine in the box above, with the label of their column: key, label. Each is a line that fills, with the
 #: figure of the percentage centered inside
-MACHINE_BARS = (("cpu", "cpu"), ("ram", "mem"), ("swap", "swap"), ("disk", "disk"))
+MACHINE_BARS = (("cpu", "CPU"), ("ram", "RAM"), ("swap", "Swap"), ("disk", "Disk"))
 #: Width of the bars of the CPU, swap and disk (the memory takes what the others leave, at least `MACHINE_MEM_MIN_WIDTH`)
 MACHINE_BAR_WIDTH = 10
 MACHINE_MEM_MIN_WIDTH = 10
@@ -1069,7 +1082,7 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
         """The labels of the columns, over the blocks and bars of `bars`."""
         blocks, keys, widths = machine_columns(width, label_width, most + 1)
         names = dict(MACHINE_BARS)
-        parts = [f"{'workers':<{label_width + 1 + blocks}} "]
+        parts = [f"{'Workers':<{label_width + 1 + blocks}} "]
         parts += [f"{names[key]:^{widths[key]}}" for key in keys if widths[key] > 0]
         return f"[{COLUMN_LABEL_STYLE}]{' '.join(parts)}[/{COLUMN_LABEL_STYLE}]"
 
@@ -1358,7 +1371,7 @@ class _JobsProgressColumn(_ProgressTextColumn):
         name = head["name"] if head else None
         return host_line(tracker, name, running, allowed, usage, width,
                          reserved=progress.reserved, ram_scale=None if head else progress.ram_scale,
-                         speed=tracker.speed_markup(name, width), bars=tracker.host_bars,
+                         speed=tracker.speed_markup(name, width, first=True), bars=tracker.host_bars,
                          waiting=(head.get("waiting") or 0) if head else 0)
 
 

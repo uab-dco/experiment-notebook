@@ -498,7 +498,7 @@ class _MachineLines:
         if header is not None:  # the labels of the columns, over the name and over the blocks and bars of the machines
             room = options.max_width - (2 + name_width + 1)
             if room >= 6:
-                yield rich.text.Text.assemble(("  " + f"{'node':<{name_width}}" + " ", COLUMN_LABEL_STYLE),
+                yield rich.text.Text.assemble(("  " + f"{'Node':<{name_width}}" + " ", COLUMN_LABEL_STYLE),
                                               rich.text.Text.from_markup(header(room)))
         cpus_width = max([len(f"{node['cpus']} CPUs") if node.get("cpus") and not _has_bars(node) else 0
                           for node in nodes])
