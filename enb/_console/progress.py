@@ -797,7 +797,7 @@ def speed_cell(tracker: ConsoleReporter, speed: float | None, history: Sequence[
     line = speed_plot(history, top, plot_width)
     data = min(plot_width, len(history)) if history and top else 0
     plot = line[:plot_width - data] + (f"[{tracker.style_bar_complete} underline]{line[plot_width - data:]}[/]" if data else "")
-    label = f" [{COLUMN_LABEL_STYLE}]{(scale or ''):<{SPEED_SCALE_WIDTH}}[/{COLUMN_LABEL_STYLE}]"
+    label = f" [{tracker.style_bar_complete}]{(scale or ''):<{SPEED_SCALE_WIDTH}}[/{tracker.style_bar_complete}]"  # the color of the plot
     if plot_after:
         return f"{text} {plot}{label}"
     return f"{plot} {text}{label}"

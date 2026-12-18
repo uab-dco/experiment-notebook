@@ -225,6 +225,13 @@ class TestPanelColumns(unittest.TestCase):
         tracker.console = rich.console.Console(width=140, file=io.StringIO(), force_terminal=False)
         self.assertIn(" 10m", plain(tracker.speed_markup(first=True)))  # the (round) time that the plot spans, only in one line
 
+    def test_the_time_that_the_plot_spans_has_the_color_of_the_plot(self):
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        style = tracker.style_bar_complete
+        markup = enb._console.progress.speed_cell(tracker, 2.0, [1.0, 2.0, 1.0], 8.0, 40, scale="10m00s")
+        self.assertIn(f"[{style}]10m00s", markup)
+        self.assertNotIn(f"[{enb._console.progress.COLUMN_LABEL_STYLE}]10m00s", markup)
+
     def test_the_part_loaded_from_persistence_is_a_dotted_line(self):
         tracker = self.tracker(total=200, completed=100, speed=None)
         tracker.progress.completed_rows = 100
