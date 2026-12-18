@@ -270,6 +270,15 @@ class TestEditorBounds(TestEditor):
                     if width == 60:
                         self.assertIn("Esc cancel", texts[0])
 
+    def test_the_editor_says_when_the_nodes_cannot_apply_the_limits(self):
+        controls.open_editor("cpu", self.MACHINES)
+        self.assertNotIn("ram_gate", controls.editor_lines(120, 3)[0].plain)
+        saved = enb.config.options.ram_gate
+        self.addCleanup(setattr, enb.config.options, "ram_gate", saved)
+        enb.config.options.ram_gate = False
+        with mock.patch("enb.parallel._ray.is_ray_enabled", return_value=True):
+            self.assertIn("ram_gate is off", controls.editor_lines(120, 3)[0].plain)
+
     def test_the_editor_replaces_the_log_also_outside_the_box(self):
         import io  # pylint: disable=import-outside-toplevel
         import rich.console  # pylint: disable=import-outside-toplevel
@@ -388,8 +397,9 @@ class TestRealRowsOfTheLocalPool(LimitsCase):
                 rows = spans()
                 self.assertEqual(4 * pool + 24, len(rows))
                 self.assertEqual(2, len(changes))
-                # the rows that run when the limit is set end, and then at most 2 run at once
-                limited = self.running_at_once(rows, changes[0] + 1.5 * RealRows.ROW_SECONDS, changes[1])
+                # the rows that run when the limit is set end, and those that were already handed to the pool (a few more
+                # than its processes) start and end: then at most 2 run at once
+                limited = self.running_at_once(rows, changes[0] + 2.5 * RealRows.ROW_SECONDS, changes[1])
                 self.assertEqual(2, limited, (ram_fraction, rows, changes))
                 self.assertGreater(self.running_at_once(rows, changes[1] + 1.5 * RealRows.ROW_SECONDS, time.time()), 2,
                                    ram_fraction)

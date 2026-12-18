@@ -171,8 +171,21 @@ def _step(target: dict, direction: int) -> None:
 def value_text(kind: str | None, value: float | int) -> str:
     """The value of a limit as the editor writes it: a number of CPUs or a percentage of the RAM."""
     if kind == "cpu":
-        return f"{int(value)} CPUs"
+        return f"{int(value)} CPU" + ("s" if int(value) != 1 else "")
     return f"{value:.0%}" if value else "unlimited"
+
+
+def not_applied() -> str | None:
+    """Why the limits would not apply to the stage that runs, or None: with ray, the nodes only hold the rows that wait in
+    their gate, which the `ram_gate` option turns off."""
+    try:
+        from enb.config import options  # pylint: disable=import-outside-toplevel
+        import enb.parallel._ray  # pylint: disable=import-outside-toplevel
+        if enb.parallel._ray.is_ray_enabled() and not options.ram_gate:
+            return "not applied in the nodes: ram_gate is off"
+    except Exception:  # pylint: disable=broad-except
+        pass
+    return None
 
 
 def editor_lines(width: int, rows: int):
@@ -187,6 +200,8 @@ def editor_lines(width: int, rows: int):
     visible = rows - 1
     title = rich.text.Text(no_wrap=True, overflow="ellipsis")
     title.append(what, style="bold")
+    if not_applied():
+        title.append(f"  ({not_applied()})", style="#ff9f1c")
     if len(targets) > visible:
         title.append(f"  {Editor.selected + 1}/{len(targets)}", style="#8a8a8a")
     for hint in ("↑↓ machine  ←→ change  Enter apply  Esc cancel", "Enter apply  Esc cancel"):
