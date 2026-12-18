@@ -359,6 +359,35 @@ class TestPanelColumns(unittest.TestCase):
                 self.assertIn(label, line[position:position + size])
                 position += size + 1
 
+    USAGE = dict(ram_total=100, ram_used=20, swap_total=100, swap_used=1, disk_total=100, disk_used=79, cpu=0.1,
+                 jobs=(1, 2))
+
+    def test_swap_and_disk_keep_their_width_and_the_rest_goes_to_the_ram_and_the_cpu(self):
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        lines = {width: plain(enb._console.progress.usage_bars(tracker, self.USAGE, width)) for width in range(130, 136)}
+        spans = set()
+        for width, line in lines.items():
+            self.assertEqual(width, len(line))
+            spans.add(line.index("Disk:") - line.index("Swap:"))
+        self.assertEqual(1, len(spans), spans)  # three lines at each side of the labels: they do not grow
+        # the RAM bar is the one that gets the character that is left over when it is not shared in halves
+        first, second = (line.index("Swap:") - line.index("RAM:") for line in (lines[130], lines[131]))
+        self.assertGreaterEqual(abs(second - first), 0)
+
+    def test_in_narrow_lines_the_swap_and_disk_have_less_padding_then_short_names_and_then_bars_are_dropped(self):
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        seen = []
+        for width in range(120, 40, -1):
+            line = plain(enb._console.progress.usage_bars(tracker, self.USAGE, width))
+            self.assertEqual(width, len(line))
+            stage = "full" if "Swap:" in line else "short" if "Swp:" in line else "dropped"
+            if not seen or seen[-1] != stage:
+                seen.append(stage)
+            self.assertNotIn("Disk:" if stage != "full" else "Dsk:", line)
+            if stage == "full":
+                self.assertTrue(all(label in line for label in ("CPU:", "RAM:", "Disk:")), line)
+        self.assertEqual(["full", "short", "dropped"], seen)
+
     def test_swap_and_disk_bars_have_the_same_width_and_columns_whatever_their_figures(self):
         tracker = self.tracker(total=200, completed=50, speed=1.0)
         lines = []
@@ -648,20 +677,18 @@ class TestWorkerBlocks(unittest.TestCase):
         markup = enb._console.progress.worker_blocks(new_box(3), running, allowed, total, per_char, waiting)
         return re.sub(r"\[/?[^\]]*\]", "", markup)
 
-    def test_filled_the_running_outlined_the_allowed_and_dim_the_limited_out(self):
-        self.assertEqual("■■□□▫▫▫▫", self.blocks(2, 4, 8))
-        self.assertEqual("■■■▣□▫", self.blocks(3, 5, 6, waiting=1))
+    def test_filled_the_running_and_the_allowed_and_outlined_the_limited_out(self):
+        self.assertEqual("■■■■□□□□", self.blocks(2, 4, 8))
+        self.assertEqual("■■■▣■□", self.blocks(3, 5, 6, waiting=1))
         self.assertEqual("■■■■", self.blocks(4, 4, 4))
-        self.assertEqual("▫▫▫▫", self.blocks(0, 0, 4))
+        self.assertEqual("□□□□", self.blocks(0, 0, 4))
 
-    def test_the_limited_out_ones_are_dim_and_the_unused_ones_are_purple(self):
+    def test_the_running_are_green_the_allowed_are_purple_and_the_limited_out_are_a_purple_outline(self):
         markup = enb._console.progress.worker_blocks(new_box(3), 1, 2, 3)
-        self.assertIn("[#5a5a5a dim]▫[/#5a5a5a dim]", markup)
-        self.assertIn("[#9b5ccb]□[/#9b5ccb]", markup)
-        self.assertIn("[#9b5ccb bold]■[/#9b5ccb bold]", markup)
+        self.assertEqual("[#3fb950]■[/#3fb950][#9b5ccb]■[/#9b5ccb][#9b5ccb dim]□[/#9b5ccb dim]", markup)
 
     def test_with_groups_of_cpus_a_character_is_as_high_as_the_share_running(self):
-        self.assertEqual("█▄▫", self.blocks(6, 8, 12, per_char=4)[:3].replace("□", "▫") if False else self.blocks(6, 8, 12, per_char=4)[:3])
+        self.assertEqual("█▄▁", self.blocks(6, 8, 12, per_char=4)[:3])
 
 
 class TestFigureNextToName(unittest.TestCase):

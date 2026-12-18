@@ -144,8 +144,8 @@ if __name__ == "__main__":
 
 
 class TestProgressInTheCurrentStage(unittest.TestCase):
-    """The CPU, RAM, swap and disk are in the machines section above, and the progress box of the table is at the bottom of
-    the `current stage` column, with only the jobs of each host."""
+    """The CPU, RAM, swap and disk are in the machines section above, and the progress box of the table is in the steps of
+    the current stage, in place of the row of its table, with only the jobs of each host."""
 
     def draw(self, height=60, width=120, nodes=2):
         from test_progress import new_box  # pylint: disable=import-outside-toplevel
@@ -169,7 +169,7 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
         for line in machines:
             for label in ("CPU:", "RAM:", "Swap:", "Disk:"):
                 self.assertIn(label, line)
-        progress_lines = text[text.index("╭─ test_progress.py"):]
+        progress_lines = text[text.index("╭─ Table < test_progress.py"):]
         for label in ("CPU:", "RAM:", "Swap:", "Disk:"):
             self.assertNotIn(label, progress_lines)
         self.assertNotIn("■", progress_lines)  # the jobs are in the lines of the machines: a block for each CPU
@@ -178,15 +178,13 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
             self.assertRegex(line, r"\d+/\d+")
         self.assertIn("Rows:", progress_lines)
 
-    def test_the_progress_box_is_at_the_bottom_of_the_current_stage_column_and_narrower(self):
+    def test_the_progress_box_is_in_the_steps_of_the_current_stage_inside_the_box(self):
         reporter, lines = self.draw()
-        panel_top = next(position for position, line in enumerate(lines) if "╭─ test_progress.py" in line[1:])
-        header = next(line for line in lines if "current stage" in line)
-        divider = header.index("│", 3)
-        self.assertGreater(lines[panel_top].index("╭"), divider)  # inside the right column
+        panel_top = next(position for position, line in enumerate(lines) if "╭─ Table < test_progress.py" in line[1:])
+        self.assertEqual(1, lines[panel_top].index("╭", 1) - 1)  # at the left of the steps, inside the border
         self.assertTrue(reporter.panel_embedded)
-        self.assertLess(reporter.embedded_width, 120)
-        self.assertEqual(1, sum("╭─ test_progress.py" in line for line in lines))  # drawn once
+        self.assertEqual(116, reporter.embedded_width)
+        self.assertEqual(1, sum("╭─ Table < test_progress.py" in line for line in lines))  # drawn once
 
     def test_in_a_short_terminal_the_progress_box_goes_below(self):
         reporter, lines = self.draw(height=14)
@@ -197,10 +195,10 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
     def test_with_the_stages_compacted_the_table_is_inside_the_stages_part(self):
         reporter, lines = self.draw(width=84)
         self.assertTrue(reporter.panel_embedded)
-        self.assertEqual(1, sum("╭─ test_progress.py" in line for line in lines))  # drawn once
+        self.assertEqual(1, sum("╭─ Table < test_progress.py" in line for line in lines))  # drawn once
         self.assertFalse(any("current table" in line for line in lines), lines)  # no section and no label for it
         heading = next(position for position, line in enumerate(lines) if "Stages" in line)
-        self.assertLess(heading, next(position for position, line in enumerate(lines) if "╭─ test_progress.py" in line))
+        self.assertLess(heading, next(position for position, line in enumerate(lines) if "╭─ Table < test_progress.py" in line))
         self.assertTrue(lines[-1].startswith("╰") and not any(line.startswith("╭─ Table") for line in lines), lines)
 
     def test_in_a_terminal_too_narrow_for_it_the_progress_box_goes_below(self):
@@ -263,14 +261,16 @@ class TestThreeColumns(unittest.TestCase):
             console.print(rich.console.Group(progress._ConfigurationAbove(reporter), progress._PanelBelow(reporter)))
         return console.file.getvalue().splitlines()
 
-    def test_wide_the_table_is_a_third_column_beside_the_stages_and_the_current_stage(self):
-        lines = self.draw(190)
-        header = next(line for line in lines if "current stage" in line)
-        self.assertNotIn("current table", header)  # the table has no label
-        self.assertEqual(1, header.count("│") - 2)  # the divider (and the borders)
-        panel_top = next(line for line in lines if "╭─ test_progress.py" in line[1:])
-        self.assertGreater(panel_top.index("╭"), header.index("current stage") + 20)
-        self.assertTrue(any("plots of PerformanceExperiment" in line for line in lines), lines)
+    def test_the_progress_box_is_in_the_steps_at_the_whole_width_whatever_the_width_with_no_split(self):
+        for width in (100, 190):
+            lines = self.draw(width)
+            panel_top = next(line for line in lines if "╭─ Table < test_progress.py" in line[1:])
+            self.assertEqual(2, panel_top.count("│"), panel_top)  # the borders: no divider
+            self.assertEqual(width, len(panel_top.rstrip()), panel_top)
+            self.assertTrue(any("plots of PerformanceExperiment" in line for line in lines), lines)
+            self.assertFalse(any("current stage" in line for line in lines), "\n".join(lines))
+            heading = next(position for position, line in enumerate(lines) if "Current stage" in line)
+            self.assertIn("╭", lines[heading + 1])  # right above the checklist, with no line between
 
     def test_long_stage_descriptions_do_not_take_the_room_of_the_table(self):
         from test_progress import new_box  # pylint: disable=import-outside-toplevel
@@ -288,15 +288,7 @@ class TestThreeColumns(unittest.TestCase):
             console.print(rich.console.Group(progress._ConfigurationAbove(reporter), progress._PanelBelow(reporter)))
         lines = console.file.getvalue().splitlines()
         self.assertTrue(reporter.panel_embedded, "\n".join(lines))
-        self.assertTrue(any("current stage" in line for line in lines), "\n".join(lines))  # not the compact box
-        self.assertFalse(any("current table" in line for line in lines), "\n".join(lines))
-        self.assertEqual(1, sum("╭─ test_progress.py" in line for line in lines))
-
-    def test_narrower_the_table_goes_under_the_steps(self):
-        lines = self.draw(100)
-        header = next(line for line in lines if "current stage" in line)
-        self.assertNotIn("current table", header)
-        self.assertEqual(2, header.count("│"))  # the borders: no divider, the table is under the steps
+        self.assertEqual(1, sum("╭─ Table < test_progress.py" in line for line in lines))
 
 
 class TestAlignment(unittest.TestCase):
@@ -313,14 +305,14 @@ class TestAlignment(unittest.TestCase):
         self.assertEqual(1, len({line.index(word) for line, word in zip(lines, ("Prepare", "Search", "Measure"))}), lines)
         self.assertEqual(1, len({line.index("⏱") for line in lines}), lines)
 
-    def test_the_table_is_not_named_again_in_its_progress_box_when_it_is_inside_the_box(self):
+    def test_the_name_of_the_table_is_at_the_left_of_the_title_and_the_times_at_the_right(self):
         from test_progress import new_box  # pylint: disable=import-outside-toplevel
         reporter = new_box(10, info=True)
-        title = lambda: reporter.panel.timed_title(80).plain
-        self.assertIn("Table", title())
-        reporter.embedded_width = 70
-        self.assertNotIn("Table", title())
-        self.assertIn("test_progress.py", title())
+        for embedded in (None, 70):
+            reporter.embedded_width = embedded
+            title = reporter.panel.timed_title(80).plain
+            self.assertRegex(title, r"^Table < test_progress.py:\d+ .*─ \S+s ⏱")
+            self.assertTrue(title.rstrip().endswith("⏱") or "+" in title.split("⏱")[-1], title)
         reporter.embedded_width = None
 
 
@@ -328,26 +320,42 @@ from test_boxes import settings_data  # noqa: E402  pylint: disable=wrong-import
 
 
 class TestRunningTableInTheList(unittest.TestCase):
-    def test_the_running_table_has_no_bar_or_times_in_the_list_when_its_progress_box_is_in_the_box(self):
+    def test_the_progress_box_takes_the_place_of_the_row_of_the_running_table_with_its_description(self):
         steps = [dict(label="Done", state="done", seconds=3.0, fraction=1.0),
-                 dict(label="Running", state="running", seconds=5.0, remaining=9.0, fraction=0.4)]
-        text = lambda progress: boxes.box_text(dict(kind="startup", settings=settings_data(), nodes=[], steps=steps,
-                                                    stages=[dict(label="0", state="current", name="a")], expanded=True,
-                                                    progress=progress), width=90)
-        with_box = text(lambda width: rich.text.Text("the progress box"))
-        running = next(line for line in with_box.splitlines() if "Running" in line)
-        self.assertNotIn("⏱", running)
-        self.assertNotIn("%", running)
-        self.assertIn("⏱", next(line for line in with_box.splitlines() if "Done" in line))
-        self.assertIn("⏱", next(line for line in text(None).splitlines() if "Running" in line))
+                 dict(label="Running", state="running", seconds=5.0, remaining=9.0, fraction=0.4,
+                      detail="What the table does"),
+                 dict(label="Planned", state="planned", seconds=None)]
+        calls = []
 
-    def test_the_times_follow_the_title_of_the_progress_box_inside_the_box(self):
+        def progress(width, description=None):
+            calls.append((width, description))
+            return rich.text.Text("the progress box")
+        text = boxes.box_text(dict(kind="startup", settings=settings_data(), nodes=[], steps=steps,
+                                   stages=[dict(label="0", state="current", name="a")], expanded=True,
+                                   progress=progress), width=90)
+        lines = text.splitlines()
+        self.assertEqual([(86, "What the table does")], calls)  # the whole width of the box
+        self.assertFalse(any("Running" in line for line in lines), text)  # no row of its own
+        order = [next(position for position, line in enumerate(lines) if mark in line)
+                 for mark in ("Done", "the progress box", "Planned")]
+        self.assertEqual(sorted(order), order, text)
+        self.assertEqual(order[0] - 1, next(position for position, line in enumerate(lines) if "Current stage" in line))
+        self.assertIn("⏱", next(line for line in boxes.box_text(dict(
+            kind="startup", settings=settings_data(), nodes=[], steps=steps,
+            stages=[dict(label="0", state="current", name="a")], expanded=True), width=90).splitlines()
+                                if "Running" in line))  # without the box, the row has its times
+
+    def test_the_description_is_inside_the_progress_box_in_a_few_rows(self):
         from test_progress import new_box  # pylint: disable=import-outside-toplevel
         reporter = new_box(10, info=True)
-        reporter.embedded_width = 70
-        title = reporter.panel.timed_title(80).plain
-        self.assertRegex(title, r"^test_progress.py:\d+ \S+s ⏱")
-        reporter.embedded_width = None
+        reporter.embedded_width, reporter.embedded_description = 60, "What it does " * 30
+        console = rich.console.Console(width=60, force_terminal=False, file=io.StringIO())
+        console.print(reporter.panel)
+        lines = console.file.getvalue().splitlines()
+        self.assertEqual(progress.DESCRIPTION_MAX_ROWS, sum("What it does" in line for line in lines), lines)
+        self.assertIn("…", lines[progress.DESCRIPTION_MAX_ROWS])
+        self.assertEqual("", lines[1 + progress.DESCRIPTION_MAX_ROWS].strip("│ "))  # one blank row below it
+        reporter.embedded_width, reporter.embedded_description = None, None
 
 
 class TestStageColors(unittest.TestCase):

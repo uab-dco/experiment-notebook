@@ -110,11 +110,11 @@ class Box:
 
 
 #: Style of the titles of the sections of a box that has a title of its own
-HEADING_STYLE = "underline"
+HEADING_STYLE = "bold"
 
 
 def _heading(text: str, detail: str | None = None) -> rich.text.Text:
-    """The title of a section of a box that has a title of its own: underlined, with the `detail` after it in gray."""
+    """The title of a section of a box that has a title of its own: in bold, with the `detail` after it in gray."""
     heading = rich.text.Text(text, style=HEADING_STYLE, no_wrap=True, overflow="ellipsis")
     if detail:
         heading.append(f"  {detail}", style=STAGE_TIME_STYLE)
@@ -470,7 +470,7 @@ class _MachineLines:
     def __rich_console__(self, console: rich.console.Console,
                          options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
         nodes = self.nodes
-        name_width = min(MAX_NODE_NAME_WIDTH, max([NODE_NAME_WIDTH] + [len(str(node["name"])) for node in nodes]))
+        name_width = min(MAX_NODE_NAME_WIDTH, max(len(str(node["name"])) for node in nodes))
         cpus_width = max([len(f"{node['cpus']} CPUs") if node.get("cpus") and not _has_bars(node) else 0
                           for node in nodes])
         for node in nodes:
@@ -479,9 +479,9 @@ class _MachineLines:
             # the head machine has a larger dot than the others (the role is not written)
             line.append(f"{HEAD_DOT if node.get('head') else NODE_DOT} ",
                         style=NODE_DOT_STYLES.get(state, ConsoleReporter.style_text_completed))
-            line.append(f"{str(node['name'])[:name_width]:<{name_width}}  ")
-            # the CPUs are said by the workers label of the bars, if the machine has them
+            # the CPUs are said by the count before the blocks, if the machine has them, with only one blank after the name
             has_bars = _has_bars(node)
+            line.append(f"{str(node['name'])[:name_width]:<{name_width}}{' ' if has_bars else '  '}")
             if not has_bars:
                 line.append(f"{(str(node['cpus']) + ' CPUs') if node.get('cpus') else '':>{cpus_width}}",
                             style=ConsoleReporter.style_text_unit)
@@ -490,7 +490,6 @@ class _MachineLines:
             elif has_bars:
                 room = options.max_width - line.cell_len - 2
                 if room >= 6:
-                    line.append("  ")
                     line.append_text(rich.text.Text.from_markup(node["bars"](room)))
             yield line
 
@@ -498,32 +497,6 @@ class _MachineLines:
 def _machines(nodes: Sequence[Mapping[str, Any]]) -> rich.console.RenderableType:
     """The lines of the machines of the cluster (see :class:`_MachineLines`)."""
     return _MachineLines(nodes)
-
-
-#: Widest the column of the steps of the current stage is
-STEPS_COLUMN_MAX_WIDTH = 64
-#: Narrowest the table can be in a column of its own (the progress box does not fit in less)
-TABLE_COLUMN_MIN_WIDTH = 72
-
-#: Rows that the stages section has at least when the table is in a column of its own, so that the box does not change
-#: its height with the number of machines (the progress box of a table with three machines is 7 rows)
-TABLE_MIN_ROWS = 8
-
-
-class _MinHeight:
-    """`renderable`, at the bottom of at least `rows` rows (the blank rows are above it)."""
-
-    def __init__(self, renderable: rich.console.RenderableType, rows: int) -> None:
-        self.renderable = renderable
-        self.rows = rows
-
-    def __rich_console__(self, console: rich.console.Console,
-                         options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
-        lines = console.render_lines(self.renderable, options.update(height=None), pad=True)
-        blank = [rich.segment.Segment(" " * options.max_width)]
-        for line in [blank] * max(0, self.rows - len(lines)) + lines:
-            yield from line
-            yield rich.segment.Segment.line()
 
 
 class _AtWidth:
@@ -537,41 +510,30 @@ class _AtWidth:
         yield self.function(options.max_width)
 
 
-class _StagesAndCurrent:
-    """The stages (`stages`), each in a row of the whole width, and under them, apart, what the current stage does: its
-    steps (`steps`) and the table that is computed (`table`, a function of the width that it has that gives what is
-    drawn), in two columns with a divider and a heading. The column of the steps is as wide as its content; the table has
-    the rest, if it is wide enough, else it is drawn under the steps, in their column."""
-
-    def __init__(self, stages: rich.console.RenderableType, steps: rich.console.RenderableType | None,
-                 table: Callable[[int], rich.console.RenderableType] | None) -> None:
-        self.stages = stages
-        self.steps = steps
-        self.table = table
-
-    def __rich_console__(self, console: rich.console.Console,
-                         options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
-        total = options.max_width
-        yield self.stages
-        if self.steps is None and self.table is None:
-            return
-        steps = self.steps if self.steps is not None else rich.text.Text("")
-        middle = min(max(len("current stage"), console.measure(steps, options=options).maximum), STEPS_COLUMN_MAX_WIDTH)
-        # in a terminal without room for the table beside the steps, it is under them, with their column as wide as it can be
-        beside = self.table is not None and total - middle - 3 >= TABLE_COLUMN_MIN_WIDTH
-        table = rich.table.Table(box=rich.box.SQUARE, show_edge=False, padding=(0, 1), pad_edge=False,
-                                 border_style=ConsoleReporter.style_border, header_style="bold")
-        yield rich.text.Text("")
-        if beside:
-            third = total - middle - 3  # the divider, with its padding
-            table.add_column("current stage", no_wrap=True, overflow="ellipsis", width=middle)
-            table.add_column("", no_wrap=True, overflow="ellipsis", width=third, vertical="bottom")
-            table.add_row(steps, _MinHeight(self.table(third), TABLE_MIN_ROWS))
+def _stages_and_steps(stages: rich.console.RenderableType, shown: Sequence[Mapping[str, Any]], scroll: bool,
+                      progress: Callable[..., rich.console.RenderableType] | None) -> rich.console.RenderableType:
+    """The stages, each in a row of the whole width, and under them, apart, the steps of the current stage. If there is
+    `progress` (a function of the width that it has and the description of the table that it shows), the progress box of
+    the table that runs takes the place of the row of that table in the steps, at the whole width."""
+    rows = [stages]
+    if shown or progress is not None:
+        rows.append(rich.text.Text(""))
+        rows.append(_heading("Current stage"))  # right above the checklist, with no other line
+        running = next((position for position, step in enumerate(shown) if step["state"] == "running"), None) \
+            if progress is not None else None
+        if running is None:
+            if shown:
+                rows.append(step_rows(shown, True, scroll=scroll))
+            if progress is not None:  # the table has no step yet: its box after the others
+                rows.append(_AtWidth(lambda width: progress(width, None)))
         else:
-            table.add_column("current stage", no_wrap=True, overflow="ellipsis", width=total)
-            rows = [steps] + ([rich.text.Text(""), self.table(total)] if self.table is not None else [])
-            table.add_row(rich.console.Group(*rows))
-        yield table
+            description = shown[running].get("detail")
+            if running:
+                rows.append(step_rows(shown[:running], True, scroll=scroll))
+            rows.append(_AtWidth(lambda width: progress(width, description)))
+            if running + 1 < len(shown):
+                rows.append(step_rows(shown[running + 1:], True, scroll=scroll))
+    return rich.console.Group(*rows)
 
 
 def _startup_box(data: Mapping[str, Any]) -> Box:
@@ -594,21 +556,14 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
     sections = [(_heading("Configuration"), grid)]
     nodes = data.get("nodes") or []
     if len(nodes) > 1 or (nodes and any(node.get("bars") is not None for node in nodes)):
-        cpus = sum(node.get("cpus") or 0 for node in nodes)
         detail = f"{len(nodes)} machines" if len(nodes) > 1 else ""
-        detail += f"{' · ' if detail and cpus else ''}{cpus} CPUs" if cpus else ""
         sections.append((_heading("Cluster" if len(nodes) > 1 else "Machine", detail), _machines(nodes)))
     if data.get("stages"):
         if data.get("expanded"):
             scroll = bool(data.get("scroll"))
             shown = data.get("steps") or []
-            if data.get("progress") is not None:
-                # the table that runs has its progress, times and bar in its box: not in the list too
-                shown = [dict(step, seconds=None, remaining=None, fraction=None) if step["state"] == "running" else step
-                         for step in shown]
-            steps = step_rows(shown, True, scroll=scroll) if shown else None
-            sections.append((_heading("Stages"),
-                             _StagesAndCurrent(stage_tree(data["stages"], scroll=scroll), steps, data.get("progress"))))
+            sections.append((_heading("Stages"), _stages_and_steps(stage_tree(data["stages"], scroll=scroll), shown,
+                                                                   scroll, data.get("progress"))))
         else:
             rows = [stage_rows(data["stages"], live=bool(data.get("scroll")))]
             if data.get("steps"):

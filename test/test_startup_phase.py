@@ -19,10 +19,10 @@ import enb._console.startup as startup
 class TestPhase(unittest.TestCase):
     def test_nothing_without_verbosity(self):
         with mock.patch.object(enb.logger, "is_wanted", return_value=False), \
-                mock.patch.object(enb.logger, "verbose") as verbose:
+                mock.patch.object(enb.logger, "debug") as debug:
             with startup.phase("Waiting") as item:
                 item.update("Waiting more")
-        verbose.assert_not_called()
+        debug.assert_not_called()
         self.assertEqual([], startup._stack)
 
     def test_without_a_terminal_the_text_is_logged_once_for_each_change(self):
@@ -31,12 +31,12 @@ class TestPhase(unittest.TestCase):
                 mock.patch.object(enb.parallel._ray, "is_parallel_process", return_value=False), \
                 mock.patch("rich.get_console", return_value=console), \
                 mock.patch.object(startup, "_logged", set()), \
-                mock.patch.object(enb.logger, "verbose") as verbose:
+                mock.patch.object(enb.logger, "debug") as debug:
             with startup.phase("Waiting for the nodes (0 of 2)") as item:
                 item.update("Waiting for the nodes (0 of 2)")
                 item.update("Waiting for the nodes (1 of 2)")
         self.assertEqual(["Waiting for the nodes (0 of 2)...", "Waiting for the nodes (1 of 2)..."],
-                         [call.args[0] for call in verbose.call_args_list])
+                         [call.args[0] for call in debug.call_args_list])
         self.assertEqual([], startup._stack)
         self.assertIsNone(startup._live)
 
@@ -47,15 +47,15 @@ class TestPhase(unittest.TestCase):
                 mock.patch.object(enb.parallel._ray, "is_parallel_process", return_value=False), \
                 mock.patch("rich.get_console", return_value=console), \
                 mock.patch.object(startup, "_logged", set()), \
-                mock.patch.object(enb.logger, "verbose") as verbose:
+                mock.patch.object(enb.logger, "debug") as debug:
             for _ in range(3):  # one table after the other
                 with startup.phase("Starting the parallel workers"):
                     pass
-            self.assertEqual(1, verbose.call_count)
+            self.assertEqual(1, debug.call_count)
             with mock.patch.object(screen.current(), "active", True):
                 with startup.phase("Another wait"):
                     pass
-            self.assertEqual(1, verbose.call_count)
+            self.assertEqual(1, debug.call_count)
 
     def test_a_terminal_gets_a_line_that_goes_away(self):
         output = io.StringIO()

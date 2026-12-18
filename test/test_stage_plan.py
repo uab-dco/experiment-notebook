@@ -159,7 +159,7 @@ class TestConfigurationBox(unittest.TestCase):
         text = boxes.box_text(self.data(nodes=nodes), 100)
         self.assertNotIn("─ stages", text)  # no title in the border
         self.assertIn("☑ 0  ☐ 1  ☐ 2", text)
-        self.assertRegex(text, r"Cluster +2 machines · 28 CPUs")
+        self.assertRegex(text, r"Cluster +2 machines")
         for heading in ("Configuration", "Stages"):
             self.assertIn(heading, text)
         self.assertNotIn("├", text)  # the sections are divided by their titles, not by lines

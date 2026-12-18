@@ -203,7 +203,6 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
                  f"[/{self._instance_to_title_style(atable)}]")
 
         # Display the caller information for info and higher verbose level
-        name_title = title
         if enb.logger.level_active(enb.logger.level_info.name):
             for record in inspect.stack():
                 if os.path.dirname(record.filename).startswith(enb.enb_installation_dir):
@@ -221,8 +220,8 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
             title_align="left",
             expand=True,
             border_style=self.style_border)
-        #: The title when the panel is inside the box above, which has the name of the table in its steps: only the caller
-        self.panel.embedded_title = title[len(name_title):].replace(" < ", "", 1)
+        #: What the table does, when the panel is inside the box above: the first thing in it
+        self.embedded_description = None
 
         #: Set when the table is done: the final box that stays in the terminal has no settings below it
         self.configuration_hidden = False
@@ -538,6 +537,8 @@ def _flex_column() -> rich.table.Column:
 
 #: Clock icon shown before the times (one cell wide)
 TIME_ICON = "⏱"
+#: Most rows that the description of the table takes in its progress box when it is in the box above
+DESCRIPTION_MAX_ROWS = 3
 
 
 class _TimedPanel(rich.panel.Panel):
@@ -548,8 +549,6 @@ class _TimedPanel(rich.panel.Panel):
         super().__init__(renderable, **kwargs)
         self.progress_tracker = progress_tracker
         self.left_title = self.title
-        #: The left title to use when the panel is in the box above (see `ConsoleReporter.embedded_width`)
-        self.embedded_title = self.title
         #: Width of the longest text of the times so far: the text is not shorter than that later, so that it does not
         #: move or flicker while the digits change or the expected time appears and goes
         self.times_width = 0
@@ -557,7 +556,7 @@ class _TimedPanel(rich.panel.Panel):
     def timed_title(self, width: int) -> rich.text.Text:
         """The title for a panel `width` characters wide: the left title and the elapsed time, with a line between."""
         tracker = self.progress_tracker
-        left = rich.text.Text.from_markup(self.embedded_title if tracker.embedded_width is not None else self.left_title)
+        left = rich.text.Text.from_markup(self.left_title)
         times = tracker.row_progress_bar
         text = f"{times.seconds_to_time_str(tracker.progress.elapsed, markup=False)} {TIME_ICON}"
         remaining = tracker.row_task.time_remaining
@@ -566,8 +565,6 @@ class _TimedPanel(rich.panel.Panel):
         self.times_width = max(self.times_width, rich.cells.cell_len(text))
         right = rich.text.Text(text + " " * (self.times_width - rich.cells.cell_len(text)), style=tracker.style_text_time)
         # The border takes 2 characters on each side of the title, and the panel pads the title with 1 on each side
-        if tracker.embedded_width is not None:  # inside the box above: the times follow the title, with no gap
-            return rich.text.Text.assemble(left, " " if left.cell_len else "", right)
         gap = width - 6 - left.cell_len - right.cell_len
         if gap < 3:
             return left
@@ -578,7 +575,24 @@ class _TimedPanel(rich.panel.Panel):
                          options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
         width = options.max_width if self.width is None else min(options.max_width, self.width)
         self.title = self.timed_title(width)
-        yield from super().__rich_console__(console, options)
+        description = self.progress_tracker.embedded_description if self.progress_tracker.embedded_width is not None \
+            else None
+        if not description:
+            yield from super().__rich_console__(console, options)
+            return
+        # inside the box above, what the table does is the first thing in it (a few rows at most)
+        text = rich.text.Text(description, style=self.progress_tracker.style_text_unit)
+        lines = text.wrap(console, max(1, width - 4))
+        if len(lines) > DESCRIPTION_MAX_ROWS:
+            lines = lines[:DESCRIPTION_MAX_ROWS]
+            lines[-1].truncate(max(1, width - 5), overflow="ellipsis")
+            lines[-1].append("…")
+        original = self.renderable
+        self.renderable = rich.console.Group(*lines, rich.text.Text(""), original)  # a blank row below it
+        try:
+            yield from super().__rich_console__(console, options)
+        finally:
+            self.renderable = original
 
 
 class _FlexRenderable:
@@ -613,11 +627,20 @@ SUMMARY_RESOURCE_BARS = (("cpu", "Avg. CPU"), ("ram", "Peak RAM"))
 #: The bars whose width fits their label; the others share the rest of the line
 FITTED_BARS = ("jobs", "swap", "disk")
 #: The bars that are dropped, in this order, from a line where they do not all fit
-DROPPED_BARS = ("disk", "swap", "ram", "cpu")
+DROPPED_BARS = ("disk", "swap", "cpu", "ram")
 #: Figure that the fitted bars (swap, disk) are as wide as: all the figures of the percentages have its width
 WIDEST_FIGURE = "100%"
 #: Characters added to the swap and disk bars on top of what their label needs
 FITTED_EXTRA_WIDTH = 2
+#: Lines of the swap and disk bars at each side of their label, and the layouts (lines at each side, short names) that are
+#: tried in order when the bars of a host are in a line that may be narrow
+FITTED_PADDING = 3
+FITTED_LAYOUTS = ((FITTED_PADDING, False), (1, False), (1, True))
+#: The short names of the bars in the narrowest lines
+COMPACT_NAMES = {"swap": "Swp", "disk": "Dsk"}
+#: The bars of resources with the width of their label and some lines at each side: the RAM is the one that takes all
+#: the rest of the line
+FITTED_RESOURCES = ("cpu", "swap", "disk")
 #: Narrowest bar that shares the rest of the line; if the bars of a host do not fit, some are dropped (see
 #: DROPPED_BARS)
 MIN_BAR_WIDTH = 10
@@ -734,29 +757,43 @@ def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width:
         preferred = (labels or {}).get(key) or []
         return [preferred] if isinstance(preferred, str) else list(preferred)
 
-    # The width of swap and disk does not depend on their current value (neither over time nor between hosts): it fits
-    # a two-digit figure, so that the bars of all the hosts start at the same column
-    fitted = {key: fitted_width((preferred_labels(key) or [f" {label}: {WIDEST_FIGURE} "])[0]) + FITTED_EXTRA_WIDTH
-              for key, label in bars if key in FITTED_BARS}
-    if "jobs" in fitted:
-        # the same width whatever the count, with room for a longer name than "Jobs"
-        fitted["jobs"] = tracker.jobs_bar_width() + len(dict(bars)["jobs"]) - len("Jobs")
-    name_width = 0 if host is None else rich.text.Text.from_markup(host).cell_len + 1
+    # The width of swap and disk does not depend on their current value (neither over time nor between hosts): their label
+    # with a two-digit figure and FITTED_PADDING lines at each side, so that the bars of all the hosts start at the same
+    # column. If the line is narrow they have less padding and then the shorter names (see COMPACT_NAMES) before any
+    # bar is dropped
     bars = list(bars)
     if speed:
         bars.insert(0, ("speed", ""))
-        fitted["speed"] = rich.text.Text.from_markup(speed).cell_len
+    name_width = 0 if host is None else rich.text.Text.from_markup(host).cell_len + 1
 
-    def needed(chosen: Sequence[tuple[str, str]]) -> int:
+    def layout(padding: int, compact: bool) -> tuple[list[tuple[str, str]], dict[str, int]]:
+        chosen = [(key, COMPACT_NAMES.get(key, label) if compact else label) for key, label in bars]
+        fitted = {}
+        for key, label in chosen:
+            if key in FITTED_RESOURCES and not label.startswith("Avg."):  # the summary has them share the line
+                fitted[key] = len(f" {label}:99% ") + 2 * padding
+        if any(key == "jobs" for key, _ in chosen):
+            # the same width whatever the count, with room for a longer name than "Jobs"
+            fitted["jobs"] = tracker.jobs_bar_width() + len(dict(chosen)["jobs"]) - len("Jobs")
+        if speed:
+            fitted["speed"] = rich.text.Text.from_markup(speed).cell_len
+        return chosen, fitted
+
+    def needed(chosen: Sequence[tuple[str, str]], fitted: Mapping[str, int]) -> int:
         return sum(fitted.get(key, MIN_BAR_WIDTH) for key, _ in chosen) + len(chosen) - 1 + name_width
 
+    for padding, compact in FITTED_LAYOUTS:
+        bars_now, fitted = layout(padding, compact)
+        if needed(bars_now, fitted) <= width:
+            break
+    bars = bars_now
     for dropped in DROPPED_BARS:
-        if len(bars) > 1 and needed(bars) > width:
+        if len(bars) > 1 and needed(bars, fitted) > width:
             bars = [bar for bar in bars if bar[0] != dropped]
     shared = [key for key, _ in bars if key not in fitted]
     left = width - (len(bars) - 1) - name_width - sum(fitted[key] for key, _ in bars if key in fitted)
     base, extra = divmod(max(0, left), len(shared)) if shared else (0, 0)
-    widths = {key: base + (1 if position < extra else 0) for position, key in enumerate(shared)}
+    widths = {key: base + (1 if rank < extra else 0) for rank, key in enumerate(shared)}
     parts = [] if host is None else [host]
     for key, label in bars:
         if key == "speed":
@@ -765,13 +802,12 @@ def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width:
         bar_width = widths[key] if key in widths else min(fitted[key], max(1, width - name_width))
         value = fractions[key]
         figure = figure_of(key)
-        text = f" {label}: {figure} "
-        fitting = [t for t in preferred_labels(key) if len(t) <= bar_width]
+        text = close_figure(f" {label}: {figure} ")
+        fitting = [close_figure(t) for t in preferred_labels(key) if len(close_figure(t)) <= bar_width]
         if fitting:
             text = fitting[0]
         elif len(text) > bar_width:
-            text = f" {figure} "
-        text = close_figure(text)
+            text = f" {figure.strip()} "
         filled = 0 if not value else max(1, round(bar_width * value))
         style = None if value is None or key == "jobs" else heat_style(value)
         share = ((reserved or {}).get(key) or 0.0) if value is not None else 0.0  # nothing on a bar without data
@@ -909,24 +945,33 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
                          ram_scale=progress.ram_scale)]
 
     most = max([machine["total_cpus"] or machine["cpus"] or 0 for machine in machines] + [1])
+    most_allowed = max([machine["cpus"] or 0 for machine in machines] + [1])
+    most_left_out = max([max(0, (machine["total_cpus"] or 0) - (machine["cpus"] or 0)) for machine in machines] + [0])
 
     def bars_of(machine: Mapping[str, Any]) -> Callable[[int], str]:
         def bars(width: int) -> str:
             # all the CPUs of the machine together, as blocks (the same scale in all the machines, as in the table): the
-            # ones in use filled, the ones that may be used but are not outlined, and the ones that the limit leaves out
-            # dim; after them the label, and the bars of the resources in the rest of the line
-            cpus, digits = machine["cpus"] or 0, len(str(most))
+            # ones in use filled in green, the ones that may be used but are not filled in purple, and the ones that the
+            # limit leaves out outlined in purple; before them the count (running/idle/left out by the limit, in the colors of the
+            # blocks, with the slashes in columns), and after them the bars of the resources in the rest of the line
+            cpus = machine["cpus"] or 0
             total = max(cpus, machine["total_cpus"] or 0)
             per_char = max(1, math.ceil(most / max(1, min(MACHINE_BLOCKS_MAX_WIDTH, width // 3))))
             blocks = math.ceil(most / per_char)
-            label = f"workers {machine['running']}/{cpus}".ljust(len("workers ") + 2 * digits + 1)
-            taken = blocks + 1 + len(label) + 2
+            # running/allowed/total of the machine: the numbers right-aligned in columns as wide as they need, so that the
+            # slashes of all the machines are in a column
+            idle, left_out = max(0, cpus - machine["running"]), max(0, total - cpus)
+            digits, left_digits = len(str(most_allowed)), len(str(most_left_out))
+            label = (f"[{BLOCK_USED_STYLE}]{machine['running']:>{digits}}[/{BLOCK_USED_STYLE}]/"
+                     f"[{BLOCK_ALLOWED_STYLE}]{idle:>{digits}}[/{BLOCK_ALLOWED_STYLE}]/"
+                     f"[{BLOCK_LIMITED_STYLE}]{left_out:>{left_digits}}[/{BLOCK_LIMITED_STYLE}]")
+            label_width = 2 * digits + left_digits + 2
+            taken = label_width + 1 + blocks + 2
             if width - taken < 24:  # the line is too narrow for the bars after the blocks
                 return host_line(reporter, None, machine["running"], cpus, machine["usage"], width,
                                  reserved=machine["reserved"], ram_scale=machine["ram_scale"], bars=RESOURCE_BARS)
-            style = reporter.style_text_unit
-            workers = worker_blocks(reporter, machine["running"], cpus, total, per_char, machine["waiting"]) \
-                + " " * (blocks - math.ceil(total / per_char)) + f" [{style}]{label}[/{style}]"
+            workers = f"{label} " + worker_blocks(reporter, machine["running"], cpus, total, per_char,
+                                                  machine["waiting"]) + " " * (blocks - math.ceil(total / per_char))
             return workers + "  " + host_line(reporter, None, machine["running"], cpus, machine["usage"], width - taken,
                                               reserved=machine["reserved"], ram_scale=machine["ram_scale"],
                                               bars=RESOURCE_BARS)
@@ -974,8 +1019,8 @@ class _ConfigurationAbove:
                         stages=_with_stage_progress(plan.stage_plan(), steps),
                         project_path=plan.project_path(), scroll=True, steps=steps, nodes=nodes)
 
-            def progress(width: int) -> rich.console.RenderableType:
-                reporter.embedded_width = width
+            def progress(width: int, description: str | None = None) -> rich.console.RenderableType:
+                reporter.embedded_width, reporter.embedded_description = width, description
                 return reporter.panel
 
             # One checkbox per row, with the progress box in the current stage, if the terminal has the height for it
@@ -1097,32 +1142,34 @@ def job_blocks(tracker: ConsoleReporter, running: int, allowed: int, per_char: i
     return "".join(f"[{style}]{glyph}[/{style}]" for glyph, style in glyphs)
 
 
-#: The CPUs that the limit leaves out and the ones that may be used but are not
-BLOCK_LIMITED, BLOCK_UNUSED = "▫", "□"
-#: Color of the CPUs that the limit leaves out
-BLOCK_LIMITED_STYLE = "#5a5a5a dim"
+#: The CPUs that run (a green block), the ones that may be used but do not (a purple block) and the ones that the limit
+#: leaves out (a purple outline)
+BLOCK_USED_STYLE, BLOCK_ALLOWED_STYLE = "#3fb950", "#9b5ccb"
+BLOCK_LIMITED, BLOCK_LIMITED_STYLE = "□", "#9b5ccb dim"
 
 
 def worker_blocks(tracker: ConsoleReporter, running: int, allowed: int, total: int, per_char: int = 1,
                   waiting: int = 0) -> str:
-    """The markup of all the CPUs (`total`) of a machine as blocks: filled the ones that are running, outlined the ones that
-    may run (`allowed`) but are not, dim the ones that the limit leaves out. As in `job_blocks`, `per_char` CPUs can
-    share a character, drawn as a column as high as the share of them that run; if none runs, as outlined if some may
-    run, else dim."""
-    used, wait = tracker.style_bar_complete, "#e6c15c"
+    """The markup of all the CPUs (`total`) of a machine as blocks: green and filled the ones that are running, purple
+    and filled the ones that may run (`allowed`) but are not, a dim purple outline the ones that the limit leaves out. As in
+    `job_blocks`, `per_char` CPUs can share a character, drawn as a column as high as the share of them that run (green)
+    or, if none runs, that may run (purple); `waiting` is how many of the running ones wait for memory (yellow)."""
+    wait = "#e6c15c"
     glyphs = []
     for start in range(0, max(total, allowed), per_char):
         members = min(per_char, max(total, allowed) - start)
         active = max(0, min(members, running - start))
+        usable = max(0, min(members, allowed - start))
         if active:
             glyphs.append((BLOCK_LEVELS[round(len(BLOCK_LEVELS) * active / members) - 1] if per_char > 1
-                           else BLOCK_RUNNING, used))
+                           else BLOCK_RUNNING, BLOCK_USED_STYLE))
         elif waiting and start < running + waiting:
             glyphs.append((BLOCK_WAITING, wait))
-        elif start < allowed:
-            glyphs.append((BLOCK_UNUSED, used.split()[0]))
+        elif usable:
+            glyphs.append((BLOCK_LEVELS[max(0, round(len(BLOCK_LEVELS) * usable / members) - 1)] if per_char > 1
+                           else BLOCK_RUNNING, BLOCK_ALLOWED_STYLE))
         else:
-            glyphs.append((BLOCK_LIMITED, BLOCK_LIMITED_STYLE))
+            glyphs.append((BLOCK_LIMITED if per_char == 1 else BLOCK_LEVELS[0], BLOCK_LIMITED_STYLE))
     return "".join(f"[{style}]{glyph}[/{style}]" for glyph, style in glyphs)
 
 

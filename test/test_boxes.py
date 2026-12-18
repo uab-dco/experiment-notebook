@@ -359,7 +359,8 @@ class TestStagesAtFullWidth(unittest.TestCase):
         lines = text.splitlines()
         self.assertEqual(3, sum("until the end" in line for line in lines), text)
         self.assertNotIn("…", text)
-        header = next(position for position, line in enumerate(lines) if "current stage" in line)
+        self.assertNotIn("current stage", text)
+        header = next(position for position, line in enumerate(lines) if "Table" in line)
         self.assertGreater(header, max(position for position, line in enumerate(lines) if "until the end" in line))
 
 
