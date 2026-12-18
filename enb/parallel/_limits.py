@@ -84,10 +84,25 @@ def local_workers(pool_size: int | None) -> int | None:
     return max(1, min(int(value), pool_size or os.cpu_count() or 1))
 
 
+def max_memory(ram_total: float | None, swap_total: float | None) -> float:
+    """The most that the memory limit of a machine can be, as a fraction of its RAM: all the RAM and all of its swap (so it
+    depends on the swap that the machine has: 1 without swap). MAX_MEMORY if the sizes are not known."""
+    if not ram_total:
+        return MAX_MEMORY
+    return round(1.0 + (swap_total or 0) / ram_total, 4)
+
+
 def local_memory_fraction() -> float | None:
-    """The fraction of the RAM that the rows of the local pool may use because of the limit set by the user, or None."""
+    """The fraction of the RAM that the rows of the local pool may use because of the limit set by the user (not over what the
+    RAM and the swap of this machine allow), or None."""
     value = effective("memory", this_machine())
-    return None if value is None else float(value)
+    if value is None:
+        return None
+    try:
+        import psutil  # pylint: disable=import-outside-toplevel
+        return min(float(value), max_memory(psutil.virtual_memory().total, psutil.swap_memory().total))
+    except Exception:  # pylint: disable=broad-except
+        return float(value)
 
 
 def node_limits(node: str) -> dict[str, float | int | None]:

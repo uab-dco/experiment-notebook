@@ -99,12 +99,16 @@ def open_editor(kind: str, machines: list[dict] | None = None) -> None:
     else:
         everywhere = limits.get("memory")
         default = _memory_default()
-        targets.append(dict(name=limits.EVERYWHERE, node=None, maximum=limits.MAX_MEMORY,
+        # the most that a machine can use is all its RAM and its swap, so it depends on the swap that it has
+        maximums = [limits.max_memory((m.get("usage") or {}).get("ram_total"), (m.get("usage") or {}).get("swap_total"))
+                    for m in machines]
+        targets.append(dict(name=limits.EVERYWHERE, node=None, maximum=max(maximums),
                             current=default if everywhere is None else everywhere))
-        for machine in machines:
+        for machine, maximum in zip(machines, maximums):
             own = limits.get("memory", machine["name"])
-            targets.append(dict(name=machine["name"], node=machine["name"], maximum=limits.MAX_MEMORY,
-                                current=own if own is not None else (default if everywhere is None else everywhere)))
+            current = own if own is not None else (default if everywhere is None else everywhere)
+            targets.append(dict(name=machine["name"], node=machine["name"], maximum=maximum,
+                                current=min(current, maximum)))
     for target in targets:
         target["value"] = target["current"]
     Editor.kind, Editor.targets, Editor.selected = kind, targets, 0
@@ -145,7 +149,7 @@ def _step(target: dict, direction: int) -> None:
         target["value"] = int(min(target["maximum"], max(1, target["value"] + direction)))
     else:
         value = round((target["value"] + direction * limits.MEMORY_STEP) / limits.MEMORY_STEP) * limits.MEMORY_STEP
-        target["value"] = round(min(limits.MAX_MEMORY, max(limits.MIN_MEMORY, value)), 4)
+        target["value"] = round(min(target["maximum"], max(limits.MIN_MEMORY, value)), 4)
 
 
 def value_text(kind: str | None, value: float | int) -> str:
@@ -158,7 +162,7 @@ def editor_lines(width: int, rows: int):
     one per machine, the selected one marked, with the value that is being chosen and what applies now."""
     import rich.text  # pylint: disable=import-outside-toplevel
     kind, targets = Editor.kind, Editor.targets
-    what = "CPU limit" if kind == "cpu" else "Memory limit (of the RAM; over 100% uses the swap)"
+    what = "CPU limit" if kind == "cpu" else "Memory limit (of the RAM; over 100% uses the swap of the machine)"
     title = rich.text.Text(no_wrap=True)
     title.append(what, style="bold")
     hint = "↑↓ machine  ←→ change  Enter apply  Esc cancel"
@@ -176,6 +180,8 @@ def editor_lines(width: int, rows: int):
         row.append(f"  {value_text(kind, target['value']):>9}", style="bold #28c9ff" if selected else "")
         if target["value"] != target["current"]:
             row.append(f"  (now {value_text(kind, target['current'])})", style="#8a8a8a")
+        if kind == "memory":  # RAM and swap of the machine
+            row.append(f"  at most {value_text(kind, target['maximum'])}", style="#8a8a8a")
         out.append(row)
     out += [rich.text.Text("")] * (rows - len(out))
     return out

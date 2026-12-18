@@ -160,6 +160,20 @@ class TestEditor(LimitsCase):
             self.press("left", "\r")
         self.assertTrue(thread.called)
 
+    def test_the_memory_limit_cannot_pass_the_ram_and_swap_of_each_machine(self):
+        machines = [dict(name="a", usage=dict(ram_total=100, swap_total=50)), dict(name="b", usage=dict(ram_total=100, swap_total=0))]
+        controls.open_editor("memory", machines)
+        self.assertEqual([1.5, 1.5, 1.0], [t["maximum"] for t in controls.Editor.targets])
+        controls.Editor.selected = 2
+        self.press(*["right"] * 5)
+        self.assertEqual(1.0, controls.Editor.targets[2]["value"])  # b has no swap
+        controls.Editor.selected = 1
+        self.press(*["right"] * 20)
+        self.assertEqual(1.5, controls.Editor.targets[1]["value"])
+        self.assertIn("at most 150%", controls.editor_lines(80, 5)[2].plain)
+        self.assertEqual(1.5, limits.max_memory(100, 50))
+        self.assertEqual(1.0, limits.max_memory(100, 0))
+
     def test_the_editor_is_drawn_in_the_place_of_the_log(self):
         controls.open_editor("cpu", self.MACHINES)
         rows = [row.plain for row in controls.editor_lines(80, 5)]
