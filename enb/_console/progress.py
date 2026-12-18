@@ -481,7 +481,7 @@ HEAT_STOPS = ((0.0, (63, 127, 255)), (0.5, (47, 208, 79)), (0.75, (255, 159, 28)
 
 
 #: Style of the filled part of the CPU bar: a neutral gray, as the use of the CPU is not hot or cold
-CPU_STYLE = "#9a9a9a"
+CPU_STYLE = "#9a9a9a bold"
 
 
 def heat_style(fraction: float) -> str:
