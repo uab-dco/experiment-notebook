@@ -111,17 +111,15 @@ class LogBuffer:
         return lines
 
 
-#: Most characters of the stage (its number and name) that are written in each row of the log
+#: Most characters of the stage (`s3.4`) that are written in each row of the log
 STAGE_NAME_WIDTH = 20
 
 
 def current_stage_name() -> str:
-    """The stage that this process runs as in the roadmap, its number and its name (e.g. `3.4 performance`), or "" if it is
-    not a stage."""
+    """The stage that this process runs as the roadmap numbers it, `s3.4` (no name), or "" if it is not a stage."""
     script = os.environ.get(plan.STAGE_VARIABLE) or (os.path.basename(sys.argv[0]) if sys.argv and sys.argv[0] else "")
-    if not script:
-        return ""
-    return f"{plan.stage_number(script)} {plan.stage_title(script)}".strip()
+    number = plan.stage_number(script) if script else ""
+    return f"s{number}" if number else ""
 
 
 def log_row(line: tuple[float, str, str, str | None], width: int, stage: str | None = None) -> rich.text.Text:

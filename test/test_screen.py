@@ -51,13 +51,13 @@ class TestLogBuffer(unittest.TestCase):
         self.assertEqual("+101:02:03", screen.format_elapsed(101 * 3600 + 123))
 
     def test_the_row_has_the_stage_that_wrote_it_and_a_column_for_the_criticality(self):
-        row = screen.log_row((65.0, "warn", "careful", None), 80, "3.4 tune")
-        self.assertEqual("+00:01:05 3.4 tune [warn] careful", row.plain)
-        self.assertEqual("+00:01:05 3.4 tune [err]  failed",
-                         screen.log_row((65.0, "error", "failed", None), 80, "3.4 tune").plain)
+        row = screen.log_row((65.0, "warn", "careful", None), 80, "s3.4")
+        self.assertEqual("+00:01:05 s3.4 [warn] careful", row.plain)
+        self.assertEqual("+00:01:05 s3.4 [err]  failed",
+                         screen.log_row((65.0, "error", "failed", None), 80, "s3.4").plain)
         # the messages of the default level (and the others, for now) leave the column empty, so that the messages align
-        self.assertEqual("+00:01:05 3.4 tune        fine",
-                         screen.log_row((65.0, "message", "fine", None), 80, "3.4 tune").plain)
+        self.assertEqual("+00:01:05 s3.4        fine",
+                         screen.log_row((65.0, "message", "fine", None), 80, "s3.4").plain)
         self.assertEqual("+00:01:05 [info] fine", screen.log_row((65.0, "info", "fine", None), 80).plain)
         self.assertEqual("+00:01:05        fine", screen.log_row((65.0, "debug", "fine", None), 80).plain)
         self.assertEqual("", screen.LEVEL_STYLES.get("info", "") + screen.LEVEL_STYLES.get("core", ""))  # regular
@@ -67,9 +67,9 @@ class TestLogBuffer(unittest.TestCase):
         self.assertEqual("[info]", info.plain[purple[0][0]:purple[0][1]].strip())  # the label only: the message is regular
         self.assertEqual(1, len(purple))
         with mock.patch.dict(os.environ, {"ENB_STAGE": "s3.4_performance.py"}):
-            self.assertEqual("3.4 performance", screen.current_stage_name())  # the number and the name
+            self.assertEqual("s3.4", screen.current_stage_name())  # the number, not the name
         with mock.patch.dict(os.environ, {"ENB_STAGE": "stage12_x.py"}):
-            self.assertEqual("12 x", screen.current_stage_name())
+            self.assertEqual("s12", screen.current_stage_name())
 
     def test_the_row_has_the_time_and_is_cut_to_the_width(self):
         row = screen.log_row((65.0, "message", "x" * 100, None), 40)
