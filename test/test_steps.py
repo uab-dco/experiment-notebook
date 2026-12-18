@@ -345,6 +345,17 @@ class TestRunningTableInTheList(unittest.TestCase):
             stages=[dict(label="0", state="current", name="a")], expanded=True), width=90).splitlines()
                                 if "Running" in line))  # without the box, the row has its times
 
+    def test_compacted_the_running_table_is_only_named_by_the_title_of_its_progress_box(self):
+        steps = [dict(label="Done", state="done", seconds=3.0, fraction=1.0),
+                 dict(label="Running", state="running", seconds=5.0, detail="What it does"),
+                 dict(label="Planned", state="planned", seconds=None)]
+        text = boxes.box_text(dict(kind="startup", settings=settings_data(), nodes=[], steps=steps,
+                                   stages=[dict(label="0", state="current", name="a")],
+                                   progress=lambda width, description=None: rich.text.Text("╭─ Running ─╮")), width=90)
+        self.assertEqual(1, text.count("Running"), text)  # in the title of the box, not in the list
+        self.assertIn("Done", text)
+        self.assertIn("Planned", text)
+
     def test_the_description_is_inside_the_progress_box_in_a_few_rows(self):
         from test_progress import new_box  # pylint: disable=import-outside-toplevel
         reporter = new_box(10, info=True)

@@ -213,7 +213,8 @@ class TestPanelColumns(unittest.TestCase):
                 at = line.index(label)
                 self.assertEqual(" ", line[at - 1], (label, line))
                 self.assertNotEqual(" ", line[at - 2], (label, line))
-                self.assertNotEqual(" ", line[at + len(label)], (label, line))
+                if label != "CPU:":  # the `%` of the CPU does not move: the number has the blanks
+                    self.assertNotEqual(" ", line[at + len(label)], (label, line))
 
     def test_texts_of_the_speed(self):
         text = enb._console.progress.speed_text
@@ -435,15 +436,13 @@ class TestPanelColumns(unittest.TestCase):
         self.assertEqual(3, markup.count(f"[{tracker.style_bar_reserved}]┈"))
         self.assertIn(f"[{tracker.style_bar_reserved_mark}]|", markup)
         self.assertNotIn("|", plain(enb._console.progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=0)))
-        # the mark may be over the name, the `%` or the blanks of the label (at columns 15-24) but not over a digit
+        # the mark is at its exact position, over any character of the label (at columns 15-24), digits too
         labeled = lambda reserved: plain(enb._console.progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=reserved))
-        for reserved, column in ((25, 15), (24, 16), (21, 19), (20, 20), (17, 23), (16, 24), (15, 25)):
-            self.assertEqual("|", labeled(reserved)[column], (reserved, labeled(reserved)))
-        for reserved in (19, 18):  # the limit falls on a digit: no mark, the part is still tinted
-            markup = enb._console.progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=reserved)
-            self.assertNotIn("|", plain(markup))
-            self.assertIn("25%", plain(markup))
-            self.assertIn(f"[{tracker.style_bar_reserved}]", markup)
+        for reserved in range(5, 31):
+            text = labeled(reserved)
+            self.assertEqual("|", text[40 - reserved], (reserved, text))
+            self.assertEqual(1, text.count("|"), (reserved, text))
+            self.assertEqual(40, len(text))
         # a use above the limit keeps the color of the fill
         markup = enb._console.progress.labeled_bar(tracker, 40, 39, " RAM: 97% ", enb._console.progress.heat_style(0.97), reserved=4)
         self.assertEqual(2, markup[markup.index("|"):].count(f"[{enb._console.progress.heat_style(0.97)}]━"))
@@ -537,14 +536,14 @@ class TestPanelColumns(unittest.TestCase):
             markup = column.get_render_str(width)
         text = plain(markup)
         self.assertEqual(width, len(text))
-        for label in (" Jobs:7/12 ", " CPU:50% ", " RAM (x1):50% ", " Swap:95% ", " Disk:10% "):
+        for label in (" Jobs:7/12 ", " CPU: 50% ", " RAM (x1):50% ", " Swap:95% ", " Disk:10% "):
             self.assertIn(label, text)
         self.assertIn(enb._console.progress.heat_style(0.5), markup)
         self.assertIn(enb._console.progress.heat_style(0.95), markup)
         self.assertIn(f"[{tracker.style_bar_complete}]━", markup)  # the jobs bar has the color of the rows bar
         with mock.patch.object(enb._console.reporting, "cpu_usage", return_value=None), \
                 mock.patch.object(enb._console.reporting, "system_usage", return_value=usage):
-            self.assertIn(" CPU:- ", plain(column.get_render_str(width)))
+            self.assertIn(" CPU:   - ", plain(column.get_render_str(width)))
         # narrow lines drop the last bars (disk, then swap, RAM and CPU), never the jobs
         jobs_width = tracker.jobs_bar_width()
         with mock.patch.object(enb._console.reporting, "cpu_usage", return_value=0.5), \
@@ -589,7 +588,7 @@ class TestPanelColumns(unittest.TestCase):
             with mock.patch.object(enb._console.reporting, "cpu_usage", return_value=0.25):
                 _, line = self.lines(tracker, 300)
             self.assertNotIn("saving", line)
-            self.assertIn(" CPU:25% ", line)
+            self.assertIn(" CPU: 25% ", line)
         # while the first rows of a kind or size are measured, and with no RAM for more rows
         for status in (enb._console.reporting.Status.MEASURING, enb._console.reporting.Status.RAM_FULL,
                        enb._console.reporting.Status.RAM_LOW):
@@ -805,7 +804,7 @@ class TestNodeBlocks(unittest.TestCase):
         lines = self.lines(tracker)
         self.assertEqual(2, len(lines))
         self.assertTrue(all(len(line) == 120 for line in lines), [len(line) for line in lines])
-        for label in (" Jobs:5/8 ", " CPU:50% ", " RAM:55% ", " Swap:0% ", " Disk:20% "):
+        for label in (" Jobs:5/8 ", " CPU: 50% ", " RAM:55% ", " Swap:0% ", " Disk:20% "):
             self.assertIn(label, lines[0])
         # the name of the host comes first, then the jobs bar
         name_width = tracker.host_columns(118).name_width
@@ -815,7 +814,7 @@ class TestNodeBlocks(unittest.TestCase):
         self.assertIn(" Jobs:5/8 ", lines[0][start:start + tracker.jobs_bar_width()])
         self.assertIn("host-b", lines[1])
         self.assertIn("12/12", lines[1])
-        self.assertIn(" CPU:- ", lines[1])  # not known yet
+        self.assertIn(" CPU:   - ", lines[1])  # not known yet
         self.assertIn(" RAM:- ", lines[1])
         tracker.progress.nodes = tracker.progress.nodes[:1]  # only the head
         self.assertEqual([], self.lines(tracker))
@@ -912,7 +911,7 @@ class TestSummary(unittest.TestCase):
         self.assertEqual((94, 100, 12, 200),
                          (entry["ram_peak"], entry["ram_total"], entry["swap_peak"], entry["swap_total"]))
         self.assertEqual(1, len(lines))
-        for text in (" Avg. Jobs:18/24 ", " Avg. CPU:55% ", " Peak RAM:94% "):
+        for text in (" Avg. Jobs:18/24 ", " Avg. CPU: 55% ", " Peak RAM:94% "):
             self.assertIn(text, lines[0])
         self.assertNotIn("Disk", lines[0])
         self.assertNotIn("Swap", lines[0])
@@ -942,7 +941,7 @@ class TestSummary(unittest.TestCase):
         summary, lines = self.run_box([(0.1, 0, 0.0, 30, 0)])
         self.assertIsNone(summary[0]["cpu"])
         self.assertEqual(30, summary[0]["ram_peak"])
-        self.assertIn(" Avg. CPU:- ", lines[0])
+        self.assertIn(" Avg. CPU:   - ", lines[0])
 
     def test_there_is_no_summary_unless_watched(self):
         model = enb._console.reporting.TableProgress(enb.tables.Table(index="i"), row_count=3, chunk_size=None)
@@ -1119,7 +1118,7 @@ class TestJobsBarWhileRowsWait(unittest.TestCase):
             self.assertIn(f" Jobs:{node_jobs}/4 ", node_line)
             for line in (head_line, node_line):
                 self.assertNotIn("waiting", line)
-                self.assertIn(" CPU:50% ", line)
+                self.assertIn(" CPU: 50% ", line)
 
 
 class TestNodesThread(unittest.TestCase):

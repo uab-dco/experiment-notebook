@@ -109,7 +109,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
     # Style for the dim line of the CPU, RAM, swap and disk bars, over which their filled part is drawn
     # Style of the part of a bar that may not be used (reserved), and of the mark where it begins
     style_bar_reserved = "#6e5846"
-    style_bar_reserved_mark = "#8f7055"
+    style_bar_reserved_mark = "bold #8f7055"
     # Mark of the batch bar where the next store of the results is expected
     style_bar_save_mark = "#e6c15c bold"
     # Fill of the batch bar while the table is doing something else than computing rows (saving, loading, ...)
@@ -480,6 +480,10 @@ def segmented_bar(width: int, segments: Iterable[float], styles: Sequence[str]) 
 HEAT_STOPS = ((0.0, (63, 127, 255)), (0.5, (47, 208, 79)), (0.75, (255, 159, 28)), (1.0, (255, 59, 48)))
 
 
+#: Style of the filled part of the CPU bar: a neutral gray, as the use of the CPU is not hot or cold
+CPU_STYLE = "#9a9a9a"
+
+
 def heat_style(fraction: float) -> str:
     """Return the style (color) of the filled part of a bar that is `fraction` (0 to 1) full: blue when empty,
     green at half, then orange and red when full, interpolated, so that the color tells how hot the resource is."""
@@ -503,7 +507,7 @@ def labeled_bar(tracker: ConsoleReporter, width: int, filled: int, label: str, f
     centered in it (e.g. ' 24/36 ' or ' 34% '). The letters of the label follow the bar: they have the color of the
     fill where they are over the filled part and the color of the text labels where they are over the track.
     The last `reserved` characters are a part that may not be used (e.g., the RAM above the limit of the rows): where
-    not filled, it is a faint dotted line, and a `|` marks where it begins (over the name of the label, its `%` or its blanks, but not over a digit of the figure),
+    not filled, it is a faint dotted line, and a `|` marks where it begins, in its exact position, replacing what is there (the label too),
     or the whole bar is reserved (then it is the bar where the limit falls that has the mark, and only that one).
     The first `stored` characters of the filled part are a dotted line (the rows that were loaded from persistence).
     `mark` is the position of a `|` (e.g., where the next save of the results is expected), unless it is over the label
@@ -523,7 +527,7 @@ def labeled_bar(tracker: ConsoleReporter, width: int, filled: int, label: str, f
         else:
             style, char = (tracker.style_text_label, label[position - label_start]) if in_label \
                 else (tracker.style_bar_track, "─")
-        if position == limit and limit > 0 and not (in_label and label[position - label_start].isdigit()):
+        if position == limit and limit > 0:
             style, char = tracker.style_bar_reserved_mark, "|"
         elif position == mark and not in_label:
             style, char = tracker.style_bar_save_mark, "|"
@@ -804,18 +808,18 @@ def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width:
         bar_width = widths[key] if key in widths else min(fitted[key], max(1, width - name_width))
         value = fractions[key]
         figure = figure_of(key)
-        text = close_figure(f" {label}: {figure} ")
+        # the figure of the CPU keeps its width (the `%` does not move, the number has the blanks): the label does not change
+        text = f" {label}:{figure} " if key == "cpu" else close_figure(f" {label}: {figure} ")
         fitting = [close_figure(t) for t in preferred_labels(key) if len(close_figure(t)) <= bar_width]
         if fitting:
             text = fitting[0]
         elif len(text) > bar_width:
             text = f" {figure.strip()} "
         filled = 0 if not value else max(1, round(bar_width * value))
-        style = None if value is None or key == "jobs" else heat_style(value)
+        style = None if value is None or key == "jobs" else CPU_STYLE if key == "cpu" else heat_style(value)
         share = ((reserved or {}).get(key) or 0.0) if value is not None else 0.0  # nothing on a bar without data
-        block = len(close_figure(f" {label}: 100% ")) if key == "cpu" and not label.startswith("Avg.") else 0
         parts.append(labeled_bar(tracker, bar_width, filled, text, style,
-                                 reserved=max(1, round(bar_width * share)) if share > 0 else 0, block=block))
+                                 reserved=max(1, round(bar_width * share)) if share > 0 else 0))
     return " ".join(parts)
 
 

@@ -565,10 +565,13 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
                                                                    scroll, data.get("progress"))))
         else:
             rows = [stage_rows(data["stages"], live=bool(data.get("scroll")))]
-            if data.get("steps"):
-                rows.append(step_rows(data["steps"], scroll=bool(data.get("scroll"))))
-            if data.get("progress") is not None:  # compacted stages: the table that runs is inside this part
-                rows.append(_AtWidth(data["progress"]))
+            progress = data.get("progress")
+            # the table that runs is not in the steps when its progress box is: the title of the box names it
+            steps = [step for step in data.get("steps") or [] if progress is None or step["state"] != "running"]
+            if steps:
+                rows.append(step_rows(steps, scroll=bool(data.get("scroll"))))
+            if progress is not None:  # compacted stages: the table that runs is inside this part
+                rows.append(_AtWidth(progress))
             sections.append((_heading("Stages"), rich.console.Group(*rows)))
     elif data.get("steps"):  # a script that is not a stage of a project: the steps and the table
         sections.append((_heading("Steps"), step_rows(data["steps"], bool(data.get("expanded")), scroll=bool(data.get("scroll")))))
