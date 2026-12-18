@@ -407,30 +407,16 @@ class TestStageColors(unittest.TestCase):
 
 
 class TestDiscardedStages(unittest.TestCase):
-    def test_the_stages_that_are_not_run_are_dim_and_crossed_out_but_the_others_are_not(self):
-        found = [dict(label="0", state="done", seconds=4.0, name="make", description="Make it", fraction=1.0),
-                 dict(label="1", state="current", seconds=4.0, name="run", description="Run it"),
-                 dict(label="2", state="discarded", seconds=None, name="plots", description="Plot it")]
-        console = rich.console.Console(width=100, force_terminal=True, file=io.StringIO(), color_system="truecolor")
-        console.print(boxes.stage_tree(found, now=0.0))
-        lines = console.file.getvalue().splitlines()
-        self.assertEqual(3, len(lines), lines)
-        for line in lines[:2]:
-            self.assertNotIn("\x1b[9", line)  # no strike (SGR 9) nor dim (SGR 2) in the others
-            self.assertNotRegex(line, r"\x1b\[[0-9;]*\b9[;m]")
-        self.assertRegex(lines[2], r"\x1b\[[0-9;]*\b9[;m]")  # crossed out
-        self.assertRegex(lines[2], r"\x1b\[[0-9;]*\b2[;m]")  # dim
-
-
-    def test_the_stages_that_are_not_run_are_dim_and_crossed_out(self):
+    def test_the_stages_that_are_not_run_keep_the_theme_color_with_no_dim_nor_strike(self):
         found = [dict(label="1", state="current", seconds=4.0, name="b", description="Second"),
-                 dict(label="2", state="discarded", seconds=None, name="plots", description="Plot it")]
+                 dict(label="2", state="discarded", seconds=None, name="plots", description="Plot it", fraction=0.4)]
         console = rich.console.Console(width=100, force_terminal=True, file=io.StringIO(), color_system="truecolor")
         console.print(boxes.stage_tree(found, now=0.0))
         lines = console.file.getvalue().splitlines()
-        self.assertNotIn("\x1b[2;9", lines[0])
-        self.assertRegex(lines[-1], r"\x1b\[[0-9;]*\b2\b[0-9;]*\b9\b|\x1b\[[0-9;]*\b9\b[0-9;]*\b2\b")  # dim and strike
         self.assertIn("plots", lines[-1])
+        self.assertIn("40%", lines[-1])  # its estimated progress is shown too
+        for sgr in ("\x1b[2m", "\x1b[9m", "\x1b[2;9m", "\x1b[9;2m"):
+            self.assertNotIn(sgr, lines[-1])  # no dim nor strike
 
 
 class TestSpinner(unittest.TestCase):
@@ -541,9 +527,9 @@ class TestDescriptions(unittest.TestCase):
                                                   argv0=os.path.join(folder, "s0_a.py"))
         self.assertEqual(["Write the files.", None, None], [stage["description"] for stage in stages])
 
-    def test_the_stages_show_their_description_gray_when_not_run(self):
+    def test_the_stages_show_their_description_in_the_theme_color_when_not_run(self):
         console = rich.console.Console(width=100, force_terminal=True, file=io.StringIO(), color_system="truecolor")
         console.print(boxes.stage_tree([dict(label="1", state="discarded", seconds=None, name="b",
                                              description="Does b.")]))
         self.assertIn("Does b.", console.file.getvalue())
-        self.assertIn("38;2;112;112;112mb", console.file.getvalue())  # the name is gray (#707070)
+        self.assertNotIn("38;2;112;112;112", console.file.getvalue())  # not the gray of before

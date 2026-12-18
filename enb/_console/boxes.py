@@ -235,8 +235,8 @@ def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
 
 
 #: Style of the stages and steps of the checklist, by state (see enb._console.plan): the current one in a bright green,
-#: the ones done in this run in a darker green, the ones to come in the regular font and the discarded ones (not run) dim and crossed out
-STAGE_STYLES = {"done": "#2e8b43", "current": "bold #5cf07a", "scheduled": "", "discarded": "#707070 dim strike"}
+#: the ones done in this run in a darker green, the ones to come, and those that this run does not run, in the regular font of the theme
+STAGE_STYLES = {"done": "#2e8b43", "current": "bold #5cf07a", "scheduled": "", "discarded": ""}
 #: Style of the time that a stage took (or has taken so far)
 STAGE_TIME_STYLE = "#8a8a8a"
 #: The checkbox of a stage or step that is done, and of the others; and the icon before the times
@@ -260,7 +260,7 @@ STEP_STATES = {"done": "done", "running": "current", "planned": "scheduled"}
 def _checkbox(state: str, label: str, seconds: float | None, detail: str | None, now: float | None,
               times: bool, name: str | None = None, live: bool = False) -> rich.text.Text:
     """A checkbox with its label: checked and dark green if done, empty and bright green if current, empty if it is to
-    come and in gray if discarded. After it come its `name` (in the style of its state), its `detail` in gray (a long one is
+    come and in the theme color if discarded. After it come its `name` (in the style of its state), its `detail` in gray (a long one is
     cut with an ellipsis where the row ends) and, if `times`, the `seconds` it took (or has taken) after a clock."""
     text = rich.text.Text(no_wrap=True, overflow="ellipsis")
     style = STAGE_STYLES.get(state, "")
@@ -301,12 +301,11 @@ def _aligned(rows: Iterable[tuple], now: float | None, scroll: bool = False, by_
                                style=STAGE_TIME_STYLE, no_wrap=True)
         left_over = rich.text.Text(f"+{format_duration(remaining):>{remaining_width}}" if remaining else "", style=STAGE_TIME_STYLE,
                                    no_wrap=True)
-        discarded = STAGE_STYLES["discarded"] if state == "discarded" else None  # stages that this run does not run
         # the names are in a column of their own, so that the descriptions after them are aligned
         finished = style if state == "done" else None  # what is done has its name and description in its darker green
-        name_cell = rich.text.Text(name or "", style=style if by_state else discarded or finished
+        name_cell = rich.text.Text(name or "", style=style if by_state else finished
                                    or ("bold" if state == "current" else ""), no_wrap=True)
-        extra = rich.text.Text(detail or "", style=style if by_state else discarded or finished or STAGE_TIME_STYLE,
+        extra = rich.text.Text(detail or "", style=style if by_state else finished or STAGE_TIME_STYLE,
                                no_wrap=True, overflow="ellipsis")
         built.append([box, _fraction_bar(fraction, state), clock, left_over, name_cell, extra])
     with_names = any(row[4].cell_len for row in built)
@@ -389,7 +388,7 @@ def _fraction_bar(fraction: float | None, state: str) -> rich.text.Text:
     bar = rich.text.Text(no_wrap=True)
     bar.append("━" * filled, style=style)
     bar.append("─" * (FRACTION_BAR_WIDTH - filled), style="#505050")
-    bar.append(f" {percent}", style="#707070" if state == "discarded" else STAGE_TIME_STYLE)
+    bar.append(f" {percent}", style=STAGE_TIME_STYLE)
     return bar
 
 

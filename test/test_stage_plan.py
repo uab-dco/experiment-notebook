@@ -87,7 +87,7 @@ class TestStagePlan(unittest.TestCase):
         self.assertEqual(boxes.STAGE_STYLES["current"], styles["☐ 1"])
         self.assertNotIn("on ", styles["☐ 1"])
         self.assertNotIn("☐ 2", styles)  # the regular font: no style
-        self.assertEqual(boxes.STAGE_STYLES["discarded"], styles["☐ 3"])
+        self.assertNotIn("☐ 3", styles)  # not run: the theme color too
 
     @staticmethod
     def text_of(renderable, width=80):
