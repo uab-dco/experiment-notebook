@@ -1179,12 +1179,15 @@ def gpu_args(engine: str, engine_opts: Sequence[str] = ()) -> tuple[list[str], s
 
 def run_commands(project_dir: str, stages: Iterable[tuple[float, str]], engine: str, script_args: Sequence[str] = (),
                  engine_opts: Sequence[str] = (), symlink_depth: int = DEFAULT_SYMLINK_SCAN_DEPTH,
-                 mounts: Iterable[tuple[str, str]] | None = None, extra_args: Sequence[str] = ()) -> list[list[str]]:
+                 mounts: Iterable[tuple[str, str]] | None = None, extra_args: Sequence[str] = (),
+                 no_cluster: Iterable[str] = ()) -> list[list[str]]:
     """Return the list of commands (argument lists) that build the image and run each stage,
     passing script_args to every stage script. engine_opts are extra options of `<engine> run`.
     symlink_depth is passed to :func:`symlink_mounts`, unless mounts (its result) is given.
-    extra_args are further options of `<engine> run` of the stages, before engine_opts."""
+    extra_args are further options of `<engine> run` of the stages, before engine_opts. The stages named in `no_cluster`
+    (their file names) run on this computer only: they get neither the cluster options nor `extra_args`."""
     engine_opts = list(engine_opts)
+    no_cluster = set(no_cluster)
     project_dir = os.path.abspath(project_dir)
     image = image_name(project_dir)
     # Built from a local copy of run/, not run/ itself: see local_build_context for why.
@@ -1203,9 +1206,11 @@ def run_commands(project_dir: str, stages: Iterable[tuple[float, str]], engine: 
         commands.append([engine, "run", "--rm", *tty_args, "-e", "PYTHONUNBUFFERED=1",
                          *plan_variables([name for _, name in stages], script, project_dir), *user_args,
                          *default_shm_size_args(engine_opts), *gpu_args(engine, engine_opts)[0],
-                         *memory_args(engine, engine_opts)[0], *extra_args, *engine_opts,
-                         "-v", f"{project_dir}:/work", *link_args,
-                         "-w", "/work", image, "python", script, *script_args])
+                         *memory_args(engine, engine_opts)[0], *([] if script in no_cluster else extra_args),
+                         *engine_opts, "-v", f"{project_dir}:/work", *link_args,
+                         "-w", "/work", image, "python", script,
+                         *(enb.parallel._cluster.without_cluster_options(script_args) if script in no_cluster
+                           else script_args)])
     return commands
 
 
@@ -1415,8 +1420,12 @@ def run_project(selector: str | None = None, project_dir: str = ".", engine: str
         mounts = symlink_mounts(project_dir, max_depth=symlink_depth)
         remote_cluster, extra_args = _create_cluster(cluster_csv, script_args, found_engine or engine or "podman",
                                                      project_dir, mounts, dry_run)
+    # The stages whose own .ini file (named as their script) selects no cluster use only this computer: the nodes do not
+    # join them, so none of their CPUs is used
+    no_cluster = [name for _, name in stages if remote_cluster is not None and enb.parallel._cluster.stage_selects_no_cluster(
+        enb.config.aini.stage_ini_path(project_dir, name))]
     commands = run_commands(project_dir, stages, found_engine or engine or "podman", script_args, engine_opts,
-                            symlink_depth=symlink_depth, mounts=mounts, extra_args=extra_args)
+                            symlink_depth=symlink_depth, mounts=mounts, extra_args=extra_args, no_cluster=no_cluster)
     stage_names = [name for _, name in stages]
     box = _runbox.RunBox(", ".join(name.removesuffix(".py") for name in stage_names),
                          _runbox.node_data(remote_cluster))
@@ -1463,7 +1472,7 @@ def run_project(selector: str | None = None, project_dir: str = ".", engine: str
                 # The stage learns how long the previous ones took, and when it started
                 started = time.time()
                 command = [*command[:2], *timing_variables(stage_times, started, run_started), *command[2:]]
-                if remote_cluster is None:
+                if remote_cluster is None or stage_names[index - 1] in no_cluster:
                     status = subprocess.call(command, cwd=project_dir)
                 else:
                     status = _call_with_cluster(command, project_dir, remote_cluster)

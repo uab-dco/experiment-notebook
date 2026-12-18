@@ -40,6 +40,16 @@ class TestLogBuffer(unittest.TestCase):
         self.assertEqual("+00:12:34", screen.format_elapsed(754))
         self.assertEqual("+101:02:03", screen.format_elapsed(101 * 3600 + 123))
 
+    def test_the_row_has_the_stage_that_wrote_it_after_the_time(self):
+        row = screen.log_row((65.0, "warn", "careful", None), 60, "3.4")
+        self.assertEqual("+00:01:05 3.4 [W] careful", row.plain)  # warnings and errors have a prefix in brackets
+        self.assertEqual("+00:01:05 [E] failed", screen.log_row((65.0, "error", "failed", None), 60).plain)
+        self.assertEqual("+00:01:05 fine", screen.log_row((65.0, "info", "fine", None), 60).plain)
+        with mock.patch.dict(os.environ, {"ENB_STAGE": "s3.4_performance.py"}):
+            self.assertEqual("3.4", screen.current_stage_name())  # the number, not the name
+        with mock.patch.dict(os.environ, {"ENB_STAGE": "stage12_x.py"}):
+            self.assertEqual("12", screen.current_stage_name())
+
     def test_the_row_has_the_time_and_is_cut_to_the_width(self):
         row = screen.log_row((65.0, "message", "x" * 100, None), 30)
         self.assertEqual("+00:01:05 " + "x" * 19 + "…", row.plain)
@@ -61,6 +71,9 @@ class TestLogArea(unittest.TestCase):
         return screen.LogArea(buffer)
 
     def test_it_follows_the_end_and_scrolls_back_and_forward(self):
+        patcher = mock.patch.object(screen, "current_stage_name", return_value="")
+        patcher.start()
+        self.addCleanup(patcher.stop)
         area = self.area()
         rows = area.lines(60, 6)
         self.assertEqual(6, len(rows))

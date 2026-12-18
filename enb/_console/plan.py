@@ -50,6 +50,12 @@ def stage_label(script: str) -> str | None:
     return match.group(1) if match else None
 
 
+def stage_number(script: str) -> str:
+    """The number of a stage script, as the roadmap writes it: `3.4` for `s3.4_search.py`; empty if it has none."""
+    match = re.match(r"^(?:stage|s)(\d+(?:\.\d+)?)_", os.path.basename(script))
+    return match.group(1) if match else ""
+
+
 def stage_title(script: str) -> str:
     """The name of a stage script without its number and extension: `search` for `s1.5_search.py`."""
     return re.sub(r"^(?:stage|s)\d+(?:\.\d+)?_", "", os.path.basename(script)).removesuffix(".py")

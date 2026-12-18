@@ -18,7 +18,13 @@ Order is important because read properties overwrite any previously set values.
    and will depend on the OS. In many linux boxes, this dir is `~/.config/enb`.
 
 3. All `*.ini` files defined in the same folder as the called script, in lexicographical,
-   case ignorant, order. No recursive folder search is performed.
+   case ignorant, order, except the ones that are specific of a script (see below). No recursive folder search is performed.
+
+4. The `.ini` file with the name of the called script, if there is one (`s1_tune.ini` for `s1_tune.py`): the configuration
+   of that stage only. A `.ini` file that has the name of a script of the folder (a `.py` with the same name, but the
+   extension) is specific of that script: the other scripts do not read it. So the `.ini` files of a project (and the
+   `enb.ini` of the user and the installation) are the configuration of all the stages, and each stage can change
+   what it needs.
 """
 
 from __future__ import annotations
@@ -61,6 +67,26 @@ def new_section_name(section: str) -> str | None:
     return RENAMED_SECTIONS.get(section)
 
 
+def _is_script_ini(path: str) -> bool:
+    """True if the `.ini` file `path` is named as a script of its folder (`s1_tune.ini`, if `s1_tune.py` is there): the
+    configuration of that script only."""
+    return os.path.isfile(os.path.splitext(path)[0] + ".py")
+
+
+def _order_script_inis(paths: list[str]) -> list[str]:
+    """The `.ini` files `paths` without those that are specific of other scripts than the called one, and the specific one
+    of the called script (if any) at the end."""
+    stem = os.path.splitext(os.path.basename(sys.argv[0]))[0] if sys.argv and sys.argv[0] else ""
+    own = [path for path in paths if _is_script_ini(path) and os.path.splitext(os.path.basename(path))[0] == stem]
+    return [path for path in paths if not _is_script_ini(path)] + own
+
+
+def stage_ini_path(project_dir: str, script: str) -> str | None:
+    """The `.ini` file of the stage `script` (a file name, e.g. `s1_tune.py`) of the project in `project_dir`, or None."""
+    path = os.path.join(project_dir, os.path.splitext(os.path.basename(script))[0] + ".ini")
+    return path if os.path.isfile(path) else None
+
+
 class AdditionalIniParser(argparse.ArgumentParser):
     def __init__(self) -> None:
         # No abbreviations: `--in` or `--ini_x` of a script's own parser must not be taken as enb's `--ini`
@@ -93,6 +119,9 @@ class Ini(metaclass=_Singleton):
     local_ini_dir = os.getcwd() if is_enb_cli else calling_script_dir
     local_ini_paths = sorted(glob.glob(os.path.join(local_ini_dir, "*.ini")),
                              key=lambda s: os.path.basename(s).lower())
+    # The .ini files that are named as a script of the folder are the configuration of that script: only the called one
+    # reads its own, after all the others (so that it can change what they set)
+    local_ini_paths = _order_script_inis(local_ini_paths)
     extra_ini_paths = AdditionalIniParser().get_extra_ini_paths()
 
     #: Section of the ini files with the values of the enb.config.options

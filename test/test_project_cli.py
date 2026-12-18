@@ -485,6 +485,30 @@ class TestRun(unittest.TestCase):
         self.assertIn("PYTHONUNBUFFERED=1", commands[1])
         self.assertEqual(commands[1][-2:], ["s0_a.py", "--opt"])
 
+    def test_a_stage_without_cluster_gets_neither_the_cluster_options_nor_the_nodes_variables(self):
+        args = ["--quick", "--ssh_cluster_csv_path", "/c.csv", "--opt=1", "--ssh_csv=/d.csv"]
+        commands = enb._cli.project.run_commands("/tmp/x", [(0.0, "s0_a.py"), (1.0, "s1_b.py")], "podman", args,
+                                                 extra_args=["-e", "ENB_CLUSTER_X=1"], no_cluster=["s1_b.py"])
+        self.assertEqual(["--quick", "--ssh_cluster_csv_path", "/c.csv", "--opt=1", "--ssh_csv=/d.csv"], commands[1][-5:])
+        self.assertIn("ENB_CLUSTER_X=1", commands[1])
+        self.assertEqual(["s1_b.py", "--quick", "--opt=1"], commands[2][-3:])  # only this computer
+        self.assertNotIn("ENB_CLUSTER_X=1", commands[2])
+
+    def test_the_ini_of_a_stage_selects_no_cluster_with_an_empty_value_or_none(self):
+        import tempfile  # pylint: disable=import-outside-toplevel
+        select = enb.parallel._cluster.stage_selects_no_cluster
+        self.assertFalse(select(None))
+        with tempfile.TemporaryDirectory() as folder:
+            for text, expected in (("ssh_cluster_csv_path = None", True), ("ssh_cluster_csv_path =", True),
+                                   ("ssh_cluster_csv_path = 'none'", True), ("ssh_cluster_csv_path = c.csv", False),
+                                   ("quick = 2", False)):
+                path = os.path.join(folder, "s0_a.ini")
+                with open(path, "w") as ini_file:
+                    ini_file.write(f"[enb.config.options]\n{text}\n")
+                self.assertEqual(expected, select(path), text)
+                self.assertEqual(path, enb.config.aini.stage_ini_path(folder, "s0_a.py"))
+            self.assertIsNone(enb.config.aini.stage_ini_path(folder, "s1_b.py"))
+
     def test_run_command_shm_size_default_and_opts(self):
         ram = enb._cli.project.host_ram_bytes()
         self.assertGreater(ram, 0)

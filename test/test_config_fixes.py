@@ -70,6 +70,23 @@ class Project:
         return process.returncode, result
 
 
+class TestStageIni(unittest.TestCase):
+    """The `.ini` file named as a script is the configuration of that script only, applied after the others."""
+
+    HEADER = "[enb.config.options]\n"
+
+    def test_the_ini_of_a_script_is_read_by_that_script_after_the_others_and_by_no_other(self):
+        project = Project(self, ini=self.HEADER + "quick = 3\n",
+                          files={"other.py": "", "other.ini": self.HEADER + "quick = 5\n"})
+        code, r = project.run(names="quick")
+        self.assertEqual(0, code, project.output)
+        self.assertEqual(3, r["quick"], project.output)  # other.ini is the configuration of other.py
+        with open(os.path.join(project.dir, "t.ini"), "w") as f:
+            f.write(self.HEADER + "quick = 7\n")
+        code, r = project.run(names="quick")
+        self.assertEqual((code, r["quick"]), (0, 7), project.output)  # t.ini changes what enb.ini sets
+
+
 class TestIniPrecedence(unittest.TestCase):
     """A1: command line > ini files > the default computed from the script's location."""
 

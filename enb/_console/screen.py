@@ -58,11 +58,15 @@ SHORTCUTS = [("↑ / ↓", "scroll the log a line back / forward"), ("PgUp / PgD
 #: The keys that scroll the log, as the title of its section says (only when the log does not fit), the thumb and the track
 #: of its scroll bar, and the label of the shortcuts in the bottom border of the box
 SCROLL_HINT = "↑↓ PgUp PgDn"
-SCROLL_THUMB, SCROLL_TRACK = "█", "│"
+SCROLL_THUMB, SCROLL_TRACK = "█", "┊"
 F1_LABEL = "F1 shortcuts"
 #: Styles of the log lines by level, and of their time
 LEVEL_STYLES = {"error": "#ff5555", "core": "#ff5555", "warn": "#ff9f1c", "debug": "#707070", "info": "#8a8a8a"}
 TIME_STYLE = "#8a8a8a"
+#: The prefix of the messages of the levels that call for attention, in the color of the message
+LEVEL_PREFIXES = {"warn": "[W] ", "error": "[E] ", "core": "[C] "}
+#: Style of the name of the stage in the rows of the log
+STAGE_NAME_STYLE = "#6f8fb0"
 BORDER_STYLE = "#adadad bold"
 
 #: When this process started, for the time of the log if `enb run` did not give that of the experiment
@@ -108,13 +112,26 @@ class LogBuffer:
         return lines
 
 
-def log_row(line: tuple[float, str, str, str | None], width: int) -> rich.text.Text:
-    """A row of the log area: the time since the start of the experiment and the message, cut to `width`."""
+#: Most characters of the number of the stage that are written in each row of the log
+STAGE_NAME_WIDTH = 6
+
+
+def current_stage_name() -> str:
+    """The number of the stage that this process runs, as in the roadmap (e.g. `3.4`), or "" if it is not a stage."""
+    script = os.environ.get(plan.STAGE_VARIABLE) or (os.path.basename(sys.argv[0]) if sys.argv and sys.argv[0] else "")
+    return plan.stage_number(script) if script else ""
+
+
+def log_row(line: tuple[float, str, str, str | None], width: int, stage: str | None = None) -> rich.text.Text:
+    """A row of the log area: the time since the start of the experiment, the number of the `stage` that wrote it (if it is given) and the message, cut to `width`."""
     seconds, level, text, style = line
     row = rich.text.Text(no_wrap=True, overflow="ellipsis")
     row.append(f"{format_elapsed(seconds)} ", style=TIME_STYLE)
+    if stage:
+        row.append(f"{stage[:STAGE_NAME_WIDTH]:<{min(len(stage), STAGE_NAME_WIDTH)}} ", style=STAGE_NAME_STYLE)
     plain = rich.text.Text.from_markup(text).plain if "[/" in text else text
-    row.append(plain.replace("\t", "    ").replace("\r", ""), style=style or LEVEL_STYLES.get(level, ""))
+    plain = LEVEL_PREFIXES.get(level, "") + plain.replace("\t", "    ").replace("\r", "")
+    row.append(plain, style=style or LEVEL_STYLES.get(level, ""))
     row.truncate(max(1, width), overflow="ellipsis")
     return row
 
@@ -165,7 +182,8 @@ class LogArea:
             hints.append("F1 shortcuts")
         if hints:
             title.append("  " + " · ".join(hints), style=TIME_STYLE)
-        rows_text = [title] + [log_row(line, width) for line in shown]
+        stage = current_stage_name()
+        rows_text = [title] + [log_row(line, width, stage) for line in shown]
         rows_text += [rich.text.Text("")] * (rows - len(rows_text))
         return rows_text
 
@@ -502,7 +520,7 @@ class Screen:
                 reporting.Reporters.log[:] = logs
             console = self.console
             for line in self.buffer.snapshot():
-                console.print(log_row(line, console.width))
+                console.print(log_row(line, console.width, current_stage_name()))
             self.buffer.lines.clear()
             self.write_summary()
 

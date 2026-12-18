@@ -240,6 +240,36 @@ def absolute_cluster_option(script_args: Iterable[str]) -> list[str]:
     return script_args
 
 
+def without_cluster_options(script_args: Iterable[str]) -> list[str]:
+    """Return the script options without the selection of the cluster CSV (`--ssh_cluster_csv_path X`, `--ssh_csv X` and
+    their `=` forms), for a stage that runs on this computer only."""
+    names = ("--ssh_cluster_csv_path", "--ssh_csv")
+    kept, skip = [], False
+    for token in script_args:
+        if skip:
+            skip = False
+        elif token in names:
+            skip = True
+        elif not any(token.startswith(name + "=") for name in names):
+            kept.append(token)
+    return kept
+
+
+def stage_selects_no_cluster(ini_path: str | None) -> bool:
+    """True if the `.ini` file of a stage (see `enb.config.aini.stage_ini_path`) says that it uses no cluster: its
+    `ssh_cluster_csv_path` is empty, `None` or `none`. The nodes of the cluster are then not used in that stage."""
+    if not ini_path:
+        return False
+    import configparser  # pylint: disable=import-outside-toplevel
+    parser = configparser.ConfigParser()
+    try:
+        parser.read(ini_path)
+        value = parser.get("enb.config.options", "ssh_cluster_csv_path")
+    except (configparser.Error, OSError, UnicodeDecodeError):
+        return False
+    return value.strip().strip("'\"").lower() in ("", "none")
+
+
 def ray_ports(script_args: Iterable[str]) -> tuple[int, int]:
     """Return (ray_port, ray_port_count) as selected in the script options, or their defaults."""
     port = script_option_value(script_args, ("--ray_port",))
