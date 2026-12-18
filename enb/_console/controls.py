@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What the user changes while the run is going, with the keys of the screen (see :mod:`enb._console.screen`): the time
-that each character of the plots of the speed stands for (F6). The state is in the attribute of a class, not of the module,
+that each character of the plots of the speed stands for (F7). The state is in the attribute of a class, not of the module,
 so that it is not part of what a table sends to its workers."""
 
 from __future__ import annotations
@@ -34,12 +34,12 @@ def next_speed_resolution() -> float:
 
 #: The keys of the controls, from F5 on, with what they do (the screen writes them in its bottom border): the time that
 #: each character of the plots of the speed stands for
-SPEED_SCALE_KEY = "f6"
+SPEED_SCALE_KEY = "f7"
 
 
 def shortcuts() -> list[tuple[str, str]]:
     """The keys that change something while the run goes on, as (key, what it does), in the order that they are written."""
-    return [("F6", "plot time scale")]
+    return [("F5", "CPU limit"), ("F6", "mem limit"), ("F7", "plot time scale")]
 
 
 def handle_key(name: str) -> bool:

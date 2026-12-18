@@ -67,7 +67,7 @@ class TestKeys(unittest.TestCase):
     def test_the_names_of_the_keys(self):
         names = screen.KeyReader.names
         self.assertEqual(["pageup", "pagedown", "home", "end"], names(b"\x1b[5~\x1b[6~\x1b[H\x1b[F"))
-        self.assertEqual(["f6", "a", "tab"], names(b"\x1b[17~a\t"))
+        self.assertEqual(["f7", "a", "tab"], names(b"\x1b[18~a\t"))
         self.assertEqual(["x"], names(b"\x1b[99~x"))  # a sequence that is not known is ignored
 
 
@@ -144,7 +144,7 @@ class TestScreen(unittest.TestCase):
         self.assertTrue(frame[0].startswith("╭─ enb @ "), frame[0])
         self.assertEqual(40, len(frame))
         log = next(position for position, line in enumerate(frame) if line.startswith("│ Log"))  # a section of the box
-        self.assertRegex(frame[-1], r"^╰─+ F6 plot time scale ─╯$")  # the shortcuts, in the bottom border
+        self.assertRegex(frame[-1], r"^╰─+ F5 CPU limit  F6 mem limit  F7 plot time scale ─╯$")  # the shortcuts, in the bottom border
         self.assertEqual(1, sum(line.startswith("╰") for line in frame), frame)  # one box: the log is inside
         self.assertTrue(any(re.match(r"│ \+\d+:\d\d:\d\d .*something happened", line) for line in frame[log:]),
                         frame[log:])
@@ -223,15 +223,15 @@ class TestScreen(unittest.TestCase):
         self.assertEqual("LOAD_FAST x\nLOAD_GLOBAL y\n", out.getvalue())
         self.assertEqual([], scr.buffer.snapshot())
 
-    def test_the_shortcuts_of_the_controls_are_in_the_bottom_border_and_f6_changes_the_scale(self):
+    def test_the_shortcuts_of_the_controls_are_in_the_bottom_border_and_f7_changes_the_scale(self):
         scr = screen.Screen()
         console = rich.console.Console(file=io.StringIO(), force_terminal=False, width=100, height=30, color_system=None)
         console.print(screen._ScreenView(scr), end="")
         shown = console.file.getvalue()
         self.assertEqual(30, len(shown.splitlines()))
-        self.assertEqual(["F6"], [key for key, _ in screen.controls.shortcuts()])
+        self.assertEqual(["F5", "F6", "F7"], [key for key, _ in screen.controls.shortcuts()])
         before = screen.controls.Controls.speed_resolution
-        scr.on_key("f6")
+        scr.on_key("f7")
         self.assertNotEqual(before, screen.controls.Controls.speed_resolution)
         self.addCleanup(setattr, screen.controls.Controls, "speed_resolution", before)
 
