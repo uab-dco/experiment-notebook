@@ -55,11 +55,12 @@ SCROLL_KEYS = {"pageup": "back", "pagedown": "forward", "home": "start", "end": 
 SCROLL_HINT = "↑ PgUp  PgDn ↓"
 SCROLL_THUMB, SCROLL_TRACK = "█", "┊"
 #: Styles of the log lines by level, and of their time
-LEVEL_STYLES = {"error": "#ff5555", "core": "#ff5555", "warn": "#ff9f1c", "debug": "#707070", "info": "#8a8a8a"}
+LEVEL_STYLES = {"error": "#ff5555", "warn": "#ff9f1c", "debug": "dim"}
 TIME_STYLE = "#8a8a8a"
 #: The column of the criticality of the rows of the log: empty for the messages of the default level, and the name of the level
-#: in brackets, in the color of the message, for warnings and errors (the other levels have not been decided yet)
-LEVEL_LABELS = {"warn": "[warning]", "error": "[error]"}
+#: in brackets for errors, warnings and information (the other levels have not been decided yet). Errors and warnings are
+#: colored, debug messages are dim and the rest (core, message, verbose and info) have the regular style
+LEVEL_LABELS = {"error": "[err]", "warn": "[warn]", "info": "[info]"}
 LEVEL_COLUMN_WIDTH = max(len(label) for label in LEVEL_LABELS.values())
 #: Style of the name of the stage in the rows of the log
 STAGE_NAME_STYLE = "#6f8fb0"
@@ -131,7 +132,7 @@ def log_row(line: tuple[float, str, str, str | None], width: int, stage: str | N
         row.append(f"{stage[:STAGE_NAME_WIDTH]} ", style=STAGE_NAME_STYLE)
     label = LEVEL_LABELS.get(level)
     message_style = style or LEVEL_STYLES.get(level, "")
-    row.append(f"{label or '':<{LEVEL_COLUMN_WIDTH}} ", style=message_style if label else "")
+    row.append(f"{label or '':<{LEVEL_COLUMN_WIDTH}} ", style=LEVEL_STYLES.get(level, "") if label else "")
     plain = rich.text.Text.from_markup(text).plain if "[/" in text else text
     row.append(plain.replace("\t", "    ").replace("\r", ""), style=message_style)
     row.truncate(max(1, width), overflow="ellipsis")

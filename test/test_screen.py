@@ -42,13 +42,16 @@ class TestLogBuffer(unittest.TestCase):
 
     def test_the_row_has_the_stage_that_wrote_it_and_a_column_for_the_criticality(self):
         row = screen.log_row((65.0, "warn", "careful", None), 80, "3.4 tune")
-        self.assertEqual("+00:01:05 3.4 tune [warning] careful", row.plain)
-        self.assertEqual("+00:01:05 3.4 tune [error]   failed",
+        self.assertEqual("+00:01:05 3.4 tune [warn] careful", row.plain)
+        self.assertEqual("+00:01:05 3.4 tune [err]  failed",
                          screen.log_row((65.0, "error", "failed", None), 80, "3.4 tune").plain)
         # the messages of the default level (and the others, for now) leave the column empty, so that the messages align
-        self.assertEqual("+00:01:05 3.4 tune           fine",
+        self.assertEqual("+00:01:05 3.4 tune        fine",
                          screen.log_row((65.0, "message", "fine", None), 80, "3.4 tune").plain)
-        self.assertEqual("+00:01:05           fine", screen.log_row((65.0, "info", "fine", None), 80).plain)
+        self.assertEqual("+00:01:05 [info] fine", screen.log_row((65.0, "info", "fine", None), 80).plain)
+        self.assertEqual("+00:01:05        fine", screen.log_row((65.0, "debug", "fine", None), 80).plain)
+        self.assertEqual("", screen.LEVEL_STYLES.get("info", "") + screen.LEVEL_STYLES.get("core", ""))  # regular
+        self.assertEqual("dim", screen.LEVEL_STYLES["debug"])
         with mock.patch.dict(os.environ, {"ENB_STAGE": "s3.4_performance.py"}):
             self.assertEqual("3.4 performance", screen.current_stage_name())  # the number and the name
         with mock.patch.dict(os.environ, {"ENB_STAGE": "stage12_x.py"}):
@@ -57,7 +60,7 @@ class TestLogBuffer(unittest.TestCase):
     def test_the_row_has_the_time_and_is_cut_to_the_width(self):
         row = screen.log_row((65.0, "message", "x" * 100, None), 40)
         self.assertEqual(40, len(row.plain))
-        self.assertTrue(row.plain.startswith("+00:01:05           x") and row.plain.endswith("x…"), row.plain)
+        self.assertTrue(row.plain.startswith("+00:01:05        x") and row.plain.endswith("x…"), row.plain)
 
 
 class TestKeys(unittest.TestCase):
