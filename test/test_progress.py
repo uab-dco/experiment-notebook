@@ -494,6 +494,21 @@ class TestPanelColumns(unittest.TestCase):
                           "default": {"ram": 0.1, "swap": 1.0}, "free": {}},
                          {node["name"]: node["reserved"] for node in nodes})
 
+    def test_the_mark_of_the_limit_blinks_in_the_live_box_showing_the_character_of_the_bar_in_its_place(self):
+        from unittest import mock
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        bar = lambda **kwargs: plain(enb._console.progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=4, **kwargs))
+        with mock.patch.object(enb._console.progress, "limit_mark_visible", return_value=False):
+            self.assertEqual("|", bar()[36])  # a box that is not live does not blink
+            self.assertEqual("┈", bar(blink=True)[36])  # the character of the bar, not a blank
+            self.assertEqual(bar().replace("|", "┈"), bar(blink=True))
+        with mock.patch.object(enb._console.progress, "limit_mark_visible", return_value=True):
+            self.assertEqual("|", bar(blink=True)[36])
+        with mock.patch("time.time", return_value=100.2):
+            self.assertTrue(enb._console.progress.limit_mark_visible())
+        with mock.patch("time.time", return_value=100.7):
+            self.assertFalse(enb._console.progress.limit_mark_visible())
+
     def test_a_single_bar_has_the_mark_of_the_limit(self):
         tracker = self.tracker(total=200, completed=50, speed=1.0)
         usage = dict(ram_total=100, ram_used=20, swap_total=100, swap_used=1, disk_total=100, disk_used=10,

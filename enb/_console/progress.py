@@ -500,8 +500,17 @@ def heat_style(fraction: float) -> str:
 STORED_CHAR = "┅"
 
 
+#: Seconds that the mark of the memory limit takes to blink once (it is drawn half of them) in the live box
+LIMIT_BLINK_PERIOD = 1.0
+
+
+def limit_mark_visible() -> bool:
+    """True during the first half of each `LIMIT_BLINK_PERIOD`."""
+    return time.time() % LIMIT_BLINK_PERIOD < LIMIT_BLINK_PERIOD / 2
+
+
 def labeled_bar(tracker: ConsoleReporter, width: int, filled: int, label: str, fill_style: str | None = None,
-                reserved: int = 0, stored: int = 0, mark: int | None = None, block: int = 0) -> str:
+                reserved: int = 0, stored: int = 0, mark: int | None = None, block: int = 0, blink: bool = False) -> str:
     """Return the markup of a bar `width` characters wide: a dim thin outline (the track) whose first `filled`
     characters are a thick line in the filled style (`fill_style`, by default that of the tracker), with `label`
     centered in it (e.g. ' 24/36 ' or ' 34% '). The letters of the label follow the bar: they have the color of the
@@ -512,7 +521,8 @@ def labeled_bar(tracker: ConsoleReporter, width: int, filled: int, label: str, f
     The first `stored` characters of the filled part are a dotted line (the rows that were loaded from persistence).
     `mark` is the position of a `|` (e.g., where the next save of the results is expected), unless it is over the label
     or the bar. With `block` (the width of the widest label), the label starts where it would if it were that wide and
-    centered, so that it does not move when its figure has more or fewer digits."""
+    centered, so that it does not move when its figure has more or fewer digits. With `blink`, the `|` of the limit is
+    only drawn half of each period (see `limit_mark_visible`): in a box that is drawn again and again."""
     fill_style = fill_style or tracker.style_bar_complete
     label = label[:width]
     label_start = (width - max(len(label), min(block, width))) // 2
@@ -527,7 +537,7 @@ def labeled_bar(tracker: ConsoleReporter, width: int, filled: int, label: str, f
         else:
             style, char = (tracker.style_text_label, label[position - label_start]) if in_label \
                 else (tracker.style_bar_track, "─")
-        if position == limit and limit > 0:
+        if position == limit and limit > 0 and (not blink or limit_mark_visible()):
             style, char = tracker.style_bar_reserved_mark, "|"
         elif position == mark and not in_label:
             style, char = tracker.style_bar_save_mark, "|"
@@ -729,7 +739,7 @@ def close_figure(text: str) -> str:
 def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width: int,
                bars: Sequence[tuple[str, str]] = HOST_BARS, labels: Mapping[str, str | list[str]] | None = None,
                reserved: Mapping[str, float] | None = None, host: str | None = None,
-               speed: str | None = None) -> str:
+               speed: str | None = None, blink: bool = False) -> str:
     """Return the markup of bars that share `width` characters with one space between them, for the jobs and the CPU,
     RAM, swap and disk used in `usage` (see `enb._console.reporting.system_usage`, plus the keys `cpu`, a fraction, and `jobs`,
     a tuple (running, allowed); values may be None). The label (e.g. "RAM: 18%" or "Jobs: 7/24") is inside each bar,
@@ -740,7 +750,8 @@ def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width:
     first one that fits is used. `reserved` maps keys to the fraction at the right end of that bar that may not be used
     (see `labeled_bar`), e.g. {"ram": 0.1}. `host` is the markup of what is placed before the bars (see
     `host_prefix`). `speed` is the markup of the speed column placed between that and the bars (see `speed_cell`; the
-    width of the markup is that of the column), or None for no column."""
+    width of the markup is that of the column), or None for no column. With `blink`, the mark of the memory limit blinks
+    (see `labeled_bar`)."""
     def fraction(used: float | None, total: float | None) -> float | None:
         return None if used is None or not total else min(1.0, max(0.0, used / total))
     usage = usage or {}
@@ -820,7 +831,7 @@ def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width:
         style = None if value is None or key == "jobs" else CPU_STYLE if key == "cpu" else heat_style(value)
         share = ((reserved or {}).get(key) or 0.0) if value is not None else 0.0  # nothing on a bar without data
         parts.append(labeled_bar(tracker, bar_width, filled, text, style,
-                                 reserved=max(1, round(bar_width * share)) if share > 0 else 0))
+                                 reserved=max(1, round(bar_width * share)) if share > 0 else 0, blink=blink))
     return " ".join(parts)
 
 
@@ -977,12 +988,12 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
             taken = label_width + 1 + blocks + 2
             if width - taken < 24:  # the line is too narrow for the bars after the blocks
                 return host_line(reporter, None, machine["running"], cpus, machine["usage"], width,
-                                 reserved=machine["reserved"], ram_scale=machine["ram_scale"], bars=RESOURCE_BARS)
+                                 reserved=machine["reserved"], ram_scale=machine["ram_scale"], bars=RESOURCE_BARS, blink=True)
             workers = f"{label} " + worker_blocks(reporter, machine["running"], cpus, total, per_char,
                                                   machine["waiting"]) + " " * (blocks - math.ceil(total / per_char))
             return workers + "  " + host_line(reporter, None, machine["running"], cpus, machine["usage"], width - taken,
                                               reserved=machine["reserved"], ram_scale=machine["ram_scale"],
-                                              bars=RESOURCE_BARS)
+                                              bars=RESOURCE_BARS, blink=True)
         return bars
 
     return [dict(machine, bars=bars_of(machine)) for machine in machines]
@@ -1191,7 +1202,8 @@ def blocks_per_char(tracker: ConsoleReporter, room: int) -> int:
 
 def host_line(tracker: ConsoleReporter, name: str | None, running: int, allowed: int, usage: Mapping[str, Any] | None,
               width: int, indent: int = 0, reserved: Mapping[str, float] | None = None, ram_scale: float | None = None,
-              speed: str | None = None, bars: Sequence[tuple[str, str]] = HOST_BARS, waiting: int = 0) -> str:
+              speed: str | None = None, bars: Sequence[tuple[str, str]] = HOST_BARS, waiting: int = 0,
+              blink: bool = False) -> str:
     """The line of a host: the bars of its jobs (the CPUs in use over the CPUs it has), CPU, RAM, swap and disk (see
     `usage_bars`; the last ones are dropped if the line is narrow). With several hosts (`name` is not None), the line
     starts with the name of the host and the rows it computed (see `ConsoleReporter.host_columns`). What the
@@ -1224,7 +1236,7 @@ def host_line(tracker: ConsoleReporter, name: str | None, running: int, allowed:
             labels["ram"] = f" RAM (x{round(ram_scale, 1):g}): {figure} "
         host = None if name is None and not speed else host_prefix(tracker, tracker.host_columns(rest), name or "")
         line += usage_bars(tracker, dict(usage or {}, jobs=(running, allowed)), rest, bars=bars, labels=labels,
-                           reserved=reserved, host=host, speed=speed)
+                           reserved=reserved, host=host, speed=speed, blink=blink)
     return line
 
 
