@@ -952,7 +952,7 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
         def bars(width: int) -> str:
             # all the CPUs of the machine together, as blocks (the same scale in all the machines, as in the table): the
             # ones in use filled in green, the ones that may be used but are not filled in purple, and the ones that the
-            # limit leaves out outlined in purple; before them the count (running/idle/left out by the limit, in the colors of the
+            # limit leaves out outlined, dim, in the regular color; before them the count (running/idle/left out by the limit, in the colors of the
             # blocks, with the slashes in columns), and after them the bars of the resources in the rest of the line
             cpus = machine["cpus"] or 0
             total = max(cpus, machine["total_cpus"] or 0)
@@ -1143,15 +1143,15 @@ def job_blocks(tracker: ConsoleReporter, running: int, allowed: int, per_char: i
 
 
 #: The CPUs that run (a green block), the ones that may be used but do not (a purple block) and the ones that the limit
-#: leaves out (a purple outline)
+#: leaves out (an outline in the regular color, dim)
 BLOCK_USED_STYLE, BLOCK_ALLOWED_STYLE = "#3fb950", "#9b5ccb"
-BLOCK_LIMITED, BLOCK_LIMITED_STYLE = "□", "#9b5ccb dim"
+BLOCK_LIMITED, BLOCK_LIMITED_STYLE = "□", "dim"
 
 
 def worker_blocks(tracker: ConsoleReporter, running: int, allowed: int, total: int, per_char: int = 1,
                   waiting: int = 0) -> str:
     """The markup of all the CPUs (`total`) of a machine as blocks: green and filled the ones that are running, purple
-    and filled the ones that may run (`allowed`) but are not, a dim purple outline the ones that the limit leaves out. As in
+    and filled the ones that may run (`allowed`) but are not, an outline in the regular text color, dim, the ones that the limit leaves out. As in
     `job_blocks`, `per_char` CPUs can share a character, drawn as a column as high as the share of them that run (green)
     or, if none runs, that may run (purple); `waiting` is how many of the running ones wait for memory (yellow)."""
     wait = "#e6c15c"

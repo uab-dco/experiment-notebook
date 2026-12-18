@@ -683,9 +683,9 @@ class TestWorkerBlocks(unittest.TestCase):
         self.assertEqual("■■■■", self.blocks(4, 4, 4))
         self.assertEqual("□□□□", self.blocks(0, 0, 4))
 
-    def test_the_running_are_green_the_allowed_are_purple_and_the_limited_out_are_a_purple_outline(self):
+    def test_the_running_are_green_the_allowed_are_purple_and_the_limited_out_are_a_dim_outline(self):
         markup = enb._console.progress.worker_blocks(new_box(3), 1, 2, 3)
-        self.assertEqual("[#3fb950]■[/#3fb950][#9b5ccb]■[/#9b5ccb][#9b5ccb dim]□[/#9b5ccb dim]", markup)
+        self.assertEqual("[#3fb950]■[/#3fb950][#9b5ccb]■[/#9b5ccb][dim]□[/dim]", markup)
 
     def test_with_groups_of_cpus_a_character_is_as_high_as_the_share_running(self):
         self.assertEqual("█▄▁", self.blocks(6, 8, 12, per_char=4)[:3])
