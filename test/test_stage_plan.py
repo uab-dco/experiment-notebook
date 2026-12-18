@@ -161,7 +161,7 @@ class TestConfigurationBox(unittest.TestCase):
         self.assertIn("☑ 0  ☐ 1  ☐ 2", text)
         self.assertRegex(text, r"Cluster\s+│")
         self.assertNotIn("2 machines", text)
-        for heading in ("Configuration", "Stages"):
+        for heading in ("Stages",):
             self.assertIn(heading, text)
         self.assertNotIn("├", text)  # the sections are divided by their titles, not by lines
         self.assertIn("other", text)
@@ -204,7 +204,7 @@ class TestConfigurationBox(unittest.TestCase):
                 mock.patch("sys.argv", ["/work/s0_a.py"]):
             console.print(below)
             live = console.export_text()
-            self.assertIn("save", live)
+            self.assertIn("cpu limit", live)
             self.assertRegex(live, "[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] 0")  # the stage that runs
             box.configuration_hidden = True
             console.file = io.StringIO()

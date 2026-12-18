@@ -457,7 +457,8 @@ def format_bytes(size: float) -> str:
 
 
 def format_duration(seconds: float) -> str:
-    """Short text of a time, e.g. '0.4ms', '85ms', '1.2s', '45s', '3m05s', '2h10m'."""
+    """Short text of a time, e.g. '0.4ms', '85ms', '1.2s', '45s', '3m05s', '2h10m', '1d02h' (days from 24 hours; the
+    minutes are not shown from the day on)."""
     if seconds < 0.9995:
         milliseconds = 1000 * seconds
         return f"{milliseconds:.0f}ms" if milliseconds >= 9.95 else f"{milliseconds:.1f}ms"
@@ -467,6 +468,9 @@ def format_duration(seconds: float) -> str:
     if minutes < 60:
         return f"{minutes}m{seconds:02d}s"
     hours, minutes = divmod(minutes, 60)
+    if hours >= 24:
+        days, hours = divmod(hours, 24)
+        return f"{days}d{hours:02d}h"
     return f"{hours}h{minutes:02d}m"
 
 
@@ -732,7 +736,8 @@ def speed_cell(tracker: ConsoleReporter, speed: float | None, history: Sequence[
     if width < SPEED_TEXT_WIDTH + 1 + SPEED_PLOT_WIDTH:
         return text + " " * (width - SPEED_TEXT_WIDTH)
     plot_width = width - SPEED_TEXT_WIDTH - 1
-    plot = f"[{tracker.style_bar_complete}]{speed_plot(history, top, plot_width)}[/{tracker.style_bar_complete}]"
+    # the underline is the axis of the time at the bottom of the plot, also where there is nothing to draw
+    plot = f"[{tracker.style_bar_complete} underline]{speed_plot(history, top, plot_width)}[/]"
     if plot_after:
         return f"{text} {plot}"
     return f"{plot} {text}" + " " * (width - SPEED_TEXT_WIDTH - 1 - plot_width)
@@ -889,6 +894,7 @@ class _ProgressTextColumn(_ProgressColumn, rich.progress.TextColumn):
         second_fraction = seconds - int(seconds)
         minutes, seconds = divmod(int(seconds), 60)
         hours, minutes = divmod(minutes, 60)
+        days, hours = divmod(hours, 24)
 
         if markup is True:
             value_tag_start = f"[{self.progress_tracker.style_text_time}]"
@@ -903,12 +909,13 @@ class _ProgressTextColumn(_ProgressColumn, rich.progress.TextColumn):
 
         second_fraction_formatter = f"{{:.{decimals}f}}"
 
-        return ((f"{value_tag_start}{hours:02d}{value_tag_end}{unit_tag_start}h{unit_tag_end} "
-                 if hours else "")
+        return ((f"{value_tag_start}{days}{value_tag_end}{unit_tag_start}d{unit_tag_end} " if days else "")
+                + (f"{value_tag_start}{hours:02d}{value_tag_end}{unit_tag_start}h{unit_tag_end} "
+                   if hours or days else "")
                 + (f"{value_tag_start}{minutes:02d}{value_tag_end}{unit_tag_start}m{unit_tag_end} "
-                   if minutes else "")
+                   if minutes or days else "")
                 + (f"{value_tag_start}{seconds:02d}{value_tag_end}{unit_tag_start}s{unit_tag_end}"
-                   if minutes or hours else
+                   if minutes or hours or days else
                    (f"{value_tag_start}{seconds}{value_tag_end}"
                     + (f"{unit_tag_start}s{unit_tag_end}" if decimals <= 0 else "")
                     + ((f"{value_tag_start}."

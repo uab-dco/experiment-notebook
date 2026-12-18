@@ -82,6 +82,30 @@ def _folder_counts(folder: str) -> dict[str, int | None]:
     return {"files": count}
 
 
+def _sizes(paths: "Any") -> int | None:
+    """Total size in bytes of the files `paths` (those that cannot be read count nothing)."""
+    total = 0
+    for path in paths:
+        try:
+            total += os.path.getsize(path)
+        except OSError:
+            pass
+    return total
+
+
+def _folder_size(folder: str) -> int | None:
+    """Size in bytes of the files in a folder, looking at the same files that `_folder_counts` counts."""
+    if not os.path.isdir(folder):
+        return None
+    total, count = 0, 0
+    for base, _, names in os.walk(folder):
+        total += _sizes(os.path.join(base, name) for name in names)
+        count += len(names)
+        if count >= FOLDER_COUNT_LIMIT:
+            break
+    return total
+
+
 def counts_text(counts: dict[str, int | None]) -> str:
     """The text for the cohorts of a dataset and their number of files: `3 files`, `scenes 2, masks 1`, `not found`;
     `all files` if they are not known."""
@@ -105,15 +129,19 @@ class Settings:
         self.sections = self._collect()
 
     @staticmethod
-    def _datasets() -> list[tuple[str, dict[str, int]]]:
-        """One `(root, {cohort: files})` item per dataset declared so far; unreadable ones are reported as such."""
+    def _datasets() -> list[tuple[str, dict[str, int], int | None, str]]:
+        """One `(root, {cohort: files}, bytes, cohorts)` item per dataset declared so far, with the size in bytes of its
+        files (None if it is not known) and `all` or the names of the cohorts that `--cohort` chose; unreadable ones are
+        reported as such."""
         found = []
         for dataset in list(enb._stages._registry["datasets"]):  # pylint: disable=protected-access
             try:
-                counts = {cohort.name: len(cohort.abspaths()) for cohort in dataset.active_cohorts()}
+                cohorts = dataset.active_cohorts()
+                counts = {cohort.name: len(cohort.abspaths()) for cohort in cohorts}
+                size = _sizes(path for cohort in cohorts for path in cohort.abspaths())
             except Exception as ex:  # pylint: disable=broad-except
-                counts = {f"(error: {ex})": 0}
-            found.append((_relative(dataset.root), counts))
+                counts, size = {f"(error: {ex})": 0}, None
+            found.append((_relative(dataset.root), counts, size, ",".join(options.cohort) if options.cohort else "all"))
         return found
 
     def _collect(self) -> dict[str, Any]:
@@ -123,9 +151,14 @@ class Settings:
         sections["project"] = _relative(options.project_root) if _relative(options.project_root) != "." else "."
         datasets = self._datasets()
         if datasets:
-            sections["datasets"] = {root: counts for root, counts in datasets}
+            sections["datasets"] = {root: counts for root, counts, _, _ in datasets}
+            sections["dataset_sizes"] = {root: size for root, _, size, _ in datasets}
+            sections["dataset_cohorts"] = {root: cohorts for root, _, _, cohorts in datasets}
         else:
-            sections["datasets"] = {_relative(options.base_dataset_dir): _folder_counts(options.base_dataset_dir)}
+            folder = _relative(options.base_dataset_dir)
+            sections["datasets"] = {folder: _folder_counts(options.base_dataset_dir)}
+            sections["dataset_sizes"] = {folder: _folder_size(options.base_dataset_dir)}
+            sections["dataset_cohorts"] = {folder: ",".join(options.cohort) if options.cohort else "all"}
         sections["persistence"] = dict(
             folder=_relative(options.persistence_dir), save_period_s=options.save_period)
         sections["outputs"] = dict(plots=_relative(options.plot_dir) if hasattr(options, "plot_dir") else None,

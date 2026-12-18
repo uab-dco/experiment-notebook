@@ -1106,7 +1106,8 @@ class TestRowsByNode(unittest.TestCase):
 
     def test_short_times(self):
         expected = {0.0004: "0.4ms", 0.0085: "8.5ms", 0.085: "85ms", 1.24: "1.2s", 45.2: "45s", 59.7: "1m00s",
-                    185: "3m05s", 7800: "2h10m"}
+                    185: "3m05s", 7800: "2h10m", 86399: "23h59m", 86400: "1d00h", 93600: "1d02h",
+                    4 * 86400 + 3 * 3600 + 1800: "4d03h"}
         self.assertEqual(expected, {s: enb._console.progress.format_duration(s) for s in expected})
 
 

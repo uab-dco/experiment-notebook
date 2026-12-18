@@ -24,10 +24,9 @@ STAGE = "s3.4_performance_runs_landsat"
 
 MOCKUP = """\
 ╭─ enb @ /data/paper123_exp ───────────────────────────────────────╮
-│ Configuration                                                    │
-│ dataset  /data/paper123_datasets · all files                     │
-│ save     every 300 s                                             │
-│ limits   CPUs 20 · memory unlimited                              │
+│ dataset    /data/paper123_datasets · all files                   │
+│ cpu limit  20 CPUs                                               │
+│ mem limit  unlimited                                             │
 ╰──────────────────────────────────────────────────────────────────╯"""
 
 
@@ -98,14 +97,14 @@ class TestStartupBox(unittest.TestCase):
         settings = settings_data(computing=dict(cpu_limit=20, memory_limit="off", cluster="none"))
         text = boxes.box_text(dict(kind="startup", settings=settings, nodes=[]))
         self.assertNotIn("cluster", text)
-        self.assertEqual([80] * 6, [len(line) for line in text.split("\n")])
+        self.assertEqual([80] * 5, [len(line) for line in text.split("\n")])
         self.assertNotIn("\x1b", text)
 
     def test_only_the_standard_settings_are_shown_and_what_is_not_the_default(self):
         settings = settings_data(project="sub/dir", run=dict(quick=2, force=True, render_only=True, cohort="scenes"),
                                  datasets={"data": {"scenes": 2, "masks": 1}, "other": {"all": 4}})
         text = boxes.box_text(dict(kind="startup", settings=settings, nodes=[]), width=100)
-        self.assertIn("options  cohort scenes · quick 2 · force · render only", text)
+        self.assertIn("options    cohort scenes · quick 2 · force · render only", text)
         for hidden in ("datasets", "plots", "analysis", "persistence", "project", "cluster"):
             self.assertNotIn(hidden, text)
         text = boxes.box_text(dict(kind="startup", settings=settings_data(), nodes=[]), width=100)
@@ -299,9 +298,9 @@ class TestScripts(unittest.TestCase):
     def test_the_box_comes_once_before_the_progress_with_v(self):
         for flags in (["-v"], ["-vv"]):
             output = self.run_script(*flags)
-            self.assertEqual(1, output.count("│ save     every"), output)
-            self.assertLess(output.index("│ save     every"), output.index("╭─ Squares"), output)
-            box = output[output.rindex("╭", 0, output.index("│ save     every")):]
+            self.assertEqual(1, output.count("│ cpu limit "), output)
+            self.assertLess(output.index("│ cpu limit "), output.index("╭─ Squares"), output)
+            box = output[output.rindex("╭", 0, output.index("│ cpu limit ")):]
             box = box[:box.index("╯")]
             self.assertNotIn("\x1b", box)  # not a terminal: no colors
             self.assertIn("╭─ enb @ ", box)
@@ -314,7 +313,7 @@ class TestScripts(unittest.TestCase):
 
     def test_no_boxes_without_v(self):
         output = self.run_script()
-        self.assertNotIn("│ save     every", output)
+        self.assertNotIn("│ cpu limit ", output)
         self.assertNotIn("╭─ Squares ─", output)
 
 
@@ -323,10 +322,15 @@ class TestDatasetRow(unittest.TestCase):
     def test_the_chosen_dataset_is_in_the_configuration(self):
         settings = settings_data(datasets={"/data/a": {"scenes": 2, "masks": 1}, "/data/b": {"all files": None}})
         text = boxes.box_text(dict(kind="startup", settings=settings, nodes=[]), width=100)
-        self.assertIn("dataset  /data/a · scenes 2, masks 1", text)
-        self.assertRegex(text, r"\n│          /data/b · all files")
-        self.assertLess(text.index("/data/a"), text.index("save"))
-        self.assertIn("Configuration", text)
+        self.assertIn("dataset    /data/a · all · 3 samples", text)
+        self.assertRegex(text, r"\n│            /data/b · all files")
+        self.assertLess(text.index("/data/a"), text.index("cpu limit"))
+        self.assertNotIn("Configuration", text)  # the settings need no subtitle
+        self.assertNotIn("save", text)  # how often is in the progress boxes
+        sized = settings_data(datasets={"/data/a": {"scenes": 2, "masks": 1}}, dataset_sizes={"/data/a": 4_200_000_000},
+                              dataset_cohorts={"/data/a": "scenes"})
+        self.assertIn("dataset    /data/a · scenes · 3 samples · 4 GB",
+                      boxes.box_text(dict(kind="startup", settings=sized, nodes=[]), width=100))
 
 
 class TestTitleStyle(unittest.TestCase):

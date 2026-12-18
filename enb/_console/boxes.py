@@ -189,16 +189,33 @@ def memory_text(limit: Any) -> str:
     return str(limit)
 
 
+def dataset_text(counts: Mapping[str, int | None], size: int | None, cohorts: str = "all") -> str:
+    """The dataset row: the cohorts (`all` or their names), the number of samples and their size: `all · 3,120 samples ·
+    4.2 GB`. `folder not found` if there is no such folder, and `all files` if they are not known."""
+    if "not found" in counts:
+        return "folder not found"
+    if list(counts.values()) == [None]:
+        return "all files" if cohorts == "all" else f"{cohorts} · all files"
+    total = sum(abs(count) for count in counts.values())
+    more = "+" if any(count < 0 for count in counts.values()) else ""
+    text = f"{cohorts} · {total:,}{more} sample{'' if total == 1 and not more else 's'}"
+    return text if size is None else f"{text} · {format_bytes(size)}"
+
+
 def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
-    """The (label, text) rows of the settings: only the standard ones: the dataset(s) that the run uses (the folder and the
-    cohorts that are chosen, with their files), how often the results are saved, the limits of the resources, and the
-    options of the run that are not the default (the plots and analysis folders are those of the script)."""
-    persistence, computing, run = settings["persistence"], settings["computing"], settings["run"]
+    """The (label, text) rows of the settings: only the standard ones: the dataset(s) that the run uses (the folder, the
+    cohorts that are chosen, and the number and size of their samples), the limits of the CPUs and of the memory
+    (the key that changes them, `LIMITS_KEY`), and the options of the run that are not the default (the plots and analysis
+    folders are those of the script, and how often the results are saved is in the progress boxes)."""
+    computing, run = settings["computing"], settings["run"]
     rows = []
+    sizes, cohorts = settings.get("dataset_sizes") or {}, settings.get("dataset_cohorts") or {}
     for position, (root, counts) in enumerate((settings.get("datasets") or {}).items()):
-        rows.append(("dataset" if not position else "", f"{root} · {counts_text(counts)}"))
-    rows.append(("save", f"every {persistence['save_period_s']:g} s"))
-    rows.append(("limits", f"CPUs {computing['cpu_limit']} · memory {memory_text(computing['memory_limit'])}"))
+        rows.append(("dataset" if not position else "",
+                     f"{root} · {dataset_text(counts, sizes.get(root), cohorts.get(root, 'all'))}"))
+    cpus = computing["cpu_limit"]
+    rows.append(("cpu limit", "all CPUs" if cpus == "all" else f"{cpus} CPUs"))
+    rows.append(("mem limit", memory_text(computing["memory_limit"])))
     parts = []
     if run["cohort"] != "all":
         parts.append(f"cohort {run['cohort']}")
@@ -570,7 +587,7 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
     bottom of the current stage)."""
     settings = data["settings"]
     grid = rich.table.Table.grid(padding=(0, 2))
-    grid.add_column(width=len("options"), no_wrap=True)
+    grid.add_column(width=len("cpu limit"), no_wrap=True)
     grid.add_column(overflow="fold")
     for label, text in _setting_rows(settings):
         grid.add_row(_label(label), rich.text.Text(text))
@@ -581,7 +598,7 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
     if path:
         title.append(" @ ")
         title.append(str(path), style="bold")
-    sections = [(_heading("Configuration"), grid)]
+    sections = [(rich.text.Text(""), grid)]  # the settings need no subtitle
     nodes = data.get("nodes") or []
     note = data.get("cluster_note")  # what the run waits for from the cluster, before its machines are joined
     if len(nodes) > 1 or (nodes and any(node.get("bars") is not None for node in nodes)) or note is not None:
