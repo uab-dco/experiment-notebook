@@ -698,14 +698,16 @@ def speed_text(speed: float | None) -> str:
     return f"{speed:.0f}/s"
 
 
-def speed_plot(values: Sequence[float], top: float, width: int = SPEED_PLOT_WIDTH) -> str:
-    """A line of `width` characters of five heights (a thin line, no fill) that follows `values` (the rows per second, in equal periods, at
-    most `width` of them): the higher the line, the faster, up to `top` at the top. Blank if there are no values."""
+def speed_plot(values: Sequence[float | None], top: float, width: int = SPEED_PLOT_WIDTH) -> str:
+    """A plot of `width` characters of seven heights (blocks) that follows `values` (the rows per second, in equal periods,
+    at most `width` of them): the higher the block, the faster, up to `top` at the top. Zero (and what is not known) has
+    no block, and neither has the part of the time axis that has no data yet, after the values. Blank if there are no values."""
     if not values or not top:
         return " " * width
     values = list(values)[-width:]
     top_level = len(PLOT_LEVELS) - 1
-    line = "".join(PLOT_LEVELS[min(top_level, max(0, int(len(PLOT_LEVELS) * value / top)))] for value in values)
+    line = "".join(" " if not value or value <= 0 else
+                   PLOT_LEVELS[min(top_level, max(0, int(len(PLOT_LEVELS) * value / top)))] for value in values)
     return line + " " * (width - len(line))
 
 
