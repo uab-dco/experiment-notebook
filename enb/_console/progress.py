@@ -501,7 +501,7 @@ STORED_CHAR = "┅"
 
 
 #: Seconds that the mark of the memory limit takes to blink once (it is drawn half of them) in the live box
-LIMIT_BLINK_PERIOD = 1.0
+LIMIT_BLINK_PERIOD = 3.0
 
 
 def limit_mark_visible() -> bool:
