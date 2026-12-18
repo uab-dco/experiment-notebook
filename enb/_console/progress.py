@@ -497,7 +497,7 @@ STORED_CHAR = "┅"
 
 
 def labeled_bar(tracker: ConsoleReporter, width: int, filled: int, label: str, fill_style: str | None = None,
-                reserved: int = 0, stored: int = 0, mark: int | None = None) -> str:
+                reserved: int = 0, stored: int = 0, mark: int | None = None, block: int = 0) -> str:
     """Return the markup of a bar `width` characters wide: a dim thin outline (the track) whose first `filled`
     characters are a thick line in the filled style (`fill_style`, by default that of the tracker), with `label`
     centered in it (e.g. ' 24/36 ' or ' 34% '). The letters of the label follow the bar: they have the color of the
@@ -507,10 +507,11 @@ def labeled_bar(tracker: ConsoleReporter, width: int, filled: int, label: str, f
     or the whole bar is reserved (then it is the bar where the limit falls that has the mark, and only that one).
     The first `stored` characters of the filled part are a dotted line (the rows that were loaded from persistence).
     `mark` is the position of a `|` (e.g., where the next save of the results is expected), unless it is over the label
-    or the bar."""
+    or the bar. With `block` (the width of the widest label), the label starts where it would if it were that wide and
+    centered, so that it does not move when its figure has more or fewer digits."""
     fill_style = fill_style or tracker.style_bar_complete
     label = label[:width]
-    label_start = (width - len(label)) // 2
+    label_start = (width - max(len(label), min(block, width))) // 2
     limit = width - max(0, min(width, reserved))
     bar_str = ""
     for position in range(width):
@@ -771,7 +772,8 @@ def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width:
         fitted = {}
         for key, label in chosen:
             if key in FITTED_RESOURCES and not label.startswith("Avg."):  # the summary has them share the line
-                fitted[key] = len(f" {label}:99% ") + 2 * padding
+                # the CPU goes from 0 to 100%: its label is as wide as the widest, and does not move
+                fitted[key] = len(f" {label}:{'100' if key == 'cpu' else '99'}% ") + 2 * padding
         if any(key == "jobs" for key, _ in chosen):
             # the same width whatever the count, with room for a longer name than "Jobs"
             fitted["jobs"] = tracker.jobs_bar_width() + len(dict(chosen)["jobs"]) - len("Jobs")
@@ -811,8 +813,9 @@ def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width:
         filled = 0 if not value else max(1, round(bar_width * value))
         style = None if value is None or key == "jobs" else heat_style(value)
         share = ((reserved or {}).get(key) or 0.0) if value is not None else 0.0  # nothing on a bar without data
+        block = len(close_figure(f" {label}: 100% ")) if key == "cpu" and not label.startswith("Avg.") else 0
         parts.append(labeled_bar(tracker, bar_width, filled, text, style,
-                                 reserved=max(1, round(bar_width * share)) if share > 0 else 0))
+                                 reserved=max(1, round(bar_width * share)) if share > 0 else 0, block=block))
     return " ".join(parts)
 
 
