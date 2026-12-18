@@ -613,7 +613,7 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
         if data.get("expanded"):
             scroll = bool(data.get("scroll"))
             shown = data.get("steps") or []
-            sections.append((_heading("Stages"), _stages_and_steps(stage_tree(data["stages"], scroll=scroll), shown,
+            sections.append((_heading("Experiment stages"), _stages_and_steps(stage_tree(data["stages"], scroll=scroll), shown,
                                                                    scroll, data.get("progress"))))
         else:
             rows = [stage_rows(data["stages"], live=bool(data.get("scroll")))]
@@ -630,7 +630,7 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
                 running = next((step for step in data.get("steps") or [] if step["state"] == "running"), None)
                 description = running.get("detail") if running else None
                 rows.append(_AtWidth(lambda width: progress(width, description)))
-            sections.append((_heading("Stages"), rich.console.Group(*rows)))
+            sections.append((_heading("Experiment stages"), rich.console.Group(*rows)))
     elif data.get("steps"):  # a script that is not a stage of a project: the steps and the table
         sections.append((_heading("Steps"), step_rows(data["steps"], bool(data.get("expanded")), scroll=bool(data.get("scroll")))))
     return Box(sections, title=title)

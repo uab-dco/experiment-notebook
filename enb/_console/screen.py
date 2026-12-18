@@ -29,6 +29,7 @@ import rich.box
 import rich.live
 import rich.panel
 import rich.segment
+import rich.style
 import rich.table
 import rich.text
 
@@ -47,10 +48,18 @@ MIN_LOG_ROWS = 6
 #: Seconds between the redraws of the screen
 REFRESH_PER_SECOND = 4
 #: The keys that move the log: name -> (what, rows or None for all)
-SCROLL_KEYS = {"pageup": "back", "pagedown": "forward", "home": "start", "end": "end"}
+SCROLL_KEYS = {"pageup": "back", "pagedown": "forward", "home": "start", "end": "end", "up": "line back",
+               "down": "line forward"}
 #: The shortcuts that the help shows (F1): (keys, what they do)
-SHORTCUTS = [("PgUp / PgDn", "scroll the log a page back / forward"), ("Home / End", "oldest line / follow the newest"),
+SHORTCUTS = [("↑ / ↓", "scroll the log a line back / forward"), ("PgUp / PgDn", "scroll the log a page back / forward"),
+             ("Home / End", "oldest line / follow the newest"), ("F2", "change the CPU and memory limits (of all the machines or one)"),
+             ("F3", "change the time that each character of the plots of the speed stands for"),
              ("F1", "show or hide this summary"), ("Ctrl-C", "stop the run")]
+#: The keys that scroll the log, as the title of its section says (only when the log does not fit), the thumb and the track
+#: of its scroll bar, and the label of the shortcuts in the bottom border of the box
+SCROLL_HINT = "↑↓ PgUp PgDn"
+SCROLL_THUMB, SCROLL_TRACK = "█", "│"
+F1_LABEL = "F1 shortcuts"
 #: Styles of the log lines by level, and of their time
 LEVEL_STYLES = {"error": "#ff5555", "core": "#ff5555", "warn": "#ff9f1c", "debug": "#707070", "info": "#8a8a8a"}
 TIME_STYLE = "#8a8a8a"
@@ -131,23 +140,44 @@ class LogArea:
             self.offset = max(0, total - page)
         elif key == "end":
             self.offset = 0
+        elif key == "up":
+            self.offset = min(max(0, total - max(1, self.rows - 1)), self.offset + 1)
+        elif key == "down":
+            self.offset = max(0, self.offset - 1)
 
-    def lines(self, width: int, rows: int) -> list[rich.text.Text]:
-        """The `rows` rows of the area (the first is its border), `width` characters wide."""
+    def lines(self, width: int, rows: int, f1_hint: bool = False) -> list[rich.text.Text]:
+        """The `rows` rows of the area (the first is its title), `width` characters wide. The title is `Log` in bold and, only
+        if the log does not fit and can be scrolled, the keys that scroll it (not in bold); `f1_hint` adds that of the
+        shortcuts, for when the area is not in the box of the screen (where it is in the bottom border)."""
         self.rows = rows
         lines = self.buffer.snapshot()
         visible = max(0, rows - 1)
         self.offset = min(self.offset, max(0, len(lines) - visible))
         end = len(lines) - self.offset
         shown = lines[max(0, end - visible):end]
-        title = rich.text.Text("Log", style="underline", no_wrap=True)
-        hint = "PgUp/PgDn scroll · F1 shortcuts"
+        title = rich.text.Text("Log", style="bold", no_wrap=True)
+        hints = []
+        if len(lines) > visible:
+            hints.append(SCROLL_HINT)
         if self.offset:
-            hint = f"{self.offset} newer lines below · {hint}"
-        title.append(f"  {hint}", style=TIME_STYLE)
+            hints.append(f"{self.offset} newer lines below")
+        if f1_hint:
+            hints.append("F1 shortcuts")
+        if hints:
+            title.append("  " + " · ".join(hints), style=TIME_STYLE)
         rows_text = [title] + [log_row(line, width) for line in shown]
         rows_text += [rich.text.Text("")] * (rows - len(rows_text))
         return rows_text
+
+    def scrollbar(self, rows: int) -> list[str] | None:
+        """The characters of a scroll bar for `rows` rows of the log (a thick thumb `█` where the visible part is, a thin
+        line elsewhere), or None if the log fits in them."""
+        total = len(self.buffer.snapshot())
+        if rows < 1 or total <= rows:
+            return None
+        size = max(1, round(rows * rows / total))
+        top = round((rows - size) * (1 - self.offset / max(1, total - rows)))
+        return [SCROLL_THUMB if top <= row < top + size else SCROLL_TRACK for row in range(rows)]
 
 
 class ScreenLog(reporting.Reporter):
@@ -292,13 +322,56 @@ class _ScreenView:
         if screen.help_shown:
             help_lines = console.render_lines(self.help_panel(), options.update(width=width, height=None), pad=True)
             lines = lines[:max(0, height - MIN_LOG_ROWS - len(help_lines))] + help_lines
+        inside = (not screen.help_shown and lines and self._is_bottom(lines[-1])
+                  and (reporter is None or reporter.panel_embedded))
+        if inside:
+            yield from self._join(self._with_log(console, options, lines, width, height))
+            return
         lines = lines[:max(0, height - 2)]
         yield from self._join(lines)
         rows = height - len(lines)
         if rows >= 2:
             log_lines = [console.render_lines(row, options.update(width=width, height=1), pad=True)[0]
-                         for row in screen.log_area.lines(width, rows)]
+                         for row in screen.log_area.lines(width, rows, f1_hint=True)]
             yield from self._join(log_lines)
+
+    @staticmethod
+    def _is_bottom(line: list[rich.segment.Segment]) -> bool:
+        """True if `line` is the bottom border of a box."""
+        return "".join(segment.text for segment in line).startswith("╰")
+
+    def _with_log(self, console: rich.console.Console, options: rich.console.ConsoleOptions,
+                  lines: list[list[rich.segment.Segment]], width: int, height: int) -> list[list[rich.segment.Segment]]:
+        """The lines of the box with its last border replaced by the log section (a blank row, the title of the section, the
+        rows of the log with a scroll bar in the border if it does not fit) and then the border, with the label of the
+        shortcuts at its right."""
+        bottom, lines = lines[-1], lines[:max(0, height - 2 - 3)]
+        border = next((segment.style for segment in bottom if segment.text.strip()), None)
+        rows = max(0, height - len(lines) - 2)  # the rows of the section: its title and the log
+        out = list(lines)
+        if rows >= 2:
+            area = self.screen.log_area
+            texts = area.lines(width - 4, rows)  # the first is the title
+            bar = area.scrollbar(rows - 1)
+            side = rich.segment.Segment("│", border)
+            blank = [rich.segment.Segment("│ ", border), rich.segment.Segment(" " * (width - 4)),
+                     rich.segment.Segment(" │", border)]
+            out.append(blank)
+            for position, text in enumerate(texts):
+                line = console.render_lines(text, options.update(width=width - 4, height=1), pad=True)[0]
+                end = [rich.segment.Segment(" │", border)]
+                if bar is not None and position:
+                    thumb = bar[position - 1] == SCROLL_THUMB
+                    end = [rich.segment.Segment(bar[position - 1], rich.style.Style.parse(TIME_STYLE if thumb else "dim")),
+                           side]
+                out.append([rich.segment.Segment("│ ", border), *line, *end])
+        label = f" {F1_LABEL} "
+        fill = max(0, width - 3 - len(label))
+        out.append([rich.segment.Segment("╰" + "─" * fill, border), rich.segment.Segment(" "),
+                    rich.segment.Segment("F1", rich.style.Style(bold=True)),
+                    rich.segment.Segment(F1_LABEL[2:], rich.style.Style.parse(TIME_STYLE)),
+                    rich.segment.Segment(" ─╯", border)])
+        return out
 
     @staticmethod
     def help_panel() -> rich.console.RenderableType:

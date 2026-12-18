@@ -161,7 +161,7 @@ class TestConfigurationBox(unittest.TestCase):
         self.assertIn("☑ 0  ☐ 1  ☐ 2", text)
         self.assertNotIn("Cluster", text)  # the machines need no subtitle
         self.assertNotIn("2 machines", text)
-        for heading in ("Stages",):
+        for heading in ("Experiment stages",):
             self.assertIn(heading, text)
         self.assertNotIn("├", text)  # the sections are divided by their titles, not by lines
         self.assertIn("other", text)

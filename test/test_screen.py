@@ -65,6 +65,15 @@ class TestLogArea(unittest.TestCase):
         rows = area.lines(60, 6)
         self.assertEqual(6, len(rows))
         self.assertTrue(rows[0].plain.startswith("Log "))
+        self.assertIn("↑↓ PgUp PgDn", rows[0].plain)  # the log does not fit: it can be scrolled
+        self.assertEqual("bold", str(rows[0].style))  # the title (not underlined); the keys are in a gray span
+        self.assertEqual(None, area.scrollbar(40))  # it fits
+        thumbs = area.scrollbar(5)
+        self.assertEqual(5, len(thumbs))
+        self.assertEqual(screen.SCROLL_THUMB, thumbs[-1])  # following the log: at the bottom
+        area.scroll("home")
+        self.assertEqual(screen.SCROLL_THUMB, area.scrollbar(5)[0])
+        area.scroll("end")
         self.assertEqual(["message 25", "message 26", "message 27", "message 28", "message 29"],
                          [row.plain.split(" ", 1)[1] for row in rows[1:]])
         area.scroll("pageup")
@@ -80,6 +89,7 @@ class TestLogArea(unittest.TestCase):
     def test_a_short_log_is_padded_to_the_rows(self):
         rows = self.area(2).lines(40, 6)
         self.assertEqual(6, len(rows))
+        self.assertNotIn("PgUp", rows[0].plain)  # nothing to scroll
         self.assertEqual(["", "", ""], [row.plain for row in rows[3:]])
 
 
@@ -112,8 +122,9 @@ class TestScreen(unittest.TestCase):
             frame = console.file.getvalue().splitlines()
         self.assertTrue(frame[0].startswith("╭─ enb @ "), frame[0])
         self.assertEqual(40, len(frame))
-        log = next(position for position, line in enumerate(frame) if line.startswith("Log "))
-        self.assertTrue(any(re.match(r"\+\d+:\d\d:\d\d .*something happened", line) for line in frame[log:]),
+        log = next(position for position, line in enumerate(frame) if line.startswith("│ Log"))  # a section of the box
+        self.assertRegex(frame[-1], r"^╰─+ F1 shortcuts ─╯$")  # the label of the shortcuts, in the bottom border
+        self.assertTrue(any(re.match(r"│ \+\d+:\d\d:\d\d .*something happened", line) for line in frame[log:]),
                         frame[log:])
         scr.stop()
         self.assertIn("something happened", self.out.getvalue().split("\x1b[?1049l")[-1])  # after the screen
@@ -138,7 +149,7 @@ class TestScreen(unittest.TestCase):
             with startup.phase("Waiting for the nodes of the cluster to join (1 of 2)", section="cluster") as item:
                 text = view()
                 # in the section of the machines, where they are shown once joined; not a step of the stage
-                cluster = text[:text.index("Stages")]
+                cluster = text[:text.index("Experiment stages")]
                 self.assertIn("Waiting for the nodes of the cluster to join (1 of 2)", cluster)
                 self.assertRegex(cluster, r"ssd +building 1m05s")
                 self.assertRegex(cluster, r"hw +")
