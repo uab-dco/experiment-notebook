@@ -1276,7 +1276,7 @@ class TestNodesThread(unittest.TestCase):
 
     def test_node_sample_reports_the_cpu_and_the_usage(self):
         sample = enb._console.reporting.node_sample()
-        self.assertEqual({"cpu", "usage", "waiting"}, set(sample))
+        self.assertEqual({"cpu", "usage", "waiting", "live"}, set(sample))
         self.assertIn("ram_total", sample["usage"])
 
 

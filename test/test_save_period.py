@@ -485,7 +485,7 @@ class TestProgressTrackerAdaptive(unittest.TestCase):
         for running in (0, 1, 2, 4, 10):
             tracker.update_running_jobs(running)
             self.assertEqual(tracker.running_jobs, min(running, 4))
-            label = f" Jobs: {min(running, 4)}/4 "
+            label = f" Jobs:{min(running, 4)}/4 "  # the figure right after the name (see close_figure)
             self.assertIn(label, plain())
             jobs_markup = column.get_render_str(narrow)
             jobs_text = rich.text.Text.from_markup(jobs_markup).plain

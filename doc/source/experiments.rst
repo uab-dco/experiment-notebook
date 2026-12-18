@@ -495,3 +495,43 @@ The next page, :doc:`analyzing_data`, shows the |enb| tools for analyzing and pl
 
 After the walkthrough, :doc:`image_compression` has the topics specific to experiments on lossless and lossy image
 compression.
+
+
+Live fields of a table
+----------------------
+
+The box of a table in the live screen of ``enb run`` shows its description, and under it a few *live fields*: values that the
+tasks report while they run and that the table combines as it likes. A fuzzing campaign can show how many crashes were found
+so far, a search the best value until now, and so on. enb only counts the rows by itself.
+
+A task (a column function, or the ``apply`` of an :class:`enb.experiments.ExperimentTask`) reports the latest value of each
+field with :func:`enb.tables.report`::
+
+    def column_found(self, index, row):
+        for second in range(3600):
+            ...
+            enb.tables.report(crashes=crashes, executions=executions)   # numbers, texts or booleans
+        return crashes
+
+Reporting costs a small file write, and does nothing outside a running row. Each machine keeps the reports of its own rows,
+so a cluster needs nothing more; the head reads them about once per second (those of the nodes of a ray cluster come with
+what each node tells the head every 2 seconds). They are display only: they are not stored with the table, so whatever
+has to be kept should also be a column of the row.
+
+The table decides what is shown, in two methods that run in the process of ``enb run`` (never in the workers) and set
+``self.live``, a dict from field name to value::
+
+    class Campaign(enb.Experiment):
+        found = 0
+
+        def on_row_done(self, row):                  # once for each row that finishes in this run
+            self.found += row["found"]
+
+        def on_live(self, running):                  # about once per second: one dict for each row that runs now
+            self.live = {"crashes": self.found + sum(r.get("crashes", 0) for r in running),
+                         "running": len(running)}
+
+The default ``on_live`` shows the sum of each numeric field over the rows that run now, and the default ``on_row_done`` does
+nothing. An exception in either is logged at the debug level and does not stop the run. Rows that last less than about a
+second can be missed by ``on_live``: use ``on_row_done`` for exact totals.
+

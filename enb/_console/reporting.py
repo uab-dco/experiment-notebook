@@ -398,6 +398,7 @@ class TableProgress:
         :param reporters: the :class:`Reporter` instances to tell about the changes
         """
         self.table = table
+        self._live = None  # see live_lines
         self.row_count = row_count
         self.adaptive = chunk_size is None
         self.chunk_size = None if self.adaptive else min(row_count, chunk_size if chunk_size > 0 else row_count)
@@ -630,6 +631,16 @@ class TableProgress:
             head, name = (known["head"], known["name"]) if known else enb.parallel._ray.identify_node(*node)
             host = self._node_hosts[node] = (None if head else name), name
         return host
+
+    def live_lines(self) -> list[tuple[str, str]]:
+        """The live fields of the table (see :func:`enb.tables.report`) as (name, text), read at most once per second;
+        empty if the table has none."""
+        import enb.tables._live  # pylint: disable=import-outside-toplevel,redefined-outer-name,reimported
+        if self._live is None:
+            self._live = enb.tables._live.LiveFields(
+                self.table, remote=lambda: [report for node in self.nodes if not node.get("head")
+                                            for report in node.get("live") or []])
+        return self._live.update()
 
     def update_nodes(self, nodes: list[dict[str, Any]]) -> None:
         """Set what the nodes of the cluster are doing (see `nodes`)."""
@@ -994,8 +1005,9 @@ def node_sample(disk_path: str = "/tmp") -> dict[str, Any]:
     capacity), the usage of the memory and of the disk of `disk_path` (see `system_usage`) and the rows
     that wait for memory."""
     import enb.tables._ram_gate  # pylint: disable=import-outside-toplevel,redefined-outer-name,reimported
+    import enb.tables._live  # pylint: disable=import-outside-toplevel,redefined-outer-name,reimported
     return dict(cpu=cpu_usage(on_ray_node=True), usage=system_usage(disk_path),
-                waiting=enb.tables._ram_gate.waiting_count())
+                waiting=enb.tables._ram_gate.waiting_count(), live=enb.tables._live.read_reports())
 
 
 def _get_node_monitor_class():
@@ -1031,7 +1043,7 @@ def merge_nodes(snapshot: list[dict[str, Any]], states: list[dict[str, Any]]) ->
         for state in states:
             node = others.get(state["ip"])
             merged = dict(node or dict(node_id=None, ip=state["ip"], hostname=None, head=False, cpus=0, running=0,
-                                       cpu=None, usage=None, waiting=0), **state)
+                                       cpu=None, usage=None, waiting=0, live=[]), **state)
             if node is None and merged["state"] == enb.parallel._ray.NODE_JOINED:
                 merged["state"] = enb.parallel._ray.NODE_JOINING
             nodes.append(merged)
@@ -1055,7 +1067,7 @@ def read_nodes() -> list[dict[str, Any]]:
     if not snapshot:
         return []
     for node in snapshot:
-        node.update(cpu=None, usage=None, waiting=0)
+        node.update(cpu=None, usage=None, waiting=0, live=[])
     nodes = merge_nodes(snapshot, enb.parallel._ray.cluster_node_states())
     for node in nodes:
         node.update(rows=0, failed_rows=0, row_seconds=None)
@@ -1104,10 +1116,12 @@ class _NodesThread(threading.Thread):
         stats = self.remote_stats([node for node in snapshot if not node["head"]])
         for node in snapshot:
             if node["head"]:
-                node.update(cpu=cpu_usage(), usage=system_usage(), waiting=enb.tables._ram_gate.waiting_count())
+                node.update(cpu=cpu_usage(), usage=system_usage(), waiting=enb.tables._ram_gate.waiting_count(),
+                            live=[])  # the live fields of its rows are read in this process directly
             else:
                 sample = stats.get(node["ip"]) or {}
-                node.update(cpu=sample.get("cpu"), usage=sample.get("usage"), waiting=sample.get("waiting", 0))
+                node.update(cpu=sample.get("cpu"), usage=sample.get("usage"), waiting=sample.get("waiting", 0),
+                            live=sample.get("live") or [])
         return merge_nodes(snapshot, states)
 
     @staticmethod

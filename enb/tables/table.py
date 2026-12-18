@@ -236,6 +236,7 @@ import enb.config
 import enb.tables._encoding
 import enb.tables._storage
 import enb.tables._fingerprints
+import enb.tables._live
 import enb.tables._ram_budget
 import enb.tables._ram_gate
 from enb.config import options
@@ -610,6 +611,9 @@ class Table(metaclass=MetaTable):
     #: progress of `enb run` shows it next to the table in the checklist of the stage. If None (default), the first line
     #: of the docstring of the class is shown, if the class has one of its own. It can also be set on an instance.
     description = None
+    #: The live fields of the table: name -> value, shown under its description while its rows run (numbers, texts or
+    #: booleans), as the table sets them in :meth:`on_live` and :meth:`on_row_done`. See :func:`enb.tables.report`.
+    live = None
     #: Default input sample extension.
     #: If affects the result of `enb.tables.table.get_all_test_files`,
     dataset_files_extension = ""
@@ -1227,6 +1231,23 @@ class Table(metaclass=MetaTable):
         return self.indices + list(
             k for k in self.column_to_properties.keys()
             if k not in itertools.chain(self.indices, self.ignored_columns))
+
+    def on_live(self, running: list[dict]) -> None:
+        """Called in the process that runs `enb run` (not in the workers), about once per second while the rows of the
+        table run, with what each row that runs now reported with :func:`enb.tables.report` (a list of dicts, one per row, with the
+        latest value of each field; those of the machines of a cluster too). Set the fields to show in `self.live`
+        (name -> value, in order). The default shows the sum of each numeric field over the rows that run now: redefine it to
+        add what the finished rows contributed (see :meth:`on_row_done`), averages, or whatever else. An error here is logged
+        and does not stop the run."""
+        totals = enb.tables._live.sum_fields(running)
+        if totals:
+            self.live = dict(self.live or {}, **totals)
+
+    def on_row_done(self, row: pd.Series) -> None:
+        """Called in the process that runs `enb run`, serially, for each row that finishes in this run (not for those loaded from
+        persistence), with its values (its columns, as a Series). Use it to keep totals or counts in the table (e.g., the
+        crashes found by the rows that finished) and show them in `self.live`. The default does nothing. An error here is logged
+        and does not stop the run."""
 
     # Methods to generate a DataFrame instance with the requested data
     @with_persistence_scope
@@ -2071,8 +2092,11 @@ class Table(metaclass=MetaTable):
             if progress_tracker and getattr(progress_tracker, "start_counting_rows", lambda: False)():
                 counter = _NodeRowCounter(progress_tracker)
 
+            done_hook = enb.tables._live.RowDoneHook(self)
+
             def rows_finished(completed: list) -> None:
                 """Count and, now and then, store the rows of these completed futures."""
+                done_hook.add(completed)
                 if counter:
                     counter.add(completed)
                 if saver:

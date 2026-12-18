@@ -8,6 +8,7 @@ DataFrame.
 from .table import (Table, SummaryTable, MetaTable, CorruptedTableError, ColumnFailedError, COHORT_COLUMN, NO_COHORT,
                     declared_tables, default_csv_support_path, persistence_folder_of, check_unique_indices,
                     get_all_input_files)
+from ._live import report
 from ._failures import FailedRow, failed_rows, has_failed_rows, forget_failed_rows
 from .columns import (ColumnProperties, column_function, redefines_column, clean_column_name,
                       get_class_that_defined_method)

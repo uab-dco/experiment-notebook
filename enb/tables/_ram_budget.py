@@ -323,11 +323,13 @@ def run_measured(compute: Callable[[], T], on_memory: Callable[[float], object] 
     if sampler is None or sampler.pid != os.getpid():
         sampler = sys.__dict__[SAMPLER_ATTRIBUTE] = _RowMemorySampler()
     sampler.row_started(on_memory)
+    enb.tables._live.row_started()  # what the row reports with enb.tables.report is shown in the box of the table
     started = time.perf_counter()
     try:
         result = compute()
     finally:
         seconds = time.perf_counter() - started
+        enb.tables._live.row_finished()
         measured = sampler.row_finished(release=enb._misc.release_free_memory)
     origin = {ORIGIN_ATTRIBUTE: (enb.parallel._ray.worker_node(), seconds)}
     if isinstance(result, BaseException):

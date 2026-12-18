@@ -615,6 +615,8 @@ def _flex_column() -> rich.table.Column:
 TIME_ICON = "⏱"
 #: Most rows that the description of the table takes in its progress box when it is in the box above
 DESCRIPTION_MAX_ROWS = 3
+#: Most rows that the live fields of the table take there
+LIVE_MAX_ROWS = 3
 
 
 class _TimedPanel(rich.panel.Panel):
@@ -654,7 +656,8 @@ class _TimedPanel(rich.panel.Panel):
         description = self.progress_tracker.embedded_description if self.progress_tracker.embedded_width is not None \
             else None
         dataset = self.progress_tracker.dataset_text()
-        if not description and not dataset:
+        live = self.progress_tracker.progress.live_lines()
+        if not description and not dataset and not live:
             yield from super().__rich_console__(console, options)
             return
         # inside the box above, what the table does is the first thing in it (a few rows at most), then its dataset
@@ -671,6 +674,14 @@ class _TimedPanel(rich.panel.Panel):
             row.append("dataset ", style=self.progress_tracker.style_text_label)
             row.append(dataset)
             lines.append(row)
+        if live:  # what the rows report while they run (see enb.tables.report), a few rows at most
+            fields = rich.text.Text(no_wrap=False)
+            for position, (name, value) in enumerate(live):
+                fields.append("  " if position else "")
+                fields.append(f"{name} ", style=self.progress_tracker.style_text_label)
+                fields.append(value, style=self.progress_tracker.style_text_completed)
+            shown = fields.wrap(console, max(1, width - 4))
+            lines.extend(shown[:LIVE_MAX_ROWS])
         original = self.renderable
         self.renderable = rich.console.Group(*lines, rich.text.Text(""), original)  # a blank row below them
         try:
