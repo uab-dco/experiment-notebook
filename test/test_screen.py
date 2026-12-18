@@ -122,26 +122,37 @@ class TestScreen(unittest.TestCase):
     def test_before_the_first_table_the_box_of_the_run_shows_what_the_run_waits_for(self):
         import enb._console.startup as startup  # pylint: disable=import-outside-toplevel
         scr = screen.Screen()
-        view = lambda: self._frame(scr)
+        view = lambda: "\n".join(self._frame(scr))
+        states = [dict(name="hw", ip="10.0.0.2", state="joined", since=None, error=None, next_retry=None),
+                  dict(name="ssd", ip="10.0.0.3", state="building", since=time.time() - 65, error=None, next_retry=None)]
         with mock.patch.object(settings, "live_box_is_shown", return_value=True), \
                 mock.patch.object(screen, "current", return_value=scr), \
                 mock.patch.object(screen.Screen, "wanted", return_value=True), \
                 mock.patch.object(enb.logger, "is_wanted", return_value=True), \
                 mock.patch.object(enb.parallel._ray, "is_parallel_process", return_value=False), \
+                mock.patch.object(enb.parallel._ray, "cluster_node_states", return_value=states), \
                 mock.patch.object(scr, "start", side_effect=lambda: setattr(scr, "active", True)), \
                 mock.patch.dict(os.environ, {"ENB_STAGES": "s0_a.py,s1_b.py", "ENB_STAGE": "s1_b.py"}), \
                 mock.patch("sys.argv", ["/work/s1_b.py"]), \
                 mock.patch.object(enb.logger, "debug") as debug:
-            with startup.phase("Waiting for the nodes of the cluster to join (1 of 3)") as item:
-                text = "\n".join(view())
+            with startup.phase("Waiting for the nodes of the cluster to join (1 of 2)", section="cluster") as item:
+                text = view()
+                # in the section of the machines, where they are shown once joined; not a step of the stage
+                cluster = text[text.index("Cluster"):text.index("Stages")]
+                self.assertIn("Waiting for the nodes of the cluster to join (1 of 2)", cluster)
+                self.assertRegex(cluster, r"ssd +building 1m05s")
+                self.assertRegex(cluster, r"hw +")
+                self.assertNotIn("Current stage", text)
+                item.update("Waiting for the nodes of the cluster to join (2 of 2)")
+                self.assertIn("(2 of 2)", view())
+            with startup.phase("Starting ray"):  # not of a section: the running step of the stage
+                text = view()
                 self.assertIn("Current stage", text)
-                self.assertRegex(text, r"Waiting for the nodes of the cluster to join \(1 of 3\)")
-                item.update("Waiting for the nodes of the cluster to join (2 of 3)")
-                self.assertIn("(2 of 3)", "\n".join(view()))
+                self.assertIn("Starting ray", text[text.index("Current stage"):])
             debug.assert_not_called()  # not a line of its own, and not logged
             self.assertIsNone(startup._live)
             self.assertTrue(scr.active)  # the screen stays for the progress of the first table
-            self.assertNotIn("Waiting for the nodes", "\n".join(view()))
+            self.assertNotIn("Waiting for the nodes", view())
 
     @staticmethod
     def _frame(scr):

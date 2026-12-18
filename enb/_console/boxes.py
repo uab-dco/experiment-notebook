@@ -6,7 +6,7 @@ A box is a log message (see :mod:`enb._console.reporting`) whose `data` is a dic
 drawn from `data` alone, so that another interface can show the same. Its `text` is the box without colors, for the
 reporters that only want text. `data` is one of:
 
-- ``{"kind": "startup", "settings": ..., "stages": [...], "steps": [...], "expanded": ..., "nodes": [...]}``: what
+- ``{"kind": "startup", "settings": ..., "stages": [...], "steps": [...], "expanded": ..., "nodes": [...], "cluster_note": ...}``: what
   ``enb.settings().as_dict()`` gives, the stages of the run (``{"label", "state", "seconds"}``, see
   :mod:`enb._console.plan`), the steps of the current stage (see :mod:`enb._console.steps`), whether to write a checkbox
   per row (with the times) or all in one and, in the box that stays below the
@@ -42,7 +42,7 @@ import rich.text
 import enb
 from ..config import options
 from .settings import counts_text
-from .progress import ConsoleReporter, NODE_STATE_STYLES, format_duration
+from .progress import ConsoleReporter, NODE_STATE_STYLES, _short_wait, format_duration
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -464,12 +464,18 @@ class _MachineLines:
     after them, if the node has `bars` (a function of the width left that gives the markup of the bars of its CPU, RAM,
     swap and disk), those bars, which are as wide as the line allows."""
 
-    def __init__(self, nodes: Sequence[Mapping[str, Any]]) -> None:
+    def __init__(self, nodes: Sequence[Mapping[str, Any]], note: rich.console.RenderableType | None = None) -> None:
         self.nodes = nodes
+        #: What is waited for from the cluster (a spinner and text), above the machines
+        self.note = note
 
     def __rich_console__(self, console: rich.console.Console,
                          options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
         nodes = self.nodes
+        if self.note is not None:
+            yield self.note
+        if not nodes:
+            return
         name_width = min(MAX_NODE_NAME_WIDTH, max(len(str(node["name"])) for node in nodes))
         cpus_width = max([len(f"{node['cpus']} CPUs") if node.get("cpus") and not _has_bars(node) else 0
                           for node in nodes])
@@ -486,7 +492,10 @@ class _MachineLines:
                 line.append(f"{(str(node['cpus']) + ' CPUs') if node.get('cpus') else '':>{cpus_width}}",
                             style=ConsoleReporter.style_text_unit)
             if state != "joined":
+                since = node.get("since")
                 line.append(f"  {state}", style=NODE_DOT_STYLES.get(state, ""))
+                if since is not None:
+                    line.append(f" {_short_wait(max(0, time.time() - since))}", style=STAGE_TIME_STYLE)
             elif has_bars:
                 room = options.max_width - line.cell_len - 2
                 if room >= 6:
@@ -494,9 +503,10 @@ class _MachineLines:
             yield line
 
 
-def _machines(nodes: Sequence[Mapping[str, Any]]) -> rich.console.RenderableType:
-    """The lines of the machines of the cluster (see :class:`_MachineLines`)."""
-    return _MachineLines(nodes)
+def _machines(nodes: Sequence[Mapping[str, Any]], note: rich.console.RenderableType | None = None) \
+        -> rich.console.RenderableType:
+    """The lines of the machines of the cluster (see :class:`_MachineLines`), with the `note` above them if any."""
+    return _MachineLines(nodes, note)
 
 
 class _AtWidth:
@@ -573,8 +583,10 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
         title.append(str(path), style="bold")
     sections = [(_heading("Configuration"), grid)]
     nodes = data.get("nodes") or []
-    if len(nodes) > 1 or (nodes and any(node.get("bars") is not None for node in nodes)):
-        sections.append((_heading("Cluster" if len(nodes) > 1 else "Machine"), _machines(nodes)))
+    note = data.get("cluster_note")  # what the run waits for from the cluster, before its machines are joined
+    if len(nodes) > 1 or (nodes and any(node.get("bars") is not None for node in nodes)) or note is not None:
+        sections.append((_heading("Cluster" if len(nodes) > 1 or note is not None else "Machine"),
+                         _machines(nodes, note)))
     if data.get("stages"):
         if data.get("expanded"):
             scroll = bool(data.get("scroll"))

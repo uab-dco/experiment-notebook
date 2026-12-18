@@ -16,6 +16,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/12/17"
 
 import contextlib
+import socket
 import time
 from typing import TYPE_CHECKING
 
@@ -39,8 +40,10 @@ _live: rich.live.Live | None = None
 class Phase:
     """One thing that the run waits for. See the module documentation."""
 
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, section: str | None = None) -> None:
         self.text = text
+        #: Where the box of the run shows it: "cluster" in the section of the machines, None as the running step
+        self.section = section
         self.started = time.monotonic()
 
     def update(self, text: str) -> None:
@@ -78,10 +81,12 @@ def _wanted() -> bool:
 
 
 @contextlib.contextmanager
-def phase(text: str) -> Iterator[Phase]:
-    """Show `text` while the block runs (see the module documentation). Phases may be nested: the innermost is shown."""
+def phase(text: str, section: str | None = None) -> Iterator[Phase]:
+    """Show `text` while the block runs (see the module documentation). Phases may be nested: the innermost is shown.
+    In the box of the run, a phase of the `section` "cluster" (the nodes of the cluster joining) is in the section of the
+    machines, where the machines are shown once joined; the others are the running step of the current stage."""
     global _live  # pylint: disable=global-statement
-    item = Phase(text)
+    item = Phase(text, section)
     if not _wanted():
         yield item
         return
@@ -123,12 +128,29 @@ def _take_screen() -> bool:
 
 
 def step() -> list[dict]:
-    """The innermost phase that is going on, as the running step of the stage (a list with one dict, as those of
-    :func:`enb._console.steps.steps`), or an empty list."""
-    if not _stack:
+    """The innermost phase that is going on and is not of a section, as the running step of the stage (a list with one
+    dict, as those of :func:`enb._console.steps.steps`), or an empty list."""
+    item = next((item for item in reversed(_stack) if item.section is None), None)
+    if item is None:
         return []
-    item = _stack[-1]
     return [dict(label=item.text, state="running", seconds=time.monotonic() - item.started, detail=None)]
+
+
+def cluster_note() -> Phase | None:
+    """The innermost phase that is going on in the section of the machines (the wait for the nodes), or None."""
+    return next((item for item in reversed(_stack) if item.section == "cluster"), None)
+
+
+def nodes() -> list[dict]:
+    """The machines of the box of the run before the first table: this one (the head) and, if `enb run` has a cluster,
+    the nodes that it is starting, with the state that it knows (see `enb.parallel._ray.cluster_node_states`). Empty
+    if there are no remote nodes."""
+    states = enb.parallel._ray.cluster_node_states()
+    if not states:
+        return []
+    head = dict(name=socket.gethostname(), head=True, cpus=None, state=enb.parallel._ray.NODE_JOINED)
+    return [head] + [dict(name=state["name"], head=False, cpus=None, state=state["state"], since=state.get("since"),
+                          error=state.get("error")) for state in sorted(states, key=lambda state: state["name"])]
 
 
 class _Innermost:

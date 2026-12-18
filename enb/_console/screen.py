@@ -283,7 +283,8 @@ class _ScreenView:
         elif settings_module.live_box_is_shown():  # before the first table: the stages, with what the run waits for
             try:
                 startup_box = boxes.box(dict(kind="startup", settings=settings_module.current_dict(), expanded=True,
-                                             stages=plan.stage_plan(), steps=startup.step(), nodes=[], scroll=True,
+                                             stages=plan.stage_plan(), steps=startup.step(), nodes=startup.nodes(),
+                                             cluster_note=startup.cluster_note(), scroll=True,
                                              project_path=plan.project_path()))
                 lines = console.render_lines(startup_box, options.update(height=None), pad=True)
             except Exception as ex:  # pylint: disable=broad-except

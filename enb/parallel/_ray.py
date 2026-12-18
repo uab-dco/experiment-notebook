@@ -619,7 +619,8 @@ class HeadNode:
         take part from the start. Missing nodes are not waited for: `enb run` keeps trying to join them, and the
         progress box shows their state. Report the cluster."""
         started = time.time()
-        with enb._console.startup.phase(f"Waiting for the nodes of the cluster to join (0 of {expected})") as waiting:
+        with enb._console.startup.phase(f"Waiting for the nodes of the cluster to join (0 of {expected})",
+                                        section="cluster") as waiting:
             def joined_nodes() -> int:
                 count = self._joined_nodes()
                 waiting.update(f"Waiting for the nodes of the cluster to join ({count} of {expected})")
