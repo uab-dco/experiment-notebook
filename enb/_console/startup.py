@@ -4,8 +4,10 @@ cluster to join, which can take a while with nothing else on the screen.
 
 ``with phase("starting ray"):`` shows, from `-v`, a line with a spinner, the text and the seconds that it has taken, which
 disappears when the block ends. The text can change meanwhile (``phase.update("waiting for the nodes: 1 of 2")``). Where
-the output is not a terminal, or another live display is active, the text is logged instead (once for each text, at the debug level, not at -v), except in
-the screen of `enb run` (see :mod:`enb._console.screen`), where it is not logged.
+the output is not a terminal, or another live display is active, the text is logged instead (once for each text, at the debug level, not at -v). In
+the screen of `enb run` (see :mod:`enb._console.screen`) the phase is not a line of its own and is not logged: the screen is
+taken as soon as the phase starts, and the box of the run shows it as the running step of the current stage (see
+:func:`step`), where the progress of the first table will be.
 """
 
 from __future__ import annotations
@@ -84,7 +86,8 @@ def phase(text: str) -> Iterator[Phase]:
         yield item
         return
     _stack.append(item)
-    if _live is None:
+    in_screen = _take_screen()
+    if _live is None and not in_screen:
         console = rich.get_console()
         if console.is_terminal:
             try:
@@ -92,7 +95,7 @@ def phase(text: str) -> Iterator[Phase]:
                 _live.start()
             except Exception:  # pylint: disable=broad-except
                 _live = None
-    if _live is None:
+    if _live is None and not in_screen:
         _log(item)
     try:
         yield item
@@ -103,6 +106,29 @@ def phase(text: str) -> Iterator[Phase]:
             with contextlib.suppress(Exception):
                 _live.stop()
             _live = None
+
+
+def _take_screen() -> bool:
+    """Take the screen of `enb run` (the box that the table progress uses) if it is to be used: the box of the run shows
+    the phases from now on. True if the screen is used."""
+    from enb._console import screen  # pylint: disable=import-outside-toplevel
+    if not (screen.Screen.wanted() or screen.current().active):
+        return False
+    try:
+        screen.current().start()
+    except Exception as ex:  # pylint: disable=broad-except
+        enb.logger.debug(f"Cannot take the screen for the startup: {ex!r}")
+        return False
+    return True
+
+
+def step() -> list[dict]:
+    """The innermost phase that is going on, as the running step of the stage (a list with one dict, as those of
+    :func:`enb._console.steps.steps`), or an empty list."""
+    if not _stack:
+        return []
+    item = _stack[-1]
+    return [dict(label=item.text, state="running", seconds=time.monotonic() - item.started, detail=None)]
 
 
 class _Innermost:

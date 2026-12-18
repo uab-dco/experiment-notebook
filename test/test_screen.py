@@ -119,6 +119,36 @@ class TestScreen(unittest.TestCase):
         self.assertIn("something happened", self.out.getvalue().split("\x1b[?1049l")[-1])  # after the screen
         self.assertIn(reporting.Reporters.console_log, reporting.Reporters.log)  # the console log is back
 
+    def test_before_the_first_table_the_box_of_the_run_shows_what_the_run_waits_for(self):
+        import enb._console.startup as startup  # pylint: disable=import-outside-toplevel
+        scr = screen.Screen()
+        view = lambda: self._frame(scr)
+        with mock.patch.object(settings, "live_box_is_shown", return_value=True), \
+                mock.patch.object(screen, "current", return_value=scr), \
+                mock.patch.object(screen.Screen, "wanted", return_value=True), \
+                mock.patch.object(enb.logger, "is_wanted", return_value=True), \
+                mock.patch.object(enb.parallel._ray, "is_parallel_process", return_value=False), \
+                mock.patch.object(scr, "start", side_effect=lambda: setattr(scr, "active", True)), \
+                mock.patch.dict(os.environ, {"ENB_STAGES": "s0_a.py,s1_b.py", "ENB_STAGE": "s1_b.py"}), \
+                mock.patch("sys.argv", ["/work/s1_b.py"]), \
+                mock.patch.object(enb.logger, "debug") as debug:
+            with startup.phase("Waiting for the nodes of the cluster to join (1 of 3)") as item:
+                text = "\n".join(view())
+                self.assertIn("Current stage", text)
+                self.assertRegex(text, r"Waiting for the nodes of the cluster to join \(1 of 3\)")
+                item.update("Waiting for the nodes of the cluster to join (2 of 3)")
+                self.assertIn("(2 of 3)", "\n".join(view()))
+            debug.assert_not_called()  # not a line of its own, and not logged
+            self.assertIsNone(startup._live)
+            self.assertTrue(scr.active)  # the screen stays for the progress of the first table
+            self.assertNotIn("Waiting for the nodes", "\n".join(view()))
+
+    @staticmethod
+    def _frame(scr):
+        console = rich.console.Console(file=io.StringIO(), force_terminal=False, width=120, height=40, color_system=None)
+        console.print(screen._ScreenView(scr), end="")
+        return console.file.getvalue().splitlines()
+
     def test_one_line_per_table_and_one_for_the_stage_stay_in_the_terminal(self):
         scr = screen.current()
         with mock.patch.dict(os.environ, {"ENB_STAGE": "s3.4_runs.py", "ENB_STAGE_STARTED": str(time.time() - 125)}):

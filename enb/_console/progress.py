@@ -384,21 +384,29 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
             return SPEED_TEXT_WIDTH + 1 + SPEED_PLOT_WIDTH
         return SPEED_TEXT_WIDTH if width >= SPEED_TEXT_MIN_WIDTH else 0
 
-    def speed_markup(self, name: str | None = None) -> str | None:
+    def speed_markup(self, name: str | None = None, line_width: int | None = None) -> str | None:
         """Markup of the speed column (see `speed_cell`) of the line of the host `name`, or of the whole computation if
         `name` is None. All the plots are on the scale of the fastest moment of the whole computation. None if the
-        box is too narrow for the speed."""
+        box is too narrow for the speed. With the box above and several hosts, the whole computation has only the text
+        of its speed and the line of each host (`line_width` characters wide) the plot of its speed in all the width
+        that its name, rows and speed text leave."""
         width = self.speed_width()
         if not width:
             return None
         progress = self.progress
-        points = SPEED_PLOT_WIDTH
+        per_host = self.split_bars and self.shows_host_names()
+        if per_host and name is None:
+            return speed_cell(self, progress.speed, [], 0, SPEED_TEXT_WIDTH)
+        if per_host and line_width:
+            width = max(SPEED_TEXT_WIDTH, line_width - self.host_columns(line_width).width - 1)
+        points = max(SPEED_PLOT_WIDTH, width - SPEED_TEXT_WIDTH - 1)
         total = progress.speed_history(points)
         if name is None:
             speed, history = progress.speed, total
         else:
             speed, history = progress.host_speed(name), progress.host_speed_history(name, points)
-        return speed_cell(self, speed, history, max(max(total, default=0), max(history, default=0)), width)
+        return speed_cell(self, speed, history, max(max(total, default=0), max(history, default=0)), width,
+                          plot_after=bool(per_host and line_width))
 
     def jobs_bar_width(self) -> int:
         """Width in characters of the jobs bar: it fits its label with up to 999/999 jobs (more digits if there can be
@@ -711,19 +719,23 @@ def speed_plot(values: Sequence[float | None], top: float, width: int = SPEED_PL
     return line + " " * (width - len(line))
 
 
-def speed_cell(tracker: ConsoleReporter, speed: float | None, history: Sequence[float], top: float, width: int) -> str:
+def speed_cell(tracker: ConsoleReporter, speed: float | None, history: Sequence[float], top: float, width: int,
+               plot_after: bool = False) -> str:
     """Markup of the speed column, exactly `width` cells wide: a line plot of the rows per second so far, scaled to
-    `top` (the same for all the lines of the box), and `12.35 rows/s` after it. Narrower than the plot and text, only the
-    text is shown, if it fits; 0 gives an empty string."""
+    `top` (the same for all the lines of the box), and `12.35 rows/s` after it, or before it with `plot_after`. Narrower
+    than the plot and text, only the text is shown, if it fits; 0 gives an empty string. The plot is all the width that the
+    text leaves."""
     if width < SPEED_TEXT_WIDTH:
         return ""
     value = tracker.style_text_speed
     text = f"[{value}]{speed_text(speed) or '- rows/s':>{SPEED_VALUE_WIDTH}}[/{value}]"
     if width < SPEED_TEXT_WIDTH + 1 + SPEED_PLOT_WIDTH:
         return text + " " * (width - SPEED_TEXT_WIDTH)
-    plot = speed_plot(history, top)
-    return f"[{tracker.style_bar_complete}]{plot}[/{tracker.style_bar_complete}] {text}" \
-           + " " * (width - SPEED_TEXT_WIDTH - 1 - SPEED_PLOT_WIDTH)
+    plot_width = width - SPEED_TEXT_WIDTH - 1
+    plot = f"[{tracker.style_bar_complete}]{speed_plot(history, top, plot_width)}[/{tracker.style_bar_complete}]"
+    if plot_after:
+        return f"{text} {plot}"
+    return f"{plot} {text}" + " " * (width - SPEED_TEXT_WIDTH - 1 - plot_width)
 
 
 def percent_text(fraction: float | None) -> str:
@@ -1281,7 +1293,7 @@ class _JobsProgressColumn(_ProgressTextColumn):
         name = head["name"] if head else None
         return host_line(tracker, name, running, allowed, usage, width,
                          reserved=progress.reserved, ram_scale=None if head else progress.ram_scale,
-                         speed=tracker.speed_markup(name), bars=tracker.host_bars,
+                         speed=tracker.speed_markup(name, width), bars=tracker.host_bars,
                          waiting=(head.get("waiting") or 0) if head else 0)
 
 
@@ -1451,7 +1463,7 @@ class _NodeBlocks:
                 # the rows that wait for memory have a CPU, but are not running
                 bars = host_line(tracker, node["name"], max(0, node["running"] - (node.get("waiting") or 0)),
                                  node["cpus"], dict(node.get("usage") or {}, cpu=node.get("cpu")), width,
-                                 indent=indent, reserved=node.get("reserved"), speed=tracker.speed_markup(node["name"]),
+                                 indent=indent, reserved=node.get("reserved"), speed=tracker.speed_markup(node["name"], width - indent),
                                  bars=tracker.host_bars, waiting=node.get("waiting") or 0)
             if bars is not None:
                 lines.append(bars)

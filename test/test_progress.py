@@ -6,6 +6,7 @@ __since__ = "2026/11/09"
 
 import types
 import unittest
+import unittest.mock
 from unittest import mock
 
 import rich.console
@@ -188,6 +189,24 @@ class TestPanelColumns(unittest.TestCase):
         self.assertIn(expected, node)
         self.assertIn(enb._console.progress.speed_plot([2.0, 8.0, 4.0], 8.0), total)
         self.assertEqual(len(total), len(node))
+
+    def test_with_several_machines_each_one_plots_in_all_the_width_after_its_speed_and_the_total_has_only_text(self):
+        import io  # pylint: disable=import-outside-toplevel
+        tracker = self.tracker(total=200, completed=50, speed=1.0)
+        progress = tracker.progress
+        progress.speed_history = lambda points: [2.0, 8.0, 4.0]
+        progress.host_speed = lambda name: 3.0
+        progress.host_speed_history = lambda name, points: [1.0, 2.0, 1.0]
+        tracker.console = rich.console.Console(width=140, file=io.StringIO(), force_terminal=False)
+        tracker.shows_host_names = lambda: True
+        with unittest.mock.patch.object(type(tracker), "split_bars", new_callable=unittest.mock.PropertyMock,
+                                        return_value=True):
+            total, node = plain(tracker.speed_markup()), plain(tracker.speed_markup("node", 100))
+        self.assertEqual(enb._console.progress.SPEED_TEXT_WIDTH, len(total))
+        self.assertNotIn("▇", total)
+        self.assertTrue(node.lstrip().startswith("3.00 rows/s"), node)  # the text, then the plot
+        self.assertEqual(100 - tracker.host_columns(100).width - 1, len(node))
+        self.assertIn(enb._console.progress.speed_plot([1.0, 2.0, 1.0], 8.0, 10).strip(), node)
 
     def test_the_part_loaded_from_persistence_is_a_dotted_line(self):
         tracker = self.tracker(total=200, completed=100, speed=None)

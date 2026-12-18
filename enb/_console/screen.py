@@ -269,6 +269,8 @@ class _ScreenView:
 
     def __rich_console__(self, console: rich.console.Console,
                          options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
+        from enb._console import boxes, startup  # pylint: disable=import-outside-toplevel
+        from enb._console import settings as settings_module  # pylint: disable=import-outside-toplevel
         screen, reporter = self.screen, self.screen.reporter
         height = options.height or console.size.height
         width = options.max_width
@@ -278,6 +280,14 @@ class _ScreenView:
             from enb._console.progress import _ConfigurationAbove, _PanelBelow  # pylint: disable=import-outside-toplevel
             top = rich.console.Group(_ConfigurationAbove(reporter), _PanelBelow(reporter))
             lines = console.render_lines(top, options.update(height=None), pad=True)
+        elif settings_module.live_box_is_shown():  # before the first table: the stages, with what the run waits for
+            try:
+                startup_box = boxes.box(dict(kind="startup", settings=settings_module.current_dict(), expanded=True,
+                                             stages=plan.stage_plan(), steps=startup.step(), nodes=[], scroll=True,
+                                             project_path=plan.project_path()))
+                lines = console.render_lines(startup_box, options.update(height=None), pad=True)
+            except Exception as ex:  # pylint: disable=broad-except
+                enb.logger.debug(f"Cannot draw the box of the startup: {ex!r}")
         if screen.help_shown:
             help_lines = console.render_lines(self.help_panel(), options.update(width=width, height=None), pad=True)
             lines = lines[:max(0, height - MIN_LOG_ROWS - len(help_lines))] + help_lines
