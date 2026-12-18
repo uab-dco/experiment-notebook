@@ -128,8 +128,8 @@ class TestRunBox(unittest.TestCase):
 
     def test_the_machines_as_configured_and_the_note_of_the_one_that_did_not_answer(self):
         text = self.box(width=80)
-        self.assertRegex(text, r"head-host +head +all CPUs +RAM floor 10% +all datasets")
-        self.assertRegex(text, r"192\.0\.2\.11 +node +8 CPUs +RAM floor 20% +5 dataset groups")
+        self.assertRegex(text, r"head-host +head +all CPUs +memory limit 90% +all datasets")
+        self.assertRegex(text, r"192\.0\.2\.11 +node +8 CPUs +memory limit 80% +5 dataset groups")
         self.assertRegex(text, r"192\.0\.2\.14 +node +all CPUs +3 dataset groups")
         self.assertIn("does not answer (No route): tried again later", text)
         self.assertIn("cluster · 3 machines", text)

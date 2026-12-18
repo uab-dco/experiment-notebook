@@ -673,8 +673,8 @@ def fitted_width(label: str) -> int:
 #: Characters of the plot of the speed (a line of blocks of eight heights, one sample per character) and of its text,
 #: `12.35 rows/s` (the unit says what it is)
 SPEED_PLOT_WIDTH = 14
-#: The heights of the line of the plot, from the lowest: thin horizontal lines, without fill
-PLOT_LEVELS = "⎽⎼─⎻⎺"
+#: The heights of the plot, from the lowest: blocks of seven heights (not the full block, so that the plots of two rows do not touch)
+PLOT_LEVELS = "▁▂▃▄▅▆▇"
 SPEED_VALUE_WIDTH = 12
 SPEED_TEXT_WIDTH = SPEED_VALUE_WIDTH
 #: Panel widths from which the speed has its text and the plot after it

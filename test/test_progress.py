@@ -166,12 +166,12 @@ class TestPanelColumns(unittest.TestCase):
         plot = enb._console.progress.speed_plot
         self.assertEqual(" " * 14, plot([], 5))
         self.assertEqual(" " * 14, plot([1, 2], 0))
-        self.assertEqual("⎽⎽⎼⎼─⎻⎻⎺", plot([0, 1, 2, 3, 4, 5, 6, 7], 8, 8))  # five heights, thin lines
-        self.assertEqual("⎽⎽⎼", plot([0, 1, 2], 8, 3))
-        self.assertEqual("⎽─  ", plot([0.5, 4], 8, 4))  # what is not known yet is blank
+        self.assertEqual("▁▁▂▃▄▅▆▇", plot([0, 1, 2, 3, 4, 5, 6, 7], 8, 8))  # seven heights, blocks
+        self.assertEqual("▁▁▂", plot([0, 1, 2], 8, 3))
+        self.assertEqual("▁▄  ", plot([0.5, 4], 8, 4))  # what is not known yet is blank
         # the same values are lower, as a whole, on a larger scale
-        self.assertEqual("⎺⎺⎺⎺", plot([7] * 4, 7, 4))
-        self.assertEqual("⎼⎼⎼⎼", plot([7] * 4, 28, 4))
+        self.assertEqual("▇▇▇▇", plot([7] * 4, 7, 4))  # the highest is not a full block
+        self.assertEqual("▂▂▂▂", plot([7] * 4, 28, 4))
         # at most the last `width` values
         self.assertEqual(plot([1, 2, 3, 4], 4, 4), plot([9, 9, 1, 2, 3, 4], 4, 4))
 

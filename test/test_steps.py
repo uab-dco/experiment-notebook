@@ -356,6 +356,21 @@ class TestRunningTableInTheList(unittest.TestCase):
         self.assertIn("Done", text)
         self.assertIn("Planned", text)
 
+    def test_compacted_the_descriptions_of_the_stage_and_the_table_are_shown_if_they_fit(self):
+        steps = [dict(label="Running", state="running", seconds=5.0, detail="What the table does")]
+        calls = []
+
+        def progress(width, description=None):
+            calls.append(description)
+            return rich.text.Text("the box")
+        make = lambda description, width=90: boxes.box_text(dict(
+            kind="startup", settings=settings_data(), nodes=[], steps=steps, progress=progress,
+            stages=[dict(label="0", state="current", name="a", description=description)]), width=width)
+        text = make("What the stage does")
+        self.assertIn("What the stage does", text)
+        self.assertEqual(["What the table does"], calls)  # inside the box
+        self.assertNotIn("What the stage does", make("A long description " * 20))  # too long: not shown
+
     def test_the_description_is_inside_the_progress_box_in_a_few_rows(self):
         from test_progress import new_box  # pylint: disable=import-outside-toplevel
         reporter = new_box(10, info=True)

@@ -510,6 +510,24 @@ class _AtWidth:
         yield self.function(options.max_width)
 
 
+#: Most rows that the description of the stage that runs takes when the stages are compacted (it is not shown if it needs more)
+COMPACT_DESCRIPTION_MAX_ROWS = 2
+
+
+class _Paragraph:
+    """`text` in gray, wrapped to the width that it has, if it takes at most `max_rows` rows; nothing otherwise."""
+
+    def __init__(self, text: str, max_rows: int) -> None:
+        self.text = rich.text.Text(text, style=STAGE_TIME_STYLE)
+        self.max_rows = max_rows
+
+    def __rich_console__(self, console: rich.console.Console,
+                         options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
+        lines = self.text.wrap(console, options.max_width)
+        if len(lines) <= self.max_rows:
+            yield from lines
+
+
 def _stages_and_steps(stages: rich.console.RenderableType, shown: Sequence[Mapping[str, Any]], scroll: bool,
                       progress: Callable[..., rich.console.RenderableType] | None) -> rich.console.RenderableType:
     """The stages, each in a row of the whole width, and under them, apart, the steps of the current stage. If there is
@@ -566,12 +584,18 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
         else:
             rows = [stage_rows(data["stages"], live=bool(data.get("scroll")))]
             progress = data.get("progress")
+            current = next((stage for stage in data["stages"] if stage["state"] == "current"
+                            and stage.get("description")), None)
+            if current is not None:  # what the stage that runs does, if it fits in a few rows
+                rows.append(_Paragraph(current["description"], COMPACT_DESCRIPTION_MAX_ROWS))
             # the table that runs is not in the steps when its progress box is: the title of the box names it
             steps = [step for step in data.get("steps") or [] if progress is None or step["state"] != "running"]
             if steps:
                 rows.append(step_rows(steps, scroll=bool(data.get("scroll"))))
             if progress is not None:  # compacted stages: the table that runs is inside this part
-                rows.append(_AtWidth(progress))
+                running = next((step for step in data.get("steps") or [] if step["state"] == "running"), None)
+                description = running.get("detail") if running else None
+                rows.append(_AtWidth(lambda width: progress(width, description)))
             sections.append((_heading("Stages"), rich.console.Group(*rows)))
     elif data.get("steps"):  # a script that is not a stage of a project: the steps and the table
         sections.append((_heading("Steps"), step_rows(data["steps"], bool(data.get("expanded")), scroll=bool(data.get("scroll")))))
@@ -607,21 +631,26 @@ def format_bytes(count: float) -> str:
     return f"{count:.0f} GB"
 
 
+def _limit_percent(floor: float) -> str:
+    """The memory limit of a machine (the percentage of its RAM that rows may use) whose rows keep `floor` of it free."""
+    return f"{round(100 * (1 - floor), 6):g}"
+
+
 def describe_hardware(node: Mapping[str, Any]) -> tuple[str, str]:
     """(CPUs, RAM and GPUs) of a machine of the run box, as texts: the CPUs that the run uses out of those that the
-    machine has, its RAM with the floor (the share that stays free) if it has one, and its GPUs."""
+    machine has, its RAM with its memory limit (the share that rows may use) if it has one, and its GPUs."""
     hardware = node.get("hardware")
     limit = node.get("cpus")
     if not hardware:
         cpus = "all CPUs" if limit is None else f"{limit} CPUs"
         floor = node.get("ram_floor")
-        return cpus, "" if floor is None else f"RAM floor {100 * floor:g}%"
+        return cpus, "" if floor is None else f"memory limit {_limit_percent(floor)}%"
     cpus = f"{hardware['cpus']} CPUs" if limit is None or limit >= hardware["cpus"] else \
         f"{limit} of {hardware['cpus']} CPUs"
     ram = f"{format_bytes(hardware['ram'])} RAM" if hardware["ram"] else "RAM"
     floor = node.get("ram_floor")
     if floor is not None:
-        ram += f", {100 * floor:g}% free"
+        ram += f", limit {_limit_percent(floor)}%"
     gpus = hardware.get("gpus") or 0
     return cpus, ram + (f" · {gpus} GPU{'s' if gpus != 1 else ''}" if gpus else "")
 

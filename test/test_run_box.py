@@ -129,13 +129,13 @@ class TestHardwareAndBuild(unittest.TestCase):
         import enb._console.boxes as boxes
         node = dict(name="hw", head=False, cpus=None, ram_floor=0.2, datasets=".*", note=None,
                     hardware=dict(cpus=12, ram=33_000_000_000, gpus=1))
-        self.assertEqual(("12 CPUs", "33 GB RAM, 20% free · 1 GPU"), boxes.describe_hardware(node))
-        self.assertEqual(("8 of 12 CPUs", "33 GB RAM, 20% free · 1 GPU"),
+        self.assertEqual(("12 CPUs", "33 GB RAM, limit 80% · 1 GPU"), boxes.describe_hardware(node))
+        self.assertEqual(("8 of 12 CPUs", "33 GB RAM, limit 80% · 1 GPU"),
                          boxes.describe_hardware(dict(node, cpus=8)))
-        self.assertEqual(("all CPUs", "RAM floor 20%"), boxes.describe_hardware(dict(node, hardware=None)))
+        self.assertEqual(("all CPUs", "memory limit 80%"), boxes.describe_hardware(dict(node, hardware=None)))
         text = boxes.box_text(dict(kind="run", title="s1", container="built", container_progress=None,
                                    nodes=[dict(node, name="node-a", head=True), node]), 110)
-        self.assertIn("33 GB RAM, 20% free · 1 GPU", text)
+        self.assertIn("33 GB RAM, limit 80% · 1 GPU", text)
         self.assertIn("12 CPUs", text)
 
     def test_the_build_has_a_bar_that_advances(self):
