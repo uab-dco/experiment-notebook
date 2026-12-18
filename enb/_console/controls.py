@@ -162,7 +162,7 @@ def editor_lines(width: int, rows: int):
     one per machine, the selected one marked, with the value that is being chosen and what applies now."""
     import rich.text  # pylint: disable=import-outside-toplevel
     kind, targets = Editor.kind, Editor.targets
-    what = "CPU limit" if kind == "cpu" else "Memory limit (of the RAM; over 100% uses the swap of the machine)"
+    what = "CPU limit" if kind == "cpu" else "Memory limit (RAM, then swap over 100%)"
     title = rich.text.Text(no_wrap=True)
     title.append(what, style="bold")
     hint = "↑↓ machine  ←→ change  Enter apply  Esc cancel"
