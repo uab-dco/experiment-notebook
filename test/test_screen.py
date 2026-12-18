@@ -52,6 +52,10 @@ class TestLogBuffer(unittest.TestCase):
         self.assertEqual("+00:01:05        fine", screen.log_row((65.0, "debug", "fine", None), 80).plain)
         self.assertEqual("", screen.LEVEL_STYLES.get("info", "") + screen.LEVEL_STYLES.get("core", ""))  # regular
         self.assertEqual("dim", screen.LEVEL_STYLES["debug"])
+        info = screen.log_row((65.0, "info", "fine", None), 80)
+        purple = [(span.start, span.end) for span in info.spans if str(span.style) == "#9b5ccb"]
+        self.assertEqual("[info]", info.plain[purple[0][0]:purple[0][1]].strip())  # the label only: the message is regular
+        self.assertEqual(1, len(purple))
         with mock.patch.dict(os.environ, {"ENB_STAGE": "s3.4_performance.py"}):
             self.assertEqual("3.4 performance", screen.current_stage_name())  # the number and the name
         with mock.patch.dict(os.environ, {"ENB_STAGE": "stage12_x.py"}):

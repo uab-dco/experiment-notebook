@@ -56,6 +56,8 @@ SCROLL_HINT = "↑ PgUp  PgDn ↓"
 SCROLL_THUMB, SCROLL_TRACK = "█", "┊"
 #: Styles of the log lines by level, and of their time
 LEVEL_STYLES = {"error": "#ff5555", "warn": "#ff9f1c", "debug": "dim"}
+#: Styles of the labels of the criticality column that differ from the style of the message: the information one is purple
+LABEL_STYLES = {"info": "#9b5ccb"}
 TIME_STYLE = "#8a8a8a"
 #: The column of the criticality of the rows of the log: empty for the messages of the default level, and the name of the level
 #: in brackets for errors, warnings and information (the other levels have not been decided yet). Errors and warnings are
@@ -132,7 +134,7 @@ def log_row(line: tuple[float, str, str, str | None], width: int, stage: str | N
         row.append(f"{stage[:STAGE_NAME_WIDTH]} ", style=STAGE_NAME_STYLE)
     label = LEVEL_LABELS.get(level)
     message_style = style or LEVEL_STYLES.get(level, "")
-    row.append(f"{label or '':<{LEVEL_COLUMN_WIDTH}} ", style=LEVEL_STYLES.get(level, "") if label else "")
+    row.append(f"{label or '':<{LEVEL_COLUMN_WIDTH}} ", style=LABEL_STYLES.get(level, LEVEL_STYLES.get(level, "")) if label else "")
     plain = rich.text.Text.from_markup(text).plain if "[/" in text else text
     row.append(plain.replace("\t", "    ").replace("\r", ""), style=message_style)
     row.truncate(max(1, width), overflow="ellipsis")
