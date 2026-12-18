@@ -649,7 +649,7 @@ class TestOption(unittest.TestCase):
 
 
 class TestRayMessages(unittest.TestCase):
-    def test_only_the_messages_about_lost_nodes_are_not_printed(self):
+    def test_only_the_minor_messages_of_ray_are_not_printed(self):
         worker = types.ModuleType("ray._private.worker")
         printed = []
         worker.print_to_stdstream = lambda data, ignore_prefix: printed.extend(data["lines"])
@@ -663,12 +663,19 @@ class TestRayMessages(unittest.TestCase):
             ray_module.quiet_node_loss_messages()
             for line in ("Task row failed. ... the node it was running on is dead or unavailable.",
                          "The node with node id: x has been marked dead", "Raylet is terminated.",
-                         "Task row failed: the worker died. There are 3 retries remaining"):
+                         "Task row failed: the worker died. There are 3 retries remaining",  # tried again
+                         "[2026-12-18 10:00:00,1] WARNING worker_pool.cc:100: slow start of workers",
+                         "INFO: spilled 2 objects",
+                         "Task row failed: the worker died. There are 0 retries remaining",  # severe
+                         "ERROR: worker killed by the memory monitor",
+                         "WARNING: Fatal error in the object store"):
                 worker.print_to_stdstream(dict(pid="raylet", lines=[line]), ignore_prefix=False)
             worker.print_to_stdstream(dict(pid=12, lines=["a row says: Raylet is terminated"]), ignore_prefix=False)
-        self.assertEqual(["Task row failed: the worker died. There are 3 retries remaining",
-                          "a row says: Raylet is terminated"], printed)
-        self.assertEqual(3, debug.call_count)
+            worker.print_to_stdstream(dict(pid=13, lines=["WARNING: printed by the code of a row"]), ignore_prefix=False)
+        self.assertEqual(["Task row failed: the worker died. There are 0 retries remaining",
+                          "ERROR: worker killed by the memory monitor", "WARNING: Fatal error in the object store",
+                          "a row says: Raylet is terminated", "WARNING: printed by the code of a row"], printed)
+        self.assertEqual(6, debug.call_count)
 
 
 class TestHeadWait(unittest.TestCase):

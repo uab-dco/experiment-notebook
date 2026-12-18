@@ -114,11 +114,32 @@ def not_managed_message(csv_path: str) -> str:
 #: Parts of the messages that ray prints in the head when a node leaves the cluster
 NODE_LOSS_MESSAGES = ("the node it was running on is dead or unavailable", "has been marked dead",
                       "Raylet is terminated")
+#: What a message of ray that is not about one row has when it is a minor one (a warning or information, or a row that is tried
+#: again) and what makes it severe, so that it is always printed
+_RETRY_MESSAGE = re.compile(r"There are [1-9]\d* retries remaining")
+_MINOR_LEVEL = re.compile(r"^\W*(\[?\d{4}-\d\d-\d\d[^\]]*\]?\s*)?(INFO|WARNING|WARN|DEBUG)\b")
+_SEVERE_PARTS = ("fatal", "critical", "out of memory", "oom", "killed", "segmentation", "core dumped", "traceback",
+                 "panic", "check failed", "cannot allocate", "no space left", "0 retries remaining")
+
+
+def is_minor_ray_message(pid: object, lines: Sequence[object]) -> bool:
+    """True if a message that ray prints in the head is not worth the log: it comes from a process of ray itself (`pid` is a
+    name, like `raylet` or `gcs_server`, not the number of a worker) and it is about a node that left, a row that is tried
+    again or is only information or a warning, and it says nothing severe. What the code of the rows prints is never minor."""
+    if not isinstance(pid, str):
+        return False
+    text = [str(line) for line in lines]
+    if any(part in line.lower() for line in text for part in _SEVERE_PARTS):
+        return False
+    return any(part in line for line in text for part in NODE_LOSS_MESSAGES) \
+        or any(_RETRY_MESSAGE.search(line) for line in text) \
+        or (bool(text) and all(_MINOR_LEVEL.match(line) for line in text if line.strip()))
 
 
 def quiet_node_loss_messages() -> None:
-    """In the head of a cluster of `enb run`, send what ray prints when a node leaves to the debug log: nodes come
-    and go there, and the progress box tells their state. Everything else that ray prints is left as it is."""
+    """In the head of a cluster of `enb run`, send the minor messages of ray (see `is_minor_ray_message`: a node that leaves,
+    a row that is tried again, warnings and information of its processes) to the debug log: nodes come and go there, and the
+    progress box tells their state. Everything else that ray prints is left as it is."""
     try:
         import ray._private.worker as ray_worker  # pylint: disable=import-outside-toplevel
         original = ray_worker.print_to_stdstream
@@ -129,9 +150,9 @@ def quiet_node_loss_messages() -> None:
 
     def print_to_stdstream(data: Mapping[str, Any], *args, **kwargs) -> None:
         lines = data.get("lines") or []
-        if data.get("pid") == "raylet" and any(part in str(line) for line in lines for part in NODE_LOSS_MESSAGES):
+        if is_minor_ray_message(data.get("pid"), lines):
             for line in lines:
-                logger.debug(f"(raylet) {line}")
+                logger.debug(f"({data.get('pid')}) {line}")
         else:
             original(data, *args, **kwargs)
 
@@ -579,8 +600,7 @@ class HeadNode:
             # Workers of nodes started by `enb run` do not have the environment of the head: the path of the project
             # in the nodes is computed here and sent, with the variable that tells that the nodes are managed
             project_path = remote_project_path()
-            if managed:
-                quiet_node_loss_messages()
+            quiet_node_loss_messages()
             ray.init(address=f"{managed or 'localhost'}:{self.ray_port}",
                      runtime_env=dict(
                          env_vars=dict(
