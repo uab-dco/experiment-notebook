@@ -189,6 +189,39 @@ class TestDispatch(DispatcherCase):
             self.assertEqual({"scale", "row_bytes", "started", "hold", "used", "target"}, set(report))
 
 
+class TestLiveLimits(DispatcherCase):
+    """The limits that the user changes while the rows run (see enb.parallel._limits)."""
+
+    def test_the_cap_of_rows_changes_while_the_rows_run(self):
+        caps = {"now": 2}
+
+        def live():
+            return caps["now"], None
+
+        def lower_later(count):  # after 10 rows finished, the cap goes up to 5
+            if count >= 10:
+                caps["now"] = 5
+
+        self.dispatch([0] * 40, 100 * GB, live=live, on_completed=lower_later, footprint_of=lambda future: 0)
+        self.assertGreater(max(FakeFuture.concurrency), 2)
+        self.assertLessEqual(max(FakeFuture.concurrency), 5)
+        self.assertLessEqual(max(FakeFuture.concurrency[:8]), 2)
+
+    def test_the_memory_target_changes_while_the_rows_run(self):
+        targets = {"now": 100 * GB}
+
+        def live():
+            return None, targets["now"]
+
+        def lower_later(count):
+            if count >= 20:
+                targets["now"] = 30 * GB
+
+        self.dispatch([10 * GB] * 60, 100 * GB, live=live, on_completed=lower_later)
+        self.assertGreaterEqual(max(FakeFuture.concurrency), 7)
+        self.assertLessEqual(max(FakeFuture.concurrency[-10:]), 3)
+
+
 class TestSharedPeaks(DispatcherCase):
     """What is planned for rows that do not need their peaks at the same time."""
 

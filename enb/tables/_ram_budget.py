@@ -571,7 +571,8 @@ def dispatch_within_budget(starters: Sequence[Callable[[], Any]], sizes: Sequenc
                            on_calibration: Callable[[dict[str, Any]], object] | None = None,
                            footprint_of: Callable[[Any], float | None] = result_footprint,
                            on_finished: Callable[[list], object] | None = None, workers: int | None = None,
-                           details_of: Callable[[Any], tuple[float | None, float, bool]] = result_details) -> list:
+                           details_of: Callable[[Any], tuple[float | None, float, bool]] = result_details,
+                           live: Callable[[], tuple[int | None, float | None]] | None = None) -> list:
     """Start the rows `starters[i]()` (each returns a future usable with enb.parallel) in order, as many at once as
     fit in the memory, and wait until all are complete.
 
@@ -598,6 +599,9 @@ def dispatch_within_budget(starters: Sequence[Callable[[], Any]], sizes: Sequenc
       `result_details`).
     :param on_finished: if not None, called after each wait with the list (maybe empty) of the futures that just
       completed (e.g., to store their results).
+    :param live: if not None, called at every step to get (`cap`, `target`), the limits that the user may change while the
+      rows run (see :mod:`enb.parallel._limits`): `cap` is the most rows that run at once (None for no cap beyond `workers`)
+      and `target` replaces the parameter of that name (None to keep it).
 
     :param workers: number of rows that can be computed at the same time (the processes of the pool), or None if
       unknown. Rows started beyond that number wait in the pool, where they cannot be held back any more, so only a few
@@ -639,8 +643,12 @@ def dispatch_within_budget(starters: Sequence[Callable[[], Any]], sizes: Sequenc
     warned = False
     short_queue = True  # False while most of the rows that finish need no measurable memory
 
+    cap = None
     while completed < count:
         now = time.time()
+        if live is not None:
+            cap, live_target = live()
+            target = target if live_target is None else live_target
         used = meter.used()
         # The RAM in use with no rows running (it cannot be more than what is in use now)
         baseline = min(baseline, used) if running else used
@@ -649,6 +657,8 @@ def dispatch_within_budget(starters: Sequence[Callable[[], Any]], sizes: Sequenc
         live_per_row = max(0.0, used - baseline) / computing if running else 0.0
         max_started = count if workers is None or not short_queue \
             else workers + max(MIN_QUEUED_ROWS, int(workers * QUEUED_ROWS_PER_WORKER))
+        if cap is not None:  # the user limits the CPUs: no row waits in the pool for one
+            max_started = min(max_started, max(1, cap))
         hold = None
         while next_position < count and len(running) < max_started:
             key, size = keys[next_position], sizes[next_position]

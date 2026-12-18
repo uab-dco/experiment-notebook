@@ -125,7 +125,7 @@ def _request_in_this_node(request: dict[str, Any]) -> dict[str, Any] | None:
         node = enb.parallel._ray.worker_node()
         if node and node[1] in floors:
             return dict(request, floor=floors[node[1]], of_machine=True)
-    return request if request["floor"] is not None else None
+    return request if request["floor"] is not None or request.get("live") else None
 
 
 def run_token() -> str:
@@ -392,6 +392,16 @@ class Ticket:
         if shm is not None and shm[0] < SHM_FLOOR_FRACTION * shm[1]:
             return "memory"
         floor = self.request["floor"]
+        # What the user changed while the stage runs (see enb.parallel._limits) for this node: at most that many rows run at
+        # once, and the memory limit leaves free the rest of the RAM
+        live = enb.parallel._limits.read_in_node(self.folder, self.request["run"]) if self.request.get("live") \
+            else {}
+        if live.get("cpu") is not None and len(running) >= max(1, int(live["cpu"])):
+            return "turn"
+        if live.get("memory") is not None:
+            floor = max(0.0, 1.0 - float(live["memory"]))
+            if floor == 0.0 and not self.request.get("of_machine"):
+                floor = None
         if not floor:
             return None
         models = {}
@@ -437,7 +447,7 @@ class Ticket:
             # only: a running one that reached what its kind needed has nothing more to take
             expected = needed + sum(max(0.0, need / _ram_budget.ESTIMATE_MARGIN - row["peak"])
                                     for row, need, _ in rows)
-        if self.request.get("of_machine"):
+        if self.request.get("of_machine") and live.get("memory") is None:
             headroom = _machine_headroom(floor)
         else:
             available, total = _node_memory()

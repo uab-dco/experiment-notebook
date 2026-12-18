@@ -22,6 +22,7 @@ import dill
 from ..config import options
 from . import _ray
 from . import _interrupt
+from . import _limits
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence

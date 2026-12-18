@@ -366,8 +366,9 @@ class _ScreenView:
         out = list(lines)
         if rows >= 2:
             area = self.screen.log_area
-            texts = area.lines(width - 4, rows)  # the first is the title
-            bar = area.scrollbar(rows - 1)
+            editing = controls.editing()
+            texts = controls.editor_lines(width - 4, rows) if editing else area.lines(width - 4, rows)  # the first is the title
+            bar = None if editing else area.scrollbar(rows - 1)
             side = rich.segment.Segment("│", border)
             blank = [rich.segment.Segment("│ ", border), rich.segment.Segment(" " * (width - 4)),
                      rich.segment.Segment(" │", border)]
@@ -468,6 +469,9 @@ class Screen:
 
     def on_key(self, name: str) -> None:
         """A key was pressed: the log area gets those that scroll it, the others go to the handlers."""
+        if controls.editing():  # the editor of a limit takes all the keys
+            controls.handle_key(name)
+            return
         if name in SCROLL_KEYS:
             self.log_area.scroll(name)
             return

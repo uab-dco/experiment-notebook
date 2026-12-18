@@ -718,7 +718,8 @@ class TestMachineFloors(GateCase):
 
     def test_a_floor_turns_the_gate_on_with_ram_fraction_0(self):
         with option("ram_gate", True), option("ram_gate_floor", None):
-            self.assertEqual([None, None], self.requests(0))
+            # without a floor, the rows still look at the limits that the user changes while the stage runs
+            self.assertEqual([(None, True)] * 2, [(r["floor"], r["live"]) for r in self.requests(0)])
             with cluster_floors():
                 made = self.requests(0)
                 self.assertEqual([None, None], [r["floor"] for r in made])
@@ -727,7 +728,7 @@ class TestMachineFloors(GateCase):
                 with mock.patch.object(enb.parallel._ray, "is_parallel_process", return_value=True):
                     self.assertEqual([None, None], self.requests(0))  # a table computed within a row
             with cluster_floors({}):
-                self.assertEqual([None, None], self.requests(0))
+                self.assertEqual([(None, True)] * 2, [(r["floor"], r["live"]) for r in self.requests(0)])
         with option("ram_gate", False), cluster_floors():
             self.assertEqual([None, None], self.requests(0))
             self.assertEqual([None, None], self.requests(0.9))
@@ -745,7 +746,7 @@ class TestMachineFloors(GateCase):
                 with on_machine("10.0.0.3"):
                     other = ram_gate._request_in_this_node(made)
                     if run_floor is None:
-                        self.assertIsNone(other)  # as without the column: not held back
+                        self.assertIsNone(other["floor"])  # as without the column: only the limits of the user apply
                     else:
                         self.assertEqual(run_floor, other["floor"])
                         self.assertNotIn("of_machine", other)

@@ -2119,7 +2119,8 @@ class Table(metaclass=MetaTable):
                     on_running=progress_tracker.update_running_jobs if progress_tracker else None,
                     on_calibration=getattr(progress_tracker, "update_calibration", None) if progress_tracker else None,
                     on_finished=rows_finished if saver or counter else None,
-                    workers=options.cpu_limit if options.cpu_limit and options.cpu_limit > 0 else os.cpu_count())
+                    workers=options.cpu_limit if options.cpu_limit and options.cpu_limit > 0 else os.cpu_count(),
+                    live=self._live_limits)
             progressive_getter = enb.parallel.ProgressiveGetter(
                 id_list=pending_ids,
                 iteration_period=self.progress_report_period,
@@ -2221,6 +2222,14 @@ class Table(metaclass=MetaTable):
             return None
         return enb.tables._ram_budget.MemoryMeter().target(self.ram_fraction)
 
+    def _live_limits(self) -> tuple[int | None, float | None]:
+        """What the user changed while the stage runs (see :mod:`enb.parallel._limits`), for the local pool: the most rows that
+        run at once (None if it was not changed) and the bytes that they may use (None if it was not changed)."""
+        pool_size = options.cpu_limit if options.cpu_limit and options.cpu_limit > 0 else os.cpu_count()
+        fraction = enb.parallel._limits.local_memory_fraction()
+        return (enb.parallel._limits.local_workers(pool_size),
+                None if fraction is None else enb.tables._ram_budget.MemoryMeter().target(fraction))
+
     def _ram_gate_requests(self, indices: list) -> list[dict | None]:
         """With ray, return what the node of each row needs to know to hold it back while its memory is low (see
         :func:`enb.tables._ram_gate.admitted`), or None for rows that start at once. The rows of a table that is
@@ -2229,11 +2238,13 @@ class Table(metaclass=MetaTable):
         if not enb.parallel._ray.is_parallel_process():
             floor = enb.tables._ram_gate.floor_fraction(self.ram_fraction)
             machine_floors = enb.tables._ram_gate.machine_floors()
-        if floor is None and not machine_floors:
+        # With `live`, the node looks at the limits that the user may change while the stage runs (see enb.parallel._limits)
+        live = options.ram_gate and not enb.parallel._ray.is_parallel_process()
+        if floor is None and not machine_floors and not live:
             return [None] * len(indices)
         run = enb.tables._ram_gate.run_token()
         # Which machine will compute a row is not known here: it takes the floor of its own (see admitted)
-        common = dict(floor=floor, run=run, **(dict(machine_floors=machine_floors) if machine_floors else {}))
+        common = dict(floor=floor, run=run, live=live, **(dict(machine_floors=machine_floors) if machine_floors else {}))
         requests = [dict(common, kind=f"{self.__class__.__name__}:{self.row_ram_key(index)}",
                          size=self.row_input_bytes(index), min_scale=self.min_ram_scale)
                     for index in indices]
