@@ -34,7 +34,7 @@ import rich.table
 import rich.text
 
 import enb
-from enb._console import controls, plan, reporting
+from enb._console import controls, plan, reporting, terminal
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -452,7 +452,8 @@ class Screen:
             if self.active:
                 return
             self.active = True
-            self.console = console or rich.console.Console(file=sys.__stdout__, force_terminal=True)
+            self.console = console or rich.console.Console(file=sys.__stdout__, force_terminal=True,
+                                                            color_system=terminal.color_system())
             self._saved = (list(reporting.Reporters.log), sys.stdout, sys.stderr)
             if reporting.Reporters.console_log in reporting.Reporters.log:
                 reporting.Reporters.log.remove(reporting.Reporters.console_log)

@@ -23,7 +23,7 @@ import rich.console
 import rich.live
 
 import enb
-from enb._console import boxes
+from enb._console import boxes, terminal
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -106,7 +106,7 @@ class RunBox:
         """Start drawing the box in place, if the output is a terminal."""
         if not self.shown or self._live is not None:
             return
-        console = rich.console.Console()
+        console = rich.console.Console(color_system=terminal.color_system())
         if console.is_terminal:
             self._live = rich.live.Live(boxes.box(self.data), console=console, auto_refresh=False, transient=True)
             self._live.start(refresh=True)

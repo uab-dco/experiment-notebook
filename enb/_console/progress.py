@@ -31,7 +31,7 @@ import rich.table
 import rich.text
 
 import enb.experiments
-from . import reporting
+from . import reporting, terminal
 from ..config import options
 from ..config.aini import managed_attributes
 
@@ -249,7 +249,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
             rich.console.Group(_ConfigurationAbove(self), _PanelBelow(self)),
             console=rich.console.Console(
                 force_terminal=True,
-                force_interactive=True)
+                force_interactive=True, color_system=terminal.color_system())
             if enb.config.options.force_live_progress else None,
             # With the checklist of steps above, a finished table is not left behind: the checklist keeps its trace
             transient=enb._console.settings.live_box_is_shown())
@@ -391,6 +391,10 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         variants = self.host_rows_figures() or [{}]
         cohorts = self.host_cohorts()
         cohort_width = min(COHORT_NAMES_WIDTH, max(map(len, cohorts.values()), default=0))
+        # the total of rows is over the column of the cohorts, which has room for it in the running box (its lines are
+        # blank for the hosts that have none)
+        if not progress.stopped and self.shows_host_names() and any(variants):
+            cohort_width = max(cohort_width, len(str(progress.row_count)))
         cohort_part = cohort_width + 1 if cohort_width else 0
         for bars_width in targets:
             for figures in variants:
@@ -402,7 +406,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
                 break
         name_width = max(shortest, min(longest, room))
         # The bar of the rows, above, starts where the first bar of these lines does (see _RowProgressColumn)
-        needed = len("Rows: ") + len(str(progress.row_count))  # `Rows:` and the total, right-aligned with the names
+        needed = len("Rows:")  # its colon is in the last column of the names, which are right-aligned
         if figure_width and self.shows_host_names() and needed <= max(name_width, room):
             name_width = max(name_width, needed)
         else:  # no room for that: `Rows: 14/80`, over the names and the rows of the hosts together
@@ -1249,16 +1253,14 @@ class _RowProgressColumn(_ProgressTextColumn):
         # the speed, with a single host, the first bar of its line is under the rows
         speed = tracker.speed_markup()
         columns = tracker.host_columns() if tracker.shows_host_names() else None
-        if columns is not None and columns.figure_width and columns.name_width >= len("Rows: ") + len(total):
-            # With the lines of the hosts below: the total right-aligned with their names (where the cohorts and the
-            # rows that each computed are after them) and the rows done so far right-aligned with the sum of their rows
+        if columns is not None and columns.figure_width and columns.name_width >= len("Rows:") \
+                and columns.cohort_width >= len(total):
+            # With the lines of the hosts below: `Rows:` right-aligned with their names (its colon in their last column), the
+            # total over the cohorts (or where they would be) and the rows done so far right-aligned with the sum of their rows
             done = self.row_task.completed
-            label_width = columns.name_width - len(total)
-            label = f"[{tracker.style_text_label}]{'Rows:':<{label_width}}[/{tracker.style_text_label}]" \
-                if label_width >= len("Rows:") else f"[{tracker.style_text_label}]{'Rows:'[:max(0, label_width)]}[/]"
-            return (label + f"[{tracker.style_text_total}]{total}[/{tracker.style_text_total}]"
-                    + " " * (columns.cohort_width + 1 if columns.cohort_width else 0)
-                    + f" [{tracker.style_text_completed}]{done:>{columns.figure_width}}[/{tracker.style_text_completed}]"
+            return (f"[{tracker.style_text_label}]{'Rows:':>{columns.name_width}}[/{tracker.style_text_label}]"
+                    f" [{tracker.style_text_total}]{total:<{columns.cohort_width}}[/{tracker.style_text_total}]"
+                    f" [{tracker.style_text_completed}]{done:>{columns.figure_width}}[/{tracker.style_text_completed}]"
                     + (f" {speed}" if speed else ""))
         width = tracker.host_columns().width if speed or tracker.shows_host_names() else tracker.jobs_bar_width()
         padding = " " * max(0, width - len(f"Rows: {completed}/{total}"))

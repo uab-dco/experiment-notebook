@@ -1135,7 +1135,7 @@ class TestRowsByNode(unittest.TestCase):
         tracker = self.box()
         tracker.progress.nodes[1].update(state="down", cpus=0, since=None, error="No route to host")
         lines = self.lines(tracker, 120)
-        self.assertRegex(lines[1], r"^ *node-b 250 down: No route to host$")
+        self.assertRegex(lines[1], r"^ *node-b +250 down: No route to host$")
         self.assertEqual(lines[2].index("━"), lines[1].index("down"), lines)
         self.assertNotIn("rows", lines[1])
 
@@ -1409,17 +1409,20 @@ class TestBlocksOfAllTheCpus(unittest.TestCase):
 
 
 class TestRowsLineOverTheHosts(TestRowsByNode):
-    def test_the_total_is_over_the_names_and_the_rows_done_over_the_rows_of_the_hosts(self):
+    def test_the_colon_is_in_the_last_column_of_the_names_and_the_total_is_over_the_cohorts(self):
         tracker = self.box()
         tracker.row_task = types.SimpleNamespace(completed=401, total=800, speed=1.0, finished=False,
                                                  time_remaining=None, elapsed=1)
         columns = tracker.host_columns(120)
         self.assertGreater(columns.figure_width, 0)
+        self.assertGreaterEqual(columns.cohort_width, len("800"))  # a column for the total, over the cohorts
         top = plain(enb._console.progress._RowProgressColumn(tracker).get_render_str())
-        self.assertTrue(top.startswith("Rows:"), top)
-        self.assertEqual(columns.name_width, top.index("800") + 3)  # right-aligned with the names
-        self.assertEqual(columns.width, top.index("401") + 3)  # right-aligned with the rows of the hosts
+        self.assertEqual(columns.name_width, top.index(":") + 1)  # the colon under the last character of the names
+        self.assertEqual(columns.name_width + 1, top.index("800"))  # the total where the cohorts start
+        self.assertEqual(columns.width, top.index("401") + 3)  # the done rows right-aligned with the rows of the hosts
         self.assertNotIn("/", top.split("rows/s")[0])
+        hosts = plain(enb._console.progress.host_prefix(tracker, columns, "node-b"))
+        self.assertEqual(columns.width, len(hosts))
 
 
 if __name__ == '__main__':

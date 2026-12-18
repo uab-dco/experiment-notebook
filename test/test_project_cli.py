@@ -527,6 +527,16 @@ class TestRun(unittest.TestCase):
             self.assertIn("different cluster files", problem)
             self.assertEqual((os.path.join(folder, "other.csv"), None), choose(folder, ["s0_a.py"]))
 
+    def test_the_container_gets_the_terminal_of_the_host(self):
+        with unittest.mock.patch.dict(os.environ, {"TERM": "screen", "COLORTERM": "truecolor"}), \
+                unittest.mock.patch.object(sys.stdout, "isatty", return_value=True):
+            command = enb._cli.project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman")[1]
+            self.assertEqual(["-e", "TERM=screen", "-e", "COLORTERM=truecolor"],
+                             command[command.index("TERM=screen") - 1:command.index("COLORTERM=truecolor") + 1])
+        with unittest.mock.patch.dict(os.environ, {"TERM": "screen"}), unittest.mock.patch.object(sys.stdout, "isatty", return_value=False):
+            self.assertFalse([a for a in enb._cli.project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman")[1]
+                              if a.startswith("TERM=")])
+
     def test_run_command_shm_size_default_and_opts(self):
         ram = enb._cli.project.host_ram_bytes()
         self.assertGreater(ram, 0)

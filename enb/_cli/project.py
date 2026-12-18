@@ -1177,6 +1177,14 @@ def gpu_args(engine: str, engine_opts: Sequence[str] = ()) -> tuple[list[str], s
     return [], NVIDIA_TOOLKIT_MESSAGE
 
 
+def terminal_args() -> list[str]:
+    """The options of `<engine> run` that give the container the terminal of the host (TERM and COLORTERM, if set), so that the
+    live screen has the colors that the terminal has: the engine sets TERM=xterm otherwise, which has 16."""
+    if not sys.stdout.isatty():
+        return []
+    return [arg for name in ("TERM", "COLORTERM") if os.environ.get(name) for arg in ("-e", f"{name}={os.environ[name]}")]
+
+
 def run_commands(project_dir: str, stages: Iterable[tuple[float, str]], engine: str, script_args: Sequence[str] = (),
                  engine_opts: Sequence[str] = (), symlink_depth: int = DEFAULT_SYMLINK_SCAN_DEPTH,
                  mounts: Iterable[tuple[str, str]] | None = None, extra_args: Sequence[str] = (),
@@ -1203,7 +1211,7 @@ def run_commands(project_dir: str, stages: Iterable[tuple[float, str]], engine: 
     link_args = [a for host, cont in mounts for a in ("-v", f"{host}:{cont}")]
     stages = list(stages)
     for _, script in stages:
-        commands.append([engine, "run", "--rm", *tty_args, "-e", "PYTHONUNBUFFERED=1",
+        commands.append([engine, "run", "--rm", *tty_args, "-e", "PYTHONUNBUFFERED=1", *terminal_args(),
                          *plan_variables([name for _, name in stages], script, project_dir), *user_args,
                          *default_shm_size_args(engine_opts), *gpu_args(engine, engine_opts)[0],
                          *memory_args(engine, engine_opts)[0], *([] if script in no_cluster else extra_args),
