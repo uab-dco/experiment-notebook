@@ -742,8 +742,10 @@ SPEED_PLOT_WIDTH = 14
 PLOT_LEVELS = "▁▂▃▄▅▆▇"
 SPEED_VALUE_WIDTH = 12
 SPEED_TEXT_WIDTH = SPEED_VALUE_WIDTH
-#: After the plot of the speed, a blank and the time that it spans (e.g. `10m00s`, in the first line only: the others keep the room)
-SPEED_SCALE_WIDTH = 6
+#: After the plot of the speed, a blank and the time that it spans after a double arrow (e.g. `↔10m00s`, in the first line
+#: only: the others keep the room)
+SPAN_MARK = "↔"
+SPEED_SCALE_WIDTH = 1 + 6
 SPEED_SCALE_SLOT = 1 + SPEED_SCALE_WIDTH
 #: Panel widths from which the speed has its text and the plot after it
 SPEED_TEXT_MIN_WIDTH = 100
@@ -797,7 +799,8 @@ def speed_cell(tracker: ConsoleReporter, speed: float | None, history: Sequence[
     line = speed_plot(history, top, plot_width)
     data = min(plot_width, len(history)) if history and top else 0
     plot = line[:plot_width - data] + (f"[{tracker.style_bar_complete} underline]{line[plot_width - data:]}[/]" if data else "")
-    label = f" [{tracker.style_bar_complete}]{(scale or ''):<{SPEED_SCALE_WIDTH}}[/{tracker.style_bar_complete}]"  # the color of the plot
+    shown = f"{SPAN_MARK}{scale}" if scale else ""
+    label = f" [{tracker.style_bar_complete}]{shown:<{SPEED_SCALE_WIDTH}}[/{tracker.style_bar_complete}]"  # the color of the plot
     if plot_after:
         return f"{text} {plot}{label}"
     return f"{plot} {text}{label}"

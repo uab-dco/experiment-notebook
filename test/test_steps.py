@@ -5,6 +5,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/12/17"
 
 import io
+import re
 import os
 import tempfile
 import types
@@ -414,7 +415,7 @@ class TestDiscardedStages(unittest.TestCase):
         console.print(boxes.stage_tree(found, now=0.0))
         lines = console.file.getvalue().splitlines()
         self.assertIn("plots", lines[-1])
-        self.assertIn("40%", lines[-1])  # its estimated progress is shown too
+        self.assertIn("40%", re.sub(r"\x1b\[[0-9;]*m", "", lines[-1]))  # its estimated progress is shown too
         for sgr in ("\x1b[2m", "\x1b[9m", "\x1b[2;9m", "\x1b[9;2m"):
             self.assertNotIn(sgr, lines[-1])  # no dim nor strike
 

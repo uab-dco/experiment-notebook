@@ -274,17 +274,19 @@ def _checkbox(state: str, label: str, seconds: float | None, detail: str | None,
     return text
 
 
-def _aligned(rows: Iterable[tuple], now: float | None, scroll: bool = False, by_state: bool = False
-             ) -> rich.console.RenderableType:
+def _aligned(rows: Iterable[tuple], now: float | None, scroll: bool = False, by_state: bool = False,
+             bar_time: bool = False) -> rich.console.RenderableType:
     """Rows of checkboxes `(indent, state, label, seconds, name, detail[, remaining])` in columns: the checkbox with its
     label, the time after a clock and, if it is known, the time expected to remain after a `+` (right-aligned, so that
     the times line up), the name and the detail in gray. With `scroll`, the detail of the row that is current scrolls
     (see :class:`_AlignedRows`) if it is longer than the room that it has. With `by_state`, the name and the detail have
     the style of the checkbox of their row (bright green only for the stage that runs; the group of that stage is bold),
-    while the bar and the times keep theirs."""
+    while the bar and the times keep theirs. With `bar_time`, the time of each row is written inside its bar (see
+    :func:`_stage_bar`), in a single column, instead of after it."""
     rows = list(rows)
     with_remaining = any(len(row) > 6 and row[6] for row in rows)
-    with_bar = any(len(row) > 7 and row[7] is not None for row in rows)
+    with_bar = any(len(row) > 7 and row[7] is not None for row in rows) \
+        or (bar_time and any(row[3] is not None for row in rows))
     built = []
     # the clocks and the times that remain have their icon and sign in a column, with the figures right-aligned after it
     clock_width = max([len(format_duration(row[3])) for row in rows if row[3] is not None] + [0])
@@ -297,7 +299,8 @@ def _aligned(rows: Iterable[tuple], now: float | None, scroll: bool = False, by_
             style = "bold"  # the group of the stage that runs: the stage itself is the bright one
         box = rich.text.Text(f"{' ' * indent}{_mark(state, scroll)} {label}", style=style,
                              no_wrap=True)
-        clock = rich.text.Text(f"{CLOCK} {format_duration(seconds):>{clock_width}}" if seconds is not None else "",
+        clock = rich.text.Text("" if bar_time else
+                               f"{CLOCK} {format_duration(seconds):>{clock_width}}" if seconds is not None else "",
                                style=STAGE_TIME_STYLE, no_wrap=True)
         left_over = rich.text.Text(f"+{format_duration(remaining):>{remaining_width}}" if remaining else "", style=STAGE_TIME_STYLE,
                                    no_wrap=True)
@@ -307,9 +310,10 @@ def _aligned(rows: Iterable[tuple], now: float | None, scroll: bool = False, by_
                                    or ("bold" if state == "current" else ""), no_wrap=True)
         extra = rich.text.Text(detail or "", style=style if by_state else finished or STAGE_TIME_STYLE,
                                no_wrap=True, overflow="ellipsis")
-        built.append([box, _fraction_bar(fraction, state), clock, left_over, name_cell, extra])
+        bar = _stage_bar(fraction, seconds, state) if bar_time else _fraction_bar(fraction, state)
+        built.append([box, bar, clock, left_over, name_cell, extra])
     with_names = any(row[4].cell_len for row in built)
-    return _AlignedRows(built, [True, with_bar, True, with_remaining, with_names, True],
+    return _AlignedRows(built, [True, with_bar, not bar_time, with_remaining, with_names, True],
                         [scroll and row[1] == "current" for row in rows])
 
 
@@ -392,6 +396,30 @@ def _fraction_bar(fraction: float | None, state: str) -> rich.text.Text:
     return bar
 
 
+#: Width of the bar of a stage, which has its time inside (see :func:`_stage_bar`)
+STAGE_BAR_WIDTH = 14
+#: The characters that the time of a stage takes inside its bar (`1m35s`, `23h59m`, `1d02h`)
+STAGE_TIME_WIDTH = 5
+
+
+def _stage_bar(fraction: float | None, seconds: float | None, state: str) -> rich.text.Text:
+    """The bar of a stage in the list: `STAGE_BAR_WIDTH` characters, filled in proportion to what is stored (estimated)
+    in the color of its state, with the time that it took (or has taken so far) after a clock centered inside, like the
+    bars of the machines (or its percentage, if it has no time yet). Empty if it has neither."""
+    from .progress import labeled_bar  # pylint: disable=import-outside-toplevel
+    if fraction is None and seconds is None:
+        return rich.text.Text("")
+    fraction = 1.0 if state == "done" and fraction is None else min(1.0, max(0.0, fraction or 0.0))
+    # the time right-aligned, so that the clocks of all the bars are in the same column
+    label = f" {CLOCK} {format_duration(seconds):>{STAGE_TIME_WIDTH}} " if seconds is not None else \
+        f" {int(fraction * 100) if fraction < 0.995 else 100}% ".center(STAGE_TIME_WIDTH + 4) if fraction else ""
+    markup = labeled_bar(ConsoleReporter, STAGE_BAR_WIDTH, round(fraction * STAGE_BAR_WIDTH), label,
+                         fill_style=STAGE_STYLES.get(state) or "#c2c2c2")
+    bar = rich.text.Text.from_markup(markup)
+    bar.no_wrap, bar.overflow = True, "crop"
+    return bar
+
+
 def stage_rows(stages: Iterable[Mapping[str, Any]], now: float | None = None, live: bool = False) -> rich.text.Text:
     """The stages in order as checkboxes in one row (compacted: no times); the current one has its name."""
     row = rich.text.Text(no_wrap=True, overflow="ellipsis")
@@ -431,8 +459,10 @@ def stage_tree(stages: Iterable[Mapping[str, Any]], now: float | None = None, sc
 
     def stage_row(stage: Mapping[str, Any], indent: int) -> None:
         count = stage.get("count")
-        rows.append((indent, stage["state"], stage["label"], stage.get("seconds"), stage.get("name"),
-                     f"{count} stages" if count else stage.get("description"), None, stage.get("fraction")))
+        # a group of stages collapsed in one says how many in the column of the names, not in that of the descriptions
+        rows.append((indent, stage["state"], stage["label"], stage.get("seconds"),
+                     f"{count} stages" if count else stage.get("name"), None if count else stage.get("description"),
+                     None, stage.get("fraction")))
 
     for group, members in groups.items():
         if len(members) == 1:
@@ -440,12 +470,12 @@ def stage_tree(stages: Iterable[Mapping[str, Any]], now: float | None = None, sc
             continue
         state, seconds, fraction = _aggregate(members)
         # the group of the stage that runs has no time of its own: its stages have it
-        rows.append((0, state, group, None if state == "current" else seconds, None,
-                     f"{len(members)} stages" if state != "current" else None, None, fraction))
+        rows.append((0, state, group, None if state == "current" else seconds,
+                     f"{len(members)} stages" if state != "current" else None, None, None, fraction))
         if state == "current":
             for member in members:
                 stage_row(member, 4)
-    return _aligned(rows, now, scroll, by_state=True)
+    return _aligned(rows, now, scroll, by_state=True, bar_time=True)
 
 
 def step_rows(steps: Iterable[Mapping[str, Any]], expanded: bool = False, now: float | None = None,
