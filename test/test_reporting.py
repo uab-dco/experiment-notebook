@@ -80,7 +80,9 @@ class TestTableReporters(ReportingCase):
         self.assertIn(enb._console.reporting.Status.PREPARING, statuses)
         self.assertIn(enb._console.reporting.Status.LOADING, statuses)
         self.assertIn(enb._console.reporting.Status.SAVING, statuses)
-        self.assertEqual(ram_fraction == 0, enb._console.reporting.Status.SUBMITTING in statuses)
+        # With the local pool the dispatcher starts the rows also with a ram_fraction of 0, so that the limits that the user
+        # sets while the stage runs apply: rows are not all handed at once (only with ray)
+        self.assertNotIn(enb._console.reporting.Status.SUBMITTING, statuses)
         self.assertEqual(6, recorder.last.completed_rows)
         self.assertTrue(recorder.last.finished)
         self.assertIsNone(recorder.last.status)

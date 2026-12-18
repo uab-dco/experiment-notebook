@@ -572,7 +572,8 @@ def dispatch_within_budget(starters: Sequence[Callable[[], Any]], sizes: Sequenc
                            footprint_of: Callable[[Any], float | None] = result_footprint,
                            on_finished: Callable[[list], object] | None = None, workers: int | None = None,
                            details_of: Callable[[Any], tuple[float | None, float, bool]] = result_details,
-                           live: Callable[[], tuple[int | None, float | None]] | None = None) -> list:
+                           live: Callable[[], tuple[int | None, float | None]] | None = None,
+                           plan_memory: bool = True) -> list:
     """Start the rows `starters[i]()` (each returns a future usable with enb.parallel) in order, as many at once as
     fit in the memory, and wait until all are complete.
 
@@ -602,6 +603,10 @@ def dispatch_within_budget(starters: Sequence[Callable[[], Any]], sizes: Sequenc
     :param live: if not None, called at every step to get (`cap`, `target`), the limits that the user may change while the
       rows run (see :mod:`enb.parallel._limits`): `cap` is the most rows that run at once (None for no cap beyond `workers`)
       and `target` replaces the parameter of that name (None to keep it).
+    :param plan_memory: if False, the memory does not hold any row back (`target` is not used: the memory of the rows is
+      not limited, e.g. `memory_limit` is 0), unless `live` gives a target: from then on, the rows are planned within it.
+      The rows that need no memory still do not wait in the pool beyond a few (see `workers`), so that a CPU limit set
+      by the user applies soon.
 
     :param workers: number of rows that can be computed at the same time (the processes of the pool), or None if
       unknown. Rows started beyond that number wait in the pool, where they cannot be held back any more, so only a few
@@ -646,9 +651,11 @@ def dispatch_within_budget(starters: Sequence[Callable[[], Any]], sizes: Sequenc
     cap = None
     while completed < count:
         now = time.time()
+        planning = plan_memory
         if live is not None:
             cap, live_target = live()
             target = target if live_target is None else live_target
+            planning = planning or live_target is not None
         used = meter.used()
         # The RAM in use with no rows running (it cannot be more than what is in use now)
         baseline = min(baseline, used) if running else used
@@ -668,7 +675,7 @@ def dispatch_within_budget(starters: Sequence[Callable[[], Any]], sizes: Sequenc
                 estimate = max(estimate, live_per_row)
             ratio = model.typical_ratio(key, size) if measured else 1.0
             excess = estimate * (1.0 - ratio)
-            if running:
+            if running and planning:
                 if not measured and ramp_start is not None \
                         and unmeasured_running >= PROBING_ROWS * 2 ** min(20, int((now - ramp_start) / RAMP_SECONDS)):
                     hold = Status.MEASURING
@@ -682,7 +689,7 @@ def dispatch_within_budget(starters: Sequence[Callable[[], Any]], sizes: Sequenc
                 if meter.host_available() - (projected - used) < floor_available:
                     hold = Status.RAM_LOW
                     break
-            elif estimate > target and not warned:
+            elif planning and estimate > target and not warned:
                 warned = True
                 enb.logger.warn(f"A row is expected to need {estimate / 2 ** 30:.1f} GiB of RAM, more than the "
                                 f"{target / 2 ** 30:.1f} GiB the rows may use. It is run alone.")
@@ -699,7 +706,7 @@ def dispatch_within_budget(starters: Sequence[Callable[[], Any]], sizes: Sequenc
             next_position += 1
         if on_running is not None:
             on_running(len(running))
-        if on_calibration is not None and now - last_report >= REPORT_PERIOD:
+        if on_calibration is not None and planning and now - last_report >= REPORT_PERIOD:
             last_report = now
             planned = running_ram - _unshared_ram(running_excess, running_squares, headroom)
             on_calibration(dict(scale=planned / running_size if running_size else None, row_bytes=last_estimate,

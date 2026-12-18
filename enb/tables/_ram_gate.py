@@ -81,6 +81,8 @@ MAX_PATIENCE_SECONDS = 15.0
 TICKET_ATTRIBUTE = "_enb_ram_gate_ticket"
 RUN_ATTRIBUTE = "_enb_ram_gate_run"
 _WAITING, _RUNNING = ".wait", ".run"
+#: Environment variable with the gate folder of a node, if it is not the default one (see :func:`gate_folder`)
+GATE_FOLDER_VARIABLE = "ENB_RAM_GATE_DIR"
 
 
 class RowDeferred(Exception):
@@ -137,7 +139,11 @@ def run_token() -> str:
 
 
 def gate_folder() -> str:
-    """The folder of this node where its rows coordinate. It is not in /dev/shm, which may be what fills up."""
+    """The folder of this node where its rows coordinate. It is not in /dev/shm, which may be what fills up. The
+    environment variable GATE_FOLDER_VARIABLE of the node (of the process that starts its ray workers) replaces it, so
+    that several nodes can run in the same machine (e.g., to test a cluster) without sharing their gate."""
+    if os.environ.get(GATE_FOLDER_VARIABLE):
+        return os.environ[GATE_FOLDER_VARIABLE]
     base = "/tmp" if os.path.isdir("/tmp") else tempfile.gettempdir()
     return os.path.join(base, f"enb_ram_gate_{os.getuid()}")
 
@@ -599,7 +605,7 @@ def wait_for_rows(row_ids: Sequence, restart: Callable[[int, int, str | None], A
                 finished.append(row_id)
                 continue
             if free_cpus is None:
-                free_cpus = {node["node_id"]: node["cpus"] - node["running"]
+                free_cpus = {node["node_id"]: _usable_cpus(node) - node["running"]
                              for node in enb.parallel._ray.nodes_snapshot() or []}
             # The node with most free CPUs, other than the one where the row waited, if any has one
             target = max((node for node in free_cpus if node != deferred.node_id and free_cpus[node] >= 1),
@@ -616,6 +622,14 @@ def wait_for_rows(row_ids: Sequence, restart: Callable[[int, int, str | None], A
         if finished and on_completed is not None:
             on_completed(len(row_ids) - len(pending))
     return row_ids
+
+
+def _usable_cpus(node: dict[str, Any]) -> int:
+    """The CPUs of a node of `enb.parallel._ray.nodes_snapshot` that its rows may use: those of ray, or fewer if the user
+    set a lower CPU limit for it while the stage runs (see :mod:`enb.parallel._limits`), so that rows handed back are
+    not sent to a node that would hold them too."""
+    chosen = enb.parallel._limits.effective("cpu", node.get("name"))
+    return node["cpus"] if chosen is None else min(node["cpus"], max(1, int(chosen)))
 
 
 def _deferred(row_id: object) -> RowDeferred | None:
