@@ -213,7 +213,7 @@ class TestPanelColumns(unittest.TestCase):
                 at = line.index(label)
                 self.assertEqual(" ", line[at - 1], (label, line))
                 self.assertNotEqual(" ", line[at - 2], (label, line))
-                if label != "CPU:":  # the `%` of the CPU does not move: the number has the blanks
+                if label not in ("CPU:", "Swap:", "Disk:"):  # the `%` of these does not move: the number has the blanks
                     self.assertNotEqual(" ", line[at + len(label)], (label, line))
 
     def test_texts_of_the_speed(self):
@@ -399,8 +399,8 @@ class TestPanelColumns(unittest.TestCase):
             self.assertEqual(140, len(line))
             lines.append(line)
             figure = "-" if not swap_total else f"{swap}%"
-            self.assertIn(f" Swap:{figure} ", line)
-            self.assertIn(f" Disk:{disk}% ", line)
+            self.assertIn(f" Swap:{figure.rjust(4)} ", line)
+            self.assertIn(f" Disk:{str(disk) + chr(37):>4} ", line)
         # Every host has its bars in the same columns: the labels end in the same one (the blanks that the figure does not
         # use are before the name, so the names move by up to the blanks of the figure)
         for label in ("Jobs", "CPU", "RAM", "Swap", "Disk"):
@@ -507,7 +507,7 @@ class TestPanelColumns(unittest.TestCase):
         tracker = self.tracker(total=200, completed=50, speed=1.0)
         usage = dict(ram_total=100, ram_used=20, swap_total=100, swap_used=1, disk_total=100, disk_used=10,
                      disk_free=90, cpu=0.1, jobs=(1, 2))
-        markup = enb._console.progress.usage_bars(tracker, usage, 150, reserved={"swap": 0.1})
+        markup = enb._console.progress.usage_bars(tracker, usage, 150, reserved={"swap": 0.4})
         parts = plain(markup)
         self.assertEqual(1, parts.count("|"))
         self.assertGreater(parts.index("|"), parts.index("Swap"))
@@ -536,7 +536,7 @@ class TestPanelColumns(unittest.TestCase):
             markup = column.get_render_str(width)
         text = plain(markup)
         self.assertEqual(width, len(text))
-        for label in (" Jobs:7/12 ", " CPU: 50% ", " RAM (x1):50% ", " Swap:95% ", " Disk:10% "):
+        for label in (" Jobs:7/12 ", " CPU: 50% ", " RAM (x1):50% ", " Swap: 95% ", " Disk: 10% "):
             self.assertIn(label, text)
         self.assertIn(enb._console.progress.heat_style(0.5), markup)
         self.assertIn(enb._console.progress.heat_style(0.95), markup)
@@ -804,7 +804,7 @@ class TestNodeBlocks(unittest.TestCase):
         lines = self.lines(tracker)
         self.assertEqual(2, len(lines))
         self.assertTrue(all(len(line) == 120 for line in lines), [len(line) for line in lines])
-        for label in (" Jobs:5/8 ", " CPU: 50% ", " RAM:55% ", " Swap:0% ", " Disk:20% "):
+        for label in (" Jobs:5/8 ", " CPU: 50% ", " RAM:55% ", " Swap:  0% ", " Disk: 20% "):
             self.assertIn(label, lines[0])
         # the name of the host comes first, then the jobs bar
         name_width = tracker.host_columns(118).name_width

@@ -639,8 +639,8 @@ WIDEST_FIGURE = "100%"
 FITTED_EXTRA_WIDTH = 2
 #: Lines of the swap and disk bars at each side of their label, and the layouts (lines at each side, short names) that are
 #: tried in order when the bars of a host are in a line that may be narrow
-FITTED_PADDING = 3
-FITTED_LAYOUTS = ((FITTED_PADDING, False), (1, False), (1, True))
+FITTED_PADDING = 1
+FITTED_LAYOUTS = ((FITTED_PADDING, False), (FITTED_PADDING, True))
 #: The short names of the bars in the narrowest lines
 COMPACT_NAMES = {"swap": "Swp", "disk": "Dsk"}
 #: The bars of resources with the width of their label and some lines at each side: the RAM is the one that takes all
@@ -776,8 +776,9 @@ def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width:
         fitted = {}
         for key, label in chosen:
             if key in FITTED_RESOURCES and not label.startswith("Avg."):  # the summary has them share the line
-                # the CPU goes from 0 to 100%: its label is as wide as the widest, and does not move
-                fitted[key] = len(f" {label}:{'100' if key == 'cpu' else '99'}% ") + 2 * padding
+                # the label is as wide as the widest (0 to 100%) and does not move; a line character at each side of
+                # it, never more
+                fitted[key] = len(f" {label}:100% ") + 2 * padding
         if any(key == "jobs" for key, _ in chosen):
             # the same width whatever the count, with room for a longer name than "Jobs"
             fitted["jobs"] = tracker.jobs_bar_width() + len(dict(chosen)["jobs"]) - len("Jobs")
@@ -808,8 +809,8 @@ def usage_bars(tracker: ConsoleReporter, usage: Mapping[str, Any] | None, width:
         bar_width = widths[key] if key in widths else min(fitted[key], max(1, width - name_width))
         value = fractions[key]
         figure = figure_of(key)
-        # the figure of the CPU keeps its width (the `%` does not move, the number has the blanks): the label does not change
-        text = f" {label}:{figure} " if key == "cpu" else close_figure(f" {label}: {figure} ")
+        # the figure of the CPU, swap and disk keeps its width (the `%` does not move, the number has the blanks)
+        text = f" {label}:{figure} " if key in ("cpu", "swap", "disk") else close_figure(f" {label}: {figure} ")
         fitting = [close_figure(t) for t in preferred_labels(key) if len(close_figure(t)) <= bar_width]
         if fitting:
             text = fitting[0]
