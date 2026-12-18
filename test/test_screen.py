@@ -185,7 +185,7 @@ class TestScreen(unittest.TestCase):
             with startup.phase("Waiting for the nodes of the cluster to join (1 of 2)", section="cluster") as item:
                 text = view()
                 # in the section of the machines, where they are shown once joined; not a step of the stage
-                cluster = text[:text.index("Experiment stages")]
+                cluster = text[:text.index("Stages")]
                 self.assertIn("Waiting for the nodes of the cluster to join (1 of 2)", cluster)
                 self.assertRegex(cluster, r"ssd +building 1m05s")
                 self.assertRegex(cluster, r"hw +")

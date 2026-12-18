@@ -337,7 +337,7 @@ class TestFinalSummary(unittest.TestCase):
     def test_the_steps_are_below_the_stages_with_their_own_title_and_the_current_stage_is_dropped(self):
         text = self.box()
         self.assertNotIn("Current stage", text)
-        self.assertLess(text.index("Experiment stages"), text.index("Tables"))
+        self.assertLess(text.index("Stages"), text.index("Tables"))
         self.assertIn("Squares", text[text.index("Tables"):])
         self.assertNotIn("Tables", self.box(steps=[]))
 

@@ -198,7 +198,7 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
         self.assertTrue(reporter.panel_embedded)
         self.assertEqual(1, sum("╭─ Table: Table [test_progress.py" in line for line in lines))  # drawn once
         self.assertFalse(any("current table" in line for line in lines), lines)  # no section and no label for it
-        heading = next(position for position, line in enumerate(lines) if "Experiment stages" in line)
+        heading = next(position for position, line in enumerate(lines) if "Stages" in line)
         self.assertLess(heading, next(position for position, line in enumerate(lines) if "╭─ Table: Table [test_progress.py" in line))
         self.assertTrue(lines[-1].startswith("╰") and not any(line.startswith("╭─ Table") for line in lines), lines)
 
