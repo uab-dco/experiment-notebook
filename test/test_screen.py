@@ -23,6 +23,16 @@ import enb._console.screen as screen
 import enb._console.settings as settings
 
 
+class TestTeeFileno(unittest.TestCase):
+    def test_the_streams_of_the_screen_have_the_descriptor_of_the_real_ones(self):
+        """ray's faulthandler.enable() asks sys.stderr for its descriptor."""
+        buffer = screen.LogBuffer()
+        self.assertEqual(sys.__stderr__.fileno(), screen._Tee(buffer, "error", sys.__stderr__).fileno())
+        self.assertEqual(sys.__stdout__.fileno(), screen._Tee(buffer, "message").fileno())
+        import faulthandler
+        faulthandler.enable(file=screen._Tee(buffer, "error", sys.__stderr__), all_threads=False)
+
+
 class TestLogBuffer(unittest.TestCase):
     def test_lines_have_the_time_since_the_start_and_partial_lines_are_joined(self):
         buffer = screen.LogBuffer(started=100.0)

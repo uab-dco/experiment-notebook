@@ -219,8 +219,9 @@ class ScreenLog(reporting.Reporter):
 class _Tee:
     """Stand-in of the standard output and error while the screen is used: what is written goes to the log area."""
 
-    def __init__(self, buffer: LogBuffer, level: str) -> None:
+    def __init__(self, buffer: LogBuffer, level: str, original: object = None) -> None:
         self.buffer, self.level = buffer, level
+        self.original = original
         self.encoding, self.errors = "utf-8", "replace"
         #: Marks the stream as the terminal of the process (see :func:`enb._console.reporting.foreign_file`)
         self.enb_standard = True
@@ -237,7 +238,11 @@ class _Tee:
         return False
 
     def fileno(self) -> int:
-        raise OSError("the screen has no file descriptor")
+        """The descriptor of the real stream, for what needs one (e.g. ray's faulthandler.enable()): what is written to
+        it directly goes to the terminal, not to the log area."""
+        original = self.original if self.original is not None else (sys.__stderr__ if self.level == "error"
+                                                                    else sys.__stdout__)
+        return original.fileno()
 
 
 class KeyReader(threading.Thread):
@@ -454,7 +459,7 @@ class Screen:
                 reporting.Reporters.log.remove(reporting.Reporters.console_log)
             reporting.Reporters.log.append(ScreenLog(self.buffer))
             if capture:
-                sys.stdout, sys.stderr = _Tee(self.buffer, "message"), _Tee(self.buffer, "error")
+                sys.stdout, sys.stderr = _Tee(self.buffer, "message", sys.__stdout__), _Tee(self.buffer, "error", sys.__stderr__)
             self.live = rich.live.Live(_ScreenView(self), console=self.console, screen=True, auto_refresh=True,
                                        refresh_per_second=REFRESH_PER_SECOND, redirect_stdout=False,
                                        redirect_stderr=False, vertical_overflow="crop")
