@@ -729,21 +729,21 @@ class TestWorkerBlocks(unittest.TestCase):
         return re.sub(r"\[/?[^\]]*\]", "", markup)
 
     def test_filled_the_running_and_the_allowed_and_outlined_the_limited_out(self):
-        self.assertEqual("■■■■□□□□", self.blocks(2, 4, 8))
+        self.assertEqual("■■□□□□□□", self.blocks(2, 4, 8))
         self.assertEqual("■■■▣■□", self.blocks(3, 5, 6, waiting=1))
         self.assertEqual("■■■■", self.blocks(4, 4, 4))
         self.assertEqual("□□□□", self.blocks(0, 0, 4))
 
-    def test_the_running_are_green_the_allowed_are_purple_and_the_limited_out_are_a_dim_outline(self):
+    def test_the_running_are_green_the_allowed_are_a_green_outline_and_the_limited_out_are_a_dim_outline(self):
         markup = enb._console.progress.worker_blocks(new_box(3), 1, 2, 3)
-        self.assertEqual("[#3fb950]■[/#3fb950][#9b5ccb]■[/#9b5ccb][dim]□[/dim]", markup)
+        self.assertEqual("[#3fb950]■[/#3fb950][#3fb950]□[/#3fb950][dim]□[/dim]", markup)
 
     def test_when_not_all_the_cpus_fit_the_last_displayable_ones_are_dots(self):
         import re  # pylint: disable=import-outside-toplevel
         plain_blocks = lambda *args, **kwargs: re.sub(r"\[/?[^\]]*\]", "", enb._console.progress.worker_blocks(
             new_box(3), *args, **kwargs))
         self.assertEqual("■■■■■■■···", plain_blocks(8, 20, 32, limit=10))
-        self.assertEqual("■■■■■■■■■■", plain_blocks(4, 10, 10, limit=10))  # they fit (idle ones are filled too): nothing is cut
+        self.assertEqual("■■■■□□□□□□", plain_blocks(4, 10, 10, limit=10))  # they fit (idle ones are outlined): nothing is cut
         self.assertEqual("···", plain_blocks(8, 20, 32, limit=3))
 
     def test_with_groups_of_cpus_a_character_is_as_high_as_the_share_running(self):
