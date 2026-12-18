@@ -539,7 +539,7 @@ def labeled_bar(tracker: ConsoleReporter, width: int, filled: int, label: str, f
     centered in it (e.g. ' 24/36 ' or ' 34% '). The letters of the label follow the bar: they have the color of the
     fill where they are over the filled part and the color of the text labels where they are over the track.
     The last `reserved` characters are a part that may not be used (e.g., the RAM above the limit of the rows): where
-    not filled, it is a faint dotted line, and a `|` marks where it begins, in its exact position, replacing what is there (the label too),
+    not filled, it is a faint dotted line, and a `|` marks where it begins, in its exact position, replacing what is there (but not the label: it is drawn next to it then),
     or the whole bar is reserved (then it is the bar where the limit falls that has the mark, and only that one).
     The first `stored` characters of the filled part are a dotted line (the rows that were loaded from persistence).
     `mark` is the position of a `|` (e.g., where the next save of the results is expected), unless it is over the label
@@ -550,6 +550,11 @@ def labeled_bar(tracker: ConsoleReporter, width: int, filled: int, label: str, f
     label = label[:width]
     label_start = (width - max(len(label), min(block, width))) // 2
     limit = width - max(0, min(width, reserved))
+    # the mark of the limit never covers the label: if it falls on it, it is drawn next to it, on the side that is nearer
+    mark_at = limit
+    if label and label_start <= limit < label_start + len(label):
+        after = label_start + len(label)
+        mark_at = label_start - 1 if (limit - label_start < len(label) / 2 or after >= width) and label_start > 0 else after
     bar_str = ""
     for position in range(width):
         in_label = label_start <= position < label_start + len(label)
@@ -560,7 +565,7 @@ def labeled_bar(tracker: ConsoleReporter, width: int, filled: int, label: str, f
         else:
             style, char = (tracker.style_text_label, label[position - label_start]) if in_label \
                 else (tracker.style_bar_track, "─")
-        if position == limit and limit > 0 and (not blink or limit_mark_visible()):
+        if position == mark_at and limit > 0 and mark_at < width and (not blink or limit_mark_visible()):
             style, char = tracker.style_bar_reserved_mark, "|"
         elif position == mark and not in_label:
             style, char = tracker.style_bar_save_mark, "|"
@@ -985,6 +990,8 @@ EMBEDDED_MIN_WIDTH = 72
 #: figure of the percentage centered inside
 MACHINE_BARS = (("cpu", "CPU"), ("ram", "RAM"), ("swap", "Swap"), ("disk", "Disk"))
 #: Width of the bars of the CPU, swap and disk (the memory takes what the others leave, at least `MACHINE_MEM_MIN_WIDTH`)
+#: What joins the RAM and the swap bars of a machine (the other bars are separated by a blank)
+RAM_SWAP_JOINT = "+"
 MACHINE_BAR_WIDTH = 10
 MACHINE_MEM_MIN_WIDTH = 10
 #: The least that the blocks of the CPUs take, and what replaces the last ones if not all of them fit
@@ -1087,9 +1094,14 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
                                                   limit=blocks, mark=left_out > 0)
             workers += " " * max(0, blocks - rich.text.Text.from_markup(workers).cell_len + label_width + 1)
             fractions, reserved = fractions_of(machine["usage"]), machine["reserved"] or {}
-            parts = [machine_bar(reporter, widths[key], fractions[key], key, reserved.get(key) or 0.0)
-                     for key in keys if widths[key] > 0]
-            return " ".join([workers + " "] + parts) if parts else workers
+            shown = [key for key in keys if widths[key] > 0]
+            parts = [machine_bar(reporter, widths[key], fractions[key], key, reserved.get(key) or 0.0) for key in shown]
+            if not parts:
+                return workers
+            out = workers + " " + parts[0]
+            for key, part in zip(shown[1:], parts[1:]):  # the swap goes after the RAM that it adds to: a `+` joins them
+                out += (RAM_SWAP_JOINT if key == "swap" and "ram" in shown else " ") + part
+            return out
         return bars
 
     def header(width: int) -> str:

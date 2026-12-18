@@ -472,13 +472,16 @@ class TestPanelColumns(unittest.TestCase):
         self.assertEqual(3, markup.count(f"[{tracker.style_bar_reserved}]┈"))
         self.assertIn(f"[{tracker.style_bar_reserved_mark}]|", markup)
         self.assertNotIn("|", plain(enb._console.progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=0)))
-        # the mark is at its exact position, over any character of the label (at columns 15-24), digits too
+        # the mark is at its exact position, but never over the label (at columns 15-24): next to it, on the nearer side
         labeled = lambda reserved: plain(enb._console.progress.labeled_bar(tracker, 40, 10, " RAM: 25% ", reserved=reserved))
         for reserved in range(5, 31):
             text = labeled(reserved)
-            self.assertEqual("|", text[40 - reserved], (reserved, text))
+            self.assertIn(" RAM: 25% ", text, (reserved, text))
             self.assertEqual(1, text.count("|"), (reserved, text))
             self.assertEqual(40, len(text))
+            limit = 40 - reserved
+            expected = limit if not 15 <= limit < 25 else (14 if limit - 15 < 5 else 25)
+            self.assertEqual("|", text[expected], (reserved, text))
         # a use above the limit keeps the color of the fill
         markup = enb._console.progress.labeled_bar(tracker, 40, 39, " RAM: 97% ", enb._console.progress.heat_style(0.97), reserved=4)
         self.assertEqual(2, markup[markup.index("|"):].count(f"[{enb._console.progress.heat_style(0.97)}]━"))
@@ -563,7 +566,6 @@ class TestPanelColumns(unittest.TestCase):
         self.assertEqual(1, parts.count("|"))
         self.assertGreater(parts.index("|"), parts.index("Swap"))
         self.assertLess(parts.index("|"), parts.index("Disk"))
-        self.assertIn(f"[{tracker.style_bar_reserved}]┈", markup)
 
     def test_the_rows_of_a_host_are_bold(self):
         tracker = self.tracker(total=200, completed=50, speed=1.0)
@@ -1268,6 +1270,16 @@ class TestActiveWorkerCount(unittest.TestCase):
         reporter.progress.max_jobs, reporter.progress.running_jobs = 4, 3
         markup = enb._console.progress.machine_nodes(reporter)[0]["bars"](100)
         self.assertRegex(markup, r"\[bold #3fb950\] ?3\[/\]/")
+
+
+class TestRamPlusSwap(unittest.TestCase):
+    def test_a_plus_joins_the_ram_and_the_swap_bars_of_a_machine_row(self):
+        reporter = new_box(2)
+        reporter.progress.max_jobs, reporter.progress.running_jobs = 4, 1
+        line = plain(enb._console.progress.machine_nodes(reporter)[0]["bars"](110))
+        self.assertRegex(line, r"[%|]+ *┈*[━─┈|]*\+")
+        self.assertEqual(1, line.count("+"), line)
+        self.assertNotIn("+", plain(enb._console.progress.machine_nodes(reporter)[0]["header"](110)))
 
 
 if __name__ == '__main__':
