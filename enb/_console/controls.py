@@ -84,7 +84,7 @@ def open_editor(kind: str, machines: list[dict] | None = None) -> None:
         import socket  # pylint: disable=import-outside-toplevel
         import os  # pylint: disable=import-outside-toplevel
         machines = [dict(name=socket.gethostname(), cpus=os.cpu_count(), total_cpus=os.cpu_count())]
-    biggest = max([int(m.get("total_cpus") or m.get("cpus") or 1) for m in machines])
+    biggest = max([int(m.get("usable_cpus") or m.get("total_cpus") or m.get("cpus") or 1) for m in machines])
     targets = []
     if kind == "cpu":
         everywhere = limits.get("cpu")
@@ -92,7 +92,7 @@ def open_editor(kind: str, machines: list[dict] | None = None) -> None:
                             current=biggest if everywhere is None else everywhere))
         for machine in machines:
             own = limits.get("cpu", machine["name"])
-            maximum = int(machine.get("total_cpus") or machine.get("cpus") or 1)
+            maximum = int(machine.get("usable_cpus") or machine.get("total_cpus") or machine.get("cpus") or 1)
             allowed = machine.get("cpus") or maximum
             targets.append(dict(name=machine["name"], node=machine["name"], maximum=maximum,
                                 current=own if own is not None else min(allowed, everywhere or allowed)))

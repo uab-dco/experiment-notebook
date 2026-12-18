@@ -944,7 +944,8 @@ class _Readings:
 
 
 def system_usage(project_root: str | None = None, now: float | None = None) -> dict[str, int | None]:
-    """Return a dict with the use of the memory and the disk, read at most once per _USAGE_CACHE_SECONDS: ram_total,
+    """Return a dict with the use of the memory and the disk, read at most once per _USAGE_CACHE_SECONDS: cpu_count (the CPUs of the machine, whatever
+    limit its workers have), ram_total,
     ram_used (total minus available), swap_total, swap_used (bytes) of the machine (inside a container, the
     host's: /proc/meminfo is not virtualized) and disk_total, disk_used, disk_free (bytes) of the file system of the
     project root. Values that cannot be read are None."""
@@ -952,7 +953,7 @@ def system_usage(project_root: str | None = None, now: float | None = None) -> d
     if _Readings.usage["value"] is not None and now - _Readings.usage["time"] < _USAGE_CACHE_SECONDS:
         return _Readings.usage["value"]
     usage = dict(ram_total=None, ram_used=None, swap_total=None, swap_used=None,
-                 disk_total=None, disk_used=None, disk_free=None)
+                 disk_total=None, disk_used=None, disk_free=None, cpu_count=os.cpu_count())
     try:
         import psutil  # pylint: disable=import-outside-toplevel
         memory, swap = psutil.virtual_memory(), psutil.swap_memory()

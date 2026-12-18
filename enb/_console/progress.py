@@ -1075,7 +1075,11 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
     if progress.nodes:
         machines = [dict(name=node["name"], head=node.get("head"), cpus=node.get("cpus"), state=node.get("state"),
                          running=max(0, (node.get("running") or 0) - (node.get("waiting") or 0)),
-                         waiting=node.get("waiting") or 0, total_cpus=node.get("total_cpus") or node.get("cpus"),
+                         waiting=node.get("waiting") or 0,
+                         # the CPUs of the machine (blocks left out by the limit are shown too), not only those of ray
+                         total_cpus=max(node.get("total_cpus") or 0, (node.get("usage") or {}).get("cpu_count") or 0,
+                                        node.get("cpus") or 0) or None,
+                         usable_cpus=node.get("cpus"),
                          usage=dict(node.get("usage") or {}, cpu=node.get("cpu")), reserved=node.get("reserved"),
                          ram_scale=None) for node in progress.nodes]
     else:
@@ -1087,8 +1091,8 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
 
     for machine in machines:  # the limits that the user set while the stage runs (see enb.parallel._limits)
         chosen = enb.parallel._limits.effective("cpu", machine["name"])
-        if chosen is not None:
-            machine["cpus"] = max(1, min(int(chosen), machine["total_cpus"] or int(chosen)))
+        if chosen is not None:  # at most the CPUs that the workers of the machine have (those of ray with a cluster)
+            machine["cpus"] = max(1, min(int(chosen), machine.get("usable_cpus") or machine["total_cpus"] or int(chosen)))
         memory = enb.parallel._limits.effective("memory", machine["name"])
         if memory is not None:
             usage = machine["usage"] or {}

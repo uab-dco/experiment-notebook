@@ -1369,5 +1369,28 @@ class TestColumnLabelsOverTheirFigures(unittest.TestCase):
                 self.assertLessEqual(abs(workers - (blocks.start() + blocks.end()) / 2), 3.0, (header, bars))
 
 
+class TestBlocksOfAllTheCpus(unittest.TestCase):
+    def test_the_workers_are_the_cpus_of_ray_and_the_blocks_are_those_of_the_machine(self):
+        reporter = new_box(10)
+        reporter.progress.nodes = [dict(name="node-a", head=False, cpus=8, running=3, state="joined", cpu=0.2,
+                                        usage=dict(cpu_count=32, ram_used=1, ram_total=10, swap_used=0, swap_total=0,
+                                                   disk_used=1, disk_total=10))]
+        node = enb._console.progress.machine_nodes(reporter)[0]
+        self.assertEqual(32, node["total_cpus"])
+        self.assertEqual(8, node["cpus"])
+        self.assertRegex(plain(node["bars"](100)), r"^3/5/24 ■{3}□{5}\|□{24} ")  # 8 workers at most, 24 CPUs left out
+        limits = enb.parallel._limits.Limits
+        saved = (limits.cpu, limits.memory, dict(limits.nodes))
+        self.addCleanup(lambda: (setattr(limits, "cpu", saved[0]), setattr(limits, "memory", saved[1]),
+                                 limits.nodes.clear(), limits.nodes.update(saved[2])))
+        limits.cpu, limits.memory = None, None
+        limits.nodes.clear()
+        enb.parallel._limits.set_limit("cpu", 4)
+        node = enb._console.progress.machine_nodes(reporter)[0]
+        self.assertRegex(plain(node["bars"](100)), r"^3/1/28 ")
+        enb.parallel._limits.set_limit("cpu", 20)  # not over the CPUs that ray gave the workers of the machine
+        self.assertEqual(8, enb._console.progress.machine_nodes(reporter)[0]["cpus"])
+
+
 if __name__ == '__main__':
     unittest.main()
