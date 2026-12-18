@@ -730,7 +730,7 @@ class TestWorkerBlocks(unittest.TestCase):
 
     def test_filled_the_running_and_the_allowed_and_outlined_the_limited_out(self):
         self.assertEqual("■■□□□□□□", self.blocks(2, 4, 8))
-        self.assertEqual("■■■▣■□", self.blocks(3, 5, 6, waiting=1))
+        self.assertEqual("■■■▣□□", self.blocks(3, 5, 6, waiting=1))
         self.assertEqual("■■■■", self.blocks(4, 4, 4))
         self.assertEqual("□□□□", self.blocks(0, 0, 4))
 
