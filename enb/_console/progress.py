@@ -402,8 +402,12 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
                 break
         name_width = max(shortest, min(longest, room))
         # The bar of the rows, above, starts where the first bar of these lines does (see _RowProgressColumn)
-        rows_text_width = len("Rows: /") + 2 * len(str(progress.row_count))
-        name_width = max(name_width, rows_text_width - (figure_width + 1 if figure_width else 0))
+        needed = len("Rows: ") + len(str(progress.row_count))  # `Rows:` and the total, right-aligned with the names
+        if figure_width and self.shows_host_names() and needed <= max(name_width, room):
+            name_width = max(name_width, needed)
+        else:  # no room for that: `Rows: 14/80`, over the names and the rows of the hosts together
+            rows_text_width = len("Rows: /") + 2 * len(str(progress.row_count))
+            name_width = max(name_width, rows_text_width - (figure_width + 1 if figure_width else 0))
         return HostColumns(name_width, figure_width, figures, cohort_width, cohorts)
 
     def speed_width(self) -> int:
@@ -1239,6 +1243,18 @@ class _RowProgressColumn(_ProgressTextColumn):
         # speed of the whole computation starts where it does (and the bar of the rows, where their bars do). Without
         # the speed, with a single host, the first bar of its line is under the rows
         speed = tracker.speed_markup()
+        columns = tracker.host_columns() if tracker.shows_host_names() else None
+        if columns is not None and columns.figure_width and columns.name_width >= len("Rows: ") + len(total):
+            # With the lines of the hosts below: the total right-aligned with their names (where the cohorts and the
+            # rows that each computed are after them) and the rows done so far right-aligned with the sum of their rows
+            done = self.row_task.completed
+            label_width = columns.name_width - len(total)
+            label = f"[{tracker.style_text_label}]{'Rows:':<{label_width}}[/{tracker.style_text_label}]" \
+                if label_width >= len("Rows:") else f"[{tracker.style_text_label}]{'Rows:'[:max(0, label_width)]}[/]"
+            return (label + f"[{tracker.style_text_total}]{total}[/{tracker.style_text_total}]"
+                    + " " * (columns.cohort_width + 1 if columns.cohort_width else 0)
+                    + f" [{tracker.style_text_completed}]{done:>{columns.figure_width}}[/{tracker.style_text_completed}]"
+                    + (f" {speed}" if speed else ""))
         width = tracker.host_columns().width if speed or tracker.shows_host_names() else tracker.jobs_bar_width()
         padding = " " * max(0, width - len(f"Rows: {completed}/{total}"))
         return (f"[{tracker.style_text_label}]Rows[/{tracker.style_text_label}]"

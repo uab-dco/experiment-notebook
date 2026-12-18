@@ -1090,7 +1090,7 @@ class TestRowsByNode(unittest.TestCase):
         self.assertEqual(3, len(lines), lines)
         self.assertRegex(lines[0], r"^ *host-a 100 \(25%\) +( *\S+ rows/s +)?[━─]")
         self.assertRegex(lines[1], r"^ *node-b 250 \(62%\) +( *\S+ rows/s +)?[━─]")
-        self.assertRegex(lines[2], r"^  node-c +50 \(12%\) \| 1 failed ( *\S+ rows/s +)?[━─]")
+        self.assertRegex(lines[2], r"^ +node-c +50 \(12%\) \| 1 failed ( *\S+ rows/s +)?[━─]")
         self.assertTrue(all("Avg. Jobs" in line and "Peak RAM" in line and "Rows" not in line for line in lines), lines)
         self.assertEqual(1, len({line.index("Avg. Jobs") for line in lines}), lines)
         # in a narrower box the share is left out, so that all the bars fit
@@ -1390,6 +1390,20 @@ class TestBlocksOfAllTheCpus(unittest.TestCase):
         self.assertRegex(plain(node["bars"](100)), r"^3/1/28 ")
         enb.parallel._limits.set_limit("cpu", 20)  # not over the CPUs that ray gave the workers of the machine
         self.assertEqual(8, enb._console.progress.machine_nodes(reporter)[0]["cpus"])
+
+
+class TestRowsLineOverTheHosts(TestRowsByNode):
+    def test_the_total_is_over_the_names_and_the_rows_done_over_the_rows_of_the_hosts(self):
+        tracker = self.box()
+        tracker.row_task = types.SimpleNamespace(completed=401, total=800, speed=1.0, finished=False,
+                                                 time_remaining=None, elapsed=1)
+        columns = tracker.host_columns(120)
+        self.assertGreater(columns.figure_width, 0)
+        top = plain(enb._console.progress._RowProgressColumn(tracker).get_render_str())
+        self.assertTrue(top.startswith("Rows:"), top)
+        self.assertEqual(columns.name_width, top.index("800") + 3)  # right-aligned with the names
+        self.assertEqual(columns.width, top.index("401") + 3)  # right-aligned with the rows of the hosts
+        self.assertNotIn("/", top.split("rows/s")[0])
 
 
 if __name__ == '__main__':
