@@ -234,10 +234,12 @@ class TestScreen(unittest.TestCase):
         shown = console.file.getvalue()
         self.assertEqual(30, len(shown.splitlines()))
         self.assertEqual(["F5", "F6", "F7"], [key for key, _ in screen.controls.shortcuts()])
-        before = screen.controls.Controls.speed_resolution
+        before = screen.controls.Controls.speed_span
         scr.on_key("f7")
-        self.assertNotEqual(before, screen.controls.Controls.speed_resolution)
-        self.addCleanup(setattr, screen.controls.Controls, "speed_resolution", before)
+        self.assertNotEqual(before, screen.controls.Controls.speed_span)
+        self.assertEqual(["1m", "10m", "1h", "12h", "1d"], [screen.controls.span_text(s) for s in (60, 600, 3600, 43200, 86400)])
+        self.assertEqual("90s", screen.controls.span_text(90))
+        self.addCleanup(setattr, screen.controls.Controls, "speed_span", before)
 
     def test_the_reporter_of_a_table_uses_the_screen_only_where_it_is_wanted(self):
         self.assertFalse(screen.Screen.wanted())  # not under enb run, and not a terminal

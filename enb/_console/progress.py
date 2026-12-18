@@ -393,7 +393,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
     def speed_markup(self, name: str | None = None, line_width: int | None = None, first: bool = False) -> str | None:
         """Markup of the speed column (see `speed_cell`) of the line of the host `name`, or of the whole computation if
         `name` is None. All the plots are on the scale of the fastest moment of the whole computation, and each character
-        of them is the same time (see :mod:`enb._console.controls`). None if the box is too narrow for the speed. With the box
+        of them is the same time (the round time of the plot over its width, see :mod:`enb._console.controls`). None if the box is too narrow for the speed. With the box
         above and several hosts, the whole computation has only the text of its speed and the line of each host
         (`line_width` characters wide) the plot of its speed in all the width that its name, rows and speed text leave.
         With `first`, the time that the plot spans is written after it (only in one line)."""
@@ -408,13 +408,14 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         if per_host and line_width:
             width = max(SPEED_TEXT_WIDTH, line_width - self.host_columns(line_width).width - 1)
         points = max(SPEED_PLOT_WIDTH, width - SPEED_TEXT_WIDTH - 1 - SPEED_SCALE_SLOT)
-        resolution = controls.speed_resolution()
+        span = controls.speed_span()
+        resolution = span / points  # each character is the same time, over all the experiment
         total = progress.speed_history(points, resolution)
         if name is None:
             speed, history = progress.speed, total
         else:
             speed, history = progress.host_speed(name), progress.host_speed_history(name, points, resolution)
-        scale = format_duration(points * resolution) if first or name is None else ""
+        scale = controls.span_text(span) if first or name is None else ""
         return speed_cell(self, speed, history, max(max(total, default=0), max(history, default=0)), width,
                           plot_after=bool(per_host and line_width), scale=scale)
 
@@ -1073,7 +1074,7 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
             cpus = machine["cpus"] or 0
             total = max(cpus, machine["total_cpus"] or 0)
             idle, left_out = max(0, cpus - machine["running"]), max(0, total - cpus)
-            label = (f"[{BLOCK_USED_STYLE}]{machine['running']:>{digits}}[/{BLOCK_USED_STYLE}]/"
+            label = (f"[bold {BLOCK_USED_STYLE}]{machine['running']:>{digits}}[/]/"
                      f"[{BLOCK_ALLOWED_STYLE}]{idle:>{digits}}[/{BLOCK_ALLOWED_STYLE}]/"
                      f"[{BLOCK_LIMITED_STYLE}]{left_out:>{left_digits}}[/{BLOCK_LIMITED_STYLE}]")
             blocks, keys, widths = machine_columns(width, label_width, most + 1)  # + the mark of the limit

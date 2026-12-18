@@ -8,28 +8,36 @@ from __future__ import annotations
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/12/18"
 
-#: The seconds that a character of the plots of the speed stands for, to choose from: the plot has the same scale all the
-#: experiment, begins with one character and grows to the left up to the width that it has, then shows the last part
-SPEED_RESOLUTIONS = (1.0, 5.0, 10.0, 30.0, 60.0, 300.0, 900.0, 3600.0)
-DEFAULT_SPEED_RESOLUTION = 10.0
+#: The time that the whole width of the plots of the speed stands for (seconds), to choose from: round times, so that the
+#: scale written after the plot is easy to read. The plot has the same scale all the experiment (each character is that time
+#: over its width), begins with one character and grows to the left up to the width that it has, then shows the last part
+SPEED_SPANS = (60.0, 300.0, 600.0, 900.0, 1800.0, 3600.0, 3 * 3600.0, 6 * 3600.0, 12 * 3600.0, 86400.0)
+DEFAULT_SPEED_SPAN = 600.0
 
 
 class Controls:
     """The values that the keys change."""
-    speed_resolution = DEFAULT_SPEED_RESOLUTION
+    speed_span = DEFAULT_SPEED_SPAN
 
 
-def speed_resolution() -> float:
-    """Seconds that a character of the plots of the speed stands for."""
-    return Controls.speed_resolution
+def speed_span() -> float:
+    """Seconds that the whole plots of the speed stand for."""
+    return Controls.speed_span
 
 
-def next_speed_resolution() -> float:
-    """Change the resolution of the plots to the next of `SPEED_RESOLUTIONS` (the first one after the last) and return it."""
-    options = SPEED_RESOLUTIONS
-    position = next((index for index, value in enumerate(options) if value > Controls.speed_resolution), 0)
-    Controls.speed_resolution = options[position]
-    return Controls.speed_resolution
+def next_speed_span() -> float:
+    """Change the time of the plots to the next of `SPEED_SPANS` (the first one after the last) and return it."""
+    position = next((index for index, value in enumerate(SPEED_SPANS) if value > Controls.speed_span), 0)
+    Controls.speed_span = SPEED_SPANS[position]
+    return Controls.speed_span
+
+
+def span_text(seconds: float) -> str:
+    """A round time as the scale of the plots writes it: `1m`, `10m`, `1h`, `12h`, `1d`."""
+    for unit, size in (("d", 86400), ("h", 3600), ("m", 60)):
+        if seconds >= size and seconds % size == 0:
+            return f"{int(seconds // size)}{unit}"
+    return f"{seconds:g}s"
 
 
 #: The keys of the controls, from F5 on: the CPU limit, the memory limit and the time that each character of the plots of the
@@ -195,6 +203,6 @@ def handle_key(name: str) -> bool:
             close_editor(False)
         return True  # while it is open, the editor takes all the keys
     if name == SPEED_SCALE_KEY:
-        next_speed_resolution()
+        next_speed_span()
         return True
     return False

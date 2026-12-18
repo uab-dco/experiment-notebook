@@ -410,5 +410,16 @@ class TestStagesAtFullWidth(unittest.TestCase):
         self.assertGreater(header, max(position for position, line in enumerate(lines) if "until the end" in line))
 
 
+class TestRunTime(unittest.TestCase):
+    def test_the_time_of_the_whole_run_is_at_the_right_end_of_the_top_border(self):
+        data = dict(kind="startup", settings=settings_data(), nodes=[], run_seconds=95.0, project_path="/p")
+        first = boxes.box_text(data, width=60).splitlines()[0]
+        self.assertTrue(first.startswith("╭─ enb @ /p "), first)
+        self.assertTrue(first.endswith(" ⏱ 1m35s ─╮"), first)
+        self.assertEqual(60, len(first))
+        narrow = boxes.box_text(data, width=16).splitlines()[0]
+        self.assertNotIn("⏱", narrow)  # it does not fit next to the title
+
+
 if __name__ == "__main__":
     unittest.main()

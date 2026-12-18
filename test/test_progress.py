@@ -223,7 +223,7 @@ class TestPanelColumns(unittest.TestCase):
         self.assertEqual(" " * 11, line[:11])  # what is before the computation is blank, the data is at the right
         import io  # pylint: disable=import-outside-toplevel
         tracker.console = rich.console.Console(width=140, file=io.StringIO(), force_terminal=False)
-        self.assertIn("2m20s", plain(tracker.speed_markup(first=True)))  # the time that the plot spans, only in one line
+        self.assertIn(" 10m", plain(tracker.speed_markup(first=True)))  # the (round) time that the plot spans, only in one line
 
     def test_the_part_loaded_from_persistence_is_a_dotted_line(self):
         tracker = self.tracker(total=200, completed=100, speed=None)
@@ -1260,6 +1260,14 @@ class TestNodesThread(unittest.TestCase):
         sample = enb._console.reporting.node_sample()
         self.assertEqual({"cpu", "usage", "waiting"}, set(sample))
         self.assertIn("ram_total", sample["usage"])
+
+
+class TestActiveWorkerCount(unittest.TestCase):
+    def test_the_count_of_running_workers_in_the_machine_row_is_bold(self):
+        reporter = new_box(2)
+        reporter.progress.max_jobs, reporter.progress.running_jobs = 4, 3
+        markup = enb._console.progress.machine_nodes(reporter)[0]["bars"](100)
+        self.assertRegex(markup, r"\[bold #3fb950\] ?3\[/\]/")
 
 
 if __name__ == '__main__':

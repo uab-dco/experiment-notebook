@@ -65,23 +65,33 @@ class Box:
     their titles, written underlined (a section with no text in its title has none), not by lines."""
 
     def __init__(self, sections: Sequence[tuple[rich.text.Text, rich.console.RenderableType]],
-                 title: rich.text.Text | None = None) -> None:
+                 title: rich.text.Text | None = None, right_title: rich.text.Text | None = None) -> None:
         self.sections = sections
         self.title = title
+        #: What is written at the right end of the top border, if anything (e.g., the time of the whole run)
+        self.right_title = right_title
 
     @staticmethod
     def _edge(console: rich.console.Console, width: int, border: rich.style.Style, left: str, title: rich.text.Text,
-              right: str) -> rich.console.RenderResult:
-        """A line of the border, with `title` after its left corner."""
+              right: str, right_title: rich.text.Text | None = None) -> rich.console.RenderResult:
+        """A line of the border, with `title` after its left corner and, if it fits, `right_title` before the right one."""
         title = title.copy()
-        title.truncate(max(1, width - 6), overflow="ellipsis")
+        extra = right_title.cell_len + 3 if right_title is not None and right_title.plain else 0
+        if extra and width - 6 - extra < title.cell_len + 1:  # it does not fit next to the title
+            extra, right_title = 0, None
+        title.truncate(max(1, width - 6 - extra), overflow="ellipsis")
         if not title.plain:
             yield rich.segment.Segment(f"{left}{'─' * max(0, width - 2)}{right}", border)
             yield rich.segment.Segment.line()
             return
         yield rich.segment.Segment(f"{left}─ ", border)
         yield from title.render(console, end="")
-        yield rich.segment.Segment(f" {'─' * max(0, width - 5 - title.cell_len)}{right}", border)
+        if extra:
+            yield rich.segment.Segment(f" {'─' * max(0, width - 8 - title.cell_len - right_title.cell_len)} ", border)
+            yield from right_title.render(console, end="")
+            yield rich.segment.Segment(f" ─{right}", border)
+        else:
+            yield rich.segment.Segment(f" {'─' * max(0, width - 5 - title.cell_len)}{right}", border)
         yield rich.segment.Segment.line()
 
     def __rich_console__(self, console: rich.console.Console,
@@ -91,7 +101,7 @@ class Box:
         inner_options = console_options.update_width(max(1, width - 4))
         sections = self.sections
         if self.title is not None:
-            yield from self._edge(console, width, border, "╭", self.title, "╮")
+            yield from self._edge(console, width, border, "╭", self.title, "╮", self.right_title)
         for position, (title, body) in enumerate(sections):
             if self.title is None:
                 yield from self._edge(console, width, border, "├" if position else "╭", title, "┤" if position else "╮")
@@ -665,7 +675,14 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
             sections.append((_heading("Experiment stages"), rich.console.Group(*rows)))
     elif data.get("steps"):  # a script that is not a stage of a project: the steps and the table
         sections.append((_heading("Steps"), step_rows(data["steps"], bool(data.get("expanded")), scroll=bool(data.get("scroll")))))
-    return Box(sections, title=title)
+    seconds = data.get("run_seconds")
+    if seconds is None:
+        from . import plan  # pylint: disable=import-outside-toplevel
+        started = plan.run_started()
+        seconds = None if started is None else max(0.0, time.time() - started)
+    # the time of the whole run, at the right end of the top border
+    total = None if seconds is None else rich.text.Text(f"⏱ {format_duration(seconds)}", style=STAGE_TIME_STYLE)
+    return Box(sections, title=title, right_title=total)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
