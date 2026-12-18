@@ -467,8 +467,8 @@ NODE_DOT_STYLES = {"joined": "#3fb950", "connecting": "#3f7fff", "building": "#3
                    "down": "#ff9f1c", "error": "#b3261e"}
 
 
-#: The dot of the machine that runs the stage (larger) and of the others (smaller)
-HEAD_DOT, NODE_DOT = "●", "•"
+#: The mark of the machine that runs the stage (a square) and the dot of the others (a larger dot)
+HEAD_DOT, NODE_DOT = "■", "●"
 
 
 def _has_bars(node: Mapping[str, Any]) -> bool:

@@ -164,7 +164,7 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
     def test_the_resources_are_in_the_line_of_each_machine_and_not_in_the_progress_box(self):
         reporter, lines = self.draw()
         text = "\n".join(lines)
-        machines = [line for line in lines if "● " in line or "• " in line]
+        machines = [line for line in lines if "■ " in line or "● " in line]
         self.assertEqual(2, len(machines), text)
         for line in machines:
             self.assertGreaterEqual(line.count("%"), 3)  # the percentages are inside the bars
@@ -209,7 +209,7 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
 
     def test_a_single_machine_has_its_resources_above_too(self):
         reporter, lines = self.draw(nodes=1)
-        self.assertTrue(any("● " in line and "%" in line for line in lines), lines)
+        self.assertTrue(any("■ " in line and "%" in line for line in lines), lines)
         self.assertTrue(any(all(label in line for label in ("node", "workers", "cpu", "mem", "swap", "disk"))
                             for line in lines), lines)  # the labels of the columns
 
