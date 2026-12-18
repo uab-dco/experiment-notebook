@@ -963,16 +963,57 @@ def _with_stage_progress(stages: Sequence[Mapping[str, Any]], steps: Sequence[Ma
 EMBEDDED_MIN_WIDTH = 72
 
 
-#: Width that the bars of the resources need at least in the line of a machine (the blocks of the CPUs get what is left
-#: over); if not all the CPUs of the machines fit in it, the last ones are not shown but `CPUS_CUT`
-RESOURCES_MIN_WIDTH = 52
+#: The bars of a machine in the box above, with the label of their column: key, label. Each is a line that fills, with the
+#: figure of the percentage centered inside
+MACHINE_BARS = (("cpu", "cpu"), ("ram", "mem"), ("swap", "swap"), ("disk", "disk"))
+#: Width of the bars of the CPU, swap and disk (the memory takes what the others leave, at least `MACHINE_MEM_MIN_WIDTH`)
+MACHINE_BAR_WIDTH = 10
+MACHINE_MEM_MIN_WIDTH = 10
+#: The least that the blocks of the CPUs take, and what replaces the last ones if not all of them fit
 MACHINE_BLOCKS_MIN_WIDTH = 8
 CPUS_CUT = "···"
+#: Style of the labels of the columns of the machines
+COLUMN_LABEL_STYLE = "#8a8a8a"
+#: Width of the label of the percentages: the figure keeps its place whatever its digits
+MACHINE_FIGURE_WIDTH = len(" 100% ")
+
+
+def machine_columns(width: int, label_width: int, most: int) -> tuple[int, list[str], dict[str, int]]:
+    """How a line of a machine of `width` characters is divided: the width of the blocks of the CPUs (`most` of them
+    if they fit, never fewer than MACHINE_BLOCKS_MIN_WIDTH), the keys of the bars that are shown and their widths.
+    If the line is narrow the bars are dropped, in the order of DROPPED_BARS (the memory is the last one). The memory bar
+    takes all that is left."""
+    keys = [key for key, _ in MACHINE_BARS]
+
+    def minimum(shown: Sequence[str]) -> int:
+        return sum(MACHINE_MEM_MIN_WIDTH if key == "ram" else MACHINE_BAR_WIDTH for key in shown) + len(shown)
+
+    base = label_width + 1 + MACHINE_BLOCKS_MIN_WIDTH + 2  # the count, the blocks and a gap
+    for dropped in DROPPED_BARS:
+        if len(keys) > 1 and base + minimum(keys) > width:
+            keys = [key for key in keys if key != dropped]
+    blocks = min(most, max(MACHINE_BLOCKS_MIN_WIDTH, width - label_width - 1 - 2 - minimum(keys)))
+    left = width - (label_width + 1 + blocks + 2) - (len(keys) - 1)
+    widths = {key: MACHINE_BAR_WIDTH for key in keys if key != "ram"}
+    widths["ram"] = max(0, left - sum(widths.values())) if "ram" in keys else 0
+    return blocks, keys, widths
+
+
+def machine_bar(tracker: ConsoleReporter, width: int, fraction: float | None, key: str, share: float = 0.0) -> str:
+    """The markup of the bar of a resource of a machine: a line that fills in proportion to `fraction`, with the
+    percentage centered in it (see `labeled_bar`). `share` is the part at the right end that may not be used, where the
+    single mark of the limit is (which does not blink)."""
+    figure = percent_text(fraction).strip()
+    filled = 0 if not fraction else max(1, round(width * fraction))
+    style = None if fraction is None else CPU_STYLE if key == "cpu" else heat_style(fraction)
+    return labeled_bar(tracker, width, filled, f" {figure} ", style, block=MACHINE_FIGURE_WIDTH,
+                       reserved=max(1, round(width * share)) if share > 0 and fraction is not None else 0)
 
 
 def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
-    """The machines of the box above, each with `bars`: a function of the width that gives the markup of its CPU, RAM,
-    swap and disk bars. The machines of the ray cluster, or this one if there is no cluster."""
+    """The machines of the box above, each with `bars`: a function of the width that gives the markup of its CPUs, as
+    blocks, and its CPU, memory, swap and disk bars; and, in the first one, `header`: the same for the labels of the
+    columns. The machines of the ray cluster, or this one if there is no cluster."""
     progress = reporter.progress
     if progress.nodes:
         machines = [dict(name=node["name"], head=node.get("head"), cpus=node.get("cpus"), state=node.get("state"),
@@ -990,38 +1031,51 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
     most = max([machine["total_cpus"] or machine["cpus"] or 0 for machine in machines] + [1])
     most_allowed = max([machine["cpus"] or 0 for machine in machines] + [1])
     most_left_out = max([max(0, (machine["total_cpus"] or 0) - (machine["cpus"] or 0)) for machine in machines] + [0])
+    digits, left_digits = len(str(most_allowed)), len(str(most_left_out))
+    label_width = 2 * digits + left_digits + 2
+
+    def fractions_of(usage: Mapping[str, Any]) -> dict[str, float | None]:
+        def fraction(used: float | None, total: float | None) -> float | None:
+            return None if used is None or not total else min(1.0, max(0.0, used / total))
+        cpu = usage.get("cpu")
+        return dict(cpu=None if cpu is None else min(1.0, max(0.0, cpu)),
+                    ram=fraction(usage.get("ram_used"), usage.get("ram_total")),
+                    swap=fraction(usage.get("swap_used"), usage.get("swap_total")),
+                    disk=fraction(usage.get("disk_used"), usage.get("disk_total")))
 
     def bars_of(machine: Mapping[str, Any]) -> Callable[[int], str]:
         def bars(width: int) -> str:
-            # all the CPUs of the machine together, as blocks (the same scale in all the machines, as in the table): the
-            # ones in use filled in green, the ones that may be used but are not filled in purple, and the ones that the
-            # limit leaves out outlined, dim, in the regular color; before them the count (running/idle/left out by the limit, in the colors of the
-            # blocks, with the slashes in columns), and after them the bars of the resources in the rest of the line
+            # running/idle/left out by the limit, in the colors of the blocks, with the slashes in columns (the numbers right
+            # aligned), then all the CPUs of the machine as blocks (the same scale in all the machines): green and filled the
+            # ones in use, purple and filled the ones that may be used, outlined and dim the ones that the limit leaves
+            # out, with the mark of the CPU limit between those, and after them the bars of the resources
             cpus = machine["cpus"] or 0
             total = max(cpus, machine["total_cpus"] or 0)
-            # running/allowed/total of the machine: the numbers right-aligned in columns as wide as they need, so that the
-            # slashes of all the machines are in a column
             idle, left_out = max(0, cpus - machine["running"]), max(0, total - cpus)
-            digits, left_digits = len(str(most_allowed)), len(str(most_left_out))
             label = (f"[{BLOCK_USED_STYLE}]{machine['running']:>{digits}}[/{BLOCK_USED_STYLE}]/"
                      f"[{BLOCK_ALLOWED_STYLE}]{idle:>{digits}}[/{BLOCK_ALLOWED_STYLE}]/"
                      f"[{BLOCK_LIMITED_STYLE}]{left_out:>{left_digits}}[/{BLOCK_LIMITED_STYLE}]")
-            label_width = 2 * digits + left_digits + 2
-            # a block for each CPU of the machine with the most; if the line is too narrow for all of them, the last
-            # displayable ones are replaced by CPUS_CUT, in all the machines that have more CPUs than blocks fit
-            blocks = min(most, max(MACHINE_BLOCKS_MIN_WIDTH, width - label_width - 3 - RESOURCES_MIN_WIDTH))
-            taken = label_width + 1 + blocks + 2
-            if width - taken < 24:  # the line is too narrow for the bars after the blocks
-                return host_line(reporter, None, machine["running"], cpus, machine["usage"], width,
-                                 reserved=machine["reserved"], ram_scale=machine["ram_scale"], bars=RESOURCE_BARS, blink=True)
+            blocks, keys, widths = machine_columns(width, label_width, most + 1)  # + the mark of the limit
             workers = f"{label} " + worker_blocks(reporter, machine["running"], cpus, total, 1, machine["waiting"],
-                                                  limit=blocks) + " " * max(0, blocks - total)
-            return workers + "  " + host_line(reporter, None, machine["running"], cpus, machine["usage"], width - taken,
-                                              reserved=machine["reserved"], ram_scale=machine["ram_scale"],
-                                              bars=RESOURCE_BARS, blink=True)
+                                                  limit=blocks, mark=left_out > 0)
+            workers += " " * max(0, blocks - rich.text.Text.from_markup(workers).cell_len + label_width + 1)
+            fractions, reserved = fractions_of(machine["usage"]), machine["reserved"] or {}
+            parts = [machine_bar(reporter, widths[key], fractions[key], key, reserved.get(key) or 0.0)
+                     for key in keys if widths[key] > 0]
+            return " ".join([workers + " "] + parts) if parts else workers
         return bars
 
-    return [dict(machine, bars=bars_of(machine)) for machine in machines]
+    def header(width: int) -> str:
+        """The labels of the columns, over the blocks and bars of `bars`."""
+        blocks, keys, widths = machine_columns(width, label_width, most + 1)
+        names = dict(MACHINE_BARS)
+        parts = [f"{'workers':<{label_width + 1 + blocks}} "]
+        parts += [f"{names[key]:^{widths[key]}}" for key in keys if widths[key] > 0]
+        return f"[{COLUMN_LABEL_STYLE}]{' '.join(parts)}[/{COLUMN_LABEL_STYLE}]"
+
+    result = [dict(machine, bars=bars_of(machine)) for machine in machines]
+    result[0]["header"] = header
+    return result
 
 
 class _PanelBelow:
@@ -1057,7 +1111,8 @@ class _ConfigurationAbove:
             return
         try:
             nodes = machine_nodes(reporter)
-            settings.last_nodes[:] = [{key: value for key, value in node.items() if key != "bars"} for node in nodes]
+            settings.last_nodes[:] = [{key: value for key, value in node.items() if key not in ("bars", "header")}
+                                      for node in nodes]
             steps = _with_remaining(enb._console.steps.steps(), reporter)
             data = dict(kind="startup", settings=settings.current_dict(),
                         stages=_with_stage_progress(plan.stage_plan(), steps),
@@ -1193,12 +1248,13 @@ BLOCK_LIMITED, BLOCK_LIMITED_STYLE = "□", "dim"
 
 
 def worker_blocks(tracker: ConsoleReporter, running: int, allowed: int, total: int, per_char: int = 1,
-                  waiting: int = 0, limit: int | None = None) -> str:
+                  waiting: int = 0, limit: int | None = None, mark: bool = False) -> str:
     """The markup of all the CPUs (`total`) of a machine as blocks: green and filled the ones that are running, purple
     and filled the ones that may run (`allowed`) but are not, an outline in the regular text color, dim, the ones that the limit leaves out. As in
     `job_blocks`, `per_char` CPUs can share a character, drawn as a column as high as the share of them that run (green)
     or, if none runs, that may run (purple); `waiting` is how many of the running ones wait for memory (yellow). If there are more
-    characters than `limit`, the last ones are `CPUS_CUT`."""
+    characters than `limit`, the last ones are `CPUS_CUT`. With `mark`, the mark of the CPU limit (which does not blink) is between the CPUs that
+    may run and those that the limit leaves out."""
     wait = "#e6c15c"
     glyphs = []
     for start in range(0, max(total, allowed), per_char):
@@ -1215,6 +1271,8 @@ def worker_blocks(tracker: ConsoleReporter, running: int, allowed: int, total: i
                            else BLOCK_RUNNING, BLOCK_ALLOWED_STYLE))
         else:
             glyphs.append((BLOCK_LIMITED if per_char == 1 else BLOCK_LEVELS[0], BLOCK_LIMITED_STYLE))
+    if mark and 0 < allowed < len(glyphs):
+        glyphs.insert(allowed, ("|", tracker.style_bar_reserved_mark))
     if limit is not None and len(glyphs) > limit:  # not all fit: the last displayable ones are replaced by dots
         cut = min(len(CPUS_CUT), limit)
         glyphs = glyphs[:limit - cut] + [(dot, BLOCK_LIMITED_STYLE) for dot in CPUS_CUT[:cut]]
@@ -1384,8 +1442,8 @@ class _BatchBarColumn(_ProgressTextColumn):
 
 
 #: Color of the state of a node that is not as it should, in its note
-NODE_STATE_STYLES = {"connecting": "#3f7fff", "building": "#3f7fff", "joining": "#3f7fff", "down": "#ff9f1c", "error": "#ff3b30",
-                     "joined": "#ff3b30"}
+NODE_STATE_STYLES = {"connecting": "#3f7fff", "building": "#3f7fff", "joining": "#3f7fff", "down": "#ff9f1c", "error": "#b3261e",
+                     "joined": "#b3261e"}
 
 
 def _short_wait(seconds: float) -> str:

@@ -159,7 +159,7 @@ class TestConfigurationBox(unittest.TestCase):
         text = boxes.box_text(self.data(nodes=nodes), 100)
         self.assertNotIn("─ stages", text)  # no title in the border
         self.assertIn("☑ 0  ☐ 1  ☐ 2", text)
-        self.assertRegex(text, r"Cluster\s+│")
+        self.assertNotIn("Cluster", text)  # the machines need no subtitle
         self.assertNotIn("2 machines", text)
         for heading in ("Stages",):
             self.assertIn(heading, text)
@@ -175,11 +175,11 @@ class TestConfigurationBox(unittest.TestCase):
         console = rich.console.Console(width=80, force_terminal=True, color_system="truecolor", file=io.StringIO())
         console.print(boxes._machines(nodes))  # pylint: disable=protected-access
         out = console.file.getvalue()
-        dots = [style for style in ("38;2;63;185;80", "38;2;255;59;48") if style in out]
+        dots = [style for style in ("38;2;63;185;80", "38;2;179;38;30") if style in out]
         self.assertEqual(2, len(dots))
-        self.assertLess(out.index("38;2;63;185;80"), out.index("38;2;255;59;48"))
-        dots = ["#3fb950", "#ff3b30"]
-        self.assertEqual(["#3fb950", "#ff3b30"], dots)
+        self.assertLess(out.index("38;2;63;185;80"), out.index("38;2;179;38;30"))
+        dots = ["#3fb950", "#b3261e"]
+        self.assertEqual(["#3fb950", "#b3261e"], dots)
 
     def test_the_box_follows_the_options(self):
         before = settings.current_dict()

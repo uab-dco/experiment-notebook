@@ -42,7 +42,7 @@ import rich.text
 import enb
 from ..config import options
 from .settings import counts_text
-from .progress import ConsoleReporter, NODE_STATE_STYLES, _short_wait, format_duration
+from .progress import COLUMN_LABEL_STYLE, ConsoleReporter, NODE_STATE_STYLES, _short_wait, format_duration
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -464,7 +464,7 @@ def step_rows(steps: Iterable[Mapping[str, Any]], expanded: bool = False, now: f
 #: Color of the dot of a machine of the cluster: green when it is in the cluster, blue while it is on its way, orange when
 #: it does not answer and red when it failed
 NODE_DOT_STYLES = {"joined": "#3fb950", "connecting": "#3f7fff", "building": "#3f7fff", "joining": "#3f7fff",
-                   "down": "#ff9f1c", "error": "#ff3b30"}
+                   "down": "#ff9f1c", "error": "#b3261e"}
 
 
 #: The dot of the machine that runs the stage (larger) and of the others (smaller)
@@ -494,6 +494,12 @@ class _MachineLines:
         if not nodes:
             return
         name_width = min(MAX_NODE_NAME_WIDTH, max(len(str(node["name"])) for node in nodes))
+        header = next((node["header"] for node in nodes if node.get("header") and _has_bars(node)), None)
+        if header is not None:  # the labels of the columns, over the name and over the blocks and bars of the machines
+            room = options.max_width - (2 + name_width + 1)
+            if room >= 6:
+                yield rich.text.Text.assemble(("  " + f"{'node':<{name_width}}" + " ", COLUMN_LABEL_STYLE),
+                                              rich.text.Text.from_markup(header(room)))
         cpus_width = max([len(f"{node['cpus']} CPUs") if node.get("cpus") and not _has_bars(node) else 0
                           for node in nodes])
         for node in nodes:
@@ -514,7 +520,7 @@ class _MachineLines:
                 if since is not None:
                     line.append(f" {_short_wait(max(0, time.time() - since))}", style=STAGE_TIME_STYLE)
             elif has_bars:
-                room = options.max_width - line.cell_len - 2
+                room = options.max_width - line.cell_len
                 if room >= 6:
                     line.append_text(rich.text.Text.from_markup(node["bars"](room)))
             yield line
@@ -602,8 +608,7 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
     nodes = data.get("nodes") or []
     note = data.get("cluster_note")  # what the run waits for from the cluster, before its machines are joined
     if len(nodes) > 1 or (nodes and any(node.get("bars") is not None for node in nodes)) or note is not None:
-        sections.append((_heading("Cluster" if len(nodes) > 1 or note is not None else "Machine"),
-                         _machines(nodes, note)))
+        sections.append((rich.text.Text(""), _machines(nodes, note)))  # the machines need no subtitle
     if data.get("stages"):
         if data.get("expanded"):
             scroll = bool(data.get("scroll"))

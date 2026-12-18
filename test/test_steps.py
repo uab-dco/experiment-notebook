@@ -167,8 +167,9 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
         machines = [line for line in lines if "● " in line or "• " in line]
         self.assertEqual(2, len(machines), text)
         for line in machines:
-            for label in ("CPU:", "RAM:", "Swap:", "Disk:"):
-                self.assertIn(label, line)
+            self.assertGreaterEqual(line.count("%"), 3)  # the percentages are inside the bars
+        self.assertEqual(1, sum(all(label in line for label in ("node", "workers", "cpu", "mem", "swap", "disk"))
+                                for line in lines), text)  # one row with the labels of the columns
         progress_lines = text[text.index("╭─ Table < test_progress.py"):]
         for label in ("CPU:", "RAM:", "Swap:", "Disk:"):
             self.assertNotIn(label, progress_lines)
@@ -208,7 +209,9 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
 
     def test_a_single_machine_has_its_resources_above_too(self):
         reporter, lines = self.draw(nodes=1)
-        self.assertTrue(any("● " in line and "RAM" in line for line in lines), lines)
+        self.assertTrue(any("● " in line and "%" in line for line in lines), lines)
+        self.assertTrue(any(all(label in line for label in ("node", "workers", "cpu", "mem", "swap", "disk"))
+                            for line in lines), lines)  # the labels of the columns
 
 
 class TestJobBlocks(unittest.TestCase):
