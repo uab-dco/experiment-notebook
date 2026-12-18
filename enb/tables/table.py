@@ -2245,6 +2245,7 @@ class Table(metaclass=MetaTable):
         run = enb.tables._ram_gate.run_token()
         # Which machine will compute a row is not known here: it takes the floor of its own (see admitted)
         common = dict(floor=floor, run=run, live=live, percentile=options.ram_gate_percentile,
+                      evict=options.ram_gate_evict,
                       **(dict(machine_floors=machine_floors) if machine_floors else {}))
         requests = [dict(common, kind=f"{self.__class__.__name__}:{self.row_ram_key(index)}",
                          size=self.row_input_bytes(index), min_scale=self.min_ram_scale)

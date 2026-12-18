@@ -54,6 +54,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
     from typing import Any
 
+#: With eviction (option `ram_gate_evict`): a row of the node is killed when less than this fraction of its RAM is available
+EVICT_FLOOR_FRACTION = 0.03
+#: Seconds after an eviction without another one in the node, so that the memory that it frees is seen
+EVICT_COOLDOWN_SECONDS = 15.0
 #: A row that started less than this ago (seconds) may not have allocated its memory yet
 SETTLE_SECONDS = 2.0
 #: Seconds (at random in this range) between two looks of a waiting row
@@ -140,6 +144,25 @@ def gate_folder() -> str:
     """The folder of this node where its rows coordinate. It is not in /dev/shm, which may be what fills up."""
     base = "/tmp" if os.path.isdir("/tmp") else tempfile.gettempdir()
     return os.path.join(base, f"enb_ram_gate_{os.getuid()}")
+
+
+def _mtime(path: str) -> float:
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return 0.0
+
+
+def _terminate_row() -> None:
+    """Kill the programs that this worker runs and then the worker itself (the system releases what it holds). The row is
+    computed again by the head, which sees a lost worker."""
+    import signal  # pylint: disable=import-outside-toplevel
+    import psutil  # pylint: disable=import-outside-toplevel
+    with contextlib.suppress(psutil.Error):
+        for child in psutil.Process().children(recursive=True):
+            with contextlib.suppress(psutil.Error):
+                child.kill()
+    os.kill(os.getpid(), signal.SIGKILL)
 
 
 def _node_memory() -> tuple[int, int]:
@@ -272,6 +295,8 @@ def _load_model(folder: str, run: str) -> _ram_budget.MemoryModel:
     model._first_rows.update((kind, size_class) for kind, size_class in data.get("first", []))
     for kind, classes in data.get("samples", {}).items():
         model.samples[kind] = {int(size_class): list(values) for size_class, values in classes.items()}
+    for kind, classes in data.get("bumps", {}).items():
+        model.bumps[kind] = {int(size_class): list(point) for size_class, point in classes.items()}
     return model
 
 
@@ -279,8 +304,8 @@ def _save_model(folder: str, run: str, model: _ram_budget.MemoryModel) -> None:
     """Write the model of a run. Call with the folder locked."""
     path = _weights_path(folder, run)
     with open(path + ".tmp", "w") as weights_file:
-        json.dump(dict(keys=model.keys, first=list(model._first_rows), finished=model.finished, samples=model.samples),
-                  weights_file)
+        json.dump(dict(keys=model.keys, first=list(model._first_rows), finished=model.finished, samples=model.samples,
+                       bumps=model.bumps), weights_file)
     os.replace(path + ".tmp", path)
 
 
@@ -462,8 +487,50 @@ class Ticket:
             return "memory"
         return None
 
+    def _evict_if_needed(self, peak: float) -> None:
+        """With `evict` in the request: if the RAM available in the node is under EVICT_FLOOR_FRACTION of it and another
+        row runs, the row that most exceeds what it was expected to need (else the youngest, which loses the least work)
+        is killed, with its worker and the programs it runs, after the gate learned that rows of its kind need at least
+        what it had needed (see `MemoryModel.bump`). The head computes the row again (see `RowLost`), planned for that.
+        Every running row decides the same way, so only the victim kills itself, and no other is chosen again for
+        EVICT_COOLDOWN_SECONDS, so that the memory that it frees is seen."""
+        if not self.request.get("evict") or self.descriptor is None or os.getpid() != self.pid:
+            return
+        available, total = _node_memory()
+        if available >= EVICT_FLOOR_FRACTION * total:
+            return
+        with contextlib.suppress(OSError), _locked(self.folder):
+            running = [(path, row) for path, state in _rows(self.folder) if state == _RUNNING
+                       for row in [_read_json(path)] if row]
+            cooldown = os.path.join(self.folder, "evicted")
+            if len(running) < 2 or time.time() - _mtime(cooldown) < EVICT_COOLDOWN_SECONDS:
+                return
+            models, percentile = {}, self.request.get("percentile") or 100.0
+
+            def overage(item: tuple[str, dict[str, Any]]) -> float:
+                path, row = item
+                if row["run"] not in models:
+                    models[row["run"]] = _load_model(self.folder, row["run"])
+                needed = peak if path == self.path else row["peak"]
+                chunk = models[row["run"]].estimate(row["kind"], row["size"], row["min_scale"], percentile)
+                return needed - chunk / _ram_budget.ESTIMATE_MARGIN
+
+            over = [item for item in running if overage(item) > 0]
+            victim = max(over, key=overage) if over else max(running, key=lambda item: item[1]["started"])
+            if victim[0] != self.path:
+                return
+            model = _load_model(self.folder, self.request["run"])
+            model.bump(self.request["kind"], self.request["size"], max(peak, self._peak))
+            _save_model(self.folder, self.request["run"], model)
+            with open(cooldown, "w") as marker:
+                marker.write(str(time.time()))
+        enb.logger.debug(f"The row of {self.request['kind']} is killed to free memory (available {available / 2 ** 30:.1f} "
+                         f"GB of {total / 2 ** 30:.1f}): it is computed again, planned for at least what it needed")
+        _terminate_row()
+
     def note_memory(self, peak: float) -> None:
         """The running row has needed up to `peak` bytes so far: tell the other rows."""
+        self._evict_if_needed(peak)
         with self._lock:
             if self.descriptor is None or peak < self._peak + PEAK_STEP_BYTES or os.getpid() != self.pid:
                 return

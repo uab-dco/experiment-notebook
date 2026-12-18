@@ -362,6 +362,17 @@ It is used for a kind and size once 10 rows of it finished (before that, the lar
 row no longer raises what the others of its kind are expected to need. A row that needs more than the percentile can push
 the machine into swap: the floor (`memory_limit`, `ram_floor`) only decides whether one more row starts.
 
+**Letting a row be killed instead.** With `ram_gate_evict` (default False), when the RAM available in a node falls under
+3% of it and another row runs there, the row that most exceeds what it was expected to need (else the youngest) is killed,
+with its worker and the programs it runs, never the only row of the node and at most one per 15 seconds. The head computes
+it again (as a lost row), planned for at least the memory that it had needed, until 20 rows of its kind and input size finish.
+With a low percentile it lets the rows use the RAM of the node, at the price of rows computed twice, which is little when
+the rows are short. In an `.ini` file of the project, or of a stage::
+
+    [enb.config.options]
+    ram_gate_percentile = 50
+    ram_gate_evict = True
+
 .. _ram_gate_warmup:
 
 **The first rows.** What a row uses when it starts says little about what it will need: many allocate their memory long

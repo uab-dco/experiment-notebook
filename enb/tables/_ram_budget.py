@@ -129,6 +129,9 @@ ESTIMATE_MARGIN = 1.1
 #: With a percentile below 100 (see `MemoryModel.estimate`), the footprints of a size class are only used from this many
 #: finished rows on (with fewer, the largest is used) and the last SAMPLES_KEPT of them are kept
 MIN_PERCENTILE_SAMPLES = 10
+#: After a row of a kind and input size was evicted for lack of memory (see `MemoryModel.bump`), rows like it are expected
+#: to need at least what it had needed until this many rows of them finished
+BUMP_ROWS = 20
 SAMPLES_KEPT = 400
 #: Rows of a kind and size not measured yet that may run at once at first; the number doubles every RAMP_SECONDS
 PROBING_ROWS = 2
@@ -373,6 +376,8 @@ class MemoryModel:
         self._typical_ratios = {}  # (key, size class) -> average ratio of typical to peak RAM of its rows
         #: key -> {size class: the footprints of the rows that finished (the last SAMPLES_KEPT), for the percentiles}
         self.samples = {}
+        #: key -> {size class: [bytes, rows left]}: what rows were seen to need when one was evicted (see `bump`)
+        self.bumps = {}
 
     @staticmethod
     def _size_class(size: float) -> int:
@@ -386,6 +391,11 @@ class MemoryModel:
         Return True if that changed how much RAM rows are known to need."""
         size_class = self._size_class(size)
         self.finished[key] = self.finished.get(key, 0) + 1
+        bump = self.bumps.get(key, {}).get(size_class)
+        if bump is not None:  # the rows after an eviction are expected to need that much, for a while
+            bump[1] -= 1
+            if bump[1] <= 0:
+                del self.bumps[key][size_class]
         if footprint > 0 and not first:  # the first row of a worker includes what the worker keeps afterwards
             kept = self.samples.setdefault(key, {}).setdefault(size_class, [])
             kept.append(footprint)
@@ -416,6 +426,23 @@ class MemoryModel:
         if replaced is not None:
             return new[1] != replaced[1]
         return previous is None or new[1] != previous[1]
+
+    def bump(self, key: Hashable, size: float, footprint: float, rows: int = BUMP_ROWS) -> None:
+        """A row of this kind and input size was evicted (killed) when it had needed `footprint` bytes: the next `rows`
+        rows of the size class that finish are expected to need at least that (see `estimate`), whatever the
+        percentile that is used, and then what they teach."""
+        size_class = self._size_class(size)
+        previous = self.bumps.setdefault(key, {}).get(size_class)
+        self.bumps[key][size_class] = [max(footprint, previous[0] if previous else 0), rows]
+
+    def bumped(self, key: Hashable, size: float) -> float:
+        """What a row of this kind and size is expected to need at least because of the evictions (0 if none): what was
+        seen in rows of its size class, in proportion to the input for a bigger one."""
+        expected = 0.0
+        for size_class, (footprint, _) in self.bumps.get(key, {}).items():
+            reference = 2.0 ** size_class if size_class >= 0 else 1.0
+            expected = max(expected, footprint if size <= reference * 2 else footprint * size / (reference * 2))
+        return expected
 
     def typical_ratio(self, key: Hashable, size: float) -> float:
         """The RAM that rows of this kind and size use on average, as a fraction of their peak (1 if unknown)."""
@@ -481,7 +508,7 @@ class MemoryModel:
         fit = self._fit(key, percentile)
         if fit is None:
             # Nothing finished: assume the input is expanded, if it is big enough for that to matter
-            return max(floor, size * UNMEASURED_BIG_ROW_SCALE if size >= BIG_ROW_BYTES else 0)
+            return max(floor, size * UNMEASURED_BIG_ROW_SCALE if size >= BIG_ROW_BYTES else 0, self.bumped(key, size))
         sizes, largest_so_far, line = fit
         largest_size, largest_footprint = sizes[-1], largest_so_far[-1]
         # What smaller (or equal) inputs needed is needed again
@@ -496,7 +523,7 @@ class MemoryModel:
             expected = largest_footprint
         else:
             expected = largest_footprint + max(min_scale, EXTRAPOLATION_SCALE) * (size - largest_size)
-        return max(floor, ESTIMATE_MARGIN * max(observed, expected))
+        return max(floor, ESTIMATE_MARGIN * max(observed, expected), self.bumped(key, size))
 
 
 class MemoryMeter:

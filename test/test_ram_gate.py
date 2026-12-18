@@ -5,6 +5,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/12/14"
 
 import contextlib
+import gc
 import json
 import os
 import pickle
@@ -40,6 +41,7 @@ def option(name, value):
 @contextlib.contextmanager
 def nothing_logged(case):
     """A context where `case` fails if anything is logged, at any level."""
+    gc.collect()  # a table of another test that is collected meanwhile warns that its get_df was never called
     with contextlib.ExitStack() as stack:
         calls = [stack.enter_context(mock.patch.object(enb.logger, name))
                  for name in ("core", "error", "warn", "message", "verbose", "info", "debug")]
@@ -48,8 +50,8 @@ def nothing_logged(case):
         call.assert_not_called()
 
 
-def request(kind="kind", size=0, floor=0.1, run="run", min_scale=1.0, percentile=100.0):
-    return dict(floor=floor, kind=kind, size=size, run=run, min_scale=min_scale, percentile=percentile)
+def request(kind="kind", size=0, floor=0.1, run="run", min_scale=1.0, percentile=100.0, evict=False):
+    return dict(floor=floor, kind=kind, size=size, run=run, min_scale=min_scale, percentile=percentile, evict=evict)
 
 
 class GateCase(unittest.TestCase):
@@ -283,6 +285,110 @@ class TestPercentile(GateCase):
             json.dump(data, file)
         self.assertAlmostEqual(13.2 * GB, ram_gate._load_model(self.folder, "run").estimate("kind", 0, 1.0, 50.0),
                                delta=0.01 * GB)
+
+
+class TestEviction(GateCase):
+    """With `evict`, when the node is about to run out of RAM the row that most exceeds what it was expected to need is
+    killed (here: recorded), and rows like it are expected to need what it had needed."""
+
+    def setUp(self):
+        super().setUp()
+        self.killed, self.victims = [], []
+        patch = mock.patch.object(ram_gate, "_terminate_row", lambda: self.killed.append(True))
+        patch.start()
+        self.addCleanup(patch.stop)
+        for footprint in [GB] * 11 + [12 * GB]:
+            self.learn(footprint)
+        self.running = []
+
+    def start(self, peak, **kwargs):
+        ticket = self.ticket(floor=0, percentile=50.0, evict=True, **kwargs)
+        self.assertIsNone(ticket.try_admit())
+        ticket.note_memory(peak)  # the node has memory: nothing is killed
+        self.running.append((ticket, peak))
+        return ticket
+
+    def squeeze(self):
+        """The node is about to run out of RAM: each running row sees it, in turn."""
+        self.available = 0.01 * 16 * GB
+        for ticket, peak in self.running:
+            before = len(self.killed)
+            ticket.note_memory(peak)
+            if len(self.killed) > before:
+                self.victims.append(ticket)
+        return len(self.killed)
+
+    def test_only_the_row_that_most_exceeds_what_it_was_expected_to_need_is_killed(self):
+        self.start(GB)
+        big = self.start(9 * GB)
+        self.start(2 * GB)
+        self.assertEqual(0, len(self.killed))
+        self.assertEqual(1, self.squeeze())
+        self.assertEqual([big], self.victims)
+        # rows like it are now expected to need what it had needed, whatever the percentile
+        model = ram_gate._load_model(self.folder, "run")
+        self.assertGreaterEqual(model.estimate("kind", 0, 1.0, 50.0), 9 * GB)
+        self.assertLess(model.estimate("kind", 0, 1.0, 50.0), 9.5 * GB * 1.1)
+
+    def test_no_other_row_is_killed_until_the_cooldown_has_passed(self):
+        for peak in (GB, 9 * GB, 8 * GB):
+            self.start(peak)
+        self.assertEqual(1, self.squeeze())
+        self.assertEqual(1, self.squeeze())  # the memory that the first one frees is not seen yet
+        with mock.patch.object(ram_gate.time, "time", return_value=time.time() + ram_gate.EVICT_COOLDOWN_SECONDS + 1):
+            self.assertEqual(2, self.squeeze())
+
+    def test_if_no_row_exceeds_its_expectation_the_youngest_is_killed(self):
+        first = self.start(GB)
+        time.sleep(0.01)
+        second = self.start(GB)
+        self.squeeze()
+        self.assertEqual([second], self.victims)
+
+    def test_the_only_row_of_the_node_and_rows_without_the_option_are_never_killed(self):
+        self.start(9 * GB)
+        self.assertEqual(0, self.squeeze())
+        other = self.ticket(floor=0, percentile=50.0, evict=False)
+        self.assertIsNone(other.try_admit())
+        other.note_memory(11 * GB)
+        self.available = 0
+        other.note_memory(11 * GB)
+        self.assertEqual(0, len(self.killed))
+
+    def test_with_memory_available_nothing_is_killed(self):
+        self.start(GB)
+        self.start(9 * GB)
+        self.available = 0.5 * 16 * GB
+        for ticket, peak in self.running:
+            ticket.note_memory(peak)
+        self.assertEqual(0, len(self.killed))
+
+    def test_the_expectation_after_an_eviction_lasts_for_a_number_of_rows(self):
+        model = enb.tables._ram_budget.MemoryModel()
+        for _ in range(12):
+            model.observe("k", MB, GB)
+        model.bump("k", MB, 9 * GB, rows=3)
+        self.assertGreaterEqual(model.estimate("k", MB, percentile=50), 9 * GB)
+        for _ in range(3):
+            model.observe("k", MB, GB)
+        self.assertLess(model.estimate("k", MB, percentile=50), 2 * GB)  # the rows that finished taught otherwise
+
+
+class TestTerminateRow(unittest.TestCase):
+    def test_the_worker_and_the_programs_that_it_runs_are_killed(self):
+        import signal  # pylint: disable=import-outside-toplevel
+        import subprocess  # pylint: disable=import-outside-toplevel
+        import sys  # pylint: disable=import-outside-toplevel
+        code = ("import subprocess, sys, time; import enb.tables._ram_gate as g; "
+                "c = subprocess.Popen(['sleep', '10']); sys.stdout.write(f'{c.pid}\\n'); sys.stdout.flush(); time.sleep(0.2); "
+                "g._terminate_row()")
+        worker = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True,
+                                  env=dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path)))
+        child = int(worker.stdout.readline())
+        self.assertEqual(-signal.SIGKILL, worker.wait(timeout=30))
+        time.sleep(0.2)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(child, 0)
 
 
 class TestWarmUp(GateCase):

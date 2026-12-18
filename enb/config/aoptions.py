@@ -332,6 +332,18 @@ class ExecutionOptions:
             raise ValueError(f"ram_gate_floor must be at least 0 and less than 1, not {value}")
         return value
 
+    @OptionsBase.property(type=_parse_bool, choices=[True, False])
+    def ram_gate_evict(self, value) -> bool:
+        """With ray and `ram_gate` (default False): kill a row when its node is about to run out of RAM (less than 3%%
+        available), instead of planning every row for the worst case. The row that most exceeds what it was expected to need
+        (else the youngest) is killed with its worker and the programs it runs, one eviction per 15 seconds and node, and
+        never the only row of the node. The head computes it again, planned for at least what it had needed until 20 rows
+        of its kind and input size finish. Together with a low `ram_gate_percentile` (e.g., 50) it lets the rows use
+        the RAM of the node, at the price of some rows computed twice: sensible when rows are short. Rows shorter than
+        a fraction of a second are not measured, so they are never killed.
+        """
+        return _parse_bool(value)
+
     @OptionsBase.property(type=float)
     def ram_gate_percentile(self, value) -> float:
         """With ray and `ram_gate` (default 100): which of the memory that the finished rows of a kind and input size needed
