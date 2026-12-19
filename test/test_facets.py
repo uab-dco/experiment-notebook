@@ -14,6 +14,7 @@ import re
 import shutil
 import tempfile
 import unittest
+import warnings
 
 import matplotlib
 
@@ -164,6 +165,18 @@ class TestLineFacets(Env):
         self.assertFalse(axes[0].xaxis.get_tick_params()["labelbottom"])
         _, _, column = self.line(facet_columns=1)
         self.assertEqual((3, 1), grid_shape(column)[:2])
+
+    def test_each_legend_does_not_collapse_the_panels(self):
+        """A legend inside each panel is larger than the panel: it must not take space from the constrained layout
+        (the panels collapsed, which is a warning that matplotlib only shows, and enb makes an error: the test
+        makes sure of it, whichever runner and filters are active)."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            _, _, each = self.line(facet_legend="each")
+        figure = each[0].figure
+        figure.canvas.draw()
+        for axis in each:
+            self.assertGreater(axis.get_window_extent().width, 0.2 * figure.bbox.width / len(each))
 
     def test_legend_titles_and_order_options(self):
         _, _, each = self.line(facet_legend="each")
