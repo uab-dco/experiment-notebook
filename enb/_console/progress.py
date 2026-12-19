@@ -1681,14 +1681,14 @@ def statistics_line(progress: TableProgress, width: int, now: float | None = Non
 
 
 class _Statistics:
-    """With `-vv`, one line in the box of the table with the statistics of the dispatch (see `statistics_line`)."""
+    """With `-v` or more, one line in the box of the table with the model of the RAM of the rows (see `statistics_line`)."""
 
     def __init__(self, progress_tracker: ConsoleReporter) -> None:
         self.progress_tracker = progress_tracker
 
     def __rich_console__(self, console: rich.console.Console,
                          options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
-        if not enb.config.options.verbose or enb.config.options.verbose < 2:
+        if not enb.config.options.verbose:
             return
         try:
             line = statistics_line(self.progress_tracker.progress, options.max_width)

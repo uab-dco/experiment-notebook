@@ -47,23 +47,31 @@ MAX_LOG_LINES = 20000
 MIN_LOG_ROWS = 6
 #: Seconds between the redraws of the screen
 REFRESH_PER_SECOND = 4
-#: The keys that move the log: name -> (what, rows or None for all)
-SCROLL_KEYS = {"pageup": "back", "pagedown": "forward", "home": "start", "end": "end", "up": "line back",
-               "down": "line forward"}
+#: The keys that move the log: name -> what. `home` and `end` go to the start and the end of the lines (to the left and to the
+#: right), `ctrl-home` and `ctrl-end` to the oldest and the newest line
+SCROLL_KEYS = {"pageup": "back", "pagedown": "forward", "ctrl-home": "start", "ctrl-end": "end", "up": "line back",
+               "down": "line forward", "left": "columns left", "right": "columns right", "home": "column 0",
+               "end": "last column"}
+#: The keys that change the level of the messages that the log shows: `insert` shows more (toward debug), `delete` fewer
+LEVEL_KEYS = ("insert", "delete")
+#: Columns that the lines move with each press of `left` and `right`
+COLUMN_STEP = 8
 #: The keys that scroll the log, written at the right end of the title of its section (only when the log does not fit; the
 #: arrows next to the keys that do the same), and the thumb and the track of its scroll bar
-SCROLL_HINT = "↑ PgUp  PgDn ↓"
+SCROLL_HINT = "↑↓ PgUp PgDn  ←→ Home End  Ins Del level"
 SCROLL_THUMB, SCROLL_TRACK = "█", "┊"
 #: Styles of the log lines by level, and of their time
 LEVEL_STYLES = {"error": "#ff5555", "warn": "#ff9f1c", "debug": "dim"}
-#: Styles of the labels of the criticality column that differ from the style of the message: the information one is purple
-LABEL_STYLES = {"info": "#9b5ccb"}
+#: The letter of each level, from the most important to the least (the column of the criticality of the rows of the log),
+#: and its color: those of the messages of the level in the console, except for the warnings, which are orange, and the
+#: information ones, which are purple
+LEVEL_LETTERS = {"core": "C", "error": "E", "warn": "W", "message": "M", "verbose": "V", "info": "I", "debug": "D"}
+LETTER_STYLES = {"core": "#28c9ff", "error": "#ff5555", "warn": "#ff9f1c", "message": "#28c9ff", "verbose": "#a5d3a5",
+                 "info": "#9b5ccb", "debug": "#909090"}
+LEVEL_COLUMN_WIDTH = 1
 TIME_STYLE = "#8a8a8a"
-#: The column of the criticality of the rows of the log: empty for the messages of the default level, and the name of the level
-#: in brackets for errors, warnings and information (the other levels have not been decided yet). Errors and warnings are
-#: colored, debug messages are dim and the rest (core, message, verbose and info) have the regular style
-LEVEL_LABELS = {"error": "[err]", "warn": "[warn]", "info": "[info]"}
-LEVEL_COLUMN_WIDTH = max(len(label) for label in LEVEL_LABELS.values())
+#: What the letters of the levels that the log does not show are in the title of its section
+HIDDEN_LETTER_STYLE = "#4a4a4a"
 #: Style of the name of the stage in the rows of the log
 STAGE_NAME_STYLE = "#6f8fb0"
 BORDER_STYLE = "#adadad bold"
@@ -122,74 +130,123 @@ def current_stage_name() -> str:
     return f"s{number}" if number else ""
 
 
-def log_row(line: tuple[float, str, str, str | None], width: int, stage: str | None = None) -> rich.text.Text:
+def log_row(line: tuple[float, str, str, str | None], width: int, stage: str | None = None, column: int = 0) -> rich.text.Text:
     """A row of the log area: the time since the start of the experiment, the `stage` that wrote it (if it is given, cut to
-    STAGE_NAME_WIDTH), the criticality of the message (see `LEVEL_LABELS`) and the message, cut to `width`."""
+    STAGE_NAME_WIDTH), the letter of the level of the message (see `LEVEL_LETTERS`) and the message from its `column`, cut
+    to `width`."""
     seconds, level, text, style = line
     row = rich.text.Text(no_wrap=True, overflow="ellipsis")
     row.append(f"{format_elapsed(seconds)} ", style=TIME_STYLE)
     if stage:
         row.append(f"{stage[:STAGE_NAME_WIDTH]} ", style=STAGE_NAME_STYLE)
-    label = LEVEL_LABELS.get(level)
     message_style = style or LEVEL_STYLES.get(level, "")
-    row.append(f"{label or '':<{LEVEL_COLUMN_WIDTH}} ", style=LABEL_STYLES.get(level, LEVEL_STYLES.get(level, "")) if label else "")
+    row.append(f"{LEVEL_LETTERS.get(level, ' ')} ", style=LETTER_STYLES.get(level, ""))
     plain = rich.text.Text.from_markup(text).plain if "[/" in text else text
-    row.append(plain.replace("\t", "    ").replace("\r", ""), style=message_style)
+    row.append(plain.replace("\t", "    ").replace("\r", "")[column:], style=message_style)
     row.truncate(max(1, width), overflow="ellipsis")
     return row
 
 
 class LogArea:
-    """The area of the log at the bottom of the screen, which can be scrolled back."""
+    """The area of the log at the bottom of the screen, which can be scrolled back and to the sides, and shows the messages
+    of the levels from `core` to the selected one."""
 
     def __init__(self, buffer: LogBuffer) -> None:
         self.buffer = buffer
         #: Rows above the last line that the area is scrolled back; 0 follows the log
         self.offset = 0
+        #: Columns of the messages that are out of the area at its left
+        self.column = 0
+        #: The name of the least important level that is shown (None: that of the console, when the area is first drawn)
+        self.level = None
         self.rows = 1
 
+    def selected(self) -> str:
+        """The name of the least important level that the log shows."""
+        if self.level is None:
+            self.level = enb.logger.selected_log_level.name
+        return self.level
+
+    def step_level(self, key: str) -> None:
+        """`insert` shows the messages of the next level (toward debug), `delete` those of the previous one (toward core)."""
+        names = list(LEVEL_LETTERS)
+        position = names.index(self.selected()) + (1 if key == "insert" else -1)
+        self.level = names[min(len(names) - 1, max(0, position))]
+        self.offset = 0
+
+    def visible_lines(self) -> list[tuple[float, str, str, str | None]]:
+        """The lines of the levels that are shown."""
+        names = list(LEVEL_LETTERS)
+        shown = set(names[:names.index(self.selected()) + 1])
+        return [line for line in self.buffer.snapshot() if line[1] in shown]
+
     def scroll(self, key: str) -> None:
-        """Move the area: `pageup`/`pagedown` by a page, `home` to the oldest line, `end` to the newest."""
-        total = len(self.buffer.snapshot())
+        """Move the area: `pageup`/`pagedown` by a page, `ctrl-home` to the oldest line, `ctrl-end` to the newest, `left` and
+        `right` by COLUMN_STEP columns, `home` to the first column and `end` to the last one."""
+        total = len(self.visible_lines())
         page = max(1, self.rows - 1)
         if key == "pageup":
             self.offset = min(max(0, total - page), self.offset + page)
         elif key == "pagedown":
             self.offset = max(0, self.offset - page)
-        elif key == "home":
+        elif key == "ctrl-home":
             self.offset = max(0, total - page)
-        elif key == "end":
+        elif key == "ctrl-end":
             self.offset = 0
         elif key == "up":
             self.offset = min(max(0, total - max(1, self.rows - 1)), self.offset + 1)
         elif key == "down":
             self.offset = max(0, self.offset - 1)
+        elif key == "left":
+            self.column = max(0, self.column - COLUMN_STEP)
+        elif key == "right":
+            self.column += COLUMN_STEP
+        elif key == "home":
+            self.column = 0
+        elif key == "end":
+            self.column = 10 ** 9  # the last one of the longest line shown: it is limited when drawn
+
+    def title(self, width: int, scrollable: bool) -> rich.text.Text:
+        """The title of the area: `Log`, the letters of the levels (those that are shown in their color, the others dark),
+        the lines newer than those shown, the columns that are out at the left and, at its right end and only if the log can
+        be scrolled, the keys."""
+        title = rich.text.Text("Log", style="bold", no_wrap=True)
+        shown = list(LEVEL_LETTERS).index(self.selected())
+        title.append("  ")
+        for position, name in enumerate(LEVEL_LETTERS):
+            title.append(LEVEL_LETTERS[name], style=LETTER_STYLES[name] if position <= shown else HIDDEN_LETTER_STYLE)
+        if self.offset:
+            title.append(f"  {self.offset} newer lines below", style=TIME_STYLE)
+        if self.column:
+            title.append(f"  ← {self.column} columns", style=TIME_STYLE)
+        hint = SCROLL_HINT
+        if scrollable and title.cell_len + 2 + len(hint) <= width:
+            title.append(" " * (width - title.cell_len - len(hint)) + hint, style=TIME_STYLE)
+        return title
 
     def lines(self, width: int, rows: int) -> list[rich.text.Text]:
-        """The `rows` rows of the area (the first is its title), `width` characters wide. The title is `Log` in bold, the number
-        of newer lines than those shown if it is scrolled back and, at its right end and only if the log does not fit and can
-        be scrolled, the keys that scroll it (not in bold)."""
+        """The `rows` rows of the area (the first is its title, see `title`), `width` characters wide."""
         self.rows = rows
-        lines = self.buffer.snapshot()
+        lines = self.visible_lines()
         visible = max(0, rows - 1)
         self.offset = min(self.offset, max(0, len(lines) - visible))
         end = len(lines) - self.offset
         shown = lines[max(0, end - visible):end]
-        title = rich.text.Text("Log", style="bold", no_wrap=True)
-        if self.offset:
-            title.append(f"  {self.offset} newer lines below", style=TIME_STYLE)
-        if len(lines) > visible:
-            hint = SCROLL_HINT
-            title.append(" " * max(2, width - title.cell_len - len(hint)) + hint, style=TIME_STYLE)
         stage = current_stage_name()
-        rows_text = [title] + [log_row(line, width, stage) for line in shown]
+        # the columns of the message that fit after the time, the stage and the letter of the level
+        fixed = len(format_elapsed(0)) + 1 + (min(len(stage), STAGE_NAME_WIDTH) + 1 if stage else 0) + 2
+        longest = max([len(rich.text.Text.from_markup(line[2]).plain if "[/" in line[2] else line[2]) for line in shown],
+                      default=0)
+        self.column = min(self.column, max(0, longest - max(1, width - fixed)))
+        rows_text = [self.title(width, True)]
+        rows_text += [log_row(line, width, stage, self.column) for line in shown]
         rows_text += [rich.text.Text("")] * (rows - len(rows_text))
         return rows_text
 
     def scrollbar(self, rows: int) -> list[str] | None:
         """The characters of a scroll bar for `rows` rows of the log (a thick thumb `█` where the visible part is, a thin
         line elsewhere), or None if the log fits in them."""
-        total = len(self.buffer.snapshot())
+        total = len(self.visible_lines())
         if rows < 1 or total <= rows:
             return None
         size = max(1, round(rows * rows / total))
@@ -199,6 +256,9 @@ class LogArea:
 
 class ScreenLog(reporting.Reporter):
     """The reporter that puts the log messages in the log area while the screen is used."""
+
+    #: The area shows the levels that the user selects while the run goes on, so all of them are kept
+    log_level = "debug"
 
     def __init__(self, buffer: LogBuffer) -> None:
         self.buffer = buffer
@@ -249,6 +309,7 @@ class KeyReader(threading.Thread):
 
     ESCAPES = {b"\x1b[5~": "pageup", b"\x1b[6~": "pagedown", b"\x1b[H": "home", b"\x1b[F": "end", b"\x1b[1~": "home",
                b"\x1b[4~": "end", b"\x1bOH": "home", b"\x1bOF": "end", b"\x1b[15~": "f5", b"\x1b[17~": "f6", b"\x1b[18~": "f7", b"\x1b[19~": "f8",
+               b"\x1b[1;5H": "ctrl-home", b"\x1b[1;5F": "ctrl-end", b"\x1b[2~": "insert", b"\x1b[3~": "delete",
                b"\x1b[A": "up", b"\x1b[B": "down", b"\x1b[C": "right", b"\x1b[D": "left", b"\t": "tab"}
 
     def __init__(self, handler: Callable[[str], None], fd: int | None = None) -> None:
@@ -480,6 +541,9 @@ class Screen:
         if name in SCROLL_KEYS:
             self.log_area.scroll(name)
             return
+        if name in LEVEL_KEYS:
+            self.log_area.step_level(name)
+            return
         for handler in self.key_handlers:
             if handler(name):
                 return
@@ -523,7 +587,7 @@ class Screen:
                 sys.stdout, sys.stderr = stdout, stderr
                 reporting.Reporters.log[:] = logs
             console = self.console
-            for line in self.buffer.snapshot():
+            for line in self.log_area.visible_lines():
                 console.print(log_row(line, console.width, current_stage_name()))
             self.buffer.lines.clear()
             self.write_summary()

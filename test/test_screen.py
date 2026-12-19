@@ -52,19 +52,17 @@ class TestLogBuffer(unittest.TestCase):
 
     def test_the_row_has_the_stage_that_wrote_it_and_a_column_for_the_criticality(self):
         row = screen.log_row((65.0, "warn", "careful", None), 80, "s3.4")
-        self.assertEqual("+00:01:05 s3.4 [warn] careful", row.plain)
-        self.assertEqual("+00:01:05 s3.4 [err]  failed",
-                         screen.log_row((65.0, "error", "failed", None), 80, "s3.4").plain)
-        # the messages of the default level (and the others, for now) leave the column empty, so that the messages align
-        self.assertEqual("+00:01:05 s3.4        fine",
-                         screen.log_row((65.0, "message", "fine", None), 80, "s3.4").plain)
-        self.assertEqual("+00:01:05 [info] fine", screen.log_row((65.0, "info", "fine", None), 80).plain)
-        self.assertEqual("+00:01:05        fine", screen.log_row((65.0, "debug", "fine", None), 80).plain)
+        self.assertEqual("+00:01:05 s3.4 W careful", row.plain)
+        # every level has its letter in a column of one character, so that the messages align
+        self.assertEqual("+00:01:05 s3.4 E failed", screen.log_row((65.0, "error", "failed", None), 80, "s3.4").plain)
+        self.assertEqual("+00:01:05 s3.4 M fine", screen.log_row((65.0, "message", "fine", None), 80, "s3.4").plain)
+        self.assertEqual("+00:01:05 I fine", screen.log_row((65.0, "info", "fine", None), 80).plain)
+        self.assertEqual("+00:01:05 D fine", screen.log_row((65.0, "debug", "fine", None), 80).plain)
         self.assertEqual("", screen.LEVEL_STYLES.get("info", "") + screen.LEVEL_STYLES.get("core", ""))  # regular
         self.assertEqual("dim", screen.LEVEL_STYLES["debug"])
         info = screen.log_row((65.0, "info", "fine", None), 80)
         purple = [(span.start, span.end) for span in info.spans if str(span.style) == "#9b5ccb"]
-        self.assertEqual("[info]", info.plain[purple[0][0]:purple[0][1]].strip())  # the label only: the message is regular
+        self.assertEqual("I", info.plain[purple[0][0]:purple[0][1]].strip())  # the letter only: the message is regular
         self.assertEqual(1, len(purple))
         with mock.patch.dict(os.environ, {"ENB_STAGE": "s3.4_performance.py"}):
             self.assertEqual("s3.4", screen.current_stage_name())  # the number, not the name
@@ -74,7 +72,7 @@ class TestLogBuffer(unittest.TestCase):
     def test_the_row_has_the_time_and_is_cut_to_the_width(self):
         row = screen.log_row((65.0, "message", "x" * 100, None), 40)
         self.assertEqual(40, len(row.plain))
-        self.assertTrue(row.plain.startswith("+00:01:05        x") and row.plain.endswith("x…"), row.plain)
+        self.assertTrue(row.plain.startswith("+00:01:05 M x") and row.plain.endswith("x…"), row.plain)
 
 
 class TestKeys(unittest.TestCase):
@@ -100,31 +98,80 @@ class TestLogArea(unittest.TestCase):
         rows = area.lines(60, 6)
         self.assertEqual(6, len(rows))
         self.assertTrue(rows[0].plain.startswith("Log "))
-        self.assertTrue(rows[0].plain.rstrip().endswith("↑ PgUp  PgDn ↓"))  # the log does not fit: it can be scrolled
+        self.assertTrue(rows[0].plain.rstrip().endswith(screen.SCROLL_HINT))  # the keys that move the log
         self.assertEqual("bold", str(rows[0].style))  # the title (not underlined); the keys are in a gray span
         self.assertEqual(None, area.scrollbar(40))  # it fits
         thumbs = area.scrollbar(5)
         self.assertEqual(5, len(thumbs))
         self.assertEqual(screen.SCROLL_THUMB, thumbs[-1])  # following the log: at the bottom
-        area.scroll("home")
+        area.scroll("ctrl-home")
         self.assertEqual(screen.SCROLL_THUMB, area.scrollbar(5)[0])
-        area.scroll("end")
+        area.scroll("ctrl-end")
         self.assertEqual(["message 25", "message 26", "message 27", "message 28", "message 29"],
-                         [re.sub(r"^\+\d+:\d\d:\d\d\s+", "", row.plain) for row in rows[1:]])
+                         [re.sub(r"^\+\d+:\d\d:\d\d\s+[A-Z] ", "", row.plain) for row in rows[1:]])
         area.scroll("pageup")
         rows = area.lines(60, 6)
-        self.assertEqual("message 24", re.sub(r"^\+\d+:\d\d:\d\d\s+", "", rows[-1].plain))
+        self.assertEqual("message 24", re.sub(r"^\+\d+:\d\d:\d\d\s+[A-Z] ", "", rows[-1].plain))
         self.assertIn("5 newer lines below", rows[0].plain)
-        area.scroll("home")
-        self.assertEqual("message 0", re.sub(r"^\+\d+:\d\d:\d\d\s+", "", area.lines(60, 6)[1].plain))
+        area.scroll("ctrl-home")
+        self.assertEqual("message 0", re.sub(r"^\+\d+:\d\d:\d\d\s+[A-Z] ", "", area.lines(60, 6)[1].plain))
         area.scroll("pagedown")
-        area.scroll("end")
+        area.scroll("ctrl-end")
         self.assertEqual(0, area.offset)
+
+    def make(self, levels):
+        buffer = screen.LogBuffer(started=0.0)
+        for number, level in enumerate(levels):
+            buffer.add(f"{level} {number}", level, "\n", when=float(number))
+        return screen.LogArea(buffer)
+
+    def test_insert_and_delete_show_more_or_fewer_levels_and_the_title_has_their_letters(self):
+        area = self.make(["core", "error", "warn", "message", "verbose", "info", "debug"])
+        area.level = "message"
+        texts = lambda: [re.sub(r"^\+\d+:\d\d:\d\d\s+[A-Z] ", "", row.plain) for row in area.lines(80, 9)[1:] if row.plain]
+        self.assertEqual(["core 0", "error 1", "warn 2", "message 3"], texts())
+        area.step_level("insert")
+        self.assertEqual("verbose", area.level)
+        self.assertEqual(5, len(texts()))
+        for _ in range(5):
+            area.step_level("insert")
+        self.assertEqual(("debug", 7), (area.level, len(texts())))  # debug is the last one
+        for _ in range(9):
+            area.step_level("delete")
+        self.assertEqual(("core", ["core 0"]), (area.level, texts()))  # and core the first
+        title = area.lines(80, 3)[0]
+        self.assertTrue(title.plain.startswith("Log  CEWMVID"), title.plain)
+        styles = {title.plain[span.start]: str(span.style) for span in title.spans if span.start >= 5 and span.end <= 12}
+        self.assertEqual(screen.LETTER_STYLES["core"], styles["C"])
+        self.assertEqual(screen.HIDDEN_LETTER_STYLE, styles["E"])  # not shown
+
+    def test_the_letters_of_the_levels_have_the_colors_of_their_messages(self):
+        for level, letter in screen.LEVEL_LETTERS.items():
+            row = screen.log_row((1.0, level, "text", None), 40)
+            self.assertEqual(f"+00:00:01 {letter} text", row.plain)
+            self.assertIn(screen.LETTER_STYLES[level], [str(span.style) for span in row.spans])
+
+    def test_home_end_left_and_right_scroll_the_messages_sideways(self):
+        buffer = screen.LogBuffer(started=0.0)
+        buffer.add("0123456789" * 8, "message", "\n", when=1.0)
+        area = screen.LogArea(buffer)
+        with mock.patch.object(screen, "current_stage_name", return_value=""):
+            first = area.lines(40, 3)[1].plain
+            self.assertTrue(first.startswith("+00:00:01 M 0123456789"), first)
+            area.scroll("right")
+            self.assertTrue(area.lines(40, 3)[1].plain.startswith("+00:00:01 M 89012345"))
+            self.assertIn("← 8 columns", area.lines(40, 3)[0].plain)
+            area.scroll("end")  # the end of the longest line shown, not more
+            last = area.lines(40, 3)[1].plain
+            self.assertTrue(last.rstrip().endswith("789"), last)
+            area.scroll("left")
+            self.assertLess(area.column, 80 - 12)
+            area.scroll("home")
+            self.assertEqual(0, area.column)
 
     def test_a_short_log_is_padded_to_the_rows(self):
         rows = self.area(2).lines(40, 6)
         self.assertEqual(6, len(rows))
-        self.assertNotIn("PgUp", rows[0].plain)  # nothing to scroll
         self.assertEqual(["", "", ""], [row.plain for row in rows[3:]])
 
 

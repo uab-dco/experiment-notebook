@@ -1537,16 +1537,16 @@ class TestStatisticsLine(unittest.TestCase):
         self.assertIn("RAM ≈ 1.2 GB + 0·x", plain)
         self.assertIn("one input size so far", plain)
 
-    def test_the_box_of_the_table_has_the_line_only_with_vv(self):
+    def test_the_box_of_the_table_has_the_line_from_v(self):
         import io
         shown = {}
         self.addCleanup(setattr, enb.config.options, "verbose", enb.config.options.verbose)
-        for verbose in (1, 2):
+        for verbose in (0, 1):
             box = new_box(96, info=True)
             console = rich.console.Console(width=100, force_terminal=False, file=io.StringIO())
             enb.config.options.verbose = verbose
             with mock.patch("enb.tables._ram_gate.model_summary", return_value=[]):
                 console.print(box.panel)
             shown[verbose] = console.file.getvalue()
-        self.assertNotIn("model RAM", shown[1])
-        self.assertIn("model RAM ≈ ? + ?·x", shown[2])
+        self.assertNotIn("model RAM", shown[0])
+        self.assertIn("model RAM ≈ ? + ?·x", shown[1])
