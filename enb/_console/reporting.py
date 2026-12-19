@@ -70,7 +70,7 @@ from typing import Optional
 import enb
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
     from types import ModuleType, TracebackType
     from typing import Any
 
@@ -400,6 +400,9 @@ class TableProgress:
         self.table = table
         self._live = None  # see live_lines
         self.row_count = row_count
+        #: dataset entry -> rows of this get_df that are of it, and how many of those are done (see `cohort_fraction`)
+        self.cohort_rows, self.cohort_done = collections.Counter(), collections.Counter()
+        self._cohort_entries = {}  # node filter -> the dataset entries that it may run
         self.adaptive = chunk_size is None
         self.chunk_size = None if self.adaptive else min(row_count, chunk_size if chunk_size > 0 else row_count)
         self.reporters = list(reporters)
@@ -603,6 +606,30 @@ class TableProgress:
         self._chunk_stored_rows = 0
         self.batch_rows = None
         self._notify("on_change")
+
+    def set_cohort_rows(self, entries: Sequence[str | None]) -> None:
+        """Called by the table, in a cluster whose nodes run different dataset entries, with the dataset entry of each row
+        that this computation must have done (None for the rows that have none)."""
+        self.cohort_rows = collections.Counter(entry for entry in entries if entry is not None)
+        self.cohort_done = collections.Counter()
+        self._cohort_entries = {}
+
+    def add_cohort_done(self, entries: Iterable[str | None]) -> None:
+        """Called by the table with the dataset entries of rows that are done (stored or computed)."""
+        self.cohort_done.update(entry for entry in entries if entry is not None)
+
+    def cohort_fraction(self, pattern: str | None) -> float | None:
+        """The fraction of the rows of the dataset entries that a node with this `datasets` filter may run that are done, or
+        None if the table has none of them (or the entries of its rows are not known)."""
+        if not self.cohort_rows:
+            return None
+        key = enb.parallel._ray.normalized_pattern(pattern)
+        if key not in self._cohort_entries:
+            self._cohort_entries[key] = [entry for entry in self.cohort_rows
+                                         if enb.parallel._ray.entry_matches(entry, key)]
+        entries = self._cohort_entries[key]
+        total = sum(self.cohort_rows[entry] for entry in entries)
+        return sum(min(self.cohort_rows[entry], self.cohort_done[entry]) for entry in entries) / total if total else None
 
     def start_counting_rows(self) -> bool:
         """Called by the table before it computes rows. Return True if it must call :meth:`add_computed_row` for each

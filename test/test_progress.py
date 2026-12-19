@@ -1340,6 +1340,68 @@ class TestCohortsOfTheMachines(unittest.TestCase):
             ray.normalized_pattern("lowres=([")
 
 
+class TestCohortNamesAsBars(unittest.TestCase):
+    """The names of the cohorts of a machine are a bar of the fraction of the rows of those cohorts that is done."""
+    NODES = [dict(name="head", ip="10.0.0.1", head=True, cpus=4, running=0, datasets=".*"),
+             dict(name="node-b", ip="10.0.0.2", head=False, cpus=4, running=0, datasets="lowres=^raw/low"),
+             dict(name="node-c", ip="10.0.0.3", head=False, cpus=4, running=0, datasets="highres=^raw/high")]
+    LOW, HIGH = "/data/raw/low/", "/data/raw/high/"
+
+    def progress(self):
+        tracker = new_box(10, info=True)
+        tracker.progress.nodes = [dict(node) for node in self.NODES]
+        with unittest.mock.patch.object(enb.parallel._ray, "dataset_relative_path", lambda path: path[len("/data/"):]):
+            tracker.progress.set_cohort_rows([self.LOW + f"{i}.raw" for i in range(4)] + [self.HIGH + "a.raw"])
+            tracker.progress.add_cohort_done([self.LOW + "0.raw", self.LOW + "1.raw", self.HIGH + "a.raw"])
+            self.fractions = {node["name"]: tracker.progress.cohort_fraction(node["datasets"]) for node in self.NODES}
+        return tracker
+
+    def test_the_fraction_is_that_of_the_rows_of_the_dataset_entries_that_the_machine_runs(self):
+        self.progress()
+        self.assertEqual({"head": 3 / 5, "node-b": 0.5, "node-c": 1.0}, self.fractions)
+
+    def test_a_table_without_those_rows_or_a_filter_that_matches_none_has_no_fraction(self):
+        tracker = new_box(10)
+        self.assertIsNone(tracker.progress.cohort_fraction(".*"))
+        tracker.progress.set_cohort_rows(["/data/raw/low/0.raw"])
+        with unittest.mock.patch.object(enb.parallel._ray, "dataset_relative_path", lambda path: path[len("/data/"):]):
+            self.assertIsNone(tracker.progress.cohort_fraction("^raw/none"))
+
+    def test_the_part_of_the_name_that_is_done_has_the_style_of_the_cohorts_and_the_rest_a_dim_one(self):
+        progress = enb._console.progress
+        bar = progress.cohort_bar("lowres", 0.5, 8)
+        self.assertEqual(f"[{progress.COHORT_STYLE}]low[/{progress.COHORT_STYLE}]"
+                         f"[{progress.COHORT_PENDING_STYLE}]res[/{progress.COHORT_PENDING_STYLE}]  ", bar)
+        self.assertEqual("lowres  ", plain(bar))
+        self.assertEqual(f"[{progress.COHORT_STYLE}]lowres[/{progress.COHORT_STYLE}]  ", progress.cohort_bar("lowres", None, 8))
+        self.assertEqual(f"[{progress.COHORT_STYLE}]lowres[/{progress.COHORT_STYLE}]", progress.cohort_bar("lowres", 1.0, 6))
+        # not complete until it is: 99 % is not all the name
+        self.assertEqual(f"[{progress.COHORT_STYLE}]lowre[/{progress.COHORT_STYLE}]"
+                         f"[{progress.COHORT_PENDING_STYLE}]s[/{progress.COHORT_PENDING_STYLE}]", progress.cohort_bar("lowres", 0.99, 6))
+        self.assertEqual(f"[{progress.COHORT_PENDING_STYLE}]lowres[/{progress.COHORT_PENDING_STYLE}]", progress.cohort_bar("lowres", 0.0, 6))
+
+    def test_the_line_of_a_machine_shows_its_name_as_a_bar(self):
+        tracker = self.progress()
+        columns = tracker.host_columns(100)
+        with unittest.mock.patch.object(enb.parallel._ray, "dataset_relative_path", lambda path: path[len("/data/"):]):
+            columns = tracker.host_columns(100)
+        self.assertEqual(0.5, columns.fractions["node-b"])
+        markup = enb._console.progress.host_prefix(tracker, columns, "node-b")
+        self.assertIn(f"[{enb._console.progress.COHORT_STYLE}]low[/", markup)
+        self.assertIn(f"[{enb._console.progress.COHORT_PENDING_STYLE}]res[/", markup)
+
+    def test_the_rows_that_finish_and_the_stored_ones_are_counted_by_their_dataset_entry(self):
+        import pandas as pd  # pylint: disable=import-outside-toplevel
+        from enb.tables._chunks import _NodeRowCounter  # pylint: disable=import-outside-toplevel
+        progress = new_box(10).progress
+        counter = _NodeRowCounter(progress, {"loc-a": "/data/raw/low/a.raw", "loc-b": "/data/raw/low/b.raw"}, "index")
+        done = pd.Series({"index": "loc-a"})
+        failed = ValueError("row")
+        with unittest.mock.patch("enb.tables._failures.collect", lambda futures: [done, failed]):
+            counter.add(["future-a", "future-b"])
+        self.assertEqual({"/data/raw/low/a.raw": 1}, dict(progress.cohort_done))  # a row that raised is not done
+
+
 class TestTableBox(unittest.TestCase):
     @staticmethod
     def table_with(dataset):

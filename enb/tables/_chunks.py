@@ -68,8 +68,14 @@ class _FinishedRowSaver:
 class _NodeRowCounter:
     """While the rows of a chunk are computed, tells the progress which node computed each of the finished ones."""
 
-    def __init__(self, progress_tracker: TableProgress) -> None:
+    def __init__(self, progress_tracker: TableProgress, entries: dict | None = None, index_column: str | None = None) -> None:
+        """
+        :param entries: loc of each row -> its dataset entry, to tell the progress which of them are done (see
+          :meth:`enb.tables.TableProgress.add_cohort_done`), or None
+        :param index_column: the column of the result of a row that has its loc
+        """
         self.progress_tracker = progress_tracker
+        self.entries, self.index_column = entries, index_column
         self._seen = {}  # id -> future: kept, so that no other one gets the same id
 
     def add(self, completed: Iterable) -> None:
@@ -84,6 +90,8 @@ class _NodeRowCounter:
                 continue  # lost, or raised
             node, seconds = enb.tables._ram_budget.row_origin(result)
             self.progress_tracker.add_computed_row(node, seconds, failed=isinstance(result, BaseException))
+            if self.entries and not isinstance(result, BaseException):
+                self.progress_tracker.add_cohort_done([self.entries.get(result[self.index_column])])
 
 
 class AdaptiveChunker:

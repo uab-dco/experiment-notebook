@@ -79,6 +79,9 @@ class _RowView:
 
 #: Most characters of the names of the cohorts that a machine runs, in its line, and their style
 COHORT_NAMES_WIDTH, COHORT_STYLE = 16, "#9b5ccb"
+#: The style of the part of the names of the cohorts of a machine that is not done yet: the names are the bar of the
+#: fraction of those cohorts that is (COHORT_STYLE) the part that is done
+COHORT_PENDING_STYLE = "#4a3a63"
 
 
 class HostColumns(NamedTuple):
@@ -94,6 +97,8 @@ class HostColumns(NamedTuple):
     cohort_width: int = 0
     #: Name of each host -> the names of its cohorts
     cohorts: dict = {}
+    #: Name of each host -> the fraction of the rows of its cohorts that is done (None or missing if not known)
+    fractions: dict = {}
 
     @property
     def width(self) -> int:
@@ -412,7 +417,9 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         else:  # no room for that: `Rows: 14/80`, over the names and the rows of the hosts together
             rows_text_width = len("Rows: /") + 2 * len(str(progress.row_count))
             name_width = max(name_width, rows_text_width - (figure_width + 1 if figure_width else 0))
-        return HostColumns(name_width, figure_width, figures, cohort_width, cohorts)
+        fractions = {node["name"]: progress.cohort_fraction(node.get("datasets")) for node in progress.nodes} \
+            if cohorts else {}
+        return HostColumns(name_width, figure_width, figures, cohort_width, cohorts, fractions)
 
     def speed_width(self) -> int:
         """Width of the speed column of all the lines of the box (see `speed_cell`), 0 if the box is too narrow."""
@@ -1283,13 +1290,25 @@ class _RowProgressColumn(_ProgressTextColumn):
                 + (f" {speed}" if speed else ""))
 
 
+def cohort_bar(names: str, fraction: float | None, width: int) -> str:
+    """The markup of the names of the cohorts of a machine, padded to `width`, as a bar: the part of the text that is the
+    `fraction` of the rows of its cohorts that is done in COHORT_STYLE and the rest in COHORT_PENDING_STYLE (all in
+    COHORT_STYLE if it is not known). It is complete only when the fraction is 1."""
+    padding = " " * max(0, width - len(names))
+    if fraction is None:
+        done = len(names)
+    else:
+        done = len(names) if fraction >= 1 else int(max(0.0, fraction) * len(names))
+    parts = [(names[:done], COHORT_STYLE), (names[done:], COHORT_PENDING_STYLE)]
+    return "".join(f"[{style}]{rich.markup.escape(text)}[/{style}]" for text, style in parts if text) + padding
+
+
 def host_prefix(tracker: ConsoleReporter, columns: HostColumns, name: str) -> str:
     """Markup of what goes before the bars of the line of a host: its name and its rows. With `name` "", blank."""
     text = rich.markup.escape(f"{name[:columns.name_width]:>{columns.name_width}}")
     markup = f"[{tracker.style_text_label}]{text}[/{tracker.style_text_label}]"
     if columns.cohort_width:  # what the machine runs of the dataset, after its name
-        names = rich.markup.escape(f"{columns.cohorts.get(name, '')[:columns.cohort_width]:<{columns.cohort_width}}")
-        markup += f" [{COHORT_STYLE}]{names}[/{COHORT_STYLE}]"
+        markup += f" {cohort_bar(columns.cohorts.get(name, '')[:columns.cohort_width], columns.fractions.get(name), columns.cohort_width)}"
     if columns.figure_width:
         figure = f"{columns.figures.get(name, ''):>{columns.figure_width}}"
         padding, count, rest = re.match(r"( *)(\d*)(.*)", figure).groups()

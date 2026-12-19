@@ -1438,6 +1438,7 @@ class Table(metaclass=MetaTable):
                 chunk_iterator = iter(())
                 if progress_tracker:
                     progress_tracker.update_chunk_stored_rows(len(target_indices))
+                    progress_tracker.add_cohort_done((self._cohort_entries(target_indices) or {}).values())
             own_progress = None
             if progress_tracker is None:
                 tracker_chunk_size = None if adaptive else (
@@ -1445,8 +1446,10 @@ class Table(metaclass=MetaTable):
                 own_progress = enb._console.reporting.create_progress(self, len(target_indices), tracker_chunk_size)
             if own_progress is not None:
                 with own_progress as tracker:
+                    tracker.set_cohort_rows(list((self._cohort_entries(target_indices) or {}).values()))
                     if nothing_to_compute:
                         tracker.update_chunk_stored_rows(len(target_indices))
+                        tracker.add_cohort_done((self._cohort_entries(target_indices) or {}).values())
                     for chunk in chunk_iterator:
                         chunk_count += 1
                         tracker.start_chunk(len(chunk))
@@ -1468,6 +1471,8 @@ class Table(metaclass=MetaTable):
                         complete_table_loaded = True
             else:
                 rows_before = 0
+                if progress_tracker:
+                    progress_tracker.set_cohort_rows(list((self._cohort_entries(target_indices) or {}).values()))
                 for chunk in chunk_iterator:
                     chunk_count += 1
                     if not negative_chunk_size:
@@ -1681,6 +1686,10 @@ class Table(metaclass=MetaTable):
                 enb.tables._failures.note_computation(self)
         if progress_tracker:
             progress_tracker.update_chunk_stored_rows(len(target_indices) - computed_count)
+            if computed_count < len(target_indices):  # the stored rows are done: their dataset entries are too
+                to_compute = {self._loc_of(index) for index in indices_to_compute} if computed_count else set()
+                entries = self._cohort_entries(target_indices)
+                progress_tracker.add_cohort_done(entry for loc, entry in (entries or {}).items() if loc not in to_compute)
 
         if fill_needed or overwrite:
             stored_locs = set(target_df.index)  # rows that are in persistence: storing them again replaces them
@@ -2091,7 +2100,7 @@ class Table(metaclass=MetaTable):
             # Which node computes each row, if the progress keeps that count
             counter = None
             if progress_tracker and getattr(progress_tracker, "start_counting_rows", lambda: False)():
-                counter = _NodeRowCounter(progress_tracker)
+                counter = _NodeRowCounter(progress_tracker, self._cohort_entries(target_indices), self.private_index_column)
 
             done_hook = enb.tables._live.RowDoneHook(self)
 
@@ -2259,6 +2268,19 @@ class Table(metaclass=MetaTable):
         fraction = enb.parallel._limits.local_memory_fraction()
         return (enb.parallel._limits.local_workers(pool_size),
                 None if fraction is None else enb.tables._ram_budget.MemoryMeter().target(fraction))
+
+    def _cohort_entries(self, indices: Sequence) -> dict[str, str] | None:
+        """In a cluster whose nodes run different dataset entries (see `enb.parallel._ray.row_resources`), the dict loc -> the
+        dataset entry (the index, or its first element if it is a tuple or list) of the rows at these indices that have one;
+        else None."""
+        if not enb.parallel._ray.cluster_filters():
+            return None
+        entries = {}
+        for index in indices:
+            candidate = index[0] if isinstance(index, (tuple, list)) and index else index
+            if isinstance(candidate, (str, os.PathLike)):
+                entries[self._loc_of(index)] = os.fspath(candidate)
+        return entries or None
 
     def _ram_gate_requests(self, indices: list) -> list[dict | None]:
         """With ray, return what the node of each row needs to know to hold it back while its memory is low (see
