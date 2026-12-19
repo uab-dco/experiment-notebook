@@ -24,6 +24,11 @@ MAX_ADAPTIVE_CHUNK_SIZE = 2 ** 17
 _chunk_size_deprecation_warned = False
 #: Rows per worker that a chunk has at least (see AdaptiveChunker)
 CHUNK_ROUNDS = 20
+#: Seconds that a chunk takes at least. Rows are stored every `save_period` seconds while a chunk is computed, so the length
+#: of a chunk is not what limits what a stopped run loses; the workers that finish their last row of a chunk wait for the
+#: others, so chunks are long (the table is deployed continuously, as far as the rows allow): only the rows that fit in
+#: MAX_ADAPTIVE_CHUNK_SIZE, or that the head can keep their results of, limit them
+CHUNK_SECONDS = 24 * 3600.0
 
 
 def _progress_activity(progress_tracker: TableProgress | Literal[False] | None, status: Status,
@@ -111,7 +116,7 @@ class AdaptiveChunker:
     Usage: for each chunk, call :meth:`next_chunk_size`, process that many rows, and call
     :meth:`chunk_done` with the number of rows actually processed.
 
-    - The first chunk is a probe of max(4 * workers, 16) rows.
+    - The first chunk is a probe of max(CHUNK_ROUNDS * workers, 16) rows.
     - After each chunk, the rate (rows per second over the whole wall time of the chunk, including its
       checkpoint) is averaged with an exponential moving average (alpha 0.5), and the next size is
       round(rate * save_period), clamped to [CHUNK_ROUNDS * workers, MAX_ADAPTIVE_CHUNK_SIZE]. Finished rows are
@@ -147,7 +152,7 @@ class AdaptiveChunker:
     def next_chunk_size(self) -> int:
         """Return the number of rows of the next chunk and start timing it."""
         if self.last_size is None:
-            size = max(4 * self.workers, self.probe_min_rows)
+            size = max(self.min_chunk, self.probe_min_rows)
         else:
             if self.rate is None:
                 target = self.last_size * self.growth_limit
@@ -216,7 +221,7 @@ def iter_chunks(items: Sequence, fixed_size: int | None, adaptive: bool,
             yield items[start:start + size]
         return
     chunker = adaptive_chunker if adaptive_chunker is not None else AdaptiveChunker(
-        save_period=options.save_period, workers=get_default_workers())
+        save_period=max(options.save_period, CHUNK_SECONDS), workers=get_default_workers())
     position = 0
     while position < len(items):
         chunk = items[position:position + chunker.next_chunk_size()]

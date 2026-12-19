@@ -8,12 +8,23 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 import pandas as pd
 import rich.text
 
 import enb
 from enb.config import options
+
+
+def setUpModule():
+    # These tests are about the sizes that follow `save_period`, with small tables: the defaults (long chunks of at least 20
+    # rows per worker, see the end of this file) are replaced
+    chunks = enb.tables._chunks
+    patches = [mock.patch.object(chunks, "CHUNK_ROUNDS", 4), mock.patch.object(chunks, "CHUNK_SECONDS", 0.0)]
+    for patch in patches:
+        patch.start()
+    unittest.addModuleCleanup(lambda: [patch.stop() for patch in patches])
 
 
 class FakeClock:
@@ -120,6 +131,20 @@ class TestAdaptiveChunker(unittest.TestCase):
     def test_invalid_period(self):
         with self.assertRaises(ValueError):
             enb.tables._chunks.AdaptiveChunker(save_period=0, workers=2)
+
+
+class TestContinuousChunks(unittest.TestCase):
+    def test_by_default_chunks_are_long_and_have_many_rows_per_worker(self):
+        chunks = enb.tables._chunks
+        with mock.patch.object(chunks, "CHUNK_ROUNDS", 20), mock.patch.object(chunks, "CHUNK_SECONDS", 24 * 3600.0), \
+                mock.patch.object(options, "save_period", 3600.0):
+            clock = FakeClock()
+            chunker = chunks.AdaptiveChunker(save_period=max(options.save_period, chunks.CHUNK_SECONDS), workers=48,
+                                             clock=clock)
+            self.assertEqual(960, chunker.next_chunk_size())  # 20 rows per worker, whatever the save period
+            clock.now += 8 * 3600  # rows of 23 minutes: 960 rows with 48 workers
+            chunker.chunk_done(960)
+            self.assertEqual(2880, chunker.next_chunk_size())  # a day of rows at that rate
 
 
 class TestIterChunks(unittest.TestCase):
