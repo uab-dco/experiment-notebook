@@ -386,11 +386,28 @@ class TestModel(ReportingCase):
             self.assertTrue(model.finished)
             self.assertEqual(0, model.time_remaining)
 
+    def test_no_estimate_of_the_time_that_remains_from_the_first_rows_that_end(self):
+        clock = [100.0]
+        with mock.patch.object(enb._console.reporting.time, "monotonic", lambda: clock[0]):
+            model = self.model(rows=1000)
+            model.max_jobs = 8
+            for completed in (1, 2, 3, 4):
+                clock[0] += 300
+                model.update_chunk_completed_rows(completed)
+            self.assertIsNotNone(model.speed)
+            self.assertIsNone(model.time_remaining)  # 4 rows computed by 8 workers that started together: it says nothing
+            for completed in range(5, 12):
+                clock[0] += 30
+                model.update_chunk_completed_rows(completed)
+            self.assertIsNotNone(model.time_remaining)
+
     @contextlib.contextmanager
     def clocked_model(self, rows):
         clock = [1000.0]
         with mock.patch.object(enb._console.reporting.time, "monotonic", lambda: clock[0]):
-            yield self.model(rows=rows), clock
+            model = self.model(rows=rows)
+            model.max_jobs = 1  # one worker: a row is a wave
+            yield model, clock
 
     def test_eta_of_rows_slower_than_the_speed_period(self):
         with self.clocked_model(rows=100) as (model, clock):

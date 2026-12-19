@@ -150,6 +150,28 @@ def ray_message_lines(data: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+def route_autoscaler_output_to_debug() -> None:
+    """Ray prints in the driver the status that its autoscaler reports every few seconds (the resources of the cluster, the pending
+    demands, ...). It is not a message of the experiment: it goes to the debug level of the log instead of the screen."""
+    try:
+        import ray._private.worker as ray_worker  # pylint: disable=import-outside-toplevel
+        original = ray_worker.print_to_stdstream
+    except (ImportError, AttributeError):
+        return
+    if getattr(original, "enb_routes_autoscaler", False):
+        return
+
+    def print_to_stdstream(data, ignore_prefix):
+        if data.get("pid") == "autoscaler":
+            for line in data.get("lines") or []:
+                logger.debug(f"ray autoscaler: {line}")
+            return
+        original(data, ignore_prefix)
+
+    print_to_stdstream.enb_routes_autoscaler = True
+    ray_worker.print_to_stdstream = print_to_stdstream
+
+
 def quiet_node_loss_messages() -> None:
     """In the head of a cluster of `enb run`, send the minor messages of ray (see `is_minor_ray_message`: a node that leaves,
     a row that is tried again, warnings and information of its processes) to the debug log: nodes come and go there, and the
@@ -646,6 +668,7 @@ class HeadNode:
             # in the nodes is computed here and sent, with the variable that tells that the nodes are managed
             project_path = remote_project_path()
             quiet_node_loss_messages()
+            route_autoscaler_output_to_debug()  # before ray.init: it registers the printing function when it connects
             ray.init(address=f"{managed or 'localhost'}:{self.ray_port}",
                      runtime_env=dict(
                          env_vars=dict(

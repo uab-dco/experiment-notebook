@@ -861,8 +861,13 @@ class TableProgress:
         """Expected seconds until all rows are completed, or None if not known."""
         if self.finished:
             return 0.0
+        remaining = self.row_count - self.completed_rows
+        # Until the first row of each worker has ended (a first "wave"), the rows that end say nothing about the speed of all of
+        # them: 4 rows in 18 minutes with 41 workers that started together are not 25 days
+        if self._history[-1][1] < min(remaining, max(2, self.max_jobs or 0)):
+            return None
         speed = self.speed
-        return math.ceil((self.row_count - self.completed_rows) / speed) if speed else None
+        return math.ceil(remaining / speed) if speed else None
 
     @property
     def elapsed(self) -> float:

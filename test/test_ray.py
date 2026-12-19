@@ -5,6 +5,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2021/08/18"
 
 import unittest
+from unittest import mock
 import enb
 import time
 
@@ -51,6 +52,25 @@ class TestRay(unittest.TestCase):
     else:
         def test_skip(self):
             enb.logger.verbose("Skipping ray test because a ray ssh cluster is not selected.")
+
+
+class TestAutoscalerOutput(unittest.TestCase):
+    """The status that the ray autoscaler prints in the driver is a debug message, not part of the screen of the experiment."""
+
+    def test_autoscaler_lines_go_to_the_debug_level_and_the_rest_to_ray(self):
+        import ray._private.worker as ray_worker
+        original = ray_worker.print_to_stdstream
+        seen = []
+        ray_worker.print_to_stdstream = lambda data, ignore_prefix: seen.append(data["lines"])
+        self.addCleanup(setattr, ray_worker, "print_to_stdstream", original)
+        enb.parallel._ray.route_autoscaler_output_to_debug()
+        enb.parallel._ray.route_autoscaler_output_to_debug()  # twice does not wrap twice
+        debug = []
+        with mock.patch.object(enb.parallel._ray.logger, "debug", debug.append):
+            ray_worker.print_to_stdstream(dict(pid="autoscaler", lines=["Pending Demands:", " (none)"]), False)
+            ray_worker.print_to_stdstream(dict(pid=1234, lines=["hello"]), False)
+        self.assertEqual([["hello"]], seen)
+        self.assertEqual(["ray autoscaler: Pending Demands:", "ray autoscaler:  (none)"], debug)
 
 
 if __name__ == '__main__':
