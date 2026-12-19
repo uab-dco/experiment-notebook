@@ -20,6 +20,7 @@ import re
 import socket
 import rich
 import rich.progress
+import rich.spinner
 import rich.panel
 import rich.layout
 import rich.cells
@@ -165,7 +166,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
     style_text_time = "#bcbcbc"
 
     # Style for the spinner
-    style_spinner = "#9b5ccb bold"
+    style_spinner = "#3fb950 bold"
 
     # Keep references to the current ConsoleReporter instances in a LIFO
     _current_instance_stack = collections.deque()
@@ -186,7 +187,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
 
         # Define the upper and lower progress rows
         self.upper_progress = rich.progress.Progress(
-            rich.progress.SpinnerColumn(style=self.style_spinner),
+            _SeparatorColumn(self, width=1),  # where the spinner was: the rows align with the lines of the hosts
             row_progress_column,
             self.row_progress_bar,
             _BatchBarColumn(self),
@@ -212,11 +213,11 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
             lower = _WithSeveralHosts(progress, lower)
         self.group = rich.console.Group(self.upper_progress, lower, _NodeBlocks(self), _Statistics(self))
 
-        # `Table: ` in a neutral hue, then the name of the table (or analyzer, ...) with its own color
-        title = (f"[{self.style_text_label}]Table:[/{self.style_text_label}] "
-                 f"[{self._instance_to_title_style(atable)}]"
+        # The name of the table (or analyzer, ...) with its own color; the spinner goes before it (see `_TimedPanel`)
+        title = (f"[{self._instance_to_title_style(atable)}]"
                  f"{atable.__class__.__name__}"
                  f"[/{self._instance_to_title_style(atable)}]")
+        self.spinner = rich.spinner.Spinner("dots", style=self.style_spinner)
 
         # With the information level, where in the code the table is run: the file and the line, between brackets
         if enb.logger.level_active(enb.logger.level_info.name):
@@ -361,6 +362,34 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
             return []  # a single computer: the count of the table says it all
         width = len(str(max(progress.row_count, *(node.get("rows", 0) for node in nodes))))
         return [{node["name"]: f"{node.get('rows', 0):>{width}}" for node in nodes}]
+
+    def cohort_markup(self) -> str | None:
+        """The cohorts that this table computes rows of, as `name (3,120 · 4.2 GB)` (the samples and size of the whole
+        cohort), each a bar that fills with the fraction of its rows that is done (see `cohort_bar`); only the cohorts of
+        the rows computed here, if the dataset has more. None if the table has no dataset."""
+        from enb._console import boxes  # pylint: disable=import-outside-toplevel
+        totals = boxes.table_cohort_totals(self.progress.table)
+        if not totals:
+            return None
+        progress = self.progress.cohort_progress()
+        if progress:
+            names = [name for name in progress if name in totals] or list(totals)
+        else:
+            names = list(totals)
+        items = []
+        for name in names:
+            count, size = totals[name]
+            detail = f"{count:,}" + (f" · {boxes.format_bytes(size)}" if size else "")
+            text = f"{name} ({detail})"
+            if name in progress:
+                rows, done = progress[name]
+                fraction = done / rows if rows else None
+            elif not progress and self.progress.row_count:
+                fraction = min(1.0, self.progress.completed_rows / self.progress.row_count)
+            else:
+                fraction = None
+            items.append(cohort_bar(text, fraction, 0))
+        return "  ".join(items)
 
     def dataset_text(self) -> str | None:
         """The dataset of the table that this box shows (see `enb._console.boxes.table_dataset_text`), or None."""
@@ -622,6 +651,8 @@ def _flex_column() -> rich.table.Column:
 TIME_ICON = "⏱"
 #: Most rows that the description of the table takes in its progress box when it is in the box above
 DESCRIPTION_MAX_ROWS = 3
+#: Most rows that the cohorts of the table take there
+COHORT_MAX_ROWS = 2
 #: Most rows that the live fields of the table take there
 LIVE_MAX_ROWS = 3
 
@@ -642,6 +673,9 @@ class _TimedPanel(rich.panel.Panel):
         """The title for a panel `width` characters wide: the left title and the elapsed time, with a line between."""
         tracker = self.progress_tracker
         left = rich.text.Text.from_markup(self.left_title)
+        if not tracker.progress.finished:  # the spinner of the rows, before the name
+            frame = tracker.spinner.render(time.monotonic())
+            left = rich.text.Text.assemble(frame, " ", left)
         times = tracker.row_progress_bar
         text = f"{times.seconds_to_time_str(tracker.progress.elapsed, markup=False)} {TIME_ICON}"
         remaining = tracker.row_task.time_remaining
@@ -662,9 +696,9 @@ class _TimedPanel(rich.panel.Panel):
         self.title = self.timed_title(width)
         description = self.progress_tracker.embedded_description if self.progress_tracker.embedded_width is not None \
             else None
-        dataset = self.progress_tracker.dataset_text()
+        cohorts = self.progress_tracker.cohort_markup()
         live = self.progress_tracker.progress.live_lines()
-        if not description and not dataset and not live:
+        if not description and not cohorts and not live:
             yield from super().__rich_console__(console, options)
             return
         # inside the box above, what the table does is the first thing in it (a few rows at most), then its dataset
@@ -676,12 +710,14 @@ class _TimedPanel(rich.panel.Panel):
                 lines = lines[:DESCRIPTION_MAX_ROWS]
                 lines[-1].truncate(max(1, width - 5), overflow="ellipsis")
                 lines[-1].append("…")
-        if dataset:
-            row = rich.text.Text(no_wrap=True, overflow="ellipsis")
-            row.append("dataset ", style=self.progress_tracker.style_text_label)
-            row.append(dataset)
-            lines.append(row)
+        if cohorts:  # after a blank row, the cohorts of the dataset, each filling as its rows are done
+            if lines:
+                lines.append(rich.text.Text(""))
+            shown = rich.text.Text.from_markup(cohorts).wrap(console, max(1, width - 4))
+            lines.extend(shown[:COHORT_MAX_ROWS])
         if live:  # what the rows report while they run (see enb.tables.report), a few rows at most
+            if lines:
+                lines.append(rich.text.Text(""))
             fields = rich.text.Text(no_wrap=False)
             for position, (name, value) in enumerate(live):
                 fields.append("  " if position else "")
@@ -1180,8 +1216,23 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
         parts += [f"{names[key]:^{widths[key]}}" for key in keys if widths[key] > 0]
         return f"[{COLUMN_LABEL_STYLE}]{' '.join(parts)}[/{COLUMN_LABEL_STYLE}]"
 
+    def footer(width: int) -> str | None:
+        """The model of the RAM of the rows, centered under the RAM and swap columns of the machines, or None if it is not
+        shown (`-v`), `width` as for `header`."""
+        if not enb.config.options.verbose or reporter.progress.stopped:
+            return None
+        line = statistics_line(reporter.progress, width)
+        blocks, keys, widths = machine_columns(width, label_width, most + 1)
+        if line is None or "ram" not in keys:
+            return None
+        start = label_width + 1 + blocks + 1 + (widths["cpu"] + 1 if "cpu" in keys and widths.get("cpu") else 0)
+        span = widths["ram"] + (1 + widths["swap"] if "swap" in keys else 0)
+        plain = rich.text.Text.from_markup(line).cell_len
+        return " " * (start + max(0, (span - plain) // 2)) + line
+
     result = [dict(machine, bars=bars_of(machine)) for machine in machines]
     result[0]["header"] = header
+    result[0]["footer"] = footer
     return result
 
 
@@ -1218,7 +1269,7 @@ class _ConfigurationAbove:
             return
         try:
             nodes = machine_nodes(reporter)
-            settings.last_nodes[:] = [{key: value for key, value in node.items() if key not in ("bars", "header")}
+            settings.last_nodes[:] = [{key: value for key, value in node.items() if key not in ("bars", "header", "footer")}
                                       for node in nodes]
             steps = _with_remaining(enb._console.steps.steps(), reporter)
             data = dict(kind="startup", settings=settings.current_dict(),
@@ -1659,11 +1710,10 @@ def _model_part(key: str, text: str, style: str, now: float) -> str:
 
 
 def statistics_line(progress: TableProgress, width: int, now: float | None = None) -> str | None:
-    """The markup of the line of the model of the RAM that the rows need, that `-vv` shows: `RAM ≈ A + B·x`, with the A
-    and B that the head has fitted (the RAM of a row of an input of x bytes), each in a color of its own, and marked for a
-    few seconds when it changes, followed by what the model rests on (the rows that finished and the largest input
-    measured) and, if known, the fraction of its peak that a row uses on average. The kind of row with the most
-    finished rows; `+N` if there are others. None if nothing is known yet (`RAM ≈ ?` while the first rows run)."""
+    """The markup of the model of the RAM that the rows need, briefly, as the box of the machines shows it: `RAM scale ≈ A + B·x`,
+    with the A and B that the head has fitted (the RAM of a row of an input of x bytes), each in a color of its own, and marked
+    for a few seconds when it changes. The kind of row with the most finished rows; `+N` if there are others. `RAM scale ≈ ? +
+    ?·x` while the first rows run. None once the table is done."""
     if progress.stopped:
         return None
     now = time.time() if now is None else now
@@ -1671,35 +1721,30 @@ def statistics_line(progress: TableProgress, width: int, now: float | None = Non
     models = enb.tables._ram_gate.model_summary()
     label = MODEL_STYLES["label"]
     if not models:
-        failed = getattr(progress, "failed_rows_seen", 0)
-        return (f"[{label}]model[/] RAM ≈ [{MODEL_STYLES['a']}]?[/] + [{MODEL_STYLES['b']}]?[/]·x  [{label}]the first rows are measured[/]"
-                + (f"[bold #ff5555]  {failed} rows failed[/]" if failed else ""))
+        return f"[{label}]RAM scale ≈[/] [{MODEL_STYLES['a']}]?[/] [{label}]+[/] [{MODEL_STYLES['b']}]?[/][{label}]·x[/]"
     best = models[0]
-    format_bytes = _bytes_text
-    a = _model_part(f"{best['kind']}:a", format_bytes(best["a"]), MODEL_STYLES["a"], now)
+    a = _model_part(f"{best['kind']}:a", _bytes_text(best["a"]), MODEL_STYLES["a"], now)
     b = _model_part(f"{best['kind']}:b", f"{best['b']:.2f}" if not best["flat"] else "0", MODEL_STYLES["b"], now)
-    extra = f" +{len(models) - 1}" if len(models) > 1 else ""
-    ratio = f", uses {best['ratio']:.0%} of the peak on average" if best["ratio"] else ""
+    extra = f" [{label}]+{len(models) - 1}[/]" if len(models) > 1 else ""
+    return f"[{label}]RAM scale ≈[/] {a} [{label}]+[/] {b}[{label}]·x[/]{extra}"
+
+
+def failed_rows_line(progress: TableProgress) -> str | None:
+    """The markup that tells how many rows of the table failed so far, or None if none did."""
     failed = getattr(progress, "failed_rows_seen", 0)
-    failed_text = f"[bold #ff5555]  {failed} rows failed[/]" if failed else ""
-    flat = " (one input size so far)" if best["flat"] else ""
-    return (f"[{label}]model {best['kind']}{extra}[/] RAM ≈ {a} + {b}·x"
-            f"[{label}]  x = input size{flat}; {best['rows']} rows, inputs up to {format_bytes(best['largest'])}{ratio}[/]"
-            f"{failed_text}")
+    return f"[bold #ff5555]{failed} rows failed[/]" if failed else None
 
 
 class _Statistics:
-    """With `-v` or more, one line in the box of the table with the model of the RAM of the rows (see `statistics_line`)."""
+    """One line in the box of the table that tells how many rows failed so far, when some did (see `failed_rows_line`)."""
 
     def __init__(self, progress_tracker: ConsoleReporter) -> None:
         self.progress_tracker = progress_tracker
 
     def __rich_console__(self, console: rich.console.Console,
                          options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
-        if not enb.config.options.verbose:
-            return
         try:
-            line = statistics_line(self.progress_tracker.progress, options.max_width)
+            line = failed_rows_line(self.progress_tracker.progress)
         except Exception as ex:  # pylint: disable=broad-except
             enb.logger.debug(f"Cannot write the statistics line: {ex!r}")
             return

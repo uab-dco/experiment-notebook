@@ -112,13 +112,13 @@ class TestInTheRun(unittest.TestCase):
         self.assertEqual("━━━━━━ 100%", boxes._fraction_bar(1.0, "done").plain)
         self.assertEqual("──────   0%", boxes._fraction_bar(0.0, "scheduled").plain)
 
-    def test_the_rows_of_the_stages_and_steps_have_the_bar_in_a_column_of_its_own(self):
+    def test_the_rows_of_the_stages_have_the_time_of_the_done_ones_and_no_bar(self):
         console = rich.console.Console(width=80, force_terminal=False, file=io.StringIO())
         console.print(boxes.stage_tree([dict(label="0", state="done", seconds=3.0, name="a", fraction=1.0),
                                         dict(label="1", state="scheduled", seconds=None, name="b", fraction=0.5),
                                         dict(label="2", state="scheduled", seconds=None, name="c", fraction=None)]))
         lines = [line.rstrip() for line in console.file.getvalue().splitlines()]
-        self.assertEqual(["☑ 0  ━━ ⏱  3.0s ━━━  a", "☐ 1  ━━   50%   ───  b", "☐ 2                  c"], lines)
+        self.assertEqual(["☑ 0  ⏱ 3.0s  a", "☐ 1          b", "☐ 2          c"], lines)
 
     def test_the_final_box_has_the_current_stage_done_unless_it_failed(self):
         import enb._console.settings as settings  # pylint: disable=import-outside-toplevel

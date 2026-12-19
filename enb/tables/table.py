@@ -1450,6 +1450,7 @@ class Table(metaclass=MetaTable):
             if own_progress is not None:
                 with own_progress as tracker:
                     note_cohort(tracker, "set_cohort_rows", list((self._cohort_entries(target_indices) or {}).values()))
+                    note_cohort(tracker, "set_cohort_names", self._cohort_names_of_entries(target_indices) or {})
                     if nothing_to_compute:
                         tracker.update_chunk_stored_rows(len(target_indices))
                         note_cohort(tracker, "add_cohort_done", (self._cohort_entries(target_indices) or {}).values())
@@ -1476,6 +1477,7 @@ class Table(metaclass=MetaTable):
                 rows_before = 0
                 if progress_tracker:
                     note_cohort(progress_tracker, "set_cohort_rows", list((self._cohort_entries(target_indices) or {}).values()))
+                    note_cohort(progress_tracker, "set_cohort_names", self._cohort_names_of_entries(target_indices) or {})
                 for chunk in chunk_iterator:
                     chunk_count += 1
                     if not negative_chunk_size:
@@ -2292,12 +2294,22 @@ class Table(metaclass=MetaTable):
         return (enb.parallel._limits.local_workers(pool_size),
                 None if fraction is None else enb.tables._ram_budget.MemoryMeter().target(fraction))
 
+    def _cohort_names_of_entries(self, indices: Sequence) -> dict[str, str] | None:
+        """The dict dataset entry -> name of its cohort for the rows at these indices, if the table has the automatic cohort
+        column (a dataset with named cohorts); else None."""
+        names = self._expected_cohorts(indices)
+        entries = self._cohort_entries(indices)
+        if not names or not entries:
+            return None
+        by_loc = dict(zip((self._loc_of(index) for index in indices), names))
+        return {entry: by_loc[loc] for loc, entry in entries.items() if loc in by_loc}
+
     def _cohort_entries(self, indices: Sequence) -> dict[str, str] | None:
         """In a cluster whose nodes run different dataset entries (see `enb.parallel._ray.row_resources`), the dict loc -> the
         dataset entry (the index, or its first element if it is a tuple or list) of the rows at these indices that have one;
         else None."""
-        if not enb.parallel._ray.cluster_filters():
-            return None
+        if not enb.parallel._ray.cluster_filters() and not self.__dict__.get("_auto_cohort_column"):
+            return None  # nobody needs the dataset entries of the rows: no cluster filters and no named cohorts
         entries = {}
         for index in indices:
             candidate = index[0] if isinstance(index, (tuple, list)) and index else index

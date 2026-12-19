@@ -1413,25 +1413,26 @@ class TestTableBox(unittest.TestCase):
         model.table.dataset = dataset
         return enb._console.progress.ConsoleReporter(model)
 
-    def test_the_dataset_is_under_the_description_with_a_blank_row_before_the_progress(self):
+    def test_the_cohorts_are_under_the_description_between_blank_rows_before_the_progress(self):
         import io  # pylint: disable=import-outside-toplevel
         from unittest import mock
         tracker = self.table_with(object())
         tracker.embedded_width, tracker.embedded_description = 100, "Measure each codec"
-        with mock.patch.object(enb._console.boxes, "table_dataset_text", return_value="scenes · 2 samples · 3 kB"):
+        with mock.patch.object(enb._console.boxes, "table_cohort_totals", return_value={"scenes": (2, 3000)}):
             console = rich.console.Console(width=100, file=io.StringIO(), force_terminal=False)
             console.print(tracker.panel)
         lines = console.file.getvalue().splitlines()
         self.assertTrue(lines[1].startswith("│ Measure each codec"), lines)
-        self.assertTrue(lines[2].startswith("│ dataset scenes · 2 samples · 3 kB"), lines)
-        self.assertEqual("", lines[3].strip("│ "))  # a row of space before the progress elements
-        self.assertIn("Rows:", lines[4])
+        self.assertEqual("", lines[2].strip("│ "))  # a row of space between the description and the cohorts
+        self.assertTrue(lines[3].startswith("│ scenes (2 · 3.0 kB)") or lines[3].startswith("│ scenes (2 · 3 kB)"), lines)
+        self.assertEqual("", lines[4].strip("│ "))  # a row of space before the progress elements
+        self.assertIn("Rows:", lines[5])
 
     def test_the_title_has_the_file_and_line_between_brackets_only_with_the_information_level(self):
         plain_title = new_box(10, info=False).panel.title
         self.assertNotIn("test_progress", plain_title)
         with_info = new_box(10, info=True).panel.title
-        self.assertRegex(with_info, r"Table:.*Table.* .*\\\[test_progress\.py:\d+\]")  # escaped: it is markup
+        self.assertRegex(with_info, r"Table.*\\\[test_progress\.py:\d+\]")  # escaped: it is markup
         self.assertNotIn("<", with_info)
         self.assertNotIn("dataset", plain_title)
 
@@ -1552,8 +1553,7 @@ class TestStatisticsLine(unittest.TestCase):
 
     def test_it_writes_the_equation_with_a_and_b(self):
         plain = re.sub(r"\[[^\]]*\]", "", self.line(self.summary(1.2e9, 7.41), 100.0))
-        self.assertIn("model Biome +1 RAM ≈ 1.2 GB + 7.41·x", plain)
-        self.assertIn("40 rows, inputs up to 1.6 GB, uses 62% of the peak on average", plain.replace("1.7 GB", "1.6 GB"))
+        self.assertEqual("RAM scale ≈ 1.2 GB + 7.41·x +1", plain)  # +1: there is another kind of row
 
     def test_a_part_that_changes_is_marked_for_a_while(self):
         changed = enb._console.progress.MODEL_STYLES["changed"]
@@ -1566,24 +1566,36 @@ class TestStatisticsLine(unittest.TestCase):
         self.assertNotIn(changed, later)
 
     def test_without_a_model_yet_and_when_done(self):
-        self.assertIn("RAM ≈ [#28c9ff]?[/]", self.line([], 1.0))
+        self.assertEqual("RAM scale ≈ ? + ?·x", re.sub(r"\[[^\]]*\]", "", self.line([], 1.0)))
         self.assertIsNone(enb._console.progress.statistics_line(types.SimpleNamespace(stopped=True), 100))
 
     def test_a_flat_model_has_no_slope(self):
         plain = re.sub(r"\[[^\]]*\]", "", self.line([self.summary(1.2e9, 0, flat=True)[0]], 1.0))
-        self.assertIn("RAM ≈ 1.2 GB + 0·x", plain)
-        self.assertIn("one input size so far", plain)
+        self.assertEqual("RAM scale ≈ 1.2 GB + 0·x", plain)
 
-    def test_the_box_of_the_table_has_the_line_from_v(self):
-        import io
-        shown = {}
+    def test_the_model_is_under_the_ram_and_swap_columns_of_the_machines_from_v(self):
         self.addCleanup(setattr, enb.config.options, "verbose", enb.config.options.verbose)
-        for verbose in (0, 1):
-            box = new_box(96, info=True)
-            console = rich.console.Console(width=100, force_terminal=False, file=io.StringIO())
-            enb.config.options.verbose = verbose
-            with mock.patch("enb.tables._ram_gate.model_summary", return_value=[]):
-                console.print(box.panel)
-            shown[verbose] = console.file.getvalue()
-        self.assertNotIn("model RAM", shown[0])
-        self.assertIn("model RAM ≈ ? + ?·x", shown[1])
+        reporter = new_box(10)
+        reporter.progress.nodes = [dict(name="h", head=True, cpus=4, running=1, total_cpus=4, usage=dict(
+            cpu=0.3, ram_used=5, ram_total=100, swap_used=0, swap_total=100, disk_used=62, disk_total=100))]
+        node = enb._console.progress.machine_nodes(reporter)[0]
+        with mock.patch("enb.tables._ram_gate.model_summary", return_value=[]):
+            enb.config.options.verbose = 0
+            self.assertIsNone(node["footer"](100))
+            enb.config.options.verbose = 1
+            footer = re.sub(r"\[[^\]]*\]", "", node["footer"](100))
+        bars, header = plain(node["bars"](100)), plain(node["header"](100))
+        self.assertEqual("RAM scale ≈ ? + ?·x", footer.strip())
+        middle = len(footer) - len(footer.lstrip()) + len(footer.strip()) / 2  # its center
+        ram = header.index("RAM") + 1.5  # the center of the RAM column and the swap one (the swap is after it)
+        swap = header.index("Swap") + 2
+        self.assertTrue(ram <= middle <= swap + 1, (middle, ram, swap, header, footer))
+
+    def test_the_box_of_the_table_tells_how_many_rows_failed_only_if_some_did(self):
+        import io
+        box = new_box(96, info=True)
+        text = lambda: (rich.console.Console(width=100, force_terminal=False, file=(file := io.StringIO())).print(box.panel),
+                        file.getvalue())[1]
+        self.assertNotIn("failed", text())
+        box.progress.failed_rows_seen = 3
+        self.assertIn("3 rows failed", text())

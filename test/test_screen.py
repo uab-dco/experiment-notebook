@@ -98,7 +98,8 @@ class TestLogArea(unittest.TestCase):
         rows = area.lines(60, 6)
         self.assertEqual(6, len(rows))
         self.assertTrue(rows[0].plain.startswith("Log "))
-        self.assertTrue(rows[0].plain.rstrip().endswith(screen.SCROLL_HINT))  # the keys that move the log
+        self.assertTrue(area.lines(100, 6)[0].plain.rstrip().endswith(
+            "scroll ↑↓ [PgUp] [PgDn]  sideways ←→ [Home] [End]  level [Ins] [Del]"))  # the keys that move the log
         self.assertEqual("bold", str(rows[0].style))  # the title (not underlined); the keys are in a gray span
         self.assertEqual(None, area.scrollbar(40))  # it fits
         thumbs = area.scrollbar(5)
@@ -125,7 +126,7 @@ class TestLogArea(unittest.TestCase):
             buffer.add(f"{level} {number}", level, "\n", when=float(number))
         return screen.LogArea(buffer)
 
-    def test_insert_and_delete_show_more_or_fewer_levels_and_the_title_has_their_letters(self):
+    def test_insert_and_delete_show_more_or_fewer_levels_and_the_title_has_the_letters_and_the_name_of_the_threshold(self):
         area = self.make(["core", "error", "warn", "message", "verbose", "info", "debug"])
         area.level = "message"
         texts = lambda: [re.sub(r"^\+\d+:\d\d:\d\d\s+[A-Z] ", "", row.plain) for row in area.lines(80, 9)[1:] if row.plain]
@@ -140,10 +141,12 @@ class TestLogArea(unittest.TestCase):
             area.step_level("delete")
         self.assertEqual(("core", ["core 0"]), (area.level, texts()))  # and core the first
         title = area.lines(80, 3)[0]
-        self.assertTrue(title.plain.startswith("Log  CEWMVID"), title.plain)
-        styles = {title.plain[span.start]: str(span.style) for span in title.spans if span.start >= 5 and span.end <= 12}
-        self.assertEqual(screen.LETTER_STYLES["core"], styles["C"])
+        self.assertTrue(title.plain.startswith("Log  [core]EWMVID"), title.plain)
+        styles = {title.plain[span.start:span.end]: str(span.style) for span in title.spans}
+        self.assertEqual(screen.LETTER_STYLES["core"], styles["[core]"])
         self.assertEqual(screen.HIDDEN_LETTER_STYLE, styles["E"])  # not shown
+        area.step_level("insert")
+        self.assertTrue(area.lines(80, 3)[0].plain.startswith("Log  C[error]WMVID"))
 
     def test_the_letters_of_the_levels_have_the_colors_of_their_messages(self):
         for level, letter in screen.LEVEL_LETTERS.items():
@@ -205,7 +208,7 @@ class TestScreen(unittest.TestCase):
         self.assertTrue(frame[0].startswith("╭─ enb @ "), frame[0])
         self.assertEqual(40, len(frame))
         log = next(position for position, line in enumerate(frame) if line.startswith("│ Log"))  # a section of the box
-        self.assertRegex(frame[-1], r"^╰─+ F5 CPU limit  F6 mem limit  F7 plot time scale ─╯$")  # the shortcuts, in the bottom border
+        self.assertRegex(frame[-1], r"^╰─+ CPU limit \[F5\]  mem limit \[F6\]  plot time scale \[F7\] ─╯$")  # the shortcuts, in the bottom border
         self.assertEqual(1, sum(line.startswith("╰") for line in frame), frame)  # one box: the log is inside
         self.assertTrue(any(re.match(r"│ \+\d+:\d\d:\d\d .*something happened", line) for line in frame[log:]),
                         frame[log:])

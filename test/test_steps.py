@@ -171,7 +171,7 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
             self.assertGreaterEqual(line.count("%"), 3)  # the percentages are inside the bars
         self.assertEqual(1, sum(all(label in line for label in ("Node", "Workers", "CPU", "RAM", "Swap", "IO", "Space"))
                                 for line in lines), text)  # one row with the labels of the columns
-        progress_lines = text[text.index("╭─ Table: Table [test_progress.py"):]
+        progress_lines = text[re.search(r"╭─ . Table \[test_progress.py", text).start():]
         for label in ("CPU:", "RAM:", "Swap:", "Disk:"):
             self.assertNotIn(label, progress_lines)
         self.assertNotIn("■", progress_lines)  # the jobs are in the lines of the machines: a block for each CPU
@@ -182,31 +182,31 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
 
     def test_the_progress_box_is_in_the_steps_of_the_current_stage_inside_the_box(self):
         reporter, lines = self.draw()
-        panel_top = next(position for position, line in enumerate(lines) if "╭─ Table: Table [test_progress.py" in line[1:])
+        panel_top = next(position for position, line in enumerate(lines) if re.search(r"╭─ . Table \[test_progress.py", line[1:]))
         self.assertEqual(1, lines[panel_top].index("╭", 1) - 1)  # at the left of the steps, inside the border
         self.assertTrue(reporter.panel_embedded)
         self.assertEqual(116, reporter.embedded_width)
-        self.assertEqual(1, sum("╭─ Table: Table [test_progress.py" in line for line in lines))  # drawn once
+        self.assertEqual(1, sum(bool(re.search(r"╭─ . Table \[test_progress.py", line)) for line in lines))  # drawn once
 
     def test_in_a_short_terminal_the_progress_box_goes_below(self):
         reporter, lines = self.draw(height=11)
         self.assertFalse(reporter.panel_embedded)
         self.assertIsNone(reporter.embedded_width)
-        self.assertTrue(lines[-1].startswith("╰") and any(line.startswith("╭─ Table") for line in lines), lines)
+        self.assertTrue(lines[-1].startswith("╰") and any(re.match(r"╭─ . Table", line) for line in lines), lines)
 
     def test_with_the_stages_compacted_the_table_is_inside_the_stages_part(self):
         reporter, lines = self.draw(width=84)
         self.assertTrue(reporter.panel_embedded)
-        self.assertEqual(1, sum("╭─ Table: Table [test_progress.py" in line for line in lines))  # drawn once
+        self.assertEqual(1, sum(bool(re.search(r"╭─ . Table \[test_progress.py", line)) for line in lines))  # drawn once
         self.assertFalse(any("current table" in line for line in lines), lines)  # no section and no label for it
         heading = next(position for position, line in enumerate(lines) if "Stages" in line)
-        self.assertLess(heading, next(position for position, line in enumerate(lines) if "╭─ Table: Table [test_progress.py" in line))
-        self.assertTrue(lines[-1].startswith("╰") and not any(line.startswith("╭─ Table") for line in lines), lines)
+        self.assertLess(heading, next(position for position, line in enumerate(lines) if re.search(r"╭─ . Table \[test_progress.py", line)))
+        self.assertTrue(lines[-1].startswith("╰") and not any(re.match(r"╭─ . Table", line) for line in lines), lines)
 
     def test_in_a_terminal_too_narrow_for_it_the_progress_box_goes_below(self):
         reporter, lines = self.draw(width=70)
         self.assertFalse(reporter.panel_embedded)
-        self.assertTrue(any(line.startswith("╭─ Table") for line in lines), lines)
+        self.assertTrue(any(re.match(r"╭─ . Table", line) for line in lines), lines)
 
     def test_a_single_machine_has_its_resources_above_too(self):
         reporter, lines = self.draw(nodes=1)
@@ -269,7 +269,7 @@ class TestThreeColumns(unittest.TestCase):
     def test_the_progress_box_is_in_the_steps_at_the_whole_width_whatever_the_width_with_no_split(self):
         for width in (100, 190):
             lines = self.draw(width)
-            panel_top = next(line for line in lines if "╭─ Table: Table [test_progress.py" in line[1:])
+            panel_top = next(line for line in lines if re.search(r"╭─ . Table \[test_progress.py", line[1:]))
             self.assertEqual(2, panel_top.count("│"), panel_top)  # the borders: no divider
             self.assertEqual(width, len(panel_top.rstrip()), panel_top)
             self.assertTrue(any("plots of PerformanceExperiment" in line for line in lines), lines)
@@ -293,7 +293,7 @@ class TestThreeColumns(unittest.TestCase):
             console.print(rich.console.Group(progress._ConfigurationAbove(reporter), progress._PanelBelow(reporter)))
         lines = console.file.getvalue().splitlines()
         self.assertTrue(reporter.panel_embedded, "\n".join(lines))
-        self.assertEqual(1, sum("╭─ Table: Table [test_progress.py" in line for line in lines))
+        self.assertEqual(1, sum(bool(re.search(r"╭─ . Table \[test_progress.py", line)) for line in lines))
 
 
 class TestAlignment(unittest.TestCase):
@@ -329,13 +329,13 @@ class TestAlignment(unittest.TestCase):
             boxes.stage_tree(found), [dict(state="planned", label="a", kind="step", detail=None)], False, None,
             "Current stage", found[0])))
         heading = next(position for position, line in enumerate(lines) if "Stages" in line)
-        self.assertLess(heading, next(position for position, line in enumerate(lines) if "╭─ Table: Table [test_progress.py" in line))
-        self.assertTrue(lines[-1].startswith("╰") and not any(line.startswith("╭─ Table") for line in lines), lines)
+        self.assertLess(heading, next(position for position, line in enumerate(lines) if re.search(r"╭─ . Table \[test_progress.py", line)))
+        self.assertTrue(lines[-1].startswith("╰") and not any(re.match(r"╭─ . Table", line) for line in lines), lines)
 
     def test_in_a_terminal_too_narrow_for_it_the_progress_box_goes_below(self):
         reporter, lines = self.draw(width=70)
         self.assertFalse(reporter.panel_embedded)
-        self.assertTrue(any(line.startswith("╭─ Table") for line in lines), lines)
+        self.assertTrue(any(re.match(r"╭─ . Table", line) for line in lines), lines)
 
     def test_a_single_machine_has_its_resources_above_too(self):
         reporter, lines = self.draw(nodes=1)
@@ -398,7 +398,7 @@ class TestThreeColumns(unittest.TestCase):
     def test_the_progress_box_is_in_the_steps_at_the_whole_width_whatever_the_width_with_no_split(self):
         for width in (100, 190):
             lines = self.draw(width)
-            panel_top = next(line for line in lines if "╭─ Table: Table [test_progress.py" in line[1:])
+            panel_top = next(line for line in lines if re.search(r"╭─ . Table \[test_progress.py", line[1:]))
             self.assertEqual(2, panel_top.count("│"), panel_top)  # the borders: no divider
             self.assertEqual(width, len(panel_top.rstrip()), panel_top)
             self.assertTrue(any("plots of PerformanceExperiment" in line for line in lines), lines)
@@ -422,7 +422,7 @@ class TestThreeColumns(unittest.TestCase):
             console.print(rich.console.Group(progress._ConfigurationAbove(reporter), progress._PanelBelow(reporter)))
         lines = console.file.getvalue().splitlines()
         self.assertTrue(reporter.panel_embedded, "\n".join(lines))
-        self.assertEqual(1, sum("╭─ Table: Table [test_progress.py" in line for line in lines))
+        self.assertEqual(1, sum(bool(re.search(r"╭─ . Table \[test_progress.py", line)) for line in lines))
 
 
 class TestAlignment(unittest.TestCase):
@@ -448,7 +448,7 @@ class TestAlignment(unittest.TestCase):
         for embedded in (None, 70):
             reporter.embedded_width = embedded
             title = reporter.panel.timed_title(80).plain
-            self.assertRegex(title, r"^Table: Table \[test_progress.py:\d+\] .*─ \S+s ⏱")
+            self.assertRegex(title, r"^. Table \[test_progress.py:\d+\] .*─ \S+s ⏱")
             self.assertTrue(title.rstrip().endswith("⏱") or "+" in title.split("⏱")[-1], title)
         reporter.embedded_width = None
 

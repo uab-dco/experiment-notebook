@@ -403,6 +403,8 @@ class TableProgress:
         #: dataset entry -> rows of this get_df that are of it, and how many of those are done (see `cohort_fraction`)
         self.cohort_rows, self.cohort_done = collections.Counter(), collections.Counter()
         self._cohort_entries = {}  # node filter -> the dataset entries that it may run
+        #: dataset entry -> name of the cohort of the dataset that has it (see `set_cohort_names`)
+        self.cohort_names = {}
         self.adaptive = chunk_size is None
         self.chunk_size = None if self.adaptive else min(row_count, chunk_size if chunk_size > 0 else row_count)
         self.reporters = list(reporters)
@@ -616,6 +618,23 @@ class TableProgress:
         self.cohort_rows = collections.Counter(entry for entry in entries if entry is not None)
         self.cohort_done = collections.Counter()
         self._cohort_entries = {}
+
+    def set_cohort_names(self, names: Mapping[str, str]) -> None:
+        """Called by the table, whose dataset has named cohorts, with the name of the cohort of each dataset entry of its rows."""
+        self.cohort_names = dict(names)
+
+    def cohort_progress(self) -> dict[str, tuple[int, int]]:
+        """For each cohort of the dataset that this computation has rows of, in the order in which they come: (rows, rows done).
+        Empty if the cohorts of the rows are not known."""
+        result = {}
+        if not self.cohort_names:
+            return result
+        for entry, rows in self.cohort_rows.items():
+            name = self.cohort_names.get(entry)
+            if name is not None:
+                total, done = result.get(name, (0, 0))
+                result[name] = (total + rows, done + min(rows, self.cohort_done[entry]))
+        return result
 
     def add_cohort_done(self, entries: Iterable[str | None]) -> None:
         """Called by the table with the dataset entries of rows that are done (stored or computed)."""

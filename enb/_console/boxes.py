@@ -210,6 +210,42 @@ def table_dataset_text(atable: object) -> str | None:
     return _DATASET_TEXTS[key]
 
 
+def table_cohort_totals(atable: object) -> dict[str, tuple[int, int | None]] | None:
+    """The cohorts of the dataset of a table, as (name -> (number of samples, their size in bytes)); `all` if the dataset has
+    no named cohorts, None if the table has no dataset. Looked up once per dataset."""
+    dataset = getattr(atable, "dataset", None)
+    if dataset is None:
+        return None
+    key = id(dataset)
+    if key not in _COHORT_TOTALS:
+        from .settings import _sizes  # pylint: disable=import-outside-toplevel
+        try:
+            if hasattr(dataset, "active_cohorts"):
+                cohorts = dataset.active_cohorts()
+                names = [cohort.name for cohort in cohorts] if dataset.has_cohorts else ["all"]
+                if len(names) != len(cohorts):
+                    names = ["all"] * len(cohorts)
+            elif hasattr(dataset, "abspaths") and hasattr(dataset, "name"):
+                cohorts, names = [dataset], [dataset.name]
+            else:
+                cohorts, names = None, None
+            if cohorts is None:
+                _COHORT_TOTALS[key] = None
+            else:
+                totals = {}
+                for name, cohort in zip(names, cohorts):
+                    paths = cohort.abspaths()
+                    count, size = totals.get(name, (0, 0))
+                    totals[name] = (count + len(paths), (size or 0) + (_sizes(paths) or 0))
+                _COHORT_TOTALS[key] = totals
+        except Exception:  # pylint: disable=broad-except
+            _COHORT_TOTALS[key] = None
+    return _COHORT_TOTALS[key]
+
+
+#: What `table_cohort_totals` found, by dataset
+_COHORT_TOTALS: dict[int, dict | None] = {}
+
 #: What `table_dataset_text` found, by dataset (it is not looked at again, e.g., each time that the box is drawn)
 _DATASET_TEXTS: dict[int, str | None] = {}
 
@@ -582,6 +618,11 @@ class _MachineLines:
                 if room >= 6:
                     line.append_text(rich.text.Text.from_markup(node["bars"](room)))
             yield line
+        footer = next((node["footer"] for node in nodes if node.get("footer") and _has_bars(node)), None)
+        room = options.max_width - (2 + name_width + 1)
+        text = footer(room) if footer is not None and room >= 6 else None
+        if text:  # under the columns of the RAM and the swap, the model of the RAM of the rows
+            yield rich.text.Text.assemble(" " * (2 + name_width + 1), rich.text.Text.from_markup(text))
 
 
     @staticmethod

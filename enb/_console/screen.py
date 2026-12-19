@@ -22,6 +22,7 @@ import select
 import sys
 import threading
 import time
+from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 import rich.console
@@ -58,7 +59,10 @@ LEVEL_KEYS = ("insert", "delete")
 COLUMN_STEP = 8
 #: The keys that scroll the log, written at the right end of the title of its section (only when the log does not fit; the
 #: arrows next to the keys that do the same), and the thumb and the track of its scroll bar
-SCROLL_HINT = "↑↓ PgUp PgDn  ←→ Home End  Ins Del level"
+SCROLL_HINTS = (("scroll", ("↑↓", "PgUp", "PgDn")), ("sideways", ("←→", "Home", "End")), ("level", ("Ins", "Del")))
+#: How the shortcuts are written (in the title of the log and in the bottom border): what it does, then its keys, the named
+#: ones between square brackets and not in bold (the arrows are glyphs), in this style
+KEY_STYLE = "#d6d6d6"
 SCROLL_THUMB, SCROLL_TRACK = "█", "┊"
 #: Styles of the log lines by level, and of their time
 LEVEL_STYLES = {"error": "#ff5555", "warn": "#ff9f1c", "debug": "dim"}
@@ -128,6 +132,27 @@ def current_stage_name() -> str:
     script = os.environ.get(plan.STAGE_VARIABLE) or (os.path.basename(sys.argv[0]) if sys.argv and sys.argv[0] else "")
     number = plan.stage_number(script) if script else ""
     return f"s{number}" if number else ""
+
+
+def shortcut_pieces(action: str, keys: Iterable[str]) -> list[tuple[str, str]]:
+    """The (text, style) pieces that write a shortcut: `action` and then its keys, those with a name between square brackets
+    (`level [Ins] [Del]`; the arrows are written as they are). The same in all the places that show shortcuts."""
+    pieces = [(action, TIME_STYLE)]
+    for key in keys:
+        pieces.append((" ", ""))
+        pieces.append((key if not key.isascii() else f"[{key}]", KEY_STYLE))
+    return pieces
+
+
+def shortcuts_text(shortcuts: Iterable[tuple[str, Iterable[str]]]) -> rich.text.Text:
+    """The shortcuts, `action [Key]`, separated by two blanks."""
+    text = rich.text.Text(no_wrap=True)
+    for position, (action, keys) in enumerate(shortcuts):
+        if position:
+            text.append("  ")
+        for piece, style in shortcut_pieces(action, keys):
+            text.append(piece, style=style)
+    return text
 
 
 def log_row(line: tuple[float, str, str, str | None], width: int, stage: str | None = None, column: int = 0) -> rich.text.Text:
@@ -207,21 +232,26 @@ class LogArea:
             self.column = 10 ** 9  # the last one of the longest line shown: it is limited when drawn
 
     def title(self, width: int, scrollable: bool) -> rich.text.Text:
-        """The title of the area: `Log`, the letters of the levels (those that are shown in their color, the others dark),
-        the lines newer than those shown, the columns that are out at the left and, at its right end and only if the log can
-        be scrolled, the keys."""
+        """The title of the area: `Log`, the letters of the levels (those that are shown in their color, the others dark) with
+        the name of the least important one that is shown (the threshold) written in full between square brackets, the lines
+        newer than those shown, the columns that are out at the left and, at its right end and only if the log can be
+        scrolled, the keys."""
         title = rich.text.Text("Log", style="bold", no_wrap=True)
         shown = list(LEVEL_LETTERS).index(self.selected())
         title.append("  ")
         for position, name in enumerate(LEVEL_LETTERS):
-            title.append(LEVEL_LETTERS[name], style=LETTER_STYLES[name] if position <= shown else HIDDEN_LETTER_STYLE)
+            if position == shown:
+                title.append(f"[{name}]", style=LETTER_STYLES[name])
+            else:
+                title.append(LEVEL_LETTERS[name], style=LETTER_STYLES[name] if position < shown else HIDDEN_LETTER_STYLE)
         if self.offset:
             title.append(f"  {self.offset} newer lines below", style=TIME_STYLE)
         if self.column:
             title.append(f"  ← {self.column} columns", style=TIME_STYLE)
-        hint = SCROLL_HINT
-        if scrollable and title.cell_len + 2 + len(hint) <= width:
-            title.append(" " * (width - title.cell_len - len(hint)) + hint, style=TIME_STYLE)
+        hint = shortcuts_text(SCROLL_HINTS)
+        if scrollable and title.cell_len + 2 + hint.cell_len <= width:
+            title.append(" " * (width - title.cell_len - hint.cell_len))
+            title.append_text(hint)
         return title
 
     def lines(self, width: int, rows: int) -> list[rich.text.Text]:
@@ -454,12 +484,12 @@ class _ScreenView:
         """The bottom border of the box, with the shortcuts of the keys that change something while the run goes on at its
         right, separated from the corner by a line character."""
         shortcuts = controls.shortcuts()
-        text = "  ".join(f"{key} {what}" for key, what in shortcuts)
+        text = "  ".join(f"{what} [{key}]" for key, what in shortcuts)
         segments = []
         for position, (key, what) in enumerate(shortcuts):
             segments += ([rich.segment.Segment("  ")] if position else []) + [
-                rich.segment.Segment(key, rich.style.Style(bold=True)),
-                rich.segment.Segment(f" {what}", rich.style.Style.parse(TIME_STYLE))]
+                rich.segment.Segment(f"{what} ", rich.style.Style.parse(TIME_STYLE)),
+                rich.segment.Segment(f"[{key}]", rich.style.Style.parse(KEY_STYLE))]
         if not shortcuts:
             return [rich.segment.Segment("╰" + "─" * max(0, width - 2) + "╯", border)]
         fill = max(0, width - 5 - len(text))
