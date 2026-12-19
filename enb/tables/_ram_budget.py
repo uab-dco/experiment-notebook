@@ -96,6 +96,12 @@ class Tuning:
     ram_gate_percentile = 50.0
     #: A row is killed, and computed again, if its node is about to run out of RAM (see enb.tables._ram_gate)
     ram_gate_evict = True
+    #: The most (from 0 to 1) of the difference between the peak of a row and what rows of its kind use on average that is
+    #: left unreserved: the peaks of the rows rarely coincide, so reserving less than the peak keeps more rows running, and
+    #: the evictions (above) absorb the peaks that do. Each eviction lowers it for a while (see
+    #: `MemoryModel.effective_aggressiveness`), so that the evictions never cost more than the rows that they add. It is not
+    #: a control of the user: the gate finds its level
+    aggressiveness = 0.6
     #: Lower bound of what a row needs, as a factor of its input, until rows of its kind finish (tables may set their own)
     min_ram_scale = 1.0
     #: The deprecated name of the `min_ram_scale` parameter of the tables, if it was set by the tests
@@ -189,6 +195,10 @@ TYPICAL_RATIO_WEIGHT = 0.1
 #: Standard deviations kept above the typical RAM of the running rows, taking the part of each one above its typical
 #: use (up to its peak) as its deviation, and the rows as independent
 PEAKS_MARGIN = 2.0
+#: Seconds after which the effect of an eviction on the gate (see `MemoryModel.effective_aggressiveness`) is half gone
+KILL_HALF_LIFE_SECONDS = 600.0
+#: Evictions older than this are forgotten
+KILL_WINDOW_SECONDS = 4 * 3600.0
 #: Fraction of the free swap that may be needed if all the running rows reach their peaks at once
 SWAP_HEADROOM_FRACTION = 0.5
 
@@ -403,6 +413,8 @@ class MemoryModel:
         self.samples = {}
         #: key -> {size class: [bytes, rows left]}: what rows were seen to need when one was evicted (see `bump`)
         self.bumps = {}
+        #: Times (seconds since the epoch) of the rows that were evicted lately (see `bump`)
+        self.kills = []
 
     @staticmethod
     def _size_class(size: float) -> int:
@@ -459,6 +471,23 @@ class MemoryModel:
         size_class = self._size_class(size)
         previous = self.bumps.setdefault(key, {}).get(size_class)
         self.bumps[key][size_class] = [max(footprint, previous[0] if previous else 0), rows]
+        self.kills = [t for t in self.kills if time.time() - t < KILL_WINDOW_SECONDS] + [time.time()]
+
+    def effective_aggressiveness(self, aggressiveness: float, now: float | None = None) -> float:
+        """The `aggressiveness` that the gate uses: it is divided by 1 plus the recent evictions, each one counted for
+        less as time passes (half after KILL_HALF_LIFE_SECONDS). What a killed row computed is lost and rows per hour is
+        what counts: when evictions are frequent, reserving more RAM per row (fewer rows at once, none killed) is worth
+        more than the parallelism that they would add, and when they stop the gate goes back to reserving less."""
+        now = time.time() if now is None else now
+        recent = sum(0.5 ** (max(0.0, now - t) / KILL_HALF_LIFE_SECONDS) for t in self.kills)
+        return max(0.0, min(1.0, aggressiveness)) / (1 + recent)
+
+    def reserved(self, key: Hashable, size: float, peak: float, aggressiveness: float) -> float:
+        """The RAM to reserve for a row of this kind and size whose peak is expected to be `peak` bytes: the peak, or
+        what rows of its kind use on average (`typical_ratio`) plus the part of the difference that `aggressiveness`
+        (from 0, all of it, to 1, none) does not leave unreserved."""
+        ratio = self.typical_ratio(key, size)
+        return peak * (ratio + (1 - max(0.0, min(1.0, aggressiveness))) * (1 - ratio))
 
     def bumped(self, key: Hashable, size: float) -> float:
         """What a row of this kind and size is expected to need at least because of the evictions (0 if none): what was

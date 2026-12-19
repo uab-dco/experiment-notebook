@@ -320,6 +320,10 @@ def _load_model(folder: str, run: str) -> _ram_budget.MemoryModel:
         model.samples[kind] = {int(size_class): list(values) for size_class, values in classes.items()}
     for kind, classes in data.get("bumps", {}).items():
         model.bumps[kind] = {int(size_class): list(point) for size_class, point in classes.items()}
+    for kind, classes in data.get("ratios", {}).items():
+        for size_class, ratio in classes.items():
+            model._typical_ratios[kind, int(size_class)] = ratio  # pylint: disable=protected-access
+    model.kills = list(data.get("kills", []))
     return model
 
 
@@ -327,8 +331,11 @@ def _save_model(folder: str, run: str, model: _ram_budget.MemoryModel) -> None:
     """Write the model of a run. Call with the folder locked."""
     path = _weights_path(folder, run)
     with open(path + ".tmp", "w") as weights_file:
+        ratios = {}
+        for (kind, size_class), ratio in model._typical_ratios.items():  # pylint: disable=protected-access
+            ratios.setdefault(kind, {})[size_class] = ratio
         json.dump(dict(keys=model.keys, first=list(model._first_rows), finished=model.finished, samples=model.samples,
-                       bumps=model.bumps), weights_file)
+                       bumps=model.bumps, ratios=ratios, kills=model.kills), weights_file)
     os.replace(path + ".tmp", path)
 
 
@@ -395,7 +402,7 @@ class Ticket:
         self.descriptor = None
         self.pid = os.getpid()
         #: Bytes that the row needed and True if it was the first one of its worker, set by the caller once computed
-        self.footprint, self.first = None, False
+        self.footprint, self.first, self.typical = None, False, None
         self._started = 0.0
         self._peak = 0
         #: Why the row does not start now, in words (for the debug log), and what it started with
@@ -492,7 +499,7 @@ class Ticket:
             return expected, models[run].is_measured(kind, size)
 
         needed, known = estimate(self.request)
-        expected = 0.0
+        expected = needed_here = 0.0
         if needed or not known:  # rows known to need nothing only look at what is available now
             now = time.monotonic()
             rows = [(row, *estimate(row)) for row in running]
@@ -506,21 +513,26 @@ class Ticket:
                               [(row, measured) for row, _, measured in rows], now):
                 self.waiting_for = f"too few rows are known for more to start ({len(running)} run: ramp-up rule)"
                 return "turn"
-            # What this row and the running ones have not allocated yet. The margin of the estimates is for this row
-            # only: a running one that reached what its kind needed has nothing more to take
-            expected = needed + sum(max(0.0, need / _ram_budget.ESTIMATE_MARGIN - row["peak"])
-                                    for row, need, _ in rows)
+            # What this row and the running ones have not allocated yet, of what is reserved for each: its peak, or less
+            # (down to what rows of its kind use on average) with `aggressiveness`, which evictions lower (see
+            # `MemoryModel.effective_aggressiveness`). The margin of the estimates is for this row only: a running one
+            # that reached what its kind needed has nothing more to take
+            aggressive = models[run].effective_aggressiveness(self.request.get("aggressiveness", 0.0))
+            reserve = lambda row, need: models[row["run"]].reserved(row["kind"], row["size"], need, aggressive)
+            needed_here = reserve(self.request, needed)
+            expected = needed_here + sum(max(0.0, reserve(row, need / _ram_budget.ESTIMATE_MARGIN) - row["peak"])
+                                         for row, need, _ in rows)
         if self.request.get("of_machine") and live.get("memory") is None:
             headroom = _machine_headroom(floor)
         else:
             available, total = _node_memory()
             headroom = available - floor * total
         if expected > headroom:
-            self.waiting_for = (f"it is expected to need {needed / 2 ** 30:.1f} GiB and the {len(running)} running rows "
-                                f"{(expected - needed) / 2 ** 30:.1f} GiB more, over the {max(0.0, headroom) / 2 ** 30:.1f} GiB "
+            self.waiting_for = (f"it is expected to need {needed_here / 2 ** 30:.1f} GiB and the {len(running)} running rows "
+                                f"{(expected - needed_here) / 2 ** 30:.1f} GiB more, over the {max(0.0, headroom) / 2 ** 30:.1f} GiB "
                                 f"that may be used (floor {floor:.0%} of the RAM kept free)")
             return "memory"
-        self.starts_with = (f"it is expected to need {needed / 2 ** 30:.1f} GiB and the running rows {(expected - needed) / 2 ** 30:.1f}"
+        self.starts_with = (f"it is expected to need {needed_here / 2 ** 30:.1f} GiB and the running rows {(expected - needed_here) / 2 ** 30:.1f}"
                             f" GiB more, under the {max(0.0, headroom) / 2 ** 30:.1f} GiB that may be used (floor {floor:.0%}; "
                             f"limits of the node: {live or 'none'})")
         return None
@@ -598,7 +610,7 @@ class Ticket:
             if not os.path.exists(_weights_path(self.folder, run)):
                 self._remove_old_weights()
             model = _load_model(self.folder, run)
-            model.observe(self.request["kind"], self.request["size"], self.footprint, first=self.first)
+            model.observe(self.request["kind"], self.request["size"], self.footprint, typical=self.typical, first=self.first)
             _save_model(self.folder, run, model)
 
     def _remove_old_weights(self) -> None:

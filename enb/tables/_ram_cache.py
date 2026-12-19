@@ -74,7 +74,7 @@ def merge(parts: Sequence[dict[str, Any]]) -> dict[str, Any]:
     :func:`enb.tables._ram_gate._save_model`) know: the largest point of every size class, the most rows that were seen
     of each kind, the footprints of finished rows without repeating those that several parts have (the last ones that
     fit are kept). What an eviction asks for is not kept: it is only good for a while."""
-    keys, finished, first, samples = {}, {}, set(), {}
+    keys, finished, first, samples, ratios = {}, {}, set(), {}, {}
     for part in parts:
         for kind, classes in (part.get("keys") or {}).items():
             merged = keys.setdefault(kind, {})
@@ -84,6 +84,9 @@ def merge(parts: Sequence[dict[str, Any]]) -> dict[str, Any]:
         for kind, count in (part.get("finished") or {}).items():
             finished[kind] = max(finished.get(kind, 0), count)
         first.update((kind, size_class) for kind, size_class in part.get("first") or [])
+        for kind, classes in (part.get("ratios") or {}).items():
+            for size_class, ratio in classes.items():
+                ratios.setdefault(kind, {}).setdefault(size_class, []).append(ratio)
         for kind, classes in (part.get("samples") or {}).items():
             for size_class, values in classes.items():
                 kept = samples.setdefault(kind, {}).setdefault(size_class, [])
@@ -91,7 +94,10 @@ def merge(parts: Sequence[dict[str, Any]]) -> dict[str, Any]:
     kept_samples = enb.tables._ram_budget.SAMPLES_KEPT
     samples = {kind: {size_class: list(dict.fromkeys(values))[-kept_samples:] for size_class, values in classes.items()}
                for kind, classes in samples.items()}
-    return dict(keys=keys, first=[list(pair) for pair in sorted(first)], finished=finished, samples=samples, bumps={})
+    ratios = {kind: {size_class: sum(values) / len(values) for size_class, values in classes.items()}
+              for kind, classes in ratios.items()}
+    return dict(keys=keys, first=[list(pair) for pair in sorted(first)], finished=finished, samples=samples, bumps={},
+                ratios=ratios, kills=[])
 
 
 def _install_in_node(run: str, data: dict[str, Any], learn: bool = False) -> None:

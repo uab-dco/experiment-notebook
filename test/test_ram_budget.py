@@ -829,3 +829,30 @@ class TestExperiments(OptionContext):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestAggressiveness(unittest.TestCase):
+    """What the gate reserves for a row between its peak and what rows of its kind use on average."""
+
+    def model(self):
+        model = enb.tables._ram_budget.MemoryModel()
+        model._typical_ratios[("k", model._size_class(100))] = 0.5
+        return model
+
+    def test_no_aggressiveness_reserves_the_peak(self):
+        self.assertEqual(1000, self.model().reserved("k", 100, 1000, 0.0))
+
+    def test_full_aggressiveness_reserves_what_is_typical(self):
+        self.assertEqual(500, self.model().reserved("k", 100, 1000, 1.0))
+
+    def test_unknown_ratio_reserves_the_peak(self):
+        self.assertEqual(1000, self.model().reserved("other", 100, 1000, 1.0))
+
+    def test_evictions_lower_it_and_time_restores_it(self):
+        model = self.model()
+        now = 1e6
+        self.assertEqual(0.6, model.effective_aggressiveness(0.6, now))
+        model.kills = [now]
+        self.assertAlmostEqual(0.3, model.effective_aggressiveness(0.6, now))
+        later = now + 20 * enb.tables._ram_budget.KILL_HALF_LIFE_SECONDS
+        self.assertGreater(model.effective_aggressiveness(0.6, later), 0.59)

@@ -2300,6 +2300,7 @@ class Table(metaclass=MetaTable):
         # Which machine will compute a row is not known here: it takes the floor of its own (see admitted)
         common = dict(floor=floor, run=run, live=live, percentile=enb.tables._ram_budget.tuning.ram_gate_percentile,
                       evict=enb.tables._ram_budget.tuning.ram_gate_evict,
+                      aggressiveness=enb.tables._ram_budget.tuning.aggressiveness,
                       **(dict(machine_floors=machine_floors) if machine_floors else {}))
         requests = [dict(common, kind=f"{self.__class__.__name__}:{self.row_ram_key(index)}",
                          size=self.row_input_bytes(index), min_scale=self.min_ram_scale)
@@ -3062,6 +3063,7 @@ def parallel_compute_one_row(atable_instance: Table, filtered_df: pd.DataFrame, 
                 attributes = getattr(result, "attrs", {})
                 ticket.footprint = attributes.get(enb.tables._ram_budget.FOOTPRINT_ATTRIBUTE)
                 ticket.first = attributes.get(enb.tables._ram_budget.FIRST_ROW_ATTRIBUTE, False)
+                ticket.typical = attributes.get(enb.tables._ram_budget.TYPICAL_ATTRIBUTE)
     except enb.tables._ram_gate.RowDeferred as deferred:
         return deferred  # the head starts it again
     return result
