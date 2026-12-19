@@ -1321,9 +1321,10 @@ def summary_line(tracker: ConsoleReporter, name: str | None, entry: Mapping[str,
     return line
 
 
-#: Characters of a block of the jobs of a machine: running, waiting for memory and idle; and the heights of a group of
-#: CPUs that are drawn as one character, from none to all running
-BLOCK_RUNNING, BLOCK_WAITING, BLOCK_IDLE = "■", "▣", "□"
+#: Characters of a block of the jobs of a machine: running, waiting for memory and idle, all the same glyph (fonts draw filled
+#: and outlined squares in different sizes, and some of them not as the same row of a terminal); the state is its color. And
+#: the heights of a group of CPUs that are drawn as one character, from none to all running
+BLOCK_RUNNING = BLOCK_WAITING = BLOCK_IDLE = "■"
 BLOCK_LEVELS = "▁▂▃▄▅▆▇█"
 #: Characters that the count of jobs after the blocks takes (` 12/24`)
 BLOCK_COUNT_WIDTH = 8
@@ -1354,15 +1355,15 @@ def job_blocks(tracker: ConsoleReporter, running: int, allowed: int, per_char: i
 
 
 #: The CPUs that run (a green block), the ones that may be used but do not (a purple block) and the ones that the limit
-#: leaves out (an outline in the regular color, dim)
+#: leaves out (a dark gray block): the same glyph, only its color tells
 BLOCK_USED_STYLE, BLOCK_ALLOWED_STYLE = "#3fb950", "#9b5ccb"
-BLOCK_LIMITED, BLOCK_LIMITED_STYLE = "□", "dim"
+BLOCK_LIMITED, BLOCK_LIMITED_STYLE = "■", "#5c5c5c"
 
 
 def worker_blocks(tracker: ConsoleReporter, running: int, allowed: int, total: int, per_char: int = 1,
                   waiting: int = 0, limit: int | None = None, mark: bool = False) -> str:
-    """The markup of all the CPUs (`total`) of a machine as blocks: green and filled the ones that are running, purple
-    and empty the ones that may run (`allowed`) but are not, an outline in the regular text color, dim, the ones that the limit leaves out. As in
+    """The markup of all the CPUs (`total`) of a machine as blocks, the same glyph for all: green the ones that are running, purple
+    the ones that may run (`allowed`) but are not, dark gray the ones that the limit leaves out. As in
     `job_blocks`, `per_char` CPUs can share a character, drawn as a column as high as the share of them that run (green)
     or, if none runs, that may run (purple); `waiting` is how many of the running ones wait for memory (yellow). If there are more
     characters than `limit`, the last ones are `CPUS_CUT`. With `mark`, the mark of the CPU limit (which does not blink) is between the CPUs that

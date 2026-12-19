@@ -5,6 +5,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/09"
 
 import collections
+import re
 import types
 import unittest
 import unittest.mock
@@ -741,31 +742,36 @@ class TestPanelColumns(unittest.TestCase):
 
 
 class TestWorkerBlocks(unittest.TestCase):
+    #: The color of each state of a CPU: running, waiting for memory, allowed and left out by the limit
+    STATES = {"#3fb950": "R", "#e6c15c": "W", "#9b5ccb": "A", "#5c5c5c": "L"}
+
     def blocks(self, running, allowed, total, per_char=1, waiting=0):
-        import re  # pylint: disable=import-outside-toplevel
+        """One letter per block: the state that its color tells (all the blocks have the same glyph)."""
         markup = enb._console.progress.worker_blocks(new_box(3), running, allowed, total, per_char, waiting)
-        return re.sub(r"\[/?[^\]]*\]", "", markup)
+        glyphs = re.findall(r"\[(#[0-9a-f]{6})\]([^\[]+)\[/", markup)
+        self.assertEqual({"■"}, {glyph for _, glyph in glyphs} - {"█", "▇", "▆", "▅", "▄", "▃", "▂", "▁"})
+        return "".join(self.STATES[color] for color, _ in glyphs)
 
-    def test_filled_the_running_and_the_allowed_and_outlined_the_limited_out(self):
-        self.assertEqual("■■□□□□□□", self.blocks(2, 4, 8))
-        self.assertEqual("■■■▣□□", self.blocks(3, 5, 6, waiting=1))
-        self.assertEqual("■■■■", self.blocks(4, 4, 4))
-        self.assertEqual("□□□□", self.blocks(0, 0, 4))
+    def test_the_state_of_each_cpu_is_the_color_of_the_same_glyph(self):
+        self.assertEqual("RRAALLLL", self.blocks(2, 4, 8))
+        self.assertEqual("RRRWAL", self.blocks(3, 5, 6, waiting=1))
+        self.assertEqual("RRRR", self.blocks(4, 4, 4))
+        self.assertEqual("LLLL", self.blocks(0, 0, 4))
 
-    def test_the_running_are_green_the_allowed_are_a_purple_outline_and_the_limited_out_are_a_dim_outline(self):
+    def test_the_running_are_green_the_allowed_purple_and_the_limited_out_dark_gray(self):
         markup = enb._console.progress.worker_blocks(new_box(3), 1, 2, 3)
-        self.assertEqual("[#3fb950]■[/#3fb950][#9b5ccb]□[/#9b5ccb][dim]□[/dim]", markup)
+        self.assertEqual("[#3fb950]■[/#3fb950][#9b5ccb]■[/#9b5ccb][#5c5c5c]■[/#5c5c5c]", markup)
 
     def test_when_not_all_the_cpus_fit_the_last_displayable_ones_are_dots(self):
-        import re  # pylint: disable=import-outside-toplevel
         plain_blocks = lambda *args, **kwargs: re.sub(r"\[/?[^\]]*\]", "", enb._console.progress.worker_blocks(
             new_box(3), *args, **kwargs))
         self.assertEqual("■■■■■■■···", plain_blocks(8, 20, 32, limit=10))
-        self.assertEqual("■■■■□□□□□□", plain_blocks(4, 10, 10, limit=10))  # they fit (idle ones are outlined): nothing is cut
+        self.assertEqual("■■■■■■■■■■", plain_blocks(4, 10, 10, limit=10))  # they fit: nothing is cut
         self.assertEqual("···", plain_blocks(8, 20, 32, limit=3))
 
     def test_with_groups_of_cpus_a_character_is_as_high_as_the_share_running(self):
-        self.assertEqual("█▄▁", self.blocks(6, 8, 12, per_char=4)[:3])
+        markup = enb._console.progress.worker_blocks(new_box(3), 6, 8, 12, 4, 0)
+        self.assertEqual("█▄▁", re.sub(r"\[/?[^\]]*\]", "", markup)[:3])
 
 
 class TestFigureNextToName(unittest.TestCase):
@@ -1380,7 +1386,7 @@ class TestColumnLabelsOverTheirFigures(unittest.TestCase):
                 figures = [center(match) for match in re.finditer(r"\d+%", bars)]
                 for label, figure in zip(labels[-len(figures):], figures):
                     self.assertLessEqual(abs(label - figure), 1.0, (used, width, header, bars))
-                blocks = re.search(r"\d+/ *\d+/ *\d+ +[■□]+", bars)
+                blocks = re.search(r"\d+/ *\d+/ *\d+ +■+", bars)
                 workers = header.index("Workers") + len("Workers") / 2
                 self.assertLessEqual(abs(workers - (blocks.start() + blocks.end()) / 2), 3.0, (header, bars))
 
@@ -1394,7 +1400,7 @@ class TestBlocksOfAllTheCpus(unittest.TestCase):
         node = enb._console.progress.machine_nodes(reporter)[0]
         self.assertEqual(32, node["total_cpus"])
         self.assertEqual(8, node["cpus"])
-        self.assertRegex(plain(node["bars"](100)), r"^3/5/24 ■{3}□{5}\|□{24} ")  # 8 workers at most, 24 CPUs left out
+        self.assertRegex(plain(node["bars"](100)), r"^3/5/24 ■{3}■{5}\|■{24} ")  # 8 workers at most, 24 CPUs left out
         limits = enb.parallel._limits.Limits
         saved = (limits.cpu, limits.memory, dict(limits.nodes))
         self.addCleanup(lambda: (setattr(limits, "cpu", saved[0]), setattr(limits, "memory", saved[1]),

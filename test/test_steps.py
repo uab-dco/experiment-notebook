@@ -228,7 +228,8 @@ class TestJobBlocks(unittest.TestCase):
     def test_one_block_per_cpu_running_waiting_and_idle(self):
         tracker = self.tracker()
         blocks = progress.job_blocks(tracker, running=3, allowed=8, per_char=1, waiting=2)
-        self.assertEqual("■■■▣▣□□□", self.plain(blocks))
+        self.assertEqual("■■■■■■■■", self.plain(blocks))
+        self.assertEqual(["#9b5ccb"] * 3 + ["#e6c15c"] * 2 + ["#5a5a5a"] * 3, re.findall(r"\[(#[0-9a-f]{6})(?: bold)?\]", blocks))
         self.assertEqual("■■■■", self.plain(progress.job_blocks(tracker, 9, 4, 1)))  # never more than the CPUs
 
     def test_with_many_cpus_a_character_is_a_group_whose_height_is_the_share_running(self):
