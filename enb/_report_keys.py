@@ -141,6 +141,12 @@ def _passes(plot: dict[str, Any], filters: dict) -> bool:
     return all(value.lower() in haystack.get(key, "").lower() for key, value in filters.items())
 
 
+def _file_names(plot: dict[str, Any]) -> list[str]:
+    """The names of the figure files of a plot, as slugs: what a user who looks at the output folder would type (the file of a
+    plot without `name` is `scatter_<y>_vs_<x>`, while its key has the columns in the order that they were given)."""
+    return [slug(os.path.splitext(os.path.basename(f["pdf"]))[0]) for f in plot.get("figures") or [] if f.get("pdf")]
+
+
 def is_glob(reference: str | Reference) -> bool:
     """True if the reference has a `*` or `?` in its stage or name (it chooses all the plots that match, maybe none yet)."""
     ref = parse_reference(reference) if isinstance(reference, str) else reference
@@ -152,16 +158,20 @@ def resolve(reference: str | Reference, plots: Sequence[dict[str, Any]], allow_e
 
     A name or stage without `*` that is the exact name or stage wins over those that only start with it; if it is not exact,
     the prefix must choose one plot, or :class:`ReferenceError` lists them. With a `*`, all the plots that match are chosen
-    (at least one unless `allow_empty`). A reference without `stage:` looks in all the stages."""
+    (at least one unless `allow_empty`). A reference without `stage:` looks in all the stages. If no key nor title matches,
+    the name is looked for among the names of the figure files of the plots (`perf:scatter_ratio_vs_bpp` for the file
+    `scatter_ratio_vs_bpp.pdf`, whose key is `scatter_bpp_vs_ratio`)."""
     ref = parse_reference(reference) if isinstance(reference, str) else reference
     glob = is_glob(ref)
     candidates = []
-    for plot in plots:
-        if ref.stage is not None and not _matches(ref.stage, _stage_names(plot)):
-            continue
-        name = plot["key"].split(":", 1)[1]
-        if _matches(ref.name, [name, slug(plot.get("title") or "")]) and _passes(plot, ref.filters):
-            candidates.append(plot)
+    for names_of in (lambda plot: [plot["key"].split(":", 1)[1], slug(plot.get("title") or "")], _file_names):
+        for plot in plots:
+            if ref.stage is not None and not _matches(ref.stage, _stage_names(plot)):
+                continue
+            if _matches(ref.name, names_of(plot)) and _passes(plot, ref.filters):
+                candidates.append(plot)
+        if candidates:
+            break  # the names of the files are tried only when no key nor title matches
     if not candidates and allow_empty and glob:
         return []
     if not candidates:

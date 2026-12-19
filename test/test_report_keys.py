@@ -115,6 +115,19 @@ class TestVariantsAndTypes(unittest.TestCase):
         with self.assertRaises(keys.ReferenceError):
             keys.resolve("perf:bpp_vs_ratio", plots)  # both draw it: the error lists them
 
+    def test_the_name_of_the_file_of_a_plot_chooses_it_when_no_key_matches(self):
+        """The file of a plot without name is `<kind>_<y>_vs_<x>` and its key `<kind>_<x>_vs_<y>`: both are understood."""
+        plots = [dict(title="Ratio vs bpp", plot_type="Scatter", analyzer="TwoNumericAnalyzer", columns="bpp vs ratio",
+                      stage="perf", figures=[dict(title="t", pdf="/x/output/s1_perf/scatter_ratio_vs_bpp.pdf")], tables=[]),
+                 dict(title="Time", name="time", plot_type="Histogram", analyzer="ScalarNumericAnalyzer", columns="time",
+                      stage="perf", figures=[dict(title="t", pdf="/x/output/s1_perf/time.pdf")], tables=[])]
+        keys.assign_keys(plots)
+        self.assertEqual("perf:scatter_bpp_vs_ratio", plots[0]["key"])
+        for reference in ("perf:scatter_bpp_vs_ratio", "perf:scatter_ratio_vs_bpp", "scatter_ratio", "perf:scatter_ratio*"):
+            self.assertEqual([plots[0]], keys.resolve(reference, plots), reference)
+        with self.assertRaises(keys.ReferenceError):
+            keys.resolve("perf:scatter_time_vs_bpp", plots)
+
     def test_a_variant_is_parsed(self):
         ref = keys.parse_reference("perf:speeds/bpp_vs_time@table")
         self.assertEqual(("speeds", "bpp_vs_time", "table"), (ref.name, ref.variant, ref.kind))

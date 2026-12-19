@@ -8,7 +8,7 @@ Reports and slides: ``enb report``
 An experiment ends in figures and tables: the PDF files of the plots and the ``.tex`` tables of the analyses.
 ``enb report`` collects them into a LaTeX report and a set of slides, so that the first version of a document
 costs one command, and re-running the experiment and ``enb report`` refreshes it. The files are referenced by relative
-path (``../../plots/...``), never copied.
+path (``../../output/...``), never copied.
 
 .. code-block:: bash
 
@@ -26,8 +26,8 @@ The same from a script, after the plots were drawn:
 
 ``enb report`` runs the stage scripts (``s<x.y>_*.py``) in check mode, like ``enb check``: nothing is computed, but
 each script tells which plots it declares, where they write their files and which tables it persists. The report
-lists only the files that exist: run the experiment first. If no stage script declares a plot, the PDF files of the
-``plots/`` folder and the ``.tex`` files of ``analysis/`` are used.
+lists only the files that exist: run the experiment first. If no stage script declares a plot, the PDF and ``.tex`` files found
+in ``output/`` (or in ``plots/`` and ``analysis/``, in a project with the former folders) are used.
 
 The default documents
 ---------------------
@@ -96,7 +96,9 @@ reference to filter them (``enb report list 'perf:*'``).
 
 A *reference* is what you type in your documents: ``performance:ratio_vs_time``, ``perf:ratio`` (a unique prefix of the
 stage and of the name), ``perf:*`` or ``*:ratio*`` (globs), with optional filters ``perf:ratio[group=codec]``. A name that
-is ambiguous is an error that lists the candidates; a name with a ``*`` chooses all that match.
+is ambiguous is an error that lists the candidates; a name with a ``*`` chooses all that match. When no key matches, the
+name of the figure file works too (``perf:scatter_ratio_vs_bpp`` for ``output/s2_performance/scatter_ratio_vs_bpp.pdf``: the
+file of a plot without ``name=`` has the columns as *y vs x*, its key in the order that you gave them).
 
 Two more parts of a reference pick among things that look alike:
 
@@ -121,6 +123,11 @@ that enb owns and rewrites in each build; the files of your document are never t
     \enbplot{perf:ratio}  \enbtabular{perf:ratio}      % the bare image or table, for your own environment
     \enbgallery{perf:*}                               % all the figures that match
     \enbframes{*}                                     % Beamer: one frame per figure
+
+``\enbfigure`` and ``\enbtable`` set the labels ``fig:<key>`` and ``tab:<key>`` with ``-`` for the ``:`` (``\ref{fig:performance-ratio_vs_time}``);
+the figures of a plot that has several get ``fig:<key>-<variant>``. The caption of a table goes above it, and a table wider
+than the line is made smaller to fit. The macro says what is taken, so ``@table`` or ``@figure`` are not needed there (one that
+contradicts the macro is an error).
 
 If the document is in a subfolder (e.g. ``tex/``), define ``\newcommand{\enbroot}{../../..}`` (the path from the document to
 the project) before the ``\input``. In Markdown the same are ``{{plot ref}}``, ``{{figure ref}}``, ``{{table ref}}``,
@@ -174,6 +181,10 @@ docker, so nothing about it is in a project. ``enb report docs`` shows its state
 Limitations
 -----------
 
+- The titles and the names of the files may have any character that LaTeX can write, but pdfLaTeX does not know every Unicode
+  letter (e.g. Greek ones in the name of the project folder, which is the default title): the error of LaTeX names the character.
+  ``{`` and ``}`` in the name of a figure file are not supported by the default documents.
+- In the HTML page of a Markdown report the tables of the plots, which are LaTeX, are left out.
 - The ``.tex`` tables of ``enb.analysis.JointTable`` plots are not a single ``tabular`` and are left out of the report (their figure
   is included). The tables of the panels of a ``facet_by`` plot are not listed.
 - ``enb report`` learns the plots from the stage scripts, up to the first computation of a table (as ``enb check``
