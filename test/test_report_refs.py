@@ -113,6 +113,23 @@ class TestReferences(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertTrue(any("ERROR" in m for m in result.messages))
 
+    def test_the_default_documents_have_a_section_per_stage_only_with_several_stages(self):
+        project = Project(self)
+        context = enb.reports.ReportContext(project.manifest, project.root, "default_report", project.folder)
+        for plot in project.manifest["plots"]:
+            plot["figures"] = [f for f in plot["figures"] if os.path.isfile(f["pdf"])] or plot["figures"]
+        report = enb.reports.default_report_tex(context)
+        self.assertIn(r"\section{Figures}", report)  # one stage: as it always was
+        self.assertNotIn(r"\section{Performance}", report)
+        project.manifest["plots"][1]["stage"] = "tune"
+        context = enb.reports.ReportContext(project.manifest, project.root, "default_report", project.folder)
+        report, slides = enb.reports.default_report_tex(context), enb.reports.default_slides_tex(context)
+        for text in (report, slides):
+            self.assertIn(r"\section{Performance}", text)
+            self.assertIn(r"\section{Tune}", text)
+        self.assertNotIn(r"\section{Figures}", report)
+        self.assertEqual(1 + len(context.figures), slides.count(r"\begin{frame}"))  # sections make no frame
+
     def test_check_reports(self):
         project = Project(self)
         lines, ok = enb.reports.check_reports(project.root, project.manifest)

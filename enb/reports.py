@@ -346,6 +346,11 @@ def _datasets_plain(context: ReportContext) -> list[str]:
     return lines
 
 
+def _stage_title(stage: str | None) -> str:
+    """The title of the section of the plots of a stage (`performance` is `Performance`)."""
+    return (stage or "Other plots").replace("_", " ").capitalize()
+
+
 def default_report_tex(context: ReportContext) -> str:
     """The text of `report.tex` for a :class:`ReportContext`: an overview (project, date, datasets), the persisted
     tables with their rows and columns, and every plot with its figures and tables, all by relative path."""
@@ -361,9 +366,14 @@ def default_report_tex(context: ReportContext) -> str:
             lines.append(rf"{latex_escape(table['name'])} & {table['rows']} & "
                          rf"{latex_escape(', '.join(table['columns']))} \\")
         lines += [r"\bottomrule", r"\end{longtable}", ""]
-    if context.plots:
+    stages = list(dict.fromkeys(plot.stage for plot in context.plots))
+    if context.plots and len(stages) < 2:
         lines += [r"\section{Figures}", ""]
+    previous_stage = None
     for plot in context.plots:
+        if len(stages) > 1 and plot.stage != previous_stage:  # one section per stage that declares plots
+            lines += [rf"\section{{{latex_escape(_stage_title(plot.stage))}}}", ""]
+            previous_stage = plot.stage
         lines.append(rf"\subsection{{{latex_escape(plot.title)}}}")
         facts = []
         if plot.columns:
@@ -393,12 +403,23 @@ def default_slides_tex(context: ReportContext) -> str:
              r"\setbeamertemplate{navigation symbols}{}", r"}",
              rf"\title{{\textbf{{{latex_escape(context.title)}}}}}", rf"\date{{{latex_escape(context.date)}}}",
              r"\begin{document}", r"\begin{frame}", r"\titlepage", r"\end{frame}", ""]
-    for figure in context.figures:
-        lines += [rf"\begin{{frame}}{{{latex_escape(figure.title)}}}", r"\centering",
-                  rf"\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{{{figure.relative_path}}}",
-                  r"\end{frame}", ""]
+    stages = list(dict.fromkeys(plot.stage for plot in context.plots))
+    previous_stage = None
+    for plot in context.plots:
+        if len(stages) > 1 and plot.stage != previous_stage:  # sections of the stages (they make no frame)
+            lines += [rf"\section{{{latex_escape(_stage_title(plot.stage))}}}", ""]
+            previous_stage = plot.stage
+        for figure in plot.figures:
+            lines += _slide_lines(figure)
     lines.append(r"\end{document}")
     return "\n".join(lines) + "\n"
+
+
+def _slide_lines(figure: ReportFigure) -> list[str]:
+    """The lines of the frame of one figure of the default slides: its title and the figure."""
+    return [rf"\begin{{frame}}{{{latex_escape(figure.title)}}}", r"\centering",
+            rf"\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{{{figure.relative_path}}}",
+            r"\end{frame}", ""]
 
 
 _GENERATORS = {DEFAULT_REPORT: default_report_tex, DEFAULT_SLIDES: default_slides_tex}
@@ -675,6 +696,21 @@ def _build_one(name: str, project_root: str, manifest: Mapping[str, Any], compil
 def _build_from_settings(folder: str, settings: dict, project_root: str, tools: str, result: ReportResult) -> None:
     """Build a report that has a `report.ini` (made by `enb report new`): its main LaTeX file, or the pandoc outputs."""
     main = settings["main"]
+    if settings.get("build"):  # the template has its own build system (e.g. buildDoc.sh): run it, then look for its PDFs
+        try:
+            done = run_tool(shlex.split(settings["build"]), folder, project_root, tools)
+        except ToolsUnavailable as error:
+            result.messages.append(str(error))
+            result.status = "written"
+            return
+        pdfs = sorted(glob.glob(os.path.join(folder, settings.get("output", "*.pdf"))))
+        if done.returncode == 0 and pdfs:
+            result.pdfs += pdfs
+            result.messages.append(f"{settings['build']} built {', '.join(os.path.relpath(p) for p in pdfs)}")
+        else:
+            result.status = "failed"
+            result.messages.append(f"{settings['build']} failed: " + "; ".join(done.stdout.strip().splitlines()[-3:]))
+        return
     if settings.get("format", "latex") == "latex":
         pdf, message = compile_tex(folder, main, project_root, tools)
         result.messages.append(message)

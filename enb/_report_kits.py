@@ -2,7 +2,9 @@
 """Kits: the templates that `enb report new <kit> <name>` copies into `report/<name>/` of a project.
 
 A kit is a folder with a `kit.ini` (section `[kit]`: `kind` = report, slides or paper; `format` = latex or markdown;
-`description`; `main`, the file that is compiled; for Markdown, the pandoc commands `pdf` and `html`, with `{src}` and `{stem}`)
+`description`; `main`, the file that is compiled; for Markdown, the pandoc commands `pdf` and `html`, with `{src}` and `{stem}`;
+or, for a template that comes with its own build system (e.g. a `buildDoc.sh`), the command `build` that is run in the folder of the
+report and the glob `output` of the PDFs that it writes)
 and the files of the template. Text files may have `@@title@@`, `@@subtitle@@`, `@@authors@@`, `@@date@@` and `@@name@@`,
 which are replaced when the kit is copied (the values are written escaped for the format). Nothing in a kit mentions enb in
 the documents that it produces: the title block and the style are yours.
@@ -58,6 +60,8 @@ class Kit:
     main: str = ""
     outputs: dict = dataclasses.field(default_factory=dict)
     source: str = "enb"
+    build: str = ""
+    output: str = ""
 
 
 def _infer_main(folder: str) -> tuple[str, str]:
@@ -91,7 +95,8 @@ def load_kit(folder: str, name: str | None = None, source: str = "enb") -> Kit:
         main, fmt = main or inferred_main, fmt or inferred_format
     kit = Kit(name=name, folder=folder, kind=section.get("kind", "report"), format=fmt,
               description=section.get("description", ""), main=main, source=source,
-              outputs={ext: section[ext] for ext in ("pdf", "html") if section.get(ext)})
+              outputs={ext: section[ext] for ext in ("pdf", "html") if section.get(ext)},
+              build=section.get("build", ""), output=section.get("output", ""))
     if kit.kind not in KINDS or kit.format not in FORMATS:
         raise ValueError(f"{ini_path}: kind must be one of {', '.join(KINDS)} and format one of {', '.join(FORMATS)}")
     if not os.path.isfile(os.path.join(folder, kit.main)):
@@ -159,15 +164,19 @@ def new_report(kit: Kit, name: str, project_root: str, title: str | None = None,
         for file_name in files:
             path = os.path.join(base, file_name)
             if file_name.endswith(_TEXT_EXTENSIONS):
-                with open(path, encoding="utf-8") as file:
-                    text = file.read()
+                try:
+                    with open(path, encoding="utf-8") as file:
+                        text = file.read()
+                except UnicodeDecodeError:
+                    continue  # not UTF-8 (e.g., an old class or bibliography style): copied as it is
                 new_text = _substitute(text, values, kit.format)
                 if new_text != text:
                     with open(path, "w", encoding="utf-8") as file:
                         file.write(new_text)
     parser = configparser.ConfigParser(interpolation=None)
     parser["report"] = dict(kit=kit.name, kind=kit.kind, format=kit.format, main=kit.main,
-                            **{ext: command for ext, command in kit.outputs.items()})
+                            **{ext: command for ext, command in kit.outputs.items()},
+                            **({"build": kit.build, "output": kit.output} if kit.build else {}))
     with open(os.path.join(folder, REPORT_FILE), "w", encoding="utf-8") as file:
         file.write("# Written by `enb report new`: how enb builds this report (`enb report <name>`). Yours to edit.\n")
         parser.write(file)

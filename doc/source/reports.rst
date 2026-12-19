@@ -86,6 +86,66 @@ return the text of the default files, if you want to start from them.
 ``enb check`` lists the documents of ``report/<name>/``, ``report/*.tex`` and ``slides/*.tex`` in its checklist, and
 suggests ``enb report`` when the default ones are missing or their PDF is older than the figures.
 
+Choosing plots by reference
+---------------------------
+
+Every plot has a short **key**, ``<stage>:<name>``: the stage script that declares it (``s2_performance.py`` is
+``performance``; ``2`` or ``s2`` work too) and the ``name=`` of the plot, or its kind and columns if it has none
+(``scatter_bpp_vs_ratio``). ``enb report list`` prints them, with how many of their figures and tables exist; give it a
+reference to filter them (``enb report list 'perf:*'``).
+
+A *reference* is what you type in your documents: ``performance:ratio_vs_time``, ``perf:ratio`` (a unique prefix of the
+stage and of the name), ``perf:*`` or ``*:ratio*`` (globs), with optional filters ``perf:ratio[group=codec]``. A name that
+is ambiguous is an error that lists the candidates; a name with a ``*`` chooses all that match.
+
+In LaTeX, a document in ``report/<name>/`` loads the macros that enb writes in ``report/<name>/_generated/`` (a folder
+that enb owns and rewrites in each build; the files of your document are never touched):
+
+.. code-block:: latex
+
+    \input{_generated/enbplots}
+    \begin{document}
+    \enboverview                                      % project, date, datasets
+    \enbfigure[width=0.8\linewidth]{perf:ratio}        % a figure float, the plot title as caption
+    \enbtable{perf:ratio}                             % the table of the analysis, as a float
+    \enbplot{perf:ratio}  \enbtabular{perf:ratio}      % the bare image or table, for your own environment
+    \enbgallery{perf:*}                               % all the figures that match
+    \enbframes{*}                                     % Beamer: one frame per figure
+
+If the document is in a subfolder (e.g. ``tex/``), define ``\newcommand{\enbroot}{../../..}`` (the path from the document to
+the project) before the ``\input``. In Markdown the same are ``{{plot ref}}``, ``{{figure ref}}``, ``{{table ref}}``,
+``{{gallery ref}}``, ``{{frames ref}}``, ``{{overview}}`` and ``{{datasets}}``. ``enb report check`` verifies every reference
+of every report (file and line) without building anything, and a wrong reference stops the build of that report.
+
+Kits: start from a styled template
+----------------------------------
+
+.. code-block:: bash
+
+    enb report kits                               # the templates: kind, format, where from
+    enb report new report-md summary --title "Results" --authors "A. Author"
+    enb report summary                            # builds report/summary/ (PDF, and a single HTML page for Markdown)
+
+A *kit* is a template folder with a ``kit.ini`` (``kind`` report, slides or paper; ``format`` latex or markdown; the file to
+build, or the pandoc commands, or the ``build`` command of a template that has its own build system). The kits of enb are
+generic and carry no logo and **no mention of enb** in the documents that they produce: ``report-latex``, ``report-md``,
+``slides-beamer``, ``slides-md`` and the paper kits ``paper-ieee``, ``paper-ieee-conf``, ``paper-acm`` and
+``paper-elsevier``. Everything about the look (title, authors, theme) is in one small ``style`` file or in the header of
+the Markdown. Your own kits are folders ``report_kits/<name>/`` in the user configuration folder of enb (``~/.config/enb`` on Linux),
+for instance your institution's templates with their logos; they hide a kit of enb of the same name. ``enb report new
+/path/to/folder <name>`` uses any template folder as a kit. ``report/<name>/report.ini`` remembers which kit it came from and
+how to build it.
+
+Where LaTeX and pandoc run
+--------------------------
+
+By default the programs of the machine are used if they are installed. Otherwise (or with ``enb report --container``) the
+documents are built in a container: one image ``enb-docs:<hash>``, shared by all the projects of the machine, with LaTeX
+(including the classes of the publishers), latexmk, pandoc and poppler. The first use builds it (a few minutes, once per
+machine); its definition is in ``<user configuration folder>/docs/`` and the image is in the local storage of podman or
+docker, so nothing about it is in a project. ``enb report docs`` shows its state, ``enb report docs build`` builds it now and
+``enb report docs remove`` removes it. ``enb report --host`` never uses the container.
+
 Limitations
 -----------
 

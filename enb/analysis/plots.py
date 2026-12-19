@@ -314,6 +314,24 @@ class PlotSpec:
     def __repr__(self) -> str:
         return f"{type(self).__name__}({', '.join(repr(c) for c in self.columns)})"
 
+    def display_title(self, column_to_properties: Mapping[str, enb.tables.ColumnProperties] | None = None) -> str:
+        """A title for people, made of the labels of the columns, such as `Psnr db vs factor, by cohort` (`y vs x` for two
+        columns, the grouping with `by` and the panels of `facet_by` with `per`). It is the title of the plot in the reports
+        when it has no `name`. The labels are those of the columns (the table's `ColumnProperties`, or the column name
+        without underscores), so well-chosen column names give good titles."""
+        label = lambda c: _title_label(column_to_properties, c)  # pylint: disable=unnecessary-lambda-assignment
+        columns = [label(c) for c in self.columns]
+        if len(columns) == 2:
+            title = f"{columns[1]} vs {_lower_first(columns[0])}"
+        else:
+            title = ", ".join(columns[:-1]) + (" and " if len(columns) > 1 else "") + (columns[-1] if columns else "")
+        group = _group_title(self.group_by, label)
+        if group:
+            title += f", by {group}"
+        if self.facet_by is not None:
+            title += f", per {_lower_first(label(self.facet_by))}"
+        return title
+
 
 class Scatter(PlotSpec):
     """Points. With two columns (x, y), one point per row: x holds numbers, true/false or text (labels), y numbers or
@@ -641,6 +659,43 @@ class Grid(PlotSpec):
 
     def __repr__(self) -> str:
         return "Grid([" + ", ".join("[" + ", ".join(map(repr, row)) + "]" for row in self.rows) + "])"
+
+    def display_title(self, column_to_properties: Mapping[str, enb.tables.ColumnProperties] | None = None) -> str:
+        """The titles of the first cells of the grid, e.g. `Grid of 4 plots: Psnr vs bpp; Time`."""
+        titles = [cell.display_title(column_to_properties) for _, _, cell in self.cells()]
+        shown = "; ".join(titles[:2]) + ("; ..." if len(titles) > 2 else "")
+        return f"Grid of {len(titles)} plots: {shown}"
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Titles for people
+
+def _lower_first(text: str) -> str:
+    """`text` with a lowercase first letter, unless it starts like an acronym (`PSNR`, `Psnr` stays `psnr`)."""
+    return text if len(text) > 1 and text[:2].isupper() else text[:1].lower() + text[1:]
+
+
+def _title_label(column_to_properties: Mapping[str, enb.tables.ColumnProperties] | None, column: object) -> str:
+    """The label of a column for a title: that of its properties, or its name made readable."""
+    from enb.analysis.analyzers.base import _column_label  # pylint: disable=import-outside-toplevel
+    if not isinstance(column, str):
+        return str(column)
+    label = _column_label(column_to_properties, column)
+    return label or column
+
+
+def _group_title(group_by: object, label) -> str:
+    """The grouping of a plot as words (`cohort`, `kind and codec`, `family`); empty if there is no grouping."""
+    if group_by is None:
+        return ""
+    if isinstance(group_by, str):
+        return "task" if group_by == "task_label" else _lower_first(label(group_by))
+    if enb.analysis.is_family_grouping(group_by):
+        return "family"
+    if isinstance(group_by, (list, tuple)) and all(isinstance(g, str) for g in group_by):
+        names = [_lower_first(label(g)) for g in group_by]
+        return ", ".join(names[:-1]) + (" and " if len(names) > 1 else "") + names[-1]
+    return ""
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1199,7 +1254,7 @@ class Analysis:
 
         plots = []
         for (spec, outputs), paths in zip(self._planned_files(), self.figure_paths()):
-            title = spec.name or repr(spec)
+            title = spec.name or spec.display_title(getattr(self.experiment, "column_to_properties", None))
             cells = [cell for _, _, cell in spec.cells()] if isinstance(spec, Grid) else [spec]
             columns = [column_text(c) for cell in cells for c in cell.target_columns]
             figures = [dict(title=title if len(paths) == 1 else f"{title}: {column}", pdf=pdf)

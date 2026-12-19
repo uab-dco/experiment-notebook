@@ -35,7 +35,8 @@ CONTAINERFILE = """\
 FROM debian:stable-slim
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends \\
-        texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-publishers \\
+        texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra \\
+        texlive-publishers lmodern \\
         texlive-science texlive-bibtex-extra texlive-plain-generic texlive-lang-european \\
         latexmk biber pandoc poppler-utils librsvg2-bin make fontconfig ca-certificates \\
     && rm -rf /var/lib/apt/lists/*
@@ -92,6 +93,7 @@ def ensure_image(engine: str | None = None, say: Callable[[str], None] | None = 
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
     if result.returncode != 0:
         raise DocsImageError(f"{engine} could not build {tag}: " + "; ".join(result.stdout.strip().splitlines()[-4:]))
+    remove_images(engine, keep=tag)  # the images that older definitions made are not needed any more
     return engine, tag
 
 
@@ -112,14 +114,15 @@ def run(argv: Sequence[str], project_root: str, workdir: str, engine: str | None
     return subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout, check=False)
 
 
-def remove_images(engine: str | None = None) -> list[str]:
-    """Remove the images `enb-docs:*` of the machine; return their tags."""
+def remove_images(engine: str | None = None, keep: str | None = None) -> list[str]:
+    """Remove the images `enb-docs:*` of the machine except `keep`; return the tags that were removed."""
     engine = engine or find_engine()
     if engine is None:
         return []
     listing = subprocess.run([engine, "images", "--format", "{{.Repository}}:{{.Tag}}"], capture_output=True, text=True,
                              check=False).stdout.split()
-    tags = [t for t in listing if t.startswith(f"localhost/{IMAGE}:") or t.startswith(f"{IMAGE}:")]
+    tags = [t for t in listing if (t.startswith(f"localhost/{IMAGE}:") or t.startswith(f"{IMAGE}:"))
+            and not (keep and t.endswith(keep.split(":", 1)[1]))]
     for tag in tags:
         subprocess.run([engine, "rmi", tag], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
     return tags

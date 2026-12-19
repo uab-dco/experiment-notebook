@@ -111,7 +111,7 @@ class TestDefaultDocuments(ProjectTestCase):
         self.assertIn("scenes 2, masks 2", report)
         self.assertIn(r"\subsection{halves}", report)
         self.assertIn(r"\begin{frame}{halves}", slides)
-        self.assertIn("Scatter('size', 'half')", slides)
+        self.assertIn("Half vs size, by kind", slides)
         # Slides: one figure per slide, no table, and no text but the title of the plot
         self.assertEqual(2, slides.count(r"\includegraphics"))
         self.assertNotIn(r"\input", slides)

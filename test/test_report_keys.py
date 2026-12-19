@@ -95,5 +95,34 @@ class TestKeys(unittest.TestCase):
             self.assertEqual([line], keys.listing_lines(plots, "s:*"))
 
 
+class TestDisplayTitles(unittest.TestCase):
+    """The default title of a plot is made for people: no Python code, the labels of its columns."""
+
+    def test_titles_are_made_of_the_labels_of_the_columns_and_the_grouping(self):
+        import enb.analysis as A
+        cases = [(A.Scatter("size", "half"), "Half vs size"),
+                 (A.Scatter("size", "half", group_by="kind"), "Half vs size, by kind"),
+                 (A.Histogram("psnr_db"), "Psnr db"),
+                 (A.Boxplot("psnr_db", group_by="task_label"), "Psnr db, by task"),
+                 (A.Line("factor", "psnr_db", group_by=["cohort", "codec"]), "Psnr db vs factor, by cohort and codec"),
+                 (A.Scatter("a", "b", group_by="cohort", facet_by="corpus_name"), "B vs a, by cohort, per corpus name")]
+        for spec, expected in cases:
+            self.assertEqual(expected, spec.display_title(), repr(spec))
+            self.assertNotIn("(", spec.display_title())
+            self.assertNotIn("'", spec.display_title())
+
+    def test_the_labels_of_the_column_properties_are_used_and_acronyms_are_kept(self):
+        import enb
+        import enb.analysis as A
+        properties = {"psnr_db": enb.tables.ColumnProperties("PSNR (dB)"), "bpp": enb.tables.ColumnProperties("Bits per pixel")}
+        self.assertEqual("PSNR (dB) vs bits per pixel", A.Line("bpp", "psnr_db").display_title(properties))
+        self.assertEqual("PSNR (dB), by codec", A.Histogram("psnr_db", group_by="codec").display_title(properties))
+
+    def test_a_grid_has_a_short_title(self):
+        import enb.analysis as A
+        grid = A.Grid([[A.Scatter("a", "b"), A.Histogram("c")], [A.Histogram("d")]])
+        self.assertEqual("Grid of 3 plots: B vs a; C; ...", grid.display_title())
+
+
 if __name__ == '__main__':
     unittest.main()
