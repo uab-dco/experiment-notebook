@@ -319,6 +319,7 @@ def _write_report_manifest() -> None:
         return
     import json  # pylint: disable=import-outside-toplevel
     try:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with open(path, "w", encoding="utf-8") as file:
             json.dump(report_manifest(), file, indent=1, default=str)
     except Exception as error:  # pylint: disable=broad-except
@@ -373,6 +374,7 @@ def _at_exit() -> None:
             sys.stdout.flush()
             sys.stderr.flush()
             _exit_now()
+    _write_report_manifest()  # `enb run` asks for it: it builds the reports from what its stages tell
     enb._console.settings.show_final()
 
 

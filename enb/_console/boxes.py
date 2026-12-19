@@ -896,11 +896,11 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
     """The sections, in this order: the machines, the settings of the run and the stages of the run with the steps of the
     current one (and, if `progress` is a function of its width, the progress of the table that is computed, at the
     bottom of the current stage)."""
-    settings = data["settings"]
+    settings = data.get("settings")  # the box that `enb run` draws after the last stage has none
     grid = rich.table.Table.grid(padding=(0, 2))
     grid.add_column(width=len("cpu limit"), no_wrap=True)
     grid.add_column(overflow="fold")
-    for label, text in _setting_rows(settings):
+    for label, text in (_setting_rows(settings) if settings else []):
         grid.add_row(_label(label), rich.text.Text(text))
     # The title is enb and the project folder; the sections come in the order in which they change: what is configured,
     # the machines (their state is live) and the stages

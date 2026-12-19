@@ -37,7 +37,7 @@ import enb
 import enb.parallel._cluster
 import enb.tables._ram_cache
 from enb._cli import _runbox
-from enb._console.plan import plan_variables, timing_variables
+from enb._console.plan import plan_variables, stage_label, stage_title, timing_variables
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -94,6 +94,12 @@ STAGE_SELECTOR_RE = re.compile(r"^(?:stage|s)?(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?)
 
 #: Folder of the container definition of the project where `enb run` keeps what the nodes learn of the RAM of the rows
 RAM_MODEL_DIR_NAME = "ram_model"
+
+
+#: Where the stages tell what they produced (plots, tables), for the reports that `enb run` builds at its end: the folder in the
+#: project (hidden) and how the container sees it
+MANIFESTS_FOLDER = os.path.join(".enb", "manifests")
+MANIFESTS_IN_CONTAINER = "/work/.enb/manifests"
 
 
 def project_run_dir(project_dir: str) -> str:
@@ -1217,7 +1223,9 @@ def run_commands(project_dir: str, stages: Iterable[tuple[float, str]], engine: 
     stages = list(stages)
     for _, script in stages:
         commands.append([engine, "run", "--rm", *tty_args, "-e", "PYTHONUNBUFFERED=1", *terminal_args(),
-                         *plan_variables([name for _, name in stages], script, project_dir), *user_args,
+                         *plan_variables([name for _, name in stages], script, project_dir),
+                         *(["-e", f"{enb._stages.REPORT_MANIFEST_ENV}={MANIFESTS_IN_CONTAINER}/{script}.json"]
+                           if enb.config.options.run_reports else []), *user_args,
                          *default_shm_size_args(engine_opts), *gpu_args(engine, engine_opts)[0],
                          *memory_args(engine, engine_opts)[0], *([] if script in no_cluster else extra_args),
                          *engine_opts, "-v", f"{project_dir}:/work", *link_args,
@@ -1530,4 +1538,64 @@ def run_project(selector: str | None = None, project_dir: str = ".", engine: str
         box.finish()
     if not dry_run:
         enb.logger.debug(f"enb run: finished ({', '.join(stage_names)})")
+        if enb.config.options.run_reports and not build_run_reports(project_dir, stages, stage_times):
+            return 1
     return 0
+
+
+def _manifest_from_stages(project_dir: str, stages: Sequence[tuple[Any, str]]) -> dict[str, Any] | None:
+    """What the stages told about their plots and tables (see MANIFESTS_FOLDER), merged, with the paths as the host sees
+    them; None if no stage wrote it (they are then found with enb.reports.collect_manifest)."""
+    import enb.reports  # pylint: disable=import-outside-toplevel
+    manifests = []
+    for _, script in stages:
+        path = os.path.join(project_dir, MANIFESTS_FOLDER, script + ".json")
+        try:
+            with open(path, encoding="utf-8") as file:
+                text = file.read()
+        except OSError:
+            continue
+        # the stage saw the project as /work
+        text = text.replace(json.dumps("/work")[1:-1] + "/", json.dumps(project_dir)[1:-1] + "/")
+        try:
+            manifest = json.loads(text)
+        except ValueError:
+            continue
+        if manifest.get("plots"):
+            manifests.append(manifest)
+    return enb.reports._merge_manifests(manifests) if manifests else None  # pylint: disable=protected-access
+
+
+def build_run_reports(project_dir: str, stages: Sequence[tuple[Any, str]], stage_times: Mapping[str, float]) -> bool:
+    """Build the reports of the project at the end of `enb run`, in a box of their own: the stages (all done) and, under them,
+    a row for each report with a bar and the path of the file that it rendered. The reports that are up to date are only
+    shown. Return False if some report failed."""
+    import enb.reports  # pylint: disable=import-outside-toplevel
+    names = enb.reports.run_report_names(project_dir)
+    if not names:
+        return True
+    every_stage = list_stages(project_dir)  # the plots of the stages that this run did not run are in the reports too
+    manifest = _manifest_from_stages(project_dir, every_stage)
+    if manifest is None:
+        messages: list[str] = []
+        manifest = enb.reports.collect_manifest(project_dir, [name for _, name in every_stage], messages=messages)
+        for message in messages:
+            enb.logger.verbose(f"enb run: {message}")
+    done = [dict(label=stage_label(name) or str(number), state="done", seconds=stage_times.get(name),
+                 name=stage_title(name), description=None, fraction=1.0) for number, name in stages]
+    box = _runbox.ReportsBox(project_dir, done, names)
+    box.start()
+    try:
+        results = enb.reports.build_reports(project_dir, manifest, names, on_event=box.event)
+    finally:
+        box.finish()
+    for result in results:
+        if not box.shown:  # the box that says it is shown from -v
+            enb.logger.message(f"enb run: report {result.name}: " + (", ".join(os.path.relpath(p, project_dir) for p in result.pdfs)
+                                                                  or result.status) + (" (up to date)" if result.status == "up to date" else ""))
+        for message in result.messages:
+            if not result.ok:
+                enb.logger.error(f"enb run: report {result.name}: {message}")
+            else:
+                enb.logger.debug(f"enb run: report {result.name}: {message}")
+    return all(result.ok for result in results)

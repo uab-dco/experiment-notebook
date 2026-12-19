@@ -272,6 +272,13 @@ class ExecutionOptions:
         return value
 
     @OptionsBase.property(type=_parse_bool, choices=[True, False])
+    def run_reports(self, value) -> bool:
+        """If True (default), `enb run` builds the reports of the project (the folders of `report_dir`) when its last stage
+        ends, in parallel and only those whose inputs changed, and shows them in its box. False: only `enb report` builds them.
+        """
+        return _parse_bool(value)
+
+    @OptionsBase.property(type=_parse_bool, choices=[True, False])
     def reuse_row_context(self, value) -> bool:
         """If True (default), each parallel worker keeps one unpickled copy of the table, its column functions
         and its tasks (e.g., codecs) for all the rows it processes in a chunk, so rows computed by the same worker

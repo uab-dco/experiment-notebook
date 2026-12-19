@@ -178,3 +178,19 @@ Limitations
   is included). The tables of the panels of a ``facet_by`` plot are not listed.
 - ``enb report`` learns the plots from the stage scripts, up to the first computation of a table (as ``enb check``
   does): a plot declared after it is not seen, unless no script declares any (then the folders are scanned).
+
+
+Reports in ``enb run``
+----------------------
+
+When the last stage of ``enb run`` ends, the reports of the project are built: every folder of ``report/`` (the
+``report_dir`` option) that exists, in parallel, and **only those whose inputs changed** since their last build. Their inputs are
+the files of their folder (not ``_generated/``, not what LaTeX leaves), the figures and tables that their references choose and,
+for the default documents and the folders with a ``build.py``, all the plots and the stored tables. The last build is remembered
+in ``report/<name>/.enb-built``; if you delete the PDF, the report is built again.
+
+The box of ``enb run`` shows them under the stages, which are all done: a row for each report, with a bar that is estimated from
+the time that its last build took, and, when it ends, the path of the file that it rendered (``up to date`` for those that
+were skipped). A report that fails does not stop the others (its row says ``FAILED`` and the error is logged), and ``enb run``
+ends with status 1. ``run_reports = False`` in an ``enb.ini`` turns this off: ``enb report`` still builds them.
+A project with no folders in ``report/`` has nothing to build (``enb report new <kit> <name>`` makes one).

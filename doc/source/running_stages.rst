@@ -44,6 +44,8 @@ A project that already has ``persistence/``, ``plots/`` or ``analysis/`` folders
 ``output/`` existed, keeps using them. The folders are the ``persistence_dir``, ``plot_dir`` and ``analysis_dir`` options,
 and the reports are in ``report_dir`` (``report`` by default).
 
+When the last stage ends, ``enb run`` builds the reports of ``report/`` that changed (see :doc:`reports`).
+
 A file is a stage if its name is ``s<number>_<anything>.py`` (or ``stage<number>_<anything>.py``; use one of the
 two forms in a project, not both). The number may have decimals: ``s1.5_tune.py`` runs
 between ``s1_*.py`` and ``s2_*.py``. The stages are ordered by that number, read as a decimal number

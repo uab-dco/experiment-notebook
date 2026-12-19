@@ -17,6 +17,7 @@ import glob
 import os
 import socket
 import threading
+import time
 from typing import TYPE_CHECKING
 
 import rich.console
@@ -145,5 +146,96 @@ class RunBox:
             for node in self.data["nodes"]:
                 if node.get("note"):
                     enb.logger.warn(f"enb cluster: {node['name']} {node['note']}.")
+        elif self.shown:
+            boxes.log_box(self.data, enb.logger.level_verbose)
+
+
+class ReportsBox:
+    """The box that `enb run` draws after the last stage while it builds the reports: the stages, all done with the time that
+    each took, and under them a checklist with a row per report (a bar of the build, estimated with the time of the last one;
+    the reports that are up to date are not built). When it ends, the box stays on the screen with the path of each rendered
+    file. Use :meth:`start`, :meth:`event` (a function of the build, see :func:`enb.reports.build_reports`) and :meth:`finish`."""
+
+    def __init__(self, project_dir: str, stages: Iterable[Mapping[str, Any]], names: Iterable[str]) -> None:
+        self.project_dir = project_dir
+        self.data = dict(kind="startup", title="enb", project_path=project_dir, expanded=True, stages=[dict(s) for s in stages],
+                         steps_title="Reports", steps=[dict(kind="step", label=name, detail="waiting", state="planned",
+                                                            seconds=None, runs=0) for name in names])
+        self.shown = enb.logger.is_wanted(enb.logger.level_verbose)
+        self._live = None
+        self._lock = threading.Lock()
+        self._started: dict[str, tuple[float, float | None]] = {}
+        self._ticker: threading.Thread | None = None
+        self._stop = threading.Event()
+
+    def _step(self, name: str) -> dict[str, Any]:
+        return next(step for step in self.data["steps"] if step["label"] == name)
+
+    def _view(self) -> dict[str, Any]:
+        """The data to draw: if the rows of the reports do not fit in the terminal (a live box taller than the screen is drawn
+        again and again), the reports that are up to date become one row that counts them."""
+        if self._live is None:
+            return self.data
+        room = self._live.console.height - len(self.data["stages"]) - 8
+        steps = self.data["steps"]
+        if len(steps) <= room:
+            return self.data
+        quiet = [step for step in steps if step["state"] == "done" and str(step.get("detail", "")).startswith("up to date")]
+        if len(quiet) < 2:
+            return self.data
+        shown = [step for step in steps if step not in quiet]
+        shown.append(dict(kind="step", label=f"{len(quiet)} reports", state="done", detail="up to date", seconds=None, runs=1))
+        return dict(self.data, steps=shown)
+
+    def _draw(self) -> None:
+        if self._live is not None:
+            self._live.update(boxes.box(self._view()), refresh=True)
+
+    def start(self) -> None:
+        """Start drawing in place, if the output is a terminal (the box is kept at the end), and refresh the bars."""
+        if not self.shown or self._live is not None:
+            return
+        console = rich.console.Console(color_system=terminal.color_system())
+        if console.is_terminal:
+            self._live = rich.live.Live(boxes.box(self.data), console=console, auto_refresh=False, transient=False)
+            self._live.start(refresh=True)
+            self._ticker = threading.Thread(target=self._tick, daemon=True)
+            self._ticker.start()
+
+    def _tick(self) -> None:
+        while not self._stop.wait(0.5):
+            with self._lock:
+                now = time.time()
+                for name, (started, previous) in self._started.items():
+                    step = self._step(name)
+                    step["seconds"] = now - started
+                    step["fraction"] = min(0.95, (now - started) / previous) if previous else None
+                self._draw()
+
+    def event(self, name: str, state: str, info: Mapping[str, Any]) -> None:
+        """What the build of the report `name` does (called from the threads of :func:`enb.reports.build_reports`)."""
+        with self._lock:
+            step = self._step(name)
+            if state == "running":
+                self._started[name] = (time.time(), info.get("previous"))
+                step.update(state="running", detail="building", seconds=0.0, runs=1,
+                            fraction=0.0 if info.get("previous") else None)
+            else:
+                self._started.pop(name, None)
+                result = info["result"]
+                where = ", ".join(os.path.relpath(p, self.project_dir) for p in result.pdfs)
+                # a report that failed keeps its empty box (a checked one would say that it is done)
+                step.update(state="planned" if state == "failed" else "done", fraction=None, runs=1, seconds=info.get("seconds"),
+                            detail=("up to date: " if state == "up to date" else "FAILED: " if state == "failed" else "")
+                            + (where or "; ".join(result.messages[-1:])))
+            self._draw()
+
+    def finish(self) -> None:
+        """Stop drawing; where the box was not drawn in place, print it now."""
+        self._stop.set()
+        if self._live is not None:
+            with self._lock:
+                self._draw()
+                self._live.stop()
         elif self.shown:
             boxes.log_box(self.data, enb.logger.level_verbose)

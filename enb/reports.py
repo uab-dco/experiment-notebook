@@ -42,7 +42,7 @@ from enb import _docs_image, _report_keys, _report_kits, _report_refs
 from enb.config import options
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
     from typing import Any
 
 #: Name of the folder of a project that holds the reports (one folder per report)
@@ -762,3 +762,150 @@ def build_report(*names: str, manifest: Mapping[str, Any] | None = None, project
             manifest = scan_manifest(project_root)
     names = [_normalize_name(n) for n in names] or [DEFAULT_REPORT, DEFAULT_SLIDES]
     return [_build_one(name, project_root, manifest, compile_pdf, tools) for name in names]
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# All the reports of a run: only those whose inputs changed
+
+#: File of a report folder where the last build is remembered (a hidden file: the sources of the report do not include it)
+BUILT_STATE_FILE = ".enb-built"
+#: Files that building a report leaves in its folder: they are not inputs
+_OUTPUT_SUFFIXES = (".aux", ".log", ".out", ".toc", ".bbl", ".blg", ".fls", ".fdb_latexmk", ".synctex.gz", ".nav", ".snm",
+                    ".vrb", ".lof", ".lot", ".bcf", ".run.xml", ".html")
+
+
+def run_report_names(project_root: str) -> list[str]:
+    """The reports that `enb run` builds: the folders of `report/` (see :func:`available_reports`) that exist; the two
+    default documents only if their folders are there (`enb report` or `enb install default-report` made them)."""
+    return [name for name in available_reports(project_root) if os.path.isdir(os.path.join(report_root(project_root), name))]
+
+
+def _file_digest(digest: Any, path: str, label: str) -> None:
+    digest.update(label.encode("utf-8", "replace") + b"\0")
+    try:
+        with open(path, "rb") as file:
+            for block in iter(lambda: file.read(1 << 20), b""):
+                digest.update(block)
+    except OSError:
+        digest.update(b"<missing>")
+    digest.update(b"\1")
+
+
+def inputs_digest(name: str, project_root: str, manifest: Mapping[str, Any]) -> str:
+    """A hash of everything that decides the output of a report: the files of its folder that are not outputs (not
+    `_generated/`, hidden files, what LaTeX leaves nor a PDF that has a source of the same name), the content of the
+    figures and tables of the plots that it chooses (all of them for the default documents and for a folder with a
+    `build.py`, which can use any) and the stored tables (their rows and columns) that those documents describe."""
+    import hashlib  # pylint: disable=import-outside-toplevel
+    folder = os.path.join(report_root(project_root), name)
+    digest = hashlib.sha256()
+    for base, directories, files in os.walk(folder):
+        directories[:] = sorted(d for d in directories if d != _report_refs.GENERATED_FOLDER and not d.startswith("."))
+        stems = {os.path.splitext(f)[0] for f in files if f.endswith((".tex", ".md", ".markdown", ".Rmd"))}
+        for entry in sorted(files):
+            if entry.startswith(".") or entry.endswith(_OUTPUT_SUFFIXES) or (
+                    entry.endswith(".pdf") and entry[:-4] in stems):
+                continue
+            _file_digest(digest, os.path.join(base, entry), os.path.relpath(os.path.join(base, entry), folder))
+    plots = list(manifest.get("plots") or [])
+    everything = name in DEFAULT_MAIN_FILES or os.path.isfile(os.path.join(folder, "build.py"))
+    if not everything:
+        chosen = {}
+        for found in _report_refs.find_references(folder):
+            try:
+                for plot in _report_keys.resolve(found.reference, plots, allow_empty=True):
+                    chosen[plot["key"]] = plot
+            except _report_keys.ReferenceError:
+                digest.update(("bad:" + found.reference).encode())
+        plots = [chosen[key] for key in sorted(chosen)]
+    for plot in sorted(plots, key=lambda p: str(p.get("key"))):
+        digest.update(str(plot.get("key")).encode() + b"\2")
+        for kind, field in (("figures", "pdf"), ("tables", "tex")):
+            for entry in plot.get(kind) or []:
+                if os.path.isfile(entry[field]):
+                    _file_digest(digest, entry[field], f"{kind}:{os.path.basename(entry[field])}")
+    if everything:
+        digest.update(json.dumps([[t.get("name"), t.get("rows"), t.get("columns")] for t in manifest.get("tables") or []],
+                                 default=str).encode())
+    return digest.hexdigest()
+
+
+def read_built_state(folder: str) -> dict[str, Any]:
+    """What the last build of the report in `folder` remembered (`digest`, `seconds`, `pdfs`), or {}."""
+    try:
+        with open(os.path.join(folder, BUILT_STATE_FILE), encoding="utf-8") as file:
+            state = json.load(file)
+        return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_built_state(folder: str, digest: str, seconds: float, pdfs: Iterable[str]) -> None:
+    try:
+        with open(os.path.join(folder, BUILT_STATE_FILE), "w", encoding="utf-8") as file:
+            json.dump(dict(digest=digest, seconds=round(seconds, 2),
+                           pdfs=[os.path.relpath(p, folder) for p in pdfs]), file)
+    except OSError:
+        pass
+
+
+def is_up_to_date(name: str, project_root: str, manifest: Mapping[str, Any]) -> tuple[bool, list[str]]:
+    """`(True, pdfs)` if the report was built from the inputs that it has now and its PDFs are still there; else `(False, [])`."""
+    folder = os.path.join(report_root(project_root), name)
+    state = read_built_state(folder)
+    pdfs = [os.path.join(folder, p) for p in state.get("pdfs") or []]
+    if not state.get("digest") or not pdfs or not all(os.path.isfile(p) for p in pdfs):
+        return False, []
+    return (state["digest"] == inputs_digest(name, project_root, manifest)), pdfs
+
+
+def build_reports(project_root: str, manifest: Mapping[str, Any], names: Iterable[str] | None = None, force: bool = False,
+                  jobs: int | None = None, compile_pdf: bool = True, tools: str = "auto",
+                  on_event: Callable[[str, str, Mapping[str, Any]], None] | None = None) -> list[ReportResult]:
+    """Build the reports `names` (by default those of :func:`run_report_names`), in parallel (`jobs`: at most that many at a
+    time, half the CPUs by default), skipping those whose inputs are the ones of their last build (unless `force`). Returns
+    a :class:`ReportResult` per report, in order: `status` is "up to date" for the skipped ones. A report that fails does not
+    stop the others. `on_event(name, state, info)` is called from the threads with the states `running` (`info` has the
+    seconds that the last build took, `previous`), `up to date` and `done` or `failed` (`info` has the `result`)."""
+    import concurrent.futures  # pylint: disable=import-outside-toplevel
+    import time  # pylint: disable=import-outside-toplevel
+    names = [_normalize_name(n) for n in names] if names else run_report_names(project_root)
+    emit = on_event or (lambda *_: None)
+    jobs = max(1, jobs or (os.cpu_count() or 2) // 2)
+    results: dict[str, ReportResult] = {}
+    todo = []
+    for name in names:
+        up_to_date, pdfs = (False, []) if force else is_up_to_date(name, project_root, manifest)
+        if up_to_date:
+            results[name] = ReportResult(name=name, folder=os.path.join(report_root(project_root), name),
+                                         status="up to date", pdfs=pdfs, messages=["up to date: nothing changed"])
+            emit(name, "up to date", dict(result=results[name]))
+        else:
+            todo.append(name)
+    if todo and compile_pdf and tools != "host" and latex_tools() is None:
+        try:
+            _docs_image.ensure_image()  # once, here: the builds that follow would otherwise start building it together
+        except Exception:  # pylint: disable=broad-except
+            pass  # each report says what it could not do
+
+    def build(name: str) -> ReportResult:
+        folder = os.path.join(report_root(project_root), name)
+        emit(name, "running", dict(previous=read_built_state(folder).get("seconds")))
+        started = time.time()
+        try:
+            digest = inputs_digest(name, project_root, manifest)
+            result = _build_one(name, project_root, manifest, compile_pdf, tools)
+        except Exception as error:  # pylint: disable=broad-except
+            result = ReportResult(name=name, folder=folder, status="failed",
+                                  messages=[f"failed: {error!r}\n" + traceback.format_exc()])
+            digest = None
+        if result.status == "built" and result.pdfs and digest is not None:
+            _write_built_state(folder, digest, time.time() - started, result.pdfs)
+        emit(name, "done" if result.ok else "failed", dict(result=result, seconds=time.time() - started))
+        return result
+
+    if todo:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            for name, result in zip(todo, pool.map(build, todo)):
+                results[name] = result
+    return [results[name] for name in names]
