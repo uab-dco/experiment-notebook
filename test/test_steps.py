@@ -308,7 +308,139 @@ class TestAlignment(unittest.TestCase):
                  dict(label="2", state="current", seconds=40.0, name="run", description="Measure the ratios")]
         lines = self.text_of(boxes.stage_tree(found, now=0.0))
         self.assertEqual(1, len({line.index(word) for line, word in zip(lines, ("Prepare", "Search", "Measure"))}), lines)
-        self.assertEqual(1, len({line.index("⏱") for line in lines}), lines)
+        # the clocks of what is done are aligned, and the stage that runs has none: its time is next to the title of the section
+        self.assertEqual(1, len({line.index("⏱") for line in lines[:2]}), lines)
+        self.assertNotIn("⏱", lines[2])
+        self.assertNotIn("━", "".join(lines))  # no bars in the checklist
+
+    def test_the_checkbox_and_number_of_the_stage_that_runs_are_bold_in_proportion_to_what_is_done(self):
+        for fraction, bold_characters in ((0.0, 0), (0.5, 3), (1.0, 5)):
+            found = [dict(label="2.1", state="current", seconds=40.0, name="run", description="Measure", fraction=fraction)]
+            console = rich.console.Console(width=60, force_terminal=True, file=io.StringIO(), color_system="truecolor")
+            console.print(boxes.stage_tree(found, now=0.0))
+            line = console.file.getvalue().splitlines()[0]
+            # "☐ 2.1" is 5 characters: the first ones are bold, in the bright green of the stage that runs
+            bold = re.findall(r"\x1b\[1;38;2;92;240;122m([^\x1b]*)\x1b\[0m", line.split("run")[0])
+            self.assertEqual(bold_characters, sum(len(part) for part in bold), (fraction, line))
+
+    def test_the_time_of_the_stage_that_runs_is_a_bar_next_to_the_title_of_the_section(self):
+        found = [dict(label="1", state="current", seconds=95.0, name="run", description="Measure", fraction=0.5)]
+        shown = "\n".join(self.text_of(boxes._stages_and_steps(
+            boxes.stage_tree(found), [dict(state="planned", label="a", kind="step", detail=None)], False, None,
+            "Current stage", found[0])))
+        heading = next(position for position, line in enumerate(lines) if "Stages" in line)
+        self.assertLess(heading, next(position for position, line in enumerate(lines) if "╭─ Table: Table [test_progress.py" in line))
+        self.assertTrue(lines[-1].startswith("╰") and not any(line.startswith("╭─ Table") for line in lines), lines)
+
+    def test_in_a_terminal_too_narrow_for_it_the_progress_box_goes_below(self):
+        reporter, lines = self.draw(width=70)
+        self.assertFalse(reporter.panel_embedded)
+        self.assertTrue(any(line.startswith("╭─ Table") for line in lines), lines)
+
+    def test_a_single_machine_has_its_resources_above_too(self):
+        reporter, lines = self.draw(nodes=1)
+        self.assertTrue(any("■ " in line and "%" in line for line in lines), lines)
+        self.assertTrue(any(all(label in line for label in ("Node", "Workers", "CPU", "RAM", "Swap", "Disk"))
+                            for line in lines), lines)  # the labels of the columns
+
+
+class TestJobBlocks(unittest.TestCase):
+    def tracker(self):
+        from test_progress import new_box  # pylint: disable=import-outside-toplevel
+        return new_box(100, info=True)
+
+    @staticmethod
+    def plain(markup):
+        import rich.text  # pylint: disable=import-outside-toplevel
+        return rich.text.Text.from_markup(markup).plain
+
+    def test_one_block_per_cpu_running_waiting_and_idle(self):
+        tracker = self.tracker()
+        blocks = progress.job_blocks(tracker, running=3, allowed=8, per_char=1, waiting=2)
+        self.assertEqual("■■■■■■■■", self.plain(blocks))
+        self.assertEqual(["#9b5ccb"] * 3 + ["#e6c15c"] * 2 + ["#5a5a5a"] * 3, re.findall(r"\[(#[0-9a-f]{6})(?: bold)?\]", blocks))
+        self.assertEqual("■■■■", self.plain(progress.job_blocks(tracker, 9, 4, 1)))  # never more than the CPUs
+
+    def test_with_many_cpus_a_character_is_a_group_whose_height_is_the_share_running(self):
+        tracker = self.tracker()
+        blocks = self.plain(progress.job_blocks(tracker, running=6, allowed=16, per_char=4))
+        self.assertEqual(4, len(blocks))  # 16 CPUs in groups of 4
+        self.assertEqual("█▄▁▁", blocks)
+        self.assertEqual(3, len(self.plain(progress.job_blocks(tracker, 0, 10, per_char=4))))  # the last group is 2
+
+    def test_the_scale_is_the_same_for_all_the_machines(self):
+        tracker = self.tracker()
+        tracker.progress.nodes = [dict(name="a", cpus=64), dict(name="b", cpus=8)]
+        per_char = progress.blocks_per_char(tracker, room=16)
+        self.assertEqual(4, per_char)  # the machine with the most CPUs fits
+        self.assertEqual(2, len(self.plain(progress.job_blocks(tracker, 0, 8, per_char))))  # 8 CPUs: 2 characters
+        self.assertEqual(1, progress.blocks_per_char(tracker, room=100))
+
+
+class TestThreeColumns(unittest.TestCase):
+    def draw(self, width):
+        from test_progress import new_box  # pylint: disable=import-outside-toplevel
+        reporter = new_box(1000, info=True)
+        reporter.progress.nodes = [dict(name="node-a", ip="x", hostname="d", head=True, cpus=8, running=4, cpu=.5,
+                                        usage={}, state="joined")]
+        console = rich.console.Console(width=width, height=60, force_terminal=False, file=io.StringIO(),
+                                       color_system=None)
+        steps_ = [dict(kind="table", label="PerformanceExperiment", detail=None, state="running", seconds=5.0, runs=1),
+                  dict(kind="plots", label="plots of PerformanceExperiment", detail="12 plots", state="planned",
+                       seconds=None, runs=0)]
+        with mock.patch.object(settings, "live_box_is_shown", return_value=True), \
+                mock.patch.object(enb._console.steps, "steps", return_value=steps_), \
+                mock.patch.dict(os.environ, {"ENB_STAGES": "s0_a.py,s1_b.py", "ENB_STAGE": "s1_b.py"}), \
+                mock.patch("sys.argv", ["/work/s1_b.py"]):
+            console.print(rich.console.Group(progress._ConfigurationAbove(reporter), progress._PanelBelow(reporter)))
+        return console.file.getvalue().splitlines()
+
+    def test_the_progress_box_is_in_the_steps_at_the_whole_width_whatever_the_width_with_no_split(self):
+        for width in (100, 190):
+            lines = self.draw(width)
+            panel_top = next(line for line in lines if "╭─ Table: Table [test_progress.py" in line[1:])
+            self.assertEqual(2, panel_top.count("│"), panel_top)  # the borders: no divider
+            self.assertEqual(width, len(panel_top.rstrip()), panel_top)
+            self.assertTrue(any("plots of PerformanceExperiment" in line for line in lines), lines)
+            self.assertFalse(any("current stage" in line for line in lines), "\n".join(lines))
+            heading = next(position for position, line in enumerate(lines) if "Current stage" in line)
+            self.assertIn("╭", lines[heading + 1])  # right above the checklist, with no line between
+
+    def test_long_stage_descriptions_do_not_take_the_room_of_the_table(self):
+        from test_progress import new_box  # pylint: disable=import-outside-toplevel
+        reporter = new_box(1000, info=True)
+        reporter.progress.nodes = []
+        console = rich.console.Console(width=124, height=42, force_terminal=False, file=io.StringIO(), color_system=None)
+        stages = [dict(label=str(number), state="scheduled", seconds=None, fraction=0.5, count=None,
+                       name="performance_runs_irish",
+                       description="A long description of what this stage does and what it needs to do it well")
+                  for number in range(6)]
+        with mock.patch.object(settings, "live_box_is_shown", return_value=True), \
+                mock.patch.object(enb._console.plan, "stage_plan", return_value=stages), \
+                mock.patch.dict(os.environ, {"ENB_STAGES": "s0_a.py", "ENB_STAGE": "s0_a.py"}), \
+                mock.patch("sys.argv", ["/work/s0_a.py"]):
+            console.print(rich.console.Group(progress._ConfigurationAbove(reporter), progress._PanelBelow(reporter)))
+        lines = console.file.getvalue().splitlines()
+        self.assertTrue(reporter.panel_embedded, "\n".join(lines))
+        self.assertEqual(1, sum("╭─ Table: Table [test_progress.py" in line for line in lines))
+
+
+class TestAlignment(unittest.TestCase):
+    def text_of(self, renderable, width=100):
+        console = rich.console.Console(width=width, force_terminal=False, file=io.StringIO())
+        console.print(renderable)
+        return [line.rstrip() for line in console.file.getvalue().splitlines()]
+
+    def test_the_descriptions_of_the_stages_start_in_the_same_column_and_so_do_the_clocks(self):
+        found = [dict(label="0", state="done", seconds=4.2, name="prepare", description="Prepare the files"),
+                 dict(label="1", state="done", seconds=95.0, name="tune_the_codecs", description="Search parameters"),
+                 dict(label="2", state="current", seconds=40.0, name="run", description="Measure the ratios")]
+        lines = self.text_of(boxes.stage_tree(found, now=0.0))
+        self.assertEqual(1, len({line.index(word) for line, word in zip(lines, ("Prepare", "Search", "Measure"))}), lines)
+        # the clocks of what is done are aligned, and the stage that runs has none: its time is next to the title of the section
+        self.assertEqual(1, len({line.index("⏱") for line in lines[:2]}), lines)
+        self.assertNotIn("⏱", lines[2])
+        self.assertNotIn("━", "".join(lines))  # no bars in the checklist
 
     def test_the_name_of_the_table_is_at_the_left_of_the_title_and_the_times_at_the_right(self):
         from test_progress import new_box  # pylint: disable=import-outside-toplevel
@@ -416,7 +548,6 @@ class TestDiscardedStages(unittest.TestCase):
         console.print(boxes.stage_tree(found, now=0.0))
         lines = console.file.getvalue().splitlines()
         self.assertIn("plots", lines[-1])
-        self.assertIn("40%", re.sub(r"\x1b\[[0-9;]*m", "", lines[-1]))  # its estimated progress is shown too
         for sgr in ("\x1b[2m", "\x1b[9m", "\x1b[2;9m", "\x1b[9;2m"):
             self.assertNotIn(sgr, lines[-1])  # no dim nor strike
 

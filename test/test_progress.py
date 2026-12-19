@@ -1498,30 +1498,44 @@ if __name__ == '__main__':
 
 
 class TestStatisticsLine(unittest.TestCase):
-    """The line of the box with the dispatch statistics that `-vv` shows."""
+    """The line of the box with the model of the RAM of the rows that `-vv` shows."""
 
-    def progress(self, nodes, pending, completed=10, rows=100):
-        return types.SimpleNamespace(stopped=False, nodes=nodes, pending_rows=pending, row_count=rows,
-                                     completed_rows=completed, running_jobs=0, waiting_rows=0, max_jobs=4)
+    def setUp(self):
+        enb._console.progress._model_parts.clear()
 
-    def test_it_tells_why_machines_run_fewer_rows_than_cpus(self):
-        usage = dict(ram_total=100, ram_used=61)
-        nodes = [dict(name="hw", running=22, waiting=0, cpus=24, usage=usage, ram_floor=0.1),
-                 dict(name="ssd", running=11, waiting=5, cpus=12, usage=dict(ram_total=100, ram_used=19), ram_floor=None),
-                 dict(name="dw", running=1, waiting=0, cpus=12, usage={}, ram_floor=0.5, state="joined"),
-                 dict(name="off", running=0, waiting=0, cpus=12, usage={}, state="down")]
-        line = enb._console.progress.statistics_line(self.progress(nodes, pending=60), 200)
-        plain = re.sub(r"\[[^\]]*\]", "", line)
-        self.assertIn("hw 22/24 idle ram 61%/90%", plain)
-        self.assertIn("ssd 6/12 mem 5 ram 19%", plain)
-        self.assertIn("dw 1/12 idle", plain)
-        self.assertNotIn("off", plain)
-        self.assertTrue(plain.endswith("queued 26  unsubmitted 30"), plain)
+    @staticmethod
+    def summary(a, b, rows=40, flat=False, ratio=0.62):
+        return [dict(kind="Biome", rows=rows, flat=flat, a=a, b=b, ratio=ratio, largest=1.65e9),
+                dict(kind="Other", rows=3, flat=True, a=1e9, b=0, ratio=None, largest=1e8)]
 
-    def test_it_is_not_shown_once_done_and_only_with_vv(self):
-        done = self.progress([], 0)
-        done.stopped = True
-        self.assertIsNone(enb._console.progress.statistics_line(done, 100))
+    def line(self, models, now):
+        progress = types.SimpleNamespace(stopped=False)
+        with mock.patch("enb.tables._ram_gate.model_summary", return_value=models):
+            return enb._console.progress.statistics_line(progress, 200, now)
+
+    def test_it_writes_the_equation_with_a_and_b(self):
+        plain = re.sub(r"\[[^\]]*\]", "", self.line(self.summary(1.2e9, 7.41), 100.0))
+        self.assertIn("model Biome +1 RAM ≈ 1.2 GB + 7.41·x", plain)
+        self.assertIn("40 rows, inputs up to 1.6 GB, uses 62% of the peak on average", plain.replace("1.7 GB", "1.6 GB"))
+
+    def test_a_part_that_changes_is_marked_for_a_while(self):
+        changed = enb._console.progress.MODEL_STYLES["changed"]
+        first = self.line(self.summary(1.2e9, 7.41), 100.0)
+        self.assertNotIn(changed, first)
+        second = self.line(self.summary(1.3e9, 7.41), 101.0)  # only A changed
+        self.assertIn(f"[{changed}]1.3 GB[/]", second)
+        self.assertNotIn(f"[{changed}]7.41[/]", second)
+        later = self.line(self.summary(1.3e9, 7.41), 101.0 + enb._console.progress.MODEL_CHANGE_SECONDS + 1)
+        self.assertNotIn(changed, later)
+
+    def test_without_a_model_yet_and_when_done(self):
+        self.assertIn("RAM ≈ [#28c9ff]?[/]", self.line([], 1.0))
+        self.assertIsNone(enb._console.progress.statistics_line(types.SimpleNamespace(stopped=True), 100))
+
+    def test_a_flat_model_has_no_slope(self):
+        plain = re.sub(r"\[[^\]]*\]", "", self.line([self.summary(1.2e9, 0, flat=True)[0]], 1.0))
+        self.assertIn("RAM ≈ 1.2 GB + 0·x", plain)
+        self.assertIn("one input size so far", plain)
 
     def test_the_box_of_the_table_has_the_line_only_with_vv(self):
         import io
@@ -1529,11 +1543,10 @@ class TestStatisticsLine(unittest.TestCase):
         self.addCleanup(setattr, enb.config.options, "verbose", enb.config.options.verbose)
         for verbose in (1, 2):
             box = new_box(96, info=True)
-            box.progress.nodes = [dict(name="hw", ip="1", head=True, cpus=4, running=3, waiting=1,
-                                       usage=dict(ram_total=100, ram_used=50))]
             console = rich.console.Console(width=100, force_terminal=False, file=io.StringIO())
             enb.config.options.verbose = verbose
-            console.print(box.panel)
+            with mock.patch("enb.tables._ram_gate.model_summary", return_value=[]):
+                console.print(box.panel)
             shown[verbose] = console.file.getvalue()
-        self.assertNotIn("stats", shown[1])
-        self.assertIn("stats hw 2/4 mem 1 ram 50%", shown[2])
+        self.assertNotIn("model RAM", shown[1])
+        self.assertIn("model RAM ≈ ? + ?·x", shown[2])

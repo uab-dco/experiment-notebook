@@ -237,6 +237,24 @@ class TestAdmission(GateCase):
         self.assertEqual(0o700, os.stat(self.folder).st_mode & 0o777)
 
 
+class TestModelSummary(unittest.TestCase):
+    def test_the_line_a_plus_b_x_of_what_the_head_learned(self):
+        model = enb.tables._ram_budget.MemoryModel()
+        for size, footprint in ((1e8, 1.5e9), (2e8, 2.5e9), (4e8, 4.5e9), (8e8, 8.5e9)):
+            for _ in range(3):
+                model.observe("Biome", size, footprint, typical=0.5 * footprint)
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(ram_gate, "gate_folder", lambda: folder):
+            self.assertEqual([], ram_gate.model_summary())
+            ram_gate._save_model(folder, ram_gate.run_token(), model)
+            (summary,) = ram_gate.model_summary(percentile=100)
+        self.assertEqual("Biome", summary["kind"])
+        self.assertEqual(12, summary["rows"])
+        self.assertFalse(summary["flat"])
+        self.assertAlmostEqual(5e8, summary["a"], delta=1e8)  # 5e8 + 10 x
+        self.assertAlmostEqual(10.0, summary["b"], delta=1.0)
+        self.assertEqual(8e8, summary["largest"])
+
+
 class TestPercentile(GateCase):
     """With `percentile` below 100 the rows are planned for a typical peak, not for the largest one seen."""
 

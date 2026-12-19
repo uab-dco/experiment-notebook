@@ -81,7 +81,6 @@ class _RowView:
 COHORT_NAMES_WIDTH, COHORT_STYLE = 16, "#9b5ccb"
 #: The style of the part of the names of the cohorts of a machine that is not done yet: the names are the bar of the
 #: fraction of those cohorts that is (COHORT_STYLE) the part that is done
-STATISTICS_STYLE, STATISTICS_WAITING_STYLE, STATISTICS_IDLE_STYLE = "#8a8a8a", "#e6c15c", "#c9c9c9"
 COHORT_PENDING_STYLE = "#4a3a63"
 
 
@@ -1628,40 +1627,57 @@ class _WithSeveralHosts:
             yield self.renderable
 
 
-def statistics_line(progress: TableProgress, width: int) -> str | None:
-    """The markup of the line with what the dispatch knows, to understand why fewer rows run than CPUs: for each machine the
-    rows that run and its CPUs, then ` mem N` if N rows wait in its gate for memory (`idle` if nothing waits: they
-    were not given to it, or a limit of CPUs holds it), its RAM in use (and the most that it may be, if known), and for all
-    of them the rows given to the workers that are not started (`queued`) and the rows not given yet (`unsubmitted`). None
-    if the table is done. The line is cut to the width of the box."""
+#: Styles of the parts of the equation of the model of the RAM of the rows (`RAM ≈ A + B·x`): the constant, the slope and, for a
+#: few seconds after a part changes, the style that marks it
+MODEL_STYLES = dict(label="#8a8a8a", a="#28c9ff", b="#ff7ad9", changed="bold #ffffff on #5a2d82", ratio="#8a8a8a")
+#: Seconds during which a part of the equation that changed stays marked
+MODEL_CHANGE_SECONDS = 4.0
+_model_parts: dict[str, tuple[str, float]] = {}  # kind -> (the text of A and of B last shown, when they changed), by part
+
+
+def _bytes_text(count: float) -> str:
+    """A size with one decimal in the unit that has at most 3 digits before the point: `1.2 GB`, `512.0 MB`."""
+    for unit in ("B", "kB", "MB", "GB"):
+        if count < 1000 or unit == "GB":
+            return f"{count:.1f} {unit}"
+        count /= 1000
+    return f"{count:.1f} GB"
+
+
+def _model_part(key: str, text: str, style: str, now: float) -> str:
+    """The markup of a part of the equation, marked while it has changed lately (see MODEL_CHANGE_SECONDS)."""
+    previous = _model_parts.get(key)
+    if previous is None:
+        _model_parts[key] = (text, 0.0)  # known from the start: nothing changed
+    elif previous[0] != text:
+        _model_parts[key] = (text, now)
+    changed = _model_parts[key][1]
+    return f"[{MODEL_STYLES['changed'] if changed and now - changed < MODEL_CHANGE_SECONDS else style}]{text}[/]"
+
+
+def statistics_line(progress: TableProgress, width: int, now: float | None = None) -> str | None:
+    """The markup of the line of the model of the RAM that the rows need, that `-vv` shows: `RAM ≈ A + B·x`, with the A
+    and B that the head has fitted (the RAM of a row of an input of x bytes), each in a color of its own, and marked for a
+    few seconds when it changes, followed by what the model rests on (the rows that finished and the largest input
+    measured) and, if known, the fraction of its peak that a row uses on average. The kind of row with the most
+    finished rows; `+N` if there are others. None if nothing is known yet (`RAM ≈ ?` while the first rows run)."""
     if progress.stopped:
         return None
-    nodes = progress.nodes or [dict(name=socket.gethostname(), running=progress.running_jobs + progress.waiting_rows,
-                                    cpus=progress.max_jobs, waiting=progress.waiting_rows, usage=enb._console.reporting.system_usage(),
-                                    ram_floor=None)]
-    parts, running_total, waiting_total = [], 0, 0
-    for node in nodes:
-        if node.get("state", "joined") != "joined":
-            continue
-        waiting = node.get("waiting") or 0
-        running = max(0, (node.get("running") or 0) - waiting)
-        cpus = node.get("cpus") or 0
-        running_total, waiting_total = running_total + running, waiting_total + waiting
-        text = f"{node['name'][:HOST_NAME_WIDTH]} {running}/{cpus}"
-        if waiting:
-            text += f" [{STATISTICS_WAITING_STYLE}]mem {waiting}[/]"
-        elif running < cpus:
-            text += f" [{STATISTICS_IDLE_STYLE}]idle[/]"
-        usage = node.get("usage") or {}
-        if usage.get("ram_total"):
-            text += f" ram {usage['ram_used'] / usage['ram_total']:.0%}"
-            if node.get("ram_floor") is not None:
-                text += f"/{1 - node['ram_floor']:.0%}"
-        parts.append(text)
-    queued = max(0, progress.pending_rows - running_total - waiting_total)
-    unsubmitted = max(0, progress.row_count - progress.completed_rows - progress.pending_rows)
-    parts.append(f"queued {queued}  unsubmitted {unsubmitted}")
-    return f"[{STATISTICS_STYLE}]stats[/] " + "  ".join(parts)
+    now = time.time() if now is None else now
+    import enb.tables._ram_gate  # pylint: disable=import-outside-toplevel
+    models = enb.tables._ram_gate.model_summary()
+    label = MODEL_STYLES["label"]
+    if not models:
+        return f"[{label}]model[/] RAM ≈ [{MODEL_STYLES['a']}]?[/] + [{MODEL_STYLES['b']}]?[/]·x  [{label}]the first rows are measured[/]"
+    best = models[0]
+    format_bytes = _bytes_text
+    a = _model_part(f"{best['kind']}:a", format_bytes(best["a"]), MODEL_STYLES["a"], now)
+    b = _model_part(f"{best['kind']}:b", f"{best['b']:.2f}" if not best["flat"] else "0", MODEL_STYLES["b"], now)
+    extra = f" +{len(models) - 1}" if len(models) > 1 else ""
+    ratio = f", uses {best['ratio']:.0%} of the peak on average" if best["ratio"] else ""
+    flat = " (one input size so far)" if best["flat"] else ""
+    return (f"[{label}]model {best['kind']}{extra}[/] RAM ≈ {a} + {b}·x"
+            f"[{label}]  x = input size{flat}; {best['rows']} rows, inputs up to {format_bytes(best['largest'])}{ratio}[/]")
 
 
 class _Statistics:

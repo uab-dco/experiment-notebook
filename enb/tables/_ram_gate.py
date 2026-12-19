@@ -304,6 +304,29 @@ def remove_old_weights(folder: str) -> None:
                     os.remove(path)
 
 
+def model_summary(percentile: float | None = None) -> list[dict[str, Any]]:
+    """What the head has learned of the RAM that its rows need, one dict per kind of row, most rows first: `kind`, `rows`
+    (finished), `a` and `b` (the RAM in bytes that a row of an input of `x` bytes is expected to need is `a + b * x`; `b` is 0
+    if all the inputs measured have similar sizes, `flat`), `ratio` (the RAM that it uses on average, as a fraction of that
+    peak, or None) and `largest` (the biggest input measured). Empty if nothing finished or the weights cannot be read."""
+    try:
+        model = _load_model(gate_folder(), run_token())
+        percentile = _ram_budget.tuning.ram_gate_percentile if percentile is None else percentile
+        found = []
+        for kind in model.keys:
+            fit = model._fit(kind, percentile)  # pylint: disable=protected-access
+            if fit is None:
+                continue
+            sizes, largest_so_far, line = fit
+            ratios = [ratio for (other, _), ratio in model._typical_ratios.items() if other == kind]  # pylint: disable=protected-access
+            found.append(dict(kind=str(kind), rows=model.finished.get(kind, 0), flat=line is None,
+                              a=float(line[0] if line else largest_so_far[-1]), b=float(line[1] if line else 0.0),
+                              ratio=sum(ratios) / len(ratios) if ratios else None, largest=float(sizes[-1])))
+        return sorted(found, key=lambda entry: -entry["rows"])
+    except Exception:  # pylint: disable=broad-except
+        return []
+
+
 def _weights_path(folder: str, run: str) -> str:
     return os.path.join(folder, f"weights-{run}.json")
 

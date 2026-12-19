@@ -27,16 +27,19 @@ if TYPE_CHECKING:
     from typing import Any
 
 def first_line(text: str | None) -> str | None:
-    """The first non-empty line of a docstring, or None."""
+    """The first paragraph of a docstring (up to the first blank line) in a single line, or None."""
+    paragraph = []
     for line in (text or "").strip().splitlines():
         if line.strip():
-            return line.strip()
-    return None
+            paragraph.append(line.strip())
+        elif paragraph:
+            break
+    return " ".join(paragraph) or None
 
 
 def describe_table(table: Any) -> str | None:
     """What a table is for, to show next to it in the checklist: its `description` attribute (a short sentence that
-    says what the table accomplishes), else the first line of the docstring of its class, if it has one of its own."""
+    says what the table accomplishes), else the first paragraph of the docstring of its class, if it has one of its own."""
     description = getattr(table, "description", None)
     if isinstance(description, str) and description.strip():
         return " ".join(description.split())
