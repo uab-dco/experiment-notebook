@@ -243,7 +243,7 @@ class TestFigures(Base):
         self.assertTrue(all(axes.get_legend() is None for axes in figure.axes))
         labels = [t.get_text() for t in figure.texts] + [
             text for axes in figure.axes for text in (axes.get_xlabel(), axes.get_ylabel()) if text]
-        self.assertEqual(1, labels.count("Psnr"), labels)
+        self.assertEqual(1, labels.count("PSNR"), labels)
         self.assertEqual(1, len(picture.get_images()))
         self.assertEqual(200, int(np.asarray(picture.get_images()[0].get_array()).max()))
 
@@ -296,6 +296,15 @@ class TestFigures(Base):
         self.assertEqual([[], ["histogram_psnr.tex"]],
                          [[os.path.basename(t["tex"]) for t in plot["tables"]] for plot in reported])
         self.assertTrue(all(os.path.exists(t["tex"]) for plot in reported for t in plot["tables"]))
+
+    def test_the_tables_of_a_plot_of_several_columns_are_told_apart_like_its_figures(self):
+        """A reference picks one of them by its column (`stage:name/psnr@table`), so each has its own id and title."""
+        reported = self.analysis(Histogram("psnr", "bpp", name="both")).report_plots()[0]
+        self.assertEqual(["psnr", "bpp"], [f["id"] for f in reported["figures"]])
+        self.assertEqual(["psnr", "bpp"], [t["id"] for t in reported["tables"]])
+        self.assertEqual(["both: psnr (table)", "both: bpp (table)"], [t["title"] for t in reported["tables"]])
+        single = self.analysis(Histogram("psnr", name="one")).report_plots()[-1]
+        self.assertEqual([("", "one (table)")], [(t["id"], t["title"]) for t in single["tables"]])
 
     def test_fit_draws_the_line_and_r_goes_in_the_legend(self):
         r = np.corrcoef(self.df.bpp, self.df.seconds)[0, 1]
