@@ -4,7 +4,8 @@
 # Current development version v2.0.0-dev
 
 - The RAM gate reserves for each row between its peak and the RAM that rows of its kind use on average (the peaks of the rows rarely coincide), and less of that difference after recent evictions (each counts for less as time passes), so that evictions do not cost more than the parallelism they add; the ratios are kept in the model that the nodes share and that survives restarts
-- The adaptive chunks have at least 20 rows per worker, so that the workers that wait for the last rows of a chunk are a small fraction of its time (finished rows were already stored every `save_period` seconds within a chunk)
+- The adaptive chunks are about a day of rows long (`CHUNK_SECONDS`) and have at least 20 rows per worker, so that the table is deployed continuously: the workers that wait for the last rows of a chunk are a small fraction of its time, and the rows are stored every `save_period` seconds within a chunk, whatever its size
+- With `-vv`, the box of the table has one more line with the statistics of the dispatch: for each machine, the rows that run and its CPUs, why fewer run (`mem N`: N rows wait for memory in its gate; `idle`: nothing waits, the rows were not given to it or a limit of CPUs holds it) and its RAM in use (and the most it may be), then the rows given to the workers that did not start (`queued`) and those not given yet (`unsubmitted`)
 - The memory editor (F6) of the live screen starts at 90 % of the RAM when there is no limit, instead of at the end of the range (RAM and swap)
 - The messages of ray that are printed (those that are not minor) have no `(task pid=..., ip=...)` prefix or colors: only the message, with the node in brackets if it is not this machine, as a message (a warning if it came from the error output)
 - Tables that report their progress to a tracker without cohort methods (e.g., a custom one) no longer fail

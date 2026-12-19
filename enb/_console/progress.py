@@ -81,6 +81,7 @@ class _RowView:
 COHORT_NAMES_WIDTH, COHORT_STYLE = 16, "#9b5ccb"
 #: The style of the part of the names of the cohorts of a machine that is not done yet: the names are the bar of the
 #: fraction of those cohorts that is (COHORT_STYLE) the part that is done
+STATISTICS_STYLE, STATISTICS_WAITING_STYLE, STATISTICS_IDLE_STYLE = "#8a8a8a", "#e6c15c", "#c9c9c9"
 COHORT_PENDING_STYLE = "#4a3a63"
 
 
@@ -210,7 +211,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         self.shows_jobs_line = enb.logger.level_active(enb.logger.level_info.name)
         if not self.shows_jobs_line:
             lower = _WithSeveralHosts(progress, lower)
-        self.group = rich.console.Group(self.upper_progress, lower, _NodeBlocks(self))
+        self.group = rich.console.Group(self.upper_progress, lower, _NodeBlocks(self), _Statistics(self))
 
         # `Table: ` in a neutral hue, then the name of the table (or analyzer, ...) with its own color
         title = (f"[{self.style_text_label}]Table:[/{self.style_text_label}] "
@@ -1625,6 +1626,63 @@ class _WithSeveralHosts:
                          options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
         if len(self.progress.nodes) > 1:
             yield self.renderable
+
+
+def statistics_line(progress: TableProgress, width: int) -> str | None:
+    """The markup of the line with what the dispatch knows, to understand why fewer rows run than CPUs: for each machine the
+    rows that run and its CPUs, then ` mem N` if N rows wait in its gate for memory (`idle` if nothing waits: they
+    were not given to it, or a limit of CPUs holds it), its RAM in use (and the most that it may be, if known), and for all
+    of them the rows given to the workers that are not started (`queued`) and the rows not given yet (`unsubmitted`). None
+    if the table is done. The line is cut to the width of the box."""
+    if progress.stopped:
+        return None
+    nodes = progress.nodes or [dict(name=socket.gethostname(), running=progress.running_jobs + progress.waiting_rows,
+                                    cpus=progress.max_jobs, waiting=progress.waiting_rows, usage=enb._console.reporting.system_usage(),
+                                    ram_floor=None)]
+    parts, running_total, waiting_total = [], 0, 0
+    for node in nodes:
+        if node.get("state", "joined") != "joined":
+            continue
+        waiting = node.get("waiting") or 0
+        running = max(0, (node.get("running") or 0) - waiting)
+        cpus = node.get("cpus") or 0
+        running_total, waiting_total = running_total + running, waiting_total + waiting
+        text = f"{node['name'][:HOST_NAME_WIDTH]} {running}/{cpus}"
+        if waiting:
+            text += f" [{STATISTICS_WAITING_STYLE}]mem {waiting}[/]"
+        elif running < cpus:
+            text += f" [{STATISTICS_IDLE_STYLE}]idle[/]"
+        usage = node.get("usage") or {}
+        if usage.get("ram_total"):
+            text += f" ram {usage['ram_used'] / usage['ram_total']:.0%}"
+            if node.get("ram_floor") is not None:
+                text += f"/{1 - node['ram_floor']:.0%}"
+        parts.append(text)
+    queued = max(0, progress.pending_rows - running_total - waiting_total)
+    unsubmitted = max(0, progress.row_count - progress.completed_rows - progress.pending_rows)
+    parts.append(f"queued {queued}  unsubmitted {unsubmitted}")
+    return f"[{STATISTICS_STYLE}]stats[/] " + "  ".join(parts)
+
+
+class _Statistics:
+    """With `-vv`, one line in the box of the table with the statistics of the dispatch (see `statistics_line`)."""
+
+    def __init__(self, progress_tracker: ConsoleReporter) -> None:
+        self.progress_tracker = progress_tracker
+
+    def __rich_console__(self, console: rich.console.Console,
+                         options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
+        if not enb.config.options.verbose or enb.config.options.verbose < 2:
+            return
+        try:
+            line = statistics_line(self.progress_tracker.progress, options.max_width)
+        except Exception as ex:  # pylint: disable=broad-except
+            enb.logger.debug(f"Cannot write the statistics line: {ex!r}")
+            return
+        if line:
+            text = rich.text.Text.from_markup(line)
+            text.no_wrap, text.overflow = True, "ellipsis"
+            yield text
 
 
 class _NodeBlocks:

@@ -422,6 +422,7 @@ class TableProgress:
         self.max_jobs = cpu_limit if cpu_limit and cpu_limit > 0 else (os.cpu_count() or 1)
         self._max_jobs_checked_at = 0
         self.running_jobs = 0
+        self.pending_rows = 0  # rows of the chunk that were given to the workers and are not finished
         #: With ray, rows that hold a CPU but wait until the memory of their node allows them to start
         self.waiting_rows = 0
         self._activity = None  # (Status, detail) while the main process is busy with a step
@@ -511,6 +512,7 @@ class TableProgress:
         self._refresh_max_jobs()
         now = time.monotonic()
         self._job_seconds, self._jobs_changed_at = self._total_job_seconds(now), now
+        self.pending_rows = max(0, running_jobs)  # started or queued, not finished (running_jobs is capped below)
         self.waiting_rows = self._count_waiting_rows() if running_jobs > 0 else 0
         self.running_jobs = max(0, min(self.max_jobs, running_jobs) - self.waiting_rows)
         if not self.running_jobs:

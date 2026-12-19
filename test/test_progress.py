@@ -1495,3 +1495,45 @@ class TestRowsLineOverTheHosts(TestRowsByNode):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestStatisticsLine(unittest.TestCase):
+    """The line of the box with the dispatch statistics that `-vv` shows."""
+
+    def progress(self, nodes, pending, completed=10, rows=100):
+        return types.SimpleNamespace(stopped=False, nodes=nodes, pending_rows=pending, row_count=rows,
+                                     completed_rows=completed, running_jobs=0, waiting_rows=0, max_jobs=4)
+
+    def test_it_tells_why_machines_run_fewer_rows_than_cpus(self):
+        usage = dict(ram_total=100, ram_used=61)
+        nodes = [dict(name="hw", running=22, waiting=0, cpus=24, usage=usage, ram_floor=0.1),
+                 dict(name="ssd", running=11, waiting=5, cpus=12, usage=dict(ram_total=100, ram_used=19), ram_floor=None),
+                 dict(name="dw", running=1, waiting=0, cpus=12, usage={}, ram_floor=0.5, state="joined"),
+                 dict(name="off", running=0, waiting=0, cpus=12, usage={}, state="down")]
+        line = enb._console.progress.statistics_line(self.progress(nodes, pending=60), 200)
+        plain = re.sub(r"\[[^\]]*\]", "", line)
+        self.assertIn("hw 22/24 idle ram 61%/90%", plain)
+        self.assertIn("ssd 6/12 mem 5 ram 19%", plain)
+        self.assertIn("dw 1/12 idle", plain)
+        self.assertNotIn("off", plain)
+        self.assertTrue(plain.endswith("queued 26  unsubmitted 30"), plain)
+
+    def test_it_is_not_shown_once_done_and_only_with_vv(self):
+        done = self.progress([], 0)
+        done.stopped = True
+        self.assertIsNone(enb._console.progress.statistics_line(done, 100))
+
+    def test_the_box_of_the_table_has_the_line_only_with_vv(self):
+        import io
+        shown = {}
+        self.addCleanup(setattr, enb.config.options, "verbose", enb.config.options.verbose)
+        for verbose in (1, 2):
+            box = new_box(96, info=True)
+            box.progress.nodes = [dict(name="hw", ip="1", head=True, cpus=4, running=3, waiting=1,
+                                       usage=dict(ram_total=100, ram_used=50))]
+            console = rich.console.Console(width=100, force_terminal=False, file=io.StringIO())
+            enb.config.options.verbose = verbose
+            console.print(box.panel)
+            shown[verbose] = console.file.getvalue()
+        self.assertNotIn("stats", shown[1])
+        self.assertIn("stats hw 2/4 mem 1 ram 50%", shown[2])
