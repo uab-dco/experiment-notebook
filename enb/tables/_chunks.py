@@ -7,6 +7,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 import contextlib
 import os
+import collections
+import socket
 import time
 import enb
 from enb.config import options
@@ -66,8 +68,8 @@ class _FinishedRowSaver:
         self.store_results = store_results
         self.clock = clock
         self.last_store = clock()
-        self.waiting = []  # completed futures whose results are not stored yet
         self._seen = {}  # id -> future: kept, so that no other one gets the same id
+        self.waiting = []  # completed futures whose results are not stored yet
 
     def add(self, completed: Iterable) -> None:
         """Take note of completed futures (those already given are ignored) and store the waiting results if `period`
@@ -88,6 +90,73 @@ class _FinishedRowSaver:
         # Failed rows are reported when all the rows of the chunk are done
         self.store_results([r for r in results if not isinstance(r, Exception)])
         self.last_store = self.clock()
+
+
+class _FailureReporter:
+    """While the rows of a chunk are computed, writes to the log, as soon as a row fails, why (the first ones of each machine,
+    and then when its failures reach 10, 100, 1000...), so that a machine whose rows fail does not go unnoticed until the
+    chunk ends. The failed rows themselves are listed when the table is done (see :mod:`enb.tables._failures`)."""
+
+    #: Failures of each machine that are written one by one
+    FIRST = 3
+
+    def __init__(self, table_name: str = "") -> None:
+        self.table_name = table_name
+        self.failures = collections.Counter()  # machine name -> failed rows so far
+
+    def add(self, completed: Iterable) -> int:
+        """Take note of completed futures (those already given are ignored). Return how many of them failed."""
+        new = [future for future in completed if not getattr(future, "_enb_failure_seen", False)]
+        if not new:
+            return 0
+        failed = 0
+        for future in new:  # marked, not remembered: this object goes in closures that are sent to the workers
+            with contextlib.suppress(AttributeError):
+                future._enb_failure_seen = True
+        for result in enb.tables._failures.collect(new):
+            if not isinstance(result, BaseException) or isinstance(result, enb.tables._failures.RowLost):
+                continue  # not failed, or lost (which is told when it is started again)
+            node, _ = enb.tables._ram_budget.row_origin(result)
+            machine = node[2] if node else socket.gethostname()
+            failed += 1
+            self.failures[machine] += 1
+            count = self.failures[machine]
+            if count <= self.FIRST or (count >= 10 and count == 10 ** len(str(count)) // 10):
+                enb.logger.warn(f"A row of {self.table_name or 'the table'} failed in {machine} "
+                                f"({count} failed there so far): {enb.tables._failures.reason_of(result)}")
+        return failed
+
+
+_failure_reporters = {}  # id of the table -> reporter (not an attribute of the table, which is sent to the workers)
+
+
+def forget_failure_reporter(table: object) -> None:
+    """Called when a get_df starts: its failures are counted from zero."""
+    _failure_reporters.pop(id(table), None)
+
+
+def failure_reporter_of(table: object) -> _FailureReporter:
+    """The reporter of the failures of the whole get_df of the table (all its chunks)."""
+    reporter = _failure_reporters.get(id(table))
+    if reporter is None:
+        reporter = _failure_reporters[id(table)] = _FailureReporter(type(table).__name__)
+    return reporter
+
+
+def make_rows_finished(done_hook: object, failure_reporter: _FailureReporter, counter: object, saver: object,
+                       progress_tracker: object):
+    """Return the function that is called with the completed futures of the rows: it counts and, now and then, stores
+    them, and logs why the failed ones failed."""
+    def rows_finished(completed: list) -> None:
+        done_hook.add(completed)
+        failed = failure_reporter.add(completed)
+        if failed and progress_tracker:
+            progress_tracker.failed_rows_seen = getattr(progress_tracker, "failed_rows_seen", 0) + failed
+        if counter:
+            counter.add(completed)
+        if saver:
+            saver.add(completed)
+    return rows_finished
 
 
 class _NodeRowCounter:

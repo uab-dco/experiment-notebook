@@ -221,6 +221,7 @@ import inspect
 import itertools
 import math
 import os
+import socket
 import pickle
 import sys
 import contextlib
@@ -1357,6 +1358,7 @@ class Table(metaclass=MetaTable):
 
         # Avoid sending a false warning of not having invoked self.get_df
         self._was_get_df_called = True
+        enb.tables._chunks.forget_failure_reporter(self)  # a new one for this get_df, shared by its chunks
 
         # pylint: disable=too-many-arguments
         # Parallelization with ray is only used if it is enabled at this point,
@@ -2105,14 +2107,10 @@ class Table(metaclass=MetaTable):
                 counter = _NodeRowCounter(progress_tracker, self._cohort_entries(target_indices), self.private_index_column)
 
             done_hook = enb.tables._live.RowDoneHook(self)
+            failure_reporter = enb.tables._chunks.failure_reporter_of(self)
 
-            def rows_finished(completed: list) -> None:
-                """Count and, now and then, store the rows of these completed futures."""
-                done_hook.add(completed)
-                if counter:
-                    counter.add(completed)
-                if saver:
-                    saver.add(completed)
+            rows_finished = enb.tables._chunks.make_rows_finished(
+                done_hook, failure_reporter, counter, saver, progress_tracker) if saver or counter else None
 
             # Rows are started right away, unless the RAM they use limits how many run at once. With the local pool,
             # the dispatcher starts them also when their RAM is not limited, so that the limits that the user sets
@@ -2144,7 +2142,7 @@ class Table(metaclass=MetaTable):
                         on_running=progress_tracker.update_running_jobs if progress_tracker else None,
                         on_completed=(lambda n: progress_tracker.update_chunk_completed_rows(done_before + n))
                         if progress_tracker else None,
-                        on_finished=rows_finished if saver or counter else None)
+                        on_finished=rows_finished)
             else:
                 if ram_target is not None:
                     enb.logger.debug(f"RAM target: {ram_target / 2 ** 20:.0f} MiB "
@@ -2159,7 +2157,7 @@ class Table(metaclass=MetaTable):
                     if progress_tracker else None,
                     on_running=progress_tracker.update_running_jobs if progress_tracker else None,
                     on_calibration=getattr(progress_tracker, "update_calibration", None) if progress_tracker else None,
-                    on_finished=rows_finished if saver or counter else None,
+                    on_finished=rows_finished,
                     workers=options.cpu_limit if options.cpu_limit and options.cpu_limit > 0 else os.cpu_count(),
                     live=self._live_limits)
             progressive_getter = enb.parallel.ProgressiveGetter(
@@ -2191,9 +2189,21 @@ class Table(metaclass=MetaTable):
                     f"rows using {self.__class__.__name__} [CPU limit: {enb.config.options.cpu_limit}]",
                     sep="...\n"), enb.tables._ram_gate.waiting_for_other_rows():
                 positions = list(range(len(starters)))
+                sent_to_head = set()
                 while positions:
-                    lost = []
+                    lost, missing = [], []
                     for position, result in zip(positions, run_rows(positions, len(starters) - len(positions))):
+                        if isinstance(result, enb.tables._failures.InputMissing):
+                            # not a loss: the head has all the data, so the row goes there (no limit of retries needed)
+                            head = enb.parallel._ray.head_node_id()
+                            if head is not None and position not in sent_to_head:
+                                sent_to_head.add(position)
+                                original = starters[position]
+                                starters[position] = (lambda deferrals=0, node=None, original=original, head=head:
+                                                      original(deferrals, head))
+                                missing.append((position, str(result)))
+                                lost.append(position)
+                                continue
                         if isinstance(result, enb.tables._failures.RowLost):
                             index = target_indices[position]
                             times = enb.tables._failures.note_loss(self, self._loc_of(index))
@@ -2202,9 +2212,13 @@ class Table(metaclass=MetaTable):
                                 continue
                             result = enb.tables._failures.RowLost(f"lost {times} times, the last one: {result}")
                         computed_series[position] = result
-                    if lost:
-                        enb.logger.warn(f"{len(lost)} row(s) of {self.__class__.__name__} were lost with the machine "
-                                        "or process computing them: they are computed again.")
+                    if missing:
+                        enb.logger.warn(f"{len(missing)} row(s) of {self.__class__.__name__} read files that the node "
+                                        f"computing them lacks, e.g., {missing[0][1]}: they are computed in the head. "
+                                        "Copy the data to that node, or narrow its `datasets` filter.")
+                    if len(lost) > len(missing):
+                        enb.logger.warn(f"{len(lost) - len(missing)} row(s) of {self.__class__.__name__} were lost with "
+                                        "the machine or process computing them: they are computed again.")
                     positions = lost
         except BaseException as interruption:
             if isinstance(interruption, KeyboardInterrupt):
@@ -3057,6 +3071,11 @@ def parallel_compute_one_row(atable_instance: Table, filtered_df: pd.DataFrame, 
                                                      column_fun_tuples=column_fun_tuples, overwrite=overwrite)
         except Exception as ex:
             result = ex
+        # A node that lacks a file of the data (the head has all of it) does not make the row fail: the head computes it
+        if isinstance(result, Exception) and enb.parallel._ray.is_remote_node() \
+                and enb.tables._failures.missing_file_of(result):
+            return enb.tables._failures.InputMissing(
+                f"{socket.gethostname()} lacks {enb.tables._failures.missing_file_of(result)}")
         # In a node of a cluster of `enb run` that lost the project folder of the head, it is not the row that failed
         if isinstance(result, Exception) and enb.parallel._ray.project_mount_broken():
             return enb.tables._failures.RowLost(f"the node lost the mount of the project folder ({result!r})")

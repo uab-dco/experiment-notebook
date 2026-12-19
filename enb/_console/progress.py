@@ -729,7 +729,7 @@ SUMMARY_RESOURCE_BARS = (("cpu", "Avg. CPU"), ("ram", "Peak RAM"))
 #: The bars whose width fits their label; the others share the rest of the line
 FITTED_BARS = ("jobs", "swap", "disk")
 #: The bars that are dropped, in this order, from a line where they do not all fit
-DROPPED_BARS = ("disk", "swap", "cpu", "ram")
+DROPPED_BARS = ("disk", "swap", "io", "cpu", "ram")
 #: Figure that the fitted bars (swap, disk) are as wide as: all the figures of the percentages have its width
 WIDEST_FIGURE = "100%"
 #: Characters added to the swap and disk bars on top of what their label needs
@@ -1050,7 +1050,7 @@ EMBEDDED_MIN_WIDTH = 72
 
 #: The bars of a machine in the box above, with the label of their column: key, label. Each is a line that fills, with the
 #: figure of the percentage centered inside
-MACHINE_BARS = (("cpu", "CPU"), ("ram", "RAM"), ("swap", "Swap"), ("disk", "Disk"))
+MACHINE_BARS = (("cpu", "CPU"), ("ram", "RAM"), ("swap", "Swap"), ("io", "IO"), ("disk", "Space"))
 #: Width of the bars of the CPU, swap and disk (the memory takes what the others leave, at least `MACHINE_MEM_MIN_WIDTH`)
 #: What joins the RAM and the swap bars of a machine (the other bars are separated by a blank)
 RAM_SWAP_JOINT = "+"
@@ -1090,7 +1090,7 @@ def machine_bar(tracker: ConsoleReporter, width: int, fraction: float | None, ke
     single mark of the limit is (which does not blink)."""
     figure = percent_text(fraction).strip()
     filled = 0 if not fraction else max(1, round(width * fraction))
-    style = None if fraction is None else CPU_STYLE if key == "cpu" else heat_style(fraction)
+    style = None if fraction is None else CPU_STYLE if key in ("cpu", "io") else heat_style(fraction)
     # no `block`: the figure is centered like the label of its column (the header), whatever its digits
     return labeled_bar(tracker, width, filled, f" {figure} ", style,
                        reserved=max(1, round(width * share)) if share > 0 and fraction is not None else 0)
@@ -1142,6 +1142,7 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
         return dict(cpu=None if cpu is None else min(1.0, max(0.0, cpu)),
                     ram=fraction(usage.get("ram_used"), usage.get("ram_total")),
                     swap=fraction(usage.get("swap_used"), usage.get("swap_total")),
+                    io=usage.get("io_busy") if usage.get("io_busy") is None else min(1.0, max(0.0, usage["io_busy"])),
                     disk=fraction(usage.get("disk_used"), usage.get("disk_total")))
 
     def bars_of(machine: Mapping[str, Any]) -> Callable[[int], str]:
@@ -1344,6 +1345,8 @@ def summary_line(tracker: ConsoleReporter, name: str | None, entry: Mapping[str,
 #: and outlined squares in different sizes, and some of them not as the same row of a terminal); the state is its color. And
 #: the heights of a group of CPUs that are drawn as one character, from none to all running
 BLOCK_RUNNING = BLOCK_WAITING = BLOCK_IDLE = "■"
+#: In the table of the machines, a worker that is available but has no row is a line, not a fill (in purple)
+BLOCK_AVAILABLE = "□"
 BLOCK_LEVELS = "▁▂▃▄▅▆▇█"
 #: Characters that the count of jobs after the blocks takes (` 12/24`)
 BLOCK_COUNT_WIDTH = 8
@@ -1400,7 +1403,7 @@ def worker_blocks(tracker: ConsoleReporter, running: int, allowed: int, total: i
             glyphs.append((BLOCK_WAITING, wait))
         elif usable:
             glyphs.append((BLOCK_LEVELS[max(0, round(len(BLOCK_LEVELS) * usable / members) - 1)] if per_char > 1
-                           else BLOCK_IDLE, BLOCK_ALLOWED_STYLE))
+                           else BLOCK_AVAILABLE, BLOCK_ALLOWED_STYLE))
         else:
             glyphs.append((BLOCK_LIMITED if per_char == 1 else BLOCK_LEVELS[0], BLOCK_LIMITED_STYLE))
     if mark and 0 < allowed < len(glyphs):
@@ -1668,16 +1671,21 @@ def statistics_line(progress: TableProgress, width: int, now: float | None = Non
     models = enb.tables._ram_gate.model_summary()
     label = MODEL_STYLES["label"]
     if not models:
-        return f"[{label}]model[/] RAM ≈ [{MODEL_STYLES['a']}]?[/] + [{MODEL_STYLES['b']}]?[/]·x  [{label}]the first rows are measured[/]"
+        failed = getattr(progress, "failed_rows_seen", 0)
+        return (f"[{label}]model[/] RAM ≈ [{MODEL_STYLES['a']}]?[/] + [{MODEL_STYLES['b']}]?[/]·x  [{label}]the first rows are measured[/]"
+                + (f"[bold #ff5555]  {failed} rows failed[/]" if failed else ""))
     best = models[0]
     format_bytes = _bytes_text
     a = _model_part(f"{best['kind']}:a", format_bytes(best["a"]), MODEL_STYLES["a"], now)
     b = _model_part(f"{best['kind']}:b", f"{best['b']:.2f}" if not best["flat"] else "0", MODEL_STYLES["b"], now)
     extra = f" +{len(models) - 1}" if len(models) > 1 else ""
     ratio = f", uses {best['ratio']:.0%} of the peak on average" if best["ratio"] else ""
+    failed = getattr(progress, "failed_rows_seen", 0)
+    failed_text = f"[bold #ff5555]  {failed} rows failed[/]" if failed else ""
     flat = " (one input size so far)" if best["flat"] else ""
     return (f"[{label}]model {best['kind']}{extra}[/] RAM ≈ {a} + {b}·x"
-            f"[{label}]  x = input size{flat}; {best['rows']} rows, inputs up to {format_bytes(best['largest'])}{ratio}[/]")
+            f"[{label}]  x = input size{flat}; {best['rows']} rows, inputs up to {format_bytes(best['largest'])}{ratio}[/]"
+            f"{failed_text}")
 
 
 class _Statistics:

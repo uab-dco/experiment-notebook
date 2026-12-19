@@ -749,7 +749,11 @@ class TestWorkerBlocks(unittest.TestCase):
         """One letter per block: the state that its color tells (all the blocks have the same glyph)."""
         markup = enb._console.progress.worker_blocks(new_box(3), running, allowed, total, per_char, waiting)
         glyphs = re.findall(r"\[(#[0-9a-f]{6})\]([^\[]+)\[/", markup)
-        self.assertEqual({"■"}, {glyph for _, glyph in glyphs} - {"█", "▇", "▆", "▅", "▄", "▃", "▂", "▁"})
+        self.assertEqual({"■", "□"}, {glyph for _, glyph in glyphs} - {"█", "▇", "▆", "▅", "▄", "▃", "▂", "▁"}
+                         | ({"■", "□"} - {glyph for _, glyph in glyphs}))
+        # the glyph depends on the state alone: a line for the available ones, a fill for the others
+        for color, glyph in glyphs:
+            self.assertEqual("□" if color == "#9b5ccb" else "■", glyph)
         return "".join(self.STATES[color] for color, _ in glyphs)
 
     def test_the_state_of_each_cpu_is_the_color_of_the_same_glyph(self):
@@ -760,13 +764,13 @@ class TestWorkerBlocks(unittest.TestCase):
 
     def test_the_running_are_green_the_allowed_purple_and_the_limited_out_dark_gray(self):
         markup = enb._console.progress.worker_blocks(new_box(3), 1, 2, 3)
-        self.assertEqual("[#3fb950]■[/#3fb950][#9b5ccb]■[/#9b5ccb][#5c5c5c]■[/#5c5c5c]", markup)
+        self.assertEqual("[#3fb950]■[/#3fb950][#9b5ccb]□[/#9b5ccb][#5c5c5c]■[/#5c5c5c]", markup)
 
     def test_when_not_all_the_cpus_fit_the_last_displayable_ones_are_dots(self):
         plain_blocks = lambda *args, **kwargs: re.sub(r"\[/?[^\]]*\]", "", enb._console.progress.worker_blocks(
             new_box(3), *args, **kwargs))
         self.assertEqual("■■■■■■■···", plain_blocks(8, 20, 32, limit=10))
-        self.assertEqual("■■■■■■■■■■", plain_blocks(4, 10, 10, limit=10))  # they fit: nothing is cut
+        self.assertEqual("■■■■□□□□□□", plain_blocks(4, 10, 10, limit=10))  # they fit: nothing is cut
         self.assertEqual("···", plain_blocks(8, 20, 32, limit=3))
 
     def test_with_groups_of_cpus_a_character_is_as_high_as_the_share_running(self):
@@ -1439,18 +1443,51 @@ class TestColumnLabelsOverTheirFigures(unittest.TestCase):
         for used in (5, 30, 100):
             reporter.progress.nodes = [dict(name="h", head=True, cpus=4, running=1, total_cpus=4, usage=dict(
                 cpu=used / 100, ram_used=used, ram_total=100, swap_used=used, swap_total=100, disk_used=used,
-                disk_total=100))]
+                disk_total=100, io_busy=used / 100))]
             node = enb._console.progress.machine_nodes(reporter)[0]
             for width in (50, 51, 60, 61, 77):
                 header, bars = plain(node["header"](width)), plain(node["bars"](width))
                 center = lambda match: (match.start() + match.end()) / 2
-                labels = [center(match) for match in re.finditer(r"CPU|RAM|Swap|Disk", header)]
+                labels = [center(match) for match in re.finditer(r"CPU|RAM|Swap|IO|Space", header)]
                 figures = [center(match) for match in re.finditer(r"\d+%", bars)]
                 for label, figure in zip(labels[-len(figures):], figures):
                     self.assertLessEqual(abs(label - figure), 1.0, (used, width, header, bars))
                 blocks = re.search(r"\d+/ *\d+/ *\d+ +■+", bars)
                 workers = header.index("Workers") + len("Workers") / 2
                 self.assertLessEqual(abs(workers - (blocks.start() + blocks.end()) / 2), 3.0, (header, bars))
+
+
+class TestIoBar(unittest.TestCase):
+    def test_the_io_bar_comes_before_the_space_and_the_disk_column_is_called_space(self):
+        reporter = new_box(10)
+        reporter.progress.nodes = [dict(name="h", head=True, cpus=4, running=1, total_cpus=4, usage=dict(
+            cpu=0.3, ram_used=5, ram_total=100, swap_used=0, swap_total=100, disk_used=62, disk_total=100,
+            io_busy=0.87))]
+        node = enb._console.progress.machine_nodes(reporter)[0]
+        header, bars = plain(node["header"](120)), plain(node["bars"](120))
+        self.assertLess(header.index("Swap"), header.index("IO"))
+        self.assertLess(header.index("IO"), header.index("Space"))
+        self.assertNotIn("Disk", header)
+        self.assertIn("87%", bars)
+        self.assertIn("62%", bars)
+        self.assertLess(bars.index("87%"), bars.index("62%"))
+
+    def test_the_io_bar_is_dropped_before_the_cpu_and_the_ram_in_narrow_lines(self):
+        _, keys, _ = enb._console.progress.machine_columns(60, 6, 12)
+        self.assertNotIn("disk", keys)
+        self.assertIn("cpu", keys)
+        self.assertIn("ram", keys)
+        self.assertEqual(["cpu", "ram", "swap", "io", "disk"], enb._console.progress.machine_columns(200, 6, 12)[1])
+
+    def test_the_busy_time_of_the_disks_is_the_fraction_of_the_time_that_the_busiest_had_io(self):
+        counter = lambda busy: types.SimpleNamespace(busy_time=busy)
+        readings = [{"sda": counter(1000), "loop0": counter(0)}, {"sda": counter(1600), "sdb": counter(0), "loop0": counter(999)}]
+        saved = dict(enb._console.reporting._Readings.io)
+        self.addCleanup(lambda: enb._console.reporting._Readings.io.update(saved))
+        enb._console.reporting._Readings.io.update(time=None, busy={})
+        with mock.patch("psutil.disk_io_counters", side_effect=lambda perdisk: readings.pop(0)):
+            self.assertIsNone(enb._console.reporting.io_busy(now=100.0))  # nothing to compare with
+            self.assertAlmostEqual(0.6, enb._console.reporting.io_busy(now=101.0))  # 600 ms in 1 s; loop ignored
 
 
 class TestBlocksOfAllTheCpus(unittest.TestCase):
@@ -1462,7 +1499,7 @@ class TestBlocksOfAllTheCpus(unittest.TestCase):
         node = enb._console.progress.machine_nodes(reporter)[0]
         self.assertEqual(32, node["total_cpus"])
         self.assertEqual(8, node["cpus"])
-        self.assertRegex(plain(node["bars"](100)), r"^3/5/24 ■{3}■{5}\|■{24} ")  # 8 workers at most, 24 CPUs left out
+        self.assertRegex(plain(node["bars"](100)), r"^3/5/24 ■{3}□{5}\|■{24} ")  # 8 workers at most, 24 CPUs left out
         limits = enb.parallel._limits.Limits
         saved = (limits.cpu, limits.memory, dict(limits.nodes))
         self.addCleanup(lambda: (setattr(limits, "cpu", saved[0]), setattr(limits, "memory", saved[1]),

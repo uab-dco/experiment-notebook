@@ -185,6 +185,13 @@ class TestIterChunks(unittest.TestCase):
             options.chunk_size, enb.tables._chunks._chunk_size_deprecation_warned = old
 
 
+class FailingTable(enb.Table):
+    def column_value(self, index, row):
+        if index % 4 == 0:
+            raise ValueError(f"bad input {index}")
+        return index
+
+
 class SleepingTable(enb.Table):
     chunk_sizes = None
 
@@ -314,6 +321,17 @@ class TestAdaptiveTable(SavePeriodCase):
         table = SleepingTable(index="i", csv_support_path=os.path.join(self.tmp, f"{name}.csv"))
         table.chunk_sizes = [] if record else None
         return table
+
+    def test_a_failed_row_is_logged_with_its_reason_as_soon_as_it_is_seen(self):
+        table = FailingTable(index="i", csv_support_path=os.path.join(self.tmp, "failing.csv"))
+        table.get_df(target_indices=list(range(1, 41)))  # 10 rows fail
+        told = [w for w in self.warnings if "failed in" in w]
+        self.assertTrue(told, self.warnings)
+        self.assertIn("A row of FailingTable failed in", told[0])
+        self.assertIn("bad input", told[0])
+        # the first ones one by one, then when the failures of the machine reach 10
+        self.assertEqual(4, len(told), told)
+        self.assertIn("(10 failed there so far)", told[-1])
 
     def test_the_rows_that_finished_are_stored_when_the_computation_is_interrupted(self):
         # With a save period that never comes, stopping the run (Ctrl-C) still stores what finished

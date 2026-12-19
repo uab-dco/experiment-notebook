@@ -169,7 +169,7 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
         self.assertEqual(2, len(machines), text)
         for line in machines:
             self.assertGreaterEqual(line.count("%"), 3)  # the percentages are inside the bars
-        self.assertEqual(1, sum(all(label in line for label in ("Node", "Workers", "CPU", "RAM", "Swap", "Disk"))
+        self.assertEqual(1, sum(all(label in line for label in ("Node", "Workers", "CPU", "RAM", "Swap", "IO", "Space"))
                                 for line in lines), text)  # one row with the labels of the columns
         progress_lines = text[text.index("╭─ Table: Table [test_progress.py"):]
         for label in ("CPU:", "RAM:", "Swap:", "Disk:"):
@@ -211,7 +211,7 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
     def test_a_single_machine_has_its_resources_above_too(self):
         reporter, lines = self.draw(nodes=1)
         self.assertTrue(any("■ " in line and "%" in line for line in lines), lines)
-        self.assertTrue(any(all(label in line for label in ("Node", "Workers", "CPU", "RAM", "Swap", "Disk"))
+        self.assertTrue(any(all(label in line for label in ("Node", "Workers", "CPU", "RAM", "Swap", "IO", "Space"))
                             for line in lines), lines)  # the labels of the columns
 
 
@@ -340,7 +340,7 @@ class TestAlignment(unittest.TestCase):
     def test_a_single_machine_has_its_resources_above_too(self):
         reporter, lines = self.draw(nodes=1)
         self.assertTrue(any("■ " in line and "%" in line for line in lines), lines)
-        self.assertTrue(any(all(label in line for label in ("Node", "Workers", "CPU", "RAM", "Swap", "Disk"))
+        self.assertTrue(any(all(label in line for label in ("Node", "Workers", "CPU", "RAM", "Swap", "IO", "Space"))
                             for line in lines), lines)  # the labels of the columns
 
 

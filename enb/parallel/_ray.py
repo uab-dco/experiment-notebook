@@ -940,6 +940,14 @@ def cluster_cpu_count() -> int | None:
         return None
 
 
+def head_node_id() -> str | None:
+    """In the head, the id of its ray node (to start a row there with `_ray_node`), or None if it cannot be asked."""
+    try:
+        return ray.get_runtime_context().get_node_id() if _ray_present and ray.is_initialized() else None
+    except Exception:  # pylint: disable=broad-except
+        return None
+
+
 def worker_node() -> tuple[str, str, str] | None:
     """In a process of a ray cluster, return (node id, ip, host name) of the node where it runs. Return None if ray is
     not in use in this process (e.g., a worker of the local pool) or cannot be asked."""

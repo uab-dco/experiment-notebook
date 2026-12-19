@@ -51,6 +51,20 @@ class RowLost(Exception):
     """The machine or worker computing a row was lost, not the row failed: it is computed again."""
 
 
+class InputMissing(RowLost):
+    """A node of the cluster lacks a file that the row reads (the head has all the data): the row is computed again in
+    the head, and the failure is not counted as a loss."""
+
+
+def missing_file_of(error: BaseException) -> str | None:
+    """The path of the file that `error` (or the exception that made a column fail) says is missing, or None if it is not
+    a missing file."""
+    cause = getattr(error, "ex", None) or error
+    if isinstance(cause, FileNotFoundError):
+        return str(cause.filename or cause)
+    return None
+
+
 class MistypedRow(Exception):
     """A column of the row has a value of the wrong type: the row fails."""
 

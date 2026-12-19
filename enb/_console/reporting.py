@@ -422,6 +422,7 @@ class TableProgress:
         self.max_jobs = cpu_limit if cpu_limit and cpu_limit > 0 else (os.cpu_count() or 1)
         self._max_jobs_checked_at = 0
         self.running_jobs = 0
+        self.failed_rows_seen = 0  # rows that failed so far (the table tells as soon as it sees them)
         self.pending_rows = 0  # rows of the chunk that were given to the workers and are not finished
         #: With ray, rows that hold a CPU but wait until the memory of their node allows them to start
         self.waiting_rows = 0
@@ -979,8 +980,30 @@ class _Readings:
     """The last readings (class attributes for the reason given in :class:`Reporters`)."""
     usage = {"time": 0.0, "value": None}
     cpu = {"time": 0.0, "value": None}
+    #: The last reading of the time that the disks were busy: time (s), per-disk busy milliseconds
+    io = {"time": None, "busy": {}}
     #: The ray actor class that samples a node, once created
     node_monitor_class = []
+
+
+def io_busy(now: float | None = None) -> float | None:
+    """Return the fraction (0 to 1) of the time since the previous call that the busiest disk of this machine had I/O in
+    progress (what `iostat` calls %util), or None the first time and where it cannot be read. A worker that waits for the
+    disk shows as a CPU that is not used while this one is high."""
+    now = time.time() if now is None else now
+    try:
+        import psutil  # pylint: disable=import-outside-toplevel
+        counters = psutil.disk_io_counters(perdisk=True)
+        busy = {name: counter.busy_time for name, counter in counters.items()
+                if not name.startswith(("loop", "ram", "zram", "dm-", "sr")) and hasattr(counter, "busy_time")}
+    except Exception:  # pylint: disable=broad-except
+        return None
+    previous, before = _Readings.io["busy"], _Readings.io["time"]
+    _Readings.io.update(time=now, busy=busy)
+    if before is None or now <= before:
+        return None
+    deltas = [(busy[name] - previous[name]) / 1000.0 / (now - before) for name in busy if name in previous]
+    return min(1.0, max(0.0, max(deltas))) if deltas else None
 
 
 def system_usage(project_root: str | None = None, now: float | None = None) -> dict[str, int | None]:
@@ -993,7 +1016,7 @@ def system_usage(project_root: str | None = None, now: float | None = None) -> d
     if _Readings.usage["value"] is not None and now - _Readings.usage["time"] < _USAGE_CACHE_SECONDS:
         return _Readings.usage["value"]
     usage = dict(ram_total=None, ram_used=None, swap_total=None, swap_used=None,
-                 disk_total=None, disk_used=None, disk_free=None, cpu_count=os.cpu_count())
+                 disk_total=None, disk_used=None, disk_free=None, cpu_count=os.cpu_count(), io_busy=None)
     try:
         import psutil  # pylint: disable=import-outside-toplevel
         memory, swap = psutil.virtual_memory(), psutil.swap_memory()
@@ -1006,6 +1029,7 @@ def system_usage(project_root: str | None = None, now: float | None = None) -> d
         usage.update(disk_total=disk.total, disk_used=disk.used, disk_free=disk.free)
     except (OSError, TypeError):
         pass
+    usage["io_busy"] = io_busy(now)
     _Readings.usage.update(time=now, value=usage)
     return usage
 
