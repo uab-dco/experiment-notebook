@@ -366,7 +366,7 @@ any lost row), does not count it in the rows that are done and writes a warning 
 What the nodes learn is kept for the next run: ``enb run`` gives the head container a folder next to the container
 definition of the project (``~/.config/enb/run/<project>/ram_model``, which `enb clean` removes with it). Every 30
 seconds, and when the run ends, the head saves there what the nodes learned (the peaks of the finished rows and their
-number), and gives it to every node that joins, so that a restart does not begin with the few rows at a time of
+number), and gives it to every node that joins, and to all of them as they learn (every node knows what the others measured, not only what its own rows needed), so that a restart does not begin with the few rows at a time of
 :ref:`ram_gate_warmup` for rows that are known. Delete that folder, or run `enb clean`, to forget it.
 
 .. _ram_gate_warmup:

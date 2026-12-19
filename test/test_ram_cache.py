@@ -97,7 +97,9 @@ class FakeCluster:
             results = []
             for node in nodes:
                 if function is ram_cache._install_in_node:
-                    cluster.nodes[node["NodeID"]] = cluster.nodes[node["NodeID"]] or args[0]
+                    known = cluster.nodes[node["NodeID"]]
+                    cluster.nodes[node["NodeID"]] = ram_cache.merge([known, args[0]]) if known and args[1:] and args[1] \
+                        else known or args[0]
                     results.append(None)
                 else:
                     results.append(cluster.nodes[node["NodeID"]])
@@ -125,6 +127,26 @@ class TestKeeper(unittest.TestCase):
             self.assertEqual([100, 7000], kept["keys"][KIND]["30"])
             self.assertEqual(10, kept["finished"][KIND])
             self.assertEqual([4000, 5000, 7000], kept["samples"][KIND]["30"])
+
+    def test_each_node_learns_what_the_others_learned(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {ram_cache.RAM_MODEL_DIR_VARIABLE: folder}):
+            cluster = FakeCluster(["head", "node"])
+            keeper = cluster.keeper({})
+            cluster.nodes["head"] = model((100, 9000), 30, tuple(range(10)))   # the head ran many rows
+            cluster.nodes["node"] = model((100, 6000), 2, (7000, 7500))          # the node only two
+            keeper.save()
+            self.assertEqual(30, cluster.nodes["node"]["finished"][KIND])
+            self.assertEqual([100, 9000], cluster.nodes["node"]["keys"][KIND]["30"])
+            self.assertIn(7500, cluster.nodes["node"]["samples"][KIND]["30"])
+            self.assertIn(9, cluster.nodes["node"]["samples"][KIND]["30"])
+
+    def test_a_node_that_learned_meanwhile_adds_what_it_is_given_to_what_it_knows(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(ram_gate, "gate_folder", lambda: folder):
+            ram_cache._install_in_node("run", model((100, 6000), 2, (7000,)))
+            ram_cache._install_in_node("run", model((100, 9000), 30, (1, 2)), True)
+            known = ram_cache._read_in_node("run")
+            self.assertEqual(30, known["finished"][KIND])
+            self.assertEqual([7000, 1, 2], known["samples"][KIND]["30"])
 
     def test_nothing_is_kept_if_the_nodes_know_nothing_new(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {ram_cache.RAM_MODEL_DIR_VARIABLE: folder}):

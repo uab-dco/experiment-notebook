@@ -6,7 +6,8 @@ run to the next, so that a restart does not start the ramp-up of rows again.
 RAM_MODEL_DIR_VARIABLE; `enb clean` removes it with the rest of it). While the head runs, a thread
 
 - writes what the cache says in the gate folder of every node that joins the cluster, for the run of the head, and
-- every SAVE_SECONDS (and when the head ends) reads what each node learned, and saves it merged with the cache.
+- every SAVE_SECONDS (and when the head ends) reads what each node learned, saves it merged with the cache and gives the
+  result to every node, so that each one knows what all the others learned.
 
 Without that variable (e.g., a script that is not started by `enb run`) nothing is kept.
 """
@@ -93,14 +94,20 @@ def merge(parts: Sequence[dict[str, Any]]) -> dict[str, Any]:
     return dict(keys=keys, first=[list(pair) for pair in sorted(first)], finished=finished, samples=samples, bumps={})
 
 
-def _install_in_node(run: str, data: dict[str, Any]) -> None:
-    """In a node: start the model of the rows of `run` with `data`, unless it has one."""
-    import enb.tables._ram_gate  # pylint: disable=import-outside-toplevel
-    folder = enb.tables._ram_gate.gate_folder()
+def _install_in_node(run: str, data: dict[str, Any], learn: bool = False) -> None:
+    """In a node: start the model of the rows of `run` with `data`, unless it has one. With `learn`, add what `data` knows
+    to the one that it has (what the other nodes learned, so that a node that ran few rows of a kind does not take them
+    for unknown)."""
+    import enb.tables._ram_gate as gate  # pylint: disable=import-outside-toplevel
+    folder = gate.gate_folder()
     os.makedirs(folder, mode=0o700, exist_ok=True)
-    path = enb.tables._ram_gate._weights_path(folder, run)  # pylint: disable=protected-access
-    enb.tables._ram_gate.remove_old_weights(folder)
-    if not os.path.exists(path):
+    gate.remove_old_weights(folder)
+    path = gate._weights_path(folder, run)  # pylint: disable=protected-access
+    with gate._locked(folder):  # pylint: disable=protected-access
+        if os.path.exists(path):
+            if not learn:
+                return
+            data = merge([gate._read_json(path), data])  # pylint: disable=protected-access
         with open(path + ".tmp", "w") as weights_file:
             json.dump(data, weights_file)
         os.replace(path + ".tmp", path)
@@ -154,6 +161,10 @@ class _Keeper(threading.Thread):
             if merged != self.initial and (merged["keys"] or merged["finished"]):
                 write(merged)
                 self.initial = merged
+                # Each node learns what the others did: with few rows of its own, it would take the rows of a kind and size for
+                # unknown, and reserve for them what the table says at most (min_ram_scale)
+                if nodes and len(nodes) > 1:
+                    self._on_each(_install_in_node, nodes, merged, True)
 
     def run(self) -> None:
         saved = time.monotonic()
