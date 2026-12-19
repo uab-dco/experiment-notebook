@@ -101,6 +101,28 @@ class TestKits(unittest.TestCase):
                 self.assertTrue(any(f.endswith(".html") for f in result.files), result.messages)
 
 
+    @unittest.skipUnless(HAS_LATEX and HAS_PANDOC and shutil.which("pdfinfo"), "LaTeX, pandoc and pdfinfo are not installed")
+    def test_the_markdown_slides_have_a_slide_for_each_figure(self):
+        project, folder, result = self.build("slides-md", "host")
+        self.assertTrue(result.ok, result.messages)
+        figures = sum(os.path.isfile(f["pdf"]) for plot in project.manifest["plots"] for f in plot["figures"])
+        info = subprocess.run(["pdfinfo", result.pdfs[0]], capture_output=True, text=True, check=True).stdout
+        pages = int([line.split()[-1] for line in info.splitlines() if line.startswith("Pages:")][0])
+        self.assertGreaterEqual(pages, 2 + figures, info)  # the title, the overview and one for each figure
+
+    @unittest.skipUnless(HAS_PANDOC, "pandoc is not installed")
+    def test_a_markdown_output_that_fails_makes_the_report_fail_although_the_other_is_built(self):
+        project = Project(self)
+        folder = kits.new_report(kits.find_kit("report-md"), "doc", project.root, title="T", authors="A")
+        ini = os.path.join(folder, "report.ini")
+        text = Project.read(ini).replace("--pdf-engine=pdflatex", "--pdf-engine=not_a_latex_engine")
+        Project.write(ini, text)
+        result, = enb.reports.build_report("doc", manifest=project.manifest, project_root=project.root, tools="host")
+        self.assertTrue(any(f.endswith(".html") for f in result.files), result.messages)
+        self.assertEqual([], result.pdfs)
+        self.assertEqual("failed" if HAS_LATEX else "written", result.status, result.messages)
+
+
 class TestDocsImage(unittest.TestCase):
     def test_the_tag_is_the_hash_of_the_containerfile_and_the_definition_is_in_the_config_folder(self):
         self.assertRegex(_docs_image.image_tag(), r"^enb-docs:[0-9a-f]{12}$")
