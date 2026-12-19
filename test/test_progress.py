@@ -1458,6 +1458,16 @@ class TestColumnLabelsOverTheirFigures(unittest.TestCase):
                 self.assertLessEqual(abs(workers - (blocks.start() + blocks.end()) / 2), 3.0, (header, bars))
 
 
+class TestSpeedPlotAxis(unittest.TestCase):
+    def test_the_bottom_line_of_the_plot_is_all_its_width_even_without_data(self):
+        tracker = new_box(10)
+        width = enb._console.progress.SPEED_TEXT_WIDTH + 1 + 30 + enb._console.progress.SPEED_SCALE_SLOT
+        for history in ([], [1.0, 2.0, 3.0]):
+            markup = enb._console.progress.speed_cell(tracker, 2.0, history, 3.0, width)
+            underlined = re.search(r"\[[^\]]* underline\](.*?)\[/\]", markup).group(1)
+            self.assertEqual(30, len(underlined), markup)  # all of the plot, data or not
+
+
 class TestIoBar(unittest.TestCase):
     def test_the_io_bar_comes_before_the_space_and_the_disk_column_is_called_space(self):
         reporter = new_box(10)

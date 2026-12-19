@@ -845,8 +845,8 @@ def speed_cell(tracker: ConsoleReporter, speed: float | None, history: Sequence[
     """Markup of the speed column, exactly `width` cells wide: a plot of the rows per second so far, scaled to
     `top` (the same for all the lines of the box), and `12.35 rows/s` after it, or before it with `plot_after`. Narrower
     than the plot and text, only the text is shown, if it fits; 0 gives an empty string. The plot is all the width that the
-    text and the room of the time scale leave; the underline of its bottom is the axis of the time, only where there is
-    data. `scale` (None for none) is the time that the plot spans, written after it."""
+    text and the room of the time scale leave; the underline of its bottom is the axis of the time, in all its width, also where
+    there is no data. `scale` (None for none) is the time that the plot spans, written after it."""
     if width < SPEED_TEXT_WIDTH:
         return ""
     value = tracker.style_text_speed
@@ -855,8 +855,8 @@ def speed_cell(tracker: ConsoleReporter, speed: float | None, history: Sequence[
         return text + " " * (width - SPEED_TEXT_WIDTH)
     plot_width = width - SPEED_TEXT_WIDTH - 1 - SPEED_SCALE_SLOT
     line = speed_plot(history, top, plot_width)
-    data = min(plot_width, len(history)) if history and top else 0
-    plot = line[:plot_width - data] + (f"[{tracker.style_bar_complete} underline]{line[plot_width - data:]}[/]" if data else "")
+    # the underline of its bottom is the axis of the time, in all the width: the extent of the plot is known even where there is no data
+    plot = f"[{tracker.style_bar_complete} underline]{line}[/]"
     shown = f"{SPAN_MARK}{scale}" if scale else ""
     label = f" [{tracker.style_bar_complete}]{shown:<{SPEED_SCALE_WIDTH}}[/{tracker.style_bar_complete}]"  # the color of the plot
     if plot_after:
