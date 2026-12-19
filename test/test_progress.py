@@ -296,9 +296,9 @@ class TestPanelColumns(unittest.TestCase):
         tracker.row_task.time_remaining = 9
         tracker.panel.timed_title(100)
         self.assertEqual(longest, tracker._times_width)
-        # the row of the checklist has the same times, at the right end
-        self.assertTrue(tracker.progress_cell(80).plain.startswith(" Progress") or "Progress" in tracker.progress_cell(80).plain)
-        self.assertTrue(tracker.progress_cell(80).plain.rstrip().endswith(f"0.0s {icon}+ 9s"), tracker.progress_cell(80).plain)
+        # the row of the checklist has the bar; its times are in the columns at the right end of the list
+        self.assertIn("Progress", tracker.progress_cell(80).plain)
+        self.assertNotIn(icon, tracker.progress_cell(80).plain)
 
     def test_the_history_of_the_speed(self):
         from unittest import mock
@@ -724,27 +724,23 @@ class TestPanelColumns(unittest.TestCase):
             self.assertEqual(16, len(text))
             self.assertTrue(text[0] in "─━" and text[-1] in "─━", text)
 
-    def test_the_batch_bar_ends_the_line_of_the_rows_over_the_disk_bar(self):
+    def test_the_save_bar_is_next_to_the_title_of_the_current_stage_and_not_in_the_row_of_the_table(self):
         import io  # pylint: disable=import-outside-toplevel
 
-        def cell(width, room):
+        def cells(width, room):
             tracker = new_box(96, info=True)
             tracker.row_task = types.SimpleNamespace(completed=50, total=96, speed=1.5, finished=False,
                                                      time_remaining=24.0, elapsed=4)
             tracker.console = rich.console.Console(width=width, file=io.StringIO(), force_terminal=False)
-            return tracker.progress_cell(room).plain
-        # in the row of the table of the checklist: its bar, the bar of the next save and, at the right end, its times
-        text = cell(130, 100)
-        self.assertEqual(100, len(text), text)
-        self.assertIn("Progress 50/96 (52%)", text)
-        self.assertTrue(text.endswith(f"{enb._console.progress.TIME_ICON}+ 24s"), text)
-        before_times = text[:text.index("s " + enb._console.progress.TIME_ICON) - 3].rstrip()
-        self.assertTrue(before_times.endswith(("─", "━", " - ")) or "Save " in before_times, text)  # the bar of the save
-        narrow = cell(60, 100)  # a narrow box has no room for it
-        self.assertEqual(100, len(narrow), narrow)
-        self.assertIn(" - ", text)
-        self.assertNotIn(" - ", narrow)
-        self.assertTrue(narrow.rstrip().endswith("+ 24s"), narrow)
+            save = tracker.save_cell()
+            return tracker.progress_cell(room).plain, None if save is None else save.plain
+        row, save = cells(130, 100)
+        self.assertEqual(100, len(row), row)
+        self.assertIn("Progress 50/96 (52%)", row)
+        self.assertNotIn(enb._console.progress.TIME_ICON, row)  # the times are at the right end of the list
+        self.assertNotIn(" - ", row)  # and the save bar is not in the row
+        self.assertIn(" - ", save)  # (the time to the next store is not known yet)
+        self.assertIsNone(cells(60, 100)[1])  # a narrow box has no room for it
 
     def test_cpu_usage_is_a_cached_fraction(self):
         enb._console.reporting._Readings.cpu.update(time=0.0, value=None)
@@ -1603,9 +1599,6 @@ if __name__ == '__main__':
 class TestStatisticsLine(unittest.TestCase):
     """The line of the box with the model of the RAM of the rows that `-vv` shows."""
 
-    def setUp(self):
-        enb._console.progress._model_parts.clear()
-
     @staticmethod
     def summary(a, b, rows=40, flat=False, ratio=0.62):
         return [dict(kind="Biome", rows=rows, flat=flat, a=a, b=b, ratio=ratio, largest=1.65e9),
@@ -1618,34 +1611,17 @@ class TestStatisticsLine(unittest.TestCase):
 
     def test_it_writes_the_equation_with_a_and_b(self):
         plain = re.sub(r"\[[^\]]*\]", "", self.line(self.summary(1.2e9, 7.41), 100.0))
-        self.assertEqual("RAM scale ≈ 1.2 GB + 7.41·x +1", plain)  # +1: there is another kind of row
-
-    def test_a_part_that_changes_is_marked_for_a_while(self):
-        styles = enb._console.progress.MODEL_STYLES
-        changed_a, changed_b = styles["changed_a"], styles["changed_b"]  # a lighter color of the coefficient: no bold, no background
-        first = self.line(self.summary(1.2e9, 7.41), 100.0)
-        self.assertNotIn(changed_a, first)
-        self.assertNotIn(changed_b, first)
-        second = self.line(self.summary(1.3e9, 7.41), 101.0)  # only A changed
-        self.assertIn(f"[{changed_a}]1.3 GB[/]", second)
-        self.assertNotIn(f"[{changed_b}]7.41[/]", second)
-        third = self.line(self.summary(1.3e9, 7.5), 102.0)  # only B changed
-        self.assertIn(f"[{changed_b}]7.50[/]", third)
-        for style in (changed_a, changed_b):
-            self.assertNotRegex(style, "bold|on |underline")  # only a color
-        later = self.line(self.summary(1.3e9, 7.5), 102.0 + enb._console.progress.MODEL_CHANGE_SECONDS + 1)
-        self.assertNotIn(changed_a, later)
-        self.assertNotIn(changed_b, later)
+        self.assertEqual("(≈  1.2GB+ 7.41·workers)+1 ", plain)  # +1: there is another kind of row
 
     def test_without_a_model_yet_and_when_done(self):
-        self.assertEqual("RAM scale ≈ 0 B + 1.00·x", re.sub(r"\[[^\]]*\]", "", self.line([], 1.0)))  # the defaults
+        self.assertEqual("(≈     0B+ 1.00·workers)   ", re.sub(r"\[[^\]]*\]", "", self.line([], 1.0)))  # the defaults
         self.assertIsNone(enb._console.progress.statistics_line(types.SimpleNamespace(stopped=True), 100))
 
     def test_a_flat_model_has_no_slope(self):
         plain = re.sub(r"\[[^\]]*\]", "", self.line([self.summary(1.2e9, 0, flat=True)[0]], 1.0))
-        self.assertEqual("RAM scale ≈ 1.2 GB + 0·x", plain)
+        self.assertEqual("(≈  1.2GB+    0·workers)   ", plain)
 
-    def test_the_model_is_under_the_ram_and_swap_columns_of_the_machines_from_v(self):
+    def test_the_model_is_in_the_title_of_the_ram_column_of_the_machines_from_v(self):
         self.addCleanup(setattr, enb.config.options, "verbose", enb.config.options.verbose)
         reporter = new_box(10)
         reporter.progress.nodes = [dict(name="h", head=True, cpus=4, running=1, total_cpus=4, usage=dict(
@@ -1653,15 +1629,12 @@ class TestStatisticsLine(unittest.TestCase):
         node = enb._console.progress.machine_nodes(reporter)[0]
         with mock.patch("enb.tables._ram_gate.model_summary", return_value=[]):
             enb.config.options.verbose = 0
-            self.assertIsNone(node["footer"](100))
+            self.assertNotIn("(", plain(node["header"](100)))
             enb.config.options.verbose = 1
-            footer = re.sub(r"\[[^\]]*\]", "", node["footer"](100))
-        bars, header = plain(node["bars"](100)), plain(node["header"](100))
-        self.assertEqual("RAM scale ≈ 0 B + 1.00·x", footer.strip())
-        middle = len(footer) - len(footer.lstrip()) + len(footer.strip()) / 2  # its center
-        ram = header.index("RAM") + 1.5  # the center of the RAM column and the swap one (the swap is after it)
-        swap = header.index("Swap") + 2
-        self.assertTrue(ram <= middle <= swap + 1, (middle, ram, swap, header, footer))
+            header = plain(node["header"](100))
+        self.assertIn("RAM (≈     0B+ 1.00·workers)", header)  # compact: no blanks around the signs, no dot
+        self.assertNotIn("footer", node)  # it has no line of its own
+        self.assertIn("Swap", header)
 
     def test_the_box_of_the_table_tells_how_many_rows_failed_only_if_some_did(self):
         import io

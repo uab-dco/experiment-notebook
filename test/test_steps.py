@@ -138,7 +138,7 @@ class TestChecklist(unittest.TestCase):
             return console.file.getvalue()
 
         tall, short = draw(60), draw(12)
-        self.assertIn("⏱ 1m01s", tall)
+        self.assertIn("1m01s ⏱", tall)
         self.assertRegex(short, "☑ A  [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] B  ☐ plots of B")  # the one that runs has the dots of a snake
         self.assertNotIn("⏱", short)
 
@@ -279,7 +279,7 @@ class TestThreeColumns(unittest.TestCase):
             table_row = next(line for line in lines if re.search(r"[⠀-⣿] PerformanceExperiment .*Progress \d+/\d+", line))
             self.assertEqual(2, table_row.count("│"), table_row)  # the borders: no divider
             self.assertEqual(width, len(table_row.rstrip()), table_row)  # its bar fills the row, up to its times
-            self.assertTrue(table_row.rstrip().endswith("⏱ │"), table_row)
+            self.assertRegex(table_row, r"⏱ +│$")
             self.assertFalse(any("╭─ " in line and "Performance" in line for line in lines))  # no bordered panel
             self.assertTrue(any("plots of PerformanceExperiment" in line for line in lines), lines)
             self.assertFalse(any("current stage" in line for line in lines), "\n".join(lines))
@@ -410,7 +410,7 @@ class TestThreeColumns(unittest.TestCase):
             table_row = next(line for line in lines if re.search(r"[⠀-⣿] PerformanceExperiment .*Progress \d+/\d+", line))
             self.assertEqual(2, table_row.count("│"), table_row)  # the borders: no divider
             self.assertEqual(width, len(table_row.rstrip()), table_row)  # its bar fills the row, up to its times
-            self.assertTrue(table_row.rstrip().endswith("⏱ │"), table_row)
+            self.assertRegex(table_row, r"⏱ +│$")
             self.assertFalse(any("╭─ " in line and "Performance" in line for line in lines))  # no bordered panel
             self.assertTrue(any("plots of PerformanceExperiment" in line for line in lines), lines)
             self.assertFalse(any("current stage" in line for line in lines), "\n".join(lines))

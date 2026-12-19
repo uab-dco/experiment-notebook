@@ -13,6 +13,7 @@ import math
 import os
 import shutil
 import time
+import types
 import inspect
 import collections
 import contextlib
@@ -408,15 +409,15 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
 
     def progress_cell(self, room: int) -> rich.text.Text:
         """What the row of the table has in the checklist after its name, in `room` characters: the bar of its progress
-        (`Progress 50/96 (52%)`) and, at the right end, the times."""
-        times = self.times_text()
-        batch = ""
-        if self.panel_width() >= BATCH_BAR_MIN_PANEL_WIDTH and room >= BATCH_BAR_WIDTH * 3:
-            batch = " " + _BatchBarColumn(self).get_render_str()  # the time to the next store, before the times
-        batch_text = rich.text.Text.from_markup(batch)
-        bar = rich.text.Text.from_markup(
-            self.row_progress_bar.get_render_str(max(1, room - times.cell_len - batch_text.cell_len - 1)))
-        return rich.text.Text.assemble(bar, batch_text, " ", times)
+        (`Progress 50/96 (52%)`); the times are in the columns at the right end of the list."""
+        return rich.text.Text.from_markup(self.row_progress_bar.get_render_str(max(1, room)))
+
+    def save_cell(self) -> rich.text.Text | None:
+        """The bar of the time to the next store of the results (or what the table does instead of computing rows), which is
+        next to the title of the current stage, or None if the box is too narrow for it."""
+        if self.panel_width() < BATCH_BAR_MIN_PANEL_WIDTH:
+            return None
+        return rich.text.Text.from_markup(_BatchBarColumn(self).get_render_str())
 
     def cohort_markup(self, width: int = 100) -> str | None:
         """The row of the dataset of the table: the label `Dataset` and one bar per cohort that this computation has rows of
@@ -529,7 +530,14 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
             return SPEED_TEXT_WIDTH + 1 + SPEED_PLOT_WIDTH + SPEED_SCALE_SLOT
         return SPEED_TEXT_WIDTH if width >= SPEED_TEXT_MIN_WIDTH else 0
 
-    def speed_markup(self, name: str | None = None, line_width: int | None = None, first: bool = False) -> str | None:
+    def speed_fills_line(self) -> bool:
+        """True if the speed of the whole computation is alone in its line, in the box of the stage with a single machine: its
+        plot then has all the width of the line (see `speed_markup`)."""
+        return self.embedded_width is not None and not (self.split_bars and self.shows_host_names()) \
+            and self.speed_width() > 0
+
+    def speed_markup(self, name: str | None = None, line_width: int | None = None, first: bool = False,
+                     fill_width: int | None = None) -> str | None:
         """Markup of the speed column (see `speed_cell`) of the line of the host `name`, or of the whole computation if
         `name` is None. All the plots are on the scale of the fastest moment of the whole computation, and each character
         of them is the same time (the round time of the plot over its width, see :mod:`enb._console.controls`). None if the box is too narrow for the speed. With the box
@@ -542,6 +550,9 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
             return None
         progress = self.progress
         per_host = self.split_bars and self.shows_host_names()
+        if fill_width and not per_host and name is None:
+            # a single machine: the plot of the speed has all the width of the line, before its text
+            width = fill_width
         if per_host and name is None:
             return speed_cell(self, progress.speed, [], 0, SPEED_TEXT_WIDTH)
         if per_host and line_width:
@@ -1263,26 +1274,30 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
         blocks, keys, widths = machine_columns(width, label_width, most + 1)
         names = dict(MACHINE_BARS)
         parts = [f"{'Workers':^{label_width + 1 + blocks}}"]  # over the count and the blocks together
-        parts += [f"{names[key]:^{widths[key]}}" for key in keys if widths[key] > 0]
-        return f"[{COLUMN_LABEL_STYLE}]{' '.join(parts)}[/{COLUMN_LABEL_STYLE}]"
-
-    def footer(width: int) -> str | None:
-        """The model of the RAM of the rows, centered under the RAM and swap columns of the machines, or None if it is not
-        shown (`-v`), `width` as for `header`."""
-        if not enb.config.options.verbose or reporter.progress.stopped:
-            return None
-        line = statistics_line(reporter.progress, width)
-        blocks, keys, widths = machine_columns(width, label_width, most + 1)
-        if line is None or "ram" not in keys:
-            return None
-        start = label_width + 1 + blocks + 1 + (widths["cpu"] + 1 if "cpu" in keys and widths.get("cpu") else 0)
-        span = widths["ram"] + (1 + widths["swap"] if "swap" in keys else 0)
-        plain = rich.text.Text.from_markup(line).cell_len
-        return " " * (start + max(0, (span - plain) // 2)) + line
+        for key in keys:
+            if widths[key] <= 0:
+                continue
+            title = f"[{COLUMN_LABEL_STYLE}]{names[key]}[/{COLUMN_LABEL_STYLE}]"
+            if key == "ram" and enb.config.options.verbose:
+                # the model of the RAM of the rows after the title of the column, if it fits; its place stays blank when it is not
+                # known (the table is done), so that the title does not move
+                for unit in (MODEL_UNIT, MODEL_SHORT_UNIT):
+                    model = statistics_line(reporter.progress, widths[key], unit=unit) if not reporter.progress.stopped \
+                        else None
+                    if model is None:  # blank, as wide as the model
+                        model = " " * rich.text.Text.from_markup(statistics_line(
+                            types.SimpleNamespace(stopped=False), widths[key], unit=unit)).cell_len
+                    shown = f"{title} {model}"
+                    if rich.text.Text.from_markup(shown).cell_len <= widths[key]:
+                        title = shown
+                        break
+            padding = max(0, widths[key] - rich.text.Text.from_markup(title).cell_len)
+            parts.append(" " * (padding // 2) + title + " " * (padding - padding // 2))
+        head = f"{parts[0]}"
+        return f"[{COLUMN_LABEL_STYLE}]{head}[/{COLUMN_LABEL_STYLE}]" + " " + " ".join(parts[1:])
 
     result = [dict(machine, bars=bars_of(machine)) for machine in machines]
     result[0]["header"] = header
-    result[0]["footer"] = footer
     return result
 
 
@@ -1333,6 +1348,8 @@ class _ConfigurationAbove:
             # One checkbox per row, with the progress box in the current stage, if the terminal has the height for it
             expanded = boxes.box(dict(data, expanded=True, progress=progress,
                                       table_row=None if reporter.progress.finished else reporter.progress_cell,
+                                      save_bar=None if reporter.progress.finished else reporter.save_cell,
+                                      table_times=lambda: (reporter.progress.elapsed, reporter.row_task.time_remaining or None),
                                       table_name=None if reporter.progress.finished else (reporter.panel.left_title and
                                                                                           rich.text.Text.from_markup(reporter.panel.left_title).plain)))
             lines = len(console.render_lines(expanded, console_options, pad=False))
@@ -1374,6 +1391,8 @@ class _RowProgressColumn(_ProgressTextColumn):
         # The speed column of the lines of the hosts comes after their names and rows: as wide as those, so that the
         # speed of the whole computation starts where it does (and the bar of the rows, where their bars do). Without
         # the speed, with a single host, the first bar of its line is under the rows
+        if tracker.speed_fills_line():
+            return ""  # the plot has the line (see `_BlankFlexColumn`)
         speed = tracker.speed_markup()
         columns = tracker.host_columns() if tracker.shows_host_names() else None
         if columns is not None and columns.figure_width and columns.name_width >= len("Rows:") \
@@ -1612,6 +1631,9 @@ class _BlankFlexColumn(_ProgressTextColumn):
         super().__init__(progress_tracker, 0, table_column=_flex_column())
 
     def render(self, task: rich.progress.Task):
+        tracker = self.progress_tracker
+        if tracker.speed_fills_line():
+            return _FlexRenderable(lambda width: tracker.speed_markup(fill_width=width) or " " * width)
         return _FlexRenderable(lambda width: " " * width)
 
 
@@ -1740,53 +1762,42 @@ class _WithSeveralHosts:
 
 #: Styles of the parts of the equation of the model of the RAM of the rows (`RAM ≈ A + B·x`): the constant, the slope and, for a
 #: few seconds after a part changes, the style that marks it
-MODEL_STYLES = dict(label="#8a8a8a", a="#28c9ff", b="#ff7ad9", changed_a="#d4f4ff", changed_b="#ffd9f3", ratio="#8a8a8a")  # a change is a lighter color, no bold or background
-#: Seconds during which a part of the equation that changed stays marked
-MODEL_CHANGE_SECONDS = 4.0
-_model_parts: dict[str, tuple[str, float]] = {}  # kind -> (the text of A and of B last shown, when they changed), by part
 
 
 def _bytes_text(count: float) -> str:
-    """A size with one decimal in the unit that has at most 3 digits before the point: `1.2 GB`, `512.0 MB`."""
+    """A size with one decimal in the unit that has at most 3 digits before the point: `1.2GB`, `512.0MB`."""
     for unit in ("B", "kB", "MB", "GB"):
         if count < 1000 or unit == "GB":
-            return f"{count:.1f} {unit}"
+            return f"{count:.1f}{unit}"
         count /= 1000
-    return f"{count:.1f} GB"
+    return f"{count:.1f}GB"
 
 
-def _model_part(key: str, text: str, style: str, now: float) -> str:
-    """The markup of a part of the equation, marked while it has changed lately (see MODEL_CHANGE_SECONDS)."""
-    previous = _model_parts.get(key)
-    if previous is None:
-        _model_parts[key] = (text, 0.0)  # known from the start: nothing changed
-    elif previous[0] != text:
-        _model_parts[key] = (text, now)
-    changed = _model_parts[key][1]
-    recent = changed and now - changed < MODEL_CHANGE_SECONDS
-    return f"[{MODEL_STYLES['changed_' + key[-1]] if recent else style}]{text}[/]"
+#: Width of the figures of the model in the title of the RAM column (A in bytes, B) and of the count of other kinds of row: the
+#: title is as wide whatever they are, so that it does not move
+MODEL_A_WIDTH, MODEL_B_WIDTH, MODEL_EXTRA_WIDTH = 7, 5, 3
+#: What B multiplies, in the title of the RAM column (`·workers`), and what it is in a column too narrow for that (`x`)
+MODEL_UNIT, MODEL_SHORT_UNIT = "·workers", "x"
 
 
-def statistics_line(progress: TableProgress, width: int, now: float | None = None) -> str | None:
-    """The markup of the model of the RAM that the rows need, briefly, as the box of the machines shows it: `RAM scale ≈ A + B·x`,
-    with the A and B that the head has fitted (the RAM of a row of an input of x bytes), each in a color of its own, and marked
-    for a few seconds when it changes. The kind of row with the most finished rows; `+N` if there are others. `RAM scale ≈ ? +
-    ?·x` while the first rows run. None once the table is done."""
+def statistics_line(progress: TableProgress, width: int, now: float | None = None, unit: str = MODEL_UNIT) -> str | None:
+    """The markup of the model of the RAM that the rows need, as compact as it gets, for the title of the RAM column of the
+    machines: `(≈A+Bx)`, with the A and B that the head has fitted (the RAM of a row of an input of x bytes), in the style
+    of the title (no colors of its own) and in fixed widths (see MODEL_A_WIDTH), so that the title is always as wide. The
+    kind of row with the most finished rows; `+N` if there are others. The defaults (`0B+1.00x`) until some rows finish. None
+    once the table is done."""
     if progress.stopped:
         return None
-    now = time.time() if now is None else now
     import enb.tables._ram_gate  # pylint: disable=import-outside-toplevel
     models = enb.tables._ram_gate.model_summary()
-    label = MODEL_STYLES["label"]
     if not models:  # nothing measured yet: the defaults, which is what the rows are assumed to need
-        scale = getattr(progress, "ram_scale", None) or enb.tables._ram_budget.tuning.min_ram_scale
-        return (f"[{label}]RAM scale ≈[/] [{MODEL_STYLES['a']}]0 B[/] [{label}]+[/] "
-                f"[{MODEL_STYLES['b']}]{scale:.2f}[/][{label}]·x[/]")
-    best = models[0]
-    a = _model_part(f"{best['kind']}:a", _bytes_text(best["a"]), MODEL_STYLES["a"], now)
-    b = _model_part(f"{best['kind']}:b", f"{best['b']:.2f}" if not best["flat"] else "0", MODEL_STYLES["b"], now)
-    extra = f" [{label}]+{len(models) - 1}[/]" if len(models) > 1 else ""
-    return f"[{label}]RAM scale ≈[/] {a} [{label}]+[/] {b}[{label}]·x[/]{extra}"
+        a, b, others = "0B", f"{getattr(progress, 'ram_scale', None) or enb.tables._ram_budget.tuning.min_ram_scale:.2f}", 0
+    else:
+        best = models[0]
+        a, b, others = _bytes_text(best["a"]), f"{best['b']:.2f}" if not best["flat"] else "0", len(models) - 1
+    extra = f"+{others}" if others else ""
+    text = f"(≈{a:>{MODEL_A_WIDTH}}+{b:>{MODEL_B_WIDTH}}{unit}){extra:<{MODEL_EXTRA_WIDTH}}"
+    return f"[{COLUMN_LABEL_STYLE}]{text}[/{COLUMN_LABEL_STYLE}]"
 
 
 def failed_rows_line(progress: TableProgress) -> str | None:
