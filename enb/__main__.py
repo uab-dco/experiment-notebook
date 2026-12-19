@@ -585,8 +585,10 @@ def report_tools_command(command: str, arguments: list[str], title: str | None, 
         except ValueError as error:
             say(str(error))
             return 1
+        import shlex  # pylint: disable=import-outside-toplevel
         say(f"created {os.path.relpath(folder)} from the kit {kit.name} ({kit.kind}, {kit.format}): edit {kit.main}, "
-            f"then `enb report {os.path.basename(folder)}` builds it; `enb report list` shows the plots that it can include")
+            f"then `enb report {shlex.quote(os.path.basename(folder))}` builds it; `enb report list` shows the plots that it "
+            f"can include")
         return 0
     action = arguments[0] if arguments else "status"
     if action == "status":

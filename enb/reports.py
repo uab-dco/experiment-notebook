@@ -535,6 +535,9 @@ def build_markdown(folder: str, settings: dict, project_root: str, tools: str = 
         if not settings.get(extension):
             continue
         command = shlex.split(settings[extension].format(src=resolved[extension], stem=stem))
+        if os.pathsep != ":" and tools != "container" and shutil.which(command[0]):
+            # On the host of a system whose lists of folders are not written with `:` (Windows), pandoc wants its separator
+            command = [arg.replace(":", os.pathsep) if arg.startswith("--resource-path=") else arg for arg in command]
         try:
             result = run_tool(command, folder, project_root, tools)
         except ToolsUnavailable as error:
