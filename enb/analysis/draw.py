@@ -3173,6 +3173,11 @@ def render_plds_by_panel(pds_by_panel: Mapping[Any, _PdsByGroup], output_plot_pa
             elif facet_legend == "each":
                 for axis in panel_axes:
                     _draw_legend_with_extras(axis, legend_position or "best", legend_column_count)
+                    legend = axis.get_legend()
+                    if legend is not None and getattr(legend, "_bbox_to_anchor", None) is None:
+                        # A legend inside the panel does not take space from the layout: when it is larger than the
+                        # panels (the usual case with several groups) it would otherwise collapse the axes
+                        legend.set_in_layout(False)
             if modify_axes is not None:
                 for axis in panel_axes:
                     modify_axes(axis)
