@@ -189,7 +189,7 @@ def _get_cli_parser() -> enb._cli.cli_help.HelpArgumentParser:
         "names", nargs="*", metavar="name",
         help="Reports to build: the folders report/<name>/ of the project. If none is given, default_report and "
              "default_slides. enb never rewrites a folder that is not one of those two. `enb report list [reference]` "
-             "shows the keys (stage:name) of the plots that a report can include, e.g. `enb report list perf:*`.")
+             "shows the keys (stage:name) of the plots that a report can include, e.g. `enb report list perf:*`; `enb report check` verifies that the plots chosen in your sources exist.")
     cli_parser.report_parser.add_argument(
         "--no-pdf", action="store_true", dest="no_pdf",
         help="Write the LaTeX files (and run the build.py files) without compiling them to PDF.")
@@ -549,6 +549,18 @@ def report_list_command(patterns: list[str]) -> int:
     return 0
 
 
+def report_check_command(names: list[str]) -> int:
+    """Run `enb report check [name ...]`: check that every plot that the sources of the reports choose exists, without
+    building anything. Return 0 if there is no error (missing files are only warnings)."""
+    import enb.reports  # pylint: disable=import-outside-toplevel
+    project_root = os.getcwd()
+    messages = []
+    manifest = enb.reports.collect_manifest(project_root, messages=messages)
+    lines, ok = enb.reports.check_reports(project_root, manifest, names)
+    sys.stdout.write("".join(f"enb report: {line}\n" for line in messages + lines))
+    return 0 if ok else 1
+
+
 def report_command(names: list[str], compile_pdf: bool = True) -> int:
     """Run `enb report`: run the stage scripts in check mode to learn what they declared, build the reports `names`
     (the default ones if empty) and say what was done. Return the exit status."""
@@ -557,6 +569,8 @@ def report_command(names: list[str], compile_pdf: bool = True) -> int:
     messages = []
     if names and names[0] == "list":
         return report_list_command(names[1:])
+    if names and names[0] == "check":
+        return report_check_command(names[1:])
 
     def say(text: str) -> None:
         sys.stdout.write(f"enb report: {text}\n")  # not print: the logger would wrap long lines and split the paths
