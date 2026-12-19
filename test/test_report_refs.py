@@ -197,6 +197,143 @@ class TestReferences(unittest.TestCase):
         self.assertIn("No plot for the reference 'typo:ratio'", result.stdout)
 
 
+class TestRobustness(unittest.TestCase):
+    """References written in several lines, kinds that contradict the macro, file names with characters that LaTeX, Markdown
+    or a URL read as something else, and figures of different stages with the same file name."""
+
+    def odd_project(self):
+        """A project with two figures of the same file name in different folders and a figure and a table with `%`, `#`, `&`
+        and spaces in their names, as the `name=` of a plot can give them."""
+        project = Project(self)
+        folder = os.path.join(project.root, "output", "s1 x")
+        os.makedirs(folder)
+        twin, odd, odd_tex = (os.path.join(folder, name) for name in ("ratio.pdf", "50% & #1_a.pdf", "50% & #1_a.tex"))
+        shutil.copy(project.pdf, twin)
+        shutil.copy(project.pdf, odd)
+        shutil.copy(project.tex, odd_tex)
+        project.manifest["plots"] += [
+            dict(title="Twin", name="twin", plot_type="Scatter", analyzer="TwoNumericAnalyzer", columns="a vs b", group_by=None,
+                 stage="other", stage_number="3", figures=[dict(title="Twin", pdf=twin)], tables=[]),
+            dict(title="50% of *a_b* [x] & #1", name="odd", plot_type="Histogram", analyzer="ScalarNumericAnalyzer",
+                 columns="a", group_by=None, stage="other", stage_number="3",
+                 figures=[dict(title="50% of *a_b* [x] & #1", pdf=odd)], tables=[dict(title="Odd (table)", tex=odd_tex)])]
+        keys.assign_keys(project.manifest["plots"])
+        return project
+
+    def test_a_reference_written_in_several_lines_is_found(self):
+        project = Project(self)
+        project.source("main.tex", "Text\n\\enbfigure[width=3cm]\n  {perf:ratio\n  }\n% \\enbplot{\n\\enbplot{perf:b}\n")
+        project.source("notes.md", "A\n{{figure\n   perf:ratio }}\n")
+        self.assertEqual([("main.tex", 2, "perf:ratio"), ("main.tex", 6, "perf:b"), ("notes.md", 2, "perf:ratio")],
+                         [(os.path.basename(f.path), f.line, f.reference) for f in refs.find_references(project.folder)])
+
+    def test_a_kind_that_contradicts_the_macro_is_an_error(self):
+        project = Project(self)
+        project.source("main.tex", "\\enbfigure{perf:ratio@table}\n\\enbtable{perf:ratio@figure}\n\\enbtable{perf:ratio@table}\n"
+                                   "\\enbplot{perf:ratio@figure}\n")
+        found = refs.problems(project.folder, project.manifest["plots"])
+        self.assertEqual([("error", "main.tex:1"), ("error", "main.tex:2")],
+                         [(severity, text.split(": ")[0].split("/")[-1]) for severity, text in found])
+        self.assertIn("asks for the table", found[0][1])
+
+    def test_the_figures_of_a_plot_with_several_have_different_labels(self):
+        project = Project(self)
+        shutil.copy(project.pdf, os.path.join(project.root, "plots", "missing.pdf"))
+        text = refs.latex_text(project.manifest["plots"], ["perf:*"], project.root)
+        self.assertIn("{performance-b_hist-b}", text)
+        self.assertIn("{performance-b_hist-b_2}", text)
+        self.assertIn("{performance-ratio_vs_time}", text)  # a plot with one figure: the key, as it was
+
+    def test_names_that_differ_only_in_replaced_characters_get_different_copies(self):
+        project = Project(self)
+        for name in ("a b.pdf", "a_b.pdf"):
+            shutil.copy(project.pdf, os.path.join(project.root, "plots", name))
+        project.manifest["plots"][0]["figures"] = [dict(title=name, pdf=os.path.join(project.root, "plots", name), id=str(i))
+                                                   for i, name in enumerate(("a b.pdf", "a_b.pdf"))]
+        project.source("main.tex", "\\input{_generated/enbplots}\\enbgallery{perf:ratio}\n")
+        refs.write_latex(project.folder, project.manifest["plots"], project.root)
+        self.assertEqual(["a_b.pdf", "a_b_2.pdf"],
+                         sorted(os.listdir(os.path.join(project.folder, "_generated", "files", "plots"))))
+
+    def test_a_markdown_report_gets_no_latex_files(self):
+        project = Project(self)
+        project.source("a.md", "{{figure perf:ratio}}\n")
+        result, = enb.reports.build_report("mine", manifest=project.manifest, project_root=project.root, compile_pdf=False)
+        self.assertTrue(result.ok)
+        self.assertEqual(["a.html.md", "a.md"],  # (and `img`, with the figures as SVG, if they can be converted)
+                         sorted(set(os.listdir(os.path.join(project.folder, "_generated"))) - {"img"}))
+
+    def test_markdown_images_have_safe_destinations_and_plain_captions(self):
+        project = self.odd_project()
+        base = os.path.join(project.folder, "_generated")
+        text = refs.resolve_markdown("{{figure other:odd}}\n\n{{frames other:odd}}\n\n{{table other:odd}}",
+                                     project.manifest["plots"], project.root, base, run_folder=project.folder)
+        self.assertIn(r"![50% of \*a\_b\* \[x\] \& #1](../../../output/s1%20x/50%25%20%26%20%231_a.pdf)", text)
+        self.assertIn("## 50% of \\*a\\_b\\* \\[x\\] \\& #1\n", text)
+        # The table is read by LaTeX, from the folder where pandoc runs, with its special characters written for it
+        self.assertIn(r"\input{../../output/s1 x/50\enbpathchar{p} \enbpathchar{a} \enbpathchar{h}1_a.tex}", text)
+        self.assertIn(refs.PATH_MACROS, text)
+        plain = refs.resolve_markdown("{{table perf:ratio}}", project.manifest["plots"], project.root, base)
+        self.assertNotIn("enbpathchar", plain)
+
+    @unittest.skipUnless(HAS_LATEX and shutil.which("pdftocairo"), "needs pdflatex and pdftocairo")
+    def test_figures_with_the_same_file_name_are_different_images_in_html_and_old_ones_are_removed(self):
+        project = self.odd_project()
+        project.source("a.md", "{{figure perf:ratio}}\n\n{{figure other:twin}}\n\n{{figure other:odd}}\n")
+        images = os.path.join(project.folder, "_generated", "img")
+        refs.write_markdown(project.folder, project.manifest["plots"], project.root)
+        self.assertEqual(["output__s1_x__50_____1_a.svg", "output__s1_x__ratio.svg", "plots__ratio.svg"],
+                         sorted(os.listdir(images)))
+        html = project.read(os.path.join(project.folder, "_generated", "a.html.md"))
+        self.assertIn("(img/plots__ratio.svg)", html)
+        self.assertIn("(img/output__s1_x__ratio.svg)", html)
+        project.source("a.md", "{{figure other:twin}}\n")
+        refs.write_markdown(project.folder, project.manifest["plots"], project.root)
+        self.assertEqual(["output__s1_x__ratio.svg"], os.listdir(images))
+
+    def test_paths_for_latex(self):
+        self.assertEqual("../../output/s1 x/a_b.pdf", refs.latex_path("../../output/s1 x/a_b.pdf"))
+        self.assertFalse(refs.needs_path_macros("../../output/s1 x/a_b.pdf"))
+        self.assertEqual(r"50\enbpathchar{p}\enbpathchar{h}\enbpathchar{a}\enbpathchar{d}\enbpathchar{t}\enbpathchar{c}.pdf",
+                         refs.latex_path("50%#&$~^.pdf"))
+        self.assertTrue(refs.needs_path_macros("a#b.pdf"))
+
+    @unittest.skipUnless(HAS_LATEX, "pdflatex is not installed")
+    def test_the_default_documents_compile_with_special_characters_in_the_file_names(self):
+        project = self.odd_project()
+        for name in ("default_report", "default_slides"):
+            folder = os.path.join(project.root, "report", name)
+            context = enb.reports.ReportContext(project.manifest, project.root, name, folder)
+            text = enb.reports.default_report_tex(context) if name == "default_report" else enb.reports.default_slides_tex(context)
+            self.assertIn(refs.PATH_MACROS, text)
+            result, = enb.reports.build_report(name, manifest=project.manifest, project_root=project.root)
+            self.assertTrue(result.ok and result.pdfs, result.messages)
+        # Nothing is added to the documents of a project whose files have ordinary names
+        plain = Project(self)
+        context = enb.reports.ReportContext(plain.manifest, plain.root, "default_report", plain.folder)
+        self.assertNotIn("enbpathchar", enb.reports.default_report_tex(context) + enb.reports.default_slides_tex(context))
+
+    @unittest.skipUnless(HAS_LATEX, "pdflatex is not installed")
+    def test_a_table_keeps_its_size_unless_it_is_wider_than_the_line(self):
+        project = Project(self)
+        wide = os.path.join(project.root, "analysis", "wide.tex")
+        project.write(wide, "\\begin{tabular}{" + "l" * 30 + "}" + " & ".join(["column"] * 30) + "\\\\\\end{tabular}")
+        project.manifest["plots"][1]["tables"] = [dict(title="Wide", tex=wide)]
+        project.source("main.tex", "\\documentclass{article}\n\\input{_generated/enbplots}\n\\begin{document}\n"
+                                   "\\enbtable{perf:ratio}\n\\enbtable{perf:b}\n\\end{document}\n")
+        result, = enb.reports.build_report("mine", manifest=project.manifest, project_root=project.root)
+        self.assertTrue(result.ok and result.pdfs, result.messages)
+        generated = project.read(os.path.join(project.folder, "_generated", "enbplots.tex"))
+        self.assertIn(r"\enb@fit{\input", generated)
+        self.assertNotIn(r"\resizebox{\linewidth}{!}{\input", generated)
+
+    def test_checking_a_report_that_does_not_exist_is_an_error(self):
+        project = Project(self)
+        lines, ok = enb.reports.check_reports(project.root, project.manifest, ["nothing_here"])
+        self.assertFalse(ok)
+        self.assertIn("there is no folder", lines[0])
+
+
 class TestSelfContainedFolder(unittest.TestCase):
     """The folder of a LaTeX report has what it includes (inside `_generated/files`): it compiles when it is copied anywhere,
     e.g., uploaded to Overleaf or synchronized with it, and enb keeps it up to date."""

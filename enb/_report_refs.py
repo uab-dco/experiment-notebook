@@ -9,7 +9,8 @@ document to the project, `../..` by default) and then uses
 - `\\enbplot[<includegraphics options>]{ref}`: the figure(s) of the plot, as images with no float or caption;
 - `\\enbfigure[<includegraphics options>]{ref}`: a `figure` float with the image, the title of the plot as caption and the
   label `fig:<key>`;
-- `\\enbtable{ref}` (a `table` float with the table of the plot, its title as caption and the label `tab:<key>`) and
+- `\\enbtable{ref}` (a `table` float with the table of the plot, at its size or made smaller to fit the line, its title as
+  caption above it and the label `tab:<key>`; the figures or tables of a plot that has several get `fig:<key>-<variant>`) and
   `\\enbtabular{ref}` (the bare table, to put in your own environment);
 - `\\enbgallery[<includegraphics options>]{ref}`: a `figure` float for every plot that the reference chooses (use a glob);
 - `\\enbframes[<includegraphics options>]{ref}`: for slides, a Beamer frame for every figure, with the title of its plot;
@@ -45,6 +46,8 @@ if TYPE_CHECKING:
 GENERATED_FOLDER = "_generated"
 #: Folder, inside `_generated`, with copies of the plots and tables that the report chooses (so that the folder is self-contained)
 FILES_FOLDER = "files"
+#: Folder, inside `_generated`, with the figures as SVG for the HTML output of the Markdown reports
+IMAGES_FOLDER = "img"
 #: Name (without extension) of the LaTeX file that defines the macros and what the references choose
 LATEX_FILE = "enbplots"
 #: Extensions of the sources that are read for references
@@ -109,14 +112,12 @@ def find_references(folder: str) -> list[Found]:
     """Every reference to a plot that the sources of the folder make."""
     found = []
     for path in sources(folder):
-        regex = _LATEX_RE if path.endswith(LATEX_EXTENSIONS) else _MARKDOWN_RE
-        text = _read(path)
-        for number, line in enumerate((text if path.endswith(LATEX_EXTENSIONS) else _mask_markdown(text)).splitlines(),
-                                      start=1):
-            if path.endswith(LATEX_EXTENSIONS):
-                line = re.sub(r"(?<!\\)%.*", "", line)
-            for match in regex.finditer(line):
-                found.append(Found(path, number, match.group(1), re.sub(r"\s+", "", match.group(2))))
+        latex = path.endswith(LATEX_EXTENSIONS)
+        # The whole text at once (same lines, without comments or code): a reference may be written in several lines
+        text = _strip_comments(_read(path)) if latex else _mask_markdown(_read(path))
+        for match in (_LATEX_RE if latex else _MARKDOWN_RE).finditer(text):
+            found.append(Found(path, text.count("\n", 0, match.start()) + 1, match.group(1),
+                               re.sub(r"\s+", "", match.group(2))))
     return found
 
 
@@ -136,7 +137,13 @@ def problems(folder: str, plots: Sequence[Mapping[str, Any]]) -> list[tuple[str,
             lines.append(("warning", f"{where}: {found.reference} matches no plot yet"))
             continue
         kind = "table" if found.macro in ("table", "tabular") else "figure"
-        variant = keys.parse_reference(found.reference).variant
+        parsed = keys.parse_reference(found.reference)
+        variant = parsed.variant
+        if "@" in found.reference and parsed.kind != kind:  # it would be ignored: the macro says what is taken
+            lines.append(("error", f"{where}: {found.reference} asks for the {parsed.kind} of the plot, but `{found.macro}` "
+                                   f"takes its {kind}: use `{'table' if parsed.kind == 'table' else 'figure'}` or drop "
+                                   f"`@{parsed.kind}`"))
+            continue
         for plot in chosen:
             try:
                 wanted = keys.select_variant(plot, plot.get("tables" if kind == "table" else "figures") or [], variant)
@@ -162,6 +169,40 @@ def latex_escape(text: object) -> str:
     return "".join(replacements.get(c, c) for c in str(text))
 
 
+#: Letters that stand for the characters of a file name that LaTeX reads as something else, see :func:`latex_path`
+_PATH_CHARACTERS = {"%": "p", "#": "h", "&": "a", "$": "d", "~": "t", "^": "c"}
+#: LaTeX (for a preamble or before the first use; it can be repeated) that defines `\enbpathchar`, which :func:`latex_path` uses
+PATH_MACROS = (r"\providecommand{\enbpathchar}[1]{\csname enbpathchar@#1\endcsname}"
+               r"\expandafter\edef\csname enbpathchar@p\endcsname{\csname @percentchar\endcsname}"
+               + "".join(r"\expandafter\edef\csname enbpathchar@%s\endcsname{\string%s}" % (letter, character)
+                         for character, letter in _PATH_CHARACTERS.items() if character != "%")
+               + "% characters of file names, for \\includegraphics and \\input")
+
+
+def latex_path(path: str) -> str:
+    """`path` as it is written in the argument of `\\includegraphics` or `\\input`: the characters that LaTeX would read as
+    something else (`%`, `#`, `&`, `$`, `~`, `^`) are written as `\\enbpathchar{<letter>}`, which is that character of the file
+    name, also inside a Beamer frame or the argument of another macro; the document needs :data:`PATH_MACROS` before
+    (see :func:`needs_path_macros`). Spaces and `_` need nothing; a path without those characters is returned as it is."""
+    return "".join(r"\enbpathchar{%s}" % _PATH_CHARACTERS[c] if c in _PATH_CHARACTERS else c for c in path)
+
+
+def needs_path_macros(path: str) -> bool:
+    """True if :func:`latex_path` changes `path` (the document must then have :data:`PATH_MACROS`)."""
+    return any(c in _PATH_CHARACTERS for c in path)
+
+
+def markdown_escape(text: object) -> str:
+    """`text` as plain Markdown text (for pandoc): what would be read as emphasis, a link, math or code is escaped."""
+    return re.sub(r"([\\`*_\[\]<>$~^|&])", r"\\\1", str(text))
+
+
+def markdown_url(path: str) -> str:
+    """`path` as the destination of a Markdown image: spaces and what is not safe in a URL are percent-encoded."""
+    import urllib.parse  # pylint: disable=import-outside-toplevel
+    return urllib.parse.quote(path, safe="/._-")
+
+
 _STYLE = r"""% enb-generated: written by `enb report` in every build; do not edit (put your own macros in your documents).
 % Plots and tables of the experiment chosen by reference, see the documentation of `enb report`:
 %   \enbplot[opts]{ref}  \enbfigure[opts]{ref}  \enbtable{ref}  \enbtabular{ref}  \enbgallery[opts]{ref}  \enbframes[opts]{ref}
@@ -170,6 +211,7 @@ _STYLE = r"""% enb-generated: written by `enb report` in every build; do not edi
 \providecommand{\enbroot}{@@ROOT@@}% path from the folder of the document to the project folder
 \RequirePackage{graphicx}
 \RequirePackage{booktabs}
+@@PATH_MACROS@@
 \newcommand{\enb@key}[1]{\edef\enb@k{\zap@space#1 \@empty}\edef\enb@k{enb@\detokenize\expandafter{\enb@k}}}
 \newcommand{\enb@each}[3]{\enb@key{#3}\expandafter\ifx\csname\enb@k @#1\endcsname\relax
   \PackageError{enbplots}{No plot for the reference '#3'}{Run `enb report` again and read what it says about the references.}%
@@ -179,7 +221,9 @@ _STYLE = r"""% enb-generated: written by `enb report` in every build; do not edi
 \newcommand{\enbgallery}[2][width=\linewidth]{\enbfigure[#1]{#2}}
 \newcommand{\enbframes}[2][height=0.78\textheight,keepaspectratio]{\enb@each{figs}{\def\enb@item##1##2##3{\begin{frame}{##2}\centering\includegraphics[#1]{\enbroot/##1}\end{frame}}}{#2}}
 \newcommand{\enbtabular}[1]{\enb@each{tabs}{\def\enb@item##1##2##3{\input{\enbroot/##1}}}{#1}}
-\newcommand{\enbtable}[1]{\enb@each{tabs}{\def\enb@item##1##2##3{\begin{table}[htbp]\centering\small\resizebox{\linewidth}{!}{\input{\enbroot/##1}}\caption{##2}\label{tab:##3}\end{table}}}{#1}}
+\newsavebox{\enb@box}% a table wider than the line is made smaller to fit; a narrower one keeps its size
+\newcommand{\enb@fit}[1]{\sbox{\enb@box}{#1}\ifdim\wd\enb@box>\linewidth\resizebox{\linewidth}{!}{\usebox{\enb@box}}\else\usebox{\enb@box}\fi}
+\newcommand{\enbtable}[1]{\enb@each{tabs}{\def\enb@item##1##2##3{\begin{table}[htbp]\centering\caption{##2}\label{tab:##3}\smallskip\small\enb@fit{\input{\enbroot/##1}}\end{table}}}{#1}}
 """
 
 
@@ -193,7 +237,7 @@ def latex_text(plots: Sequence[Mapping[str, Any]], references: Sequence[str], pr
     """The text of `_generated/enbplots.tex` for the plots of the manifest and the (distinct) `references` that the sources make:
     the macros and, for each reference, the figures and tables that it chooses (paths relative to the project folder).
     `root` is the path from the document to the project folder; `path_of` changes the path of each file (see `enb report export`)."""
-    lines = [_STYLE.replace("@@ROOT@@", root)]
+    lines = [_STYLE.replace("@@ROOT@@", root).replace("@@PATH_MACROS@@", PATH_MACROS)]
     for reference in sorted(set(references)):
         try:
             chosen = keys.resolve(reference, plots, allow_empty=True)
@@ -211,9 +255,10 @@ def latex_text(plots: Sequence[Mapping[str, Any]], references: Sequence[str], pr
                     path = entry[field]
                     if os.path.isfile(path):
                         relative = os.path.relpath(path, project_root).replace(os.sep, "/")
-                        items.append(r"\enb@item{%s}{%s}{%s}" % (path_of(relative) if path_of else relative,
-                                                                  latex_escape(entry.get("title") or plot["title"]),
-                                                                  plot["key"].replace(":", "-")))
+                        # The label: that of the plot, plus the variant when the plot has several figures (or tables)
+                        label = plot["key"].replace(":", "-") + (f"-{entry['id']}" if entry.get("id") else "")
+                        items.append(r"\enb@item{%s}{%s}{%s}" % (latex_path(path_of(relative) if path_of else relative),
+                                                                  latex_escape(entry.get("title") or plot["title"]), label))
             lines.append(r"\expandafter\gdef\csname %s@%s\endcsname{%s}" % (_csname(reference), name, "".join(items)))
     lines.append(r"\newcommand{\enboverview}{%s}" % overview)
     lines.append(r"\newcommand{\enbdatasets}{%s}" % datasets)
@@ -223,16 +268,24 @@ def latex_text(plots: Sequence[Mapping[str, Any]], references: Sequence[str], pr
 
 def write_latex(folder: str, plots: Sequence[Mapping[str, Any]], project_root: str, overview: str = "",
                 datasets: str = "") -> str | None:
-    """Write `<folder>/_generated/enbplots.tex` if the sources use enb; return its path or None."""
-    if not uses_references(folder):
+    """Write `<folder>/_generated/enbplots.tex` (and the copies of the files that it includes, in `_generated/files`) if the
+    LaTeX sources of the folder use enb; return its path or None."""
+    if not any(path.endswith(LATEX_EXTENSIONS) and _USES_LATEX_RE.search(_strip_comments(_read(path)))
+               for path in sources(folder)):
         return None
-    references = [f.reference for f in find_references(folder)]
+    references = [f.reference for f in find_references(folder) if f.path.endswith(LATEX_EXTENSIONS)]
     target = os.path.join(folder, GENERATED_FOLDER, LATEX_FILE + ".tex")
     os.makedirs(os.path.dirname(target), exist_ok=True)
     copies = {}
 
     def path_of(relative: str) -> str:
-        copies[relative] = safe_path(relative)
+        if relative not in copies:
+            safe, number = safe_path(relative), 1
+            while safe in copies.values():  # two files whose names differ only in characters that are replaced
+                number += 1
+                stem, extension = os.path.splitext(safe_path(relative))
+                safe = f"{stem}_{number}{extension}"
+            copies[relative] = safe
         return copies[relative]
 
     text = latex_text(plots, references, project_root, overview, datasets, root=f"{GENERATED_FOLDER}/{FILES_FOLDER}",
@@ -274,14 +327,15 @@ def _sync_files(root: str, files: Mapping[str, str]) -> None:
 # ---------------------------------------------------------------------------------------------------------------
 # Markdown
 
-def svg_of(pdf: str, folder: str) -> str | None:
-    """The path of an SVG made from the PDF `pdf` in `folder` (`pdftocairo`, from poppler), or None if it cannot be made."""
+def svg_of(pdf: str, folder: str, name: str | None = None) -> str | None:
+    """The path of an SVG made from the PDF `pdf` in `folder` (`pdftocairo`, from poppler), or None if it cannot be made.
+    `name` is the name of the file without extension (by default, that of the PDF)."""
     import shutil  # pylint: disable=import-outside-toplevel
     import subprocess  # pylint: disable=import-outside-toplevel
     if shutil.which("pdftocairo") is None:
         return None
     os.makedirs(folder, exist_ok=True)
-    target = os.path.join(folder, os.path.splitext(os.path.basename(pdf))[0] + ".svg")
+    target = os.path.join(folder, (name or os.path.splitext(os.path.basename(pdf))[0]) + ".svg")
     if not os.path.isfile(target) or os.path.getmtime(target) < os.path.getmtime(pdf):
         done = subprocess.run(["pdftocairo", "-svg", pdf, target], capture_output=True, check=False)
         if done.returncode != 0:
@@ -290,25 +344,34 @@ def svg_of(pdf: str, folder: str) -> str | None:
 
 
 def resolve_markdown(text: str, plots: Sequence[Mapping[str, Any]], project_root: str, base: str, overview: str = "",
-                     datasets: str = "", html: bool = False) -> str:
+                     datasets: str = "", html: bool = False, images: list | None = None,
+                     run_folder: str | None = None) -> str:
     """`text` (Markdown) with the `{{plot ref}}`, `{{figure ref}}`, `{{gallery ref}}`, `{{frames ref}}`, `{{table ref}}`,
     `{{overview}}` and `{{datasets}}` replaced. Paths are relative to the folder `base` (that of the document that pandoc
-    reads). Figures are images with their title as caption (`frames`: each under a `##` heading, one slide for each in
+    reads); those of the tables, which LaTeX reads, to `run_folder`, the folder where pandoc is run (by default, `base`).
+    Figures are images with their title as caption (`frames`: each under a `##` heading, one slide for each in
     pandoc slides); tables are raw LaTeX. With `html=True`, the figures are SVG (converted into `base/img`) and the tables,
-    which are LaTeX, are left out with a comment."""
+    which are LaTeX, are left out with a comment. The SVG of a figure is named after its path in the project (two figures with
+    the same file name in different folders are different images); if `images` is a list, the SVG files used are added to it."""
 
     def image(entry: Mapping[str, Any]) -> str | None:
         if not os.path.isfile(entry["pdf"]):
             return None
-        path = svg_of(entry["pdf"], os.path.join(base, "img")) if html else entry["pdf"]
-        return os.path.relpath(path or entry["pdf"], base).replace(os.sep, "/")
+        path = None
+        if html:
+            relative = os.path.relpath(entry["pdf"], project_root).replace(os.sep, "/")
+            path = svg_of(entry["pdf"], os.path.join(base, IMAGES_FOLDER),
+                          name=os.path.splitext(safe_path(relative))[0].replace("/", "__"))
+            if path and images is not None:
+                images.append(path)
+        return markdown_url(os.path.relpath(path or entry["pdf"], base).replace(os.sep, "/"))
 
     def figures(reference: str, mode: str) -> str:
         blocks = []
         variant = keys.parse_reference(reference).variant
         for plot in keys.resolve(reference, plots, allow_empty=True):
             for entry in keys.select_variant(plot, plot.get("figures") or [], variant):
-                path, title = image(entry), entry.get("title") or plot["title"]
+                path, title = image(entry), markdown_escape(entry.get("title") or plot["title"])
                 if path is None:
                     continue
                 blocks.append(f"## {title}\n\n![]({path})" if mode == "frames"
@@ -324,9 +387,13 @@ def resolve_markdown(text: str, plots: Sequence[Mapping[str, Any]], project_root
                     if html:
                         blocks.append(f"<!-- table {plot['key']}: the tables of the analysis are LaTeX, not shown in HTML -->")
                     else:
-                        path = os.path.relpath(entry["tex"], base).replace(os.sep, "/")
-                        blocks.append("```{=latex}\n\\begin{table}[htbp]\\centering\\small\\resizebox{\\linewidth}{!}"
-                                      f"{{\\input{{{path}}}}}\\caption{{{latex_escape(entry.get('title') or plot['title'])}}}"
+                        path = os.path.relpath(entry["tex"], run_folder or base).replace(os.sep, "/")
+                        # Made smaller only if it is wider than the line
+                        blocks.append("```{=latex}\n" + (PATH_MACROS + "\n" if needs_path_macros(path) else "")
+                                      + "\\begin{table}[htbp]\\centering"
+                                      f"\\caption{{{latex_escape(entry.get('title') or plot['title'])}}}\\smallskip\\small"
+                                      f"\\sbox0{{\\input{{{latex_path(path)}}}}}"
+                                      "\\ifdim\\wd0>\\linewidth\\resizebox{\\linewidth}{!}{\\usebox0}\\else\\usebox0\\fi"
                                       "\n\\end{table}\n```")
         return "\n\n".join(blocks)
 
@@ -356,7 +423,7 @@ def write_markdown(folder: str, plots: Sequence[Mapping[str, Any]], project_root
     for PDF output (figures as PDF, tables as raw LaTeX) and `<name>.html.md` for HTML (figures as SVG, no tables), with
     the path of the source (relative to the folder, flattened with `__`) as name. Return the paths. Paths inside them are
     relative to `_generated`."""
-    written = []
+    written, images = [], []
     base = os.path.join(folder, GENERATED_FOLDER)
     for path in sources(folder):
         if not path.endswith(MARKDOWN_EXTENSIONS):
@@ -365,9 +432,16 @@ def write_markdown(folder: str, plots: Sequence[Mapping[str, Any]], project_root
         name = os.path.relpath(path, folder).replace(os.sep, "__")
         for html, target in ((False, os.path.join(base, name)),
                              (True, os.path.join(base, os.path.splitext(name)[0] + ".html.md"))):
-            text = resolve_markdown(_read(path), plots, project_root, base, overview, datasets, html)
+            text = resolve_markdown(_read(path), plots, project_root, base, overview, datasets, html, images=images,
+                                    run_folder=folder)
             if not os.path.isfile(target) or _read(target) != text:
                 with open(target, "w", encoding="utf-8") as file:
                     file.write(text)
             written.append(target)
+    image_folder = os.path.join(base, IMAGES_FOLDER)
+    if written and os.path.isdir(image_folder):  # the images of figures that are not chosen any more
+        kept = {os.path.basename(image) for image in images}
+        for entry in os.listdir(image_folder):
+            if entry.endswith(".svg") and entry not in kept:
+                os.remove(os.path.join(image_folder, entry))
     return written
