@@ -212,7 +212,7 @@ def _persisted_tables(project_root: str) -> list[dict[str, Any]]:
     """The tables stored in the persistence folders of the project, as dicts with `name`, `rows` and `columns`."""
     import enb.tables._storage  # pylint: disable=import-outside-toplevel
     found = []
-    folders = [f for base in _scan_dirs(project_root, "persistence", options.persistence_dir)
+    folders = [f for base in _scan_dirs(project_root, ("output/persistence", "persistence"), options.persistence_dir)
                for f in sorted(glob.glob(os.path.join(base, "**", "*.parquet"), recursive=True)) if os.path.isdir(f)]
     for folder in folders:
         try:
@@ -226,11 +226,13 @@ def _persisted_tables(project_root: str) -> list[dict[str, Any]]:
     return found
 
 
-def _scan_dirs(project_root: str, conventional: str, configured: str | None) -> list[str]:
-    """The existing folders where outputs are looked for on disk: `<project>/<conventional>` and the configured one
-    (the options of `enb report` do not know what the stage scripts use, e.g., their default is per script)."""
+def _scan_dirs(project_root: str, conventional: str | tuple[str, ...], configured: str | None) -> list[str]:
+    """The existing folders where outputs are looked for on disk: `<project>/<conventional>` (the folder of the layout with
+    `output/` and that of the former one) and the configured one (the options of `enb report` do not know what the stage
+    scripts use, e.g., their default is per script)."""
     found = []
-    for folder in (os.path.join(project_root, conventional), configured):
+    names = (conventional,) if isinstance(conventional, str) else conventional
+    for folder in (*(os.path.join(project_root, name) for name in names), configured):
         if folder and os.path.isdir(folder) and os.path.realpath(folder) not in [os.path.realpath(f) for f in found]:
             found.append(folder)
     return found
@@ -241,8 +243,8 @@ def scan_manifest(project_root: str) -> dict[str, Any]:
     is a plot of its own, with the `.tex` of the same name in the analysis folder; the stored tables are those of the
     persistence folder. It is what `enb report` uses when no script declares any plot."""
     by_folder = {}
-    for bases, extension, kind in ((_scan_dirs(project_root, "plots", options.plot_dir), ".pdf", "figures"),
-                                   (_scan_dirs(project_root, "analysis", options.analysis_dir), ".tex", "tables")):
+    for bases, extension, kind in ((_scan_dirs(project_root, ("output", "plots"), options.plot_dir), ".pdf", "figures"),
+                                   (_scan_dirs(project_root, ("output", "analysis"), options.analysis_dir), ".tex", "tables")):
         for base in bases:
             for path in sorted(glob.glob(os.path.join(base, "**", "*" + extension), recursive=True)):
                 folder = os.path.dirname(os.path.relpath(path, base))

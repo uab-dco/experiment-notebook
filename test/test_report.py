@@ -97,7 +97,7 @@ class TestDefaultDocuments(ProjectTestCase):
         pdfs = re.findall(r"\\includegraphics\[[^\]]*\]\{([^}]*)\}", report)
         self.assertEqual(2, len(pdfs), pdfs)
         for reference in pdfs:
-            self.assertTrue(reference.startswith("../../plots/"), reference)
+            self.assertTrue(reference.startswith("../../output/"), reference)
             self.assertTrue(os.path.isfile(os.path.normpath(self.path("default_report", reference))), reference)
         self.assertEqual(pdfs, re.findall(r"\\includegraphics\[[^\]]*\]\{([^}]*)\}", slides))
         self.assertFalse([n for n in os.listdir(self.path("default_report")) if n.endswith(".pdf")])
@@ -171,7 +171,7 @@ class TestDefaultDocuments(ProjectTestCase):
         result = run_python(self.folder, self.stage_name, env=env)
         self.assertIn("[x] report/default_report/report.tex built (up to date)", result.stdout)
         # a figure that is newer than the PDF makes the document old
-        for base, _, names in os.walk(os.path.join(self.folder, "plots")):
+        for base, _, names in os.walk(os.path.join(self.folder, "output")):
             for name in names:
                 if name.endswith(".pdf"):
                     os.utime(os.path.join(base, name), (4102444800, 4102444800))  # year 2100
@@ -228,9 +228,9 @@ class TestUserDocuments(ProjectTestCase):
         self.assertIn("folder=mine", out)
         self.assertIn("datasets=[{'scenes': 2, 'masks': 2}]", out)
         self.assertEqual(2, out.count("figure="))
-        self.assertIn("figure=halves|../../plots/", out)
+        self.assertIn("figure=halves|../../output/", out)
         self.assertNotIn("|False", out)
-        self.assertEqual(2, out.count("table=../../analysis/"))
+        self.assertEqual(2, out.count("table=../../output/"))
         self.assertIn("data=T:4:", out)
         # Only the named folder is built: the defaults are not written
         self.assertFalse(os.path.exists(self.path("default_report")))

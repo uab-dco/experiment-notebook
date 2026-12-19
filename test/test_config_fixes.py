@@ -96,9 +96,9 @@ class TestIniPrecedence(unittest.TestCase):
         project = Project(self, ini=None, dirs=["bin"])
         code, r = project.run(names=self.NAMES + " project_root")
         self.assertEqual(code, 0, project.output)
-        self.assertEqual(r["plot_dir"], os.path.join("plots", "t"))
-        self.assertEqual(r["analysis_dir"], os.path.join("analysis", "t"))
-        self.assertEqual(r["persistence_dir"], "persistence")
+        self.assertEqual(r["plot_dir"], os.path.join("output", "t"))
+        self.assertEqual(r["analysis_dir"], os.path.join("output", "t"))
+        self.assertEqual(r["persistence_dir"], os.path.join("output", "persistence"))
         self.assertEqual(r["external_bin_base_dir"], os.path.join(project.dir, "bin"))
         self.assertEqual(r["project_root"], project.dir)
         self.assertEqual(r["extra_ini_paths"], [])
@@ -144,7 +144,7 @@ class TestIniPrecedence(unittest.TestCase):
         project = Project(self, ini=ini)
         code, r = project.run(names=self.NAMES + " project_root")
         self.assertEqual(code, 0, project.output)
-        self.assertEqual(r["plot_dir"], os.path.join("plots", "t"))
+        self.assertEqual(r["plot_dir"], os.path.join("output", "t"))
         self.assertTrue(os.path.isabs(r["base_tmp_dir"]))
         self.assertEqual(r["project_root"], project.dir)
 
@@ -243,14 +243,14 @@ class TestAbbreviationsAndTypos(unittest.TestCase):
         code, r = project.run("--plot", "--analysis", "b")
         self.assertEqual(code, 0, project.output)
         self.assertEqual((r["plot"], r["analysis"]), (True, "b"))
-        self.assertEqual(r["plot_dir"], os.path.join("plots", "t"))
-        self.assertEqual(r["analysis_dir"], os.path.join("analysis", "t"))
+        self.assertEqual(r["plot_dir"], os.path.join("output", "t"))
+        self.assertEqual(r["analysis_dir"], os.path.join("output", "t"))
 
     def test_enb_options_are_not_abbreviated(self):
         project = Project(self)
         code, r = project.run("--persistence_di", "elsewhere", "--qui", names="persistence_dir quick")
         self.assertEqual(code, 0, project.output)
-        self.assertEqual((r["persistence_dir"], r["quick"]), ("persistence", 0))
+        self.assertEqual((r["persistence_dir"], r["quick"]), (os.path.join("output", "persistence"), 0))
         # Aliases and full names still work
         code, r = project.run("--persistence_dir", "elsewhere", "-q", names="persistence_dir quick")
         self.assertEqual((code, r["persistence_dir"], r["quick"]), (0, "elsewhere", 1), project.output)
@@ -327,8 +327,8 @@ class TestSettingsPaths(unittest.TestCase):
         self.assertEqual(code, 0, project.output)
         out = r["settings"]["outputs"]
         self.assertEqual(out["plots"], os.path.join("somewhere", "figs"))
-        self.assertEqual(out["analysis"], os.path.join("analysis", "t"))
-        self.assertEqual(r["settings"]["persistence"]["folder"], "persistence")
+        self.assertEqual(out["analysis"], os.path.join("output", "t"))
+        self.assertEqual(r["settings"]["persistence"]["folder"], os.path.join("output", "persistence"))
 
     def test_absolute_path_inside_the_project(self):
         project = Project(self)

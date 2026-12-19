@@ -220,7 +220,7 @@ class TestRunningScripts(unittest.TestCase):
 
     def figures(self):
         found = []
-        for base, _, names in os.walk(os.path.join(self.folder, "plots")):
+        for base, _, names in os.walk(os.path.join(self.folder, "output")):
             found += [n for n in names if n.endswith(".png")]
         return sorted(found)
 
@@ -295,8 +295,8 @@ Never(dataset=data, persist=False).get_df()
         self.assertEqual(2, self.counter())  # computed once for the two files, then loaded
         with open(os.path.join(self.folder, "never.txt")) as file:
             self.assertEqual(4, len(file.read()))  # not stored: computed in both runs
-        self.assertTrue(os.path.isdir(os.path.join(self.folder, "persistence", "T.parquet")))
-        self.assertFalse(os.path.exists(os.path.join(self.folder, "persistence", "Never.parquet")))
+        self.assertTrue(os.path.isdir(os.path.join(self.folder, "output", "persistence", "T.parquet")))
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "output", "persistence", "Never.parquet")))
 
     def test_experiment_and_file_properties_take_the_dataset(self):
         text = """
@@ -454,16 +454,16 @@ open("count.txt", "w").write(str(len(data)))
         # The script already has a boxplot of these columns, with a baseline
         expected = ["boxplot_size_by_kind_baseline_scene", "boxplot_size_by_kind_where_size_lt_3500",
                     "boxplot_size_by_kind_where_size_lt_5000", "small"]
-        found = sorted(name[:-4] for name in os.listdir(os.path.join(self.folder, "plots", "script"))
+        found = sorted(name[:-4] for name in os.listdir(os.path.join(self.folder, "output", "script"))
                        if name.endswith(".png") and (name.startswith("boxplot_size") or name == "small.png"))
         self.assertEqual(expected, found)
-        tables = os.listdir(os.path.join(self.folder, "analysis", "script"))
+        tables = os.listdir(os.path.join(self.folder, "output", "script"))
         self.assertTrue(all(f"{name}.csv" in tables for name in expected), tables)
 
     def test_grid_in_a_script_and_in_check_mode(self):
         extra = ('analysis.plot(enb.analysis.Grid([[enb.analysis.Histogram("size", group_by="kind"),\n'
                  '    enb.analysis.Line("size", "half", group_by="kind", y_max=1000, where=lambda df: df)]]))')
-        figure = os.path.join("plots", "script", "grid_size_half_vs_size_by_kind.pdf")
+        figure = os.path.join("output", "script", "grid_size_half_vs_size_by_kind.pdf")
         result = run_script(self.folder, SCRIPT % ("", extra))
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
         self.assertTrue(os.path.exists(os.path.join(self.folder, figure)), self.figures())
