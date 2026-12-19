@@ -1647,15 +1647,15 @@ class TestStatisticsLine(unittest.TestCase):
 
     def test_it_writes_the_equation_with_a_and_b(self):
         plain = re.sub(r"\[[^\]]*\]", "", self.line(self.summary(1.2e9, 7.41), 100.0))
-        self.assertEqual("(≈  1.2GB+ 7.41w)+1 ", plain)  # +1: there is another kind of row
+        self.assertEqual("(≈  1.2GB+   7.41w)+1 ", plain)  # +1: there is another kind of row
 
     def test_without_a_model_yet_and_when_done(self):
-        self.assertEqual("(≈     0B+ 1.00w)   ", re.sub(r"\[[^\]]*\]", "", self.line([], 1.0)))  # the defaults
+        self.assertEqual("(≈     0B+   1.00w)   ", re.sub(r"\[[^\]]*\]", "", self.line([], 1.0)))  # the defaults
         self.assertIsNone(enb._console.progress.statistics_line(types.SimpleNamespace(stopped=True), 100))
 
     def test_a_flat_model_has_no_slope(self):
         plain = re.sub(r"\[[^\]]*\]", "", self.line([self.summary(1.2e9, 0, flat=True)[0]], 1.0))
-        self.assertEqual("(≈  1.2GB+    0w)   ", plain)
+        self.assertEqual("(≈  1.2GB+      0w)   ", plain)
 
     def test_the_model_is_in_the_title_of_the_ram_column_of_the_machines_from_v(self):
         self.addCleanup(setattr, enb.config.options, "verbose", enb.config.options.verbose)
@@ -1668,7 +1668,7 @@ class TestStatisticsLine(unittest.TestCase):
             self.assertNotIn("(", plain(node["header"](100)))
             enb.config.options.verbose = 1
             header = plain(node["header"](100))
-        self.assertIn("RAM (≈     0B+ 1.00w)", header)  # compact: no blanks around the signs, no dot
+        self.assertIn("RAM (≈     0B+   1.00w)", header)  # compact: no blanks around the signs, no dot
         self.assertNotIn("footer", node)  # it has no line of its own
         self.assertIn("Swap", header)
 

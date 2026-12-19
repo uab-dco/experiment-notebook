@@ -1787,7 +1787,7 @@ def _bytes_text(count: float) -> str:
 
 #: Width of the figures of the model in the title of the RAM column (A in bytes, B) and of the count of other kinds of row: the
 #: title is as wide whatever they are, so that it does not move
-MODEL_A_WIDTH, MODEL_B_WIDTH, MODEL_EXTRA_WIDTH = 7, 5, 3
+MODEL_A_WIDTH, MODEL_B_WIDTH, MODEL_EXTRA_WIDTH = 7, 7, 3
 #: What B multiplies, in the title of the RAM column
 MODEL_UNIT = "w"
 #: Width of the whole text of the model, `(≈A+B·w)` and the count of the other kinds, and of the title of the column with it
