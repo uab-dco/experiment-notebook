@@ -136,6 +136,20 @@ def is_minor_ray_message(pid: object, lines: Sequence[object]) -> bool:
         or (bool(text) and all(_MINOR_LEVEL.match(line) for line in text if line.strip()))
 
 
+def ray_message_lines(data: Mapping[str, Any]) -> list[str]:
+    """The lines that ray prints in the head for a message of a process (`data` as ray gets it: `lines`, `pid`, `ip`,
+    `localhost`, ...), without the `(task pid=123, ip=10.0.0.2)` prefix, its colors and the markers of its own log format:
+    only the message, and the node (`[10.0.0.2] `) if it was not computed in this machine."""
+    where = data.get("ip")
+    where = "" if not where or where == data.get("localhost") else f"[{where}] "
+    lines = []
+    for line in data.get("lines") or []:
+        line = re.sub(r"\x1b\[[0-9;]*m", "", str(line))
+        if line.strip():
+            lines.append(where + line.rstrip())
+    return lines
+
+
 def quiet_node_loss_messages() -> None:
     """In the head of a cluster of `enb run`, send the minor messages of ray (see `is_minor_ray_message`: a node that leaves,
     a row that is tried again, warnings and information of its processes) to the debug log: nodes come and go there, and the
@@ -154,7 +168,8 @@ def quiet_node_loss_messages() -> None:
             for line in lines:
                 logger.debug(f"({data.get('pid')}) {line}")
         else:
-            original(data, *args, **kwargs)
+            for line in ray_message_lines(data):
+                (logger.warn if data.get("is_err") else logger.message)(line)
 
     print_to_stdstream.enb_quiet = True
     ray_worker.print_to_stdstream = print_to_stdstream

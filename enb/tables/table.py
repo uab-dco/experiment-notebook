@@ -245,7 +245,8 @@ from enb._misc import get_defining_class_name
 from enb.tables.columns import ColumnProperties, clean_column_name, get_class_that_defined_method
 from enb.tables.keys import (Sample, _key_elements, _plain_key_value, get_canonical_key_path, get_canonical_path,
     indices_to_internal_loc, normalize_numpy_locs, unpack_index_value)
-from enb.tables._chunks import _FinishedRowSaver, _NodeRowCounter, _progress_activity, iter_chunks, resolve_chunking
+from enb.tables._chunks import (_FinishedRowSaver, _NodeRowCounter, _progress_activity, iter_chunks, note_cohort,
+                                resolve_chunking)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
@@ -1438,7 +1439,7 @@ class Table(metaclass=MetaTable):
                 chunk_iterator = iter(())
                 if progress_tracker:
                     progress_tracker.update_chunk_stored_rows(len(target_indices))
-                    progress_tracker.add_cohort_done((self._cohort_entries(target_indices) or {}).values())
+                    note_cohort(progress_tracker, "add_cohort_done", (self._cohort_entries(target_indices) or {}).values())
             own_progress = None
             if progress_tracker is None:
                 tracker_chunk_size = None if adaptive else (
@@ -1446,10 +1447,10 @@ class Table(metaclass=MetaTable):
                 own_progress = enb._console.reporting.create_progress(self, len(target_indices), tracker_chunk_size)
             if own_progress is not None:
                 with own_progress as tracker:
-                    tracker.set_cohort_rows(list((self._cohort_entries(target_indices) or {}).values()))
+                    note_cohort(tracker, "set_cohort_rows", list((self._cohort_entries(target_indices) or {}).values()))
                     if nothing_to_compute:
                         tracker.update_chunk_stored_rows(len(target_indices))
-                        tracker.add_cohort_done((self._cohort_entries(target_indices) or {}).values())
+                        note_cohort(tracker, "add_cohort_done", (self._cohort_entries(target_indices) or {}).values())
                     for chunk in chunk_iterator:
                         chunk_count += 1
                         tracker.start_chunk(len(chunk))
@@ -1472,7 +1473,7 @@ class Table(metaclass=MetaTable):
             else:
                 rows_before = 0
                 if progress_tracker:
-                    progress_tracker.set_cohort_rows(list((self._cohort_entries(target_indices) or {}).values()))
+                    note_cohort(progress_tracker, "set_cohort_rows", list((self._cohort_entries(target_indices) or {}).values()))
                 for chunk in chunk_iterator:
                     chunk_count += 1
                     if not negative_chunk_size:
@@ -1689,7 +1690,8 @@ class Table(metaclass=MetaTable):
             if computed_count < len(target_indices):  # the stored rows are done: their dataset entries are too
                 to_compute = {self._loc_of(index) for index in indices_to_compute} if computed_count else set()
                 entries = self._cohort_entries(target_indices)
-                progress_tracker.add_cohort_done(entry for loc, entry in (entries or {}).items() if loc not in to_compute)
+                note_cohort(progress_tracker, "add_cohort_done",
+                            [entry for loc, entry in (entries or {}).items() if loc not in to_compute])
 
         if fill_needed or overwrite:
             stored_locs = set(target_df.index)  # rows that are in persistence: storing them again replaces them

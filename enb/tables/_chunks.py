@@ -33,6 +33,14 @@ def _progress_activity(progress_tracker: TableProgress | Literal[False] | None, 
     return progress_tracker.activity(status, detail) if progress_tracker else contextlib.nullcontext()
 
 
+def note_cohort(tracker: object, method: str, entries: Iterable) -> None:
+    """Call the `method` ("add_cohort_done" or "set_cohort_rows") of the progress `tracker` with `entries`, unless the
+    tracker is not a TableProgress that has it (e.g., one that a table or a test replaces)."""
+    function = getattr(tracker, method, None)
+    if function is not None:
+        function(entries)
+
+
 class _FinishedRowSaver:
     """While the rows of a chunk are computed, stores every `period` seconds the ones that finished, so that a run
     that is stopped or killed loses at most the rows being computed and those that finished in the last period,
@@ -93,7 +101,7 @@ class _NodeRowCounter:
             node, seconds = enb.tables._ram_budget.row_origin(result)
             self.progress_tracker.add_computed_row(node, seconds, failed=isinstance(result, BaseException))
             if self.entries and not isinstance(result, BaseException):
-                self.progress_tracker.add_cohort_done([self.entries.get(result[self.index_column])])
+                note_cohort(self.progress_tracker, "add_cohort_done", [self.entries.get(result[self.index_column])])
 
 
 class AdaptiveChunker:

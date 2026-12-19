@@ -658,7 +658,9 @@ class TestRayMessages(unittest.TestCase):
         ray = types.ModuleType("ray")
         ray._private = private
         with mock.patch.dict(sys.modules, {"ray": ray, "ray._private": private, "ray._private.worker": worker}), \
-                mock.patch.object(ray_module.logger, "debug") as debug:
+                mock.patch.object(ray_module.logger, "debug") as debug, \
+                mock.patch.object(ray_module.logger, "message", lambda line: printed.append(line)), \
+                mock.patch.object(ray_module.logger, "warn", lambda line: printed.append(line)):
             ray_module.quiet_node_loss_messages()
             ray_module.quiet_node_loss_messages()
             for line in ("Task row failed. ... the node it was running on is dead or unavailable.",
@@ -676,6 +678,16 @@ class TestRayMessages(unittest.TestCase):
                           "ERROR: worker killed by the memory monitor", "WARNING: Fatal error in the object store",
                           "a row says: Raylet is terminated", "WARNING: printed by the code of a row"], printed)
         self.assertEqual(6, debug.call_count)
+
+
+class TestRayMessageLines(unittest.TestCase):
+    def test_messages_have_no_ray_prefix_or_colors_and_remote_ones_tell_the_node(self):
+        self.assertEqual(["\x1b[36mhello", "x"][1:] + ["hello"],
+                         ray_module.ray_message_lines(dict(lines=["x", "\x1b[36mhello\x1b[0m", " "], ip="1.1.1.1",
+                                                           localhost="1.1.1.1")))
+        self.assertEqual(["[10.0.0.2] a", "[10.0.0.2] b"],
+                         ray_module.ray_message_lines(dict(lines=["a", "b  "], ip="10.0.0.2", localhost="10.0.0.1")))
+        self.assertEqual([], ray_module.ray_message_lines(dict(lines=None)))
 
 
 class TestHeadWait(unittest.TestCase):
