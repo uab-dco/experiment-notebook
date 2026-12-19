@@ -179,6 +179,18 @@ class TestDisplayTitles(unittest.TestCase):
         self.assertEqual("Compression ratio", clean("compression_ratio"))
         self.assertEqual("Speed MB s", clean("speed_mb_s"))
         self.assertEqual("File size", clean("file_size"))
+        self.assertEqual("MS SSIM", clean("MS_ssim"))  # capitals that the user wrote are kept (not the unit `ms`)
+        self.assertEqual("ms per frame", clean("ms_per_frame"))
+
+    def test_units_and_acronyms_keep_their_case_in_the_middle_of_a_title(self):
+        import enb.analysis as A
+        for spec, expected in ((A.Scatter("kib_read", "seconds"), "Seconds vs KiB read"),
+                               (A.Scatter("hz", "gain"), "Gain vs Hz"),
+                               (A.Histogram("gain", group_by="mib_block"), "Gain, by MiB block"),
+                               (A.Scatter("psnr_db", "ratio"), "Ratio vs PSNR dB"),
+                               (A.Scatter("db_gain", "ratio"), "Ratio vs dB gain"),
+                               (A.Scatter("file_size", "ratio"), "Ratio vs file size")):
+            self.assertEqual(expected, spec.display_title(), repr(spec))
 
     def test_the_columns_of_the_experiments_have_labels(self):
         import enb

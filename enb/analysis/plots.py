@@ -672,8 +672,12 @@ class Grid(PlotSpec):
 # Titles for people
 
 def _lower_first(text: str) -> str:
-    """`text` with a lowercase first letter, unless it starts like an acronym (`PSNR`, `Psnr` stays `psnr`)."""
-    return text if len(text) > 1 and text[:2].isupper() else text[:1].lower() + text[1:]
+    """`text` with a lowercase first letter, unless its first word is an acronym or a unit (`PSNR`, `KiB`, `Hz`: a word of
+    :data:`enb.tables.DISPLAY_WORDS`, or one with a capital letter after the first one)."""
+    first = re.split(r"[\s,;:()\[\]/-]", text, maxsplit=1)[0]
+    if len(text) > 1 and text[:2].isupper() or first in enb.tables.columns.DISPLAY_WORDS.values() or first[1:] != first[1:].lower():
+        return text
+    return text[:1].lower() + text[1:]
 
 
 def _title_label(column_to_properties: Mapping[str, enb.tables.ColumnProperties] | None, column: object) -> str:
