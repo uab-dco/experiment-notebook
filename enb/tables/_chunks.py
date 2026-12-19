@@ -29,6 +29,10 @@ CHUNK_ROUNDS = 20
 #: others, so chunks are long (the table is deployed continuously, as far as the rows allow): only the rows that fit in
 #: MAX_ADAPTIVE_CHUNK_SIZE, or that the head can keep their results of, limit them
 CHUNK_SECONDS = 24 * 3600.0
+#: Rows of the first chunk of a computation: the rows are given to the workers as they free up, and stored every `save_period`
+#: seconds, so that, unless there are more than MAX_ADAPTIVE_CHUNK_SIZE, there is a single chunk and the workers do not wait
+#: for each other at its end (None: a probe of CHUNK_ROUNDS rows per worker, then the chunks follow the rate of rows)
+CONTINUOUS_FIRST_ROWS = 2 ** 17
 
 
 def _progress_activity(progress_tracker: TableProgress | Literal[False] | None, status: Status,
@@ -73,11 +77,17 @@ class _FinishedRowSaver:
                 self._seen[id(future)] = future
                 self.waiting.append(future)
         if self.waiting and self.clock() - self.last_store >= self.period:
-            results = enb.tables._failures.collect(self.waiting)
-            self.waiting = []
-            # Failed rows are reported when all the rows of the chunk are done
-            self.store_results([r for r in results if not isinstance(r, Exception)])
-            self.last_store = self.clock()
+            self.flush()
+
+    def flush(self) -> None:
+        """Store the waiting results now (e.g., because the computation is being interrupted: what finished is not lost)."""
+        if not self.waiting:
+            return
+        results = enb.tables._failures.collect(self.waiting)
+        self.waiting = []
+        # Failed rows are reported when all the rows of the chunk are done
+        self.store_results([r for r in results if not isinstance(r, Exception)])
+        self.last_store = self.clock()
 
 
 class _NodeRowCounter:
@@ -116,7 +126,8 @@ class AdaptiveChunker:
     Usage: for each chunk, call :meth:`next_chunk_size`, process that many rows, and call
     :meth:`chunk_done` with the number of rows actually processed.
 
-    - The first chunk is a probe of max(CHUNK_ROUNDS * workers, 16) rows.
+    - The first chunk has `first_rows` rows (all of them, if there are not more than MAX_ADAPTIVE_CHUNK_SIZE: the table is a
+      single chunk and the workers never wait for each other), or else it is a probe of max(CHUNK_ROUNDS * workers, 16) rows.
     - After each chunk, the rate (rows per second over the whole wall time of the chunk, including its
       checkpoint) is averaged with an exponential moving average (alpha 0.5), and the next size is
       round(rate * save_period), clamped to [CHUNK_ROUNDS * workers, MAX_ADAPTIVE_CHUNK_SIZE]. Finished rows are
@@ -132,11 +143,13 @@ class AdaptiveChunker:
     growth_limit = 4
     smoothing_alpha = 0.5
 
-    def __init__(self, save_period: float, workers: int, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self, save_period: float, workers: int, clock: Callable[[], float] = time.monotonic,
+                 first_rows: int | None = None) -> None:
         """
         :param save_period: target seconds per chunk
         :param workers: number of parallel workers
         :param clock: function returning the current time in seconds (monotonic)
+        :param first_rows: rows of the first chunk, or None for a probe of max(CHUNK_ROUNDS * workers, 16)
         """
         if save_period <= 0:
             raise ValueError(f"save_period must be positive, not {save_period}")
@@ -144,6 +157,7 @@ class AdaptiveChunker:
         self.workers = max(1, int(workers))
         self.clock = clock
         self.min_chunk = CHUNK_ROUNDS * self.workers
+        self.first_rows = first_rows
         self.max_chunk = MAX_ADAPTIVE_CHUNK_SIZE
         self.rate = None  # smoothed rows per second
         self.last_size = None
@@ -152,7 +166,7 @@ class AdaptiveChunker:
     def next_chunk_size(self) -> int:
         """Return the number of rows of the next chunk and start timing it."""
         if self.last_size is None:
-            size = max(self.min_chunk, self.probe_min_rows)
+            size = self.first_rows or max(self.min_chunk, self.probe_min_rows)
         else:
             if self.rate is None:
                 target = self.last_size * self.growth_limit
@@ -221,7 +235,8 @@ def iter_chunks(items: Sequence, fixed_size: int | None, adaptive: bool,
             yield items[start:start + size]
         return
     chunker = adaptive_chunker if adaptive_chunker is not None else AdaptiveChunker(
-        save_period=max(options.save_period, CHUNK_SECONDS), workers=get_default_workers())
+        save_period=max(options.save_period, CHUNK_SECONDS), workers=get_default_workers(),
+        first_rows=CONTINUOUS_FIRST_ROWS)
     position = 0
     while position < len(items):
         chunk = items[position:position + chunker.next_chunk_size()]

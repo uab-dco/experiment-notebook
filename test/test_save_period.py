@@ -21,7 +21,8 @@ def setUpModule():
     # These tests are about the sizes that follow `save_period`, with small tables: the defaults (long chunks of at least 20
     # rows per worker, see the end of this file) are replaced
     chunks = enb.tables._chunks
-    patches = [mock.patch.object(chunks, "CHUNK_ROUNDS", 4), mock.patch.object(chunks, "CHUNK_SECONDS", 0.0)]
+    patches = [mock.patch.object(chunks, "CHUNK_ROUNDS", 4), mock.patch.object(chunks, "CHUNK_SECONDS", 0.0),
+               mock.patch.object(chunks, "CONTINUOUS_FIRST_ROWS", None)]
     for patch in patches:
         patch.start()
     unittest.addModuleCleanup(lambda: [patch.stop() for patch in patches])
@@ -144,6 +145,15 @@ class TestContinuousChunks(unittest.TestCase):
             clock.now += 8 * 3600  # rows of 23 minutes: 960 rows with 48 workers
             chunker.chunk_done(960)
             self.assertEqual(2880, chunker.next_chunk_size())  # a day of rows at that rate
+
+
+    def test_by_default_a_table_is_a_single_chunk(self):
+        with mock.patch.object(enb.tables._chunks, "CONTINUOUS_FIRST_ROWS", 2 ** 17), \
+                mock.patch.object(enb.tables._chunks, "get_default_workers", lambda: 48):
+            chunks = list(enb.tables._chunks.iter_chunks(list(range(12288)), None, True))
+            self.assertEqual([12288], [len(chunk) for chunk in chunks])
+            chunker = enb.tables._chunks.AdaptiveChunker(save_period=3600, workers=4, first_rows=100)
+            self.assertEqual(100, chunker.next_chunk_size())
 
 
 class TestIterChunks(unittest.TestCase):
@@ -304,6 +314,23 @@ class TestAdaptiveTable(SavePeriodCase):
         table = SleepingTable(index="i", csv_support_path=os.path.join(self.tmp, f"{name}.csv"))
         table.chunk_sizes = [] if record else None
         return table
+
+    def test_the_rows_that_finished_are_stored_when_the_computation_is_interrupted(self):
+        # With a save period that never comes, stopping the run (Ctrl-C) still stores what finished
+        table = self.table("interrupted", record=False)
+        add = enb.tables._chunks._FinishedRowSaver.add
+
+        def interrupting(saver, completed):
+            add(saver, completed)
+            if len(saver._seen) >= 30:
+                raise KeyboardInterrupt
+
+        options.save_period = 10 ** 6
+        with mock.patch.object(enb.tables._chunks._FinishedRowSaver, "add", interrupting):
+            with self.assertRaises(KeyboardInterrupt):
+                table.get_df(target_indices=list(range(self.N)))
+        stored = self.table("interrupted", record=False).load_saved_df(columns=["square"])
+        self.assertGreaterEqual(len(stored), 30)
 
     def test_get_df_one_chunk_shows_loading_collecting_and_saving_activity(self):
         # get_df_one_chunk is expected to wrap its calls to _load_rows, parallel.get and _checkpoint in
