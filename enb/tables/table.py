@@ -2206,8 +2206,15 @@ class Table(metaclass=MetaTable):
                         enb.logger.warn(f"{len(lost)} row(s) of {self.__class__.__name__} were lost with the machine "
                                         "or process computing them: they are computed again.")
                     positions = lost
-        except KeyboardInterrupt:
-            enb.parallel.shutdown_pool()
+        except BaseException as interruption:
+            if isinstance(interruption, KeyboardInterrupt):
+                enb.parallel.shutdown_pool()
+            # What finished since the last periodic store is stored now: stopping a run (or a failure) loses no finished row
+            if saver is not None:
+                try:
+                    saver.flush()
+                except Exception as ex:  # pylint: disable=broad-except
+                    enb.logger.warn(f"The rows that finished could not be stored when stopping: {ex!r}")
             raise
         finally:
             enb.parallel._ray.clear_shared_puts()

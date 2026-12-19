@@ -3,6 +3,7 @@
 
 # Current development version v2.0.0-dev
 
+- **Fix (stopping a run):** the rows that finished since the last periodic store (every `save_period` seconds) are stored when a table is interrupted with Ctrl-C or fails, instead of being computed again in the next run
 - The RAM gate reserves for each row between its peak and the RAM that rows of its kind use on average (the peaks of the rows rarely coincide), and less of that difference after recent evictions (each counts for less as time passes), so that evictions do not cost more than the parallelism they add; the ratios are kept in the model that the nodes share and that survives restarts
 - The adaptive chunks are about a day of rows long (`CHUNK_SECONDS`) and have at least 20 rows per worker, so that the table is deployed continuously: the workers that wait for the last rows of a chunk are a small fraction of its time, and the rows are stored every `save_period` seconds within a chunk, whatever its size
 - With `-vv`, the box of the table has one more line with the statistics of the dispatch: for each machine, the rows that run and its CPUs, why fewer run (`mem N`: N rows wait for memory in its gate; `idle`: nothing waits, the rows were not given to it or a limit of CPUs holds it) and its RAM in use (and the most it may be), then the rows given to the workers that did not start (`queued`) and those not given yet (`unsubmitted`)

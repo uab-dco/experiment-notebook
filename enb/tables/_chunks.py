@@ -73,11 +73,17 @@ class _FinishedRowSaver:
                 self._seen[id(future)] = future
                 self.waiting.append(future)
         if self.waiting and self.clock() - self.last_store >= self.period:
-            results = enb.tables._failures.collect(self.waiting)
-            self.waiting = []
-            # Failed rows are reported when all the rows of the chunk are done
-            self.store_results([r for r in results if not isinstance(r, Exception)])
-            self.last_store = self.clock()
+            self.flush()
+
+    def flush(self) -> None:
+        """Store the waiting results now (e.g., because the computation is being interrupted: what finished is not lost)."""
+        if not self.waiting:
+            return
+        results = enb.tables._failures.collect(self.waiting)
+        self.waiting = []
+        # Failed rows are reported when all the rows of the chunk are done
+        self.store_results([r for r in results if not isinstance(r, Exception)])
+        self.last_store = self.clock()
 
 
 class _NodeRowCounter:

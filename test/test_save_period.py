@@ -305,6 +305,23 @@ class TestAdaptiveTable(SavePeriodCase):
         table.chunk_sizes = [] if record else None
         return table
 
+    def test_the_rows_that_finished_are_stored_when_the_computation_is_interrupted(self):
+        # With a save period that never comes, stopping the run (Ctrl-C) still stores what finished
+        table = self.table("interrupted", record=False)
+        add = enb.tables._chunks._FinishedRowSaver.add
+
+        def interrupting(saver, completed):
+            add(saver, completed)
+            if len(saver._seen) >= 30:
+                raise KeyboardInterrupt
+
+        options.save_period = 10 ** 6
+        with mock.patch.object(enb.tables._chunks._FinishedRowSaver, "add", interrupting):
+            with self.assertRaises(KeyboardInterrupt):
+                table.get_df(target_indices=list(range(self.N)))
+        stored = self.table("interrupted", record=False).load_saved_df(columns=["square"])
+        self.assertGreaterEqual(len(stored), 30)
+
     def test_get_df_one_chunk_shows_loading_collecting_and_saving_activity(self):
         # get_df_one_chunk is expected to wrap its calls to _load_rows, parallel.get and _checkpoint in
         # progress_tracker.activity("loading")/("collecting")/("saving"), in that order, so the jobs bar
