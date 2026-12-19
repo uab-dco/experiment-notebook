@@ -145,6 +145,10 @@ def problems(folder: str, plots: Sequence[Mapping[str, Any]]) -> list[tuple[str,
                                    f"`@{parsed.kind}`"))
             continue
         for plot in chosen:
+            if plot.get("by_position") and not keys.is_glob(parsed):
+                lines.append(("warning", f"{where}: {plot['key']} is told apart from other plots of the same kind and columns "
+                                         f"only by the order in which the script declares them: give the plot a `name=` so "
+                                         f"that this reference keeps choosing it"))
             try:
                 wanted = keys.select_variant(plot, plot.get("tables" if kind == "table" else "figures") or [], variant)
                 existing = keys.files_of(plot, kind, variant)

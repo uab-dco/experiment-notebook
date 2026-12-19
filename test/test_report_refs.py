@@ -327,6 +327,17 @@ class TestRobustness(unittest.TestCase):
         self.assertIn(r"\enb@fit{\input", generated)
         self.assertNotIn(r"\resizebox{\linewidth}{!}{\input", generated)
 
+    def test_a_reference_to_a_plot_told_apart_only_by_its_order_is_warned(self):
+        project = Project(self)
+        twin = dict(project.manifest["plots"][0], name=None)
+        project.manifest["plots"][0]["name"] = None
+        project.manifest["plots"].append(twin)
+        keys.assign_keys(project.manifest["plots"])
+        project.source("main.tex", "\\enbfigure{perf:scatter_a_vs_b_2}\n\\enbgallery{perf:scatter*}\n\\enbplot{perf:b_hist/b}\n")
+        found = refs.problems(project.folder, project.manifest["plots"])
+        self.assertEqual([("warning", "main.tex:1")], [(severity, text.split(": ")[0].split("/")[-1]) for severity, text in found])
+        self.assertIn("give the plot a `name=`", found[0][1])
+
     def test_the_files_found_on_disk_can_be_chosen_by_their_names(self):
         project = Project(self)
         plots = enb.reports.scan_manifest(project.root)["plots"]

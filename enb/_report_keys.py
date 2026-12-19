@@ -73,14 +73,21 @@ def plot_slug(plot: dict[str, Any]) -> str:
 
 def assign_keys(plots: Iterable[dict[str, Any]]) -> None:
     """Set `key` on each plot of the manifest: `<stage>:<name>` (see the module); the plots that would have the same key
-    get `_2`, `_3`... in their order. The `stage` of the plots (set by `collect_manifest`) is `plots` if it is missing."""
-    seen: dict[str, int] = {}
+    get `_2`, `_3`... in their order, and `by_position` set to True (their key changes if the script declares them in
+    another order: a `name=` makes it stable). The `stage` of the plots (set by `collect_manifest`) is `files` if it is missing."""
+    seen: dict[str, list] = {}
     for plot in plots:
         stage = slug(plot.get("stage") or DISK_STAGE)
         key = f"{stage}:{plot_slug(plot)}"
-        count = seen[key] = seen.get(key, 0) + 1
+        same = seen.setdefault(key, [])
+        same.append(plot)
         plot["stage"] = plot.get("stage") or DISK_STAGE
-        plot["key"] = key if count == 1 else f"{key}_{count}"
+        plot["key"] = key if len(same) == 1 else f"{key}_{len(same)}"
+        plot.pop("by_position", None)
+    for same in seen.values():
+        if len(same) > 1:
+            for plot in same:
+                plot["by_position"] = True
 
 
 @dataclasses.dataclass(frozen=True)
@@ -237,7 +244,9 @@ def listing_lines(plots: Sequence[dict[str, Any]], pattern: str | None = None) -
         if plot.get("group_by"):
             facts.append(f"by {plot['group_by']}")
         if variants_of(plot):
-            facts.append("variants: " + ", ".join(variants_of(plot)))
+            facts.append("(variants: " + ", ".join(variants_of(plot)) + ")")
+        if plot.get("by_position"):
+            facts.append("(told apart from another plot only by their order: give it a name=)")
         lines.append(f"{plot['key']:<{width}}  {' '.join(f for f in facts if f)}  "
                      f"[{have_figures}/{len(figures)} figures, {have_tables}/{len(tables)} tables]")
     return lines

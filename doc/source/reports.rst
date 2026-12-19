@@ -100,6 +100,10 @@ is ambiguous is an error that lists the candidates; a name with a ``*`` chooses 
 name of the figure file works too (``perf:scatter_ratio_vs_bpp`` for ``output/s2_performance/scatter_ratio_vs_bpp.pdf``: the
 file of a plot without ``name=`` has the columns as *y vs x*, its key in the order that you gave them).
 
+Two plots of a stage with the same kind and columns and no ``name=`` get the keys ``..._vs_ratio`` and ``..._vs_ratio_2`` in
+the order in which the script declares them, so moving them in the script changes what a reference shows: ``enb report list``
+marks those plots and ``enb report check`` warns about the references to them. Give them a ``name=``.
+
 Two more parts of a reference pick among things that look alike:
 
 - **The type of the plot.** When the same data is drawn in several ways (a ``Scatter`` and a ``Line`` of the same columns, without

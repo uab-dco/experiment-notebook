@@ -128,6 +128,19 @@ class TestVariantsAndTypes(unittest.TestCase):
         with self.assertRaises(keys.ReferenceError):
             keys.resolve("perf:scatter_time_vs_bpp", plots)
 
+    def test_plots_told_apart_only_by_their_order_are_marked(self):
+        plots = [dict(title="A", plot_type="Scatter", columns="a vs b", stage="perf", figures=[], tables=[]) for _ in range(2)]
+        plots.append(dict(title="C", name="c", plot_type="Scatter", columns="a vs b", stage="perf", figures=[], tables=[]))
+        keys.assign_keys(plots)
+        self.assertEqual(["perf:scatter_a_vs_b", "perf:scatter_a_vs_b_2", "perf:c"], [p["key"] for p in plots])
+        self.assertEqual([True, True, False], [bool(p.get("by_position")) for p in plots])
+        lines = keys.listing_lines(plots)
+        self.assertIn("give it a name=", lines[0])
+        self.assertNotIn("give it a name=", lines[2])
+        del plots[0]  # the script changed: the key of the plot that is left is its own again
+        keys.assign_keys(plots)
+        self.assertEqual([False, False], [bool(p.get("by_position")) for p in plots])
+
     def test_a_variant_is_parsed(self):
         ref = keys.parse_reference("perf:speeds/bpp_vs_time@table")
         self.assertEqual(("speeds", "bpp_vs_time", "table"), (ref.name, ref.variant, ref.kind))
