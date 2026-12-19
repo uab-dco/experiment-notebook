@@ -59,6 +59,12 @@ if TYPE_CHECKING:
 EVICT_FLOOR_FRACTION = 0.03
 #: Seconds between the debug messages of a row that waits, saying what it waits for
 WAIT_LOG_SECONDS = 60.0
+#: Bytes per second moved to or from the swap (in and out) above which the node is thrashing: no row starts then
+SWAP_ACTIVITY_LIMIT = 16 * 2 ** 20
+#: Seconds over which the swap activity is measured, and seconds that it must stay over the limit for the youngest row to
+#: be evicted: swapping slows all the rows (the disk is busy), so it is worth less than fewer rows
+SWAP_WINDOW_SECONDS = 6.0
+SWAP_EVICT_SECONDS = 20.0
 #: Seconds after an eviction without another one in the node, so that the memory that it frees is seen
 EVICT_COOLDOWN_SECONDS = 15.0
 #: A row that started less than this ago (seconds) may not have allocated its memory yet
@@ -183,6 +189,46 @@ def _node_memory() -> tuple[int, int]:
     meter = _ram_budget.MemoryMeter()
     total = meter.host_total if meter.cgroup_limit is None else min(meter.host_total, meter.cgroup_limit)
     return _ram_budget.available_ram_bytes(), total
+
+
+class _Swap:
+    """What this process saw of the traffic with the swap of the node (an attribute of a class, not of the module, because
+    workers may receive the module by value): `samples` are (time, bytes moved in and out so far), `since` is when the
+    traffic went over SWAP_ACTIVITY_LIMIT (None if it is not over it)."""
+    samples: list[tuple[float, float]] = []
+    since: float | None = None
+    lock = threading.Lock()
+
+
+def swap_activity(now: float | None = None) -> float | None:
+    """Bytes per second that the node moved to or from its swap over the last SWAP_WINDOW_SECONDS, or None if it has not been
+    watched for at least a few seconds. Call it often (the rows that wait and those that run do): it is cheap."""
+    import psutil  # pylint: disable=import-outside-toplevel
+    now = time.monotonic() if now is None else now
+    try:
+        swap = psutil.swap_memory()
+    except (OSError, RuntimeError):
+        return None
+    with _Swap.lock:
+        _Swap.samples = [(t, b) for t, b in _Swap.samples if now - t <= SWAP_WINDOW_SECONDS]
+        _Swap.samples.append((now, float(swap.sin + swap.sout)))
+        first, last = _Swap.samples[0], _Swap.samples[-1]
+        if last[0] - first[0] < 2.0:
+            _Swap.since = None  # not enough watched to say (the start, or a long time without looking)
+            return None
+        rate = max(0.0, (last[1] - first[1]) / (last[0] - first[0]))
+        if rate > SWAP_ACTIVITY_LIMIT:
+            _Swap.since = now if _Swap.since is None else _Swap.since
+        else:
+            _Swap.since = None
+        return rate
+
+
+def swapping_for(now: float | None = None) -> float:
+    """Seconds since the swap traffic of the node went over SWAP_ACTIVITY_LIMIT (0 if it is not over it)."""
+    swap_activity(now)
+    now = time.monotonic() if now is None else now
+    return 0.0 if _Swap.since is None else now - _Swap.since
 
 
 def _machine_headroom(floor: float) -> float:
@@ -488,6 +534,11 @@ class Ticket:
         if shm is not None and shm[0] < SHM_FLOOR_FRACTION * shm[1]:
             self.waiting_for = "the free space of /dev/shm is low"
             return "memory"
+        rate = swap_activity() if self.request.get("swap_stop", True) else None
+        if rate is not None and rate > SWAP_ACTIVITY_LIMIT:
+            self.waiting_for = (f"the node is swapping ({rate / 2 ** 20:.0f} MiB/s moved to or from the swap): more rows would "
+                                f"slow all of them")
+            return "memory"
         floor = self.request["floor"]
         # What the user changed while the stage runs (see enb.parallel._limits) for this node: at most that many rows run at
         # once, and the memory limit leaves free the rest of the RAM
@@ -551,7 +602,9 @@ class Ticket:
             # (down to what rows of its kind use on average) with `aggressiveness`, which evictions lower (see
             # `MemoryModel.effective_aggressiveness`). The margin of the estimates is for this row only: a running one
             # that reached what its kind needed has nothing more to take
-            aggressive = models[run].effective_aggressiveness(self.request.get("aggressiveness", 0.0))
+            chosen = live.get("aggressiveness")  # what the user chose while the stage runs, if anything
+            aggressive = models[run].effective_aggressiveness(
+                self.request.get("aggressiveness", 0.0) if chosen is None else chosen)
             reserve = lambda row, need: models[row["run"]].reserved(row["kind"], row["size"], need, aggressive)
             needed_here = reserve(self.request, needed)
             expected = needed_here + sum(max(0.0, reserve(row, need / _ram_budget.ESTIMATE_MARGIN) - row["peak"])
@@ -581,7 +634,8 @@ class Ticket:
         if not self.request.get("evict") or self.descriptor is None or os.getpid() != self.pid:
             return
         available, total = _node_memory()
-        if available >= EVICT_FLOOR_FRACTION * total:
+        thrashing = self.request.get("swap_stop", True) and swapping_for() >= SWAP_EVICT_SECONDS
+        if available >= EVICT_FLOOR_FRACTION * total and not thrashing:
             return
         with contextlib.suppress(OSError), _locked(self.folder):
             running = [(path, row) for path, state in _rows(self.folder) if state == _RUNNING
@@ -600,7 +654,9 @@ class Ticket:
                 return needed - chunk / _ram_budget.ESTIMATE_MARGIN
 
             over = [item for item in running if overage(item) > 0]
-            victim = max(over, key=overage) if over else max(running, key=lambda item: item[1]["started"])
+            youngest = max(running, key=lambda item: item[1]["started"])
+            # Swapping with RAM still available: too many rows run, and the one that lost the least work goes
+            victim = max(over, key=overage) if over and not thrashing else youngest
             if victim[0] != self.path:
                 return
             model = _load_model(self.folder, self.request["run"])
@@ -609,7 +665,8 @@ class Ticket:
             with open(cooldown, "w") as marker:
                 marker.write(str(time.time()))
         enb.logger.debug(f"The row of {self.request['kind']} is killed to free memory (available {available / 2 ** 30:.1f} "
-                         f"GB of {total / 2 ** 30:.1f}): it is computed again, planned for at least what it needed")
+                         f"GB of {total / 2 ** 30:.1f}" + (", and the node is swapping" if thrashing else "") +
+                         "): it is computed again, planned for at least what it needed")
         _terminate_row()
 
     def note_memory(self, peak: float) -> None:

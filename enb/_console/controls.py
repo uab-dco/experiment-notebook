@@ -44,18 +44,21 @@ def span_text(seconds: float) -> str:
 
 #: The keys of the controls, from F5 on: the CPU limit, the memory limit and the time that each character of the plots of the
 #: speed stands for (the screen writes them in its bottom border)
-CPU_KEY, MEMORY_KEY, SPEED_SCALE_KEY = "f5", "f6", "f7"
+CPU_KEY, MEMORY_KEY, SPEED_SCALE_KEY, AGGRESSIVENESS_KEY = "f5", "f6", "f7", "f8"
+#: How much the aggressiveness of the RAM gate changes with each key
+AGGRESSIVENESS_STEP = 0.1
 #: What stands for the plots in the bottom line (three bars of growing height)
 SCALE_ICON = "▁▃▅"
 
 
 def shortcuts() -> list[tuple[str, str]]:
     """The keys that change something while the run goes on, as (key, what it does), in the order that they are written."""
-    return [("F5", "CPU limit"), ("F6", "mem limit"), ("F7", f"{SCALE_ICON} {span_text(Controls.speed_span)}")]
+    return [("F5", "CPU limit"), ("F6", "mem limit"), ("F7", f"{SCALE_ICON} {span_text(Controls.speed_span)}"),
+            ("F8", "RAM packing")]
 
 
 class Editor:
-    """The limits editor, while it is open (`kind` is "cpu" or "memory"): `targets` are all the machines and then each machine,
+    """The limits editor, while it is open (`kind` is "cpu", "memory" or "aggressiveness"): `targets` are all the machines and then each machine,
     dicts with `name`, `node` (None for all of them), `maximum`, `current` (what applies now) and `value` (what is being
     chosen); `selected` is the position of the one that the keys change."""
     kind: str | None = None
@@ -77,8 +80,17 @@ def _memory_default() -> float:
         return 0.9
 
 
+def _aggressiveness_default() -> float:
+    """The aggressiveness of the RAM gate that applies when the user did not change it."""
+    try:
+        import enb.tables._ram_budget  # pylint: disable=import-outside-toplevel
+        return float(enb.tables._ram_budget.tuning.aggressiveness)
+    except Exception:  # pylint: disable=broad-except
+        return 0.0
+
+
 def open_editor(kind: str, machines: list[dict] | None = None) -> None:
-    """Open the editor of the `kind` ("cpu" or "memory") limit. `machines` are the dicts of the machines of the box (`name`,
+    """Open the editor of the `kind` ("cpu", "memory" or "aggressiveness") limit. `machines` are the dicts of the machines of the box (`name`,
     `cpus`, `total_cpus`, `max_cpus`, `usage`); by default, those that the box last drew.
 
     The most CPUs of a machine is what may run there whatever the limit (`max_cpus`: the processes of the local pool, or
@@ -107,6 +119,17 @@ def open_editor(kind: str, machines: list[dict] | None = None) -> None:
             chosen = own if own is not None else everywhere
             targets.append(dict(name=machine["name"], node=machine["name"], maximum=maximum,
                                 current=maximum if chosen is None else max(1, min(int(chosen), maximum))))
+    elif kind == "aggressiveness":
+        # How many rows the RAM gate of each machine packs: 0 reserves the whole peak of every row, 1 what they use on average
+        default = _aggressiveness_default()
+        everywhere = limits.get("aggressiveness")
+        targets.append(dict(name=limits.EVERYWHERE, node=None, maximum=1.0,
+                            current=default if everywhere is None else everywhere))
+        for machine in machines:
+            own = limits.get("aggressiveness", machine["name"])
+            chosen = own if own is not None else everywhere
+            targets.append(dict(name=machine["name"], node=machine["name"], maximum=1.0,
+                                current=default if chosen is None else chosen))
     else:
         everywhere = limits.get("memory")
         default = _memory_default()
@@ -164,6 +187,9 @@ def _step(target: dict, direction: int) -> None:
     import enb.parallel._limits as limits  # pylint: disable=import-outside-toplevel
     if Editor.kind == "cpu":
         target["value"] = int(min(target["maximum"], max(1, target["value"] + direction)))
+    elif Editor.kind == "aggressiveness":
+        target["value"] = round(min(1.0, max(0.0, round((target["value"] + direction * AGGRESSIVENESS_STEP) / AGGRESSIVENESS_STEP)
+                                             * AGGRESSIVENESS_STEP)), 4)
     elif not target["value"]:  # unlimited (a memory_limit of 0): the first step, either way, is the central default
         target["value"] = round(min(target["maximum"], limits.START_MEMORY), 4)
     elif direction > 0 and target["value"] >= target["maximum"] and not _memory_default():
@@ -174,9 +200,11 @@ def _step(target: dict, direction: int) -> None:
 
 
 def value_text(kind: str | None, value: float | int) -> str:
-    """The value of a limit as the editor writes it: a number of CPUs or a percentage of the RAM."""
+    """The value of a limit as the editor writes it: a number of CPUs, a percentage of the RAM, or the aggressiveness."""
     if kind == "cpu":
         return f"{int(value)} CPU" + ("s" if int(value) != 1 else "")
+    if kind == "aggressiveness":
+        return f"{value:.1f}"
     return f"{value:.0%}" if value else "unlimited"
 
 
@@ -193,6 +221,14 @@ def not_applied() -> str | None:
     return None
 
 
+def _ray_enabled() -> bool:
+    try:
+        import enb.parallel._ray  # pylint: disable=import-outside-toplevel
+        return bool(enb.parallel._ray.is_ray_enabled())
+    except Exception:  # pylint: disable=broad-except
+        return False
+
+
 def editor_lines(width: int, rows: int):
     """The `rows` rows (the first is the title) that the screen shows instead of the log while the editor is open:
     one per machine, the selected one marked, with the value that is being chosen, what applies now and the most that it
@@ -201,12 +237,15 @@ def editor_lines(width: int, rows: int):
     import rich.text  # pylint: disable=import-outside-toplevel
     kind, targets = Editor.kind, Editor.targets
     rows = max(1, rows)
-    what = "CPU limit" if kind == "cpu" else "Memory limit (RAM, then swap over 100%)"
+    what = {"cpu": "CPU limit", "aggressiveness": "RAM packing (0: reserve the peak of every row, 1: what they use on average)"
+            }.get(kind, "Memory limit (RAM, then swap over 100%)")
     visible = rows - 1
     title = rich.text.Text(no_wrap=True, overflow="ellipsis")
     title.append(what, style="bold")
     if not_applied():
         title.append(f"  ({not_applied()})", style="#ff9f1c")
+    elif kind == "aggressiveness" and not _ray_enabled():
+        title.append("  (it applies with ray, in the RAM gate of the nodes)", style="#ff9f1c")
     if len(targets) > visible:
         title.append(f"  {Editor.selected + 1}/{len(targets)}", style="#8a8a8a")
     for hint in ("↑↓ machine  ←→ change  Enter apply  Esc cancel", "Enter apply  Esc cancel"):
@@ -234,8 +273,8 @@ def editor_lines(width: int, rows: int):
 
 def handle_key(name: str) -> bool:
     """The key handler of the screen: True if it used the key."""
-    if name in (CPU_KEY, MEMORY_KEY):
-        kind = "cpu" if name == CPU_KEY else "memory"
+    if name in (CPU_KEY, MEMORY_KEY, AGGRESSIVENESS_KEY):
+        kind = {CPU_KEY: "cpu", MEMORY_KEY: "memory", AGGRESSIVENESS_KEY: "aggressiveness"}[name]
         if Editor.kind == kind:
             close_editor(False)
         else:

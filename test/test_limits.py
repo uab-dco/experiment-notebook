@@ -36,10 +36,11 @@ def cpu_limit(value):
 
 class LimitsCase(unittest.TestCase):
     def setUp(self):
-        saved = (limits.Limits.cpu, limits.Limits.memory, dict(limits.Limits.nodes))
+        saved = (limits.Limits.cpu, limits.Limits.memory, dict(limits.Limits.nodes), limits.Limits.aggressiveness)
         self.addCleanup(lambda: (setattr(limits.Limits, "cpu", saved[0]), setattr(limits.Limits, "memory", saved[1]),
+                                 setattr(limits.Limits, "aggressiveness", saved[3]),
                                  limits.Limits.nodes.clear(), limits.Limits.nodes.update(saved[2])))
-        limits.Limits.cpu, limits.Limits.memory = None, None
+        limits.Limits.cpu, limits.Limits.memory, limits.Limits.aggressiveness = None, None, None
         limits.Limits.nodes.clear()
 
 
@@ -72,9 +73,9 @@ class TestNodeFile(LimitsCase):
             with mock.patch.object(ram_gate, "gate_folder", lambda: folder):
                 limits._write_in_node("run-1", dict(cpu=2, memory=0.5))
             limits._Cache.read.clear()
-            self.assertEqual(dict(cpu=2, memory=0.5), limits.read_in_node(folder, "run-1"))
-            self.assertEqual(dict(cpu=None, memory=None), limits.read_in_node(folder, "run-2"))
-            self.assertEqual(dict(cpu=None, memory=None), limits.read_in_node(os.path.join(folder, "none"), "run-1"))
+            self.assertEqual(dict(cpu=2, memory=0.5, aggressiveness=None), limits.read_in_node(folder, "run-1"))
+            self.assertEqual(dict(cpu=None, memory=None, aggressiveness=None), limits.read_in_node(folder, "run-2"))
+            self.assertEqual(dict(cpu=None, memory=None, aggressiveness=None), limits.read_in_node(os.path.join(folder, "none"), "run-1"))
 
 
 class TestGate(GateCase):
@@ -147,6 +148,20 @@ class TestEditor(LimitsCase):
         self.assertFalse(controls.editing())
         self.assertEqual(6, limits.get("cpu"))
         self.assertEqual((7, None), (limits.get("cpu", "a"), limits.get("cpu", "b")))  # b was not changed
+
+    def test_the_aggressiveness_of_the_ram_gate_is_changed_in_steps_per_machine_with_f8(self):
+        with mock.patch("enb._console.settings.last_nodes", self.MACHINES):
+            self.press("f8")
+        self.assertEqual("aggressiveness", controls.Editor.kind)
+        self.assertEqual(["all machines", "a", "b"], [t["name"] for t in controls.Editor.targets])
+        self.assertEqual(0.0, controls.Editor.targets[0]["value"])  # the default is conservative
+        self.press("right", "right", "right", "down", "left", "down", "right", "right", "\r")
+        self.assertFalse(controls.editing())
+        self.assertEqual(0.3, limits.get("aggressiveness"))
+        self.assertEqual((None, 0.2), (limits.get("aggressiveness", "a"), limits.get("aggressiveness", "b")))  # a was not changed
+        self.assertEqual(dict(cpu=None, memory=None, aggressiveness=0.2), limits.node_limits("b"))
+        self.assertEqual("0.3", controls.value_text("aggressiveness", 0.3))
+        self.assertIn("F8", [key for key, _ in controls.shortcuts()])
 
     def test_escape_changes_nothing_and_the_editor_takes_all_the_keys(self):
         controls.open_editor("memory", self.MACHINES)

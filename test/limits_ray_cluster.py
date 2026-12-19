@@ -95,6 +95,7 @@ def main():
     cluster.wait_for_nodes()
     enb.config.options.ssh_cluster_csv_path = CSV
     enb.tables._ram_budget.tuning.ram_gate = True
+    enb.tables._ram_budget.tuning.swap_stop = False  # the machine of the test may be swapping for other reasons
     enb.config.options.persistence_dir = os.path.join(WORK, "persistence")
     ray.init(address=cluster.address, _node_ip_address=HEAD_IP, logging_level="ERROR",
              runtime_env=dict(env_vars=dict(ENB_CLUSTER_HEAD_IP=HEAD_IP, _needed_modules="[]",

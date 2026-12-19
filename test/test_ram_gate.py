@@ -51,8 +51,8 @@ def nothing_logged(case):
         call.assert_not_called()
 
 
-def request(kind="kind", size=0, floor=0.1, run="run", min_scale=1.0, percentile=100.0, evict=False):
-    return dict(floor=floor, kind=kind, size=size, run=run, min_scale=min_scale, percentile=percentile, evict=evict)
+def request(kind="kind", size=0, floor=0.1, run="run", min_scale=1.0, percentile=100.0, evict=False, **more):
+    return dict(floor=floor, kind=kind, size=size, run=run, min_scale=min_scale, percentile=percentile, evict=evict, **more)
 
 
 class GateCase(unittest.TestCase):
@@ -67,6 +67,13 @@ class GateCase(unittest.TestCase):
                                   ("_node_memory", lambda: (self.available, 16 * GB)),
                                   ("_shm_usage", lambda: self.shm),
                                   ("POLL_SECONDS", (0.01, 0.02))):
+            patch = mock.patch.object(ram_gate, name, replacement)
+            patch.start()
+            self.addCleanup(patch.stop)
+        # The swap of the node: not busy unless a test says so (`swap_rate` bytes/s; `swapping` seconds that it has been over the limit)
+        self.swap_rate, self.swapping = None, 0.0
+        for name, replacement in (("swap_activity", lambda now=None: self.swap_rate),
+                                  ("swapping_for", lambda now=None: self.swapping)):
             patch = mock.patch.object(ram_gate, name, replacement)
             patch.start()
             self.addCleanup(patch.stop)
@@ -308,17 +315,20 @@ class TestPercentile(GateCase):
 class TestInternalTuning(unittest.TestCase):
     def test_the_dispatch_is_tuned_inside_and_not_by_options(self):
         tuning = enb.tables._ram_budget.tuning
-        self.assertEqual((True, None, 50.0, True), (tuning.ram_gate, tuning.ram_gate_floor, tuning.ram_gate_percentile,
+        self.assertEqual((True, None, 90.0, True), (tuning.ram_gate, tuning.ram_gate_floor, tuning.ram_gate_percentile,
                                                     tuning.ram_gate_evict))
         for name in ("ram_gate", "ram_gate_floor", "ram_gate_percentile", "ram_gate_evict", "min_ram_scale",
                      "input_ram_scale"):
             self.assertFalse(hasattr(type(options), name), name)  # not options of the .ini files nor the command line
 
+    def test_the_defaults_are_conservative_and_the_user_may_change_the_aggressiveness_while_the_stage_runs(self):
+        self.assertEqual(0.0, enb.tables._ram_budget.tuning.aggressiveness)
+
     def test_the_requests_of_the_rows_carry_the_internal_values(self):
         table = enb.tables.Table(index="i")
         with mock.patch.object(ram_gate, "machine_floors", return_value={"192.0.2.1": 0.1}):
             [request] = table._ram_gate_requests([0])
-        self.assertEqual((50.0, True), (request["percentile"], request["evict"]))
+        self.assertEqual((90.0, True), (request["percentile"], request["evict"]))
 
 
 class TestWhyARowWaits(GateCase):
@@ -1072,6 +1082,90 @@ class TestProgress(unittest.TestCase):
         text = console.export_text()
         self.assertNotIn("waiting", text)
         self.assertNotIn("Jobs", text)
+
+
+class TestSwapping(GateCase):
+    """A node that moves data to and from its swap is slower with more rows: none starts, and the youngest goes."""
+
+    def test_no_row_starts_while_the_node_is_swapping(self):
+        self.assertIsNone(self.ticket(floor=0).try_admit())
+        second = self.ticket(floor=0)
+        self.swap_rate = 64 * 2 ** 20
+        self.assertEqual("memory", second.try_admit())
+        self.assertIn("swapping", second.waiting_for)
+        self.swap_rate = 1.0  # the swap is quiet again (what is stored in it does not matter)
+        self.assertIsNone(second.try_admit())
+
+    def test_the_request_can_turn_the_swap_stop_off(self):
+        self.assertIsNone(self.ticket(floor=0).try_admit())
+        second = self.ticket(floor=0, swap_stop=False)
+        self.swap_rate = 64 * 2 ** 20
+        self.assertIsNone(second.try_admit())
+
+    def test_the_youngest_row_is_killed_if_the_swap_is_busy_for_long_even_with_ram_available(self):
+        killed = []
+        with mock.patch.object(ram_gate, "_terminate_row", lambda: killed.append(True)):
+            tickets = []
+            for _ in range(3):
+                ticket = self.ticket(floor=0, evict=True)
+                self.assertIsNone(ticket.try_admit())
+                tickets.append(ticket)
+            for ticket in tickets:
+                ticket.note_memory(GB)
+            self.assertEqual([], killed)  # RAM is available and the swap is quiet
+            self.swapping = ram_gate.SWAP_EVICT_SECONDS - 1
+            for ticket in tickets:
+                ticket.note_memory(GB)
+            self.assertEqual([], killed)  # not for long enough yet
+            self.swapping = ram_gate.SWAP_EVICT_SECONDS
+            victims = []
+            for ticket in tickets:
+                before = len(killed)
+                ticket.note_memory(GB)
+                if len(killed) > before:
+                    victims.append(ticket)
+            self.assertEqual([tickets[-1]], victims)
+
+
+class TestLiveAggressiveness(GateCase):
+    def test_the_value_that_the_user_chose_replaces_the_one_of_the_request(self):
+        for chosen, expected in ((None, 0.0), (0.7, 0.7)):
+            seen = []
+            real = enb.tables._ram_budget.MemoryModel.effective_aggressiveness
+            self.learn(GB)
+            self.assertIsNone(self.ticket(floor=0.1).try_admit())
+            ticket = self.ticket(floor=0.1, aggressiveness=0.0) if False else self.ticket(floor=0.1)
+            ticket.request["aggressiveness"], ticket.request["live"] = 0.0, True
+            live = dict(cpu=None, memory=None, aggressiveness=chosen)
+            with mock.patch.object(enb.parallel._limits, "read_in_node", lambda folder, run: live), \
+                    mock.patch.object(enb.tables._ram_budget.MemoryModel, "effective_aggressiveness",
+                                      lambda model, value, now=None: seen.append(value) or real(model, value, now)):
+                ticket.try_admit()
+            self.assertEqual([expected], seen[:1], chosen)
+            ticket.release()
+
+
+class TestSwapActivity(unittest.TestCase):
+    def setUp(self):
+        ram_gate._Swap.samples, ram_gate._Swap.since = [], None
+        self.addCleanup(setattr, ram_gate._Swap, "samples", [])
+        self.addCleanup(setattr, ram_gate._Swap, "since", None)
+
+    def test_the_rate_needs_a_few_seconds_of_samples_and_the_time_over_the_limit_is_kept(self):
+        import collections
+        Swap = collections.namedtuple("Swap", "sin sout")
+        moved = [0]
+        with mock.patch("psutil.swap_memory", lambda: Swap(moved[0], 0)):
+            self.assertIsNone(ram_gate.swap_activity(100.0))  # the first sample says nothing
+            moved[0] = 10 * ram_gate.SWAP_ACTIVITY_LIMIT
+            self.assertIsNone(ram_gate.swap_activity(101.0))  # less than two seconds
+            moved[0] = 40 * ram_gate.SWAP_ACTIVITY_LIMIT
+            self.assertAlmostEqual(20 * ram_gate.SWAP_ACTIVITY_LIMIT, ram_gate.swap_activity(102.0))
+            self.assertAlmostEqual(0.0, ram_gate.swapping_for(102.0))
+            self.assertAlmostEqual(3.0, ram_gate.swapping_for(105.0), delta=0.5)
+            for t in (106.0, 120.0, 140.0):  # quiet from now on: the window forgets the old traffic
+                ram_gate.swap_activity(t)
+            self.assertEqual(0.0, ram_gate.swapping_for(150.0))
 
 
 if __name__ == '__main__':

@@ -2336,6 +2336,7 @@ class Table(metaclass=MetaTable):
         common = dict(floor=floor, run=run, live=live, percentile=enb.tables._ram_budget.tuning.ram_gate_percentile,
                       evict=enb.tables._ram_budget.tuning.ram_gate_evict,
                       aggressiveness=enb.tables._ram_budget.tuning.aggressiveness,
+                      swap_stop=enb.tables._ram_budget.tuning.swap_stop,
                       **(dict(machine_floors=machine_floors) if machine_floors else {}))
         requests = [dict(common, kind=f"{self.__class__.__name__}:{self.row_ram_key(index)}",
                          size=self.row_input_bytes(index), min_scale=self.min_ram_scale)

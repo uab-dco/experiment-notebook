@@ -35,11 +35,18 @@ START_MEMORY = 0.9
 EVERYWHERE = "all machines"
 
 
+#: The limits that the user can change while the stage runs
+KINDS = ("cpu", "memory", "aggressiveness")
+
+
 class Limits:
-    """The limits set while the stage runs: `cpu` (a number of CPUs) and `memory` (a fraction of the RAM) of all the machines,
-    and `nodes`, name -> dict with `cpu` and `memory`, of those that have their own. None means: the one of the options."""
+    """The limits set while the stage runs: `cpu` (a number of CPUs), `memory` (a fraction of the RAM) and `aggressiveness` (of
+    the RAM gate) of all the machines, and `nodes`, name -> dict with them, of those that have their own. None means: the one
+    of the options."""
     cpu: int | None = None
     memory: float | None = None
+    #: How much of the difference between the peak and the typical use of a row is left unreserved by the RAM gate, from 0 to 1
+    aggressiveness: float | None = None
     nodes: dict[str, dict[str, float | int | None]] = {}
     lock = threading.RLock()
     #: Increases with every change
@@ -47,7 +54,7 @@ class Limits:
 
 
 def get(kind: str, node: str | None = None) -> float | int | None:
-    """The limit of `kind` ("cpu" or "memory") set for `node` (its name), or for all the machines if `node` is None. None
+    """The limit of `kind` ("cpu", "memory" or "aggressiveness") set for `node` (its name), or for all the machines if `node` is None. None
     if there is none."""
     with Limits.lock:
         if node is None:
@@ -62,8 +69,8 @@ def effective(kind: str, node: str | None) -> float | int | None:
 
 
 def set_limit(kind: str, value: float | int | None, node: str | None = None) -> None:
-    """Set the limit of `kind` ("cpu" or "memory") of `node` (all the machines if None); None removes it."""
-    if kind not in ("cpu", "memory"):
+    """Set the limit of `kind` ("cpu", "memory" or "aggressiveness") of `node` (all the machines if None); None removes it."""
+    if kind not in KINDS:
         raise ValueError(f"Unknown limit {kind!r}")
     with Limits.lock:
         if node is None:
@@ -109,8 +116,8 @@ def local_memory_fraction() -> float | None:
 
 
 def node_limits(node: str) -> dict[str, float | int | None]:
-    """What applies to the machine `node`: a dict with `cpu` and `memory`."""
-    return dict(cpu=effective("cpu", node), memory=effective("memory", node))
+    """What applies to the machine `node`: a dict with `cpu`, `memory` and `aggressiveness`."""
+    return {kind: effective(kind, node) for kind in KINDS}
 
 
 class _Published:
@@ -128,7 +135,7 @@ WATCH_SECONDS = 5.0
 def any_set() -> bool:
     """True if the user set any limit (for all the machines or for one) in this run."""
     with Limits.lock:
-        return Limits.cpu is not None or Limits.memory is not None or any(
+        return Limits.cpu is not None or Limits.memory is not None or Limits.aggressiveness is not None or any(
             value is not None for limits in Limits.nodes.values() for value in limits.values())
 
 
@@ -214,8 +221,8 @@ class _Cache:
 
 
 def read_in_node(folder: str, run: str) -> dict[str, float | int | None]:
-    """In a node: the limits in the file of the gate `folder` for the rows of `run` (`cpu` and `memory`; None if there is
-    none)."""
+    """In a node: the limits in the file of the gate `folder` for the rows of `run` (`cpu`, `memory` and `aggressiveness`; None
+    if there is none)."""
     now = time.monotonic()
     cached = _Cache.read.get(folder)
     if cached is None or now - cached[0] > CACHE_SECONDS:
@@ -227,5 +234,5 @@ def read_in_node(folder: str, run: str) -> dict[str, float | int | None]:
         _Cache.read[folder] = cached = (now, data)
     data = cached[1]
     if data.get("run") != run:
-        return dict(cpu=None, memory=None)
-    return dict(cpu=data.get("cpu"), memory=data.get("memory"))
+        return {kind: None for kind in KINDS}
+    return {kind: data.get(kind) for kind in KINDS}

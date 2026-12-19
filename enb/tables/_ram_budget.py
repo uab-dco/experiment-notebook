@@ -91,17 +91,24 @@ class Tuning:
     ram_gate = True
     #: The fraction of the RAM that stays available, if it is not what the memory limit leaves free (None)
     ram_gate_floor = None
-    #: Once enough rows of a kind finished, a row is expected to need the median of their peaks, not the largest: the
-    #: memory limit is then reached, and eviction (below) is the safety net for the rows that need more
-    ram_gate_percentile = 50.0
+    #: Once enough rows of a kind finished, a row is expected to need this percentile of their peaks (100 is the largest): with
+    #: less, the memory limit is reached with more rows, and eviction (below) is the safety net for those that need more. The
+    #: default is conservative: rows that swap are slower than fewer rows that do not (it was 50 in 2.0.0-dev until 2026-12-19)
+    ram_gate_percentile = 90.0
     #: A row is killed, and computed again, if its node is about to run out of RAM (see enb.tables._ram_gate)
     ram_gate_evict = True
     #: The most (from 0 to 1) of the difference between the peak of a row and what rows of its kind use on average that is
     #: left unreserved: the peaks of the rows rarely coincide, so reserving less than the peak keeps more rows running, and
     #: the evictions (above) absorb the peaks that do. Each eviction lowers it for a while (see
-    #: `MemoryModel.effective_aggressiveness`), so that the evictions never cost more than the rows that they add. It is not
-    #: a control of the user: the gate finds its level
-    aggressiveness = 0.6
+    #: `MemoryModel.effective_aggressiveness`), so that the evictions never cost more than the rows that they add. 0 reserves the
+    #: whole peak of every row (conservative, the default since 2026-12-19: with 0.6 and many rows that started together, the
+    #: peaks coincided, the node swapped and the rows per hour fell to a fifth). The user can change it while the stage runs
+    #: (F8 in the live screen, per machine)
+    aggressiveness = 0.0
+    #: With ray, no row starts in a node that moves data to and from its swap at more than `_ram_gate.SWAP_ACTIVITY_LIMIT` bytes per
+    #: second, and the youngest row is killed if that lasts (swapping slows all the rows: rows per hour is what counts). Tests
+    #: that need rows to start whatever the machine does turn it off
+    swap_stop = True
     #: Lower bound of what a row needs, as a factor of its input, until rows of its kind finish (tables may set their own)
     min_ram_scale = 1.0
     #: The deprecated name of the `min_ram_scale` parameter of the tables, if it was set by the tests
