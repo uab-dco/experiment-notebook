@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Tests of the keys that choose the plots of a report (enb._report_keys)."""
+
+__author__ = "Miguel Hernández-Cabronero"
+__since__ = "2026/12/19"
+
+import os
+import tempfile
+import unittest
+
+from test_all import options  # pylint: disable=unused-import
+
+from enb import _report_keys as keys
+
+
+def plot(stage, number, name=None, analyzer="Scatter", columns="bpp vs ratio", group_by=None, figures=(), tables=()):
+    return dict(title=name or "t", name=name, analyzer=analyzer, columns=columns, group_by=group_by, stage=stage,
+                stage_number=number, figures=[dict(title="f", pdf=p) for p in figures],
+                tables=[dict(title="t", tex=p) for p in tables])
+
+
+class TestKeys(unittest.TestCase):
+    def plots(self):
+        plots = [plot("performance", "2", "ratio_vs_time"), plot("performance", "2", "Ratio by codec", "Histogram", "ratio",
+                                                                  "codec"),
+                 plot("performance", "2"), plot("performance", "2"), plot("tune", "1", "ratio_vs_time")]
+        keys.assign_keys(plots)
+        return plots
+
+    def test_the_stage_comes_from_the_name_of_the_script(self):
+        self.assertEqual(("2", "performance"), keys.stage_of_script("s2_performance.py"))
+        self.assertEqual(("4.10", "x_y"), keys.stage_of_script("/a/b/stage4.10_x_y.py"))
+        self.assertEqual(("", "other"), keys.stage_of_script("other.py"))
+
+    def test_the_key_is_the_stage_and_the_name_or_the_analyzer_and_columns(self):
+        found = [p["key"] for p in self.plots()]
+        self.assertEqual(["performance:ratio_vs_time", "performance:ratio_by_codec",
+                          "performance:scatter_bpp_vs_ratio", "performance:scatter_bpp_vs_ratio_2",
+                          "tune:ratio_vs_time"], found)
+
+    def test_plots_without_stage_are_in_files(self):
+        found = [dict(title="a", figures=[], tables=[])]
+        keys.assign_keys(found)
+        self.assertEqual("files:a", found[0]["key"])
+
+    def test_references_are_parsed(self):
+        ref = keys.parse_reference("perf:ratio[group=codec, columns=bpp]@table")
+        self.assertEqual(("perf", "ratio", {"group": "codec", "columns": "bpp"}, "table"),
+                         (ref.stage, ref.name, ref.filters, ref.kind))
+        self.assertIsNone(keys.parse_reference("ratio").stage)
+        for bad in ("", ":x", "a[b]", "a@pdf", "a:b:c"):
+            with self.assertRaises(keys.ReferenceError, msg=bad):
+                keys.parse_reference(bad)
+
+    def test_an_exact_name_a_unique_prefix_and_the_stage_prefix_choose_a_plot(self):
+        plots = self.plots()
+        for text in ("performance:ratio_vs_time", "perf:ratio_vs", "2:ratio_vs_time", "s2:ratio_vs_time",
+                     "performance:ratio_vs_time@table"):
+            self.assertEqual(["performance:ratio_vs_time"], [p["key"] for p in keys.resolve(text, plots)], text)
+        self.assertEqual(["tune:ratio_vs_time"], [p["key"] for p in keys.resolve("tune:ratio", plots)])
+
+    def test_an_ambiguous_prefix_lists_the_candidates_and_a_glob_takes_all(self):
+        plots = self.plots()
+        with self.assertRaises(keys.ReferenceError) as caught:
+            keys.resolve("ratio", plots)
+        self.assertIn("performance:ratio_vs_time", str(caught.exception))
+        self.assertIn("tune:ratio_vs_time", str(caught.exception))
+        self.assertEqual(4, len(keys.resolve("perf:*", plots)))
+        self.assertEqual(2, len(keys.resolve("*:ratio_vs_time", plots)))
+
+    def test_the_exact_name_wins_over_longer_names(self):
+        plots = [plot("a", "1", "ratio"), plot("a", "1", "ratio_by_codec")]
+        keys.assign_keys(plots)
+        self.assertEqual(["a:ratio"], [p["key"] for p in keys.resolve("a:ratio", plots)])
+
+    def test_filters_and_a_missing_plot(self):
+        plots = self.plots()
+        self.assertEqual(["performance:ratio_by_codec"],
+                         [p["key"] for p in keys.resolve("perf:*[group=codec]", plots)])
+        with self.assertRaises(keys.ReferenceError) as caught:
+            keys.resolve("perf:nothing", plots)
+        self.assertIn("available", str(caught.exception))
+
+    def test_files_and_listing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf, tex = os.path.join(tmp, "a.pdf"), os.path.join(tmp, "a.tex")
+            open(pdf, "w").close()
+            plots = [plot("s", "1", "one", figures=[pdf, pdf + "x"], tables=[tex])]
+            keys.assign_keys(plots)
+            self.assertEqual([pdf], keys.files_of(plots[0]))
+            self.assertEqual([], keys.files_of(plots[0], "table"))
+            line, = keys.listing_lines(plots)
+            self.assertTrue(line.startswith("s:one"))
+            self.assertIn("[1/2 figures, 0/1 tables]", line)
+            self.assertEqual([line], keys.listing_lines(plots, "s:*"))
+
+
+if __name__ == '__main__':
+    unittest.main()

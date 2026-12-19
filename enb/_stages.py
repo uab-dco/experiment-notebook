@@ -301,6 +301,12 @@ def report_manifest() -> dict[str, Any]:
     plots = []
     for analysis in [a for a in _registry["analyses"] if isinstance(a, Analysis)]:
         plots.extend(analysis.report_plots())
+    from enb import _report_keys  # pylint: disable=import-outside-toplevel
+    script = os.path.basename(sys.argv[0]) if sys.argv and sys.argv[0] else ""
+    number, stage = _report_keys.stage_of_script(script) if script else ("", "")
+    for plot in plots:  # the stage that declares them is part of the key that chooses them (see enb._report_keys)
+        plot["stage"], plot["stage_number"] = stage or None, number
+    _report_keys.assign_keys(plots)
     root = os.path.abspath(_project_folder())
     return dict(project=os.path.basename(root), project_root=root, date=datetime.date.today().isoformat(),
                 settings=enb.settings().as_dict(), tables=tables, plots=plots)

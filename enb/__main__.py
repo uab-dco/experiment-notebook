@@ -188,7 +188,8 @@ def _get_cli_parser() -> enb._cli.cli_help.HelpArgumentParser:
     cli_parser.report_parser.add_argument(
         "names", nargs="*", metavar="name",
         help="Reports to build: the folders report/<name>/ of the project. If none is given, default_report and "
-             "default_slides. enb never rewrites a folder that is not one of those two.")
+             "default_slides. enb never rewrites a folder that is not one of those two. `enb report list [reference]` "
+             "shows the keys (stage:name) of the plots that a report can include, e.g. `enb report list perf:*`.")
     cli_parser.report_parser.add_argument(
         "--no-pdf", action="store_true", dest="no_pdf",
         help="Write the LaTeX files (and run the build.py files) without compiling them to PDF.")
@@ -529,12 +530,33 @@ def csv_command(paths: list[str]) -> int:
     return status
 
 
+def report_list_command(patterns: list[str]) -> int:
+    """Run `enb report list [reference ...]`: print the key of every plot of the project (or those that the references
+    choose) with its analyzer, columns and how many of its figures and tables exist."""
+    from enb import _report_keys  # pylint: disable=import-outside-toplevel
+    import enb.reports  # pylint: disable=import-outside-toplevel
+    messages = []
+    manifest = enb.reports.collect_manifest(os.getcwd(), messages=messages)
+    for message in messages:
+        sys.stdout.write(f"enb report: {message}\n")
+    plots = manifest.get("plots") or []
+    try:
+        lines = [line for pattern in (patterns or [None]) for line in _report_keys.listing_lines(plots, pattern)]
+    except _report_keys.ReferenceError as error:
+        sys.stdout.write(f"enb report: {error}\n")
+        return 1
+    sys.stdout.write("\n".join(lines) + ("\n" if lines else "enb report: no plots are declared yet\n"))
+    return 0
+
+
 def report_command(names: list[str], compile_pdf: bool = True) -> int:
     """Run `enb report`: run the stage scripts in check mode to learn what they declared, build the reports `names`
     (the default ones if empty) and say what was done. Return the exit status."""
     import enb.reports  # pylint: disable=import-outside-toplevel
     project_root = os.getcwd()
     messages = []
+    if names and names[0] == "list":
+        return report_list_command(names[1:])
 
     def say(text: str) -> None:
         sys.stdout.write(f"enb report: {text}\n")  # not print: the logger would wrap long lines and split the paths

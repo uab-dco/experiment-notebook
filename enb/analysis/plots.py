@@ -1191,7 +1191,7 @@ class Analysis:
     def report_plots(self) -> list[dict[str, Any]]:
         """What each plot writes, as the data that `enb report` needs (absolute paths, whether they exist or not): a
         list, in the order of `plots`, of dicts with the `title` of the plot (its name, or the plot itself), its
-        `analyzer`, `columns` (a text), `group_by`, `folder`, its `figures` (one dict per figure, with its `title` and
+        `name` (None if it has none), `plot_type` (the class of the plot, e.g. `Scatter`), `analyzer`, `columns` (a text), `group_by`, `folder`, its `figures` (one dict per figure, with its `title` and
         `pdf`) and its `tables` (dicts with their `title` and the `tex` of an analysis table)."""
 
         def column_text(column: object) -> str:
@@ -1220,7 +1220,7 @@ class Analysis:
                     tables.append(dict(title=f"{title} (table)", tex=os.path.join(
                         os.path.abspath(analysis_dir), f"{stem}.tex")))
             group_by = spec.group_by if isinstance(spec.group_by, str) else ", ".join(spec.group_columns()) or None
-            plots.append(dict(title=title, analyzer=spec.analyzer_name or type(spec).__name__,
+            plots.append(dict(title=title, name=spec.name, plot_type=type(spec).__name__, analyzer=spec.analyzer_name or type(spec).__name__,
                               columns=", ".join(columns), group_by=group_by, folder=None, figures=figures,
                               tables=tables))
         return plots

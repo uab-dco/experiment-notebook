@@ -36,6 +36,7 @@ import tempfile
 import traceback
 
 import enb
+from enb import _report_keys
 from enb.config import options
 
 if TYPE_CHECKING:
@@ -82,13 +83,17 @@ class ReportTable:
 @dataclasses.dataclass
 class ReportPlot:
     """A plot of the experiment: its `title` (its name, if it has one), the `analyzer` that draws it, its `columns`,
-    its `group_by` column(s) and the `figures` and `tables` that it wrote."""
+    its `group_by` column(s), the `figures` and `tables` that it wrote, its `key` (`<stage>:<name>`, the short text that
+    chooses it, see :mod:`enb._report_keys`), the `stage` that declares it and its `name`, if it has one."""
     title: str
     analyzer: str | None
     columns: str
     group_by: str | None
     figures: list
     tables: list
+    key: str = ""
+    stage: str | None = None
+    name: str | None = None
 
 
 class ReportContext:
@@ -130,9 +135,17 @@ class ReportContext:
                     self.missing += 1
             if figures or tables:
                 self.plots.append(ReportPlot(plot["title"], plot.get("analyzer"), plot.get("columns", ""),
-                                             plot.get("group_by"), figures, tables))
+                                             plot.get("group_by"), figures, tables, key=plot.get("key", ""),
+                                             stage=plot.get("stage"), name=plot.get("name")))
+        self._manifest_plots = list(manifest.get("plots") or [])
         self.figures = [f for plot in self.plots for f in plot.figures]
         self.tables = [t for plot in self.plots for t in plot.tables]
+
+    def find(self, reference: str) -> list[ReportPlot]:
+        """The :class:`ReportPlot` chosen by a reference such as `performance:ratio`, `perf:*` or `perf:ratio[group=codec]`
+        (see :mod:`enb._report_keys`); :class:`enb._report_keys.ReferenceError` if none or several (for a name without `*`)."""
+        keys = {p["key"] for p in _report_keys.resolve(reference, self._manifest_plots)}
+        return [plot for plot in self.plots if plot.key in keys]
 
     def relpath(self, path: str) -> str:
         """`path` relative to the output folder of the report (with `/`, also on Windows)."""
@@ -232,6 +245,7 @@ def scan_manifest(project_root: str) -> dict[str, Any]:
                 title = os.path.basename(path)[:-len(extension)]
                 plot[kind].append(dict(title=title, pdf=path) if kind == "figures" else dict(title=title, tex=path))
     plots = list(by_folder.values())
+    _report_keys.assign_keys(plots)
     return dict(project=os.path.basename(os.path.abspath(project_root)), project_root=os.path.abspath(project_root),
                 date=datetime.date.today().isoformat(), settings={}, tables=_persisted_tables(project_root),
                 plots=plots)
@@ -248,8 +262,10 @@ def _merge_manifests(manifests: list[dict[str, Any]]) -> dict[str, Any]:
         for root, counts in ((other.get("settings") or {}).get("datasets") or {}).items():
             datasets.setdefault(root, counts)
         tables.update({t["name"]: t for t in other.get("tables", [])})
-        plots.update({tuple(f["pdf"] for f in p["figures"]) + (p["title"],): p for p in other.get("plots", [])})
+        for plot in other.get("plots", []):  # the stage that declares a plot first keeps it (the key of the plot)
+            plots.setdefault(tuple(f["pdf"] for f in plot["figures"]) + (plot["title"],), plot)
     merged["tables"], merged["plots"] = list(tables.values()), list(plots.values())
+    _report_keys.assign_keys(merged["plots"])
     return merged
 
 
