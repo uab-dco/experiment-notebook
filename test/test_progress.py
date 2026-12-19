@@ -1608,7 +1608,7 @@ class TestStatisticsLine(unittest.TestCase):
         self.assertNotIn(changed, later)
 
     def test_without_a_model_yet_and_when_done(self):
-        self.assertEqual("RAM scale ≈ ? + ?·x", re.sub(r"\[[^\]]*\]", "", self.line([], 1.0)))
+        self.assertEqual("RAM scale ≈ 0 B + 1.00·x", re.sub(r"\[[^\]]*\]", "", self.line([], 1.0)))  # the defaults
         self.assertIsNone(enb._console.progress.statistics_line(types.SimpleNamespace(stopped=True), 100))
 
     def test_a_flat_model_has_no_slope(self):
@@ -1627,7 +1627,7 @@ class TestStatisticsLine(unittest.TestCase):
             enb.config.options.verbose = 1
             footer = re.sub(r"\[[^\]]*\]", "", node["footer"](100))
         bars, header = plain(node["bars"](100)), plain(node["header"](100))
-        self.assertEqual("RAM scale ≈ ? + ?·x", footer.strip())
+        self.assertEqual("RAM scale ≈ 0 B + 1.00·x", footer.strip())
         middle = len(footer) - len(footer.lstrip()) + len(footer.strip()) / 2  # its center
         ram = header.index("RAM") + 1.5  # the center of the RAM column and the swap one (the swap is after it)
         swap = header.index("Swap") + 2

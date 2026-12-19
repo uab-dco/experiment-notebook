@@ -676,6 +676,11 @@ def _unshared_ram(excess: float, excess_squares: float, headroom: float) -> floa
     return max(0.0, min(excess - PEAKS_MARGIN * math.sqrt(max(0.0, excess_squares)), headroom))
 
 
+class LocalModel:
+    """The model of the last local dispatch (an attribute of a class, so that it is not part of what is sent to the workers)."""
+    current = None
+
+
 def dispatch_within_budget(starters: Sequence[Callable[[], Any]], sizes: Sequence[float], target: float,
                            keys: Sequence[Hashable] | None = None, min_scale: float = 1.0,
                            on_completed: Callable[[int], object] | None = None, poll_period: float = 0.05,
@@ -742,6 +747,7 @@ def dispatch_within_budget(starters: Sequence[Callable[[], Any]], sizes: Sequenc
     meter = meter if meter is not None else MemoryMeter()
     state = state if state is not None else {}
     model = state.setdefault("model", MemoryModel())
+    LocalModel.current = model  # what the screen shows of the model when the rows do not go through the gate of ray nodes
     floor_available = HOST_FLOOR_FRACTION * meter.host_total
     futures = [None] * count
     # position -> (future, expected peak RAM, True if started before its kind and size was measured, typical/peak)

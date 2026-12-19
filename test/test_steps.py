@@ -563,7 +563,7 @@ class TestSpinner(unittest.TestCase):
             console.print(boxes.step_rows(steps, expanded=True, scroll=live))
             console.print(boxes.step_rows(steps, scroll=live))
             console.print(boxes.stage_rows(found, live=live))
-        return [line.rstrip() for line in console.file.getvalue().splitlines()]
+        return [line.rstrip().lstrip(" ━─") for line in console.file.getvalue().splitlines()]  # without the padding and bar line
 
     def test_what_runs_has_the_dots_of_a_snake_that_turn_in_a_live_box_instead_of_an_empty_checkbox(self):
         first, second = self.marks(0.0, True), self.marks(0.1, True)
@@ -591,7 +591,7 @@ class TestScrolling(unittest.TestCase):
         with mock.patch.object(boxes._AlignedRows, "clock", staticmethod(lambda: now)):
             console = rich.console.Console(width=width, force_terminal=False, file=io.StringIO())
             console.print(boxes.stage_tree(found, now=0.0, scroll=scroll))
-        return [line.rstrip()[1:] for line in console.file.getvalue().splitlines()]  # without the mark: it turns
+        return [line.rstrip()[2:] for line in console.file.getvalue().splitlines()]  # without the blank and the mark: it turns
 
     def test_the_description_of_the_current_stage_scrolls_if_it_does_not_fit_and_the_others_do_not(self):
         first = self.lines(0.0)
@@ -603,7 +603,7 @@ class TestScrolling(unittest.TestCase):
         self.assertNotEqual(first[1], later[1])
         self.assertEqual(first[0], later[0])
         self.assertNotIn("…", later[1])
-        self.assertEqual(len(first[1]), len(later[1]))
+        self.assertLessEqual(abs(len(first[1]) - len(later[1])), 1)  # the scrolled text may end in a blank
 
     def test_it_repeats(self):
         length = len(self.LONG) + boxes._AlignedRows.SCROLL_GAP

@@ -1726,8 +1726,10 @@ def statistics_line(progress: TableProgress, width: int, now: float | None = Non
     import enb.tables._ram_gate  # pylint: disable=import-outside-toplevel
     models = enb.tables._ram_gate.model_summary()
     label = MODEL_STYLES["label"]
-    if not models:
-        return f"[{label}]RAM scale ≈[/] [{MODEL_STYLES['a']}]?[/] [{label}]+[/] [{MODEL_STYLES['b']}]?[/][{label}]·x[/]"
+    if not models:  # nothing measured yet: the defaults, which is what the rows are assumed to need
+        scale = getattr(progress, "ram_scale", None) or enb.tables._ram_budget.tuning.min_ram_scale
+        return (f"[{label}]RAM scale ≈[/] [{MODEL_STYLES['a']}]0 B[/] [{label}]+[/] "
+                f"[{MODEL_STYLES['b']}]{scale:.2f}[/][{label}]·x[/]")
     best = models[0]
     a = _model_part(f"{best['kind']}:a", _bytes_text(best["a"]), MODEL_STYLES["a"], now)
     b = _model_part(f"{best['kind']}:b", f"{best['b']:.2f}" if not best["flat"] else "0", MODEL_STYLES["b"], now)

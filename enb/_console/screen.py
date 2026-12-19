@@ -136,10 +136,10 @@ def current_stage_name() -> str:
 
 def shortcut_pieces(action: str, keys: Iterable[str]) -> list[tuple[str, str]]:
     """The (text, style) pieces that write a shortcut: `action` and then its keys, those with a name between square brackets
-    (`level [Ins] [Del]`; the arrows are written as they are). The same in all the places that show shortcuts."""
+    (`level [Ins]/[Del]`; the arrows are written as they are). The same in all the places that show shortcuts."""
     pieces = [(action, TIME_STYLE)]
-    for key in keys:
-        pieces.append((" ", ""))
+    for position, key in enumerate(keys):
+        pieces.append(("/" if position and key.isascii() else " ", TIME_STYLE if position and key.isascii() else ""))
         pieces.append((key if not key.isascii() else f"[{key}]", KEY_STYLE))
     return pieces
 

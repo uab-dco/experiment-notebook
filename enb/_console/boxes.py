@@ -42,7 +42,7 @@ import rich.text
 import enb
 from ..config import options
 from .settings import counts_text
-from .progress import COLUMN_LABEL_STYLE, ConsoleReporter, NODE_STATE_STYLES, _short_wait, format_duration
+from .progress import COLUMN_LABEL_STYLE, ConsoleReporter, NODE_STATE_STYLES, _short_wait, format_duration, labeled_bar
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -312,15 +312,22 @@ def _checkbox(state: str, label: str, seconds: float | None, detail: str | None,
     return text
 
 
-def _weighed(text: rich.text.Text, indent: int, fraction: float, style: str) -> rich.text.Text:
-    """`text` (after `indent` spaces) as a bar: the first `fraction` of its characters in `style`, bold, and the rest in the
-    dark shade of it (STAGE_PENDING_STYLE)."""
-    fraction = min(1.0, max(0.0, fraction))
+def _stage_mark(text: rich.text.Text, indent: int, fraction: float | None, style: str, fill_style: str) -> rich.text.Text:
+    """The checkbox and number of a row (`text`, after `indent` spaces), with a blank at each side. With a `fraction` they
+    are a small bar like the others of the screen: a line with the checkbox and the number over it, thick and in
+    `fill_style` for the first `fraction` of it, thin and gray for the rest (a stage that runs, or that is verified to be partly
+    stored). Else they are in `style`."""
     body = text.plain[indent:]
-    bold = int(fraction * len(body) + 0.5)  # half rounds up
     out = rich.text.Text(" " * indent, no_wrap=True)
-    out.append(body[:bold], style=f"bold {style}")
-    out.append(body[bold:], style=STAGE_PENDING_STYLE)
+    if fraction is None:
+        out.append(f" {body} ", style=style)
+        return out
+    width = len(body) + 2
+    filled = round(width * min(1.0, max(0.0, fraction)))
+    if 0 < fraction < 1:
+        filled = min(width - 1, max(1, filled))
+    markup = labeled_bar(ConsoleReporter, width, filled, body, fill_style)
+    out.append_text(rich.text.Text.from_markup(markup))
     return out
 
 
@@ -332,8 +339,8 @@ def _aligned(rows: Iterable[tuple], now: float | None, scroll: bool = False, by_
     (see :class:`_AlignedRows`) if it is longer than the room that it has. With `by_state`, the name and the detail have
     the style of the checkbox of their row (bright green only for the stage that runs; the group of that stage is bold),
     while the bar and the times keep theirs. With `bar_time`, the time of each row is written inside its bar (see
-    :func:`_stage_bar`), in a single column, instead of after it. With `weigh`, the checkbox and number of the row that
-    runs are in bold in proportion to what is done (the first characters), and the others have no bar."""
+    :func:`_stage_bar`), in a single column, instead of after it. With `weigh`, the checkbox and number of the stages have a blank at each side, and those of the stage that runs
+    and of the ones verified to be partly stored are a small bar (see `_stage_mark`); there is no other bar."""
     rows = list(rows)
     with_remaining = any(len(row) > 6 and row[6] for row in rows)
     with_bar = not weigh and (any(len(row) > 7 and row[7] is not None for row in rows)
@@ -350,9 +357,12 @@ def _aligned(rows: Iterable[tuple], now: float | None, scroll: bool = False, by_
             style = "bold"  # the group of the stage that runs: the stage itself is the bright one
         box = rich.text.Text(f"{' ' * indent}{_mark(state, scroll)} {label}", style=style,
                              no_wrap=True)
-        if weigh and state == "current" and fraction is not None and name is not None:
-            # the checkbox and the number of the stage that runs are its bar: bold in proportion to what is done
-            box = _weighed(box, indent, fraction, STAGE_STYLES["current"].replace("bold ", ""))
+        if weigh and name is not None:
+            # the checkbox and the number of a stage that runs, or that is partly verified as stored, are its bar
+            shown = fraction if fraction is not None and (state == "current" or (state == "scheduled" and 0 < fraction)) \
+                else None
+            box = _stage_mark(box, indent, shown, style, STAGE_STYLES["current"].replace("bold ", "")
+                              if state == "current" else STAGE_STYLES["done"])
         clock = rich.text.Text("" if bar_time else
                                f"{CLOCK} {format_duration(seconds):>{clock_width}}" if seconds is not None else "",
                                style=STAGE_TIME_STYLE, no_wrap=True)
