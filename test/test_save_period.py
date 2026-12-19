@@ -136,10 +136,9 @@ class TestAdaptiveChunker(unittest.TestCase):
 class TestContinuousChunks(unittest.TestCase):
     def test_by_default_chunks_are_long_and_have_many_rows_per_worker(self):
         chunks = enb.tables._chunks
-        with mock.patch.object(chunks, "CHUNK_ROUNDS", 20), mock.patch.object(chunks, "CHUNK_SECONDS", 24 * 3600.0), \
-                mock.patch.object(options, "save_period", 3600.0):
+        with mock.patch.object(chunks, "CHUNK_ROUNDS", 20), mock.patch.object(chunks, "CHUNK_SECONDS", 24 * 3600.0):
             clock = FakeClock()
-            chunker = chunks.AdaptiveChunker(save_period=max(options.save_period, chunks.CHUNK_SECONDS), workers=48,
+            chunker = chunks.AdaptiveChunker(save_period=max(3600.0, chunks.CHUNK_SECONDS), workers=48,
                                              clock=clock)
             self.assertEqual(960, chunker.next_chunk_size())  # 20 rows per worker, whatever the save period
             clock.now += 8 * 3600  # rows of 23 minutes: 960 rows with 48 workers
