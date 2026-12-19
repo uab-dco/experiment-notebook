@@ -102,9 +102,9 @@ class TestDisplayTitles(unittest.TestCase):
         import enb.analysis as A
         cases = [(A.Scatter("size", "half"), "Half vs size"),
                  (A.Scatter("size", "half", group_by="kind"), "Half vs size, by kind"),
-                 (A.Histogram("psnr_db"), "Psnr db"),
-                 (A.Boxplot("psnr_db", group_by="task_label"), "Psnr db, by task"),
-                 (A.Line("factor", "psnr_db", group_by=["cohort", "codec"]), "Psnr db vs factor, by cohort and codec"),
+                 (A.Histogram("psnr_db"), "PSNR dB"),
+                 (A.Boxplot("psnr_db", group_by="task_label"), "PSNR dB, by task"),
+                 (A.Line("factor", "psnr_db", group_by=["cohort", "codec"]), "PSNR dB vs factor, by cohort and codec"),
                  (A.Scatter("a", "b", group_by="cohort", facet_by="corpus_name"), "B vs a, by cohort, per corpus name")]
         for spec, expected in cases:
             self.assertEqual(expected, spec.display_title(), repr(spec))
@@ -117,6 +117,22 @@ class TestDisplayTitles(unittest.TestCase):
         properties = {"psnr_db": enb.tables.ColumnProperties("PSNR (dB)"), "bpp": enb.tables.ColumnProperties("Bits per pixel")}
         self.assertEqual("PSNR (dB) vs bits per pixel", A.Line("bpp", "psnr_db").display_title(properties))
         self.assertEqual("PSNR (dB), by codec", A.Histogram("psnr_db", group_by="codec").display_title(properties))
+
+    def test_acronyms_and_units_of_column_names_keep_their_case(self):
+        import enb
+        clean = enb.tables.clean_column_name
+        self.assertEqual("PSNR dB", clean("psnr_db"))
+        self.assertEqual("Mean MSE", clean("mean_mse"))
+        self.assertEqual("bpp", clean("bpp"))
+        self.assertEqual("Compression ratio", clean("compression_ratio"))
+        self.assertEqual("Speed MB s", clean("speed_mb_s"))
+        self.assertEqual("File size", clean("file_size"))
+
+    def test_the_columns_of_the_experiments_have_labels(self):
+        import enb
+        properties = enb.compression.GeneralLosslessExperiment.column_to_properties
+        for column, label in (("task_label", "Task"), ("task_apply_time", "Task time (s)"), ("family_label", "Family")):
+            self.assertEqual(label, properties[column].label)
 
     def test_a_grid_has_a_short_title(self):
         import enb.analysis as A

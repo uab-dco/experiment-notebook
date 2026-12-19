@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING
 from enb import _report_keys as keys
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from typing import Any
 
 #: Name of the folder (in `report/<name>/`) that enb writes and that you never edit
@@ -160,7 +160,7 @@ _STYLE = r"""% enb-generated: written by `enb report` in every build; do not edi
 %   \enbplot[opts]{ref}  \enbfigure[opts]{ref}  \enbtable{ref}  \enbtabular{ref}  \enbgallery[opts]{ref}  \enbframes[opts]{ref}
 %   \enboverview  \enbdatasets
 \makeatletter
-\providecommand{\enbroot}{../..}% path from the folder of the document to the project folder
+\providecommand{\enbroot}{@@ROOT@@}% path from the folder of the document to the project folder
 \RequirePackage{graphicx}
 \RequirePackage{booktabs}
 \newcommand{\enb@key}[1]{\edef\enb@k{\zap@space#1 \@empty}\edef\enb@k{enb@\detokenize\expandafter{\enb@k}}}
@@ -182,10 +182,11 @@ def _csname(reference: str) -> str:
 
 
 def latex_text(plots: Sequence[Mapping[str, Any]], references: Sequence[str], project_root: str, overview: str = "",
-               datasets: str = "") -> str:
+               datasets: str = "", root: str = "../..", path_of: Callable[[str], str] | None = None) -> str:
     """The text of `_generated/enbplots.tex` for the plots of the manifest and the (distinct) `references` that the sources make:
-    the macros and, for each reference, the figures and tables that it chooses (paths relative to the project folder)."""
-    lines = [_STYLE]
+    the macros and, for each reference, the figures and tables that it chooses (paths relative to the project folder).
+    `root` is the path from the document to the project folder; `path_of` changes the path of each file (see `enb report export`)."""
+    lines = [_STYLE.replace("@@ROOT@@", root)]
     for reference in sorted(set(references)):
         try:
             chosen = keys.resolve(reference, plots, allow_empty=True)
@@ -197,7 +198,8 @@ def latex_text(plots: Sequence[Mapping[str, Any]], references: Sequence[str], pr
                 for entry in plot.get(kind) or []:
                     path = entry[field]
                     if os.path.isfile(path):
-                        items.append(r"\enb@item{%s}{%s}{%s}" % (os.path.relpath(path, project_root).replace(os.sep, "/"),
+                        relative = os.path.relpath(path, project_root).replace(os.sep, "/")
+                        items.append(r"\enb@item{%s}{%s}{%s}" % (path_of(relative) if path_of else relative,
                                                                   latex_escape(entry.get("title") or plot["title"]),
                                                                   plot["key"].replace(":", "-")))
             lines.append(r"\expandafter\gdef\csname %s@%s\endcsname{%s}" % (_csname(reference), name, "".join(items)))

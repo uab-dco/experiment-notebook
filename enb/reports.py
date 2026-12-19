@@ -29,6 +29,7 @@ import glob
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -539,7 +540,7 @@ def _document_sources(folder: str) -> list[str]:
 
 
 #: Words of `enb report <word>` that are commands, not the names of reports
-RESERVED_NAMES = ("list", "check", "new", "kits", "docs")
+RESERVED_NAMES = ("list", "check", "new", "kits", "docs", "export")
 
 
 def normalize_name(name: str) -> str:
@@ -625,6 +626,68 @@ def check_reports(project_root: str, manifest: Mapping[str, Any], names: Iterabl
     if not lines:
         lines.append("no report of the project chooses plots (see `enb report list` for the keys that can be used)")
     return lines, ok
+
+
+#: Extensions of the files that a LaTeX build writes: they are not part of the sources that are exported
+_BUILD_EXTENSIONS = (".aux", ".log", ".out", ".toc", ".bbl", ".blg", ".bcf", ".run.xml", ".fls", ".fdb_latexmk", ".synctex.gz",
+                     ".nav", ".snm", ".vrb", ".pdf")
+#: Folder of the exported project that has the plots and tables of the experiment
+EXPORT_FILES_FOLDER = "files"
+
+
+def _safe_export_path(relative: str) -> str:
+    """The path `relative` (of a plot or table) with only the characters that LaTeX includes without trouble."""
+    return EXPORT_FILES_FOLDER + "/" + re.sub(r"[^A-Za-z0-9_./-]", "_", relative).lstrip("./")
+
+
+def export_report(name: str, project_root: str, manifest: Mapping[str, Any], output: str | None = None) -> tuple[str, list[str]]:
+    """Write a zip with the LaTeX report `report/<name>/` that can be uploaded as a project to Overleaf or similar services, or
+    sent to a coauthor: the sources of the report (without what a build writes) with the plots and tables that it chooses copied
+    into `files/` (`\\enbroot` is `files`), so that it compiles anywhere with a standard TeX distribution. Return the path of
+    the zip and what to tell the user. ValueError if the report is not a LaTeX report of the user."""
+    import zipfile  # pylint: disable=import-outside-toplevel
+    name = _normalize_name(name)
+    folder = os.path.join(project_root, REPORT_FOLDER, name)
+    if not os.path.isdir(folder):
+        raise ValueError(f"There is no report/{name}/ in this project")
+    sources = [path for path in _document_sources(folder) if path.endswith(".tex")]
+    if name in DEFAULT_MAIN_FILES or any(is_generated(os.path.join(folder, path)) for path in sources):
+        raise ValueError("Only the reports of your own can be exported: start one with `enb report new <kit> <name>`")
+    if not sources:
+        raise ValueError(f"report/{name}/ has no LaTeX document: only LaTeX reports can be uploaded to Overleaf")
+    messages, copies = [], {}
+    plots = list(manifest.get("plots") or [])
+
+    def path_of(relative: str) -> str:
+        copies[relative] = _safe_export_path(relative)
+        return copies[relative][len(EXPORT_FILES_FOLDER) + 1:]
+
+    generated = None
+    if _report_refs.uses_references(folder):
+        issues = _report_refs.problems(folder, plots)
+        errors = [text for severity, text in issues if severity == "error"]
+        if errors:
+            raise ValueError("The plots that the report chooses have errors, run `enb report check`:\n  " + "\n  ".join(errors))
+        messages += [text for severity, text in issues if severity == "warning"]
+        references = [f.reference for f in _report_refs.find_references(folder)]
+        generated = _report_refs.latex_text(plots, references, project_root, "", "", root=EXPORT_FILES_FOLDER, path_of=path_of)
+    target = output or os.path.join(project_root, REPORT_FOLDER, f"{name}-overleaf.zip")
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+        for current, folders, files in os.walk(folder):
+            folders[:] = sorted(d for d in folders if d != _report_refs.GENERATED_FOLDER and not d.startswith("."))
+            for file_name in sorted(files):
+                if file_name.endswith(_BUILD_EXTENSIONS) or file_name.startswith(".") and file_name != ".latexmkrc":
+                    continue
+                archive.write(os.path.join(current, file_name),
+                              os.path.relpath(os.path.join(current, file_name), folder).replace(os.sep, "/"))
+        if generated is not None:
+            archive.writestr(f"{_report_refs.GENERATED_FOLDER}/{_report_refs.LATEX_FILE}.tex", generated)
+        for relative, exported in sorted(copies.items()):
+            archive.write(os.path.join(project_root, relative), exported)
+    messages.insert(0, f"{len(copies)} plot or table file(s) of the experiment are inside, in {EXPORT_FILES_FOLDER}/; upload the zip "
+                       f"as a new project (Overleaf: New Project > Upload Project) and set {os.path.basename(sources[0])} as the "
+                       f"main document if it asks")
+    return target, messages
 
 
 def _build_one(name: str, project_root: str, manifest: Mapping[str, Any], compile_pdf: bool,

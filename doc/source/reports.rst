@@ -136,6 +136,19 @@ for instance your institution's templates with their logos; they hide a kit of e
 /path/to/folder <name>`` uses any template folder as a kit. ``report/<name>/report.ini`` remembers which kit it came from and
 how to build it.
 
+Sharing a LaTeX report (Overleaf)
+---------------------------------
+
+The reports that ``enb report new`` makes from the LaTeX kits (the papers for IEEE, ACM and Elsevier, and your own) can be
+uploaded as a project to Overleaf and similar services, or sent to coauthors, with ::
+
+    enb report export mypaper
+
+It writes ``report/mypaper-overleaf.zip``: the sources of the report (without the files that a build writes) and, in ``files/``,
+the plots and tables that your references choose, with names that LaTeX includes without trouble. ``\enbroot`` is ``files``
+there, so the document compiles with a standard TeX distribution anywhere, with no enb installed. In Overleaf, use *New Project*,
+*Upload Project*. Export again after running the experiment to update the figures. Markdown reports cannot be exported.
+
 Where LaTeX and pandoc run
 --------------------------
 

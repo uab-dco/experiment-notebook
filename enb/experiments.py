@@ -579,7 +579,7 @@ class Experiment(enb.tables.Table):
         property_dict.update(self.column_to_properties)
         return property_dict
 
-    @enb.tables.column_function(task_apply_time_column)
+    @enb.tables.column_function(task_apply_time_column, label="Task time (s)", plot_min=0)
     def set_task_apply_time(self, index: tuple[str, str], row: pd.Series) -> None:
         """Run the `task.apply()` method and store its process time.
         """
@@ -588,14 +588,14 @@ class Experiment(enb.tables.Table):
         task.apply(self, index, row)
         row[_column_name] = max(0.0, time.process_time() - time_before)
 
-    @enb.tables.column_function(task_name_column)
+    @enb.tables.column_function(task_name_column, label="Task name")
     def set_task_name(self, index: tuple[str, str], row: pd.Series) -> None:
         """Set the name of the task for this row.
         """
         _, task = self.index_to_path_task(index)
         row[_column_name] = task.name
 
-    @enb.tables.column_function(task_label_column)
+    @enb.tables.column_function(task_label_column, label="Task")
     def set_task_label(self, index: tuple[str, str], row: pd.Series) -> None:
         """Set the label of the task for this row.
         """
@@ -603,7 +603,7 @@ class Experiment(enb.tables.Table):
         row[_column_name] = task.label
 
     @enb.tables.column_function(
-        enb.tables.ColumnProperties("param_dict", has_dict_values=True))
+        enb.tables.ColumnProperties("param_dict", label="Task parameters", has_dict_values=True))
     def set_param_dict(self, index: tuple[str, str], row: pd.Series) -> None:
         """Store the task's param dict for easy reference and access to the
         param values.
@@ -611,7 +611,7 @@ class Experiment(enb.tables.Table):
         _, task = self.index_to_path_task(index)
         row[_column_name] = task.param_dict
 
-    @enb.tables.column_function("family_label")
+    @enb.tables.column_function("family_label", label="Family")
     def set_family_label(self, index: tuple[str, str], row: pd.Series) -> None:
         """Set the label of the family to which this row's task belong,
         or set it to self.no_family_label

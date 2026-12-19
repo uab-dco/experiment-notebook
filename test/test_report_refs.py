@@ -173,5 +173,44 @@ class TestReferences(unittest.TestCase):
         self.assertIn("No plot for the reference 'typo:ratio'", result.stdout)
 
 
+class TestExport(unittest.TestCase):
+    """`enb report export`: a zip of a LaTeX report with its plots inside, for Overleaf and coauthors."""
+
+    def test_the_zip_has_the_sources_and_the_chosen_files_with_safe_names(self):
+        import zipfile
+        project = Project(self)
+        project.source("main.tex", "\\documentclass{article}\n\\input{_generated/enbplots}\n\\begin{document}\n"
+                                   "\\enbfigure{performance:ratio_vs_time}\n\\end{document}\n")
+        project.source("references.bib", "")
+        project.source("main.aux", "x")
+        project.source("main.pdf", "x")
+        os.makedirs(os.path.join(project.folder, "sections"))
+        project.source("sections/a.tex", "text")
+        path, messages = enb.reports.export_report("mine", project.root, project.manifest)
+        self.assertEqual(os.path.join(project.root, "report", "mine-overleaf.zip"), path)
+        with zipfile.ZipFile(path) as archive:
+            names = set(archive.namelist())
+            generated = archive.read("_generated/enbplots.tex").decode()
+        self.assertEqual({"main.tex", "references.bib", "sections/a.tex", "_generated/enbplots.tex", "files/plots/ratio.pdf",
+                          "files/analysis/ratio.tex"},
+                         names)
+        self.assertIn(r"\providecommand{\enbroot}{files}", generated)
+        self.assertNotIn("..", generated.replace("../..", ""))
+        self.assertIn(r"\enb@item{plots/ratio.pdf}", generated)
+        self.assertTrue(any("2 plot or table" in message for message in messages))
+
+    def test_names_with_spaces_are_made_safe_and_wrong_reports_are_refused(self):
+        project = Project(self)
+        self.assertEqual("files/plots/Speed_vs_saving.pdf", enb.reports._safe_export_path("plots/Speed vs saving.pdf"))
+        with self.assertRaises(ValueError):
+            enb.reports.export_report("mine", project.root, project.manifest)  # no LaTeX document yet
+        with self.assertRaises(ValueError):
+            enb.reports.export_report("default_report", project.root, project.manifest)
+        project.source("main.tex", "\\documentclass{article}\n\\input{_generated/enbplots}\\begin{document}"
+                                   "\\enbfigure{nothing:here}\\end{document}\n")
+        with self.assertRaises(ValueError):
+            enb.reports.export_report("mine", project.root, project.manifest)  # a reference that matches nothing
+
+
 if __name__ == '__main__':
     unittest.main()
