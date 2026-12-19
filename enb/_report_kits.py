@@ -160,6 +160,12 @@ def new_report(kit: Kit, name: str, project_root: str, title: str | None = None,
     values = dict(title=title or os.path.basename(os.path.abspath(project_root)), subtitle=subtitle, authors=authors,
                   date=date or datetime.date.today().isoformat(), name=name)
     shutil.copytree(kit.folder, folder, ignore=shutil.ignore_patterns(KIT_FILE, "__pycache__", ".*"))
+    if kit.format == "latex":
+        with open(os.path.join(folder, ".gitignore"), "w", encoding="utf-8") as file:
+            file.write("# What LaTeX writes when it compiles; _generated/ is kept: it has the figures, so the folder compiles anywhere\n"
+                       + "".join(f"*{extension}\n" for extension in (".aux", ".log", ".out", ".toc", ".bbl", ".blg", ".bcf",
+                                                                    ".run.xml", ".fls", ".fdb_latexmk", ".synctex.gz", ".nav",
+                                                                    ".snm", ".vrb")))
     for base, _, files in os.walk(folder):
         for file_name in files:
             path = os.path.join(base, file_name)

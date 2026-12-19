@@ -43,6 +43,8 @@ if TYPE_CHECKING:
 
 #: Name of the folder (in `report/<name>/`) that enb writes and that you never edit
 GENERATED_FOLDER = "_generated"
+#: Folder, inside `_generated`, with copies of the plots and tables that the report chooses (so that the folder is self-contained)
+FILES_FOLDER = "files"
 #: Name (without extension) of the LaTeX file that defines the macros and what the references choose
 LATEX_FILE = "enbplots"
 #: Extensions of the sources that are read for references
@@ -217,11 +219,46 @@ def write_latex(folder: str, plots: Sequence[Mapping[str, Any]], project_root: s
     references = [f.reference for f in find_references(folder)]
     target = os.path.join(folder, GENERATED_FOLDER, LATEX_FILE + ".tex")
     os.makedirs(os.path.dirname(target), exist_ok=True)
-    text = latex_text(plots, references, project_root, overview, datasets)
+    copies = {}
+
+    def path_of(relative: str) -> str:
+        copies[relative] = safe_path(relative)
+        return copies[relative]
+
+    text = latex_text(plots, references, project_root, overview, datasets, root=f"{GENERATED_FOLDER}/{FILES_FOLDER}",
+                      path_of=path_of)
     if not os.path.isfile(target) or _read(target) != text:
         with open(target, "w", encoding="utf-8") as file:
             file.write(text)
+    _sync_files(os.path.join(folder, GENERATED_FOLDER, FILES_FOLDER),
+                {safe: os.path.join(project_root, relative) for relative, safe in copies.items()})
     return target
+
+
+def safe_path(relative: str) -> str:
+    """The path `relative` (of a plot or table, from the project folder) with only characters that LaTeX includes without trouble
+    and nothing outside its folder (`..` is `up`)."""
+    parts = ["up" if part == ".." else re.sub(r"[^A-Za-z0-9_.-]", "_", part) for part in relative.split("/") if part not in ("", ".")]
+    return "/".join(parts)
+
+
+def _sync_files(root: str, files: Mapping[str, str]) -> None:
+    """Make the folder `root` have exactly the files `files` (path inside it -> source file): the report folder is then
+    self-contained, ready to be uploaded to Overleaf or synchronized with it, and it is updated when the experiment is run again."""
+    import filecmp  # pylint: disable=import-outside-toplevel
+    import shutil  # pylint: disable=import-outside-toplevel
+    for inside, source in files.items():
+        destination = os.path.join(root, inside)
+        if not os.path.isfile(destination) or not filecmp.cmp(source, destination, shallow=False):
+            os.makedirs(os.path.dirname(destination), exist_ok=True)
+            shutil.copyfile(source, destination)
+    for current, folders, names in os.walk(root, topdown=False):
+        for name in names:
+            path = os.path.join(current, name)
+            if os.path.relpath(path, root).replace(os.sep, "/") not in files:
+                os.remove(path)
+        if current != root and not os.listdir(current):
+            os.rmdir(current)
 
 
 # ---------------------------------------------------------------------------------------------------------------

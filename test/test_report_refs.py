@@ -56,6 +56,11 @@ class Project:
         with open(path, "w", encoding="utf-8") as file:
             file.write(text or "")
 
+    @staticmethod
+    def read(path):
+        with open(path, encoding="utf-8") as file:
+            return file.read()
+
     def source(self, name, text):
         self.write(os.path.join(self.folder, name), text)
 
@@ -173,43 +178,55 @@ class TestReferences(unittest.TestCase):
         self.assertIn("No plot for the reference 'typo:ratio'", result.stdout)
 
 
-class TestExport(unittest.TestCase):
-    """`enb report export`: a zip of a LaTeX report with its plots inside, for Overleaf and coauthors."""
+class TestSelfContainedFolder(unittest.TestCase):
+    """The folder of a LaTeX report has what it includes (inside `_generated/files`): it compiles when it is copied anywhere,
+    e.g., uploaded to Overleaf or synchronized with it, and enb keeps it up to date."""
 
-    def test_the_zip_has_the_sources_and_the_chosen_files_with_safe_names(self):
-        import zipfile
-        project = Project(self)
-        project.source("main.tex", "\\documentclass{article}\n\\input{_generated/enbplots}\n\\begin{document}\n"
-                                   "\\enbfigure{performance:ratio_vs_time}\n\\end{document}\n")
-        project.source("references.bib", "")
-        project.source("main.aux", "x")
-        project.source("main.pdf", "x")
-        os.makedirs(os.path.join(project.folder, "sections"))
-        project.source("sections/a.tex", "text")
-        path, messages = enb.reports.export_report("mine", project.root, project.manifest)
-        self.assertEqual(os.path.join(project.root, "report", "mine-overleaf.zip"), path)
-        with zipfile.ZipFile(path) as archive:
-            names = set(archive.namelist())
-            generated = archive.read("_generated/enbplots.tex").decode()
-        self.assertEqual({"main.tex", "references.bib", "sections/a.tex", "_generated/enbplots.tex", "files/plots/ratio.pdf",
-                          "files/analysis/ratio.tex"},
-                         names)
-        self.assertIn(r"\providecommand{\enbroot}{files}", generated)
-        self.assertNotIn("..", generated.replace("../..", ""))
-        self.assertIn(r"\enb@item{plots/ratio.pdf}", generated)
-        self.assertTrue(any("2 plot or table" in message for message in messages))
+    def build(self, project):
+        result, = enb.reports.build_report("mine", manifest=project.manifest, project_root=project.root, compile_pdf=False)
+        return result
 
-    def test_names_with_spaces_are_made_safe_and_wrong_reports_are_refused(self):
+    def test_the_chosen_files_are_copied_inside_the_folder_and_updated(self):
         project = Project(self)
-        self.assertEqual("files/plots/Speed_vs_saving.pdf", enb.reports._safe_export_path("plots/Speed vs saving.pdf"))
-        with self.assertRaises(ValueError):
-            enb.reports.export_report("mine", project.root, project.manifest)  # no LaTeX document yet
-        with self.assertRaises(ValueError):
-            enb.reports.export_report("default_report", project.root, project.manifest)
-        project.source("main.tex", "\\documentclass{article}\n\\input{_generated/enbplots}\\begin{document}"
-                                   "\\enbfigure{nothing:here}\\end{document}\n")
-        with self.assertRaises(ValueError):
-            enb.reports.export_report("mine", project.root, project.manifest)  # a reference that matches nothing
+        project.source("main.tex", "\\documentclass{article}\\input{_generated/enbplots}\\begin{document}"
+                                   "\\enbfigure{performance:ratio_vs_time}\\end{document}\n")
+        self.build(project)
+        files = os.path.join(project.folder, "_generated", "files")
+        generated = project.read(os.path.join(project.folder, "_generated", "enbplots.tex"))
+        self.assertIn(r"\providecommand{\enbroot}{_generated/files}", generated)
+        self.assertNotIn("..", generated)
+        copied = os.path.join(files, "plots", "ratio.pdf")
+        self.assertTrue(os.path.isfile(copied))
+        self.assertTrue(os.path.isfile(os.path.join(files, "analysis", "ratio.tex")))
+        # The experiment is run again: the copy follows it; a file that is not chosen any more is removed
+        project.write(project.pdf, "new content")
+        project.source("main.tex", "\\documentclass{article}\\input{_generated/enbplots}\\begin{document}"
+                                   "\\enbfigure{performance:b_hist@figure}\\end{document}\n")
+        self.build(project)
+        self.assertFalse(os.path.exists(copied))
+        self.assertTrue(os.path.isfile(os.path.join(files, "plots", "b.pdf")))
+        project.source("main.tex", "\\documentclass{article}\\input{_generated/enbplots}\\begin{document}"
+                                   "\\enbfigure{performance:ratio_vs_time@figure}\\end{document}\n")
+        self.build(project)
+        self.assertEqual("new content", project.read(copied))
+
+    def test_paths_are_safe_for_latex_and_stay_inside_the_folder(self):
+        self.assertEqual("plots/Speed_vs_saving.pdf", refs.safe_path("plots/Speed vs saving.pdf"))
+        self.assertEqual("up/up/plots/a.pdf", refs.safe_path("../../plots/./a.pdf"))
+
+    @unittest.skipUnless(HAS_LATEX, "needs LaTeX")
+    def test_the_folder_compiles_when_copied_to_another_place_without_the_project(self):
+        project = Project(self)
+        project.source("main.tex", "\\documentclass{article}\\usepackage{graphicx}\\input{_generated/enbplots}\\begin{document}"
+                                   "\\enbfigure{performance:ratio_vs_time@figure}\\end{document}\n")
+        self.build(project)
+        with tempfile.TemporaryDirectory() as elsewhere:
+            copy = os.path.join(elsewhere, "uploaded")
+            shutil.copytree(project.folder, copy)
+            done = subprocess.run(["pdflatex", "-interaction=nonstopmode", "main.tex"], cwd=copy, capture_output=True, text=True,
+                                  check=False)
+            self.assertEqual(0, done.returncode, done.stdout[-800:])
+            self.assertTrue(os.path.isfile(os.path.join(copy, "main.pdf")))
 
 
 if __name__ == '__main__':

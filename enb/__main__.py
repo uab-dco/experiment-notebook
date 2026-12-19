@@ -190,7 +190,7 @@ def _get_cli_parser() -> enb._cli.cli_help.HelpArgumentParser:
         help="Reports to build: the folders report/<name>/ of the project. If none is given, default_report and "
              "default_slides. enb never rewrites a folder that is not one of those two. `enb report list [reference]` "
              "shows the keys (stage:name) of the plots that a report can include, e.g. `enb report list perf:*`; `enb report check` verifies that the plots chosen in your sources exist; `enb report kits` lists the templates and "
-             "`enb report new <kit> <name>` starts a report from one; `enb report export <name>` makes a zip of a LaTeX report that can be uploaded to Overleaf; `enb report docs [build|remove]` manages the container "
+             "`enb report new <kit> <name>` starts a report from one; `enb report docs [build|remove]` manages the container "
              "that builds the documents.")
     cli_parser.report_parser.add_argument("--title", default=None, help="With `enb report new`: the title of the document.")
     cli_parser.report_parser.add_argument("--subtitle", default="", help="With `enb report new`: its subtitle.")
@@ -610,26 +610,6 @@ def report_tools_command(command: str, arguments: list[str], title: str | None, 
     return 1
 
 
-def report_export_command(arguments: list[str]) -> int:
-    """Run `enb report export <name> [file.zip]`: a zip of a LaTeX report of the project that can be uploaded to Overleaf."""
-    import enb.reports  # pylint: disable=import-outside-toplevel
-    if not 1 <= len(arguments) <= 2:
-        sys.stdout.write("enb report: usage: enb report export <name> [file.zip]  (a report that `enb report new` made)\n")
-        return 1
-    project_root = os.getcwd()
-    messages = []
-    manifest = enb.reports.collect_manifest(project_root, messages=messages)
-    try:
-        path, notes = enb.reports.export_report(arguments[0], project_root, manifest,
-                                                os.path.abspath(arguments[1]) if len(arguments) > 1 else None)
-    except ValueError as error:
-        sys.stdout.write(f"enb report: {error}\n")
-        return 1
-    sys.stdout.write("".join(f"enb report: {line}\n" for line in messages + notes))
-    sys.stdout.write(f"enb report: wrote {os.path.relpath(path)}\n")
-    return 0
-
-
 def report_check_command(names: list[str]) -> int:
     """Run `enb report check [name ...]`: check that every plot that the sources of the reports choose exists, without
     building anything. Return 0 if there is no error (missing files are only warnings)."""
@@ -653,8 +633,6 @@ def report_command(names: list[str], compile_pdf: bool = True, tools: str = "aut
         return report_list_command(names[1:])
     if names and names[0] == "check":
         return report_check_command(names[1:])
-    if names and names[0] == "export":
-        return report_export_command(names[1:])
     if names and names[0] in ("kits", "new", "docs"):
         return report_tools_command(names[0], names[1:], title, subtitle, authors)
 

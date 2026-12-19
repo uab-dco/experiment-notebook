@@ -136,18 +136,20 @@ for instance your institution's templates with their logos; they hide a kit of e
 /path/to/folder <name>`` uses any template folder as a kit. ``report/<name>/report.ini`` remembers which kit it came from and
 how to build it.
 
-Sharing a LaTeX report (Overleaf)
----------------------------------
+A LaTeX report you can move (Overleaf)
+--------------------------------------
 
-The reports that ``enb report new`` makes from the LaTeX kits (the papers for IEEE, ACM and Elsevier, and your own) can be
-uploaded as a project to Overleaf and similar services, or sent to coauthors, with ::
+The folder ``report/<name>/`` of a LaTeX report (the kits for papers of IEEE, ACM and Elsevier, and your own) is
+self-contained. When it builds, enb copies the plots and tables that your references choose into
+``report/<name>/_generated/files/`` and writes ``_generated/enbplots.tex`` so that it includes them from there. The folder
+then compiles with any TeX distribution and without enb installed: drag it into Overleaf (*New Project*, *Upload Project*,
+after zipping it) or keep it synchronized with Overleaf (its Git integration or Dropbox sync) and share it with coauthors.
 
-    enb report export mypaper
-
-It writes ``report/mypaper-overleaf.zip``: the sources of the report (without the files that a build writes) and, in ``files/``,
-the plots and tables that your references choose, with names that LaTeX includes without trouble. ``\enbroot`` is ``files``
-there, so the document compiles with a standard TeX distribution anywhere, with no enb installed. In Overleaf, use *New Project*,
-*Upload Project*. Export again after running the experiment to update the figures. Markdown reports cannot be exported.
+It works both ways. enb only rewrites ``_generated/``: your sources (``main.tex``, ``sections/``, ``references.bib``, ...) are
+yours, so what you or your coauthors change in Overleaf can be brought back into the folder and you keep working with it.
+After running the experiment again, ``enb report <name>`` refreshes the copies of the figures and tables, and that is what you
+synchronize. Do not edit ``_generated/``; keep it in Git (it has the figures), and ignore what LaTeX writes (``enb report new``
+adds a ``.gitignore`` for that). Markdown reports are not meant for Overleaf.
 
 Where LaTeX and pandoc run
 --------------------------
