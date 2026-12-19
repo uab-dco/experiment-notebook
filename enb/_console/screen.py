@@ -59,7 +59,7 @@ LEVEL_KEYS = ("insert", "delete")
 COLUMN_STEP = 8
 #: The keys that scroll the log, written at the right end of the title of its section (only when the log does not fit; the
 #: arrows next to the keys that do the same), and the thumb and the track of its scroll bar
-SCROLL_HINTS = (("scroll", ("↑↓", "PgUp", "PgDn")), ("sideways", ("←→", "Home", "End")), ("level", ("Ins", "Del")))
+LEVEL_SHORTCUT = ("log level", ("Ins", "Del"))
 #: How the shortcuts are written (in the title of the log and in the bottom border): what it does, then its keys, the named
 #: ones between square brackets and not in bold (the arrows are glyphs), in this style
 KEY_STYLE = "#d6d6d6"
@@ -248,10 +248,6 @@ class LogArea:
             title.append(f"  {self.offset} newer lines below", style=TIME_STYLE)
         if self.column:
             title.append(f"  ← {self.column} columns", style=TIME_STYLE)
-        hint = shortcuts_text(SCROLL_HINTS)
-        if scrollable and title.cell_len + 2 + hint.cell_len <= width:
-            title.append(" " * (width - title.cell_len - hint.cell_len))
-            title.append_text(hint)
         return title
 
     def lines(self, width: int, rows: int) -> list[rich.text.Text]:
@@ -483,17 +479,15 @@ class _ScreenView:
     def _bottom_border(width: int, border: rich.style.Style | None) -> list[rich.segment.Segment]:
         """The bottom border of the box, with the shortcuts of the keys that change something while the run goes on at its
         right, separated from the corner by a line character."""
-        shortcuts = controls.shortcuts()
-        text = "  ".join(f"{what} [{key}]" for key, what in shortcuts)
-        segments = []
-        for position, (key, what) in enumerate(shortcuts):
-            segments += ([rich.segment.Segment("  ")] if position else []) + [
-                rich.segment.Segment(f"{what} ", rich.style.Style.parse(TIME_STYLE)),
-                rich.segment.Segment(f"[{key}]", rich.style.Style.parse(KEY_STYLE))]
-        if not shortcuts:
+        shortcuts = [LEVEL_SHORTCUT] + [(what, (key,)) for key, what in controls.shortcuts()]
+        text = shortcuts_text(shortcuts)
+        text.end = ""
+        fill = width - 5 - text.cell_len
+        if fill < 0:  # no room for them
             return [rich.segment.Segment("╰" + "─" * max(0, width - 2) + "╯", border)]
-        fill = max(0, width - 5 - len(text))
-        return [rich.segment.Segment("╰" + "─" * fill + " ", border), *segments, rich.segment.Segment(" ─╯", border)]
+        segments = list(text.render(rich.console.Console(width=10 ** 4, force_terminal=True, color_system="truecolor")))
+        return [rich.segment.Segment("╰" + "─" * fill + " ", border), *[seg for seg in segments if seg.text != "\n"],
+                rich.segment.Segment(" ─╯", border)]
 
     @staticmethod
     def _join(lines: list[list[rich.segment.Segment]]) -> rich.console.RenderResult:

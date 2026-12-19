@@ -98,8 +98,8 @@ class TestLogArea(unittest.TestCase):
         rows = area.lines(60, 6)
         self.assertEqual(6, len(rows))
         self.assertTrue(rows[0].plain.startswith("Log "))
-        self.assertTrue(area.lines(100, 6)[0].plain.rstrip().endswith(
-            "scroll ↑↓ [PgUp] [PgDn]  sideways ←→ [Home] [End]  level [Ins] [Del]"))  # the keys that move the log
+        self.assertEqual("Log  CEW[message]VID", rows[0].plain.rstrip())  # no keys in the title: they are in the bottom line
+        self.assertNotIn("PgUp", area.lines(100, 6)[0].plain)
         self.assertEqual("bold", str(rows[0].style))  # the title (not underlined); the keys are in a gray span
         self.assertEqual(None, area.scrollbar(40))  # it fits
         thumbs = area.scrollbar(5)
@@ -208,7 +208,7 @@ class TestScreen(unittest.TestCase):
         self.assertTrue(frame[0].startswith("╭─ enb @ "), frame[0])
         self.assertEqual(40, len(frame))
         log = next(position for position, line in enumerate(frame) if line.startswith("│ Log"))  # a section of the box
-        self.assertRegex(frame[-1], r"^╰─+ CPU limit \[F5\]  mem limit \[F6\]  plot time scale \[F7\] ─╯$")  # the shortcuts, in the bottom border
+        self.assertRegex(frame[-1], r"^╰─+ log level \[Ins\] \[Del\]  CPU limit \[F5\]  mem limit \[F6\]  plot time scale \[F7\] ─╯$")  # the shortcuts, in the bottom border
         self.assertEqual(1, sum(line.startswith("╰") for line in frame), frame)  # one box: the log is inside
         self.assertTrue(any(re.match(r"│ \+\d+:\d\d:\d\d .*something happened", line) for line in frame[log:]),
                         frame[log:])
