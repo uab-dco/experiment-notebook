@@ -230,7 +230,7 @@ class TestScreen(unittest.TestCase):
         self.assertTrue(frame[0].startswith("╭─ enb @ "), frame[0])
         self.assertEqual(40, len(frame))
         log = next(position for position, line in enumerate(frame) if line.startswith("│ Log"))  # a section of the box
-        self.assertRegex(frame[-1], r"^╰─+ log level \[Ins\]/\[Del\]  CPU limit \[F5\]  mem limit \[F6\]  ▁▃▅ 10m \[F7\] ─╯$")  # the shortcuts, in the bottom border
+        self.assertRegex(frame[-1], r"^╰─+ log level \[Ins\]/\[Del\]  CPU limit \[F5\]  mem limit \[F6\]  ▁▃▅ 10m \[F7\]  RAM packing \[F8\] ─╯$")  # the shortcuts, in the bottom border
         self.assertEqual(1, sum(line.startswith("╰") for line in frame), frame)  # one box: the log is inside
         self.assertTrue(any(re.match(r"│ \+\d+:\d\d:\d\d .*something happened", line) for line in frame[log:]),
                         frame[log:])
@@ -315,7 +315,7 @@ class TestScreen(unittest.TestCase):
         console.print(screen._ScreenView(scr), end="")
         shown = console.file.getvalue()
         self.assertEqual(30, len(shown.splitlines()))
-        self.assertEqual(["F5", "F6", "F7"], [key for key, _ in screen.controls.shortcuts()])
+        self.assertEqual(["F5", "F6", "F7", "F8"], [key for key, _ in screen.controls.shortcuts()])
         before = screen.controls.Controls.speed_span
         scr.on_key("f7")
         self.assertNotEqual(before, screen.controls.Controls.speed_span)
