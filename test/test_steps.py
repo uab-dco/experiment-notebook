@@ -181,7 +181,7 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
         for line in machines:
             self.assertIn("■", line)
             self.assertRegex(line, r"\d+/\d+")
-        self.assertRegex(progress_lines, r"Progress \d+/\d+ \(\d+%\)")
+        self.assertRegex(progress_lines, r"Progress: \d+/\d+ rows \(\d+%\)")
 
     def test_the_progress_box_is_in_the_steps_of_the_current_stage_inside_the_box(self):
         reporter, lines = self.draw()
@@ -192,7 +192,7 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
         self.assertTrue(reporter.panel_embedded)
         self.assertEqual(116, reporter.embedded_width)
         self.assertEqual(1, sum(bool(re.search(TABLE_ROW, line)) for line in lines))  # drawn once
-        self.assertRegex(lines[row], r"Progress \d+/\d+ \(\d+%\)")  # its progress bar and its times in the same row
+        self.assertRegex(lines[row], r"Progress: \d+/\d+ rows \(\d+%\)")  # its progress bar and its times in the same row
         self.assertRegex(lines[row], r"s ⏱ *│$")
 
     def test_in_a_short_terminal_the_progress_box_goes_below(self):
@@ -276,7 +276,7 @@ class TestThreeColumns(unittest.TestCase):
     def test_the_progress_box_is_in_the_steps_at_the_whole_width_whatever_the_width_with_no_split(self):
         for width in (100, 190):
             lines = self.draw(width)
-            table_row = next(line for line in lines if re.search(r"[⠀-⣿] PerformanceExperiment .*Progress \d+/\d+", line))
+            table_row = next(line for line in lines if re.search(r"[⠀-⣿] PerformanceExperiment .*Progress: \d+/\d+", line))
             self.assertEqual(2, table_row.count("│"), table_row)  # the borders: no divider
             self.assertEqual(width, len(table_row.rstrip()), table_row)  # its bar fills the row, up to its times
             self.assertRegex(table_row, r"⏱ +│$")
@@ -407,7 +407,7 @@ class TestThreeColumns(unittest.TestCase):
     def test_the_progress_box_is_in_the_steps_at_the_whole_width_whatever_the_width_with_no_split(self):
         for width in (100, 190):
             lines = self.draw(width)
-            table_row = next(line for line in lines if re.search(r"[⠀-⣿] PerformanceExperiment .*Progress \d+/\d+", line))
+            table_row = next(line for line in lines if re.search(r"[⠀-⣿] PerformanceExperiment .*Progress: \d+/\d+", line))
             self.assertEqual(2, table_row.count("│"), table_row)  # the borders: no divider
             self.assertEqual(width, len(table_row.rstrip()), table_row)  # its bar fills the row, up to its times
             self.assertRegex(table_row, r"⏱ +│$")
@@ -695,9 +695,36 @@ class TestBetweenTables(unittest.TestCase):
             return rich.text.Text("body")
         text = boxes.box_text(dict(kind="startup", settings=settings_data(), nodes=[], steps=steps, stages=stages,
                                    expanded=True, progress=progress, table_row=lambda room: rich.text.Text("x" * room),
-                                   table_name=None, save_bar=lambda: rich.text.Text(" " * 10)), width=90)
+                                   table_name=None, save_bar=lambda width: rich.text.Text(" " * width)), width=90)
         self.assertIn("A", text)
         self.assertRegex(text, r"1\.3s ⏱ +│")  # the clock of the done table is at the right end
         self.assertNotIn("╭─ A", text)  # no bordered box
         self.assertEqual([True], calls)  # what the last table showed stays, as the body of the list
+
+    def test_the_bar_of_the_stage_heading_starts_where_the_bars_of_the_tables_do_and_has_the_save_bar_at_the_right_end(self):
+        steps = [dict(label="A", state="done", seconds=1.3, kind="table"),
+                 dict(label="A much longer table name", state="running", seconds=2.0, kind="table"),
+                 dict(label="C", state="planned", seconds=None, kind="table")]
+        stages = [dict(label="0", state="current", name="a", seconds=3.0)]
+
+        def render(save):
+            def progress_box(width, description=None, body=False):
+                return rich.text.Text("body")
+            text = boxes.box_text(dict(kind="startup", settings=settings_data(), nodes=[], steps=steps, stages=stages,
+                                       expanded=True, progress=progress_box, table_name=None,
+                                       table_row=lambda room: rich.text.Text("─" * room),
+                                       save_bar=save), width=110)
+            lines = text.splitlines()
+            heading = next(line for line in lines if "Current stage" in line)
+            row = next(line for line in lines if "A much longer table name" in line)
+            return heading, row
+        heading, row = render(lambda width: rich.text.Text("Save in 4m12s".center(width, "-")))
+        self.assertIn("Progress: 1/3 tables", heading)
+        bar = lambda line: min(line.index(char) for char in "─━" if char in line)
+        self.assertEqual(bar(row), bar(heading))  # the same column
+        self.assertIn("Save in 4m12s", heading)
+        self.assertTrue(heading.rstrip("│ ").endswith("-"), heading)  # over the time columns, at the right end
+        heading_none, row_none = render(lambda width: None)  # its room is kept when it does not apply
+        self.assertEqual(bar(row_none), bar(heading_none))
+        self.assertNotIn("Save in", heading_none)
 

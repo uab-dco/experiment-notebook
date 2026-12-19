@@ -390,13 +390,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
                 lines = lines[:DESCRIPTION_MAX_ROWS]
                 lines[-1].truncate(max(1, width - 1), overflow="ellipsis")
                 lines[-1].append("…")
-        if cohorts:  # after a blank row, the dataset: one bar per cohort, each filling as its rows are done
-            if lines:
-                lines.append(rich.text.Text(""))
-            row = rich.text.Text.from_markup(cohorts)
-            row.no_wrap, row.overflow = True, "ellipsis"
-            lines.append(row)
-        if live:  # what the rows report while they run (see enb.tables.report), a few rows at most
+        if live:  # after a blank row, what the rows report while they run (see enb.tables.report), a few rows at most
             if lines:
                 lines.append(rich.text.Text(""))
             fields = rich.text.Text(no_wrap=False)
@@ -405,21 +399,32 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
                 fields.append(f"{name} ", style=self.style_text_label)
                 fields.append(value, style=self.style_text_completed)
             lines.extend(fields.wrap(console, max(1, width))[:LIVE_MAX_ROWS])
+        if cohorts:  # after a blank row, the dataset: one bar per cohort, each filling as its rows are done; the lines of the nodes follow it
+            if lines:
+                lines.append(rich.text.Text(""))
+            row = rich.text.Text.from_markup(cohorts)
+            row.no_wrap, row.overflow = True, "ellipsis"
+            lines.append(row)
+        elif live:  # what the rows report is set apart from what follows
+            lines.append(rich.text.Text(""))
         return lines
 
     def progress_cell(self, room: int) -> rich.text.Text:
         """What the row of the table has in the checklist after its name, in `room` characters: the bar of its progress
-        (`Progress 50/96 (52%)`); the times are in the columns at the right end of the list."""
-        return rich.text.Text.from_markup(self.row_progress_bar.get_render_str(max(1, room)))
+        (`Progress: 50/96 rows (52%)`); the times are in the columns at the right end of the list."""
+        status = self.progress.status  # what the table does if it is not computing rows (measuring, loading, saving...)
+        side = f" {status[:1].upper()}{status[1:]} " if status else ""
+        return rich.text.Text.from_markup(self.row_progress_bar.get_render_str(max(1, room), side=side))
 
-    def save_cell(self) -> rich.text.Text | None:
-        """The bar of the time to the next store of the results (or what the table does instead of computing rows), which is
-        next to the title of the current stage, or None if the box is too narrow for it."""
-        if self.panel_width() < BATCH_BAR_MIN_PANEL_WIDTH:
+    def save_cell(self, width: int | None = None) -> rich.text.Text | None:
+        """The bar of the time to the next store of the results (`Save in 4m12s`), at the right end of the title of the current
+        stage, `width` characters wide; None when it does not apply (no table runs, it is doing something else, or the time is
+        not known) or the box is too narrow for it."""
+        progress = self.progress
+        if self.panel_width() < BATCH_BAR_MIN_PANEL_WIDTH or progress.finished or progress.status is not None \
+                or progress.batch_rows is None or progress.next_save_seconds is None:
             return None
-        if self.progress.finished:  # between two tables: its place stays, so that the title does not change
-            return rich.text.Text(" " * BATCH_BAR_WIDTH)
-        return rich.text.Text.from_markup(_BatchBarColumn(self).get_render_str())
+        return rich.text.Text.from_markup(_BatchBarColumn(self).get_render_str(width or BATCH_BAR_WIDTH))
 
     def cohort_markup(self, width: int = 100) -> str | None:
         """The row of the dataset of the table: the label `Dataset` and one bar per cohort that this computation has rows of
@@ -685,7 +690,8 @@ def limit_mark_visible() -> bool:
 
 
 def labeled_bar(tracker: ConsoleReporter, width: int, filled: int, label: str, fill_style: str | None = None,
-                reserved: int = 0, stored: int = 0, mark: int | None = None, block: int = 0, blink: bool = False) -> str:
+                reserved: int = 0, stored: int = 0, mark: int | None = None, block: int = 0, blink: bool = False,
+                side: str = "") -> str:
     """Return the markup of a bar `width` characters wide: a dim thin outline (the track) whose first `filled`
     characters are a thick line in the filled style (`fill_style`, by default that of the tracker), with `label`
     centered in it (e.g. ' 24/36 ' or ' 34% '). The letters of the label follow the bar: they have the color of the
@@ -697,10 +703,15 @@ def labeled_bar(tracker: ConsoleReporter, width: int, filled: int, label: str, f
     `mark` is the position of a `|` (e.g., where the next save of the results is expected), unless it is over the label
     or the bar. With `block` (the width of the widest label), the label starts where it would if it were that wide and
     centered, so that it does not move when its figure has more or fewer digits. With `blink`, the `|` of the limit is
-    only drawn half of each period (see `limit_mark_visible`): in a box that is drawn again and again."""
+    only drawn half of each period (see `limit_mark_visible`): in a box that is drawn again and again.
+    `side` is another text (e.g., ` Measuring `) at the left of the bar, in the same style as the label, if there is room for it
+    before the label."""
     fill_style = fill_style or tracker.style_bar_complete
     label = label[:width]
     label_start = (width - max(len(label), min(block, width))) // 2
+    side_start = 1
+    if not side or side_start + len(side) + 1 > label_start:
+        side = ""
     limit = width - max(0, min(width, reserved))
     # the mark of the limit never covers the label: if it falls on it, it is drawn next to it, on the side that is nearer
     mark_at = limit
@@ -710,16 +721,17 @@ def labeled_bar(tracker: ConsoleReporter, width: int, filled: int, label: str, f
     bar_str = ""
     for position in range(width):
         in_label = label_start <= position < label_start + len(label)
+        letter = label[position - label_start] if in_label else \
+            side[position - side_start] if side_start <= position < side_start + len(side) else None
         if position < filled:
-            style, char = fill_style, label[position - label_start] if in_label else (STORED_CHAR if position < stored else "━")
+            style, char = fill_style, letter if letter is not None else (STORED_CHAR if position < stored else "━")
         elif position >= limit:
-            style, char = tracker.style_bar_reserved, label[position - label_start] if in_label else "┈"
+            style, char = tracker.style_bar_reserved, letter if letter is not None else "┈"
         else:
-            style, char = (tracker.style_text_label, label[position - label_start]) if in_label \
-                else (tracker.style_bar_track, "─")
+            style, char = (tracker.style_text_label, letter) if letter is not None else (tracker.style_bar_track, "─")
         if position == mark_at and limit > 0 and mark_at < width and (not blink or limit_mark_visible()):
             style, char = tracker.style_bar_reserved_mark, "|"
-        elif position == mark and not in_label:
+        elif position == mark and letter is None:
             style, char = tracker.style_bar_save_mark, "|"
         bar_str += f"[{style}]{char}[/{style}]"
     return bar_str
@@ -774,7 +786,7 @@ class _TimedPanel(rich.panel.Panel):
             yield from super().__rich_console__(console, options)
             return
         original = self.renderable
-        self.renderable = rich.console.Group(*lines, rich.text.Text(""), original)  # a blank row below them
+        self.renderable = rich.console.Group(*lines, original)
         try:
             yield from super().__rich_console__(console, options)
         finally:
@@ -792,12 +804,11 @@ class _TableBody:
                          options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
         tracker = self.progress_tracker
         lines = tracker.content_lines(console, options.max_width)
-        # the lines of the nodes come right after the dataset; a blank row only separates what the rows report
-        rest = tracker.group.renderables
+        rest = tracker.group.renderables  # the lines of the nodes come right after the dataset
         if tracker.speed_fills_line():
             # the plot of the speed begins at the left edge, where the rest of the lines do (not after the columns of the progress)
             rest = [_FlexRenderable(lambda width: tracker.speed_markup(fill_width=width) or " " * width), *rest[1:]]
-        yield rich.console.Group(*lines, *([rich.text.Text("")] if lines and tracker.progress.live_lines() else []), *rest)
+        yield rich.console.Group(*lines, *rest)
 
 
 class _FlexRenderable:
@@ -1172,8 +1183,11 @@ def machine_columns(width: int, label_width: int, most: int) -> tuple[int, list[
     takes all that is left."""
     keys = [key for key, _ in MACHINE_BARS]
 
+    # with `-v` the RAM column has room for the model of the RAM in its title (see `statistics_line`)
+    ram_minimum = max(MACHINE_MEM_MIN_WIDTH, MODEL_TITLE_WIDTH if enb.config.options.verbose else 0)
+
     def minimum(shown: Sequence[str]) -> int:
-        return sum(MACHINE_MEM_MIN_WIDTH if key == "ram" else MACHINE_BAR_WIDTH for key in shown) + len(shown)
+        return sum(ram_minimum if key == "ram" else MACHINE_BAR_WIDTH for key in shown) + len(shown)
 
     base = label_width + 1 + MACHINE_BLOCKS_MIN_WIDTH + 2  # the count, the blocks and a gap
     for dropped in DROPPED_BARS:
@@ -1286,16 +1300,10 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
             if key == "ram" and enb.config.options.verbose:
                 # the model of the RAM of the rows after the title of the column, if it fits; its place stays blank when it is not
                 # known (the table is done), so that the title does not move
-                for unit in (MODEL_UNIT, MODEL_SHORT_UNIT):
-                    model = statistics_line(reporter.progress, widths[key], unit=unit) if not reporter.progress.stopped \
-                        else None
-                    if model is None:  # blank, as wide as the model
-                        model = " " * rich.text.Text.from_markup(statistics_line(
-                            types.SimpleNamespace(stopped=False), widths[key], unit=unit)).cell_len
-                    shown = f"{title} {model}"
-                    if rich.text.Text.from_markup(shown).cell_len <= widths[key]:
-                        title = shown
-                        break
+                model = statistics_line(reporter.progress, widths[key]) if not reporter.progress.stopped else None
+                shown = f"{title} {model if model is not None else ' ' * MODEL_TEXT_WIDTH}"
+                if rich.text.Text.from_markup(shown).cell_len <= widths[key]:
+                    title = shown
             padding = max(0, widths[key] - rich.text.Text.from_markup(title).cell_len)
             parts.append(" " * (padding // 2) + title + " " * (padding - padding // 2))
         head = f"{parts[0]}"
@@ -1496,16 +1504,16 @@ def job_blocks(tracker: ConsoleReporter, running: int, allowed: int, per_char: i
 
 #: The CPUs that run (a green block), the ones that may be used but do not (a purple block) and the ones that the limit
 #: leaves out (a dark gray block): the same glyph, only its color tells
-BLOCK_USED_STYLE, BLOCK_ALLOWED_STYLE = "#3fb950", "#9b5ccb"
-BLOCK_LIMITED, BLOCK_LIMITED_STYLE = "■", "#5c5c5c"
+BLOCK_USED_STYLE = BLOCK_ALLOWED_STYLE = "#3fb950"  # the same green: bold for the CPUs that work, regular for those that may
+BLOCK_LIMITED, BLOCK_LIMITED_STYLE = "□", "#5c5c5c"  # an outline, as the workers that are available but idle
 
 
 def worker_blocks(tracker: ConsoleReporter, running: int, allowed: int, total: int, per_char: int = 1,
                   waiting: int = 0, limit: int | None = None, mark: bool = False) -> str:
-    """The markup of all the CPUs (`total`) of a machine as blocks, the same glyph for all: green the ones that are running, purple
-    the ones that may run (`allowed`) but are not, dark gray the ones that the limit leaves out. As in
+    """The markup of all the CPUs (`total`) of a machine as blocks, the same glyph for all: bold green the ones that are running, regular
+    green (an outline) the ones that may run (`allowed`) but are not, dark gray the ones that the limit leaves out. As in
     `job_blocks`, `per_char` CPUs can share a character, drawn as a column as high as the share of them that run (green)
-    or, if none runs, that may run (purple); `waiting` is how many of the running ones wait for memory (yellow). If there are more
+    or, if none runs, that may run (regular green); `waiting` is how many of the running ones wait for memory (yellow). If there are more
     characters than `limit`, the last ones are `CPUS_CUT`. With `mark`, the mark of the CPU limit (which does not blink) is between the CPUs that
     may run and those that the limit leaves out."""
     wait = "#e6c15c"
@@ -1516,7 +1524,7 @@ def worker_blocks(tracker: ConsoleReporter, running: int, allowed: int, total: i
         usable = max(0, min(members, allowed - start))
         if active:
             glyphs.append((BLOCK_LEVELS[round(len(BLOCK_LEVELS) * active / members) - 1] if per_char > 1
-                           else BLOCK_RUNNING, BLOCK_USED_STYLE))
+                           else BLOCK_RUNNING, f"bold {BLOCK_USED_STYLE}"))
         elif waiting and start < running + waiting:
             glyphs.append((BLOCK_WAITING, wait))
         elif usable:
@@ -1620,7 +1628,7 @@ def batch_label(progress: reporting.TableProgress) -> str:
     else the time until the results are stored again."""
     status = progress.status
     if status is not None:
-        return f" {status} "
+        return f" {status[:1].upper()}{status[1:]} "
     seconds = progress.next_save_seconds
     if progress.batch_rows is None:
         return " - "
@@ -1642,7 +1650,7 @@ class _BlankFlexColumn(_ProgressTextColumn):
 
 
 class _RowProgressBar(_ProgressTextColumn):
-    """The bar of the rows completed (to the end of the row), with `Progress 50/96 (52%)` centered in it. The part
+    """The bar of the rows completed (to the end of the row), with `Progress: 50/96 rows (52%)` centered in it. The part
     of the rows that were loaded from persistence is a dotted line. The speed is in the column before it and the times
     are in the top right corner."""
 
@@ -1655,13 +1663,13 @@ class _RowProgressBar(_ProgressTextColumn):
         return _FlexRenderable(self.get_render_str)
 
     def label(self) -> str:
-        """The text in the center of the bar: `Progress 50/96 (52%)`."""
+        """The text in the center of the bar: `Progress: 50/96 rows (52%)`."""
         task = self.row_task
         percent = 100 if task.finished else int(100 * task.completed / task.total) if task.total else 0
         digits = len(str(task.total))
-        return f" Progress {task.completed:0{digits}d}/{task.total} ({percent}%) "
+        return f" Progress: {task.completed:0{digits}d}/{task.total} rows ({percent}%) "
 
-    def get_render_str(self, width: int | None = None) -> str:
+    def get_render_str(self, width: int | None = None, side: str = "") -> str:
         tracker = self.progress_tracker
         width = width or self.DEFAULT_WIDTH
         task = self.row_task
@@ -1670,7 +1678,7 @@ class _RowProgressBar(_ProgressTextColumn):
             filled = max(1, filled)
         stored = round(width * tracker.progress.stored_rows / task.total) if task.total else 0
         return labeled_bar(tracker, width, filled, self.label(),
-                           tracker.style_bar_finished if task.finished else None, stored=stored)
+                           tracker.style_bar_finished if task.finished else None, stored=stored, side=side)
 
 
 #: Width of the bar of the batch: that of the bars of the disk and swap of the lines of the hosts, which it is over
@@ -1780,11 +1788,14 @@ def _bytes_text(count: float) -> str:
 #: Width of the figures of the model in the title of the RAM column (A in bytes, B) and of the count of other kinds of row: the
 #: title is as wide whatever they are, so that it does not move
 MODEL_A_WIDTH, MODEL_B_WIDTH, MODEL_EXTRA_WIDTH = 7, 5, 3
-#: What B multiplies, in the title of the RAM column (`·workers`), and what it is in a column too narrow for that (`x`)
-MODEL_UNIT, MODEL_SHORT_UNIT = "·workers", "x"
+#: What B multiplies, in the title of the RAM column
+MODEL_UNIT = "w"
+#: Width of the whole text of the model, `(≈A+B·w)` and the count of the other kinds, and of the title of the column with it
+MODEL_TEXT_WIDTH = len(f"(≈+{MODEL_UNIT})") + MODEL_A_WIDTH + MODEL_B_WIDTH + MODEL_EXTRA_WIDTH
+MODEL_TITLE_WIDTH = len("RAM ") + MODEL_TEXT_WIDTH
 
 
-def statistics_line(progress: TableProgress, width: int, now: float | None = None, unit: str = MODEL_UNIT) -> str | None:
+def statistics_line(progress: TableProgress, width: int, now: float | None = None) -> str | None:
     """The markup of the model of the RAM that the rows need, as compact as it gets, for the title of the RAM column of the
     machines: `(≈A+Bx)`, with the A and B that the head has fitted (the RAM of a row of an input of x bytes), in the style
     of the title (no colors of its own) and in fixed widths (see MODEL_A_WIDTH), so that the title is always as wide. The
@@ -1800,7 +1811,7 @@ def statistics_line(progress: TableProgress, width: int, now: float | None = Non
         best = models[0]
         a, b, others = _bytes_text(best["a"]), f"{best['b']:.2f}" if not best["flat"] else "0", len(models) - 1
     extra = f"+{others}" if others else ""
-    text = f"(≈{a:>{MODEL_A_WIDTH}}+{b:>{MODEL_B_WIDTH}}{unit}){extra:<{MODEL_EXTRA_WIDTH}}"
+    text = f"(≈{a:>{MODEL_A_WIDTH}}+{b:>{MODEL_B_WIDTH}}{MODEL_UNIT}){extra:<{MODEL_EXTRA_WIDTH}}"
     return f"[{COLUMN_LABEL_STYLE}]{text}[/{COLUMN_LABEL_STYLE}]"
 
 

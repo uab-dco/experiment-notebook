@@ -6,6 +6,7 @@ __since__ = "2026/11/09"
 
 import collections
 import re
+import time
 import types
 import unittest
 import unittest.mock
@@ -60,11 +61,18 @@ class TestBarsAreAligned(unittest.TestCase):
         console.print(box.panel)
         return console.export_text().splitlines()
 
+    @staticmethod
+    def host_lines(lines):
+        """The lines of the hosts, wherever they are (they come right under the other contents of the box)."""
+        return [line for line in lines if "4/4" in line]
+
     def test_several_hosts(self):
         lines = self.render(3)
         self.assertEqual([], self.starts(lines[1]), "\n".join(lines))  # the bar of the rows is not here
-        first_start = self.starts(lines[2])[0]
-        for line in lines[2:5]:
+        hosts = self.host_lines(lines)
+        self.assertEqual(3, len(hosts), "\n".join(lines))
+        first_start = self.starts(hosts[0])[0]
+        for line in hosts:
             self.assertEqual(first_start, self.starts(line)[0], "\n".join(lines))
 
     def test_long_names_and_narrow_boxes(self):
@@ -76,12 +84,14 @@ class TestBarsAreAligned(unittest.TestCase):
                     text = "\n".join(lines)
                     self.assertEqual([width] * len(lines), [len(line) for line in lines], text)
                     # (a narrow box may have no room for the bar of the line of the rows)
-                    rows_start = (self.starts(lines[1]) or self.starts(lines[2]))[0]
-                    for line in lines[2:5]:
+                    hosts = self.host_lines(lines)
+                    self.assertEqual(3, len(hosts), text)
+                    rows_start = (self.starts(lines[1]) or self.starts(hosts[0]))[0]
+                    for line in hosts:
                         self.assertEqual(rows_start, self.starts(line)[0], text)
                         self.assertIn("4/4", line)
         # names are cut to HOST_NAME_WIDTH, and more if the box is narrow
-        self.assertIn("a-very-long-head ", self.render(3, names=names)[2])
+        self.assertIn("a-very-long-head ", self.host_lines(self.render(3, names=names))[0])
         tracker = new_box(96)
         tracker.progress.counts_rows = True
         tracker.progress.nodes = [dict(name=name, rows=0) for name in names]
@@ -92,7 +102,7 @@ class TestBarsAreAligned(unittest.TestCase):
         for width in (112, 80):  # the upper line has no bars (the rows bar is in the checklist), with or without the speed
             lines = self.render(1, width=width)
             self.assertEqual([], self.starts(lines[1]), "\n".join(lines))
-            self.assertIn("Jobs", lines[2], "\n".join(lines))
+            self.assertEqual(1, sum("Jobs" in line for line in lines), "\n".join(lines))
 
     def test_the_speed_columns_are_aligned_in_all_the_lines(self):
         for node_count, width in ((1, 112), (1, 140), (3, 112), (3, 140)):
@@ -101,8 +111,7 @@ class TestBarsAreAligned(unittest.TestCase):
                 columns = {line.index("rows/s") for line in lines if "rows/s" in line}
                 self.assertEqual(1, len(columns), "\n".join(lines))
                 self.assertEqual(node_count + 1 if node_count > 1 else 2, sum("rows/s" in line for line in lines))
-                self.assertEqual(1, len({self.starts(line)[0] for line in lines[1:3 + (node_count > 1) * 2]
-                                         if "Jobs" in line}),
+                self.assertEqual(1, len({self.starts(line)[0] for line in lines if "Jobs" in line}),
                                  "\n".join(lines))
         self.assertNotIn("rows/s", "\n".join(self.render(3, width=80)))
 
@@ -130,7 +139,7 @@ class TestPanelColumns(unittest.TestCase):
         self.assertNotIn("rows/s", jobs)  # a narrow box has no speed
         bar = self.bar(tracker)
         self.assertEqual(60, len(bar))
-        self.assertIn(" Progress 050/200 (25%) ", bar)
+        self.assertIn(" Progress: 050/200 rows (25%) ", bar)
         self.assertNotIn("rows/s", bar)  # the speed is in its own column
         self.assertNotIn("+", bar)  # no eta known: no "+⏱" and no elapsed time (that is in the top right corner)
         self.assertNotRegex(bar, r"\d+(\.\d)?s ")
@@ -370,7 +379,7 @@ class TestPanelColumns(unittest.TestCase):
         self.assertNotIn(tracker.style_bar_finished, markup)
         tracker = self.tracker(total=10, completed=10, speed=3.0, finished=True)
         self.assertIn(tracker.style_bar_finished, enb._console.progress._RowProgressBar(tracker).get_render_str(40))
-        self.assertIn(" Progress 10/10 (100%) ", self.bar(tracker))
+        self.assertIn(" Progress: 10/10 rows (100%) ", self.bar(tracker))
 
     @staticmethod
     def jobs_bar(tracker, line):
@@ -646,12 +655,12 @@ class TestPanelColumns(unittest.TestCase):
         model.start_chunk(100)
         model.completed_rows = 50
         with model.activity(enb._console.reporting.Status.PREPARING):
-            self.assertIn(" preparing ", self.batch_bar(tracker))
+            self.assertIn(" Preparing ", self.batch_bar(tracker))
             _, line = self.lines(tracker, 130)
             self.assertIn(" Jobs:6/12 ", self.jobs_bar(tracker, line))
             self.assertNotIn("preparing", line)
         with model.activity(enb._console.reporting.Status.SAVING, "1000 rows to persistence"):
-            self.assertIn(" saving ", self.batch_bar(tracker, enb._console.progress.BATCH_BAR_WIDTH))
+            self.assertIn(" Saving ", self.batch_bar(tracker, enb._console.progress.BATCH_BAR_WIDTH))
             self.assertNotIn("1000 rows", self.batch_bar(tracker, enb._console.progress.BATCH_BAR_WIDTH))
             self.assertIn(enb._console.progress.ConsoleReporter.style_bar_status,
                           enb._console.progress._BatchBarColumn(tracker).get_render_str(80))
@@ -663,7 +672,7 @@ class TestPanelColumns(unittest.TestCase):
         for status in (enb._console.reporting.Status.MEASURING, enb._console.reporting.Status.RAM_FULL,
                        enb._console.reporting.Status.RAM_LOW):
             model.update_calibration(dict(scale=None, hold=status))
-            self.assertIn(f" {status.value} ", self.batch_bar(tracker))
+            self.assertIn(f" {status.value[:1].upper()}{status.value[1:]} ", self.batch_bar(tracker))
             _, line = self.lines(tracker, 130)
             self.assertIn(" Jobs:6/12 ", self.jobs_bar(tracker, line))
         model.update_calibration(dict(scale=None, hold=None))
@@ -727,20 +736,45 @@ class TestPanelColumns(unittest.TestCase):
     def test_the_save_bar_is_next_to_the_title_of_the_current_stage_and_not_in_the_row_of_the_table(self):
         import io  # pylint: disable=import-outside-toplevel
 
-        def cells(width, room):
+        def cells(width, room, ready=True, status=None):
             tracker = new_box(96, info=True)
             tracker.row_task = types.SimpleNamespace(completed=50, total=96, speed=1.5, finished=False,
                                                      time_remaining=24.0, elapsed=4)
             tracker.console = rich.console.Console(width=width, file=io.StringIO(), force_terminal=False)
-            save = tracker.save_cell()
-            return tracker.progress_cell(room).plain, None if save is None else save.plain
+            if ready:
+                tracker.progress.save_period, tracker.progress.last_saved_at = 300, time.monotonic()
+                tracker.progress.start_chunk(40)
+            with mock.patch.object(type(tracker.progress), "status", new_callable=mock.PropertyMock, return_value=status):
+                save = tracker.save_cell(20)
+                return tracker.progress_cell(room).plain, None if save is None else save.plain
         row, save = cells(130, 100)
         self.assertEqual(100, len(row), row)
-        self.assertIn("Progress 50/96 (52%)", row)
+        self.assertIn("Progress: 50/96 rows (52%)", row)
         self.assertNotIn(enb._console.progress.TIME_ICON, row)  # the times are at the right end of the list
-        self.assertNotIn(" - ", row)  # and the save bar is not in the row
-        self.assertIn(" - ", save)  # (the time to the next store is not known yet)
+        self.assertNotIn("Save in", row)  # and the save bar is not in the row
+        self.assertEqual(20, len(save))
+        self.assertIn("Save in", save)
         self.assertIsNone(cells(60, 100)[1])  # a narrow box has no room for it
+        self.assertIsNone(cells(130, 100, ready=False)[1])  # no batch or no time to the next store known
+        self.assertIsNone(cells(130, 100, status="saving")[1])  # the table does something else
+
+    def test_the_status_is_in_the_bar_of_the_row_before_its_label_with_the_style_of_the_label(self):
+        import io  # pylint: disable=import-outside-toplevel
+        tracker = new_box(96, info=True)
+        tracker.row_task = types.SimpleNamespace(completed=50, total=96, speed=1.5, finished=False, time_remaining=24.0,
+                                                 elapsed=4)
+        tracker.console = rich.console.Console(width=130, file=io.StringIO(), force_terminal=False)
+        with mock.patch.object(type(tracker.progress), "status", new_callable=mock.PropertyMock, return_value="measuring"):
+            cell = tracker.progress_cell(100)
+            markup = enb._console.progress._RowProgressBar(tracker).get_render_str(
+                100, side=" Measuring ")
+        self.assertEqual(100, len(cell.plain))
+        self.assertLess(cell.plain.index(" Measuring "), cell.plain.index(" Progress: "))
+        self.assertNotIn(tracker.style_bar_status, markup)  # no color of its own
+        self.assertNotIn("measuring", cell.plain)  # the first letter is a capital
+        # too narrow for both: only the label of the progress
+        narrow = enb._console.progress._RowProgressBar(tracker).get_render_str(40, side=" Measuring ")
+        self.assertNotIn("Measuring", plain(narrow))
 
     def test_cpu_usage_is_a_cached_fraction(self):
         enb._console.reporting._Readings.cpu.update(time=0.0, value=None)
@@ -761,17 +795,17 @@ class TestPanelColumns(unittest.TestCase):
 
 class TestWorkerBlocks(unittest.TestCase):
     #: The color of each state of a CPU: running, waiting for memory, allowed and left out by the limit
-    STATES = {"#3fb950": "R", "#e6c15c": "W", "#9b5ccb": "A", "#5c5c5c": "L"}
+    STATES = {"bold #3fb950": "R", "#e6c15c": "W", "#3fb950": "A", "#5c5c5c": "L"}
 
     def blocks(self, running, allowed, total, per_char=1, waiting=0):
         """One letter per block: the state that its color tells (all the blocks have the same glyph)."""
         markup = enb._console.progress.worker_blocks(new_box(3), running, allowed, total, per_char, waiting)
-        glyphs = re.findall(r"\[(#[0-9a-f]{6})\]([^\[]+)\[/", markup)
+        glyphs = re.findall(r"\[((?:bold )?#[0-9a-f]{6})\]([^\[]+)\[/", markup)
         self.assertEqual({"■", "□"}, {glyph for _, glyph in glyphs} - {"█", "▇", "▆", "▅", "▄", "▃", "▂", "▁"}
                          | ({"■", "□"} - {glyph for _, glyph in glyphs}))
-        # the glyph depends on the state alone: a line for the available ones, a fill for the others
+        # the glyph depends on the state alone: a fill for the running and waiting ones, an outline for the others
         for color, glyph in glyphs:
-            self.assertEqual("□" if color == "#9b5ccb" else "■", glyph)
+            self.assertEqual("■" if color == "bold #3fb950" or color == "#e6c15c" else "□", glyph)
         return "".join(self.STATES[color] for color, _ in glyphs)
 
     def test_the_state_of_each_cpu_is_the_color_of_the_same_glyph(self):
@@ -780,9 +814,9 @@ class TestWorkerBlocks(unittest.TestCase):
         self.assertEqual("RRRR", self.blocks(4, 4, 4))
         self.assertEqual("LLLL", self.blocks(0, 0, 4))
 
-    def test_the_running_are_green_the_allowed_purple_and_the_limited_out_dark_gray(self):
+    def test_the_running_are_bold_green_the_allowed_green_and_the_limited_out_dark_gray(self):
         markup = enb._console.progress.worker_blocks(new_box(3), 1, 2, 3)
-        self.assertEqual("[#3fb950]■[/#3fb950][#9b5ccb]□[/#9b5ccb][#5c5c5c]■[/#5c5c5c]", markup)
+        self.assertEqual("[bold #3fb950]■[/bold #3fb950][#3fb950]□[/#3fb950][#5c5c5c]□[/#5c5c5c]", markup)
 
     def test_when_not_all_the_cpus_fit_the_last_displayable_ones_are_dots(self):
         plain_blocks = lambda *args, **kwargs: re.sub(r"\[/?[^\]]*\]", "", enb._console.progress.worker_blocks(
@@ -1096,7 +1130,7 @@ class TestRowsByNode(unittest.TestCase):
                                        file=__import__("io").StringIO())
         tracker.console = console
         console.print(tracker.panel)
-        return [line[2:-2] for line in console.export_text().splitlines()[2:-1]]
+        return [line[2:-2] for line in console.export_text().splitlines()[1:-1] if "Jobs" in line]
 
     def test_the_live_line_of_each_node_has_its_count_next_to_its_name(self):
         tracker = self.box()
@@ -1431,7 +1465,7 @@ class TestTableBox(unittest.TestCase):
         model.table.dataset = dataset
         return enb._console.progress.ConsoleReporter(model)
 
-    def test_the_cohorts_are_under_the_description_between_blank_rows_before_the_progress(self):
+    def test_the_cohorts_are_under_the_description_after_a_blank_row_and_the_hosts_right_under_them(self):
         import io  # pylint: disable=import-outside-toplevel
         from unittest import mock
         tracker = self.table_with(object())
@@ -1441,11 +1475,13 @@ class TestTableBox(unittest.TestCase):
             console.print(tracker.panel)
         lines = console.file.getvalue().splitlines()
         self.assertTrue(lines[1].startswith("│ Measure each codec"), lines)
-        self.assertEqual("", lines[2].strip("│ "))  # a row of space between the description and the cohorts
-        self.assertRegex(lines[3], r"^│ Dataset [─━]+ scenes \(2 sampl · 3(\.0)? kB\) [─━]+ +│$")  # the bar of its only cohort
-        self.assertEqual("", lines[4].strip("│ "))  # a row of space before the speed
+        self.assertEqual("", lines[2].strip("│ "))  # a row of space between the description and the fields or the cohorts
+        cohorts = next(position for position, line in enumerate(lines) if line.startswith("│ Dataset"))
+        self.assertRegex(lines[cohorts], r"^│ Dataset [─━]+ scenes \(2 sampl · 3(\.0)? kB\) [─━]+ +│$")  # the bar of its only cohort
+        self.assertEqual("", lines[cohorts - 1].strip("│ "))  # a row of space before them (after the custom fields, if any)
+        self.assertNotEqual("", lines[cohorts + 1].strip("│ "))  # the speed and the hosts come right under them
         self.assertNotIn("Progress", "\n".join(lines))  # the rows bar is in the row of the checklist, not in the box
-        self.assertIn("Progress 00/10 (0%)", tracker.progress_cell(100).plain)
+        self.assertIn("Progress: 00/10 rows (0%)", tracker.progress_cell(100).plain)
 
     def test_the_title_has_the_file_and_line_between_brackets_only_with_the_information_level(self):
         plain_title = new_box(10, info=False).panel.title
@@ -1562,7 +1598,7 @@ class TestBlocksOfAllTheCpus(unittest.TestCase):
         node = enb._console.progress.machine_nodes(reporter)[0]
         self.assertEqual(32, node["total_cpus"])
         self.assertEqual(8, node["cpus"])
-        self.assertRegex(plain(node["bars"](100)), r"^3/5/24 ■{3}□{5}\|■{24} ")  # 8 workers at most, 24 CPUs left out
+        self.assertRegex(plain(node["bars"](100)), r"^3/5/24 ■{3}□{5}\|□{24} ")  # 8 workers at most, 24 CPUs left out
         limits = enb.parallel._limits.Limits
         saved = (limits.cpu, limits.memory, dict(limits.nodes))
         self.addCleanup(lambda: (setattr(limits, "cpu", saved[0]), setattr(limits, "memory", saved[1]),
@@ -1611,15 +1647,15 @@ class TestStatisticsLine(unittest.TestCase):
 
     def test_it_writes_the_equation_with_a_and_b(self):
         plain = re.sub(r"\[[^\]]*\]", "", self.line(self.summary(1.2e9, 7.41), 100.0))
-        self.assertEqual("(≈  1.2GB+ 7.41·workers)+1 ", plain)  # +1: there is another kind of row
+        self.assertEqual("(≈  1.2GB+ 7.41w)+1 ", plain)  # +1: there is another kind of row
 
     def test_without_a_model_yet_and_when_done(self):
-        self.assertEqual("(≈     0B+ 1.00·workers)   ", re.sub(r"\[[^\]]*\]", "", self.line([], 1.0)))  # the defaults
+        self.assertEqual("(≈     0B+ 1.00w)   ", re.sub(r"\[[^\]]*\]", "", self.line([], 1.0)))  # the defaults
         self.assertIsNone(enb._console.progress.statistics_line(types.SimpleNamespace(stopped=True), 100))
 
     def test_a_flat_model_has_no_slope(self):
         plain = re.sub(r"\[[^\]]*\]", "", self.line([self.summary(1.2e9, 0, flat=True)[0]], 1.0))
-        self.assertEqual("(≈  1.2GB+    0·workers)   ", plain)
+        self.assertEqual("(≈  1.2GB+    0w)   ", plain)
 
     def test_the_model_is_in_the_title_of_the_ram_column_of_the_machines_from_v(self):
         self.addCleanup(setattr, enb.config.options, "verbose", enb.config.options.verbose)
@@ -1632,7 +1668,7 @@ class TestStatisticsLine(unittest.TestCase):
             self.assertNotIn("(", plain(node["header"](100)))
             enb.config.options.verbose = 1
             header = plain(node["header"](100))
-        self.assertIn("RAM (≈     0B+ 1.00·workers)", header)  # compact: no blanks around the signs, no dot
+        self.assertIn("RAM (≈     0B+ 1.00w)", header)  # compact: no blanks around the signs, no dot
         self.assertNotIn("footer", node)  # it has no line of its own
         self.assertIn("Swap", header)
 

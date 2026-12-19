@@ -332,7 +332,7 @@ def _stage_mark(text: rich.text.Text, indent: int, fraction: float | None, style
 
 
 def _aligned(rows: Iterable[tuple], now: float | None, scroll: bool = False, by_state: bool = False,
-             bar_time: bool = False, weigh: bool = False, times_right: bool = False) -> rich.console.RenderableType:
+             bar_time: bool = False, weigh: bool = False, times_right: bool = False, first_width: int = 0) -> rich.console.RenderableType:
     """Rows of checkboxes `(indent, state, label, seconds, name, detail[, remaining])` in columns: the checkbox with its
     label, the time after a clock and, if it is known, the time expected to remain after a `+` (right-aligned, so that
     the times line up), the name and the detail in gray. With `scroll`, the detail of the row that is current scrolls
@@ -388,7 +388,7 @@ def _aligned(rows: Iterable[tuple], now: float | None, scroll: bool = False, by_
         built.append([box, bar, clock, left_over, name_cell, extra])
     with_names = any(row[4].cell_len for row in built)
     return _AlignedRows(built, [True, with_bar, not bar_time, with_remaining, with_names, True],
-                        [scroll and row[1] == "current" for row in rows], times_right)
+                        [scroll and row[1] == "current" for row in rows], times_right, first_width)
 
 
 #: Width of the column of the clock (the icon, a blank and the time) and of that of the time that remains (a `+` and the time),
@@ -418,9 +418,11 @@ class _AlignedRows:
     clock = staticmethod(time.time)
 
     def __init__(self, rows: list[list[rich.text.Text]], used: list[bool], scrolling: list[bool] | None = None,
-                 times_right: bool = False) -> None:
+                 times_right: bool = False, first_width: int = 0) -> None:
         self.rows = rows
         self.used = used
+        #: Least width of the column of the checkboxes and their labels, with the times at the right end
+        self.first_width = first_width
         #: True if the clock and the time that remains are in columns of their own at the right end (see `_aligned`)
         self.times_right = times_right
         #: For each row, True if its last cell scrolls when it does not fit (the one of the stage or table that runs)
@@ -455,6 +457,7 @@ class _AlignedRows:
         row of a table) in all the room that is left, the clock and the time that remains."""
         left = [position for position in (0, 1, 4) if self.used[position]]
         widths = {position: max([row[position].cell_len for row in self.rows] + [0]) for position in left}
+        widths[0] = max(widths.get(0, 0), self.first_width)
         room = max(1, width - sum(widths.values()) - self.PADDING * (len(left) + 1) - TIMES_CLOCK_WIDTH
                    - TIMES_REMAINING_WIDTH)
         for row, scrolls in zip(self.rows, self.scrolling):
@@ -629,7 +632,7 @@ def stage_tree(stages: Iterable[Mapping[str, Any]], now: float | None = None, sc
 
 
 def step_rows(steps: Iterable[Mapping[str, Any]], expanded: bool = False, now: float | None = None,
-              scroll: bool = False, times_right: bool = False) -> rich.console.RenderableType:
+              scroll: bool = False, times_right: bool = False, first_width: int = 0) -> rich.console.RenderableType:
     """The steps of the current stage (the tables that are computed, the plots that are drawn, the code in
     :func:`enb.step`) as checkboxes, in one row or one per row, like :func:`stage_rows`; the expanded form has the
     detail (e.g., `5 plots`) and the times."""
@@ -642,7 +645,8 @@ def step_rows(steps: Iterable[Mapping[str, Any]], expanded: bool = False, now: f
             row.append_text(_checkbox(STEP_STATES[step["state"]], step["label"], None, None, now, False, live=scroll))
         return row
     return _aligned([(0, STEP_STATES[step["state"]], step["label"], step.get("seconds"), None, step.get("detail"),
-                      step.get("remaining"), step.get("fraction")) for step in steps], now, scroll, times_right=times_right)
+                      step.get("remaining"), step.get("fraction")) for step in steps], now, scroll, times_right=times_right,
+                     first_width=first_width)
 
 
 #: Color of the dot of a machine of the cluster: green when it is in the cluster, blue while it is on its way, orange when
@@ -786,6 +790,38 @@ class _Paragraph:
             yield from lines
 
 
+class _StageHeading:
+    """The title of the current stage, a bar with the tables that are done of those planned (`Progress: 2/3 tables` in it) that
+    starts where the bars of the tables below do (the title is `first_width` wide at least) and, at the right end, over the
+    columns of the times of the lists, the bar of the time to the next store when it applies (`save_bar` is a function of its
+    width that gives it, or None)."""
+
+    def __init__(self, title: str, done: int, total: int,
+                 save_bar: Callable[[int], rich.text.Text | None] | None = None, first_width: int = 0) -> None:
+        self.title, self.done, self.total, self.save_bar, self.first_width = title, done, total, save_bar, first_width
+
+    def __rich_console__(self, console: rich.console.Console,
+                         options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
+        width = options.max_width
+        line = _heading(self.title)
+        save_width = TIMES_CLOCK_WIDTH + TIMES_REMAINING_WIDTH
+        has_room = self.save_bar is not None and width > save_width + 40
+        save = self.save_bar(save_width) if has_room else None
+        right = save_width + _AlignedRows.PADDING if has_room else 0  # its room is kept when it does not apply
+        line.pad_right(max(0, self.first_width - line.cell_len))
+        line.append(" " * _AlignedRows.PADDING + " ")  # as the rows below: the padding and a blank before the bar
+        room = width - line.cell_len - 1 - right
+        label = f" Progress: {self.done}/{self.total} tables "
+        if self.total and room >= len(label) + 4:
+            filled = max(1 if self.done else 0, round(room * self.done / self.total))
+            line.append_text(rich.text.Text.from_markup(labeled_bar(ConsoleReporter, room, filled, label, STAGE_STYLES["done"])))
+        if save is not None:
+            line.pad_right(max(0, width - save_width - line.cell_len))
+            line.append_text(save)
+        line.no_wrap = True
+        yield line
+
+
 def _padded(cell: Callable[[int], rich.text.Text]) -> Callable[[int], rich.text.Text]:
     """`cell` with a blank at each side (it is given the room that is left), as the bars of the tables that are done."""
     return lambda room: rich.text.Text.assemble(" ", cell(max(1, room - 2)), " ")
@@ -795,7 +831,7 @@ def _done_cell(room: int) -> rich.text.Text:
     """The bar of a table that is done, as the bar of the one that runs: full."""
     width = max(1, room - 2)  # a blank at each side
     return rich.text.Text.assemble(" ", rich.text.Text.from_markup(
-        labeled_bar(ConsoleReporter, width, width, " Progress 100% ", STAGE_STYLES["done"])), " ")
+        labeled_bar(ConsoleReporter, width, width, " Complete ", STAGE_STYLES["done"])), " ")
 
 
 def _stages_and_steps(stages: rich.console.RenderableType, shown: Sequence[Mapping[str, Any]], scroll: bool,
@@ -803,7 +839,7 @@ def _stages_and_steps(stages: rich.console.RenderableType, shown: Sequence[Mappi
                       title: str = "Current stage", running_stage: Mapping[str, Any] | None = None,
                       table_row: Callable[[int], rich.text.Text] | None = None, table_name: str | None = None,
                       table_times: Callable[[], tuple[float | None, float | None]] | None = None,
-                      save_bar: Callable[[], rich.text.Text | None] | None = None
+                      save_bar: Callable[[int], rich.text.Text | None] | None = None
                       ) -> rich.console.RenderableType:
     """The stages, each in a row of the whole width, and under them, apart, the steps of the current stage. If there is
     `progress` (a function of the width that it has, the description of the table that it shows and `body=True`), what the
@@ -813,20 +849,6 @@ def _stages_and_steps(stages: rich.console.RenderableType, shown: Sequence[Mappi
     rows = [stages]
     if shown or progress is not None:
         rows.append(rich.text.Text(""))
-        heading = _heading(title)  # right above the checklist, with no other line
-        if running_stage is not None:
-            # the tables of the stage that are done of those planned, the time that the stage has taken (one blank after the
-            # clock, as long as it is) and, with the table that runs, the bar of the time to the next store of its results
-            tables = [step for step in shown if step.get("kind") in (None, "table")]
-            if tables:
-                heading.append(f"  {sum(step['state'] == 'done' for step in tables)}/{len(tables)}", style=STAGE_TIME_STYLE)
-            if running_stage.get("seconds") is not None:
-                heading.append(f" {CLOCK} {format_duration(running_stage['seconds'])}", style=STAGE_TIME_STYLE)
-        saving = save_bar() if save_bar is not None else None
-        if saving is not None:
-            heading.append("  ")
-            heading.append_text(saving)
-        rows.append(heading)
         shown = list(shown)
         running = next((position for position, step in enumerate(shown) if step["state"] == "running"), None) \
             if progress is not None else None
@@ -835,6 +857,15 @@ def _stages_and_steps(stages: rich.console.RenderableType, shown: Sequence[Mappi
             running = len(shown) - 1
         description = shown[running].get("detail") if running is not None else None
         right = table_row is not None
+        for position, step in enumerate(shown):
+            if right:
+                shown[position] = dict(step, fraction=None)  # no bars of what is stored: the bars of the tables are in the list
+        # right above the checklist, with no other line: its title, the bar of the tables of the stage that are done of those
+        # planned and, over the columns of the times, the bar of the time to the next store of the results of the table
+        tables = [step for step in shown if step.get("kind") in (None, "table")] if running_stage is not None else []
+        first_width = max([len(title)] + [2 + len(str(step["label"])) for step in shown]) if table_row is not None else 0
+        heading = _StageHeading(title, sum(step["state"] == "done" for step in tables), len(tables), save_bar, first_width)
+        rows.append(heading)
         if right:
             # the tables that are done and the one that runs: a bar from the column of the details to the times at the right end
             for position, step in enumerate(shown):
@@ -845,19 +876,19 @@ def _stages_and_steps(stages: rich.console.RenderableType, shown: Sequence[Mappi
                     shown[position] = dict(step, fraction=None, detail=_FlexText(_done_cell))
         if running is None:
             if shown:
-                rows.append(step_rows(shown, True, scroll=scroll, times_right=right))
+                rows.append(step_rows(shown, True, scroll=scroll, times_right=right, first_width=first_width))
             if progress is not None and right:  # between two tables: what the last one showed stays under its row
                 rows.append(rich.text.Text(""))
                 rows.append(_AtWidth(lambda width: progress(width, None, body=True)))
             elif progress is not None:  # no table row to follow: its box after the others
                 rows.append(_AtWidth(lambda width: progress(width, None)))
         else:
-            rows.append(step_rows(shown[:running + 1], True, scroll=scroll, times_right=right))
+            rows.append(step_rows(shown[:running + 1], True, scroll=scroll, times_right=right, first_width=first_width))
             rows.append(rich.text.Text(""))
             rows.append(_AtWidth(lambda width: progress(width, description, body=table_row is not None)))
             if running + 1 < len(shown):
                 rows.append(rich.text.Text(""))
-                rows.append(step_rows(shown[running + 1:], True, scroll=scroll, times_right=right))
+                rows.append(step_rows(shown[running + 1:], True, scroll=scroll, times_right=right, first_width=first_width))
     return rich.console.Group(*rows)
 
 
