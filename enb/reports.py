@@ -242,8 +242,9 @@ def _scan_dirs(project_root: str, conventional: str | tuple[str, ...], configure
 
 
 def scan_manifest(project_root: str) -> dict[str, Any]:
-    """The manifest (see :func:`enb._stages.report_manifest`) of what is on disk: every PDF of the plots folder
-    is a plot of its own, with the `.tex` of the same name in the analysis folder; the stored tables are those of the
+    """The manifest (see :func:`enb._stages.report_manifest`) of what is on disk: each folder with PDF or `.tex` files of
+    the output folder (or of the plots and analysis folders of the former layout) is a plot, with those files as its
+    figures and tables (a reference takes one of them with `/<file name>`); the stored tables are those of the
     persistence folder. It is what `enb report` uses when no script declares any plot."""
     by_folder = {}
     for bases, extension, kind in ((_scan_dirs(project_root, ("output", "plots"), options.plot_dir), ".pdf", "figures"),
@@ -257,6 +258,11 @@ def scan_manifest(project_root: str) -> dict[str, Any]:
                 title = os.path.basename(path)[:-len(extension)]
                 plot[kind].append(dict(title=title, pdf=path) if kind == "figures" else dict(title=title, tex=path))
     plots = list(by_folder.values())
+    for plot in plots:  # each file of a folder can be chosen by its name (`files:s1_compress/ratio`), see enb._report_keys
+        for kind in ("figures", "tables"):
+            if len(plot[kind]) > 1:
+                for entry in plot[kind]:
+                    entry["id"] = _report_keys.slug(entry["title"])
     _report_keys.assign_keys(plots)
     return dict(project=os.path.basename(os.path.abspath(project_root)), project_root=os.path.abspath(project_root),
                 date=datetime.date.today().isoformat(), settings={}, tables=_persisted_tables(project_root),
@@ -311,8 +317,8 @@ def collect_manifest(project_root: str, scripts: Iterable[str] | None = None,
     manifests = [m for m in manifests if m.get("plots")]
     if manifests:
         return _merge_manifests(manifests)
-    messages.append("no stage script declares a plot: the figures and tables are those found in the plots and "
-                    "analysis folders")
+    messages.append("no stage script declares a plot: the figures and tables are those found in the output folder "
+                    "(or the plots and analysis folders)")
     return scan_manifest(project_root)
 
 

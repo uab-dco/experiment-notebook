@@ -327,6 +327,14 @@ class TestRobustness(unittest.TestCase):
         self.assertIn(r"\enb@fit{\input", generated)
         self.assertNotIn(r"\resizebox{\linewidth}{!}{\input", generated)
 
+    def test_the_files_found_on_disk_can_be_chosen_by_their_names(self):
+        project = Project(self)
+        plots = enb.reports.scan_manifest(project.root)["plots"]
+        self.assertEqual(["files:plots"], [plot["key"] for plot in plots])
+        self.assertEqual(["b", "ratio"], keys.variants_of(plots[0]))
+        chosen, = keys.resolve("files:plots/ratio", plots)
+        self.assertEqual([project.pdf], keys.files_of(chosen, "figure", "ratio"))
+
     def test_checking_a_report_that_does_not_exist_is_an_error(self):
         project = Project(self)
         lines, ok = enb.reports.check_reports(project.root, project.manifest, ["nothing_here"])

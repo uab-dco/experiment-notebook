@@ -308,7 +308,7 @@ class TestScriptsAndTemplate(unittest.TestCase):
             # `script.py` is not a stage script: enb report finds the figures in the plots folder
             result = enb_report(tmp, "--no-pdf", "default_report")
             self.assertEqual(0, result.returncode, result.stdout + result.stderr[-1500:])
-            self.assertIn("found in the plots and analysis folders", result.stdout)
+            self.assertIn("found in the output folder", result.stdout)
             report = read(tmp, "report", "default_report", "report.tex")
             self.assertEqual(2, report.count(r"\includegraphics"))
             self.assertIn(r"T & 2 & ", report)  # the stored table is found in the persistence folder
