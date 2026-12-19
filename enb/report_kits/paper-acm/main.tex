@@ -1,0 +1,19 @@
+\documentclass[sigconf]{acmart}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{placeins}
+\settopmatter{printacmref=false}
+
+\input{_generated/enbplots}% plots and tables of the experiment: see `enb report list`
+\input{style}
+\begin{document}
+\input{abstract}
+\maketitle
+\input{sections/introduction}
+\input{sections/results}
+\input{sections/conclusions}
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{references}
+\end{document}

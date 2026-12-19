@@ -133,14 +133,20 @@ def _passes(plot: dict[str, Any], filters: dict) -> bool:
     return all(value.lower() in haystack.get(key, "").lower() for key, value in filters.items())
 
 
-def resolve(reference: str | Reference, plots: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+def is_glob(reference: str | Reference) -> bool:
+    """True if the reference has a `*` or `?` in its stage or name (it chooses all the plots that match, maybe none yet)."""
+    ref = parse_reference(reference) if isinstance(reference, str) else reference
+    return any(c in ref.name + (ref.stage or "") for c in "*?")
+
+
+def resolve(reference: str | Reference, plots: Sequence[dict[str, Any]], allow_empty: bool = False) -> list[dict[str, Any]]:
     """The plots (dicts of the manifest, with their `key`) that `reference` chooses, in the order of `plots`.
 
     A name or stage without `*` that is the exact name or stage wins over those that only start with it; if it is not exact,
     the prefix must choose one plot, or :class:`ReferenceError` lists them. With a `*`, all the plots that match are chosen
-    (at least one). A reference without `stage:` looks in all the stages."""
+    (at least one unless `allow_empty`). A reference without `stage:` looks in all the stages."""
     ref = parse_reference(reference) if isinstance(reference, str) else reference
-    is_glob = any(c in ref.name + (ref.stage or "") for c in "*?")
+    glob = is_glob(ref)
     candidates = []
     for plot in plots:
         if ref.stage is not None and not _matches(ref.stage, _stage_names(plot)):
@@ -148,9 +154,11 @@ def resolve(reference: str | Reference, plots: Sequence[dict[str, Any]]) -> list
         name = plot["key"].split(":", 1)[1]
         if _matches(ref.name, [name, slug(plot.get("title") or "")]) and _passes(plot, ref.filters):
             candidates.append(plot)
+    if not candidates and allow_empty and glob:
+        return []
     if not candidates:
         raise ReferenceError(f"no plot matches {ref.text!r}; available: {_listing(plots)}")
-    if is_glob:
+    if glob:
         return candidates
     exact = [p for p in candidates if _matches(ref.name, [p["key"].split(":", 1)[1]]) == 2
              and (ref.stage is None or _matches(ref.stage, _stage_names(p)) == 2)]

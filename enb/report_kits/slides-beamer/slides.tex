@@ -1,0 +1,18 @@
+\documentclass[usenames,dvipsnames]{beamer}
+\usepackage[utf8]{inputenc}
+\input{style}
+\input{_generated/enbplots}% plots and tables of the experiment: see `enb report list`
+\begin{document}
+\begin{frame}\titlepage\end{frame}
+
+\begin{frame}{Overview}
+  \enboverview
+\end{frame}
+
+% A slide with one plot, chosen by reference (`enb report list`):
+% \begin{frame}{Compression ratio}\centering\enbplot[height=0.78\textheight,keepaspectratio]{performance:ratio_vs_time}\end{frame}
+
+% One slide for each plot that the reference chooses, with its title:
+\enbframes{*}
+
+\end{document}

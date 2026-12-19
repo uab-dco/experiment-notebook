@@ -189,7 +189,20 @@ def _get_cli_parser() -> enb._cli.cli_help.HelpArgumentParser:
         "names", nargs="*", metavar="name",
         help="Reports to build: the folders report/<name>/ of the project. If none is given, default_report and "
              "default_slides. enb never rewrites a folder that is not one of those two. `enb report list [reference]` "
-             "shows the keys (stage:name) of the plots that a report can include, e.g. `enb report list perf:*`; `enb report check` verifies that the plots chosen in your sources exist.")
+             "shows the keys (stage:name) of the plots that a report can include, e.g. `enb report list perf:*`; `enb report check` verifies that the plots chosen in your sources exist; `enb report kits` lists the templates and "
+             "`enb report new <kit> <name>` starts a report from one; `enb report docs [build|remove]` manages the container "
+             "that builds the documents.")
+    cli_parser.report_parser.add_argument("--title", default=None, help="With `enb report new`: the title of the document.")
+    cli_parser.report_parser.add_argument("--subtitle", default="", help="With `enb report new`: its subtitle.")
+    cli_parser.report_parser.add_argument("--authors", default="Author", help="With `enb report new`: its authors.")
+    cli_parser.report_parser.add_argument(
+        "--container", action="store_const", const="container", dest="tools", default="auto",
+        help="Build the documents in the shared `enb-docs` container (LaTeX and pandoc, built once per machine, kept in the "
+             "container storage and defined in the enb configuration folder) even if this machine has LaTeX.")
+    cli_parser.report_parser.add_argument(
+        "--host", action="store_const", const="host", dest="tools",
+        help="Build the documents only with the LaTeX and pandoc of this machine (by default they are used if installed, "
+             "and the container otherwise).")
     cli_parser.report_parser.add_argument(
         "--no-pdf", action="store_true", dest="no_pdf",
         help="Write the LaTeX files (and run the build.py files) without compiling them to PDF.")
@@ -549,6 +562,54 @@ def report_list_command(patterns: list[str]) -> int:
     return 0
 
 
+def report_tools_command(command: str, arguments: list[str], title: str | None, subtitle: str, authors: str) -> int:
+    """Run `enb report kits`, `enb report new <kit> <name>` and `enb report docs [build|remove]`."""
+    from enb import _docs_image, _report_kits  # pylint: disable=import-outside-toplevel
+
+    def say(text: str) -> None:
+        sys.stdout.write(f"enb report: {text}\n")
+        sys.stdout.flush()
+
+    if command == "kits":
+        say("kits (name, kind, format, where from, description); give `enb report new <kit> <name>`; yours go in "
+            f"{_report_kits.user_kits_folder()}")
+        sys.stdout.write("\n".join(_report_kits.kit_lines()) + "\n")
+        return 0
+    if command == "new":
+        if len(arguments) != 2:
+            say("usage: enb report new <kit> <name> [--title T] [--subtitle S] [--authors A]  (see `enb report kits`)")
+            return 1
+        try:
+            kit = _report_kits.find_kit(arguments[0])
+            folder = _report_kits.new_report(kit, arguments[1], os.getcwd(), title=title, subtitle=subtitle, authors=authors)
+        except ValueError as error:
+            say(str(error))
+            return 1
+        say(f"created {os.path.relpath(folder)} from the kit {kit.name} ({kit.kind}, {kit.format}): edit {kit.main}, "
+            f"then `enb report {os.path.basename(folder)}` builds it; `enb report list` shows the plots that it can include")
+        return 0
+    action = arguments[0] if arguments else "status"
+    if action == "status":
+        engine = _docs_image.find_engine()
+        say(f"image {_docs_image.image_tag()}: " + ("no container engine" if engine is None else
+            "built" if _docs_image.image_exists(engine) else "not built yet (the first build with --container or without "
+            "LaTeX on this machine makes it)") + f"; its definition is in {_docs_image.docs_folder()}")
+        return 0
+    try:
+        if action == "build":
+            engine, tag = _docs_image.ensure_image(say=say)
+            say(f"{tag} is ready ({engine})")
+            return 0
+        if action == "remove":
+            say("removed " + (", ".join(_docs_image.remove_images()) or "nothing"))
+            return 0
+    except _docs_image.DocsImageError as error:
+        say(str(error))
+        return 1
+    say("usage: enb report docs [status|build|remove]")
+    return 1
+
+
 def report_check_command(names: list[str]) -> int:
     """Run `enb report check [name ...]`: check that every plot that the sources of the reports choose exists, without
     building anything. Return 0 if there is no error (missing files are only warnings)."""
@@ -561,7 +622,8 @@ def report_check_command(names: list[str]) -> int:
     return 0 if ok else 1
 
 
-def report_command(names: list[str], compile_pdf: bool = True) -> int:
+def report_command(names: list[str], compile_pdf: bool = True, tools: str = "auto", title: str | None = None,
+                   subtitle: str = "", authors: str = "Author") -> int:
     """Run `enb report`: run the stage scripts in check mode to learn what they declared, build the reports `names`
     (the default ones if empty) and say what was done. Return the exit status."""
     import enb.reports  # pylint: disable=import-outside-toplevel
@@ -571,6 +633,8 @@ def report_command(names: list[str], compile_pdf: bool = True) -> int:
         return report_list_command(names[1:])
     if names and names[0] == "check":
         return report_check_command(names[1:])
+    if names and names[0] in ("kits", "new", "docs"):
+        return report_tools_command(names[0], names[1:], title, subtitle, authors)
 
     def say(text: str) -> None:
         sys.stdout.write(f"enb report: {text}\n")  # not print: the logger would wrap long lines and split the paths
@@ -581,7 +645,7 @@ def report_command(names: list[str], compile_pdf: bool = True) -> int:
         say(message)
     try:
         results = enb.reports.build_report(*names, manifest=manifest, project_root=project_root,
-                                          compile_pdf=compile_pdf)
+                                          compile_pdf=compile_pdf, tools=tools)
     except ValueError as error:
         say(str(error))
         return 1
@@ -648,7 +712,8 @@ def main() -> None:
     elif cli_options.command == "csv":
         sys.exit(csv_command(cli_options.paths))
     elif cli_options.command == "report":
-        sys.exit(report_command(cli_options.names, compile_pdf=not cli_options.no_pdf))
+        sys.exit(report_command(cli_options.names, compile_pdf=not cli_options.no_pdf, tools=cli_options.tools,
+                                title=cli_options.title, subtitle=cli_options.subtitle, authors=cli_options.authors))
     elif cli_options.command == "check":
         sys.exit(check_command(cli_options.scripts))
     else:

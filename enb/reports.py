@@ -29,6 +29,7 @@ import glob
 import importlib.util
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -36,7 +37,7 @@ import tempfile
 import traceback
 
 import enb
-from enb import _report_keys, _report_refs
+from enb import _docs_image, _report_keys, _report_kits, _report_refs
 from enb.config import options
 
 if TYPE_CHECKING:
@@ -425,26 +426,50 @@ def latex_tools() -> str | None:
     return "latexmk" if shutil.which("latexmk") else "pdflatex" if shutil.which("pdflatex") else None
 
 
-def compile_tex(folder: str, tex_name: str) -> tuple[str | None, str]:
+class ToolsUnavailable(RuntimeError):
+    """The programs that build the document are neither on this machine nor can they be run in the docs container."""
+
+
+def run_tool(argv: list[str], folder: str, project_root: str, tools: str = "auto") -> subprocess.CompletedProcess:
+    """Run `argv` in `folder` (a folder of the project) with the programs of the host (`tools="host"`), of the docs
+    container (`"container"`) or, `"auto"`, the host's if it has `argv[0]` and the container's otherwise.
+    ToolsUnavailable if it cannot be run."""
+    on_host = shutil.which(argv[0]) is not None
+    if tools == "host" and not on_host:
+        raise ToolsUnavailable(f"{argv[0]} is not installed on this machine")
+    if tools == "host" or (tools == "auto" and on_host):
+        return subprocess.run(argv, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=1200,
+                              check=False)
+    try:
+        return _docs_image.run(argv, project_root, folder)
+    except _docs_image.DocsImageError as error:
+        raise ToolsUnavailable(str(error)) from error
+
+
+def compile_tex(folder: str, tex_name: str, project_root: str | None = None, tools: str = "auto") -> tuple[str | None, str]:
     """Compile `folder/tex_name` to a PDF next to it with latexmk (else pdflatex, twice) and return `(pdf path or None,
-    message)`. The files that LaTeX leaves are removed if it succeeds; if it fails, the log is kept."""
-    tool = latex_tools()
+    message)`. The files that LaTeX leaves are removed if it succeeds; if it fails, the log is kept. `tools` says where
+    LaTeX runs, see :func:`run_tool` (the container needs `project_root`, by default the folder two levels above)."""
+    project_root = project_root or os.path.dirname(os.path.dirname(os.path.abspath(folder)))
     stem = tex_name[:-len(".tex")]
-    if tool is None:
+    host_tool = latex_tools()
+    tool = "latexmk" if tools == "container" or (tools == "auto" and host_tool is None) else (host_tool or "latexmk")
+    if tools == "host" and host_tool is None or tools == "auto" and host_tool is None and _docs_image.find_engine() is None:
         return None, (f"LaTeX (latexmk or pdflatex) is not installed: compile with "
-                      f"`cd {os.path.relpath(folder)} && latexmk -pdf {tex_name}`")
+                      f"`cd {os.path.relpath(folder)} && latexmk -pdf {tex_name}`, or install podman to build in a container")
     commands = ([["latexmk", "-pdf", "-interaction=nonstopmode", "-halt-on-error", tex_name]] if tool == "latexmk"
                 else [["pdflatex", "-interaction=nonstopmode", "-halt-on-error", tex_name]] * 2)
-    for command in commands:
-        result = subprocess.run(command, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                timeout=1200, check=False)
-        if result.returncode != 0:
-            errors = [line for line in result.stdout.splitlines() if line.startswith("!") or "Error" in line]
-            return None, (f"{tool} failed on {tex_name} (see {os.path.join(os.path.relpath(folder), stem + '.log')}): "
-                          + "; ".join(errors[:3]))
-    if tool == "latexmk":
-        subprocess.run(["latexmk", "-c", tex_name], cwd=folder, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       check=False)
+    try:
+        for command in commands:
+            result = run_tool(command, folder, project_root, tools)
+            if result.returncode != 0:
+                errors = [line for line in result.stdout.splitlines() if line.startswith("!") or "Error" in line]
+                return None, (f"{tool} failed on {tex_name} (see {os.path.join(os.path.relpath(folder), stem + '.log')}): "
+                              + "; ".join(errors[:3]))
+        if tool == "latexmk":
+            run_tool(["latexmk", "-c", tex_name], folder, project_root, tools)
+    except ToolsUnavailable as error:
+        return None, str(error)
     pdf = os.path.join(folder, stem + ".pdf")
     for extension in _LATEX_BY_PRODUCTS:
         try:
@@ -452,6 +477,32 @@ def compile_tex(folder: str, tex_name: str) -> tuple[str | None, str]:
         except OSError:
             pass
     return (pdf if os.path.isfile(pdf) else None), f"{tool} built {os.path.relpath(pdf)}"
+
+
+def build_markdown(folder: str, settings: dict, project_root: str, tools: str = "auto") -> tuple[list[str], list[str]]:
+    """Build the outputs (`pdf`, `html`) that `report.ini` of a Markdown report asks for with pandoc, from the copy of the
+    source whose references were resolved (in `_generated`). Return `(files built, messages)`."""
+    main = settings["main"]
+    stem = os.path.splitext(main)[0]
+    resolved = {"pdf": os.path.join(_report_refs.GENERATED_FOLDER, main.replace(os.sep, "__")),
+                "html": os.path.join(_report_refs.GENERATED_FOLDER, stem.replace(os.sep, "__") + ".html.md")}
+    built, messages = [], []
+    for extension in ("pdf", "html"):
+        if not settings.get(extension):
+            continue
+        command = shlex.split(settings[extension].format(src=resolved[extension], stem=stem))
+        try:
+            result = run_tool(command, folder, project_root, tools)
+        except ToolsUnavailable as error:
+            messages.append(f"{extension}: {error}")
+            continue
+        target = os.path.join(folder, f"{stem}.{extension}")
+        if result.returncode == 0 and os.path.isfile(target):
+            built.append(target)
+            messages.append(f"pandoc built {os.path.relpath(target)}")
+        else:
+            messages.append(f"{extension}: {command[0]} failed: " + "; ".join(result.stdout.strip().splitlines()[-3:]))
+    return built, messages
 
 
 def _document_sources(folder: str) -> list[str]:
@@ -467,7 +518,12 @@ def _document_sources(folder: str) -> list[str]:
 
 
 #: Words of `enb report <word>` that are commands, not the names of reports
-RESERVED_NAMES = ("list", "check")
+RESERVED_NAMES = ("list", "check", "new", "kits", "docs")
+
+
+def normalize_name(name: str) -> str:
+    """The name of a report folder (`report/<name>/` or `<name>` as it is given). ValueError if it cannot be the name of one."""
+    return _normalize_name(name)
 
 
 def _normalize_name(name: str) -> str:
@@ -550,7 +606,8 @@ def check_reports(project_root: str, manifest: Mapping[str, Any], names: Iterabl
     return lines, ok
 
 
-def _build_one(name: str, project_root: str, manifest: Mapping[str, Any], compile_pdf: bool) -> ReportResult:
+def _build_one(name: str, project_root: str, manifest: Mapping[str, Any], compile_pdf: bool,
+               tools: str = "auto") -> ReportResult:
     folder = os.path.join(project_root, REPORT_FOLDER, name)
     result = ReportResult(name=name, folder=folder)
     build_py = os.path.join(folder, "build.py")
@@ -598,22 +655,44 @@ def _build_one(name: str, project_root: str, manifest: Mapping[str, Any], compil
         else:
             result.messages.append(f"{os.path.relpath(main)} has no `{MARKER}` first line: it is not rewritten, only "
                                    f"compiled")
-    if compile_pdf:
+    settings = _report_kits.read_report_ini(folder)
+    if compile_pdf and settings and settings.get("main") and not is_default:
+        _build_from_settings(folder, settings, project_root, tools, result)
+    elif compile_pdf:
         sources = _document_sources(folder)
         for source in sources:
-            pdf, message = compile_tex(folder, source)
+            pdf, message = compile_tex(folder, source, project_root, tools)
             result.messages.append(message)
             if pdf:
                 result.pdfs.append(pdf)
-            elif latex_tools() is not None:
+            elif latex_tools() is not None or tools == "container":
                 result.status = "failed"
         if sources and not result.pdfs and result.ok:
             result.status = "written"
     return result
 
 
+def _build_from_settings(folder: str, settings: dict, project_root: str, tools: str, result: ReportResult) -> None:
+    """Build a report that has a `report.ini` (made by `enb report new`): its main LaTeX file, or the pandoc outputs."""
+    main = settings["main"]
+    if settings.get("format", "latex") == "latex":
+        pdf, message = compile_tex(folder, main, project_root, tools)
+        result.messages.append(message)
+        if pdf:
+            result.pdfs.append(pdf)
+        else:
+            result.status = "failed" if (latex_tools() is not None or tools == "container") else "written"
+        return
+    built, messages = build_markdown(folder, settings, project_root, tools)
+    result.messages += messages
+    result.pdfs += [b for b in built if b.endswith(".pdf")]
+    result.files += [b for b in built if not b.endswith(".pdf")]
+    if not built:
+        result.status = "failed" if shutil.which("pandoc") or tools == "container" else "written"
+
+
 def build_report(*names: str, manifest: Mapping[str, Any] | None = None, project_root: str | None = None,
-                 compile_pdf: bool = True) -> list[ReportResult]:
+                 compile_pdf: bool = True, tools: str = "auto") -> list[ReportResult]:
     """Build reports of the project: the folders `report/<name>/` of `names` (by default, `default_report` and
     `default_slides`). Return one :class:`ReportResult` per report.
 
@@ -625,6 +704,8 @@ def build_report(*names: str, manifest: Mapping[str, Any] | None = None, project
       current script declared (call :func:`enb.run_stage` first so that the figures exist) or, if it declared no
       plot, what is found in the plots and analysis folders.
     - `project_root`: the project folder (by default, that of the script).
+    - `tools`: where LaTeX and pandoc run: `"host"`, `"container"` (the shared `enb-docs` image, built once) or `"auto"`
+      (the host's if it has them, else the container).
     """
     if enb.tables._failures.skip_outputs():  # some rows failed: the documents would show incomplete data
         return []
@@ -634,4 +715,4 @@ def build_report(*names: str, manifest: Mapping[str, Any] | None = None, project
         if not manifest["plots"]:
             manifest = scan_manifest(project_root)
     names = [_normalize_name(n) for n in names] or [DEFAULT_REPORT, DEFAULT_SLIDES]
-    return [_build_one(name, project_root, manifest, compile_pdf) for name in names]
+    return [_build_one(name, project_root, manifest, compile_pdf, tools) for name in names]
