@@ -45,11 +45,13 @@ def span_text(seconds: float) -> str:
 #: The keys of the controls, from F5 on: the CPU limit, the memory limit and the time that each character of the plots of the
 #: speed stands for (the screen writes them in its bottom border)
 CPU_KEY, MEMORY_KEY, SPEED_SCALE_KEY = "f5", "f6", "f7"
+#: What stands for the plots in the bottom line (three bars of growing height) and for the whole width of one of them (a bar)
+SCALE_ICON, SCALE_BAR = "▁▃▅", "▇"
 
 
 def shortcuts() -> list[tuple[str, str]]:
     """The keys that change something while the run goes on, as (key, what it does), in the order that they are written."""
-    return [("F5", "CPU limit"), ("F6", "mem limit"), ("F7", "plot time scale")]
+    return [("F5", "CPU limit"), ("F6", "mem limit"), ("F7", f"{SCALE_ICON} scale: {SCALE_BAR}{span_text(Controls.speed_span)}")]
 
 
 class Editor:

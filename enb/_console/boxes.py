@@ -372,14 +372,23 @@ def _aligned(rows: Iterable[tuple], now: float | None, scroll: bool = False, by_
         finished = style if state == "done" else None  # what is done has its name and description in its darker green
         name_cell = rich.text.Text(name or "", style=style if by_state else finished
                                    or ("bold" if state == "current" else ""), no_wrap=True)
-        extra = rich.text.Text(detail or "", style=style if by_state else finished or STAGE_TIME_STYLE,
-                               no_wrap=True, overflow="ellipsis")
+        extra = detail if isinstance(detail, _FlexText) else rich.text.Text(
+            detail or "", style=style if by_state else finished or STAGE_TIME_STYLE, no_wrap=True, overflow="ellipsis")
         bar = _stage_bar(fraction, seconds, state) if bar_time else (
             rich.text.Text("") if weigh else _fraction_bar(fraction, state))
         built.append([box, bar, clock, left_over, name_cell, extra])
     with_names = any(row[4].cell_len for row in built)
     return _AlignedRows(built, [True, with_bar, not bar_time, with_remaining, with_names, True],
                         [scroll and row[1] == "current" for row in rows])
+
+
+class _FlexText(rich.text.Text):
+    """The last cell of a row that has whatever `fill(room)` returns for the room that is left, a Text, e.g., the progress
+    bar of the table that runs, with its times at the right end. It takes no room to measure the others."""
+
+    def __init__(self, fill: Callable[[int], rich.text.Text]) -> None:
+        super().__init__("")
+        self.fill = fill
 
 
 class _AlignedRows:
@@ -428,18 +437,37 @@ class _AlignedRows:
         widths = {position: max([row[position].cell_len for row in self.rows] + [0]) for position in shown[:-1]}
         last = shown[-1]
         room = max(1, options.max_width - sum(widths.values()) - self.PADDING * (len(shown) - 1))
-        grid = rich.table.Table.grid(padding=(0, self.PADDING))
-        for position in shown[:-1]:
-            grid.add_column(no_wrap=True, justify="right" if position in (2, 3) else "left", width=widths[position])
-        grid.add_column(no_wrap=True, overflow="ellipsis", width=room)
+        def new_grid() -> rich.table.Table:
+            grid = rich.table.Table.grid(padding=(0, self.PADDING))
+            for position in shown[:-1]:
+                grid.add_column(no_wrap=True, justify="right" if position in (2, 3) else "left", width=widths[position])
+            grid.add_column(no_wrap=True, overflow="ellipsis", width=room)
+            return grid
+
+        grid, pending = new_grid(), 0
         for row, scrolls in zip(self.rows, self.scrolling):
+            if isinstance(row[last], _FlexText):
+                # the row of the table that runs: its bar begins where the bars of the other rows do, and takes all the rest
+                if pending:
+                    yield grid
+                    grid, pending = new_grid(), 0
+                start = widths[shown[0]] + self.PADDING
+                line = row[0].copy()
+                line.pad_right(max(0, widths[shown[0]] - line.cell_len))
+                line.append(" " * self.PADDING)
+                line.append_text(row[last].fill(max(1, options.max_width - start)))
+                line.no_wrap = True
+                yield line
+                continue
             extra = row[last].copy()
             if scrolls and extra.cell_len > room:
                 extra = self.scrolled(extra, room)
             else:
                 extra.truncate(room, overflow="ellipsis")
             grid.add_row(*[row[position] for position in shown[:-1]], extra)
-        yield grid
+            pending += 1
+        if pending:
+            yield grid
 
 
 #: Width of the bar of the stored rows
@@ -703,11 +731,14 @@ class _Paragraph:
 
 def _stages_and_steps(stages: rich.console.RenderableType, shown: Sequence[Mapping[str, Any]], scroll: bool,
                       progress: Callable[..., rich.console.RenderableType] | None,
-                      title: str = "Current stage", running_stage: Mapping[str, Any] | None = None
+                      title: str = "Current stage", running_stage: Mapping[str, Any] | None = None,
+                      table_row: Callable[[int], rich.text.Text] | None = None, table_name: str | None = None
                       ) -> rich.console.RenderableType:
     """The stages, each in a row of the whole width, and under them, apart, the steps of the current stage. If there is
-    `progress` (a function of the width that it has and the description of the table that it shows), the progress box of
-    the table that runs takes the place of the row of that table in the steps, at the whole width."""
+    `progress` (a function of the width that it has, the description of the table that it shows and `body=True`), what the
+    table that runs shows (its dataset, speed, machines) is under its row of the steps, after a blank row, with no border; the
+    row of the table has the spinner, its name and then, in all the width that is left, `table_row` (a function of that width,
+    the bar of its progress and its times at the right end). The row is there from the start of the table (`table_name`)."""
     rows = [stages]
     if shown or progress is not None:
         rows.append(rich.text.Text(""))
@@ -716,19 +747,27 @@ def _stages_and_steps(stages: rich.console.RenderableType, shown: Sequence[Mappi
             heading.append("  ")  # the time that the stage that runs has taken, as a bar of what is done
             heading.append_text(_stage_bar(running_stage.get("fraction"), running_stage.get("seconds"), "current"))
         rows.append(heading)
+        shown = list(shown)
         running = next((position for position, step in enumerate(shown) if step["state"] == "running"), None) \
             if progress is not None else None
+        if progress is not None and running is None and table_row is not None and table_name:
+            shown.append(dict(label=table_name, state="running"))  # the table has no step yet: its row is the last one
+            running = len(shown) - 1
+        description = shown[running].get("detail") if running is not None else None
+        if running is not None and table_row is not None:
+            # the row of the table: no clock (its times are at the right end of its bar), nor detail
+            shown[running] = dict(shown[running], seconds=None, remaining=None, fraction=None, detail=_FlexText(table_row))
         if running is None:
             if shown:
                 rows.append(step_rows(shown, True, scroll=scroll))
-            if progress is not None:  # the table has no step yet: its box after the others
+            if progress is not None:  # no table row to follow: its box after the others
                 rows.append(_AtWidth(lambda width: progress(width, None)))
         else:
-            description = shown[running].get("detail")
-            if running:
-                rows.append(step_rows(shown[:running], True, scroll=scroll))
-            rows.append(_AtWidth(lambda width: progress(width, description)))
+            rows.append(step_rows(shown[:running + 1], True, scroll=scroll))
+            rows.append(rich.text.Text(""))
+            rows.append(_AtWidth(lambda width: progress(width, description, body=table_row is not None)))
             if running + 1 < len(shown):
+                rows.append(rich.text.Text(""))
                 rows.append(step_rows(shown[running + 1:], True, scroll=scroll))
     return rich.console.Group(*rows)
 
@@ -762,7 +801,8 @@ def _startup_box(data: Mapping[str, Any]) -> Box:
             running_stage = next((stage for stage in data["stages"] if stage["state"] == "current"
                                   and not stage.get("count")), None)
             sections.append((_heading("Stages"), _stages_and_steps(stage_tree(data["stages"], scroll=scroll), shown, scroll, data.get("progress"),
-                                                                   data.get("steps_title", "Current stage"), running_stage)))
+                                                                   data.get("steps_title", "Current stage"), running_stage,
+                                                                   data.get("table_row"), data.get("table_name"))))
         else:
             rows = [stage_rows(data["stages"], live=bool(data.get("scroll")))]
             progress = data.get("progress")

@@ -208,7 +208,7 @@ class TestScreen(unittest.TestCase):
         self.assertTrue(frame[0].startswith("╭─ enb @ "), frame[0])
         self.assertEqual(40, len(frame))
         log = next(position for position, line in enumerate(frame) if line.startswith("│ Log"))  # a section of the box
-        self.assertRegex(frame[-1], r"^╰─+ log level \[Ins\]/\[Del\]  CPU limit \[F5\]  mem limit \[F6\]  plot time scale \[F7\] ─╯$")  # the shortcuts, in the bottom border
+        self.assertRegex(frame[-1], r"^╰─+ log level \[Ins\]/\[Del\]  CPU limit \[F5\]  mem limit \[F6\]  ▁▃▅ scale: ▇10m \[F7\] ─╯$")  # the shortcuts, in the bottom border
         self.assertEqual(1, sum(line.startswith("╰") for line in frame), frame)  # one box: the log is inside
         self.assertTrue(any(re.match(r"│ \+\d+:\d\d:\d\d .*something happened", line) for line in frame[log:]),
                         frame[log:])

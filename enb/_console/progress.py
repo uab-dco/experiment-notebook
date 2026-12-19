@@ -189,8 +189,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         self.upper_progress = rich.progress.Progress(
             _SeparatorColumn(self, width=1),  # where the spinner was: the rows align with the lines of the hosts
             row_progress_column,
-            self.row_progress_bar,
-            _BatchBarColumn(self),
+            _BlankFlexColumn(self),  # the rows bar and the save bar are in the row of the table (see `progress_cell`)
             expand=True,
         )
         self.lower_progress = rich.progress.Progress(
@@ -363,6 +362,62 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         width = len(str(max(progress.row_count, *(node.get("rows", 0) for node in nodes))))
         return [{node["name"]: f"{node.get('rows', 0):>{width}}" for node in nodes}]
 
+    def times_text(self) -> rich.text.Text:
+        """The time that the table has been computing and, while it is known, the time expected to finish, as
+        `43.0s ⏱+ 01m 02s`, never shorter than it was so far (so that it does not move while the digits change)."""
+        times = self.row_progress_bar
+        text = f"{times.seconds_to_time_str(self.progress.elapsed, markup=False)} {TIME_ICON}"
+        remaining = self.row_task.time_remaining
+        if remaining:
+            text += f"+ {times.seconds_to_time_str(remaining, decimals=0, markup=False)}"
+        self._times_width = max(getattr(self, "_times_width", 0), rich.cells.cell_len(text))
+        return rich.text.Text(text + " " * (self._times_width - rich.cells.cell_len(text)), style=self.style_text_time,
+                              no_wrap=True)
+
+    def content_lines(self, console: rich.console.Console, width: int) -> list[rich.text.Text]:
+        """The lines before the progress of the table: what it does (if it is told: the table is in the box above), its
+        dataset (one bar per cohort) and the fields that its rows report, with a blank row between them. `width` is that of
+        the text."""
+        description = self.embedded_description if self.embedded_width is not None else None
+        cohorts = self.cohort_markup(max(1, width))
+        live = self.progress.live_lines()
+        lines = []
+        if description:
+            text = rich.text.Text(description, style=self.style_text_unit)
+            lines = text.wrap(console, max(1, width))
+            if len(lines) > DESCRIPTION_MAX_ROWS:
+                lines = lines[:DESCRIPTION_MAX_ROWS]
+                lines[-1].truncate(max(1, width - 1), overflow="ellipsis")
+                lines[-1].append("…")
+        if cohorts:  # after a blank row, the dataset: one bar per cohort, each filling as its rows are done
+            if lines:
+                lines.append(rich.text.Text(""))
+            row = rich.text.Text.from_markup(cohorts)
+            row.no_wrap, row.overflow = True, "ellipsis"
+            lines.append(row)
+        if live:  # what the rows report while they run (see enb.tables.report), a few rows at most
+            if lines:
+                lines.append(rich.text.Text(""))
+            fields = rich.text.Text(no_wrap=False)
+            for position, (name, value) in enumerate(live):
+                fields.append("  " if position else "")
+                fields.append(f"{name} ", style=self.style_text_label)
+                fields.append(value, style=self.style_text_completed)
+            lines.extend(fields.wrap(console, max(1, width))[:LIVE_MAX_ROWS])
+        return lines
+
+    def progress_cell(self, room: int) -> rich.text.Text:
+        """What the row of the table has in the checklist after its name, in `room` characters: the bar of its progress
+        (`Progress 50/96 (52%)`) and, at the right end, the times."""
+        times = self.times_text()
+        batch = ""
+        if self.panel_width() >= BATCH_BAR_MIN_PANEL_WIDTH and room >= BATCH_BAR_WIDTH * 3:
+            batch = " " + _BatchBarColumn(self).get_render_str()  # the time to the next store, before the times
+        batch_text = rich.text.Text.from_markup(batch)
+        bar = rich.text.Text.from_markup(
+            self.row_progress_bar.get_render_str(max(1, room - times.cell_len - batch_text.cell_len - 1)))
+        return rich.text.Text.assemble(bar, batch_text, " ", times)
+
     def cohort_markup(self, width: int = 100) -> str | None:
         """The row of the dataset of the table: the label `Dataset` and one bar per cohort that this computation has rows of
         (all of them if the rows of each are not known), in `width` characters. Each bar fills as the rows of its cohort
@@ -376,8 +431,9 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         progress = self.progress.cohort_progress()
         names = [name for name in progress if name in totals] if progress else []
         names = names or list(totals)
-        label = f"[{self.style_text_total}]Dataset[/{self.style_text_total}] "
-        room = width - len("Dataset ") - (len(names) - 1)  # the label and a blank between bars
+        word = "Datasets" if len(names) > 1 else "Dataset"
+        label = f"[{self.style_text_total}]{word}[/{self.style_text_total}] "
+        room = width - len(word) - 1 - (len(names) - 1)  # the label and a blank between bars
         minimum = {name: min(len(name) + 2, max(3, room // len(names))) for name in names}
         if room < sum(minimum.values()):
             return label + " ".join(f"[{COHORT_STYLE}]{rich.markup.escape(name)}[/{COHORT_STYLE}]" for name in names)
@@ -398,7 +454,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
                 fraction = min(1.0, self.progress.completed_rows / self.progress.row_count)
             else:
                 fraction = 0.0
-            detail = f"{count:,}" + (f" · {boxes.format_bytes(size)}" if size else "")
+            detail = f"{count:,} sampl" + (f" · {boxes.format_bytes(size)}" if size else "")
             text = next((candidate for candidate in (f" {name} ({detail}) ", f" {name} ") if len(candidate) <= widths[name]),
                         name[:widths[name]])
             bars.append(labeled_bar(self, widths[name], round(widths[name] * fraction) if fraction < 1 else widths[name],
@@ -688,13 +744,7 @@ class _TimedPanel(rich.panel.Panel):
         if not tracker.progress.finished:  # the spinner of the rows, before the name
             frame = tracker.spinner.render(time.monotonic())
             left = rich.text.Text.assemble(frame, " ", left)
-        times = tracker.row_progress_bar
-        text = f"{times.seconds_to_time_str(tracker.progress.elapsed, markup=False)} {TIME_ICON}"
-        remaining = tracker.row_task.time_remaining
-        if remaining:
-            text += f"+ {times.seconds_to_time_str(remaining, decimals=0, markup=False)}"
-        self.times_width = max(self.times_width, rich.cells.cell_len(text))
-        right = rich.text.Text(text + " " * (self.times_width - rich.cells.cell_len(text)), style=tracker.style_text_time)
+        right = tracker.times_text()
         # The border takes 2 characters on each side of the title, and the panel pads the title with 1 on each side
         gap = width - 6 - left.cell_len - right.cell_len
         if gap < 3:
@@ -706,44 +756,32 @@ class _TimedPanel(rich.panel.Panel):
                          options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
         width = options.max_width if self.width is None else min(options.max_width, self.width)
         self.title = self.timed_title(width)
-        description = self.progress_tracker.embedded_description if self.progress_tracker.embedded_width is not None \
-            else None
-        cohorts = self.progress_tracker.cohort_markup(max(1, width - 4))
-        live = self.progress_tracker.progress.live_lines()
-        if not description and not cohorts and not live:
+        lines = self.progress_tracker.content_lines(console, width - 4)
+        if not lines:
             yield from super().__rich_console__(console, options)
             return
-        # inside the box above, what the table does is the first thing in it (a few rows at most), then its dataset
-        lines = []
-        if description:
-            text = rich.text.Text(description, style=self.progress_tracker.style_text_unit)
-            lines = text.wrap(console, max(1, width - 4))
-            if len(lines) > DESCRIPTION_MAX_ROWS:
-                lines = lines[:DESCRIPTION_MAX_ROWS]
-                lines[-1].truncate(max(1, width - 5), overflow="ellipsis")
-                lines[-1].append("…")
-        if cohorts:  # after a blank row, the dataset: one bar per cohort, each filling as its rows are done
-            if lines:
-                lines.append(rich.text.Text(""))
-            row = rich.text.Text.from_markup(cohorts)
-            row.no_wrap, row.overflow = True, "ellipsis"
-            lines.append(row)
-        if live:  # what the rows report while they run (see enb.tables.report), a few rows at most
-            if lines:
-                lines.append(rich.text.Text(""))
-            fields = rich.text.Text(no_wrap=False)
-            for position, (name, value) in enumerate(live):
-                fields.append("  " if position else "")
-                fields.append(f"{name} ", style=self.progress_tracker.style_text_label)
-                fields.append(value, style=self.progress_tracker.style_text_completed)
-            shown = fields.wrap(console, max(1, width - 4))
-            lines.extend(shown[:LIVE_MAX_ROWS])
         original = self.renderable
         self.renderable = rich.console.Group(*lines, rich.text.Text(""), original)  # a blank row below them
         try:
             yield from super().__rich_console__(console, options)
         finally:
             self.renderable = original
+
+
+class _TableBody:
+    """What the box of the table has, without its border or title: what the table does, its dataset and live fields, a blank row
+    and the speed and the lines of the machines. It is in the current stage under the row of the table in the checklist."""
+
+    def __init__(self, progress_tracker: ConsoleReporter) -> None:
+        self.progress_tracker = progress_tracker
+
+    def __rich_console__(self, console: rich.console.Console,
+                         options: rich.console.ConsoleOptions) -> rich.console.RenderResult:
+        tracker = self.progress_tracker
+        lines = tracker.content_lines(console, options.max_width)
+        # the lines of the nodes come right after the dataset; a blank row only separates what the rows report
+        yield rich.console.Group(*lines, *([rich.text.Text("")] if lines and tracker.progress.live_lines() else []),
+                                 tracker.group)
 
 
 class _FlexRenderable:
@@ -816,8 +854,8 @@ SPEED_TEXT_WIDTH = SPEED_VALUE_WIDTH
 #: After the plot of the speed, a blank and the time that it spans after a double arrow (e.g. `↔10m00s`, in the first line
 #: only: the others keep the room)
 SPAN_MARK = "↔"
-SPEED_SCALE_WIDTH = 1 + 6
-SPEED_SCALE_SLOT = 1 + SPEED_SCALE_WIDTH
+SPEED_SCALE_WIDTH = 0  # the time that the plot spans is in the bottom line of the screen (F7)
+SPEED_SCALE_SLOT = 0
 #: Panel widths from which the speed has its text and the plot after it
 SPEED_TEXT_MIN_WIDTH = 100
 SPEED_PLOT_MIN_WIDTH = 120
@@ -870,8 +908,7 @@ def speed_cell(tracker: ConsoleReporter, speed: float | None, history: Sequence[
     line = speed_plot(history, top, plot_width)
     # the underline of its bottom is the axis of the time, in all the width: the extent of the plot is known even where there is no data
     plot = f"[{tracker.style_bar_complete} underline]{line}[/]"
-    shown = f"{SPAN_MARK}{scale}" if scale else ""
-    label = f" [{tracker.style_bar_complete}]{shown:<{SPEED_SCALE_WIDTH}}[/{tracker.style_bar_complete}]"  # the color of the plot
+    label = ""  # the time that the plot spans is in the bottom line of the screen (F7)
     if plot_after:
         return f"{text} {plot}{label}"
     return f"{plot} {text}{label}"
@@ -1289,12 +1326,15 @@ class _ConfigurationAbove:
                         stages=_with_stage_progress(plan.stage_plan(), steps),
                         project_path=plan.project_path(), scroll=True, steps=steps, nodes=nodes)
 
-            def progress(width: int, description: str | None = None) -> rich.console.RenderableType:
+            def progress(width: int, description: str | None = None, body: bool = False) -> rich.console.RenderableType:
                 reporter.embedded_width, reporter.embedded_description = width, description
-                return reporter.panel
+                return _TableBody(reporter) if body else reporter.panel
 
             # One checkbox per row, with the progress box in the current stage, if the terminal has the height for it
-            expanded = boxes.box(dict(data, expanded=True, progress=progress))
+            expanded = boxes.box(dict(data, expanded=True, progress=progress,
+                                      table_row=None if reporter.progress.finished else reporter.progress_cell,
+                                      table_name=None if reporter.progress.finished else (reporter.panel.left_title and
+                                                                                          rich.text.Text.from_markup(reporter.panel.left_title).plain)))
             lines = len(console.render_lines(expanded, console_options, pad=False))
             if lines <= (reporter.available_height or console.size.height - 1) \
                     and (reporter.embedded_width is None or reporter.embedded_width >= EMBEDDED_MIN_WIDTH):
@@ -1564,8 +1604,19 @@ def batch_label(progress: reporting.TableProgress) -> str:
     return " " if seconds is None else f" Save in {_short_wait(seconds)} "
 
 
+class _BlankFlexColumn(_ProgressTextColumn):
+    """Blank column that takes the width that the others leave (the bar of the rows is in the checklist: see
+    :meth:`ConsoleReporter.progress_cell`)."""
+
+    def __init__(self, progress_tracker: ConsoleReporter) -> None:
+        super().__init__(progress_tracker, 0, table_column=_flex_column())
+
+    def render(self, task: rich.progress.Task):
+        return _FlexRenderable(lambda width: " " * width)
+
+
 class _RowProgressBar(_ProgressTextColumn):
-    """The bar of the rows completed (to the end of the row), with `Rows 50/96 (52%)` centered in it. The part
+    """The bar of the rows completed (to the end of the row), with `Progress 50/96 (52%)` centered in it. The part
     of the rows that were loaded from persistence is a dotted line. The speed is in the column before it and the times
     are in the top right corner."""
 
@@ -1578,11 +1629,11 @@ class _RowProgressBar(_ProgressTextColumn):
         return _FlexRenderable(self.get_render_str)
 
     def label(self) -> str:
-        """The text in the center of the bar: `Rows 50/96 (52%)`."""
+        """The text in the center of the bar: `Progress 50/96 (52%)`."""
         task = self.row_task
         percent = 100 if task.finished else int(100 * task.completed / task.total) if task.total else 0
         digits = len(str(task.total))
-        return f" Rows {task.completed:0{digits}d}/{task.total} ({percent}%) "
+        return f" Progress {task.completed:0{digits}d}/{task.total} ({percent}%) "
 
     def get_render_str(self, width: int | None = None) -> str:
         tracker = self.progress_tracker
@@ -1689,7 +1740,7 @@ class _WithSeveralHosts:
 
 #: Styles of the parts of the equation of the model of the RAM of the rows (`RAM ≈ A + B·x`): the constant, the slope and, for a
 #: few seconds after a part changes, the style that marks it
-MODEL_STYLES = dict(label="#8a8a8a", a="#28c9ff", b="#ff7ad9", changed="bold #ffffff on #5a2d82", ratio="#8a8a8a")
+MODEL_STYLES = dict(label="#8a8a8a", a="#28c9ff", b="#ff7ad9", changed_a="#d4f4ff", changed_b="#ffd9f3", ratio="#8a8a8a")  # a change is a lighter color, no bold or background
 #: Seconds during which a part of the equation that changed stays marked
 MODEL_CHANGE_SECONDS = 4.0
 _model_parts: dict[str, tuple[str, float]] = {}  # kind -> (the text of A and of B last shown, when they changed), by part
@@ -1712,7 +1763,8 @@ def _model_part(key: str, text: str, style: str, now: float) -> str:
     elif previous[0] != text:
         _model_parts[key] = (text, now)
     changed = _model_parts[key][1]
-    return f"[{MODEL_STYLES['changed'] if changed and now - changed < MODEL_CHANGE_SECONDS else style}]{text}[/]"
+    recent = changed and now - changed < MODEL_CHANGE_SECONDS
+    return f"[{MODEL_STYLES['changed_' + key[-1]] if recent else style}]{text}[/]"
 
 
 def statistics_line(progress: TableProgress, width: int, now: float | None = None) -> str | None:

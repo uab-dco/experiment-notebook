@@ -36,8 +36,8 @@ def new_box(rows=10, info=None):
 
 
 class TestBarsAreAligned(unittest.TestCase):
-    """The bar of the rows starts where the first bar of the lines of the hosts starts (several hosts), or where their
-    second bar starts (one host, whose line has no name)."""
+    """The bar of the rows is in the row of the table in the checklist (see `progress_cell`), so the box of the table has no
+    bar in its upper line, and the first bars of the lines of the hosts start in the same column."""
 
     @staticmethod
     def starts(line):
@@ -62,9 +62,10 @@ class TestBarsAreAligned(unittest.TestCase):
 
     def test_several_hosts(self):
         lines = self.render(3)
-        rows_start = self.starts(lines[1])[0]
+        self.assertEqual([], self.starts(lines[1]), "\n".join(lines))  # the bar of the rows is not here
+        first_start = self.starts(lines[2])[0]
         for line in lines[2:5]:
-            self.assertEqual(rows_start, self.starts(line)[0], "\n".join(lines))
+            self.assertEqual(first_start, self.starts(line)[0], "\n".join(lines))
 
     def test_long_names_and_narrow_boxes(self):
         names = ["a-very-long-head-name.example.org", "192.0.2.10", "another-long-node-name"]
@@ -88,12 +89,10 @@ class TestBarsAreAligned(unittest.TestCase):
         self.assertEqual(enb._console.progress.SHORT_HOST_NAME_WIDTH, tracker.host_columns(24).name_width)
 
     def test_one_host(self):
-        lines = self.render(1)
-        self.assertEqual(self.starts(lines[1])[0], self.starts(lines[2])[0], "\n".join(lines))
-        lines = self.render(1, width=80)  # without the speed, the rows bar is over the second bar of the line
-        first = self.starts(lines[2])[0]
-        self.assertEqual(first + enb._console.progress.fitted_width(" Jobs: 999/999 ") + 1,
-                         self.starts(lines[1])[0], "\n".join(lines))
+        for width in (112, 80):  # the upper line has no bars (the rows bar is in the checklist), with or without the speed
+            lines = self.render(1, width=width)
+            self.assertEqual([], self.starts(lines[1]), "\n".join(lines))
+            self.assertIn("Jobs", lines[2], "\n".join(lines))
 
     def test_the_speed_columns_are_aligned_in_all_the_lines(self):
         for node_count, width in ((1, 112), (1, 140), (3, 112), (3, 140)):
@@ -103,7 +102,7 @@ class TestBarsAreAligned(unittest.TestCase):
                 self.assertEqual(1, len(columns), "\n".join(lines))
                 self.assertEqual(node_count + 1 if node_count > 1 else 2, sum("rows/s" in line for line in lines))
                 self.assertEqual(1, len({self.starts(line)[0] for line in lines[1:3 + (node_count > 1) * 2]
-                                         if "Jobs" in line or "Progress" in line}),
+                                         if "Jobs" in line}),
                                  "\n".join(lines))
         self.assertNotIn("rows/s", "\n".join(self.render(3, width=80)))
 
@@ -131,7 +130,7 @@ class TestPanelColumns(unittest.TestCase):
         self.assertNotIn("rows/s", jobs)  # a narrow box has no speed
         bar = self.bar(tracker)
         self.assertEqual(60, len(bar))
-        self.assertIn(" Rows 050/200 (25%) ", bar)
+        self.assertIn(" Progress 050/200 (25%) ", bar)
         self.assertNotIn("rows/s", bar)  # the speed is in its own column
         self.assertNotIn("+", bar)  # no eta known: no "+⏱" and no elapsed time (that is in the top right corner)
         self.assertNotRegex(bar, r"\d+(\.\d)?s ")
@@ -224,25 +223,32 @@ class TestPanelColumns(unittest.TestCase):
         self.assertEqual(" " * 11, line[:11])  # what is before the computation is blank, the data is at the right
         import io  # pylint: disable=import-outside-toplevel
         tracker.console = rich.console.Console(width=140, file=io.StringIO(), force_terminal=False)
-        self.assertIn(" ↔10m", plain(tracker.speed_markup(first=True)))  # the (round) time that the plot spans, only in one line
+        text = plain(tracker.speed_markup(first=True))
+        self.assertNotIn("↔", text)  # the time that the plot spans is in the bottom line of the screen (F7), not after it
+        self.assertEqual(enb._console.progress.SPEED_TEXT_WIDTH + 1 + enb._console.progress.SPEED_PLOT_WIDTH, len(text))  # the plot has all its width
+        self.assertEqual(0, enb._console.progress.SPEED_SCALE_SLOT)
+        from enb._console import controls  # pylint: disable=import-outside-toplevel
+        self.assertIn(f"{controls.SCALE_ICON} scale: {controls.SCALE_BAR}10m", dict(controls.shortcuts())["F7"])  # the (round) time it spans
 
-    def test_the_time_that_the_plot_spans_has_the_color_of_the_plot(self):
+    def test_the_plot_has_no_label_with_the_time_that_it_spans_and_fills_its_width(self):
         tracker = self.tracker(total=200, completed=50, speed=1.0)
         style = tracker.style_bar_complete
         markup = enb._console.progress.speed_cell(tracker, 2.0, [1.0, 2.0, 1.0], 8.0, 40, scale="10m00s")
-        self.assertIn(f"[{style}]↔10m00s", markup)  # after a double arrow
-        self.assertNotIn(f"[{enb._console.progress.COLUMN_LABEL_STYLE}]10m00s", markup)
+        self.assertNotIn("10m00s", markup)  # that time is in the shortcut of the bottom line
+        self.assertNotIn("↔", markup)
+        self.assertEqual(40, len(plain(markup)))
+        self.assertTrue(markup.startswith(f"[{style} underline]" + " " * 20), markup)  # the plot starts at the left, all the width
 
     def test_the_part_loaded_from_persistence_is_a_dotted_line(self):
         tracker = self.tracker(total=200, completed=100, speed=None)
         tracker.progress.completed_rows = 100
         tracker.progress._chunk_stored_rows = 40  # of the 100 rows completed
-        bar = self.bar(tracker, 40)
+        bar = self.bar(tracker, 80)
         stored = enb._console.progress.STORED_CHAR
-        self.assertEqual(8, bar.count(stored), bar)
-        self.assertTrue(bar.startswith(stored * 8 + "━"), bar)
+        self.assertEqual(16, bar.count(stored), bar)
+        self.assertTrue(bar.startswith(stored * 16 + "━"), bar)
         tracker.progress._chunk_stored_rows = 0
-        self.assertNotIn(stored, self.bar(tracker, 40))
+        self.assertNotIn(stored, self.bar(tracker, 80))
 
     def test_the_labels_of_the_bars_are_aligned_whatever_the_digits(self):
         tracker = self.tracker(total=200, completed=50, speed=1.0)
@@ -273,23 +279,26 @@ class TestPanelColumns(unittest.TestCase):
         icon = enb._console.progress.TIME_ICON
         tracker.row_task.time_remaining = 62
         self.assertIn(f"0.0s {icon}+ 01m 02s", tracker.panel.timed_title(100).plain)
-        self.assertNotIn(icon, self.bar(tracker))
-        width = tracker.panel.times_width
+        self.assertNotIn(icon, self.bar(tracker))  # the bar has no times: they are after it
+        width = tracker._times_width
         start = tracker.panel.timed_title(100).plain.index("0.0s")
         # the width of the times does not shrink when the expected time goes, and they do not move
         tracker.row_task.time_remaining = None
         title = tracker.panel.timed_title(100)
-        self.assertEqual(width, tracker.panel.times_width)
+        self.assertEqual(width, tracker._times_width)
         self.assertEqual(start, title.plain.index("0.0s"))
         self.assertTrue(title.plain.rstrip().endswith(f"0.0s {icon}"))
         # it grows with longer times, and stays there
         tracker.row_task.time_remaining = 3 * 3600 + 62
         tracker.panel.timed_title(100)
-        self.assertGreater(tracker.panel.times_width, width)
-        longest = tracker.panel.times_width
+        self.assertGreater(tracker._times_width, width)
+        longest = tracker._times_width
         tracker.row_task.time_remaining = 9
         tracker.panel.timed_title(100)
-        self.assertEqual(longest, tracker.panel.times_width)
+        self.assertEqual(longest, tracker._times_width)
+        # the row of the checklist has the same times, at the right end
+        self.assertTrue(tracker.progress_cell(80).plain.startswith(" Progress") or "Progress" in tracker.progress_cell(80).plain)
+        self.assertTrue(tracker.progress_cell(80).plain.rstrip().endswith(f"0.0s {icon}+ 9s"), tracker.progress_cell(80).plain)
 
     def test_the_history_of_the_speed(self):
         from unittest import mock
@@ -349,19 +358,19 @@ class TestPanelColumns(unittest.TestCase):
         self.assertIn(f"[{fill}]0[/{fill}]", markup)
         self.assertIn(f"[{tracker.style_text_label}]%[/{tracker.style_text_label}]", markup)
         # the rows bar too: progress bar with the outline and the color of the fill
-        rows = enb._console.progress._RowProgressBar(tracker).get_render_str(40)
-        self.assertEqual(10, rows.count(f"[{tracker.style_bar_complete}]━"))
+        rows = enb._console.progress._RowProgressBar(tracker).get_render_str(80)  # wide enough for the label to be out of the fill
+        self.assertEqual(20, rows.count(f"[{tracker.style_bar_complete}]━"))
         self.assertIn(f"[{tracker.style_bar_track}]─", rows)
 
     def test_rows_bar_is_filled_in_proportion_and_has_the_finished_color(self):
         tracker = self.tracker(total=200, completed=50, speed=None)
         column = enb._console.progress._RowProgressBar(tracker)
-        markup = column.get_render_str(40)
-        self.assertEqual(10, markup.count(f"[{tracker.style_bar_complete}]━"))
+        markup = column.get_render_str(80)
+        self.assertEqual(20, markup.count(f"[{tracker.style_bar_complete}]━"))
         self.assertNotIn(tracker.style_bar_finished, markup)
         tracker = self.tracker(total=10, completed=10, speed=3.0, finished=True)
         self.assertIn(tracker.style_bar_finished, enb._console.progress._RowProgressBar(tracker).get_render_str(40))
-        self.assertIn(" Rows 10/10 (100%) ", self.bar(tracker))
+        self.assertIn(" Progress 10/10 (100%) ", self.bar(tracker))
 
     @staticmethod
     def jobs_bar(tracker, line):
@@ -716,13 +725,26 @@ class TestPanelColumns(unittest.TestCase):
             self.assertTrue(text[0] in "─━" and text[-1] in "─━", text)
 
     def test_the_batch_bar_ends_the_line_of_the_rows_over_the_disk_bar(self):
-        lines = TestBarsAreAligned().render(1, width=130)
-        self.assertIn("Rows 50/96 (52%)", lines[1])
-        self.assertTrue(lines[1].rstrip(" │").endswith(("─", "━", " - ")) or "Save " in lines[1], lines[1])
-        self.assertEqual(len(lines[1]), len(lines[2]))
-        disk = lines[2].index("Disk:") - 1
-        self.assertGreaterEqual(len(lines[1]) - 2 - enb._console.progress.BATCH_BAR_WIDTH, disk - 6)
-        self.assertNotIn(" - ", TestBarsAreAligned().render(1, width=60)[1])  # a narrow box has no room for it
+        import io  # pylint: disable=import-outside-toplevel
+
+        def cell(width, room):
+            tracker = new_box(96, info=True)
+            tracker.row_task = types.SimpleNamespace(completed=50, total=96, speed=1.5, finished=False,
+                                                     time_remaining=24.0, elapsed=4)
+            tracker.console = rich.console.Console(width=width, file=io.StringIO(), force_terminal=False)
+            return tracker.progress_cell(room).plain
+        # in the row of the table of the checklist: its bar, the bar of the next save and, at the right end, its times
+        text = cell(130, 100)
+        self.assertEqual(100, len(text), text)
+        self.assertIn("Progress 50/96 (52%)", text)
+        self.assertTrue(text.endswith(f"{enb._console.progress.TIME_ICON}+ 24s"), text)
+        before_times = text[:text.index("s " + enb._console.progress.TIME_ICON) - 3].rstrip()
+        self.assertTrue(before_times.endswith(("─", "━", " - ")) or "Save " in before_times, text)  # the bar of the save
+        narrow = cell(60, 100)  # a narrow box has no room for it
+        self.assertEqual(100, len(narrow), narrow)
+        self.assertIn(" - ", text)
+        self.assertNotIn(" - ", narrow)
+        self.assertTrue(narrow.rstrip().endswith("+ 24s"), narrow)
 
     def test_cpu_usage_is_a_cached_fraction(self):
         enb._console.reporting._Readings.cpu.update(time=0.0, value=None)
@@ -1424,9 +1446,10 @@ class TestTableBox(unittest.TestCase):
         lines = console.file.getvalue().splitlines()
         self.assertTrue(lines[1].startswith("│ Measure each codec"), lines)
         self.assertEqual("", lines[2].strip("│ "))  # a row of space between the description and the cohorts
-        self.assertRegex(lines[3], r"^│ Dataset [─━]+ scenes \(2 · 3(\.0)? kB\) [─━]+ +│$")  # the bar of its only cohort
-        self.assertEqual("", lines[4].strip("│ "))  # a row of space before the progress elements
-        self.assertIn("Rows 00/10 (0%)", lines[5])
+        self.assertRegex(lines[3], r"^│ Dataset [─━]+ scenes \(2 sampl · 3(\.0)? kB\) [─━]+ +│$")  # the bar of its only cohort
+        self.assertEqual("", lines[4].strip("│ "))  # a row of space before the speed
+        self.assertNotIn("Progress", "\n".join(lines))  # the rows bar is in the row of the checklist, not in the box
+        self.assertIn("Progress 00/10 (0%)", tracker.progress_cell(100).plain)
 
     def test_the_title_has_the_file_and_line_between_brackets_only_with_the_information_level(self):
         plain_title = new_box(10, info=False).panel.title
@@ -1481,7 +1504,7 @@ class TestCohortBars(unittest.TestCase):
 
     def test_each_cohort_is_a_bar_as_wide_as_its_samples_weigh_and_not_narrower_than_its_name(self):
         text = plain(self.markup({"scenes": (300, 3e9), "masks": (100, 1e8), "tiny": (1, 10)}, width=100))
-        self.assertTrue(text.startswith("Dataset "), text)
+        self.assertTrue(text.startswith("Datasets "), text)  # more than one cohort
         self.assertEqual(100, len(text))
         starts = [text.index(name) for name in ("scenes", "masks", "tiny")]
         self.assertEqual(sorted(starts), starts, text)
@@ -1498,7 +1521,7 @@ class TestCohortBars(unittest.TestCase):
 
     def test_it_falls_back_to_the_names_when_nothing_fits(self):
         text = plain(self.markup({"alpha": (1, 1), "beta": (1, 1)}, width=14))
-        self.assertEqual("Dataset alpha beta", text)
+        self.assertEqual("Datasets alpha beta", text)
 
 
 class TestIoBar(unittest.TestCase):
@@ -1598,14 +1621,21 @@ class TestStatisticsLine(unittest.TestCase):
         self.assertEqual("RAM scale ≈ 1.2 GB + 7.41·x +1", plain)  # +1: there is another kind of row
 
     def test_a_part_that_changes_is_marked_for_a_while(self):
-        changed = enb._console.progress.MODEL_STYLES["changed"]
+        styles = enb._console.progress.MODEL_STYLES
+        changed_a, changed_b = styles["changed_a"], styles["changed_b"]  # a lighter color of the coefficient: no bold, no background
         first = self.line(self.summary(1.2e9, 7.41), 100.0)
-        self.assertNotIn(changed, first)
+        self.assertNotIn(changed_a, first)
+        self.assertNotIn(changed_b, first)
         second = self.line(self.summary(1.3e9, 7.41), 101.0)  # only A changed
-        self.assertIn(f"[{changed}]1.3 GB[/]", second)
-        self.assertNotIn(f"[{changed}]7.41[/]", second)
-        later = self.line(self.summary(1.3e9, 7.41), 101.0 + enb._console.progress.MODEL_CHANGE_SECONDS + 1)
-        self.assertNotIn(changed, later)
+        self.assertIn(f"[{changed_a}]1.3 GB[/]", second)
+        self.assertNotIn(f"[{changed_b}]7.41[/]", second)
+        third = self.line(self.summary(1.3e9, 7.5), 102.0)  # only B changed
+        self.assertIn(f"[{changed_b}]7.50[/]", third)
+        for style in (changed_a, changed_b):
+            self.assertNotRegex(style, "bold|on |underline")  # only a color
+        later = self.line(self.summary(1.3e9, 7.5), 102.0 + enb._console.progress.MODEL_CHANGE_SECONDS + 1)
+        self.assertNotIn(changed_a, later)
+        self.assertNotIn(changed_b, later)
 
     def test_without_a_model_yet_and_when_done(self):
         self.assertEqual("RAM scale ≈ 0 B + 1.00·x", re.sub(r"\[[^\]]*\]", "", self.line([], 1.0)))  # the defaults

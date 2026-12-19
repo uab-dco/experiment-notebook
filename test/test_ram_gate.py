@@ -238,6 +238,10 @@ class TestAdmission(GateCase):
 
 
 class TestModelSummary(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(setattr, enb.tables._ram_budget.LocalModel, "current", enb.tables._ram_budget.LocalModel.current)
+        enb.tables._ram_budget.LocalModel.current = None  # what a local run left must not show
+
     def test_the_line_a_plus_b_x_of_what_the_head_learned(self):
         model = enb.tables._ram_budget.MemoryModel()
         for size, footprint in ((1e8, 1.5e9), (2e8, 2.5e9), (4e8, 4.5e9), (8e8, 8.5e9)):
