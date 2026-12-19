@@ -90,6 +90,28 @@ class TestLogArea(unittest.TestCase):
             buffer.add(f"message {number}", "message", "\n", when=float(number))
         return screen.LogArea(buffer)
 
+    def test_the_horizontal_bar_is_the_last_row_only_if_a_message_is_wider_than_the_area(self):
+        patcher = mock.patch.object(screen, "current_stage_name", return_value="")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        area = self.area(count=3)
+        rows = area.lines(60, 6)
+        self.assertEqual(6, len(rows))
+        self.assertNotIn(screen.HSCROLL_THUMB, "".join(row.plain for row in rows))  # all fits
+        area.buffer.add("x" * 200, "message", "\n", when=50.0)
+        rows = area.lines(60, 6)
+        self.assertEqual(6, len(rows))
+        self.assertEqual(4, area.shown_rows)  # the title and the bar take two of the rows
+        self.assertIn(screen.HSCROLL_THUMB, rows[-1].plain)
+        self.assertTrue(rows[-1].plain.startswith(" " * 8))  # under the messages, not under the time
+        self.assertEqual(60, rows[-1].cell_len)
+        first = rows[-1].plain.index(screen.HSCROLL_THUMB)
+        area.scroll("end")
+        area.lines(60, 6)
+        last = area.lines(60, 6)[-1].plain
+        self.assertTrue(last.endswith(screen.HSCROLL_THUMB))
+        self.assertGreater(last.index(screen.HSCROLL_THUMB), first)
+
     def test_it_follows_the_end_and_scrolls_back_and_forward(self):
         patcher = mock.patch.object(screen, "current_stage_name", return_value="")
         patcher.start()

@@ -64,6 +64,8 @@ LEVEL_SHORTCUT = ("log level", ("Ins", "Del"))
 #: ones between square brackets and not in bold (the arrows are glyphs), in this style
 KEY_STYLE = "#d6d6d6"
 SCROLL_THUMB, SCROLL_TRACK = "█", "┊"
+#: The thumb and the track of the horizontal scroll bar, at the bottom of the log
+HSCROLL_THUMB, HSCROLL_TRACK = "▬", "┈"
 #: Styles of the log lines by level, and of their time
 LEVEL_STYLES = {"error": "#ff5555", "warn": "#ff9f1c", "debug": "dim"}
 #: The letter of each level, from the most important to the least (the column of the criticality of the rows of the log),
@@ -185,6 +187,8 @@ class LogArea:
         #: The name of the least important level that is shown (None: that of the console, when the area is first drawn)
         self.level = None
         self.rows = 1
+        #: Rows of the log that the last drawing showed (fewer than the area has if the horizontal bar takes one)
+        self.shown_rows = 0
 
     def selected(self) -> str:
         """The name of the least important level that the log shows."""
@@ -254,20 +258,37 @@ class LogArea:
         """The `rows` rows of the area (the first is its title, see `title`), `width` characters wide."""
         self.rows = rows
         lines = self.visible_lines()
-        visible = max(0, rows - 1)
-        self.offset = min(self.offset, max(0, len(lines) - visible))
-        end = len(lines) - self.offset
-        shown = lines[max(0, end - visible):end]
         stage = current_stage_name()
         # the columns of the message that fit after the time, the stage and the letter of the level
         fixed = len(format_elapsed(0)) + 1 + (min(len(stage), STAGE_NAME_WIDTH) + 1 if stage else 0) + 2
-        longest = max([len(rich.text.Text.from_markup(line[2]).plain if "[/" in line[2] else line[2]) for line in shown],
+        room = max(1, width - fixed)
+        longest = max([len(rich.text.Text.from_markup(line[2]).plain if "[/" in line[2] else line[2]) for line in lines],
                       default=0)
-        self.column = min(self.column, max(0, longest - max(1, width - fixed)))
+        horizontal = longest > room and rows >= 3  # the bar of the columns takes the last row
+        visible = max(0, rows - 1 - (1 if horizontal else 0))
+        self.shown_rows = visible
+        self.offset = min(self.offset, max(0, len(lines) - visible))
+        end = len(lines) - self.offset
+        shown = lines[max(0, end - visible):end]
+        self.column = min(self.column, max(0, longest - room))
         rows_text = [self.title(width, True)]
         rows_text += [log_row(line, width, stage, self.column) for line in shown]
-        rows_text += [rich.text.Text("")] * (rows - len(rows_text))
+        rows_text += [rich.text.Text("")] * (rows - len(rows_text) - (1 if horizontal else 0))
+        if horizontal:
+            rows_text.append(self.horizontal_bar(width, fixed, room, longest))
         return rows_text
+
+    def horizontal_bar(self, width: int, fixed: int, room: int, longest: int) -> rich.text.Text:
+        """The bar of the columns: a thumb `▬` where the part of the messages that is shown is (the messages are drawn after the
+        `fixed` columns of the time, the stage and the level, so the bar is under them) and a thin line elsewhere."""
+        span = max(1, width - fixed)
+        size = max(1, round(span * room / longest))
+        start = round((span - size) * self.column / max(1, longest - room))
+        bar = rich.text.Text(" " * fixed)
+        bar.append(HSCROLL_TRACK * start, style="dim")
+        bar.append(HSCROLL_THUMB * size, style=TIME_STYLE)
+        bar.append(HSCROLL_TRACK * max(0, span - start - size), style="dim")
+        return bar
 
     def scrollbar(self, rows: int) -> list[str] | None:
         """The characters of a scroll bar for `rows` rows of the log (a thick thumb `█` where the visible part is, a thin
@@ -459,7 +480,7 @@ class _ScreenView:
             area = self.screen.log_area
             editing = controls.editing()
             texts = controls.editor_lines(width - 4, rows) if editing else area.lines(width - 4, rows)  # the first is the title
-            bar = None if editing else area.scrollbar(rows - 1)
+            bar = None if editing else area.scrollbar(area.shown_rows)
             side = rich.segment.Segment("│", border)
             blank = [rich.segment.Segment("│ ", border), rich.segment.Segment(" " * (width - 4)),
                      rich.segment.Segment(" │", border)]
@@ -467,7 +488,7 @@ class _ScreenView:
             for position, text in enumerate(texts):
                 line = console.render_lines(text, options.update(width=width - 4, height=1), pad=True)[0]
                 end = [rich.segment.Segment(" │", border)]
-                if bar is not None and position:
+                if bar is not None and 0 < position <= len(bar):
                     thumb = bar[position - 1] == SCROLL_THUMB
                     end = [rich.segment.Segment(bar[position - 1], rich.style.Style.parse(TIME_STYLE if thumb else "dim")),
                            side]
