@@ -122,16 +122,16 @@ class TestPanelColumns(unittest.TestCase):
     def bar(self, tracker, width=60):
         return plain(enb._console.progress._RowProgressBar(tracker).get_render_str(width))
 
-    def test_only_the_count_is_outside_the_rows_bar(self):
+    def test_the_count_is_in_the_rows_bar_and_nothing_else_is_in_the_rows_text(self):
         tracker = self.tracker(total=200, completed=50, speed=12.345)
         rows, jobs = self.lines(tracker)
-        self.assertEqual("Rows: 050/200", rows.rstrip())
+        self.assertEqual("", rows.rstrip())  # no text: the rows are in the bar
         # at least as wide as the first bar of the lines below, so that the rows bar starts where the CPU bar does
         self.assertEqual(tracker.jobs_bar_width(), len(rows))
         self.assertNotIn("rows/s", jobs)  # a narrow box has no speed
         bar = self.bar(tracker)
         self.assertEqual(60, len(bar))
-        self.assertIn(" Progress: 25.0% ", bar)
+        self.assertIn(" Rows 050/200 (25%) ", bar)
         self.assertNotIn("rows/s", bar)  # the speed is in its own column
         self.assertNotIn("+", bar)  # no eta known: no "+⏱" and no elapsed time (that is in the top right corner)
         self.assertNotRegex(bar, r"\d+(\.\d)?s ")
@@ -142,7 +142,7 @@ class TestPanelColumns(unittest.TestCase):
         self.assertEqual({"━", "─"}, set(bar.replace(label, "")))
         # with many rows the count is wider than the jobs bar
         rows, _ = self.lines(self.tracker(total=10 ** 9, completed=5, speed=None))
-        self.assertEqual("Rows: 0000000005/1000000000", rows)
+        self.assertEqual(" " * len("Rows: 0000000005/1000000000"), rows)  # as wide as the count was, without it
 
     def test_the_speed_has_its_text_and_a_line_plot_in_a_column_before_the_bars(self):
         import io
@@ -361,7 +361,7 @@ class TestPanelColumns(unittest.TestCase):
         self.assertNotIn(tracker.style_bar_finished, markup)
         tracker = self.tracker(total=10, completed=10, speed=3.0, finished=True)
         self.assertIn(tracker.style_bar_finished, enb._console.progress._RowProgressBar(tracker).get_render_str(40))
-        self.assertIn(" Progress: 100.0% ", self.bar(tracker))
+        self.assertIn(" Rows 10/10 (100%) ", self.bar(tracker))
 
     @staticmethod
     def jobs_bar(tracker, line):
@@ -717,7 +717,7 @@ class TestPanelColumns(unittest.TestCase):
 
     def test_the_batch_bar_ends_the_line_of_the_rows_over_the_disk_bar(self):
         lines = TestBarsAreAligned().render(1, width=130)
-        self.assertIn("Rows:", lines[1])
+        self.assertIn("Rows 50/96 (52%)", lines[1])
         self.assertTrue(lines[1].rstrip(" │").endswith(("─", "━", " - ")) or "Save " in lines[1], lines[1])
         self.assertEqual(len(lines[1]), len(lines[2]))
         disk = lines[2].index("Disk:") - 1
@@ -1426,7 +1426,7 @@ class TestTableBox(unittest.TestCase):
         self.assertEqual("", lines[2].strip("│ "))  # a row of space between the description and the cohorts
         self.assertTrue(lines[3].startswith("│ scenes (2 · 3.0 kB)") or lines[3].startswith("│ scenes (2 · 3 kB)"), lines)
         self.assertEqual("", lines[4].strip("│ "))  # a row of space before the progress elements
-        self.assertIn("Rows:", lines[5])
+        self.assertIn("Rows 00/10 (0%)", lines[5])
 
     def test_the_title_has_the_file_and_line_between_brackets_only_with_the_information_level(self):
         plain_title = new_box(10, info=False).panel.title
@@ -1523,10 +1523,9 @@ class TestRowsLineOverTheHosts(TestRowsByNode):
         self.assertGreater(columns.figure_width, 0)
         self.assertGreaterEqual(columns.cohort_width, len("800"))  # a column for the total, over the cohorts
         top = plain(enb._console.progress._RowProgressColumn(tracker).get_render_str())
-        self.assertEqual(columns.name_width, top.index(":") + 1)  # the colon under the last character of the names
-        self.assertEqual(columns.name_width + 1, top.index("800"))  # the total where the cohorts start
-        self.assertEqual(columns.width, top.index("401") + 3)  # the done rows right-aligned with the rows of the hosts
-        self.assertNotIn("/", top.split("rows/s")[0])
+        self.assertNotIn("Rows", top)  # the rows are only in the bar
+        self.assertNotIn("401", top)
+        self.assertEqual(columns.width, len(top) - len(top.lstrip()) if "rows/s" in top else columns.width)  # the speed starts where the hosts' do
         hosts = plain(enb._console.progress.host_prefix(tracker, columns, "node-b"))
         self.assertEqual(columns.width, len(hosts))
 

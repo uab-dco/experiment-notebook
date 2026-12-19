@@ -178,7 +178,7 @@ class TestProgressInTheCurrentStage(unittest.TestCase):
         for line in machines:
             self.assertIn("■", line)
             self.assertRegex(line, r"\d+/\d+")
-        self.assertIn("Rows:", progress_lines)
+        self.assertRegex(progress_lines, r"Rows \d+/\d+ \(\d+%\)")
 
     def test_the_progress_box_is_in_the_steps_of_the_current_stage_inside_the_box(self):
         reporter, lines = self.draw()

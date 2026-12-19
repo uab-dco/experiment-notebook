@@ -1327,19 +1327,10 @@ class _RowProgressColumn(_ProgressTextColumn):
                 and columns.cohort_width >= len(total):
             # With the lines of the hosts below: `Rows:` right-aligned with their names (its colon in their last column), the
             # total over the cohorts (or where they would be) and the rows done so far right-aligned with the sum of their rows
-            done = self.row_task.completed
-            return (f"[{tracker.style_text_label}]{'Rows:':>{columns.name_width}}[/{tracker.style_text_label}]"
-                    f" [{tracker.style_text_total}]{total:<{columns.cohort_width}}[/{tracker.style_text_total}]"
-                    f" [{tracker.style_text_completed}]{done:>{columns.figure_width}}[/{tracker.style_text_completed}]"
-                    + (f" {speed}" if speed else ""))
+            blank = columns.name_width + 1 + columns.cohort_width + 1 + columns.figure_width
+            return " " * blank + (f" {speed}" if speed else "")
         width = tracker.host_columns().width if speed or tracker.shows_host_names() else tracker.jobs_bar_width()
-        padding = " " * max(0, width - len(f"Rows: {completed}/{total}"))
-        return (f"[{tracker.style_text_label}]Rows[/{tracker.style_text_label}]"
-                f"[{tracker.style_text_separator}]:[/{tracker.style_text_separator}] "
-                f"[{tracker.style_text_completed}]{completed}[/{tracker.style_text_completed}]"
-                f"[{tracker.style_text_separator}]/[/{tracker.style_text_separator}]"
-                f"[{tracker.style_text_total}]{total}[/{tracker.style_text_total}]{padding}"
-                + (f" {speed}" if speed else ""))
+        return " " * max(width, len(f"Rows: {completed}/{total}")) + (f" {speed}" if speed else "")
 
 
 def cohort_bar(names: str, fraction: float | None, width: int) -> str:
@@ -1561,7 +1552,7 @@ def batch_label(progress: reporting.TableProgress) -> str:
 
 
 class _RowProgressBar(_ProgressTextColumn):
-    """The bar of the rows completed (to the end of the row), with `Progress:` and the percentage centered in it. The part
+    """The bar of the rows completed (to the end of the row), with `Rows 50/96 (52%)` centered in it. The part
     of the rows that were loaded from persistence is a dotted line. The speed is in the column before it and the times
     are in the top right corner."""
 
@@ -1574,9 +1565,11 @@ class _RowProgressBar(_ProgressTextColumn):
         return _FlexRenderable(self.get_render_str)
 
     def label(self) -> str:
-        """The text in the center of the bar: `Progress:` and the completion percentage."""
+        """The text in the center of the bar: `Rows 50/96 (52%)`."""
         task = self.row_task
-        return f" Progress: {100 * task.completed / task.total if task.total else 0:.1f}% "
+        percent = 100 if task.finished else int(100 * task.completed / task.total) if task.total else 0
+        digits = len(str(task.total))
+        return f" Rows {task.completed:0{digits}d}/{task.total} ({percent}%) "
 
     def get_render_str(self, width: int | None = None) -> str:
         tracker = self.progress_tracker
