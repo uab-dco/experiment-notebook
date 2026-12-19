@@ -87,8 +87,9 @@ class TestAdaptiveChunker(unittest.TestCase):
     def test_bounds(self):
         chunker, clock = self.make(save_period=1.0, workers=4)
         sizes = simulate(chunker, clock, 200, lambda i: 100.0)
-        self.assertTrue(all(s >= chunker.min_chunk for s in sizes[1:-1]))
-        self.assertEqual(chunker.min_chunk, 16)
+        # The minimum is reached by growing at most 4 times per chunk, from the probe
+        self.assertTrue(all(s >= chunker.min_chunk for s in sizes[3:-1]))
+        self.assertEqual(chunker.min_chunk, enb.tables._chunks.CHUNK_ROUNDS * 4)
         chunker, clock = self.make(save_period=10 ** 9, workers=1)
         sizes = simulate(chunker, clock, 10 ** 7, lambda i: 1e-6)
         self.assertLessEqual(max(sizes), enb.tables._chunks.MAX_ADAPTIVE_CHUNK_SIZE)

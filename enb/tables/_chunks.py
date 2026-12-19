@@ -22,6 +22,8 @@ if TYPE_CHECKING:
 MAX_ADAPTIVE_CHUNK_SIZE = 2 ** 17
 
 _chunk_size_deprecation_warned = False
+#: Rows per worker that a chunk has at least (see AdaptiveChunker)
+CHUNK_ROUNDS = 20
 
 
 def _progress_activity(progress_tracker: TableProgress | Literal[False] | None, status: Status,
@@ -104,7 +106,10 @@ class AdaptiveChunker:
     - The first chunk is a probe of max(4 * workers, 16) rows.
     - After each chunk, the rate (rows per second over the whole wall time of the chunk, including its
       checkpoint) is averaged with an exponential moving average (alpha 0.5), and the next size is
-      round(rate * save_period), clamped to [4 * workers, MAX_ADAPTIVE_CHUNK_SIZE].
+      round(rate * save_period), clamped to [CHUNK_ROUNDS * workers, MAX_ADAPTIVE_CHUNK_SIZE]. Finished rows are
+      stored every `save_period` seconds within a chunk, so the size is not what limits what is lost, but the workers
+      that finish their last row of a chunk wait for the others: with at least CHUNK_ROUNDS rows per worker, that
+      wait is a small fraction of the chunk.
     - A chunk is never more than 4 times larger than the previous one (a lucky fast chunk cannot create
       a huge one), but it can shrink freely. Chunks that take no time (e.g., rows that are already
       stored) make the size grow by 4 at each step up to the maximum.
@@ -125,7 +130,7 @@ class AdaptiveChunker:
         self.save_period = float(save_period)
         self.workers = max(1, int(workers))
         self.clock = clock
-        self.min_chunk = 4 * self.workers
+        self.min_chunk = CHUNK_ROUNDS * self.workers
         self.max_chunk = MAX_ADAPTIVE_CHUNK_SIZE
         self.rate = None  # smoothed rows per second
         self.last_size = None
@@ -140,7 +145,7 @@ class AdaptiveChunker:
                 target = self.last_size * self.growth_limit
             else:
                 target = round(self.rate * self.save_period)
-            size = max(self.min_chunk, min(target, self.max_chunk, self.last_size * self.growth_limit))
+            size = min(max(self.min_chunk, min(target, self.max_chunk)), self.last_size * self.growth_limit)
         size = min(size, self.max_chunk)
         self.last_size = size
         self._start = self.clock()
