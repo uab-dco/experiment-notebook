@@ -682,3 +682,22 @@ class TestDescriptions(unittest.TestCase):
                                              description="Does b.")]))
         self.assertIn("Does b.", console.file.getvalue())
         self.assertNotIn("38;2;112;112;112", console.file.getvalue())  # not the gray of before
+
+class TestBetweenTables(unittest.TestCase):
+    def test_the_layout_does_not_change_when_the_table_that_ran_is_done_and_the_next_has_not_started(self):
+        """The rows of the tables keep their bars, times and columns (no bordered box, no other format) between two tables."""
+        steps = [dict(label="A", state="done", seconds=1.3, kind="table")]
+        stages = [dict(label="0", state="current", name="a")]
+        calls = []
+
+        def progress(width, description=None, body=False):
+            calls.append(body)
+            return rich.text.Text("body")
+        text = boxes.box_text(dict(kind="startup", settings=settings_data(), nodes=[], steps=steps, stages=stages,
+                                   expanded=True, progress=progress, table_row=lambda room: rich.text.Text("x" * room),
+                                   table_name=None, save_bar=lambda: rich.text.Text(" " * 10)), width=90)
+        self.assertIn("A", text)
+        self.assertRegex(text, r"1\.3s ⏱ +│")  # the clock of the done table is at the right end
+        self.assertNotIn("╭─ A", text)  # no bordered box
+        self.assertEqual([True], calls)  # what the last table showed stays, as the body of the list
+

@@ -417,6 +417,8 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         next to the title of the current stage, or None if the box is too narrow for it."""
         if self.panel_width() < BATCH_BAR_MIN_PANEL_WIDTH:
             return None
+        if self.progress.finished:  # between two tables: its place stays, so that the title does not change
+            return rich.text.Text(" " * BATCH_BAR_WIDTH)
         return rich.text.Text.from_markup(_BatchBarColumn(self).get_render_str())
 
     def cohort_markup(self, width: int = 100) -> str | None:
@@ -791,8 +793,11 @@ class _TableBody:
         tracker = self.progress_tracker
         lines = tracker.content_lines(console, options.max_width)
         # the lines of the nodes come right after the dataset; a blank row only separates what the rows report
-        yield rich.console.Group(*lines, *([rich.text.Text("")] if lines and tracker.progress.live_lines() else []),
-                                 tracker.group)
+        rest = tracker.group.renderables
+        if tracker.speed_fills_line():
+            # the plot of the speed begins at the left edge, where the rest of the lines do (not after the columns of the progress)
+            rest = [_FlexRenderable(lambda width: tracker.speed_markup(fill_width=width) or " " * width), *rest[1:]]
+        yield rich.console.Group(*lines, *([rich.text.Text("")] if lines and tracker.progress.live_lines() else []), *rest)
 
 
 class _FlexRenderable:
@@ -1347,11 +1352,10 @@ class _ConfigurationAbove:
 
             # One checkbox per row, with the progress box in the current stage, if the terminal has the height for it
             expanded = boxes.box(dict(data, expanded=True, progress=progress,
-                                      table_row=None if reporter.progress.finished else reporter.progress_cell,
-                                      save_bar=None if reporter.progress.finished else reporter.save_cell,
+                                      table_row=reporter.progress_cell, save_bar=reporter.save_cell,
                                       table_times=lambda: (reporter.progress.elapsed, reporter.row_task.time_remaining or None),
-                                      table_name=None if reporter.progress.finished else (reporter.panel.left_title and
-                                                                                          rich.text.Text.from_markup(reporter.panel.left_title).plain)))
+                                      table_name=None if reporter.progress.finished else (
+                                          reporter.panel.left_title and rich.text.Text.from_markup(reporter.panel.left_title).plain)))
             lines = len(console.render_lines(expanded, console_options, pad=False))
             if lines <= (reporter.available_height or console.size.height - 1) \
                     and (reporter.embedded_width is None or reporter.embedded_width >= EMBEDDED_MIN_WIDTH):

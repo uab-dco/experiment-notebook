@@ -846,7 +846,10 @@ def _stages_and_steps(stages: rich.console.RenderableType, shown: Sequence[Mappi
         if running is None:
             if shown:
                 rows.append(step_rows(shown, True, scroll=scroll, times_right=right))
-            if progress is not None:  # no table row to follow: its box after the others
+            if progress is not None and right:  # between two tables: what the last one showed stays under its row
+                rows.append(rich.text.Text(""))
+                rows.append(_AtWidth(lambda width: progress(width, None, body=True)))
+            elif progress is not None:  # no table row to follow: its box after the others
                 rows.append(_AtWidth(lambda width: progress(width, None)))
         else:
             rows.append(step_rows(shown[:running + 1], True, scroll=scroll, times_right=right))
