@@ -73,14 +73,21 @@ def plot_slug(plot: dict[str, Any]) -> str:
 
 def assign_keys(plots: Iterable[dict[str, Any]]) -> None:
     """Set `key` on each plot of the manifest: `<stage>:<name>` (see the module); the plots that would have the same key
-    get `_2`, `_3`... in their order. The `stage` of the plots (set by `collect_manifest`) is `plots` if it is missing."""
-    seen: dict[str, int] = {}
+    get `_2`, `_3`... in their order, and `by_position` set to True (their key changes if the script declares them in
+    another order: a `name=` makes it stable). The `stage` of the plots (set by `collect_manifest`) is `files` if it is missing."""
+    seen: dict[str, list] = {}
     for plot in plots:
         stage = slug(plot.get("stage") or DISK_STAGE)
         key = f"{stage}:{plot_slug(plot)}"
-        count = seen[key] = seen.get(key, 0) + 1
+        same = seen.setdefault(key, [])
+        same.append(plot)
         plot["stage"] = plot.get("stage") or DISK_STAGE
-        plot["key"] = key if count == 1 else f"{key}_{count}"
+        plot["key"] = key if len(same) == 1 else f"{key}_{len(same)}"
+        plot.pop("by_position", None)
+    for same in seen.values():
+        if len(same) > 1:
+            for plot in same:
+                plot["by_position"] = True
 
 
 @dataclasses.dataclass(frozen=True)
@@ -141,6 +148,12 @@ def _passes(plot: dict[str, Any], filters: dict) -> bool:
     return all(value.lower() in haystack.get(key, "").lower() for key, value in filters.items())
 
 
+def _file_names(plot: dict[str, Any]) -> list[str]:
+    """The names of the figure files of a plot, as slugs: what a user who looks at the output folder would type (the file of a
+    plot without `name` is `scatter_<y>_vs_<x>`, while its key has the columns in the order that they were given)."""
+    return [slug(os.path.splitext(os.path.basename(f["pdf"]))[0]) for f in plot.get("figures") or [] if f.get("pdf")]
+
+
 def is_glob(reference: str | Reference) -> bool:
     """True if the reference has a `*` or `?` in its stage or name (it chooses all the plots that match, maybe none yet)."""
     ref = parse_reference(reference) if isinstance(reference, str) else reference
@@ -152,16 +165,20 @@ def resolve(reference: str | Reference, plots: Sequence[dict[str, Any]], allow_e
 
     A name or stage without `*` that is the exact name or stage wins over those that only start with it; if it is not exact,
     the prefix must choose one plot, or :class:`ReferenceError` lists them. With a `*`, all the plots that match are chosen
-    (at least one unless `allow_empty`). A reference without `stage:` looks in all the stages."""
+    (at least one unless `allow_empty`). A reference without `stage:` looks in all the stages. If no key nor title matches,
+    the name is looked for among the names of the figure files of the plots (`perf:scatter_ratio_vs_bpp` for the file
+    `scatter_ratio_vs_bpp.pdf`, whose key is `scatter_bpp_vs_ratio`)."""
     ref = parse_reference(reference) if isinstance(reference, str) else reference
     glob = is_glob(ref)
     candidates = []
-    for plot in plots:
-        if ref.stage is not None and not _matches(ref.stage, _stage_names(plot)):
-            continue
-        name = plot["key"].split(":", 1)[1]
-        if _matches(ref.name, [name, slug(plot.get("title") or "")]) and _passes(plot, ref.filters):
-            candidates.append(plot)
+    for names_of in (lambda plot: [plot["key"].split(":", 1)[1], slug(plot.get("title") or "")], _file_names):
+        for plot in plots:
+            if ref.stage is not None and not _matches(ref.stage, _stage_names(plot)):
+                continue
+            if _matches(ref.name, names_of(plot)) and _passes(plot, ref.filters):
+                candidates.append(plot)
+        if candidates:
+            break  # the names of the files are tried only when no key nor title matches
     if not candidates and allow_empty and glob:
         return []
     if not candidates:
@@ -227,7 +244,9 @@ def listing_lines(plots: Sequence[dict[str, Any]], pattern: str | None = None) -
         if plot.get("group_by"):
             facts.append(f"by {plot['group_by']}")
         if variants_of(plot):
-            facts.append("variants: " + ", ".join(variants_of(plot)))
+            facts.append("(variants: " + ", ".join(variants_of(plot)) + ")")
+        if plot.get("by_position"):
+            facts.append("(told apart from another plot only by their order: give it a name=)")
         lines.append(f"{plot['key']:<{width}}  {' '.join(f for f in facts if f)}  "
                      f"[{have_figures}/{len(figures)} figures, {have_tables}/{len(tables)} tables]")
     return lines

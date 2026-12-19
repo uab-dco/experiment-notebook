@@ -9,7 +9,8 @@ the tables (`.tex`) that the declared plots wrote, the persisted tables and the 
 - `report/default_slides/slides.tex`: slides with one figure per slide and the name of its plot as the only text.
 
 The figures and tables are referenced by relative path, never copied, so running the experiment again and then
-`enb report` refreshes them. These two files start with a line that says that they are regenerated: delete it, or copy
+`enb report` refreshes them (the reports of yours that choose plots by reference get copies instead, see
+:mod:`enb._report_refs`, so that their folder can be moved). These two files start with a line that says that they are regenerated: delete it, or copy
 the folder to another name, to write them by hand. Any other folder `report/<name>/` is yours: `enb report <name>`
 never writes in it except through its optional `build.py`, which defines ``build(context)`` and receives a
 :class:`ReportContext` (the figures, the tables, the settings and the output folder) to write whatever it wants.
@@ -52,6 +53,8 @@ REPORT_FOLDER = "report"
 def report_root(project_root: str) -> str:
     """The folder with the reports of the project: the `report_dir` option (relative to the project), `report/` by default."""
     return os.path.join(project_root, options.report_dir or REPORT_FOLDER)
+
+
 #: Default documents: the name of their folder in `report/`, their main file and which generator writes it
 DEFAULT_REPORT, DEFAULT_SLIDES = "default_report", "default_slides"
 DEFAULT_MAIN_FILES = {DEFAULT_REPORT: "report.tex", DEFAULT_SLIDES: "slides.tex"}
@@ -239,8 +242,9 @@ def _scan_dirs(project_root: str, conventional: str | tuple[str, ...], configure
 
 
 def scan_manifest(project_root: str) -> dict[str, Any]:
-    """The manifest (see :func:`enb._stages.report_manifest`) of what is on disk: every PDF of the plots folder
-    is a plot of its own, with the `.tex` of the same name in the analysis folder; the stored tables are those of the
+    """The manifest (see :func:`enb._stages.report_manifest`) of what is on disk: each folder with PDF or `.tex` files of
+    the output folder (or of the plots and analysis folders of the former layout) is a plot, with those files as its
+    figures and tables (a reference takes one of them with `/<file name>`); the stored tables are those of the
     persistence folder. It is what `enb report` uses when no script declares any plot."""
     by_folder = {}
     for bases, extension, kind in ((_scan_dirs(project_root, ("output", "plots"), options.plot_dir), ".pdf", "figures"),
@@ -254,6 +258,11 @@ def scan_manifest(project_root: str) -> dict[str, Any]:
                 title = os.path.basename(path)[:-len(extension)]
                 plot[kind].append(dict(title=title, pdf=path) if kind == "figures" else dict(title=title, tex=path))
     plots = list(by_folder.values())
+    for plot in plots:  # each file of a folder can be chosen by its name (`files:s1_compress/ratio`), see enb._report_keys
+        for kind in ("figures", "tables"):
+            if len(plot[kind]) > 1:
+                for entry in plot[kind]:
+                    entry["id"] = _report_keys.slug(entry["title"])
     _report_keys.assign_keys(plots)
     return dict(project=os.path.basename(os.path.abspath(project_root)), project_root=os.path.abspath(project_root),
                 date=datetime.date.today().isoformat(), settings={}, tables=_persisted_tables(project_root),
@@ -308,8 +317,8 @@ def collect_manifest(project_root: str, scripts: Iterable[str] | None = None,
     manifests = [m for m in manifests if m.get("plots")]
     if manifests:
         return _merge_manifests(manifests)
-    messages.append("no stage script declares a plot: the figures and tables are those found in the plots and "
-                    "analysis folders")
+    messages.append("no stage script declares a plot: the figures and tables are those found in the output folder "
+                    "(or the plots and analysis folders)")
     return scan_manifest(project_root)
 
 
@@ -339,8 +348,9 @@ def overview_latex(context: ReportContext) -> str:
 
 def overview_markdown(context: ReportContext) -> str:
     """The overview (see :func:`overview_latex`) as a Markdown table."""
-    return "\n".join(["| | |", "|---|---|", f"| Project | {context.title} |", f"| Date | {context.date} |",
-                      f"| Datasets | {'; '.join(_datasets_plain(context)) or 'not declared'} |",
+    escape = _report_refs.markdown_escape
+    return "\n".join(["| | |", "|---|---|", f"| Project | {escape(context.title)} |", f"| Date | {context.date} |",
+                      f"| Datasets | {escape('; '.join(_datasets_plain(context))) or 'not declared'} |",
                       f"| Stored tables | {len(context.data_tables)} |", f"| Figures | {len(context.figures)} |"])
 
 
@@ -359,6 +369,12 @@ def _stage_title(stage: str | None) -> str:
     return (stage or "Other plots").replace("_", " ").capitalize()
 
 
+def _path_macro_lines(context: ReportContext) -> list[str]:
+    """The lines that the preamble of a default document needs when the name of some file has characters such as `%` or `#`."""
+    paths = [item.relative_path for item in (*context.figures, *context.tables)]
+    return [_report_refs.PATH_MACROS] if any(map(_report_refs.needs_path_macros, paths)) else []
+
+
 def default_report_tex(context: ReportContext) -> str:
     """The text of `report.tex` for a :class:`ReportContext`: an overview (project, date, datasets), the persisted
     tables with their rows and columns, and every plot with its figures and tables, all by relative path."""
@@ -366,6 +382,7 @@ def default_report_tex(context: ReportContext) -> str:
              rf"\renewcommand{{\documentTitle}}{{{latex_escape(context.title)}}}",
              r"\renewcommand{\documentSubtitle}{Experiment report}",
              rf"\renewcommand{{\documentDate}}{{{latex_escape(context.date)}}}",
+             *_path_macro_lines(context),
              r"\begin{document}", r"\maketitle", "", r"\section{Overview}", overview_latex(context), ""]
     if context.data_tables:
         lines += [r"\section{Stored tables}", r"\begin{longtable}{@{}lrp{0.65\linewidth}@{}}", r"\toprule",
@@ -392,11 +409,12 @@ def default_report_tex(context: ReportContext) -> str:
             lines.append(", ".join(facts) + ".")
         for figure in plot.figures:
             lines += [r"\begin{figure}[htbp]", r"\centering",
-                      rf"\includegraphics[width=\linewidth,height=0.7\textheight,keepaspectratio]{{{figure.relative_path}}}",
+                      rf"\includegraphics[width=\linewidth,height=0.7\textheight,keepaspectratio]"
+                      rf"{{{_report_refs.latex_path(figure.relative_path)}}}",
                       rf"\caption{{{latex_escape(figure.title)}}}", r"\end{figure}"]
         for table in plot.tables:
             lines += [r"\begin{table}[htbp]", r"\centering", r"\small",
-                      rf"\fitwidth{{\input{{{table.relative_path}}}}}",
+                      rf"\fitwidth{{\input{{{_report_refs.latex_path(table.relative_path)}}}}}",
                       rf"\caption{{{latex_escape(table.title)}}}", r"\end{table}"]
         lines += [r"\FloatBarrier", ""]
     lines.append(r"\end{document}")
@@ -410,6 +428,7 @@ def default_slides_tex(context: ReportContext) -> str:
              r"\mode<presentation>{", r"\usetheme{Frankfurt}", r"\usecolortheme{dove}", r"\setbeamercovered{invisible}",
              r"\setbeamertemplate{navigation symbols}{}", r"}",
              rf"\title{{\textbf{{{latex_escape(context.title)}}}}}", rf"\date{{{latex_escape(context.date)}}}",
+             *_path_macro_lines(context),
              r"\begin{document}", r"\begin{frame}", r"\titlepage", r"\end{frame}", ""]
     stages = list(dict.fromkeys(plot.stage for plot in context.plots))
     previous_stage = None
@@ -426,7 +445,8 @@ def default_slides_tex(context: ReportContext) -> str:
 def _slide_lines(figure: ReportFigure) -> list[str]:
     """The lines of the frame of one figure of the default slides: its title and the figure."""
     return [rf"\begin{{frame}}{{{latex_escape(figure.title)}}}", r"\centering",
-            rf"\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{{{figure.relative_path}}}",
+            rf"\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]"
+            rf"{{{_report_refs.latex_path(figure.relative_path)}}}",
             r"\end{frame}", ""]
 
 
@@ -505,7 +525,9 @@ def compile_tex(folder: str, tex_name: str, project_root: str | None = None, too
             os.remove(os.path.join(folder, f"{stem}.{extension}"))
         except OSError:
             pass
-    return (pdf if os.path.isfile(pdf) else None), f"{tool} built {os.path.relpath(pdf)}"
+    if not os.path.isfile(pdf):
+        return None, f"{tool} ended without errors on {tex_name} but wrote no {os.path.relpath(pdf)}"
+    return pdf, f"{tool} built {os.path.relpath(pdf)}"
 
 
 def build_markdown(folder: str, settings: dict, project_root: str, tools: str = "auto") -> tuple[list[str], list[str]]:
@@ -520,6 +542,9 @@ def build_markdown(folder: str, settings: dict, project_root: str, tools: str = 
         if not settings.get(extension):
             continue
         command = shlex.split(settings[extension].format(src=resolved[extension], stem=stem))
+        if os.pathsep != ":" and tools != "container" and shutil.which(command[0]):
+            # On the host of a system whose lists of folders are not written with `:` (Windows), pandoc wants its separator
+            command = [arg.replace(":", os.pathsep) if arg.startswith("--resource-path=") else arg for arg in command]
         try:
             result = run_tool(command, folder, project_root, tools)
         except ToolsUnavailable as error:
@@ -606,7 +631,7 @@ def _write_generated(folder: str, context: ReportContext, result: ReportResult) 
     if any(severity == "error" for severity, _ in issues):
         result.status = "failed"
         return False
-    datasets_md = "\n".join(f"- {line}" for line in _datasets_plain(context))
+    datasets_md = "\n".join(f"- {_report_refs.markdown_escape(line)}" for line in _datasets_plain(context))
     for written in (_report_refs.write_latex(folder, plots, context.project_root, overview_latex(context),
                                              _datasets_text(context)),
                     *_report_refs.write_markdown(folder, plots, context.project_root, overview_markdown(context),
@@ -624,7 +649,12 @@ def check_reports(project_root: str, manifest: Mapping[str, Any], names: Iterabl
     lines, ok = [], True
     for name in names:
         folder = os.path.join(report_root(project_root), name)
-        if name in DEFAULT_MAIN_FILES or not os.path.isdir(folder) or not _report_refs.uses_references(folder):
+        if name not in DEFAULT_MAIN_FILES and not os.path.isdir(folder):
+            lines.append(f"{name}: ERROR there is no folder {os.path.relpath(folder)} "
+                         f"(reports: {', '.join(available_reports(project_root))})")
+            ok = False
+            continue
+        if name in DEFAULT_MAIN_FILES or not _report_refs.uses_references(folder):
             continue
         count = len(_report_refs.find_references(folder))
         issues = _report_refs.problems(folder, context_plots)
@@ -733,8 +763,11 @@ def _build_from_settings(folder: str, settings: dict, project_root: str, tools: 
     result.messages += messages
     result.pdfs += [b for b in built if b.endswith(".pdf")]
     result.files += [b for b in built if not b.endswith(".pdf")]
-    if not built:
-        result.status = "failed" if shutil.which("pandoc") or tools == "container" else "written"
+    wanted = [extension for extension in ("pdf", "html") if settings.get(extension)]
+    if len(built) < len(wanted):  # an output that could not be built is a failure, also when the other one was
+        missing = [extension for extension in wanted if not any(b.endswith("." + extension) for b in built)]
+        no_tools = tools != "container" and (shutil.which("pandoc") is None or missing == ["pdf"] and latex_tools() is None)
+        result.status = "written" if no_tools else "failed"
 
 
 def build_report(*names: str, manifest: Mapping[str, Any] | None = None, project_root: str | None = None,

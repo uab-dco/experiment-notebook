@@ -178,11 +178,12 @@ DISPLAY_WORDS = {word.lower(): word for word in (
 
 def clean_column_name(column_name: object) -> str:
     """Return a cleaned version of the column name, more indicated for display: without underscores, with a capital
-    first letter and the acronyms and units of :data:`DISPLAY_WORDS` as they are written (`psnr_db` is `PSNR dB`).
+    first letter and the acronyms and units of :data:`DISPLAY_WORDS` as they are written (`psnr_db` is `PSNR dB`). A word
+    that is already written in capitals is left as it is (`MS_ssim` is `MS SSIM`, not `ms SSIM`).
     """
     words = str(column_name).replace("_", " ").strip().split(" ")
     known = words[0].lower() in DISPLAY_WORDS
-    words = [DISPLAY_WORDS.get(word.lower(), word) for word in words]
+    words = [word if len(word) > 1 and word.isupper() else DISPLAY_WORDS.get(word.lower(), word) for word in words]
     if not known and words[0]:
         words[0] = words[0][:1].upper() + words[0][1:]
     return " ".join(words)

@@ -672,8 +672,12 @@ class Grid(PlotSpec):
 # Titles for people
 
 def _lower_first(text: str) -> str:
-    """`text` with a lowercase first letter, unless it starts like an acronym (`PSNR`, `Psnr` stays `psnr`)."""
-    return text if len(text) > 1 and text[:2].isupper() else text[:1].lower() + text[1:]
+    """`text` with a lowercase first letter, unless its first word is an acronym or a unit (`PSNR`, `KiB`, `Hz`: a word of
+    :data:`enb.tables.DISPLAY_WORDS`, or one with a capital letter after the first one)."""
+    first = re.split(r"[\s,;:()\[\]/-]", text, maxsplit=1)[0]
+    if len(text) > 1 and text[:2].isupper() or first in enb.tables.columns.DISPLAY_WORDS.values() or first[1:] != first[1:].lower():
+        return text
+    return text[:1].lower() + text[1:]
 
 
 def _title_label(column_to_properties: Mapping[str, enb.tables.ColumnProperties] | None, column: object) -> str:
@@ -1270,15 +1274,19 @@ class Analysis:
                              for stem, cell in zip(self._cell_stems(spec), cells)]
                 else:
                     stems = [(output.stem, spec) for output in outputs]
-                for stem, cell in stems:
+                # What each table shows: the columns of its cell (a grid) or the column of its figure (several columns)
+                shown = [", ".join(column_text(c) for c in cell.target_columns) for cell in cells] if isinstance(spec, Grid) \
+                    else columns
+                for number, (stem, cell) in enumerate(stems):
                     # Pictures have no table; line plots only a csv; facets write one table per panel, in folders
                     if isinstance(cell, Image) or isinstance(cell, Line) and len(cell.columns) == 2 \
                             or cell.facet_by is not None:
                         continue
-                    tables.append(dict(title=f"{title} (table)", tex=os.path.join(
+                    column = shown[number] if number < len(shown) else ""
+                    several = len(stems) > 1 and bool(column)
+                    tables.append(dict(title=f"{title}: {column} (table)" if several else f"{title} (table)", tex=os.path.join(
                         os.path.abspath(analysis_dir), f"{stem}.tex"),
-                        id=re.sub(r"[^0-9a-z]+", "_", " vs ".join(map(str, cell.target_columns)).lower()).strip("_")
-                        if len(stems) > 1 else ""))
+                        id=re.sub(r"[^0-9a-z]+", "_", column.lower()).strip("_") if several else ""))
             group_by = spec.group_by if isinstance(spec.group_by, str) else ", ".join(spec.group_columns()) or None
             plots.append(dict(title=title, name=spec.name, plot_type=type(spec).__name__, analyzer=spec.analyzer_name or type(spec).__name__,
                               columns=", ".join(columns), group_by=group_by, folder=None, figures=figures,

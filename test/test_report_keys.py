@@ -115,6 +115,32 @@ class TestVariantsAndTypes(unittest.TestCase):
         with self.assertRaises(keys.ReferenceError):
             keys.resolve("perf:bpp_vs_ratio", plots)  # both draw it: the error lists them
 
+    def test_the_name_of_the_file_of_a_plot_chooses_it_when_no_key_matches(self):
+        """The file of a plot without name is `<kind>_<y>_vs_<x>` and its key `<kind>_<x>_vs_<y>`: both are understood."""
+        plots = [dict(title="Ratio vs bpp", plot_type="Scatter", analyzer="TwoNumericAnalyzer", columns="bpp vs ratio",
+                      stage="perf", figures=[dict(title="t", pdf="/x/output/s1_perf/scatter_ratio_vs_bpp.pdf")], tables=[]),
+                 dict(title="Time", name="time", plot_type="Histogram", analyzer="ScalarNumericAnalyzer", columns="time",
+                      stage="perf", figures=[dict(title="t", pdf="/x/output/s1_perf/time.pdf")], tables=[])]
+        keys.assign_keys(plots)
+        self.assertEqual("perf:scatter_bpp_vs_ratio", plots[0]["key"])
+        for reference in ("perf:scatter_bpp_vs_ratio", "perf:scatter_ratio_vs_bpp", "scatter_ratio", "perf:scatter_ratio*"):
+            self.assertEqual([plots[0]], keys.resolve(reference, plots), reference)
+        with self.assertRaises(keys.ReferenceError):
+            keys.resolve("perf:scatter_time_vs_bpp", plots)
+
+    def test_plots_told_apart_only_by_their_order_are_marked(self):
+        plots = [dict(title="A", plot_type="Scatter", columns="a vs b", stage="perf", figures=[], tables=[]) for _ in range(2)]
+        plots.append(dict(title="C", name="c", plot_type="Scatter", columns="a vs b", stage="perf", figures=[], tables=[]))
+        keys.assign_keys(plots)
+        self.assertEqual(["perf:scatter_a_vs_b", "perf:scatter_a_vs_b_2", "perf:c"], [p["key"] for p in plots])
+        self.assertEqual([True, True, False], [bool(p.get("by_position")) for p in plots])
+        lines = keys.listing_lines(plots)
+        self.assertIn("give it a name=", lines[0])
+        self.assertNotIn("give it a name=", lines[2])
+        del plots[0]  # the script changed: the key of the plot that is left is its own again
+        keys.assign_keys(plots)
+        self.assertEqual([False, False], [bool(p.get("by_position")) for p in plots])
+
     def test_a_variant_is_parsed(self):
         ref = keys.parse_reference("perf:speeds/bpp_vs_time@table")
         self.assertEqual(("speeds", "bpp_vs_time", "table"), (ref.name, ref.variant, ref.kind))
@@ -179,6 +205,18 @@ class TestDisplayTitles(unittest.TestCase):
         self.assertEqual("Compression ratio", clean("compression_ratio"))
         self.assertEqual("Speed MB s", clean("speed_mb_s"))
         self.assertEqual("File size", clean("file_size"))
+        self.assertEqual("MS SSIM", clean("MS_ssim"))  # capitals that the user wrote are kept (not the unit `ms`)
+        self.assertEqual("ms per frame", clean("ms_per_frame"))
+
+    def test_units_and_acronyms_keep_their_case_in_the_middle_of_a_title(self):
+        import enb.analysis as A
+        for spec, expected in ((A.Scatter("kib_read", "seconds"), "Seconds vs KiB read"),
+                               (A.Scatter("hz", "gain"), "Gain vs Hz"),
+                               (A.Histogram("gain", group_by="mib_block"), "Gain, by MiB block"),
+                               (A.Scatter("psnr_db", "ratio"), "Ratio vs PSNR dB"),
+                               (A.Scatter("db_gain", "ratio"), "Ratio vs dB gain"),
+                               (A.Scatter("file_size", "ratio"), "Ratio vs file size")):
+            self.assertEqual(expected, spec.display_title(), repr(spec))
 
     def test_the_columns_of_the_experiments_have_labels(self):
         import enb
