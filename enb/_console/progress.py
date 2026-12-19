@@ -363,33 +363,47 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         width = len(str(max(progress.row_count, *(node.get("rows", 0) for node in nodes))))
         return [{node["name"]: f"{node.get('rows', 0):>{width}}" for node in nodes}]
 
-    def cohort_markup(self) -> str | None:
-        """The cohorts that this table computes rows of, as `name (3,120 · 4.2 GB)` (the samples and size of the whole
-        cohort), each a bar that fills with the fraction of its rows that is done (see `cohort_bar`); only the cohorts of
-        the rows computed here, if the dataset has more. None if the table has no dataset."""
+    def cohort_markup(self, width: int = 100) -> str | None:
+        """The row of the dataset of the table: the label `Dataset` and one bar per cohort that this computation has rows of
+        (all of them if the rows of each are not known), in `width` characters. Each bar fills as the rows of its cohort
+        are done, says `name (samples · size)` of the whole cohort (the name alone if it does not fit), and is as wide as the
+        samples of its cohort weigh among the others, but not narrower than its name (or what is left of the line). None
+        if the table has no dataset."""
         from enb._console import boxes  # pylint: disable=import-outside-toplevel
         totals = boxes.table_cohort_totals(self.progress.table)
         if not totals:
             return None
         progress = self.progress.cohort_progress()
-        if progress:
-            names = [name for name in progress if name in totals] or list(totals)
-        else:
-            names = list(totals)
-        items = []
+        names = [name for name in progress if name in totals] if progress else []
+        names = names or list(totals)
+        label = f"[{self.style_text_total}]Dataset[/{self.style_text_total}] "
+        room = width - len("Dataset ") - (len(names) - 1)  # the label and a blank between bars
+        minimum = {name: min(len(name) + 2, max(3, room // len(names))) for name in names}
+        if room < sum(minimum.values()):
+            return label + " ".join(f"[{COHORT_STYLE}]{rich.markup.escape(name)}[/{COHORT_STYLE}]" for name in names)
+        weights = {name: max(1, totals[name][0]) for name in names}
+        widths = {name: max(minimum[name], round(room * weights[name] / sum(weights.values()))) for name in names}
+        while sum(widths.values()) > room:  # the minimums made it too wide: the widest give way
+            widest = max((name for name in names if widths[name] > minimum[name]), key=widths.get)
+            widths[widest] -= 1
+        while sum(widths.values()) < room:  # the rounding left some room: the heaviest takes it
+            widths[max(names, key=weights.get)] += 1
+        bars = []
         for name in names:
             count, size = totals[name]
-            detail = f"{count:,}" + (f" · {boxes.format_bytes(size)}" if size else "")
-            text = f"{name} ({detail})"
             if name in progress:
                 rows, done = progress[name]
-                fraction = done / rows if rows else None
+                fraction = done / rows if rows else 0.0
             elif not progress and self.progress.row_count:
                 fraction = min(1.0, self.progress.completed_rows / self.progress.row_count)
             else:
-                fraction = None
-            items.append(cohort_bar(text, fraction, 0))
-        return "  ".join(items)
+                fraction = 0.0
+            detail = f"{count:,}" + (f" · {boxes.format_bytes(size)}" if size else "")
+            text = next((candidate for candidate in (f" {name} ({detail}) ", f" {name} ") if len(candidate) <= widths[name]),
+                        name[:widths[name]])
+            bars.append(labeled_bar(self, widths[name], round(widths[name] * fraction) if fraction < 1 else widths[name],
+                                    text, None))
+        return label + " ".join(bars)
 
     def dataset_text(self) -> str | None:
         """The dataset of the table that this box shows (see `enb._console.boxes.table_dataset_text`), or None."""
@@ -651,8 +665,6 @@ def _flex_column() -> rich.table.Column:
 TIME_ICON = "⏱"
 #: Most rows that the description of the table takes in its progress box when it is in the box above
 DESCRIPTION_MAX_ROWS = 3
-#: Most rows that the cohorts of the table take there
-COHORT_MAX_ROWS = 2
 #: Most rows that the live fields of the table take there
 LIVE_MAX_ROWS = 3
 
@@ -696,7 +708,7 @@ class _TimedPanel(rich.panel.Panel):
         self.title = self.timed_title(width)
         description = self.progress_tracker.embedded_description if self.progress_tracker.embedded_width is not None \
             else None
-        cohorts = self.progress_tracker.cohort_markup()
+        cohorts = self.progress_tracker.cohort_markup(max(1, width - 4))
         live = self.progress_tracker.progress.live_lines()
         if not description and not cohorts and not live:
             yield from super().__rich_console__(console, options)
@@ -710,11 +722,12 @@ class _TimedPanel(rich.panel.Panel):
                 lines = lines[:DESCRIPTION_MAX_ROWS]
                 lines[-1].truncate(max(1, width - 5), overflow="ellipsis")
                 lines[-1].append("…")
-        if cohorts:  # after a blank row, the cohorts of the dataset, each filling as its rows are done
+        if cohorts:  # after a blank row, the dataset: one bar per cohort, each filling as its rows are done
             if lines:
                 lines.append(rich.text.Text(""))
-            shown = rich.text.Text.from_markup(cohorts).wrap(console, max(1, width - 4))
-            lines.extend(shown[:COHORT_MAX_ROWS])
+            row = rich.text.Text.from_markup(cohorts)
+            row.no_wrap, row.overflow = True, "ellipsis"
+            lines.append(row)
         if live:  # what the rows report while they run (see enb.tables.report), a few rows at most
             if lines:
                 lines.append(rich.text.Text(""))

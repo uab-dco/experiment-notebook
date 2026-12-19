@@ -1424,7 +1424,7 @@ class TestTableBox(unittest.TestCase):
         lines = console.file.getvalue().splitlines()
         self.assertTrue(lines[1].startswith("│ Measure each codec"), lines)
         self.assertEqual("", lines[2].strip("│ "))  # a row of space between the description and the cohorts
-        self.assertTrue(lines[3].startswith("│ scenes (2 · 3.0 kB)") or lines[3].startswith("│ scenes (2 · 3 kB)"), lines)
+        self.assertRegex(lines[3], r"^│ Dataset [─━]+ scenes \(2 · 3(\.0)? kB\) [─━]+ +│$")  # the bar of its only cohort
         self.assertEqual("", lines[4].strip("│ "))  # a row of space before the progress elements
         self.assertIn("Rows 00/10 (0%)", lines[5])
 
@@ -1466,6 +1466,39 @@ class TestSpeedPlotAxis(unittest.TestCase):
             markup = enb._console.progress.speed_cell(tracker, 2.0, history, 3.0, width)
             underlined = re.search(r"\[[^\]]* underline\](.*?)\[/\]", markup).group(1)
             self.assertEqual(30, len(underlined), markup)  # all of the plot, data or not
+
+
+class TestCohortBars(unittest.TestCase):
+    def markup(self, totals, rows=None, width=100, done=None):
+        tracker = TestTableBox.table_with(object())
+        progress = tracker.progress
+        progress.cohort_names = {f"/d/{name}/{i}": name for name in totals for i in range(3)}
+        progress.cohort_rows = collections.Counter({entry: 1 for entry in progress.cohort_names})
+        progress.cohort_done = collections.Counter(dict.fromkeys(
+            [entry for entry, name in progress.cohort_names.items() if name in (done or ())], 1))
+        with mock.patch.object(enb._console.boxes, "table_cohort_totals", return_value=totals):
+            return tracker.cohort_markup(width)
+
+    def test_each_cohort_is_a_bar_as_wide_as_its_samples_weigh_and_not_narrower_than_its_name(self):
+        text = plain(self.markup({"scenes": (300, 3e9), "masks": (100, 1e8), "tiny": (1, 10)}, width=100))
+        self.assertTrue(text.startswith("Dataset "), text)
+        self.assertEqual(100, len(text))
+        starts = [text.index(name) for name in ("scenes", "masks", "tiny")]
+        self.assertEqual(sorted(starts), starts, text)
+        widths = [starts[1] - starts[0], starts[2] - starts[1], 100 - starts[2]]
+        self.assertGreater(widths[0], widths[1])  # the cohort with more samples is wider
+        self.assertGreater(widths[1], widths[2])
+        self.assertGreaterEqual(100 - starts[2], len("tiny") - 1)  # the least keeps at least its name
+
+    def test_a_cohort_fills_when_its_rows_are_done(self):
+        tracker_style = enb._console.progress.ConsoleReporter.style_bar_complete
+        done = self.markup({"a": (3, 30), "b": (3, 30)}, done=("a",))
+        pending = self.markup({"a": (3, 30), "b": (3, 30)})
+        self.assertGreater(done.count(f"[{tracker_style}]"), pending.count(f"[{tracker_style}]"))
+
+    def test_it_falls_back_to_the_names_when_nothing_fits(self):
+        text = plain(self.markup({"alpha": (1, 1), "beta": (1, 1)}, width=14))
+        self.assertEqual("Dataset alpha beta", text)
 
 
 class TestIoBar(unittest.TestCase):

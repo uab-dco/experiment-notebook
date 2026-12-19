@@ -273,6 +273,8 @@ def _setting_rows(settings: Mapping[str, Any]) -> list[tuple[str, str]]:
 #: Style of the stages and steps of the checklist, by state (see enb._console.plan): the current one in a bright green,
 #: the ones done in this run in a darker green, the ones to come, and those that this run does not run, in the regular font of the theme
 STAGE_STYLES = {"done": "#2e8b43", "current": "bold #5cf07a", "scheduled": "", "discarded": ""}
+#: Style of the part of the checkbox and number of the stage that runs that is not done yet (they are its bar)
+STAGE_PENDING_STYLE = "#2f6b3d"
 #: Style of the time that a stage took (or has taken so far)
 STAGE_TIME_STYLE = "#8a8a8a"
 #: The checkbox of a stage or step that is done, and of the others; and the icon before the times
@@ -311,13 +313,14 @@ def _checkbox(state: str, label: str, seconds: float | None, detail: str | None,
 
 
 def _weighed(text: rich.text.Text, indent: int, fraction: float, style: str) -> rich.text.Text:
-    """`text` (after `indent` spaces) in `style`, with the first `fraction` of its characters in bold."""
+    """`text` (after `indent` spaces) as a bar: the first `fraction` of its characters in `style`, bold, and the rest in the
+    dark shade of it (STAGE_PENDING_STYLE)."""
     fraction = min(1.0, max(0.0, fraction))
     body = text.plain[indent:]
     bold = int(fraction * len(body) + 0.5)  # half rounds up
     out = rich.text.Text(" " * indent, no_wrap=True)
     out.append(body[:bold], style=f"bold {style}")
-    out.append(body[bold:], style=style)
+    out.append(body[bold:], style=STAGE_PENDING_STYLE)
     return out
 
 
