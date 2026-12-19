@@ -95,6 +95,58 @@ class TestKeys(unittest.TestCase):
             self.assertEqual([line], keys.listing_lines(plots, "s:*"))
 
 
+class TestVariantsAndTypes(unittest.TestCase):
+    """Picking among plots of the same data by type, and one figure of a plot that draws several."""
+
+    def plots(self):
+        several = plot("perf", "2", "speeds", "Scatter", "bpp vs time, bpp vs ratio")
+        several["plot_type"] = "Scatter"
+        several["figures"] = [dict(title="a", pdf="/x/a.pdf", id="bpp_vs_time"), dict(title="b", pdf="/x/b.pdf", id="bpp_vs_ratio")]
+        scatter, line = plot("perf", "2", None, "Scatter", "bpp vs ratio"), plot("perf", "2", None, "Line", "bpp vs ratio")
+        scatter["plot_type"], line["plot_type"] = "Scatter", "Line"
+        plots = [several, scatter, line]
+        keys.assign_keys(plots)
+        return plots
+
+    def test_the_type_of_the_plot_filters(self):
+        plots = self.plots()
+        self.assertEqual(["perf:scatter_bpp_vs_ratio"], [p["key"] for p in keys.resolve("perf:*bpp_vs_ratio[type=scatter]", plots)])
+        self.assertEqual(["perf:line_bpp_vs_ratio"], [p["key"] for p in keys.resolve("*bpp_vs_ratio[type=line]", plots)])
+        with self.assertRaises(keys.ReferenceError):
+            keys.resolve("perf:bpp_vs_ratio", plots)  # both draw it: the error lists them
+
+    def test_a_variant_is_parsed(self):
+        ref = keys.parse_reference("perf:speeds/bpp_vs_time@table")
+        self.assertEqual(("speeds", "bpp_vs_time", "table"), (ref.name, ref.variant, ref.kind))
+        self.assertIsNone(keys.parse_reference("perf:speeds").variant)
+        for bad in ("perf:speeds/", "perf:/x", "perf:a/b/c"):
+            with self.assertRaises(keys.ReferenceError, msg=bad):
+                keys.parse_reference(bad)
+
+    def test_a_variant_picks_one_figure_by_name_prefix_or_position(self):
+        plot_ = self.plots()[0]
+        figures = plot_["figures"]
+        self.assertEqual([figures[1]], keys.select_variant(plot_, figures, "bpp_vs_ratio"))
+        self.assertEqual([figures[0]], keys.select_variant(plot_, figures, "bpp_vs_t"))
+        self.assertEqual([figures[1]], keys.select_variant(plot_, figures, "2"))
+        self.assertEqual(figures, keys.select_variant(plot_, figures, None))
+        for bad in ("bpp", "nothing", "3"):  # ambiguous prefix, unknown, out of range
+            with self.assertRaises(keys.ReferenceError, msg=bad):
+                keys.select_variant(plot_, figures, bad)
+
+    def test_a_plot_with_one_figure_has_no_variants(self):
+        single = self.plots()[1]
+        with self.assertRaises(keys.ReferenceError):
+            keys.select_variant(single, single["figures"], "ratio")
+        self.assertEqual([], keys.variants_of(single))
+        self.assertEqual(["bpp_vs_time", "bpp_vs_ratio"], keys.variants_of(self.plots()[0]))
+
+    def test_the_listing_shows_the_types_and_the_variants(self):
+        lines = keys.listing_lines(self.plots())
+        self.assertIn("variants: bpp_vs_time, bpp_vs_ratio", lines[0])
+        self.assertIn("Line", lines[2])
+
+
 class TestDisplayTitles(unittest.TestCase):
     """The default title of a plot is made for people: no Python code, the labels of its columns."""
 

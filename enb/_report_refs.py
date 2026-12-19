@@ -136,9 +136,14 @@ def problems(folder: str, plots: Sequence[Mapping[str, Any]]) -> list[tuple[str,
             lines.append(("warning", f"{where}: {found.reference} matches no plot yet"))
             continue
         kind = "table" if found.macro in ("table", "tabular") else "figure"
+        variant = keys.parse_reference(found.reference).variant
         for plot in chosen:
-            wanted = plot.get("tables" if kind == "table" else "figures") or []
-            existing = keys.files_of(plot, kind)
+            try:
+                wanted = keys.select_variant(plot, plot.get("tables" if kind == "table" else "figures") or [], variant)
+                existing = keys.files_of(plot, kind, variant)
+            except keys.ReferenceError as error:
+                lines.append(("error", f"{where}: {error}"))
+                continue
             if not wanted:
                 lines.append(("warning", f"{where}: {plot['key']} has no {kind}s"))
             elif len(existing) < len(wanted):
@@ -194,10 +199,15 @@ def latex_text(plots: Sequence[Mapping[str, Any]], references: Sequence[str], pr
             chosen = keys.resolve(reference, plots, allow_empty=True)
         except keys.ReferenceError:
             continue  # reported by `problems`; the macro stops the compilation with a message
+        variant = keys.parse_reference(reference).variant
         for kind, name, field in (("figures", "figs", "pdf"), ("tables", "tabs", "tex")):
             items = []
             for plot in chosen:
-                for entry in plot.get(kind) or []:
+                try:
+                    entries = keys.select_variant(plot, plot.get(kind) or [], variant)
+                except keys.ReferenceError:
+                    continue  # reported by `problems`
+                for entry in entries:
                     path = entry[field]
                     if os.path.isfile(path):
                         relative = os.path.relpath(path, project_root).replace(os.sep, "/")
@@ -295,8 +305,9 @@ def resolve_markdown(text: str, plots: Sequence[Mapping[str, Any]], project_root
 
     def figures(reference: str, mode: str) -> str:
         blocks = []
+        variant = keys.parse_reference(reference).variant
         for plot in keys.resolve(reference, plots, allow_empty=True):
-            for entry in plot.get("figures") or []:
+            for entry in keys.select_variant(plot, plot.get("figures") or [], variant):
                 path, title = image(entry), entry.get("title") or plot["title"]
                 if path is None:
                     continue
@@ -306,8 +317,9 @@ def resolve_markdown(text: str, plots: Sequence[Mapping[str, Any]], project_root
 
     def tables(reference: str) -> str:
         blocks = []
+        variant = keys.parse_reference(reference).variant
         for plot in keys.resolve(reference, plots, allow_empty=True):
-            for entry in plot.get("tables") or []:
+            for entry in keys.select_variant(plot, plot.get("tables") or [], variant):
                 if os.path.isfile(entry["tex"]):
                     if html:
                         blocks.append(f"<!-- table {plot['key']}: the tables of the analysis are LaTeX, not shown in HTML -->")

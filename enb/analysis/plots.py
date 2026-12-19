@@ -31,6 +31,7 @@ import difflib
 import functools
 import inspect
 import os
+import re
 
 import enb
 from enb import _stages
@@ -1257,7 +1258,9 @@ class Analysis:
             title = spec.name or spec.display_title(getattr(self.experiment, "column_to_properties", None))
             cells = [cell for _, _, cell in spec.cells()] if isinstance(spec, Grid) else [spec]
             columns = [column_text(c) for cell in cells for c in cell.target_columns]
-            figures = [dict(title=title if len(paths) == 1 else f"{title}: {column}", pdf=pdf)
+            # `id` is what a reference picks one of the figures of the plot by (`stage:name/id`)
+            figures = [dict(title=title if len(paths) == 1 else f"{title}: {column}", pdf=pdf,
+                            id=re.sub(r"[^0-9a-z]+", "_", column.lower()).strip("_") if len(paths) > 1 else "")
                        for column, pdf in zip(columns, paths)]
             tables = []
             analysis_dir = spec.options.get("output_analysis_dir") or options.analysis_dir
@@ -1273,7 +1276,9 @@ class Analysis:
                             or cell.facet_by is not None:
                         continue
                     tables.append(dict(title=f"{title} (table)", tex=os.path.join(
-                        os.path.abspath(analysis_dir), f"{stem}.tex")))
+                        os.path.abspath(analysis_dir), f"{stem}.tex"),
+                        id=re.sub(r"[^0-9a-z]+", "_", " vs ".join(map(str, cell.target_columns)).lower()).strip("_")
+                        if len(stems) > 1 else ""))
             group_by = spec.group_by if isinstance(spec.group_by, str) else ", ".join(spec.group_columns()) or None
             plots.append(dict(title=title, name=spec.name, plot_type=type(spec).__name__, analyzer=spec.analyzer_name or type(spec).__name__,
                               columns=", ".join(columns), group_by=group_by, folder=None, figures=figures,

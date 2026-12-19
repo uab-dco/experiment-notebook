@@ -45,7 +45,7 @@ class Project:
                       tables=[dict(title="Ratio (table)", tex=self.tex)]),
                  dict(title="B", name="b_hist", plot_type="Histogram", analyzer="ScalarNumericAnalyzer", columns="b",
                       group_by="codec", stage="performance", stage_number="2",
-                      figures=[dict(title="B", pdf=self.pdf2), dict(title="B2", pdf=self.root + "/plots/missing.pdf")],
+                      figures=[dict(title="B", pdf=self.pdf2, id="b"), dict(title="B2", pdf=self.root + "/plots/missing.pdf", id="b_2")],
                       tables=[])]
         keys.assign_keys(plots)
         self.manifest = dict(project="p", project_root=self.root, date="2026-12-19", settings={}, tables=[], plots=plots)
@@ -92,6 +92,25 @@ class TestReferences(unittest.TestCase):
         self.assertIn("no plot matches", found[0][1])
         self.assertIn("1 of 2 figure files do not exist yet", found[1][1])
         self.assertIn("has no tables", found[2][1])
+
+    def test_a_variant_picks_one_figure_in_latex_markdown_and_problems(self):
+        project = Project(self)
+        project.source("main.tex", "\\enbfigure{perf:b_hist/b}\n\\enbfigure{perf:b_hist/b_2}\n\\enbfigure{perf:b_hist/zz}\n"
+                                   "\\enbfigure{perf:ratio/x}\n")
+        found = refs.problems(project.folder, project.manifest["plots"])
+        self.assertEqual([("warning", "main.tex:2"), ("error", "main.tex:3"), ("error", "main.tex:4")],
+                         [(severity, text.split(": ")[0].split("/")[-1]) for severity, text in found])
+        self.assertIn("1 of 1 figure files do not exist yet", found[0][1])
+        self.assertIn("variants are", found[1][1])
+        text = refs.latex_text(project.manifest["plots"], ["perf:b_hist/b", "perf:b_hist"], project.root)
+        picked = [line for line in text.splitlines() if "perf:b_hist/b@figs" in line.replace("\\", "")][0]
+        self.assertEqual(1, picked.count("enb@item"))
+        self.assertIn("plots/b.pdf", picked)
+        both = [line for line in text.splitlines() if "perf:b_hist@figs" in line.replace("\\", "")][0]
+        self.assertEqual(1, both.count("enb@item"))  # the other figure does not exist yet
+        markdown = refs.resolve_markdown("{{plot perf:b_hist/b}}", project.manifest["plots"], project.root,
+                                         os.path.join(project.folder, "_generated"))
+        self.assertIn("b.pdf", markdown)
 
     def test_markdown_references_are_resolved_to_images_and_raw_latex(self):
         project = Project(self)

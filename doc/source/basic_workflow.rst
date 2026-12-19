@@ -109,7 +109,7 @@ the user name, so it can be pasted into a report as it is::
       project       .
       datasets      data: people 12, all_txt 40
       persistence   persistence (saved every 900 s)
-      outputs       plots plots/s1_search, analysis analysis/s1_search
+      outputs       plots output/s1_search, analysis output/s1_search
       computing     CPUs all, RAM 90%, cluster none
       run           quick off, force no, render only no, cohort all
 
@@ -123,7 +123,7 @@ lists the computers: CPUs, state and which part of the datasets each one may run
     │ datasets     /data/datasets (all files)                          │
     │ cluster      cluster.csv                                         │
     │ persistence  /data/experiment/persistence · every 300 s          │
-    │ outputs      plots/… · analysis/…                                │
+    │ outputs      output/…                                            │
     │ computing    20 CPUs · RAM 90% · cohort all                      │
     ├─ cluster · 3 of 3 machines · 32 CPUs ────────────────────────────┤
     │ node-a       20 CPUs    head       all datasets                │
@@ -135,7 +135,7 @@ The title is the stage, and a ``…`` in the outputs stands for the folder with 
 ``quick``, ``force`` and ``render only`` appear only when they are not the default. The messages about starting ray are
 in the debug log.
 
-Every table, including a plain |Table|, stores its rows automatically in ``persistence/<ClassName>.parquet``, so a
+Every table, including a plain |Table|, stores its rows automatically in ``output/persistence/<ClassName>.parquet``, so a
 rerun only computes what is missing. Pass ``persist=False`` to a table that must not be stored. Tables with the
 same class name share a folder: give different tables different class names.
 
@@ -278,7 +278,7 @@ You declare what you want to see, and |enb| draws it when the script ends (or ea
 
 By default, a histogram shows the distribution of the values of the column, in addition to the average and
 +/- 1 standard deviation error bars. All the figures declared in one analysis are drawn in one parallel batch,
-as PDF and PNG files in the ``plots/<script name>/`` folder, with the tables behind them in ``analysis/<script name>/``.
+as PDF and PNG files in the ``output/<script name>/`` folder, with the tables behind them next to them (the same base name).
 
 .. note::
     * The :doc:`analyzing_data` page provides detailed information on how to analyze and plot

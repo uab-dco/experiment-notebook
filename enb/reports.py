@@ -47,6 +47,11 @@ if TYPE_CHECKING:
 
 #: Name of the folder of a project that holds the reports (one folder per report)
 REPORT_FOLDER = "report"
+
+
+def report_root(project_root: str) -> str:
+    """The folder with the reports of the project: the `report_dir` option (relative to the project), `report/` by default."""
+    return os.path.join(project_root, options.report_dir or REPORT_FOLDER)
 #: Default documents: the name of their folder in `report/`, their main file and which generator writes it
 DEFAULT_REPORT, DEFAULT_SLIDES = "default_report", "default_slides"
 DEFAULT_MAIN_FILES = {DEFAULT_REPORT: "report.tex", DEFAULT_SLIDES: "slides.tex"}
@@ -552,8 +557,10 @@ def _normalize_name(name: str) -> str:
     name = str(name).replace(os.sep, "/").strip("/")
     if name in RESERVED_NAMES:
         raise ValueError(f"{name!r} is the command `enb report {name}`, not a name that a report can have")
-    if name.startswith(REPORT_FOLDER + "/"):
-        name = name[len(REPORT_FOLDER) + 1:]
+    for prefix in dict.fromkeys((options.report_dir or REPORT_FOLDER, REPORT_FOLDER)):
+        if name.startswith(prefix.strip("/") + "/"):
+            name = name[len(prefix.strip("/")) + 1:]
+            break
     if not name or "/" in name or name in (".", "..") or name.startswith("."):
         raise ValueError(f"Not the name of a report: {name!r}. Reports are the folders report/<name>/ of the project.")
     return name
@@ -562,7 +569,7 @@ def _normalize_name(name: str) -> str:
 def available_reports(project_root: str) -> list[str]:
     """The names of the reports of a project: the two defaults and the folders of `report/` that have a LaTeX document,
     a Markdown source or a `build.py`."""
-    base = os.path.join(project_root, REPORT_FOLDER)
+    base = report_root(project_root)
     names = [DEFAULT_REPORT, DEFAULT_SLIDES]
     if os.path.isdir(base):
         for entry in sorted(os.listdir(base)):
@@ -614,7 +621,7 @@ def check_reports(project_root: str, manifest: Mapping[str, Any], names: Iterabl
     names = [_normalize_name(n) for n in names] or available_reports(project_root)
     lines, ok = [], True
     for name in names:
-        folder = os.path.join(project_root, REPORT_FOLDER, name)
+        folder = os.path.join(report_root(project_root), name)
         if name in DEFAULT_MAIN_FILES or not os.path.isdir(folder) or not _report_refs.uses_references(folder):
             continue
         count = len(_report_refs.find_references(folder))
@@ -630,7 +637,7 @@ def check_reports(project_root: str, manifest: Mapping[str, Any], names: Iterabl
 
 def _build_one(name: str, project_root: str, manifest: Mapping[str, Any], compile_pdf: bool,
                tools: str = "auto") -> ReportResult:
-    folder = os.path.join(project_root, REPORT_FOLDER, name)
+    folder = os.path.join(report_root(project_root), name)
     result = ReportResult(name=name, folder=folder)
     build_py = os.path.join(folder, "build.py")
     context = ReportContext(manifest, project_root, name, folder)

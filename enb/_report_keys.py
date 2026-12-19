@@ -10,8 +10,10 @@ Every plot of the manifest (see :func:`enb._stages.report_manifest`) gets a key 
 
 A *reference* is what the user types to choose plots: `performance:ratio_vs_time`, `perf:ratio` (a unique prefix of the
 stage and of the name), `perf:*` or `*:ratio*` (globs), plus optional parts: `[group=codec]` to filter by what the plot
-is grouped by or its columns, and `@table` or `@figure` to take the table or the figure of the plot (the figure by
-default). See :func:`parse_reference` and :func:`resolve`.
+is grouped by, its columns or its `type` (`[type=scatter]`: the class of the plot, to pick among plots of the same data drawn
+in different ways), `/variant` after the name to take one figure of a plot that draws several (one per column; the variant is
+the column, a unique prefix of it, or its position `1`, `2`...: `perf:ratio_vs_time/ratio`), and `@table` or `@figure` to take
+the table or the figure of the plot (the figure by default). See :func:`parse_reference` and :func:`resolve`.
 """
 
 from __future__ import annotations
@@ -84,12 +86,14 @@ def assign_keys(plots: Iterable[dict[str, Any]]) -> None:
 @dataclasses.dataclass(frozen=True)
 class Reference:
     """What the user typed to choose plots: `stage` and `name` patterns (text, maybe with `*`), the `filters` (a dict of
-    texts that must be part of the column or the grouping of the plot) and the `kind` (`figure` or `table`)."""
+    texts that must be part of the column, the grouping or the type of the plot), the `kind` (`figure` or `table`) and the
+    `variant` (None: all the figures or tables of the plot; else which one, see :func:`select_variant`)."""
     text: str
     stage: str | None
     name: str
     filters: dict
     kind: str = "figure"
+    variant: str | None = None
 
 
 def parse_reference(text: str) -> Reference:
@@ -107,7 +111,10 @@ def parse_reference(text: str) -> Reference:
     kind = match.group("kind") or "figure"
     if kind not in KINDS:
         raise ReferenceError(f"unknown kind @{kind} in {text!r}: use one of {', '.join('@' + k for k in KINDS)}")
-    return Reference(text.strip(), match.group("stage") or None, match.group("name"), filters, kind)
+    name, separator, variant = match.group("name").partition("/")
+    if not name or (separator and (not variant or "/" in variant)):
+        raise ReferenceError(f"bad variant in {text!r}: write [stage:]name/variant, e.g. performance:ratio_vs_time/ratio")
+    return Reference(text.strip(), match.group("stage") or None, name, filters, kind, variant if separator else None)
 
 
 def _stage_names(plot: dict[str, Any]) -> list[str]:
@@ -129,7 +136,8 @@ def _matches(pattern: str, candidates: Sequence[str]) -> int:
 def _passes(plot: dict[str, Any], filters: dict) -> bool:
     haystack = {"group": plot.get("group_by") or "", "group_by": plot.get("group_by") or "",
                 "columns": plot.get("columns") or "", "column": plot.get("columns") or "",
-                "analyzer": plot.get("analyzer") or "", "title": plot.get("title") or ""}
+                "analyzer": plot.get("analyzer") or "", "title": plot.get("title") or "",
+                "type": plot.get("plot_type") or "", "plot_type": plot.get("plot_type") or ""}
     return all(value.lower() in haystack.get(key, "").lower() for key, value in filters.items())
 
 
@@ -173,9 +181,34 @@ def _listing(plots: Sequence[dict[str, Any]], limit: int = 8) -> str:
     return ", ".join(keys[:limit]) + (f", ... ({len(keys)} in all)" if len(keys) > limit else "") if keys else "none"
 
 
-def files_of(plot: dict[str, Any], kind: str = "figure") -> list[str]:
-    """The files that exist of a plot of that `kind`: the PDFs of its figures or the `.tex` of its tables."""
+def variants_of(plot: dict[str, Any], kind: str = "figure") -> list[str]:
+    """The variants of a plot, the names that `/variant` of a reference can pick: the `id` of each of its figures or tables
+    (the slug of its column) if the plot has several, none if it has one."""
     entries = plot.get("figures" if kind == "figure" else "tables") or []
+    return [e["id"] for e in entries if e.get("id")] if len(entries) > 1 else []
+
+
+def select_variant(plot: dict[str, Any], entries: Sequence[dict[str, Any]], variant: str | None) -> list[dict[str, Any]]:
+    """The `entries` (the figures or the tables of `plot`) that `variant` picks: all of them if it is None; else the one
+    whose `id` is that (or starts with it, if only one does), or the one at that position (`1` is the first). A plot with a single
+    figure has no variants: `/variant` is then an error, to catch the reference that was meant for another plot."""
+    if variant is None:
+        return list(entries)
+    ids = [e.get("id") or "" for e in entries]
+    wanted = variant.lower()
+    chosen = [i for i, name in enumerate(ids) if name == wanted] or [i for i, name in enumerate(ids) if name.startswith(wanted)]
+    if not chosen and wanted.isdigit() and 1 <= int(wanted) <= len(entries):
+        chosen = [int(wanted) - 1]
+    if len(chosen) != 1 or len(entries) < 2:
+        have = ", ".join(f"{n}={i or '?'}" for n, i in enumerate(ids, start=1)) if len(entries) > 1 else "none: it has one figure"
+        raise ReferenceError(f"{plot['key']} has no single variant {variant!r}; its variants are {have}")
+    return [entries[chosen[0]]]
+
+
+def files_of(plot: dict[str, Any], kind: str = "figure", variant: str | None = None) -> list[str]:
+    """The files that exist of a plot of that `kind`: the PDFs of its figures or the `.tex` of its tables (only the `variant`
+    that is picked, if any)."""
+    entries = select_variant(plot, plot.get("figures" if kind == "figure" else "tables") or [], variant)
     field = "pdf" if kind == "figure" else "tex"
     return [e[field] for e in entries if os.path.isfile(e[field])]
 
@@ -190,9 +223,11 @@ def listing_lines(plots: Sequence[dict[str, Any]], pattern: str | None = None) -
         figures, tables = plot.get("figures") or [], plot.get("tables") or []
         have_figures = sum(os.path.isfile(f["pdf"]) for f in figures)
         have_tables = sum(os.path.isfile(t["tex"]) for t in tables)
-        facts = [plot.get("analyzer") or "", plot.get("columns") or ""]
+        facts = [plot.get("plot_type") or plot.get("analyzer") or "", plot.get("columns") or ""]
         if plot.get("group_by"):
             facts.append(f"by {plot['group_by']}")
+        if variants_of(plot):
+            facts.append("variants: " + ", ".join(variants_of(plot)))
         lines.append(f"{plot['key']:<{width}}  {' '.join(f for f in facts if f)}  "
                      f"[{have_figures}/{len(figures)} figures, {have_tables}/{len(tables)} tables]")
     return lines

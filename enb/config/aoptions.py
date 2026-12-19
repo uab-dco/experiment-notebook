@@ -441,6 +441,12 @@ class DirOptions:
         _singleton_cli.ReadableDirAction.assert_valid_value(value)
         return value
 
+    @OptionsBase.property(type=str)
+    def report_dir(self, value) -> str:
+        """Folder with the reports of the project (`report/<name>/` for each one), relative to the project folder or absolute.
+        """
+        return str(value or "report")
+
     # Output plots dir
     @OptionsBase.property(action=_singleton_cli.WritableOrCreableDirAction)
     def plot_dir(self, value) -> str:

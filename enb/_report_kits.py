@@ -154,7 +154,7 @@ def new_report(kit: Kit, name: str, project_root: str, title: str | None = None,
     write `report.ini`. Return the folder."""
     from enb import reports  # pylint: disable=import-outside-toplevel
     name = reports.normalize_name(name)
-    folder = os.path.join(project_root, reports.REPORT_FOLDER, name)
+    folder = os.path.join(reports.report_root(project_root), name)
     if os.path.exists(folder):
         raise ValueError(f"{os.path.relpath(folder)} already exists: choose another name or remove it")
     values = dict(title=title or os.path.basename(os.path.abspath(project_root)), subtitle=subtitle, authors=authors,

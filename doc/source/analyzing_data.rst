@@ -1069,7 +1069,7 @@ first row is shown, or the first one selected by `where`.
 **Curves cut by y_max.** With ``extra=enb.analysis.Callout(at="clipped")``, when `y_max` leaves part of a curve out, a
 note in its color says how high it goes.
 
-**File names.** The files go to ``plots/<script>/`` (png and pdf), and their tables to ``analysis/<script>/``, with
+**File names.** The files go to ``output/<script>/`` (png and pdf), and their tables next to them (csv and tex), with
 the same name, which says what is plotted::
 
     line_psnr_vs_bpp_by_codec        scatter_seconds_vs_bpp        boxplot_psnr_by_codec
@@ -1079,7 +1079,7 @@ Nothing is overwritten: only when two plots would have the same name, what tells
 ``line_psnr_vs_bpp_by_codec_where_corpus_eq_aerial`` or ``..._y_max_40``; if it cannot be said in words (a lambda), a
 short hash. Names do not depend on the order of the declarations, but declaring a second plot of the same columns can
 lengthen the name of the first one: give `name=` to the figures that a document includes. ``enb check`` lists the
-files that each plot writes. The tables of the cells of a grid are in ``analysis/<script>/<name of the grid>/``.
+files that each plot writes. The tables of the cells of a grid are in ``output/<script>/<name of the grid>/``.
 These names are only those of ``enb.Analysis``: ``get_df`` and ``plan`` of the analyzers name their files as before.
 
 

@@ -73,27 +73,44 @@ is_enb_cli = _os.path.basename(_sys.argv[0]) in ["__main__.py", "enb"] or _is_py
 
 # Data dir
 default_base_dataset_dir = _os.path.join(calling_script_dir, "datasets")
-# Persistence dir (default: persistence/)
-default_persistence_dir = _os.path.join(calling_script_dir, "persistence")
 
-if _os.path.basename(_sys.argv[0]) == "enb":
-    default_output_plots_dir = _os.path.join(
-        calling_script_dir if not is_enb_cli else ".",
-        "plots")
-    default_analysis_dir = _os.path.join(
-        calling_script_dir if not is_enb_cli else ".",
-        "analysis")
+#: Folders that older projects have at their root, before everything that the stages produce was put in `output/`
+_LEGACY_OUTPUT_FOLDERS = ("persistence", "plots", "analysis")
+
+
+def _project_output_layout(root: str) -> str:
+    """"output" for a project that has the folder `output/` or none of the folders of the former layout (`persistence/`, `plots/`
+    and `analysis/` at its root); else "legacy": a project that already has results keeps where they are."""
+    if _os.path.isdir(_os.path.join(root, "output")):
+        return "output"
+    if any(_os.path.isdir(_os.path.join(root, folder)) for folder in _LEGACY_OUTPUT_FOLDERS):
+        return "legacy"
+    return "output"
+
+
+_layout_root = calling_script_dir if not is_enb_cli else "."
+output_layout = _project_output_layout(_layout_root)
+#: Folder with everything that the stages produce: the raw results in `persistence/`, and a folder for each stage with its plots and the
+#: tables that they show (the same base name, e.g. `output/s1_compress/saving_by_cohort.pdf` and `.csv`)
+default_output_dir = _os.path.join(_layout_root, "output")
+_script_name = _os.path.basename(_sys.argv[0])[:-len(".py") if _sys.argv[0].endswith(".py") else None]
+
+if output_layout == "output":
+    default_persistence_dir = _os.path.join(default_output_dir, "persistence")
+    default_output_plots_dir = default_output_dir if _os.path.basename(_sys.argv[0]) == "enb" \
+        else _os.path.join(default_output_dir, _script_name)
+    default_analysis_dir = default_output_plots_dir
 else:
-    # Plots dir (default: plots/<script_name>)
-    default_output_plots_dir = _os.path.join(
-        calling_script_dir if not is_enb_cli else ".",
-        "plots",
-        _os.path.basename(_sys.argv[0])[:-len(".py") if _sys.argv[0].endswith(".py") else None])
-    # Analysis dir (default: analysis/<script_name>)
-    default_analysis_dir = _os.path.join(
-        calling_script_dir if not is_enb_cli else ".",
-        "analysis",
-        _os.path.basename(_sys.argv[0])[:-len(".py") if _sys.argv[0].endswith(".py") else None])
+    # Persistence dir (default: persistence/)
+    default_persistence_dir = _os.path.join(calling_script_dir, "persistence")
+    if _os.path.basename(_sys.argv[0]) == "enb":
+        default_output_plots_dir = _os.path.join(calling_script_dir if not is_enb_cli else ".", "plots")
+        default_analysis_dir = _os.path.join(calling_script_dir if not is_enb_cli else ".", "analysis")
+    else:
+        # Plots dir (default: plots/<script_name>)
+        default_output_plots_dir = _os.path.join(calling_script_dir if not is_enb_cli else ".", "plots", _script_name)
+        # Analysis dir (default: analysis/<script_name>)
+        default_analysis_dir = _os.path.join(calling_script_dir if not is_enb_cli else ".", "analysis", _script_name)
 
 # Fix getcwd for the specific case enb is imported from the sphinx documentation tool
 if _os.path.basename(_sys.argv[0]) == "sphinx-build":

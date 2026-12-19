@@ -98,6 +98,16 @@ A *reference* is what you type in your documents: ``performance:ratio_vs_time``,
 stage and of the name), ``perf:*`` or ``*:ratio*`` (globs), with optional filters ``perf:ratio[group=codec]``. A name that
 is ambiguous is an error that lists the candidates; a name with a ``*`` chooses all that match.
 
+Two more parts of a reference pick among things that look alike:
+
+- **The type of the plot.** When the same data is drawn in several ways (a ``Scatter`` and a ``Line`` of the same columns, without
+  names), ``perf:*bpp_vs_ratio[type=line]`` chooses by the class of the plot (``type`` also accepts a part of it, in any case). Giving
+  the plots a ``name=`` is the clean way: the key is then yours and does not depend on the type.
+- **One figure of a plot.** A plot that draws several figures (one per column) has *variants*, which ``enb report list`` shows. Write
+  ``perf:speeds/bpp_vs_time`` to take that one: after ``/`` goes its column (``bpp_vs_time``), the start of it if unique
+  (``bpp_vs_t``) or its position (``2``). The same goes for its tables, ``perf:speeds/2@table``. A variant on a plot with a
+  single figure, or one that matches none or several, is an error that lists the variants.
+
 In LaTeX, a document in ``report/<name>/`` loads the macros that enb writes in ``report/<name>/_generated/`` (a folder
 that enb owns and rewrites in each build; the files of your document are never touched):
 
