@@ -252,12 +252,16 @@ class TestEditorBounds(TestEditor):
             controls.open_editor("memory", machines)
             self.assertEqual([0, 0], [t["current"] for t in controls.Editor.targets])
             self.assertIn("unlimited", controls.editor_lines(80, 3)[1].plain)
-            self.press("left", "left")  # the most (RAM and swap), then 5% less
-            self.assertEqual(0.95, controls.Editor.targets[0]["value"])
+            self.press("left")  # the central default, not the end of the range
+            self.assertEqual(limits.START_MEMORY, controls.Editor.targets[0]["value"])
+            self.press("left")
+            self.assertEqual(0.85, controls.Editor.targets[0]["value"])
             self.press("\r")
-            self.assertEqual(0.95, limits.get("memory"))
+            self.assertEqual(0.85, limits.get("memory"))
             controls.open_editor("memory", machines)
-            self.press("right", "right")  # past the most: unlimited, as the options say
+            self.press("right")  # the default again, from a limit of 85%: 90%
+            self.assertEqual(0.9, controls.Editor.targets[0]["value"])
+            self.press("right", "right", "right")  # the most, then past it: unlimited, as the options say
             self.assertEqual(0, controls.Editor.targets[0]["value"])
             self.press("\r")
             self.assertIsNone(limits.get("memory"))

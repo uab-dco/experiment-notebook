@@ -82,7 +82,7 @@ def open_editor(kind: str, machines: list[dict] | None = None) -> None:
     The most CPUs of a machine is what may run there whatever the limit (`max_cpus`: the processes of the local pool, or
     the CPUs that ray has in the node, e.g. its `cpu_limit` in the cluster CSV), and its value at first is what applies
     now. The most memory is its RAM and swap. With a `memory_limit` of 0 (unlimited), the memory limit starts as
-    `unlimited` (0), and setting it limits the memory from then on; going past the most brings `unlimited` back."""
+    `unlimited` (0), and the first step from there goes to `limits.START_MEMORY`; going past the most brings `unlimited` back."""
     import enb.parallel._limits as limits  # pylint: disable=import-outside-toplevel
     if machines is None:
         from enb._console import settings  # pylint: disable=import-outside-toplevel
@@ -162,9 +162,8 @@ def _step(target: dict, direction: int) -> None:
     import enb.parallel._limits as limits  # pylint: disable=import-outside-toplevel
     if Editor.kind == "cpu":
         target["value"] = int(min(target["maximum"], max(1, target["value"] + direction)))
-    elif not target["value"]:  # unlimited (a memory_limit of 0): the first step down is the most, the RAM and swap
-        if direction < 0:
-            target["value"] = target["maximum"]
+    elif not target["value"]:  # unlimited (a memory_limit of 0): the first step, either way, is the central default
+        target["value"] = round(min(target["maximum"], limits.START_MEMORY), 4)
     elif direction > 0 and target["value"] >= target["maximum"] and not _memory_default():
         target["value"] = 0  # past the most, unlimited again, as the options say
     else:

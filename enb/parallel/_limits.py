@@ -28,6 +28,9 @@ FILE_NAME = "limits.json"
 CACHE_SECONDS = 0.5
 #: Most (fraction of the RAM) that the memory limit can be set to, and the step of the keys
 MAX_MEMORY, MEMORY_STEP, MIN_MEMORY = 2.0, 0.05, 0.05
+#: Fraction of the RAM at which the editor of the memory limit starts when there is no limit: the first step from
+#: `unlimited`, in either direction, lands here (and not at the end of the range, RAM and swap)
+START_MEMORY = 0.9
 #: What the limits of all the machines are called in the editor
 EVERYWHERE = "all machines"
 
