@@ -79,7 +79,7 @@ options. An example option of this is shown next:
   The value of an option is the first of: the command line; the `[enb.config.options]` section of the `*.ini` files
   (the project's, then those given with `--ini` or listed in `extra_ini_paths`, override the user's
   `~/.config/enb/enb.ini`, which overrides the one installed with enb); the default that enb computes from the
-  script's location (e.g., `plots/<script>`, `persistence`, `bin/`). A key set to `None` in an ini file also means
+  script's location (e.g., `output/<script>`, `output/persistence`, `bin/`). A key set to `None` in an ini file also means
   the computed default. This holds for every option, including `plot_dir`, `analysis_dir`, `base_tmp_dir`,
   `external_bin_base_dir`, `project_root` and `extra_ini_paths`. Relative paths are relative to the project root
   (by default, the script's folder, which is also the working dir). Booleans accept

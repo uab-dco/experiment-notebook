@@ -182,7 +182,7 @@ def _get_cli_parser() -> enb._cli.cli_help.HelpArgumentParser:
         help="Build the report and the slides from the figures and tables of the experiments.",
         description="Build the LaTeX report (report/default_report/report.tex) and slides "
                     "(report/default_slides/slides.tex) from what the last run of the project produced: the figures "
-                    "of the plots folder and the tables of the analysis folder, by relative path, with the settings "
+                    "and the tables of its plots (in output/<stage>/), by relative path, with the settings "
                     "and the persisted tables. Both are compiled to PDF if LaTeX is installed. A folder "
                     "report/<name>/ of your own is compiled too, after running its optional build.py.")
     cli_parser.report_parser.add_argument(
@@ -267,7 +267,11 @@ def _get_cli_parser() -> enb._cli.cli_help.HelpArgumentParser:
         ("enb report", "build default_report and default_slides"),
         ("enb report default_slides", "only the slides"),
         ("enb report --no-pdf", "write the .tex files without compiling them"),
-        ("enb report my_talk", "run report/my_talk/build.py (if any) and compile its .tex files"),
+        ("enb report my_talk", "build report/my_talk/ (its build.py if any, its documents)"),
+        ("enb report kits", "the templates that `enb report new` can start a report from"),
+        ("enb report new slides-beamer my_talk", "create report/my_talk/ from a kit"),
+        ("enb report list 'perf:*'", "the keys of the plots that a report can include"),
+        ("enb report check", "verify the plots that the reports choose, without building"),
         ("enb install default-report .", "copy the editable default report and slides into the project")]
     cli_parser.run_parser.enb_syntax = "[options] [stage] [script options]"
 

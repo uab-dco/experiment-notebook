@@ -146,7 +146,8 @@ class TestDocsImage(unittest.TestCase):
         command = run.call_args[0][0]
         self.assertEqual(["podman", "run", "--rm"], command[:3])
         self.assertIn("--userns=keep-id", command)
-        self.assertIn(f"{root}:/work:Z", command)
+        self.assertIn(f"{root}:/work", command)  # as it is: a private SELinux label (`:Z`) would break parallel builds
+        self.assertEqual("label=disable", command[command.index("--security-opt") + 1])
         self.assertEqual("/work/report/x", command[command.index("-w") + 1])
         self.assertEqual(["enb-docs:t", "latexmk", "-pdf", "a.tex"], command[-4:])
         with self.assertRaises(_docs_image.DocsImageError):

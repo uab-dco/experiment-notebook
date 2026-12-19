@@ -348,8 +348,9 @@ def overview_latex(context: ReportContext) -> str:
 
 def overview_markdown(context: ReportContext) -> str:
     """The overview (see :func:`overview_latex`) as a Markdown table."""
-    return "\n".join(["| | |", "|---|---|", f"| Project | {context.title} |", f"| Date | {context.date} |",
-                      f"| Datasets | {'; '.join(_datasets_plain(context)) or 'not declared'} |",
+    escape = _report_refs.markdown_escape
+    return "\n".join(["| | |", "|---|---|", f"| Project | {escape(context.title)} |", f"| Date | {context.date} |",
+                      f"| Datasets | {escape('; '.join(_datasets_plain(context))) or 'not declared'} |",
                       f"| Stored tables | {len(context.data_tables)} |", f"| Figures | {len(context.figures)} |"])
 
 
@@ -630,7 +631,7 @@ def _write_generated(folder: str, context: ReportContext, result: ReportResult) 
     if any(severity == "error" for severity, _ in issues):
         result.status = "failed"
         return False
-    datasets_md = "\n".join(f"- {line}" for line in _datasets_plain(context))
+    datasets_md = "\n".join(f"- {_report_refs.markdown_escape(line)}" for line in _datasets_plain(context))
     for written in (_report_refs.write_latex(folder, plots, context.project_root, overview_latex(context),
                                              _datasets_text(context)),
                     *_report_refs.write_markdown(folder, plots, context.project_root, overview_markdown(context),
