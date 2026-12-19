@@ -51,7 +51,7 @@ SCALE_ICON = "▁▃▅"
 
 def shortcuts() -> list[tuple[str, str]]:
     """The keys that change something while the run goes on, as (key, what it does), in the order that they are written."""
-    return [("F5", "CPU limit"), ("F6", "mem limit"), ("F7", f"{SCALE_ICON} scale {span_text(Controls.speed_span)}")]
+    return [("F5", "CPU limit"), ("F6", "mem limit"), ("F7", f"{SCALE_ICON} {span_text(Controls.speed_span)}")]
 
 
 class Editor:
