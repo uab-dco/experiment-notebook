@@ -225,7 +225,7 @@ _STYLE = r"""% enb-generated: written by `enb report` in every build; do not edi
 \newcommand{\enbplot}[2][width=\linewidth]{\enb@each{figs}{\def\enb@item##1##2##3{\includegraphics[#1]{\enbroot/##1}\par}}{#2}}
 % caption={text} among the options (the text in braces; \enbtitle is the title of the plot) turns the image or table into a float
 \newcommand{\enb@opts}[1]{\in@{caption=}{#1}\ifin@\enb@splitcaption#1\enb@end\else\def\enb@fopts{#1}\def\enb@cap{}\fi}
-\def\enb@splitcaption#1caption={#2}#3\enb@end{\def\enb@fopts{#1#3}\def\enb@cap{#2}}
+\def\enb@splitcaption#1caption=#2#3\enb@end{\def\enb@fopts{#1#3}\def\enb@cap{#2}}
 \newcommand{\enb@picture}[3]{\def\enbtitle{#2}\ifx\enb@cap\@empty\expandafter\includegraphics\expandafter[\enb@fopts]{\enbroot/#1}\par
   \else\begin{figure}[htbp]\centering\expandafter\includegraphics\expandafter[\enb@fopts]{\enbroot/#1}\caption{\enb@cap}\label{fig:#3}\end{figure}\fi}
 \newcommand{\enbfigure}[2][]{\enb@opts{width=\linewidth,#1}\enb@each{figs}{\def\enb@item##1##2##3{\enb@picture{##1}{##2}{##3}}}{#2}}
