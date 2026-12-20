@@ -20,6 +20,14 @@ You can use this library in your python scripts by adding:
 
     import enb
 
+To start a project with two stage scripts, a LaTeX report and Beamer slides that include its plots, run:
+
+    enb init my_experiment
+    cd my_experiment && enb run
+
+`enb run` runs the stages in order in a container (podman or docker), keeps the results in `output/` and builds the
+documents of `report/`; `enb report` lists them and `enb report new <kit> <name>` adds another one.
+
 Several project demos and templates for your experiments are provided with enb. For a list of documentation templates,
 you can run:
 
