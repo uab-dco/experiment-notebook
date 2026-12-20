@@ -239,7 +239,7 @@ def checklist() -> list[tuple[str, str]]:
             items.append(("x", f"{label} built (up to date)"))
     if not documents:
         items.append(("?", "no report or slides (no LaTeX document in report/ or slides/): "
-                           "`enb report` builds report/default_report and report/default_slides"))
+                           "`enb report new <kit> <name>` creates one"))
     return items
 
 

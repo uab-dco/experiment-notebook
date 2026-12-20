@@ -38,7 +38,6 @@ Outputs: the table, kept in output/persistence/, and the figures and their table
 Usage: `enb run` (all the stages), or `enb run 1` (this one).
 The plots are chosen by key (here, experiment:size_vs_variety) in the documents of report/.
 """
-import collections
 import os
 import zlib
 
@@ -69,15 +68,17 @@ class Properties(enb.Table):
 # 1. The samples: every file below the folder (use cohorts= to group them)
 dataset = enb.Dataset("datasets")
 
-# 2. The table: computed in parallel once and kept (running again only computes what is missing)
+# 2. The table and the plots that it gets. Declare the plots before get_df(): `enb report list` and `enb check` stop where
+# the first table would be computed, so a plot declared after it is not seen by them. `name=` makes the key of a plot
+# (experiment:<name>) yours.
 table = Properties(dataset=dataset)
-table.get_df()
-
-# 3. The plots: enb draws them (and the tables behind them) when the script ends.
-# `name=` makes their key (experiment:<name>) yours.
 analysis = enb.Analysis(table)
 analysis.plot(enb.analysis.Scatter("distinct_bytes", "zlib_ratio", name="ratio_vs_variety"))
 analysis.plot(enb.analysis.Histogram("size", name="size_hist"))
+
+# 3. The values: computed in parallel once and kept (running again only computes what is missing). enb draws the plots (and
+# the tables behind them) when the script ends.
+table.get_df()
 '''
 
 REPORT_LATEX = r'''\documentclass{enbreport}

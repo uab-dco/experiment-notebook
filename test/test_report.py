@@ -46,6 +46,9 @@ def run_python(folder, *args, env=None):
                           env=dict(os.environ, PYTHONPATH=ENB_ROOT, NO_COLOR="1", **(env or {})), check=False)
 
 
+DEFAULTS = ("default_report", "default_slides")  # the generated documents, built when they are asked for
+
+
 def enb_report(folder, *args):
     return run_python(folder, "-m", "enb", "report", *args)
 
@@ -86,7 +89,7 @@ class ProjectTestCase(unittest.TestCase):
 
 class TestDefaultDocuments(ProjectTestCase):
     def test_report_and_slides_are_written_with_relative_references(self):
-        result = enb_report(self.folder, "--no-pdf")
+        result = enb_report(self.folder, "--no-pdf", *DEFAULTS)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr[-1500:])
         report = read(self.path("default_report", "report.tex"))
         slides = read(self.path("default_slides", "slides.tex"))
@@ -129,19 +132,19 @@ class TestDefaultDocuments(ProjectTestCase):
         self.assertIn("default_report", result.stdout)  # the available ones are listed
 
     def test_running_again_refreshes_the_generated_files(self):
-        enb_report(self.folder, "--no-pdf")
+        enb_report(self.folder, "--no-pdf", *DEFAULTS)
         with open(self.path("default_slides", "slides.tex"), "a", encoding="utf-8") as file:
             file.write("% my edit\n")
-        enb_report(self.folder, "--no-pdf")
+        enb_report(self.folder, "--no-pdf", *DEFAULTS)
         self.assertNotIn("% my edit", read(self.path("default_slides", "slides.tex")))
 
     def test_without_the_marker_the_file_is_not_regenerated(self):
-        enb_report(self.folder, "--no-pdf")
+        enb_report(self.folder, "--no-pdf", *DEFAULTS)
         main = self.path("default_slides", "slides.tex")
         text = "\n".join(read(main).splitlines()[1:]).replace("Frankfurt", "Madrid") + "\n"
         with open(main, "w", encoding="utf-8") as file:
             file.write(text)
-        result = enb_report(self.folder, "--no-pdf")
+        result = enb_report(self.folder, "--no-pdf", *DEFAULTS)
         self.assertEqual(0, result.returncode, result.stdout)
         self.assertEqual(text, read(main))
         self.assertIn("not rewritten", result.stdout)
@@ -161,7 +164,7 @@ class TestDefaultDocuments(ProjectTestCase):
         result = run_python(self.folder, self.stage_name, env=env)
         self.assertIn("[?] no report or slides", result.stdout)
         self.assertIn("enb report", result.stdout)
-        enb_report(self.folder, "--no-pdf")
+        enb_report(self.folder, "--no-pdf", *DEFAULTS)
         result = run_python(self.folder, self.stage_name, env=env)
         self.assertIn("[ ] report/default_report/report.tex built (no PDF yet; run `enb report`)", result.stdout)
         self.assertIn("[ ] report/default_slides/slides.tex built (no PDF yet; run `enb report`)", result.stdout)
@@ -181,7 +184,7 @@ class TestDefaultDocuments(ProjectTestCase):
 
     @unittest.skipUnless(HAS_LATEX, "LaTeX is not installed")
     def test_the_pdfs_are_built(self):
-        result = enb_report(self.folder)
+        result = enb_report(self.folder, *DEFAULTS)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr[-1500:])
         for name, main in (("default_report", "report"), ("default_slides", "slides")):
             pdf = self.path(name, main + ".pdf")
@@ -347,7 +350,7 @@ class TestScriptsAndTemplate(unittest.TestCase):
         self.assertLess(result.stdout.index("report :"), result.stdout.index("Data and plugins"))  # an Experiments command
         card = enb_cli("report", "-h")
         self.assertEqual(0, card.returncode, card.stdout)
-        for expected in ("Syntax: enb report", "default_report", "--no-pdf", "Examples"):
+        for expected in ("Syntax: enb report", "new", "build", "kits", "Examples"):
             self.assertIn(expected, card.stdout)
 
 
