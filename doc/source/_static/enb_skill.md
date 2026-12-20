@@ -29,8 +29,11 @@ my_experiment/
     output/            written by enb (a project that already has persistence/, plots/ or analysis/ keeps those instead):
       persistence/     <Table>.parquet/ per table. Never edit, move or delete it by hand
       <script>/        figures of each script (png and pdf), named after what they show, and their csv and tex tables
-    report/<name>/     reports, slides and papers (`enb report`)
+    report/<name>/     reports, slides and papers (`enb report`), each made from a kit, with its look in style/
 ```
+
+- `enb init <dir>` starts such a project (a stage with sample data, a stage with a table and its plots, `report/results`
+  and `report/slides` with TODO marks); it never overwrites a file that exists.
 
 - A stage is `s<number>_<name>.py`. The first line of its module docstring is a one-line description of what it does
   (no `Stage 3.4:` prefix); inputs, outputs and usage go after a blank line. `enb run` shows the name, without the
@@ -136,14 +139,15 @@ class DeflateExperiment(enb.Experiment):
 - `table.load_saved_df(keys=[...], columns=[...])` loads only those stored rows and columns, without computing.
 - The task name (built from `param_dict`) and the file path are the row key. If something changes results but not
   the name, old rows are reused silently: put it in `param_dict`, or recompute with `-f`.
-- Every table is stored automatically in `persistence/<ClassName>.parquet/`: do not pass a path (`csv_support_path`
+- Every table is stored automatically in `output/persistence/<ClassName>.parquet/` (`persistence/` in a project with the
+  former layout): do not pass a path (`csv_support_path`
   is only for special cases). Tables with different content need different class names; `persist=False` makes a
   table that is never stored.
 - Only missing rows are computed. After an interruption (Ctrl-C once: clean stop; twice: forced), run the same
   command again and it resumes. Rows are saved every `--save_period` seconds (default 900).
 - A column that returns NaN/None is treated as missing and recomputed on every run, unless declared with
   `nan_is_valid=True` (in `enb.tables.ColumnProperties` or `@enb.tables.column_function`).
-- Never write `persistence/` yourself. `enb csv persistence` exports `persistence/persistence_<Table>.csv`
+- Never write `output/persistence/` yourself. `enb csv` exports `output/persistence/persistence_<Table>.csv`
   for inspection (CSV files are not written automatically).
 
 ## Running
@@ -161,9 +165,10 @@ class DeflateExperiment(enb.Experiment):
   `\input{_generated/enbplots}` in LaTeX or `{{figure perf:ratio}}` in Markdown (Beamer frames are written by hand, with
   `\enbfigure` inside); `enb report check` verifies them. Never edit `report/<name>/_generated/`.
 - `python3 s1_compress.py -q -v`: pilot on the first file(s); `-qq`... for more. Then the full run without `-q`.
-- `enb run -v`: every stage, in order, in a container (podman or docker). `enb run 1`, `enb run 1.5`,
-  `enb run 0-2`, `enb run s1_compress.py` select stages. Options of `enb run` (`--dry-run`, `--engine`,
-  `--engine-opts`) go before the stage; everything after it goes to the scripts.
+- `enb run -v`: every stage, in order, in a container (podman or docker), then the reports of `report/` whose inputs
+  changed (a failed report makes it end with status 1). `enb run 1`, `enb run 1.5`, `enb run 0-2`, `enb run compress`
+  (by name), `enb run s1_compress.py` select stages. Options of `enb run` (`--dry-run`, `--engine`, `--engine-opts`) go
+  before the stage; everything after it goes to the scripts. Ctrl-C ends it with one line and status 130.
 - `python3 s1_compress.py --render_only`: redraw plots from stored rows, computing nothing new.
 - `-h` on any script lists every option; any option can also go in `enb.ini`.
 
@@ -171,8 +176,9 @@ class DeflateExperiment(enb.Experiment):
 
 - Run exactly one enb process on the machine at a time; enb already parallelizes. No `make -j`, no two stages at
   once, no parallel code of your own around `get_df()`.
-- `--cpu_limit N` caps the workers. `--ram_fraction F` (default 0.9) is the fraction of the machine's RAM that may be
-  in use while rows start; enb learns how much RAM each kind of row needs and holds rows back to fit.
+- `--cpu_limit N` caps the workers. `--memory_limit L` (90% by default; also a fraction such as 0.9 or a size such as
+  24GB; over 100% lets the swap be used) is the memory that may be in use while rows start; enb learns how much RAM
+  each kind of row needs and holds rows back to fit.
 - Timing columns are only meaningful with nothing else heavy running; `--repetitions N` averages times.
 - In synced folders (Dropbox and the like) keep heavy outputs and scratch runs out of the synced tree.
 
@@ -187,23 +193,21 @@ class DeflateExperiment(enb.Experiment):
 
 ## Reading the progress box
 
-With `-v` a first box titled `enb · <stage>` tells the datasets, persistence, outputs and computing limits of the run
-(and the computers of a cluster). `enb.report_table(title, rows)` shows a table of your own results, a list of dicts,
-in a box of the same style (from `-v`).
-
-With `-v` each table being computed shows a box titled with the table class: the `Rows: x/y` bar with percentage,
-speed and ETA. With `-vv` there is also one line per host: `Jobs` (running/CPUs, or a word such as `loading`,
-`measuring`, `saving`), CPU, RAM, swap and disk. On local runs the RAM bar reads `RAM (x4.4): 40%`, where `x4.4` is
-the RAM that the running rows are expected to need over the size of their inputs. When rows wait for RAM, the jobs
-count shows how many fit. When done, each host line has `Avg. Jobs`, `Avg. CPU` and `Peak RAM`. More `-v` (debug)
-hides the box.
+With `-v` in a terminal a stage draws one live box: the machines (workers as blocks, CPU, RAM, swap, disk), the
+checklist of the stages (name, first line of the docstring, times) and of the steps of the current stage, and the box
+of the table that runs (its description, its datasets, the `Rows x/y` bar with speed and time left, the rows of each
+machine). In the screen of `enb run` the log is at the bottom and F5, F6 and F7 change the CPU limit, the memory limit
+and the span of the speed plots while the stage runs. The run ends with one box: the stages and, under them, the
+reports that were built. `enb.report_table(title, rows)` shows a table of your own results, a list of dicts, in a box
+of the same style (from `-v`).
 
 ## Common mistakes
 
 - `import enb` has side effects: it changes to the script's folder, replaces `print` with enb's logger, turns numpy
   floating point errors and `UserWarning` into exceptions, and parses enb's options from the command line (read them
   in `enb.config.options`). Handle divisions by zero and overflows explicitly.
-- Editing generated files: `persistence/`, `plots/`, `analysis/` are outputs; change the code and rerun.
+- Editing generated files: `output/` (or `persistence/`, `plots/`, `analysis/` in an older project) and
+  `report/<name>/_generated/` are outputs; change the code and rerun.
 - Different tasks with the same name in one experiment raise `ValueError`; give each a distinct `param_dict`.
 
 ## Not covered by the declarative interface yet

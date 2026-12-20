@@ -39,6 +39,10 @@ Layout of an agent-friendly project
           <script>/          figures of each script and their csv and tex tables, side by side
         report/<name>/       reports, slides and papers, each from a kit with its look in style/ (see Reports)
 
+``enb init my_experiment`` starts such a folder: a stage that prepares sample data, a stage with a table and its plots,
+and the documents ``report/results`` (LaTeX) and ``report/slides`` (Beamer), with TODO marks to complete. It never
+overwrites a file that exists.
+
 - A stage is ``s<number>_<name>.py``; the number may have decimals (``s1.5_tune.py``) and sets the order.
 - Shared classes go in plain modules at the project root (``common.py``) and are imported with ``import common``.
   Stages do not import each other: importing runs them, and names with a dot cannot be imported.
@@ -128,14 +132,15 @@ Persistence and resuming
 - A row is keyed by the input file and the task name, which is built from ``param_dict``. If something changes the
   results but not the name, the stored rows are reused silently: put it in ``param_dict``, or recompute with ``-f``.
   Different tasks with the same name in one experiment raise ``ValueError``.
-- Every table is stored automatically in ``persistence/<ClassName>.parquet/``: do not pass a path (``csv_support_path``
+- Every table is stored automatically in ``output/persistence/<ClassName>.parquet/`` (``persistence/`` in a project with
+  the former layout): do not pass a path (``csv_support_path``
   is only for special cases). Tables of different content must have different class names. ``persist=False`` makes a
   table that is never stored.
 - Only missing rows are computed. Rows are saved every ``--save_period`` seconds (900 by default). After an
   interruption (Ctrl-C once stops cleanly; a second Ctrl-C forces the exit), run the same command again to resume.
 - A column that returns NaN or None counts as missing and is recomputed on every run, unless it is declared with
   ``nan_is_valid=True`` (in |ColumnProperties| or |column_function|).
-- ``enb csv persistence`` writes ``persistence/persistence_<Table>.csv`` for inspection; no CSV is written
+- ``enb csv`` writes ``output/persistence/persistence_<Table>.csv`` for inspection; no CSV is written
   automatically.
 
 Commands for the workflow
@@ -147,6 +152,8 @@ Commands for the workflow
 
    * - Command
      - Use
+   * - ``enb init [dir]``
+     - Start a project: two stages and two documents to complete (see above).
    * - ``enb check``
      - Run every stage (or the scripts given) in check mode: each stops before computing a table, and the declared
        datasets are verified, unknown plot options and columns are reported, and each table tells how many of its rows are
@@ -157,8 +164,9 @@ Commands for the workflow
    * - ``python3 s1_compress.py -q -v``
      - Pilot on the first file (``-qq`` for two, and so on).
    * - ``enb run -v``
-     - Every stage, in order, in a container (podman or docker). ``enb run 1``, ``enb run 0-2`` or a script name select
-       stages; options of ``enb run`` go before the stage, the rest goes to the scripts.
+     - Every stage, in order, in a container (podman or docker), then the reports whose inputs changed. ``enb run 1``,
+       ``enb run 0-2``, a stage name or a script name select stages; options of ``enb run`` go before the stage, the rest
+       goes to the scripts. Ctrl-C ends it with one line and status 130.
    * - ``python3 s1_compress.py --render_only``
      - Redraw the plots from the stored rows, computing nothing new.
    * - ``enb install --list`` / ``enb install <name> plugins/<name>``
@@ -176,24 +184,18 @@ Resource limits
   used) is the memory that may be in use while rows start: |enb| learns how much each kind of row needs and holds rows back to fit
   (see :doc:`experiments`).
 - Timing columns are only meaningful when nothing else heavy runs; ``--repetitions N`` averages the times.
-- Keep heavy outputs and scratch runs out of synced folders (Dropbox and the like).
+- Keep heavy outputs and scratch runs out of synced folders (Dropbox, Nextcloud and the like).
 
 Reading the progress box
 ------------------------
 
-With ``-v``, a first box titled ``enb · <stage>`` tells the datasets, persistence, outputs and computing limits of the
-run (and the computers of a cluster); ``enb.report_table(title, rows)`` shows a table of your own results, given as a
+With ``-v`` in a terminal a stage draws one live box: the machines (workers as blocks, CPU, RAM, swap, disk), the
+checklist of the stages (name, first line of the docstring, times) and of the steps of the current stage, and the box of
+the table that runs (its description, its datasets, the ``Rows x/y`` bar with speed and time left, the rows of each
+machine). In the screen of ``enb run`` the log is at the bottom, and F5, F6 and F7 change the CPU limit, the memory limit
+and the span of the speed plots while the stage runs (:doc:`running_stages`). The run ends with one box: the stages and,
+under them, the reports that were built. ``enb.report_table(title, rows)`` shows a table of your own results, given as a
 list of dictionaries, in a box of the same style (from ``-v``).
-
-With ``-v``, the table being computed shows a box titled with its class and a ``Rows: x/y`` bar with percentage,
-speed and ETA. With ``-vv`` each host adds a line: ``Jobs`` (running over CPUs, or a word such as ``loading``,
-``measuring`` or ``saving``), CPU, RAM, swap and disk. With several computers, the number next to the name of each
-host is that of the rows it computed. On local runs the RAM bar reads ``RAM (x4.4): 40%``, where
-``x4.4`` is the RAM that the running rows are expected to need over the size of their inputs. When rows wait for RAM,
-the jobs count shows how many fit. When the box is done, the host lines show ``Avg. Jobs``, ``Avg. CPU``,
-``Peak RAM``, and next to the name of each computer, e.g. ``600 (75%)``: rows computed by the host (not those loaded
-from persistence) and share of all the computed ones. Rows with a failing column are counted apart
-(``| 2 failed``). A higher verbosity (debug) hides the box.
 
 Common mistakes
 ---------------
