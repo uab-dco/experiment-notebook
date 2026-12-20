@@ -64,7 +64,7 @@ def _get_cli_parser() -> enb._cli.cli_help.HelpArgumentParser:
         ("enb report", "the reports of the project, their kit and whether they are built"),
         ("enb report new report-latex results", "start the LaTeX report report/results/ (enb report build builds it)"),
         ("enb csv", "export the persisted tables as CSV files"),
-        ("enb clean", "remove the container image kept for this project"),
+        ("enb clean", "remove the image and files that `enb run` keeps for this project"),
     ]
     # Without a command, the help is shown (see main())
     cli_parser.subparsers = cli_parser.add_subparsers(dest="command", required=False, metavar="<command>")

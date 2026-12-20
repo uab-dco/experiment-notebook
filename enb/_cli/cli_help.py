@@ -75,11 +75,12 @@ def box_width(console: rich.console.Console) -> int:
 
 
 def rows_table(rows: Iterable[Sequence[str] | str | None], label_style: str = STYLE_COMMAND, separator: str = ":",
-               justify: rich.console.JustifyMethod = "right") -> rich.table.Table:
+               justify: rich.console.JustifyMethod = "right", label_width: int = 0) -> rich.table.Table:
     """Return a rich grid with the label right-aligned, the separator and the (wrapped) description of each row.
-    A row that is None is a blank line; a row that is a plain string is a heading of the group of the next ones."""
+    A row that is None is a blank line; a row that is a plain string is a heading of the group of the next ones.
+    The label column is at least `label_width` wide, so that several grids can share their columns."""
     table = rich.table.Table.grid(padding=(0, 1))
-    table.add_column(justify=justify, no_wrap=True)
+    table.add_column(justify=justify, no_wrap=True, min_width=label_width)
     table.add_column(no_wrap=True)
     table.add_column(ratio=1)
     for row in rows:
@@ -100,21 +101,22 @@ def rows_table(rows: Iterable[Sequence[str] | str | None], label_style: str = ST
 LONG_EXAMPLE = 34
 
 
-def examples_renderable(examples: Iterable[Sequence[str]]) -> rich.console.RenderableType:
+def examples_renderable(examples: Sequence[Sequence[str]]) -> rich.console.RenderableType:
     """The rows of an "Examples" box: ``command  # description``, aligned in a grid; the examples with a long command are
     shown as the command and, under it and indented, its description (wrapped), so the description keeps all the width."""
     parts, short = [], []
+    width = max((len(command) for command, _ in examples if len(command) <= LONG_EXAMPLE), default=0)
     for command, description in examples:
         if len(command) <= LONG_EXAMPLE:
             short.append((command, description, STYLE_COMMAND))
             continue
         if short:
-            parts.append(rows_table(short, separator="#", justify="left"))
+            parts.append(rows_table(short, separator="#", justify="left", label_width=width))
             short = []
         parts.append(rich.text.Text(command, style=STYLE_COMMAND))
         parts.append(rich.padding.Padding(rich.text.Text("# " + description, style=STYLE_TEXT), (0, 0, 0, 4)))
     if short:
-        parts.append(rows_table(short, separator="#", justify="left"))
+        parts.append(rows_table(short, separator="#", justify="left", label_width=width))
     return rich.console.Group(*parts)
 
 
