@@ -237,7 +237,7 @@ class TestPanelColumns(unittest.TestCase):
         self.assertEqual(enb._console.progress.SPEED_TEXT_WIDTH + 1 + enb._console.progress.SPEED_PLOT_WIDTH, len(text))  # the plot has all its width
         self.assertEqual(0, enb._console.progress.SPEED_SCALE_SLOT)
         from enb._console import controls  # pylint: disable=import-outside-toplevel
-        self.assertIn(f"{controls.SCALE_ICON} 10m", dict(controls.shortcuts())["F7"])  # the (round) time it spans
+        self.assertIn(f"{controls.SCALE_ICON} all", dict(controls.shortcuts())["F7"])  # the (round) time it spans
 
     def test_the_plot_has_no_label_with_the_time_that_it_spans_and_fills_its_width(self):
         tracker = self.tracker(total=200, completed=50, speed=1.0)

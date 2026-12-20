@@ -566,7 +566,7 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
             width = max(SPEED_TEXT_WIDTH, line_width - self.host_columns(line_width).width - 1)
         points = max(SPEED_PLOT_WIDTH, width - SPEED_TEXT_WIDTH - 1 - SPEED_SCALE_SLOT)
         span = controls.speed_span()
-        resolution = span / points  # each character is the same time, over all the experiment
+        resolution = span / points if span else None  # each character is the same time, over all the experiment (None: all the run)
         total = progress.speed_history(points, resolution)
         if name is None:
             speed, history = progress.speed, total

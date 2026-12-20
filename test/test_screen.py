@@ -230,7 +230,7 @@ class TestScreen(unittest.TestCase):
         self.assertTrue(frame[0].startswith("╭─ enb @ "), frame[0])
         self.assertEqual(40, len(frame))
         log = next(position for position, line in enumerate(frame) if line.startswith("│ Log"))  # a section of the box
-        self.assertRegex(frame[-1], r"^╰─+ log level \[Ins\]/\[Del\]  CPU limit \[F5\]  mem limit \[F6\]  ▁▃▅ 10m \[F7\]  RAM packing \[F8\] ─╯$")  # the shortcuts, in the bottom border
+        self.assertRegex(frame[-1], r"^╰─+ log level \[Ins\]/\[Del\]  CPU limit \[F5\]  mem limit \[F6\]  ▁▃▅ all \[F7\]  RAM packing \[F8\] ─╯$")  # the shortcuts, in the bottom border
         self.assertEqual(1, sum(line.startswith("╰") for line in frame), frame)  # one box: the log is inside
         self.assertTrue(any(re.match(r"│ \+\d+:\d\d:\d\d .*something happened", line) for line in frame[log:]),
                         frame[log:])
@@ -321,6 +321,12 @@ class TestScreen(unittest.TestCase):
         self.assertNotEqual(before, screen.controls.Controls.speed_span)
         self.assertEqual(["1m", "10m", "1h", "12h", "1d"], [screen.controls.span_text(s) for s in (60, 600, 3600, 43200, 86400)])
         self.assertEqual("90s", screen.controls.span_text(90))
+        # the default is the whole run, autoscaled; F7 goes through the round times and comes back to it
+        self.assertEqual(screen.controls.ALL_SPAN, screen.controls.DEFAULT_SPEED_SPAN)
+        self.assertEqual("all", screen.controls.span_text(screen.controls.ALL_SPAN))
+        screen.controls.Controls.speed_span = screen.controls.ALL_SPAN
+        seen = [screen.controls.next_speed_span() for _ in screen.controls.SPEED_SPANS]
+        self.assertEqual(screen.controls.SPEED_SPANS[1:] + (screen.controls.ALL_SPAN,), tuple(seen))
         self.addCleanup(setattr, screen.controls.Controls, "speed_span", before)
 
     def test_the_reporter_of_a_table_uses_the_screen_only_where_it_is_wanted(self):

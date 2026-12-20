@@ -12,9 +12,11 @@ import os
 
 #: The time that the whole width of the plots of the speed stands for (seconds), to choose from: round times, so that the
 #: scale written after the plot is easy to read. The plot has the same scale all the experiment (each character is that time
-#: over its width), begins with one character and grows to the left up to the width that it has, then shows the last part
-SPEED_SPANS = (60.0, 300.0, 600.0, 900.0, 1800.0, 3600.0, 3 * 3600.0, 6 * 3600.0, 12 * 3600.0, 86400.0)
-DEFAULT_SPEED_SPAN = 600.0
+#: over its width), begins with one character and grows to the left up to the width that it has, then shows the last part.
+#: 0 is `all`: the whole run, in the width of the plot (it is stretched as the run goes on, so it is always autoscaled)
+ALL_SPAN = 0.0
+SPEED_SPANS = (ALL_SPAN, 60.0, 300.0, 600.0, 900.0, 1800.0, 3600.0, 3 * 3600.0, 6 * 3600.0, 12 * 3600.0, 86400.0)
+DEFAULT_SPEED_SPAN = ALL_SPAN
 
 
 class Controls:
@@ -35,7 +37,9 @@ def next_speed_span() -> float:
 
 
 def span_text(seconds: float) -> str:
-    """A round time as the scale of the plots writes it: `1m`, `10m`, `1h`, `12h`, `1d`."""
+    """A round time as the scale of the plots writes it: `1m`, `10m`, `1h`, `12h`, `1d`, and `all` for the whole run."""
+    if not seconds:
+        return "all"
     for unit, size in (("d", 86400), ("h", 3600), ("m", 60)):
         if seconds >= size and seconds % size == 0:
             return f"{int(seconds // size)}{unit}"
