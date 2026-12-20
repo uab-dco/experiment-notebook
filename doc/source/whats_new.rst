@@ -150,3 +150,6 @@ New templates
 - ``enb install native-c`` and ``enb install native-rust`` (tag ``native``): a C library or a Rust crate with ctypes
   bindings for numpy arrays, called from an |Experiment| in the parallel workers, with a benchmark
   (:doc:`native_code`).
+- ``enb install custom-kits <dir>``: three example kits (a LaTeX report, Beamer slides, a Markdown report) with a logo
+  and a colour in their ``style/``, to adapt into your own (:doc:`reports`).
+- ``enb install agent-skill <dir>``: the skill file for AI agents (:doc:`agents`).

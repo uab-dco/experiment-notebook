@@ -108,9 +108,9 @@ the user name, so it can be pasted into a report as it is::
       stage         s1_search.py
       project       .
       datasets      data: people 12, all_txt 40
-      persistence   persistence (saved every 900 s)
+      persistence   output/persistence (saved every 900 s)
       outputs       plots output/s1_search, analysis output/s1_search
-      computing     CPUs all, RAM 90%, cluster none
+      computing     CPUs all, memory limit 90%, cluster none
       run           quick off, force no, render only no, cohort all
 
 The box at the start
@@ -122,7 +122,7 @@ lists the computers: CPUs, state and which part of the datasets each one may run
     ╭─ enb · s3_performance ───────────────────────────────────────────╮
     │ datasets     /data/datasets (all files)                          │
     │ cluster      cluster.csv                                         │
-    │ persistence  /data/experiment/persistence · every 300 s          │
+    │ persistence  /data/experiment/output/persistence · every 300 s   │
     │ outputs      output/…                                            │
     │ computing    20 CPUs · RAM 90% · cohort all                      │
     ├─ cluster · 3 of 3 machines · 32 CPUs ────────────────────────────┤
