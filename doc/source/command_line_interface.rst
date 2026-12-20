@@ -20,6 +20,22 @@ An example output of running `enb help` (to display usage help) is shown next:
 
 .. program-output:: enb help
 
+Commands for projects
++++++++++++++++++++++
+
+.. code-block:: bash
+
+    enb init my_experiment      # start a project: two stages, report/results and report/slides to complete
+    enb check                   # every stage in check mode: datasets, stored rows, plots and reports, computing nothing
+    enb run -v                  # every stage in order, in a container, then the reports whose inputs changed
+    enb report                  # the reports of report/<name>/ and their state; enb report -h for new, build, list, ...
+    enb csv                     # export the stored tables (output/persistence/) as CSV files
+    enb clean                   # remove what enb run keeps for the project outside it
+
+Each command has its help (``enb run -h``, ``enb report new -h``, ...). They are described in :doc:`running_stages`
+(``init``, ``run``, ``touch``, ``clean``) and :doc:`reports` (``report``). Ctrl-C ends any of them with one line and
+status 130.
+
 
 Listing available plugins and templates
 +++++++++++++++++++++++++++++++++++++++

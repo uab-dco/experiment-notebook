@@ -64,7 +64,7 @@ The results are split in two parts:
 
 There is one figure for each part. The codecs that are not available for any data type (e.g., because a
 third-party tool is missing on your system) are not drawn: they are listed, with the first line of their error, in
-``analysis/never_available.txt``.
+``tc/output/test_all_codecs/never_available.txt``, next to the figures.
 
 .. note:: This command will take a relatively long time to complete, as it will test
 	all codecs on all data types.
