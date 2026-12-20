@@ -867,6 +867,8 @@ class Analysis:
         if properties is None:
             return None
         names = list(properties)
+        indices = getattr(experiment, "indices", None)
+        names.extend(c for c in (indices if isinstance(indices, (list, tuple)) else []) if c not in names)
         names.extend(c for c in ("index", "row_created", "row_updated") if c not in names)
         return names
 

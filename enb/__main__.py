@@ -578,7 +578,9 @@ def _find_persistence_folders(path: str) -> list[tuple[str, str]] | None:
 
 def check_command(scripts: list[str]) -> int:
     """Run each script with `ENB_CHECK=1` (see :mod:`enb._stages`) and show what they declared. Return the exit code."""
-    import subprocess
+    import json
+    import tempfile
+    import enb.reports
     if not scripts:
         try:
             scripts = [name for _, name in enb._cli.project.list_stages(".")]
@@ -588,10 +590,29 @@ def check_command(scripts: list[str]) -> int:
     if not scripts:
         print("No stage scripts (s<x.y>_*.py or stage<x.y>_*.py) found in the working dir.")
         return 1
+    environment = {enb._stages.CHECK_ENV: "1"}
+    with tempfile.TemporaryDirectory(prefix="enb_check_") as tmp:
+        # the plots of all the stages, once: the reports are up to date if they were built from them
+        manifest_path = os.path.join(tmp, "manifest.json")
+        try:
+            manifest = enb._cli.project._manifest_from_stages(  # pylint: disable=protected-access
+                os.getcwd(), enb._cli.project.list_stages("."))
+            manifest = manifest or enb.reports.collect_manifest(os.getcwd(), scripts)
+            with open(manifest_path, "w", encoding="utf-8") as file:
+                json.dump(manifest, file)
+            environment[enb._stages.CHECK_MANIFEST_ENV] = manifest_path
+        except Exception:  # pylint: disable=broad-except
+            pass  # each script then finds it by itself
+        return _check_scripts(scripts, environment)
+
+
+def _check_scripts(scripts: list[str], environment: dict[str, str]) -> int:
+    """Run the scripts in check mode with the environment, show what each declared and return the exit code."""
+    import subprocess
     failed = []
     for script in scripts:
         print(f"{script}:")
-        result = subprocess.run([sys.executable, script], env=dict(os.environ, **{enb._stages.CHECK_ENV: "1"}),
+        result = subprocess.run([sys.executable, script], env=dict(os.environ, **environment),
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
         lines = [line for line in result.stdout.splitlines() if line.strip()]
         for line in lines:

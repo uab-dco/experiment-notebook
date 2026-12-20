@@ -25,6 +25,9 @@ CHECK_ENV = "ENB_CHECK"
 #: Environment variable that `enb report` sets (with CHECK_ENV) in the scripts it runs: the path of the JSON file where
 #: they write what they declared (see :func:`report_manifest`) when they end
 REPORT_MANIFEST_ENV = "ENB_REPORT_MANIFEST"
+#: Environment variable that `enb check` sets in the scripts it runs: the path of a JSON file with the manifest of
+#: all the stages of the project (collected once), to tell whether the reports are up to date.
+CHECK_MANIFEST_ENV = "ENB_CHECK_MANIFEST"
 
 
 class CheckStop(SystemExit):
@@ -142,6 +145,36 @@ def _project_folder() -> str:
     return getattr(options, "project_root", None) or os.getcwd()
 
 
+def _project_manifest(root: str) -> dict[str, Any] | None:
+    """The plots and tables of all the stages of the project (not only of this script), to compare with what the reports
+    were built from: what the last `enb run` stored, what `enb check` collected for its scripts, or else what the stages
+    declare, found by running them in check mode. None while the stages are being run to collect it (their reports are
+    then compared by their own files only)."""
+    import json  # pylint: disable=import-outside-toplevel
+    import enb.reports  # pylint: disable=import-outside-toplevel
+    try:
+        from enb._cli import project  # pylint: disable=import-outside-toplevel
+        stages = project.list_stages(root)
+        manifest = project._manifest_from_stages(root, stages)  # pylint: disable=protected-access
+        if manifest is not None:
+            return manifest
+    except Exception:  # pylint: disable=broad-except
+        pass
+    path = os.environ.get(CHECK_MANIFEST_ENV)
+    if path and os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8") as file:
+                return json.load(file)
+        except (OSError, ValueError):
+            pass
+    if os.environ.get(REPORT_MANIFEST_ENV):
+        return None  # this script runs to tell its plots: collecting them again would never end
+    try:
+        return enb.reports.collect_manifest(root)
+    except Exception:  # pylint: disable=broad-except
+        return report_manifest()
+
+
 def _report_items() -> list[tuple[str, str]]:
     """The checklist items of the reports of the project (the folders of its reports folder, see
     :func:`enb.reports.available_reports`): whether each was built from the inputs that it has now, according to what its
@@ -153,13 +186,7 @@ def _report_items() -> list[tuple[str, str]]:
     if not names:
         return [("?", "no report or slides (no folder with a document in "
                       f"{os.path.relpath(enb.reports.report_root(root), root)}/): `enb report new <kit> <name>` creates one")]
-    manifest = None
-    try:
-        from enb._cli import project  # pylint: disable=import-outside-toplevel
-        manifest = project._manifest_from_stages(root, project.list_stages(root))  # pylint: disable=protected-access
-    except Exception:  # pylint: disable=broad-except
-        pass
-    manifest = manifest or report_manifest()
+    manifest = _project_manifest(root)
     items = []
     for name in names:
         folder = os.path.join(enb.reports.report_root(root), name)
