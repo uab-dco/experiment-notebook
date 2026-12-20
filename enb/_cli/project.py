@@ -5,7 +5,9 @@
 (as a float), inside the container defined in `run/`. The container installs the enb version that
 created it, and the pinned versions of its dependencies, so that results are reproducible.
 The container definition (Containerfile, dependencies.txt and, if enb is installed from source, enb_src) is not
-part of the project: it is stored in the user configuration dir (see :func:`project_run_dir`). The first time,
+part of the project: it is stored in the user configuration dir (see :func:`project_run_dir`). The enb source is
+not copied for each project: `enb_src` is a symbolic link to one copy per version of the source, shared by all
+the projects (`<user config dir>/src/<hash>/`, see :func:`shared_source_dir`). The first time,
 `enb run` creates it and tells the user to list the Python packages the stage scripts need in the project's
 `dependencies.txt`; `enb clean` removes it together with the image.
 """
@@ -37,7 +39,7 @@ import enb
 import enb.parallel._cluster
 import enb.tables._ram_cache
 from enb._cli import _runbox
-from enb._console.plan import plan_variables, timing_variables
+from enb._console.plan import REPORTS_FOLLOW_VARIABLE, plan_variables, stage_label, stage_title, timing_variables
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -96,6 +98,12 @@ STAGE_SELECTOR_RE = re.compile(r"^(?:stage|s)?(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?)
 RAM_MODEL_DIR_NAME = "ram_model"
 
 
+#: Where the stages tell what they produced (plots, tables), for the reports that `enb run` builds at its end: the folder in the
+#: project (hidden) and how the container sees it
+MANIFESTS_FOLDER = os.path.join(".enb", "manifests")
+MANIFESTS_IN_CONTAINER = "/work/.enb/manifests"
+
+
 def project_run_dir(project_dir: str) -> str:
     """Return the folder with the container definition of the project, outside of it: <enb.user_config_dir>/run/
     followed by the absolute path of the project with each path separator replaced by '-', e.g.,
@@ -134,6 +142,11 @@ def _enb_install_info() -> dict[str, Any]:
         direct_url = json.loads(dist.read_text("direct_url.json") or "null")
     except importlib.metadata.PackageNotFoundError:
         dist, direct_url = None, None
+    # Running from a source tree (e.g. with PYTHONPATH) that is not the installed one: the container gets the tree that runs
+    if os.path.isfile(os.path.join(package_root, "setup.py")) \
+            and not (direct_url and "dir_info" in direct_url and os.path.realpath(urllib.request.url2pathname(
+                urllib.parse.urlparse(direct_url["url"]).path)) == os.path.realpath(package_root)):
+        return dict(mode="source", source_root=package_root, editable=True)
     if dist is not None and direct_url is None:
         return dict(mode="pypi", requirement=f"enb=={dist.version}")
     if direct_url and "vcs_info" in direct_url:
@@ -232,6 +245,12 @@ PROJECT_DEPENDENCIES_HASH_NAME = ".project_dependencies.sha256"
 ENB_SOURCE_MARKER_NAME = ".enb_source.marker"
 ENB_SOURCE_TOP_FILES = ("setup.py", "pyproject.toml", "README.md", "LICENSE.txt")
 
+#: Folder of the user configuration dir with the copies of the enb source shared by all the projects
+SHARED_SOURCES_NAME = "src"
+#: A shared copy that no project links to is deleted only if it is older than this (seconds): a concurrent `enb run`
+#: may have created it and not linked it yet
+SHARED_SOURCE_GRACE_SECONDS = 3600
+
 
 def _enb_source_files(source_root: str) -> list[str]:
     """Return the sorted relative paths of the files that _copy_enb_source copies from source_root."""
@@ -259,6 +278,80 @@ def _enb_source_fingerprints(source_root: str) -> tuple[str, str]:
     return fast.hexdigest(), content.hexdigest()
 
 
+def shared_source_dir(content_hash: str) -> str:
+    """Return the folder (not created here) of the shared copy of the enb source whose content fingerprint (see
+    :func:`_enb_source_fingerprints`) starts with the 16 hexadecimal digits of content_hash."""
+    return os.path.join(enb.user_config_dir, SHARED_SOURCES_NAME, content_hash[:16])
+
+
+def _ensure_shared_source(source_root: str, content_hash: str) -> str:
+    """Return the shared copy of the enb source in source_root, making it if it does not exist. The copy is made in
+    a temporary folder and renamed, so that a concurrent `enb run` never sees it half made."""
+    shared = shared_source_dir(content_hash)
+    if not os.path.isdir(shared):
+        os.makedirs(os.path.dirname(shared), exist_ok=True)
+        temporary = f"{shared}.tmp-{os.getpid()}"
+        _copy_enb_source(source_root, temporary)
+        try:
+            os.rename(temporary, shared)
+        except OSError:
+            # Another process made it first
+            shutil.rmtree(temporary, ignore_errors=True)
+            if not os.path.isdir(shared):
+                raise
+    try:
+        os.utime(shared)  # in use now: see prune_shared_sources
+    except OSError:
+        pass
+    return shared
+
+
+def _link_enb_source(run_dir: str, shared: str) -> None:
+    """Make run_dir/enb_src a symbolic link to the shared copy, replacing what it was (a link to another copy, or
+    the folder with its own copy that older versions of enb made)."""
+    link = os.path.join(run_dir, ENB_SOURCE_DIR_NAME)
+    if os.path.isdir(link) and not os.path.islink(link):
+        shutil.rmtree(link)
+    temporary = link + ".new"
+    if os.path.lexists(temporary):
+        os.remove(temporary)
+    os.symlink(shared, temporary)
+    os.replace(temporary, link)
+
+
+def prune_shared_sources() -> list[str]:
+    """Delete the shared copies of the enb source that no container definition links to (run/*/enb_src) and that were
+    not touched in the last hour. Return the deleted folders."""
+    root = os.path.join(enb.user_config_dir, SHARED_SOURCES_NAME)
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return []
+    used = set()
+    run_root = os.path.join(enb.user_config_dir, RUN_ROOT_NAME)
+    try:
+        run_names = os.listdir(run_root)
+    except OSError:
+        run_names = []
+    for name in run_names:
+        link = os.path.join(run_root, name, ENB_SOURCE_DIR_NAME)
+        if os.path.islink(link):
+            used.add(os.path.realpath(link))
+    removed = []
+    for name in sorted(names):
+        path = os.path.join(root, name)
+        if not os.path.isdir(path) or os.path.realpath(path) in used:
+            continue
+        try:
+            if time.time() - os.stat(path).st_mtime < SHARED_SOURCE_GRACE_SECONDS:
+                continue
+        except OSError:
+            continue
+        shutil.rmtree(path, ignore_errors=True)
+        removed.append(path)
+    return removed
+
+
 def _write_enb_source_marker(run_dir: str, fingerprints: tuple[str, str]) -> None:
     with open(os.path.join(run_dir, ENB_SOURCE_MARKER_NAME), "w") as marker:
         marker.write("\n".join(fingerprints) + "\n")
@@ -266,14 +359,16 @@ def _write_enb_source_marker(run_dir: str, fingerprints: tuple[str, str]) -> Non
 
 def refresh_enb_source(project_dir: str, notes: list[str] | None = None) -> bool:
     """If enb runs from a source tree (an editable or local install) and the container definition of the project
-    already has a copy of it (run/enb_src), copy it again when the source changed since it was made, so that the
+    already has a copy of it (run/enb_src, a link to the copy shared by the projects with that version of the
+    source), make a new shared copy and link to it when the source changed since the link was made, so that the
     image is rebuilt with the enb that is being run, not the one of the first `enb run`. Only a change in the
-    contents of the files counts (a new modification time alone does not). Return True if the copy was
-    replaced."""
+    contents of the files counts (a new modification time alone does not). A run/enb_src that is a folder with its
+    own copy (made by older versions of enb) becomes a link too, changed or not, to free its disk space. Return
+    True if the copy was replaced."""
     run_dir = project_run_dir(project_dir)
     info = _enb_install_info()
     destination = os.path.join(run_dir, ENB_SOURCE_DIR_NAME)
-    if info["mode"] != "source" or not os.path.isdir(destination):
+    if info["mode"] != "source" or not os.path.lexists(destination):
         return False
     source_root = info["source_root"]
     try:
@@ -282,7 +377,8 @@ def refresh_enb_source(project_dir: str, notes: list[str] | None = None) -> bool
     except OSError:
         stored = ()
     fingerprints = _enb_source_fingerprints(source_root)
-    if fingerprints == stored:
+    not_linked = not os.path.islink(destination) or not os.path.isdir(destination)  # own folder, or link to a deleted copy
+    if fingerprints == stored and not not_linked:
         return False
     changed = len(stored) != 2 or fingerprints[1] != stored[1]
     if changed:
@@ -291,8 +387,11 @@ def refresh_enb_source(project_dir: str, notes: list[str] | None = None) -> bool
             enb.logger.verbose(f"enb run: {text}")
         else:
             notes.append(text)  # the box of `enb run` shows it
-        _copy_enb_source(source_root, destination)
+    if changed or not_linked:
+        _link_enb_source(run_dir, _ensure_shared_source(source_root, fingerprints[1]))
     _write_enb_source_marker(run_dir, fingerprints)
+    if changed or not_linked:
+        prune_shared_sources()
     return changed
 
 
@@ -401,7 +500,8 @@ def add_project_pip_modules(modules: Iterable[str], source_name: str, project_di
 
 def create_container_definition(target_dir: str = ".") -> bool:
     """Create the Containerfile, dependencies.txt and, if enb is installed from source,
-    enb_src with a copy of it. Existing Containerfile and dependencies.txt are kept.
+    enb_src, a link to the copy of it shared by the projects (see :func:`shared_source_dir`). Existing Containerfile
+    and dependencies.txt are kept.
     Return True if the container definition was created now, False if it already existed."""
     run_dir = project_run_dir(target_dir)
     if os.path.isfile(os.path.join(run_dir, CONTAINER_FILE_NAME)):
@@ -411,13 +511,16 @@ def create_container_definition(target_dir: str = ".") -> bool:
 
     if info["mode"] == "source":
         requirements = _requirements_from_setup(info["source_root"])
-        _copy_enb_source(info["source_root"], os.path.join(run_dir, ENB_SOURCE_DIR_NAME))
-        _write_enb_source_marker(run_dir, _enb_source_fingerprints(info["source_root"]))
+        fingerprints = _enb_source_fingerprints(info["source_root"])
+        shared = _ensure_shared_source(info["source_root"], fingerprints[1])
+        _link_enb_source(run_dir, shared)
+        _write_enb_source_marker(run_dir, fingerprints)
         install_lines = (f"COPY {ENB_SOURCE_DIR_NAME} /opt/enb_src\n"
                          f"RUN pip install --no-cache-dir --no-deps "
                          f"{'-e ' if info['editable'] else ''}/opt/enb_src\n"
                          f"RUN chmod -R a+rX /opt/enb_src\n")
-        enb.logger.debug(f"Copied the enb source from {info['source_root']} into {os.path.join(run_dir, ENB_SOURCE_DIR_NAME)}")
+        enb.logger.debug(f"Linked {os.path.join(run_dir, ENB_SOURCE_DIR_NAME)} to the copy of the enb source from "
+                         f"{info['source_root']} in {shared}")
     else:
         dist_requires = importlib.metadata.distribution("enb").requires \
             if info["mode"] in ("pypi", "vcs") and _dist_installed() else None
@@ -929,11 +1032,13 @@ def clean_project(project_dir: str = ".", engine: str | None = None) -> str | No
     found_engine = find_engine(engine)
     discard_previous_build(found_engine, project_dir)
     run_dir = project_run_dir(project_dir)
+    removed = None
     if os.path.isdir(run_dir):
         shutil.rmtree(run_dir)
         enb.logger.verbose(f"enb clean: removed {run_dir}")
-        return run_dir
-    return None
+        removed = run_dir
+    prune_shared_sources()
+    return removed
 
 
 #: Only the history of the images built by `enb run`, including their unnamed intermediate ones, has these paths
@@ -1004,8 +1109,9 @@ def _remove_subdirectories(root: str) -> list[str]:
 
 def clean_all_projects(engines: Iterable[str] | None = None) -> dict[str, list[str]]:
     """Remove everything `enb run` keeps on this host for all projects: their images (in every engine given,
-    by default every one found), the local build contexts and the container definitions.
-    Return a dict with the lists "images", "kept_images", "definitions", "build_contexts" and "errors"."""
+    by default every one found), the local build contexts, the container definitions and the shared copies of the enb
+    source. Return a dict with the lists "images", "kept_images", "definitions", "build_contexts", "shared_sources"
+    and "errors"."""
     if engines is None:
         candidates = (os.environ.get("ENB_CONTAINER_ENGINE"), "podman", "docker")
         engines = list(dict.fromkeys(c for c in candidates if c and shutil.which(c)))
@@ -1020,7 +1126,18 @@ def clean_all_projects(engines: Iterable[str] | None = None) -> dict[str, list[s
         result["kept_images"].extend(kept)
     result["build_contexts"] = _remove_subdirectories(LOCAL_BUILD_CACHE_ROOT)
     result["definitions"] = _remove_subdirectories(os.path.join(enb.user_config_dir, RUN_ROOT_NAME))
+    result["shared_sources"] = _remove_subdirectories(os.path.join(enb.user_config_dir, SHARED_SOURCES_NAME))
     return result
+
+
+def _link_or_copy(source: str, destination: str, *, follow_symlinks: bool = True) -> str:
+    """Hard link source as destination, or copy it (keeping its times) if that is not possible (e.g., they are in
+    different file systems). The shared copies of the enb source are never modified, so the link is safe."""
+    try:
+        os.link(source, destination)
+    except OSError:
+        shutil.copy2(source, destination, follow_symlinks=follow_symlinks)
+    return destination
 
 
 def local_build_context(project_dir: str) -> str:
@@ -1032,8 +1149,9 @@ def local_build_context(project_dir: str) -> str:
     cache key the build backend computes from the context can depend on filesystem metadata that a network
     mount does not reproduce reliably run after run. Building from a stable local copy removes the remote
     file system from that computation entirely. The copy is incremental (the small files are rewritten only
-    if their content changed; enb_src, only copied once per `run/`, is copied again only if the local copy
-    does not exist, mirroring the one-shot nature of run/enb_src itself) and is reused across runs. Missing
+    if their content changed; enb_src, a link to the shared copy of the enb source, is copied again only if the
+    local copy does not exist or run/enb_src changed, with hard links where the file system allows it, so that it
+    takes no extra disk space) and is reused across runs. Missing
     source files are skipped rather than raising, so a project without a container definition yet (or a
     project_dir given only to build a command, as in some tests) does not fail here."""
     run_dir = project_run_dir(project_dir)
@@ -1058,7 +1176,7 @@ def local_build_context(project_dir: str) -> str:
             stored_fingerprint = None
         if not os.path.isdir(local_enb_src) or stored_fingerprint != fingerprint:
             shutil.rmtree(local_enb_src, ignore_errors=True)
-            shutil.copytree(source_enb_src, local_enb_src)
+            shutil.copytree(source_enb_src, local_enb_src, copy_function=_link_or_copy)
             with open(fingerprint_path, "w") as fingerprint_file:
                 fingerprint_file.write(fingerprint + "\n")
     return local_dir
@@ -1217,7 +1335,11 @@ def run_commands(project_dir: str, stages: Iterable[tuple[float, str]], engine: 
     stages = list(stages)
     for _, script in stages:
         commands.append([engine, "run", "--rm", *tty_args, "-e", "PYTHONUNBUFFERED=1", *terminal_args(),
-                         *plan_variables([name for _, name in stages], script, project_dir), *user_args,
+                         *plan_variables([name for _, name in stages], script, project_dir),
+                         *(["-e", f"{enb._stages.REPORT_MANIFEST_ENV}={MANIFESTS_IN_CONTAINER}/{script}.json"]
+                           if enb.config.options.run_reports else []),
+                         *(["-e", f"{REPORTS_FOLLOW_VARIABLE}=1"]
+                           if enb.config.options.run_reports and enb.reports.run_report_names(project_dir) else []), *user_args,
                          *default_shm_size_args(engine_opts), *gpu_args(engine, engine_opts)[0],
                          *memory_args(engine, engine_opts)[0], *([] if script in no_cluster else extra_args),
                          *engine_opts, "-v", f"{project_dir}:/work", *link_args,
@@ -1530,4 +1652,68 @@ def run_project(selector: str | None = None, project_dir: str = ".", engine: str
         box.finish()
     if not dry_run:
         enb.logger.debug(f"enb run: finished ({', '.join(stage_names)})")
+        if enb.config.options.run_reports and not build_run_reports(project_dir, stages, stage_times):
+            return 1
     return 0
+
+
+def _manifest_from_stages(project_dir: str, stages: Sequence[tuple[Any, str]]) -> dict[str, Any] | None:
+    """What the stages told about their plots and tables (see MANIFESTS_FOLDER), merged, with the paths as the host sees
+    them; None if no stage wrote it (they are then found with enb.reports.collect_manifest)."""
+    import enb.reports  # pylint: disable=import-outside-toplevel
+    manifests = []
+    for _, script in stages:
+        path = os.path.join(project_dir, MANIFESTS_FOLDER, script + ".json")
+        try:
+            with open(path, encoding="utf-8") as file:
+                text = file.read()
+        except OSError:
+            continue
+        # the stage saw the project as /work
+        text = text.replace(json.dumps("/work")[1:-1] + "/", json.dumps(project_dir)[1:-1] + "/")
+        try:
+            manifest = json.loads(text)
+        except ValueError:
+            continue
+        if manifest.get("plots"):
+            manifests.append(manifest)
+    if not manifests:
+        return None
+    merged = enb.reports._merge_manifests(manifests)  # pylint: disable=protected-access
+    merged["project"], merged["project_root"] = os.path.basename(os.path.abspath(project_dir)), os.path.abspath(project_dir)
+    return merged  # (the stages saw the project as /work: neither its name nor its root is theirs)
+
+
+def build_run_reports(project_dir: str, stages: Sequence[tuple[Any, str]], stage_times: Mapping[str, float]) -> bool:
+    """Build the reports of the project at the end of `enb run`, in a box of their own: the stages (all done) and, under them,
+    a row for each report with a bar and the path of the file that it rendered. The reports that are up to date are only
+    shown. Return False if some report failed."""
+    import enb.reports  # pylint: disable=import-outside-toplevel
+    names = enb.reports.run_report_names(project_dir)
+    if not names:
+        return True
+    every_stage = list_stages(project_dir)  # the plots of the stages that this run did not run are in the reports too
+    manifest = _manifest_from_stages(project_dir, every_stage)
+    if manifest is None:
+        messages: list[str] = []
+        manifest = enb.reports.collect_manifest(project_dir, [name for _, name in every_stage], messages=messages)
+        for message in messages:
+            enb.logger.verbose(f"enb run: {message}")
+    done = [dict(label=stage_label(name) or str(number), state="done", seconds=stage_times.get(name),
+                 name=stage_title(name), description=None, fraction=1.0) for number, name in stages]
+    box = _runbox.ReportsBox(project_dir, done, names)
+    box.start()
+    try:
+        results = enb.reports.build_reports(project_dir, manifest, names, on_event=box.event)
+    finally:
+        box.finish()
+    for result in results:
+        if not box.shown:  # the box that says it is shown from -v
+            enb.logger.message(f"enb run: report {result.name}: " + (", ".join(os.path.relpath(p, project_dir) for p in result.pdfs)
+                                                                  or result.status) + (" (up to date)" if result.status == "up to date" else ""))
+        for message in result.messages:
+            if not result.ok:
+                enb.logger.error(f"enb run: report {result.name}: {message}")
+            else:
+                enb.logger.debug(f"enb run: report {result.name}: {message}")
+    return all(result.ok for result in results)

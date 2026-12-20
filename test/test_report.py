@@ -46,6 +46,9 @@ def run_python(folder, *args, env=None):
                           env=dict(os.environ, PYTHONPATH=ENB_ROOT, NO_COLOR="1", **(env or {})), check=False)
 
 
+DEFAULTS = ("default_report", "default_slides")  # the generated documents, built when they are asked for
+
+
 def enb_report(folder, *args):
     return run_python(folder, "-m", "enb", "report", *args)
 
@@ -86,7 +89,7 @@ class ProjectTestCase(unittest.TestCase):
 
 class TestDefaultDocuments(ProjectTestCase):
     def test_report_and_slides_are_written_with_relative_references(self):
-        result = enb_report(self.folder, "--no-pdf")
+        result = enb_report(self.folder, "--no-pdf", *DEFAULTS)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr[-1500:])
         report = read(self.path("default_report", "report.tex"))
         slides = read(self.path("default_slides", "slides.tex"))
@@ -97,7 +100,7 @@ class TestDefaultDocuments(ProjectTestCase):
         pdfs = re.findall(r"\\includegraphics\[[^\]]*\]\{([^}]*)\}", report)
         self.assertEqual(2, len(pdfs), pdfs)
         for reference in pdfs:
-            self.assertTrue(reference.startswith("../../plots/"), reference)
+            self.assertTrue(reference.startswith("../../output/"), reference)
             self.assertTrue(os.path.isfile(os.path.normpath(self.path("default_report", reference))), reference)
         self.assertEqual(pdfs, re.findall(r"\\includegraphics\[[^\]]*\]\{([^}]*)\}", slides))
         self.assertFalse([n for n in os.listdir(self.path("default_report")) if n.endswith(".pdf")])
@@ -111,7 +114,7 @@ class TestDefaultDocuments(ProjectTestCase):
         self.assertIn("scenes 2, masks 2", report)
         self.assertIn(r"\subsection{halves}", report)
         self.assertIn(r"\begin{frame}{halves}", slides)
-        self.assertIn("Scatter('size', 'half')", slides)
+        self.assertIn("Half vs size, by kind", slides)
         # Slides: one figure per slide, no table, and no text but the title of the plot
         self.assertEqual(2, slides.count(r"\includegraphics"))
         self.assertNotIn(r"\input", slides)
@@ -129,19 +132,19 @@ class TestDefaultDocuments(ProjectTestCase):
         self.assertIn("default_report", result.stdout)  # the available ones are listed
 
     def test_running_again_refreshes_the_generated_files(self):
-        enb_report(self.folder, "--no-pdf")
+        enb_report(self.folder, "--no-pdf", *DEFAULTS)
         with open(self.path("default_slides", "slides.tex"), "a", encoding="utf-8") as file:
             file.write("% my edit\n")
-        enb_report(self.folder, "--no-pdf")
+        enb_report(self.folder, "--no-pdf", *DEFAULTS)
         self.assertNotIn("% my edit", read(self.path("default_slides", "slides.tex")))
 
     def test_without_the_marker_the_file_is_not_regenerated(self):
-        enb_report(self.folder, "--no-pdf")
+        enb_report(self.folder, "--no-pdf", *DEFAULTS)
         main = self.path("default_slides", "slides.tex")
         text = "\n".join(read(main).splitlines()[1:]).replace("Frankfurt", "Madrid") + "\n"
         with open(main, "w", encoding="utf-8") as file:
             file.write(text)
-        result = enb_report(self.folder, "--no-pdf")
+        result = enb_report(self.folder, "--no-pdf", *DEFAULTS)
         self.assertEqual(0, result.returncode, result.stdout)
         self.assertEqual(text, read(main))
         self.assertIn("not rewritten", result.stdout)
@@ -161,7 +164,7 @@ class TestDefaultDocuments(ProjectTestCase):
         result = run_python(self.folder, self.stage_name, env=env)
         self.assertIn("[?] no report or slides", result.stdout)
         self.assertIn("enb report", result.stdout)
-        enb_report(self.folder, "--no-pdf")
+        enb_report(self.folder, "--no-pdf", *DEFAULTS)
         result = run_python(self.folder, self.stage_name, env=env)
         self.assertIn("[ ] report/default_report/report.tex built (no PDF yet; run `enb report`)", result.stdout)
         self.assertIn("[ ] report/default_slides/slides.tex built (no PDF yet; run `enb report`)", result.stdout)
@@ -171,7 +174,7 @@ class TestDefaultDocuments(ProjectTestCase):
         result = run_python(self.folder, self.stage_name, env=env)
         self.assertIn("[x] report/default_report/report.tex built (up to date)", result.stdout)
         # a figure that is newer than the PDF makes the document old
-        for base, _, names in os.walk(os.path.join(self.folder, "plots")):
+        for base, _, names in os.walk(os.path.join(self.folder, "output")):
             for name in names:
                 if name.endswith(".pdf"):
                     os.utime(os.path.join(base, name), (4102444800, 4102444800))  # year 2100
@@ -181,7 +184,7 @@ class TestDefaultDocuments(ProjectTestCase):
 
     @unittest.skipUnless(HAS_LATEX, "LaTeX is not installed")
     def test_the_pdfs_are_built(self):
-        result = enb_report(self.folder)
+        result = enb_report(self.folder, *DEFAULTS)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr[-1500:])
         for name, main in (("default_report", "report"), ("default_slides", "slides")):
             pdf = self.path(name, main + ".pdf")
@@ -228,9 +231,9 @@ class TestUserDocuments(ProjectTestCase):
         self.assertIn("folder=mine", out)
         self.assertIn("datasets=[{'scenes': 2, 'masks': 2}]", out)
         self.assertEqual(2, out.count("figure="))
-        self.assertIn("figure=halves|../../plots/", out)
+        self.assertIn("figure=halves|../../output/", out)
         self.assertNotIn("|False", out)
-        self.assertEqual(2, out.count("table=../../analysis/"))
+        self.assertEqual(2, out.count("table=../../output/"))
         self.assertIn("data=T:4:", out)
         # Only the named folder is built: the defaults are not written
         self.assertFalse(os.path.exists(self.path("default_report")))
@@ -308,7 +311,7 @@ class TestScriptsAndTemplate(unittest.TestCase):
             # `script.py` is not a stage script: enb report finds the figures in the plots folder
             result = enb_report(tmp, "--no-pdf", "default_report")
             self.assertEqual(0, result.returncode, result.stdout + result.stderr[-1500:])
-            self.assertIn("found in the plots and analysis folders", result.stdout)
+            self.assertIn("found in the output folder", result.stdout)
             report = read(tmp, "report", "default_report", "report.tex")
             self.assertEqual(2, report.count(r"\includegraphics"))
             self.assertIn(r"T & 2 & ", report)  # the stored table is found in the persistence folder
@@ -347,7 +350,7 @@ class TestScriptsAndTemplate(unittest.TestCase):
         self.assertLess(result.stdout.index("report :"), result.stdout.index("Data and plugins"))  # an Experiments command
         card = enb_cli("report", "-h")
         self.assertEqual(0, card.returncode, card.stdout)
-        for expected in ("Syntax: enb report", "default_report", "--no-pdf", "Examples"):
+        for expected in ("Syntax: enb report", "new", "build", "kits", "Examples"):
             self.assertIn(expected, card.stdout)
 
 

@@ -305,11 +305,15 @@ def show_final() -> None:
         if not live_box_is_shown():
             return
         from enb._console import plan  # pylint: disable=import-outside-toplevel
+        if not enb._stages._failed[0] and plan.run_continues():  # pylint: disable=protected-access
+            return  # `enb run` goes on: the one box that ends the run is drawn by the last thing that it does
         stages = _finished(plan.stage_plan())
         # the stages are the summary of the experiment: the tables are below them only if a single stage was run
         single = sum(stage["state"] in ("done", "current") for stage in stages) == 1
         steps = [dict(step, fraction=1.0 if step["state"] == "done" else step.get("fraction"))
                  for step in enb._console.steps.steps()] if single else []
+        if not stages and not steps and not final_nodes():
+            return  # nothing to say (e.g. the process of `enb run` itself)
         enb._console.boxes.log_box(
             dict(kind="startup", settings=current_dict(), stages=stages, steps=steps, steps_title="Tables",
                  expanded=True, nodes=final_nodes(), project_path=plan.project_path()), enb.logger.level_verbose)

@@ -279,7 +279,7 @@ NAMES = {
     },
     "enb.reporting": {
         "enb._console.reporting": ("LogMessage ProgressSnapshot Reporter Reporters Status TableProgress _HostUse _NodesThread _Readings "
-            "_USAGE_CACHE_SECONDS _get_node_monitor_class _ray_node_root cpu_usage create_progress "
+            "_USAGE_CACHE_SECONDS _get_node_monitor_class cpu_usage create_progress "
             "default_reporters emit_log node_sample ram_reserved_fraction system_usage"),
     },
     "enb.sets": {

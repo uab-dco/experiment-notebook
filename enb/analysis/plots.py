@@ -31,6 +31,7 @@ import difflib
 import functools
 import inspect
 import os
+import re
 
 import enb
 from enb import _stages
@@ -313,6 +314,24 @@ class PlotSpec:
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}({', '.join(repr(c) for c in self.columns)})"
+
+    def display_title(self, column_to_properties: Mapping[str, enb.tables.ColumnProperties] | None = None) -> str:
+        """A title for people, made of the labels of the columns, such as `Psnr db vs factor, by cohort` (`y vs x` for two
+        columns, the grouping with `by` and the panels of `facet_by` with `per`). It is the title of the plot in the reports
+        when it has no `name`. The labels are those of the columns (the table's `ColumnProperties`, or the column name
+        without underscores), so well-chosen column names give good titles."""
+        label = lambda c: _title_label(column_to_properties, c)  # pylint: disable=unnecessary-lambda-assignment
+        columns = [label(c) for c in self.columns]
+        if len(columns) == 2:
+            title = f"{columns[1]} vs {_lower_first(columns[0])}"
+        else:
+            title = ", ".join(columns[:-1]) + (" and " if len(columns) > 1 else "") + (columns[-1] if columns else "")
+        group = _group_title(self.group_by, label)
+        if group:
+            title += f", by {group}"
+        if self.facet_by is not None:
+            title += f", per {_lower_first(label(self.facet_by))}"
+        return title
 
 
 class Scatter(PlotSpec):
@@ -641,6 +660,47 @@ class Grid(PlotSpec):
 
     def __repr__(self) -> str:
         return "Grid([" + ", ".join("[" + ", ".join(map(repr, row)) + "]" for row in self.rows) + "])"
+
+    def display_title(self, column_to_properties: Mapping[str, enb.tables.ColumnProperties] | None = None) -> str:
+        """The titles of the first cells of the grid, e.g. `Grid of 4 plots: Psnr vs bpp; Time`."""
+        titles = [cell.display_title(column_to_properties) for _, _, cell in self.cells()]
+        shown = "; ".join(titles[:2]) + ("; ..." if len(titles) > 2 else "")
+        return f"Grid of {len(titles)} plots: {shown}"
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Titles for people
+
+def _lower_first(text: str) -> str:
+    """`text` with a lowercase first letter, unless its first word is an acronym or a unit (`PSNR`, `KiB`, `Hz`: a word of
+    :data:`enb.tables.DISPLAY_WORDS`, or one with a capital letter after the first one)."""
+    first = re.split(r"[\s,;:()\[\]/-]", text, maxsplit=1)[0]
+    if len(text) > 1 and text[:2].isupper() or first in enb.tables.columns.DISPLAY_WORDS.values() or first[1:] != first[1:].lower():
+        return text
+    return text[:1].lower() + text[1:]
+
+
+def _title_label(column_to_properties: Mapping[str, enb.tables.ColumnProperties] | None, column: object) -> str:
+    """The label of a column for a title: that of its properties, or its name made readable."""
+    from enb.analysis.analyzers.base import _column_label  # pylint: disable=import-outside-toplevel
+    if not isinstance(column, str):
+        return str(column)
+    label = _column_label(column_to_properties, column)
+    return label or column
+
+
+def _group_title(group_by: object, label) -> str:
+    """The grouping of a plot as words (`cohort`, `kind and codec`, `family`); empty if there is no grouping."""
+    if group_by is None:
+        return ""
+    if isinstance(group_by, str):
+        return "task" if group_by == "task_label" else _lower_first(label(group_by))
+    if enb.analysis.is_family_grouping(group_by):
+        return "family"
+    if isinstance(group_by, (list, tuple)) and all(isinstance(g, str) for g in group_by):
+        names = [_lower_first(label(g)) for g in group_by]
+        return ", ".join(names[:-1]) + (" and " if len(names) > 1 else "") + names[-1]
+    return ""
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1191,7 +1251,7 @@ class Analysis:
     def report_plots(self) -> list[dict[str, Any]]:
         """What each plot writes, as the data that `enb report` needs (absolute paths, whether they exist or not): a
         list, in the order of `plots`, of dicts with the `title` of the plot (its name, or the plot itself), its
-        `analyzer`, `columns` (a text), `group_by`, `folder`, its `figures` (one dict per figure, with its `title` and
+        `name` (None if it has none), `plot_type` (the class of the plot, e.g. `Scatter`), `analyzer`, `columns` (a text), `group_by`, `folder`, its `figures` (one dict per figure, with its `title` and
         `pdf`) and its `tables` (dicts with their `title` and the `tex` of an analysis table)."""
 
         def column_text(column: object) -> str:
@@ -1199,10 +1259,12 @@ class Analysis:
 
         plots = []
         for (spec, outputs), paths in zip(self._planned_files(), self.figure_paths()):
-            title = spec.name or repr(spec)
+            title = spec.name or spec.display_title(getattr(self.experiment, "column_to_properties", None))
             cells = [cell for _, _, cell in spec.cells()] if isinstance(spec, Grid) else [spec]
             columns = [column_text(c) for cell in cells for c in cell.target_columns]
-            figures = [dict(title=title if len(paths) == 1 else f"{title}: {column}", pdf=pdf)
+            # `id` is what a reference picks one of the figures of the plot by (`stage:name/id`)
+            figures = [dict(title=title if len(paths) == 1 else f"{title}: {column}", pdf=pdf,
+                            id=re.sub(r"[^0-9a-z]+", "_", column.lower()).strip("_") if len(paths) > 1 else "")
                        for column, pdf in zip(columns, paths)]
             tables = []
             analysis_dir = spec.options.get("output_analysis_dir") or options.analysis_dir
@@ -1212,15 +1274,21 @@ class Analysis:
                              for stem, cell in zip(self._cell_stems(spec), cells)]
                 else:
                     stems = [(output.stem, spec) for output in outputs]
-                for stem, cell in stems:
+                # What each table shows: the columns of its cell (a grid) or the column of its figure (several columns)
+                shown = [", ".join(column_text(c) for c in cell.target_columns) for cell in cells] if isinstance(spec, Grid) \
+                    else columns
+                for number, (stem, cell) in enumerate(stems):
                     # Pictures have no table; line plots only a csv; facets write one table per panel, in folders
                     if isinstance(cell, Image) or isinstance(cell, Line) and len(cell.columns) == 2 \
                             or cell.facet_by is not None:
                         continue
-                    tables.append(dict(title=f"{title} (table)", tex=os.path.join(
-                        os.path.abspath(analysis_dir), f"{stem}.tex")))
+                    column = shown[number] if number < len(shown) else ""
+                    several = len(stems) > 1 and bool(column)
+                    tables.append(dict(title=f"{title}: {column} (table)" if several else f"{title} (table)", tex=os.path.join(
+                        os.path.abspath(analysis_dir), f"{stem}.tex"),
+                        id=re.sub(r"[^0-9a-z]+", "_", column.lower()).strip("_") if several else ""))
             group_by = spec.group_by if isinstance(spec.group_by, str) else ", ".join(spec.group_columns()) or None
-            plots.append(dict(title=title, analyzer=spec.analyzer_name or type(spec).__name__,
+            plots.append(dict(title=title, name=spec.name, plot_type=type(spec).__name__, analyzer=spec.analyzer_name or type(spec).__name__,
                               columns=", ".join(columns), group_by=group_by, folder=None, figures=figures,
                               tables=tables))
         return plots

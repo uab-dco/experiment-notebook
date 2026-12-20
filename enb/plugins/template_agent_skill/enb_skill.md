@@ -26,9 +26,10 @@ my_experiment/
     dependencies.txt   extra pip packages for `enb run` (optional)
     enb.ini            project options (optional; `enb install enb.ini .`)
     datasets/          inputs (symbolic links to the originals are fine)
-    persistence/       written by enb: <Table>.parquet/ per table. Never edit, move or delete it by hand
-    plots/<script>/    figures of each script (png and pdf), named after what they show
-    analysis/<script>/ csv and tex tables of each script
+    output/            written by enb (a project that already has persistence/, plots/ or analysis/ keeps those instead):
+      persistence/     <Table>.parquet/ per table. Never edit, move or delete it by hand
+      <script>/        figures of each script (png and pdf), named after what they show, and their csv and tex tables
+    report/<name>/     reports, slides and papers (`enb report`)
 ```
 
 - A stage is `s<number>_<name>.py`. The first line of its module docstring is a one-line description of what it does
@@ -108,8 +109,8 @@ class DeflateExperiment(enb.Experiment):
 - `enb.analysis.Image("column")` shows a picture: an image path or an array [x, y(, z)] of the first row (of `where=`).
 - `enb.analysis.Grid([[a, b], [c, d]])` draws those plots in one figure (one legend, shared labels and axes); it takes
   only `name=`, `x_label=` and `y_label=`, and each cell keeps its own `where=` etc.
-- File names are automatic and never overwrite each other: `plots/<script>/<kind>_<y>_vs_<x>[_by_<group>].pdf` (and
-  `analysis/<script>/` with the same name); what differs is added only to plots that would collide. Set `name=` for the
+- File names are automatic and never overwrite each other: `output/<script>/<kind>_<y>_vs_<x>[_by_<group>].pdf` (and
+  the `.csv` and `.tex` of its table next to it); what differs is added only to plots that would collide. Set `name=` for the
   figures that a document includes. `enb check` lists the files.
 - `analysis.transform("name", fn)` registers a DataFrame -> DataFrame function; plots select it with
   `transform="name"` (or a list of names). `enb.Analysis(experiment, style="ieee")` sets the style of every plot;
@@ -152,8 +153,12 @@ class DeflateExperiment(enb.Experiment):
   its rows are already stored and which columns are still to compute, and unknown plot options or columns are errors
   (also raised when `analysis.plot(...)` is called). Run it first; it computes nothing.
 - `enb report`: builds `report/default_report/report.tex` and `report/default_slides/slides.tex` (one figure per slide)
-  from the figures and tables of the plots, by relative path, and compiles them to PDF if LaTeX is installed. Own
-  documents go in `report/<name>/` (a `.tex` and/or a `build.py` with `build(context)`): `enb report <name>`.
+  from the figures and tables of the plots, by relative path, and compiles them to PDF (LaTeX of the machine, or a shared
+  container). Own documents go in `report/<name>/`: `enb report kits` lists the templates (reports, slides, papers; LaTeX
+  or Markdown), `enb report new <kit> <name>` starts one and `enb report <name>` builds it. Inside them choose plots by
+  key, never by path: `enb report list` prints the keys (`<stage>:<name>`), used as `\enbfigure{perf:ratio}`,
+  `\enbtable{perf:ratio}`, `\enbgallery{perf:*}` after `\input{_generated/enbplots}` in LaTeX or `{{figure perf:ratio}}`
+  in Markdown; `enb report check` verifies them. Never edit `report/<name>/_generated/`.
 - `python3 s1_compress.py -q -v`: pilot on the first file(s); `-qq`... for more. Then the full run without `-q`.
 - `enb run -v`: every stage, in order, in a container (podman or docker). `enb run 1`, `enb run 1.5`,
   `enb run 0-2`, `enb run s1_compress.py` select stages. Options of `enb run` (`--dry-run`, `--engine`,

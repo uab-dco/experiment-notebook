@@ -198,9 +198,18 @@ def command_screen(parser: argparse.ArgumentParser, console: rich.console.Consol
         subs = [(name, first_sentence(summary)) for name, _, summary in subcommands(parser)]
         title, _ = syntax_title(parser.prog, parser)
         console.print()
-        print_box(console, title, rows_table(["Subcommands"] + subs))
+        body = []
+        if parser.description:
+            body += [rich.text.Text(parser.description.strip(), style=STYLE_TEXT), rich.text.Text("")]
+        body.append(rows_table(["Commands"] + subs))
+        print_box(console, title, rich.console.Group(*body))
         console.print(rich.text.Text(f"Use `{parser.prog} <command> -h` for the details of a command.",
                                      style=STYLE_LABEL))
+        examples = getattr(parser, "enb_examples", None)
+        if examples:
+            print_box(console, f"[{STYLE_ACCENT}]Examples[/]", rows_table(
+                [(command, description, STYLE_COMMAND) for command, description in examples], separator="#",
+                justify="left"))
         return
     title, _ = syntax_title(parser.prog, parser)
     sections = getattr(parser, "enb_sections", None) or derived_sections(parser)

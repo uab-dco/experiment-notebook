@@ -8,14 +8,23 @@ Reports and slides: ``enb report``
 An experiment ends in figures and tables: the PDF files of the plots and the ``.tex`` tables of the analyses.
 ``enb report`` collects them into a LaTeX report and a set of slides, so that the first version of a document
 costs one command, and re-running the experiment and ``enb report`` refreshes it. The files are referenced by relative
-path (``../../plots/...``), never copied.
+path (``../../output/...``), never copied.
 
 .. code-block:: bash
 
-    enb report                   # report/default_report/report.pdf and report/default_slides/slides.pdf
-    enb report default_slides    # only the slides
-    enb report --no-pdf          # write the .tex files, do not compile them
-    enb report my_talk           # your own report/my_talk/ (see below)
+    enb init                              # a project to complete: stages, report/results (LaTeX) and report/slides (Beamer)
+    enb report                            # the reports of the project (report/<name>/) and the commands
+    enb report new report-latex results   # create report/results/, from a template; any name you like
+    enb report new slides-beamer talk     # report/talk/, slides
+    enb report build                      # build every report (or: enb report build results talk)
+    enb report results                    # short for `enb report build results`
+    enb report list                       # the keys that your documents use to choose plots
+    enb report check                      # verify those references without building
+    enb report kits                       # the templates
+
+The documents are folders ``report/<name>/``, as many as you want. Nothing is built where there is no such folder, and ``enb run``
+builds them when the stages end (see below). ``enb init [dir]`` starts a project with two stages and two documents whose
+TODO marks you complete; it never overwrites a file that exists.
 
 The same from a script, after the plots were drawn:
 
@@ -26,11 +35,15 @@ The same from a script, after the plots were drawn:
 
 ``enb report`` runs the stage scripts (``s<x.y>_*.py``) in check mode, like ``enb check``: nothing is computed, but
 each script tells which plots it declares, where they write their files and which tables it persists. The report
-lists only the files that exist: run the experiment first. If no stage script declares a plot, the PDF files of the
-``plots/`` folder and the ``.tex`` files of ``analysis/`` are used.
+lists only the files that exist: run the experiment first. If no stage script declares a plot, the PDF and ``.tex`` files found
+in ``output/`` (or in ``plots/`` and ``analysis/``, in a project with the former folders) are used.
 
-The default documents
----------------------
+The generated default documents
+-------------------------------
+
+These two are only built when you ask for them by name (``enb report build default_report default_slides``): they are written from
+what the experiment produced, with no choice of plots. The kits below are the way to have documents of your own.
+
 
 ``report/default_report/report.tex``
     A technical report: a title block with the name of the project (its folder) and the date, an overview (the
@@ -86,10 +99,129 @@ return the text of the default files, if you want to start from them.
 ``enb check`` lists the documents of ``report/<name>/``, ``report/*.tex`` and ``slides/*.tex`` in its checklist, and
 suggests ``enb report`` when the default ones are missing or their PDF is older than the figures.
 
+Choosing plots by reference
+---------------------------
+
+Every plot has a short **key**, ``<stage>:<name>``: the stage script that declares it (``s2_performance.py`` is
+``performance``; ``2`` or ``s2`` work too) and the ``name=`` of the plot, or its kind and columns if it has none
+(``scatter_bpp_vs_ratio``). ``enb report list`` prints them, with how many of their figures and tables exist; give it a
+reference to filter them (``enb report list 'perf:*'``).
+
+A *reference* is what you type in your documents: ``performance:ratio_vs_time``, ``perf:ratio`` (a unique prefix of the
+stage and of the name), ``perf:*`` or ``*:ratio*`` (globs), with optional filters ``perf:ratio[group=codec]``. A name that
+is ambiguous is an error that lists the candidates; a name with a ``*`` chooses all that match. When no key matches, the
+name of the figure file works too (``perf:scatter_ratio_vs_bpp`` for ``output/s2_performance/scatter_ratio_vs_bpp.pdf``: the
+file of a plot without ``name=`` has the columns as *y vs x*, its key in the order that you gave them).
+
+Two plots of a stage with the same kind and columns and no ``name=`` get the keys ``..._vs_ratio`` and ``..._vs_ratio_2`` in
+the order in which the script declares them, so moving them in the script changes what a reference shows: ``enb report list``
+marks those plots and ``enb report check`` warns about the references to them. Give them a ``name=``.
+
+Two more parts of a reference pick among things that look alike:
+
+- **The type of the plot.** When the same data is drawn in several ways (a ``Scatter`` and a ``Line`` of the same columns, without
+  names), ``perf:*bpp_vs_ratio[type=line]`` chooses by the class of the plot (``type`` also accepts a part of it, in any case). Giving
+  the plots a ``name=`` is the clean way: the key is then yours and does not depend on the type.
+- **One figure of a plot.** A plot that draws several figures (one per column) has *variants*, which ``enb report list`` shows. Write
+  ``perf:speeds/bpp_vs_time`` to take that one: after ``/`` goes its column (``bpp_vs_time``), the start of it if unique
+  (``bpp_vs_t``) or its position (``2``). The same goes for its tables, ``perf:speeds/2@table``. A variant on a plot with a
+  single figure, or one that matches none or several, is an error that lists the variants.
+
+In LaTeX, a document in ``report/<name>/`` loads the macros that enb writes in ``report/<name>/_generated/`` (a folder
+that enb owns and rewrites in each build; the files of your document are never touched):
+
+.. code-block:: latex
+
+    \input{_generated/enbplots}
+    \begin{document}
+    \enboverview                                      % project, date, datasets
+    \enbfigure[width=0.8\linewidth]{perf:ratio}        % the image only (an \includegraphics)
+    \enbfigure[caption={\enbtitle}]{perf:ratio}        % a figure float; \enbtitle is the title of the plot
+    \enbtable{perf:ratio}                             % the table of the analysis, centered, no float
+    \enbtable[caption={Ratios}]{perf:ratio}           % a table float with that caption above it
+    \enbplot{perf:ratio}  \enbtabular{perf:ratio}      % the bare image or table, for your own environment
+    \enbgallery{perf:*}                               % all the figures that match
+    \enbframes{*}                                     % Beamer: one frame per figure
+
+``\enbfigure`` and ``\enbtable`` are only the image and the table, unless ``caption={text}`` is among their options (in braces): then they are
+a ``figure`` or ``table`` float and set the labels ``fig:<key>`` and ``tab:<key>`` with ``-`` for the ``:`` (``\ref{fig:performance-ratio_vs_time}``);
+the figures of a plot that has several get ``fig:<key>-<variant>``. The caption of a table goes above it, and a table wider
+than the line is made smaller to fit. The macro says what is taken, so ``@table`` or ``@figure`` are not needed there (one that
+contradicts the macro is an error).
+
+If the document is in a subfolder (e.g. ``tex/``), define ``\newcommand{\enbroot}{../../..}`` (the path from the document to
+the project) before the ``\input``. In Markdown the same are ``{{plot ref}}``, ``{{figure ref}}``, ``{{table ref}}``,
+``{{gallery ref}}``, ``{{frames ref}}``, ``{{overview}}`` and ``{{datasets}}``. ``enb report check`` verifies every reference
+of every report (file and line) without building anything, and a wrong reference stops the build of that report.
+
+Kits: start from a styled template
+----------------------------------
+
+.. code-block:: bash
+
+    enb report kits                               # the templates: kind, format, where from
+    enb report new report-md summary --title "Results" --authors "A. Author"
+    enb report summary                            # builds report/summary/ (PDF, and a single HTML page for Markdown)
+
+A *kit* is a template folder with a ``kit.ini`` (``kind`` report, slides or paper; ``format`` latex or markdown; the file to
+build, or the pandoc commands, or the ``build`` command of a template that has its own build system). The kits of enb are
+generic and carry no logo and **no mention of enb** in the documents that they produce: ``report-latex``, ``report-md``,
+``slides-beamer``, ``slides-md`` and the paper kits ``paper-ieee``, ``paper-ieee-conf``, ``paper-acm`` and
+``paper-elsevier``. Everything about the look (title, authors, theme) is in one small ``style`` file or in the header of
+the Markdown. Your own kits are folders ``report_kits/<name>/`` in the user configuration folder of enb (``~/.config/enb`` on Linux),
+for instance your institution's templates with their logos; they hide a kit of enb of the same name. ``enb report new
+/path/to/folder <name>`` uses any template folder as a kit. ``report/<name>/report.ini`` remembers which kit it came from and
+how to build it.
+
+A LaTeX report you can move (Overleaf)
+--------------------------------------
+
+The folder ``report/<name>/`` of a LaTeX report (the kits for papers of IEEE, ACM and Elsevier, and your own) is
+self-contained. When it builds, enb copies the plots and tables that your references choose into
+``report/<name>/_generated/files/`` and writes ``_generated/enbplots.tex`` so that it includes them from there. The folder
+then compiles with any TeX distribution and without enb installed: drag it into Overleaf (*New Project*, *Upload Project*,
+after zipping it) or keep it synchronized with Overleaf (its Git integration or Dropbox sync) and share it with coauthors.
+
+It works both ways. enb only rewrites ``_generated/``: your sources (``main.tex``, ``sections/``, ``references.bib``, ...) are
+yours, so what you or your coauthors change in Overleaf can be brought back into the folder and you keep working with it.
+After running the experiment again, ``enb report <name>`` refreshes the copies of the figures and tables, and that is what you
+synchronize. Do not edit ``_generated/``; keep it in Git (it has the figures), and ignore what LaTeX writes (``enb report new``
+adds a ``.gitignore`` for that). Markdown reports are not meant for Overleaf.
+
+Where LaTeX and pandoc run
+--------------------------
+
+By default the programs of the machine are used if they are installed. Otherwise (or with ``enb report --container``) the
+documents are built in a container: one image ``enb-docs:<hash>``, shared by all the projects of the machine, with LaTeX
+(including the classes of the publishers), latexmk, pandoc and poppler. The first use builds it (a few minutes, once per
+machine); its definition is in ``<user configuration folder>/docs/`` and the image is in the local storage of podman or
+docker, so nothing about it is in a project. ``enb report docs`` shows its state, ``enb report docs build`` builds it now and
+``enb report docs remove`` removes it. ``enb report --host`` never uses the container.
+
 Limitations
 -----------
 
+- The titles and the names of the files may have any character that LaTeX can write, but pdfLaTeX does not know every Unicode
+  letter (e.g. Greek ones in the name of the project folder, which is the default title): the error of LaTeX names the character.
+  ``{`` and ``}`` in the name of a figure file are not supported by the default documents.
+- In the HTML page of a Markdown report the tables of the plots, which are LaTeX, are left out.
 - The ``.tex`` tables of ``enb.analysis.JointTable`` plots are not a single ``tabular`` and are left out of the report (their figure
   is included). The tables of the panels of a ``facet_by`` plot are not listed.
 - ``enb report`` learns the plots from the stage scripts, up to the first computation of a table (as ``enb check``
   does): a plot declared after it is not seen, unless no script declares any (then the folders are scanned).
+
+
+Reports in ``enb run``
+----------------------
+
+When the last stage of ``enb run`` ends, the reports of the project are built: every folder of ``report/`` (the
+``report_dir`` option) that exists, in parallel, and **only those whose inputs changed** since their last build. Their inputs are
+the files of their folder (not ``_generated/``, not what LaTeX leaves), the figures and tables that their references choose and,
+for the default documents and the folders with a ``build.py``, all the plots and the stored tables. The last build is remembered
+in ``report/<name>/.enb-built``; if you delete the PDF, the report is built again.
+
+The box of ``enb run`` shows them under the stages, which are all done: a row for each report, with a bar that is estimated from
+the time that its last build took, and, when it ends, the path of the file that it rendered (``up to date`` for those that
+were skipped). A report that fails does not stop the others (its row says ``FAILED`` and the error is logged), and ``enb run``
+ends with status 1. ``run_reports = False`` in an ``enb.ini`` turns this off: ``enb report`` still builds them.
+A project with no folders in ``report/`` has nothing to build (``enb report new <kit> <name>`` makes one).

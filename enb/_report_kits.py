@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Kits: the templates that `enb report new <kit> <name>` copies into `report/<name>/` of a project.
+
+A kit is a folder with a `kit.ini` (section `[kit]`: `kind` = report, slides or paper; `format` = latex or markdown;
+`description`; `main`, the file that is compiled; for Markdown, the pandoc commands `pdf` and `html`, with `{src}` and `{stem}`;
+or, for a template that comes with its own build system (e.g. a `buildDoc.sh`), the command `build` that is run in the folder of the
+report and the glob `output` of the PDFs that it writes)
+and the files of the template. Text files may have `@@title@@`, `@@subtitle@@`, `@@authors@@`, `@@date@@` and `@@name@@`,
+which are replaced when the kit is copied (the values are written escaped for the format). Nothing in a kit mentions enb in
+the documents that it produces: the title block and the style are yours.
+
+Kits come from, in this order of priority:
+
+1. a folder that you give (`enb report new /path/to/template mytalk`): a `kit.ini` is optional there (the main file is the
+   only `.tex` with a `\\documentclass`, or the only `.md`);
+2. your own kits, the folders `<user config dir>/report_kits/<name>/` (e.g. `~/.config/enb/report_kits/`): your institution's
+   templates, with logos, are kept there, outside any project and any repository;
+3. the kits that ship with enb (`enb/report_kits/`).
+
+After copying, `report/<name>/report.ini` says which kit it came from, its kind and format and the file to compile, so that
+`enb report <name>` builds it (see :mod:`enb.reports`).
+"""
+
+from __future__ import annotations
+
+__author__ = "Miguel Hernández-Cabronero"
+__since__ = "2026/12/19"
+
+import configparser
+import dataclasses
+import datetime
+import os
+import shutil
+import re
+
+import enb
+from enb._report_refs import latex_escape
+
+#: Folder of the kits that ship with enb
+BUNDLED_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "report_kits")
+KIT_FILE, REPORT_FILE = "kit.ini", "report.ini"
+KINDS, FORMATS = ("report", "slides", "paper"), ("latex", "markdown")
+_TEXT_EXTENSIONS = (".tex", ".md", ".sty", ".cls", ".bib", ".txt", ".css", ".latex", ".ini", ".yaml", ".yml", ".html")
+
+
+def user_kits_folder() -> str:
+    """The folder of the kits of the user (it may not exist)."""
+    return os.path.join(enb.user_config_dir, "report_kits")
+
+
+@dataclasses.dataclass
+class Kit:
+    """A template of a report: `name`, `folder`, `kind`, `format`, `description`, the `main` file and, for Markdown kits, the
+    pandoc commands of each output (`outputs`: extension -> command). `source` is where it comes from."""
+    name: str
+    folder: str
+    kind: str = "report"
+    format: str = "latex"
+    description: str = ""
+    main: str = ""
+    outputs: dict = dataclasses.field(default_factory=dict)
+    source: str = "enb"
+    build: str = ""
+    output: str = ""
+
+
+def _infer_main(folder: str) -> tuple[str, str]:
+    """`(main, format)` of a template folder without `kit.ini`: its only document."""
+    documents = []
+    for entry in sorted(os.listdir(folder)):
+        path = os.path.join(folder, entry)
+        if entry.endswith(".tex") and os.path.isfile(path):
+            with open(path, encoding="utf-8", errors="replace") as file:
+                if "\\documentclass" in file.read(20000):
+                    documents.append((entry, "latex"))
+        elif entry.endswith(".md") and os.path.isfile(path):
+            documents.append((entry, "markdown"))
+    if len(documents) != 1:
+        raise ValueError(f"{folder} has no kit.ini and {len(documents)} documents: add a kit.ini with the `main` file")
+    return documents[0]
+
+
+def load_kit(folder: str, name: str | None = None, source: str = "enb") -> Kit:
+    """The kit in `folder` (its `kit.ini` if it has one)."""
+    folder = os.path.abspath(folder)
+    name = name or os.path.basename(folder)
+    parser = configparser.ConfigParser(interpolation=None)
+    ini_path = os.path.join(folder, KIT_FILE)
+    if os.path.isfile(ini_path):
+        parser.read(ini_path, encoding="utf-8")
+    section = parser["kit"] if parser.has_section("kit") else {}
+    main, fmt = section.get("main", ""), section.get("format", "")
+    if not main or not fmt:
+        inferred_main, inferred_format = _infer_main(folder)
+        main, fmt = main or inferred_main, fmt or inferred_format
+    kit = Kit(name=name, folder=folder, kind=section.get("kind", "report"), format=fmt,
+              description=section.get("description", ""), main=main, source=source,
+              outputs={ext: section[ext] for ext in ("pdf", "html") if section.get(ext)},
+              build=section.get("build", ""), output=section.get("output", ""))
+    if kit.kind not in KINDS or kit.format not in FORMATS:
+        raise ValueError(f"{ini_path}: kind must be one of {', '.join(KINDS)} and format one of {', '.join(FORMATS)}")
+    if not os.path.isfile(os.path.join(folder, kit.main)):
+        raise ValueError(f"the main file {kit.main!r} of the kit {name!r} is not in {folder}")
+    return kit
+
+
+def list_kits() -> list[Kit]:
+    """The kits of the user and those of enb (a kit of the user hides one of enb with the same name), sorted by name."""
+    kits = {}
+    for source, base in (("enb", BUNDLED_FOLDER), ("user", user_kits_folder())):
+        if not os.path.isdir(base):
+            continue
+        for entry in sorted(os.listdir(base)):
+            folder = os.path.join(base, entry)
+            if os.path.isdir(folder) and not entry.startswith((".", "_")):
+                try:
+                    kits[entry] = load_kit(folder, entry, source)
+                except ValueError as error:
+                    enb.logger.debug(f"Skipping the report kit {folder}: {error}")
+    return [kits[name] for name in sorted(kits)]
+
+
+def find_kit(name_or_path: str) -> Kit:
+    """The kit with that name, or the template in that folder. ValueError (listing the kits) if there is none."""
+    if os.path.isdir(os.path.expanduser(name_or_path)) and (os.sep in name_or_path or name_or_path.startswith(".")
+                                                              or name_or_path.startswith("~")):
+        return load_kit(os.path.expanduser(name_or_path), source="folder")
+    for kit in list_kits():
+        if kit.name == name_or_path:
+            return kit
+    raise ValueError(f"there is no report kit {name_or_path!r}; the kits are: "
+                     f"{', '.join(k.name for k in list_kits()) or 'none'} (or give the folder of a template)")
+
+
+def kit_lines() -> list[str]:
+    """The lines of `enb report kits`: name, kind, format, where it comes from and what it is."""
+    kits = list_kits()
+    width = max((len(k.name) for k in kits), default=0)
+    return [f"{k.name:<{width}}  {k.kind:<6} {k.format:<8} {k.source:<5} {k.description}" for k in kits]
+
+
+def _substitute(text: str, values: dict, fmt: str) -> str:
+    def value(match: re.Match) -> str:
+        raw = values.get(match.group(1))
+        if raw is None:
+            return match.group(0)
+        return latex_escape(raw) if fmt == "latex" else str(raw).replace("\\", "\\\\").replace('"', '\\"')
+    return re.sub(r"@@(\w+)@@", value, text)
+
+
+def new_report(kit: Kit, name: str, project_root: str, title: str | None = None, subtitle: str = "",
+               authors: str = "Author", date: str | None = None) -> str:
+    """Copy `kit` to `<project_root>/report/<name>/` (which must not exist), replace the `@@...@@` values, drop `kit.ini` and
+    write `report.ini`. Return the folder."""
+    from enb import reports  # pylint: disable=import-outside-toplevel
+    name = reports.normalize_name(name)
+    folder = os.path.join(reports.report_root(project_root), name)
+    if os.path.exists(folder):
+        raise ValueError(f"{os.path.relpath(folder)} already exists: choose another name or remove it")
+    values = dict(title=title or os.path.basename(os.path.abspath(project_root)), subtitle=subtitle, authors=authors,
+                  date=date or datetime.date.today().isoformat(), name=name)
+    shutil.copytree(kit.folder, folder, ignore=shutil.ignore_patterns(KIT_FILE, "__pycache__", ".*"))
+    if kit.format == "latex":
+        with open(os.path.join(folder, ".gitignore"), "w", encoding="utf-8") as file:
+            file.write("# What LaTeX writes when it compiles; _generated/ is kept: it has the figures, so the folder compiles anywhere\n"
+                       + "".join(f"*{extension}\n" for extension in (".aux", ".log", ".out", ".toc", ".bbl", ".blg", ".bcf",
+                                                                    ".run.xml", ".fls", ".fdb_latexmk", ".synctex.gz", ".nav",
+                                                                    ".snm", ".vrb")))
+    for base, _, files in os.walk(folder):
+        for file_name in files:
+            path = os.path.join(base, file_name)
+            if file_name.endswith(_TEXT_EXTENSIONS):
+                try:
+                    with open(path, encoding="utf-8") as file:
+                        text = file.read()
+                except UnicodeDecodeError:
+                    continue  # not UTF-8 (e.g., an old class or bibliography style): copied as it is
+                new_text = _substitute(text, values, kit.format)
+                if new_text != text:
+                    with open(path, "w", encoding="utf-8") as file:
+                        file.write(new_text)
+    parser = configparser.ConfigParser(interpolation=None)
+    parser["report"] = dict(kit=kit.name, kind=kit.kind, format=kit.format, main=kit.main,
+                            **{ext: command for ext, command in kit.outputs.items()},
+                            **({"build": kit.build, "output": kit.output} if kit.build else {}))
+    with open(os.path.join(folder, REPORT_FILE), "w", encoding="utf-8") as file:
+        file.write("# Written by `enb report new`: how enb builds this report (`enb report <name>`). Yours to edit.\n")
+        parser.write(file)
+    return folder
+
+
+def read_report_ini(folder: str) -> dict | None:
+    """The `[report]` section of `report.ini` in a report folder (kind, format, main, pdf, html...), or None."""
+    path = os.path.join(folder, REPORT_FILE)
+    if not os.path.isfile(path):
+        return None
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.read(path, encoding="utf-8")
+    return dict(parser["report"]) if parser.has_section("report") else None

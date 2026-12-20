@@ -108,7 +108,7 @@ class TestExitHooks(WithDataset):
                 """))
         result = run_python(self.folder, "-m", "unittest", "test_fixture")
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
-        self.assertEqual([], glob.glob(os.path.join(self.folder, "plots", "**", "*.png"), recursive=True))
+        self.assertEqual([], glob.glob(os.path.join(self.folder, "output", "**", "*.png"), recursive=True))
 
     def test_a_table_computed_at_exit_leaves_no_lock_behind(self):
         result = run_python(self.folder, "script.py", text=TABLE + """
@@ -116,9 +116,9 @@ analysis = enb.Analysis(table)
 analysis.plot(enb.analysis.Histogram("size"))
 """)
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
-        self.assertTrue(glob.glob(os.path.join(self.folder, "plots", "**", "*.png"), recursive=True))
-        self.assertTrue(glob.glob(os.path.join(self.folder, "persistence", "T.parquet", "*.parquet")))
-        self.assertEqual([], glob.glob(os.path.join(self.folder, "persistence", "**", "*.lock"), recursive=True))
+        self.assertTrue(glob.glob(os.path.join(self.folder, "output", "**", "*.png"), recursive=True))
+        self.assertTrue(glob.glob(os.path.join(self.folder, "output", "persistence", "T.parquet", "*.parquet")))
+        self.assertEqual([], glob.glob(os.path.join(self.folder, "output", "persistence", "**", "*.lock"), recursive=True))
 
 
 class TestDeclaration(unittest.TestCase):
@@ -173,7 +173,7 @@ class TestJointTable(unittest.TestCase):
                 analysis.plot(enb.analysis.JointTable("codec", "corpus", "bpp"))
                 """)
             self.assertEqual(0, result.returncode, result.stderr[-2000:])
-            paths = glob.glob(os.path.join(folder, "analysis", "**", "*.tex"), recursive=True)
+            paths = glob.glob(os.path.join(folder, "output", "**", "*.tex"), recursive=True)
             self.assertEqual(1, len(paths))
             with open(paths[0], encoding="utf-8") as file:
                 text = file.read()

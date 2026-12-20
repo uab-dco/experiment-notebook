@@ -9,7 +9,8 @@ the tables (`.tex`) that the declared plots wrote, the persisted tables and the 
 - `report/default_slides/slides.tex`: slides with one figure per slide and the name of its plot as the only text.
 
 The figures and tables are referenced by relative path, never copied, so running the experiment again and then
-`enb report` refreshes them. These two files start with a line that says that they are regenerated: delete it, or copy
+`enb report` refreshes them (the reports of yours that choose plots by reference get copies instead, see
+:mod:`enb._report_refs`, so that their folder can be moved). These two files start with a line that says that they are regenerated: delete it, or copy
 the folder to another name, to write them by hand. Any other folder `report/<name>/` is yours: `enb report <name>`
 never writes in it except through its optional `build.py`, which defines ``build(context)`` and receives a
 :class:`ReportContext` (the figures, the tables, the settings and the output folder) to write whatever it wants.
@@ -29,6 +30,8 @@ import glob
 import importlib.util
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -36,14 +39,22 @@ import tempfile
 import traceback
 
 import enb
+from enb import _docs_image, _report_keys, _report_kits, _report_refs
 from enb.config import options
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
     from typing import Any
 
 #: Name of the folder of a project that holds the reports (one folder per report)
 REPORT_FOLDER = "report"
+
+
+def report_root(project_root: str) -> str:
+    """The folder with the reports of the project: the `report_dir` option (relative to the project), `report/` by default."""
+    return os.path.join(project_root, options.report_dir or REPORT_FOLDER)
+
+
 #: Default documents: the name of their folder in `report/`, their main file and which generator writes it
 DEFAULT_REPORT, DEFAULT_SLIDES = "default_report", "default_slides"
 DEFAULT_MAIN_FILES = {DEFAULT_REPORT: "report.tex", DEFAULT_SLIDES: "slides.tex"}
@@ -82,13 +93,17 @@ class ReportTable:
 @dataclasses.dataclass
 class ReportPlot:
     """A plot of the experiment: its `title` (its name, if it has one), the `analyzer` that draws it, its `columns`,
-    its `group_by` column(s) and the `figures` and `tables` that it wrote."""
+    its `group_by` column(s), the `figures` and `tables` that it wrote, its `key` (`<stage>:<name>`, the short text that
+    chooses it, see :mod:`enb._report_keys`), the `stage` that declares it and its `name`, if it has one."""
     title: str
     analyzer: str | None
     columns: str
     group_by: str | None
     figures: list
     tables: list
+    key: str = ""
+    stage: str | None = None
+    name: str | None = None
 
 
 class ReportContext:
@@ -130,9 +145,17 @@ class ReportContext:
                     self.missing += 1
             if figures or tables:
                 self.plots.append(ReportPlot(plot["title"], plot.get("analyzer"), plot.get("columns", ""),
-                                             plot.get("group_by"), figures, tables))
+                                             plot.get("group_by"), figures, tables, key=plot.get("key", ""),
+                                             stage=plot.get("stage"), name=plot.get("name")))
+        self._manifest_plots = list(manifest.get("plots") or [])
         self.figures = [f for plot in self.plots for f in plot.figures]
         self.tables = [t for plot in self.plots for t in plot.tables]
+
+    def find(self, reference: str) -> list[ReportPlot]:
+        """The :class:`ReportPlot` chosen by a reference such as `performance:ratio`, `perf:*` or `perf:ratio[group=codec]`
+        (see :mod:`enb._report_keys`); :class:`enb._report_keys.ReferenceError` if none or several (for a name without `*`)."""
+        keys = {p["key"] for p in _report_keys.resolve(reference, self._manifest_plots)}
+        return [plot for plot in self.plots if plot.key in keys]
 
     def relpath(self, path: str) -> str:
         """`path` relative to the output folder of the report (with `/`, also on Windows)."""
@@ -192,7 +215,7 @@ def _persisted_tables(project_root: str) -> list[dict[str, Any]]:
     """The tables stored in the persistence folders of the project, as dicts with `name`, `rows` and `columns`."""
     import enb.tables._storage  # pylint: disable=import-outside-toplevel
     found = []
-    folders = [f for base in _scan_dirs(project_root, "persistence", options.persistence_dir)
+    folders = [f for base in _scan_dirs(project_root, ("output/persistence", "persistence"), options.persistence_dir)
                for f in sorted(glob.glob(os.path.join(base, "**", "*.parquet"), recursive=True)) if os.path.isdir(f)]
     for folder in folders:
         try:
@@ -206,23 +229,26 @@ def _persisted_tables(project_root: str) -> list[dict[str, Any]]:
     return found
 
 
-def _scan_dirs(project_root: str, conventional: str, configured: str | None) -> list[str]:
-    """The existing folders where outputs are looked for on disk: `<project>/<conventional>` and the configured one
-    (the options of `enb report` do not know what the stage scripts use, e.g., their default is per script)."""
+def _scan_dirs(project_root: str, conventional: str | tuple[str, ...], configured: str | None) -> list[str]:
+    """The existing folders where outputs are looked for on disk: `<project>/<conventional>` (the folder of the layout with
+    `output/` and that of the former one) and the configured one (the options of `enb report` do not know what the stage
+    scripts use, e.g., their default is per script)."""
     found = []
-    for folder in (os.path.join(project_root, conventional), configured):
+    names = (conventional,) if isinstance(conventional, str) else conventional
+    for folder in (*(os.path.join(project_root, name) for name in names), configured):
         if folder and os.path.isdir(folder) and os.path.realpath(folder) not in [os.path.realpath(f) for f in found]:
             found.append(folder)
     return found
 
 
 def scan_manifest(project_root: str) -> dict[str, Any]:
-    """The manifest (see :func:`enb._stages.report_manifest`) of what is on disk: every PDF of the plots folder
-    is a plot of its own, with the `.tex` of the same name in the analysis folder; the stored tables are those of the
+    """The manifest (see :func:`enb._stages.report_manifest`) of what is on disk: each folder with PDF or `.tex` files of
+    the output folder (or of the plots and analysis folders of the former layout) is a plot, with those files as its
+    figures and tables (a reference takes one of them with `/<file name>`); the stored tables are those of the
     persistence folder. It is what `enb report` uses when no script declares any plot."""
     by_folder = {}
-    for bases, extension, kind in ((_scan_dirs(project_root, "plots", options.plot_dir), ".pdf", "figures"),
-                                   (_scan_dirs(project_root, "analysis", options.analysis_dir), ".tex", "tables")):
+    for bases, extension, kind in ((_scan_dirs(project_root, ("output", "plots"), options.plot_dir), ".pdf", "figures"),
+                                   (_scan_dirs(project_root, ("output", "analysis"), options.analysis_dir), ".tex", "tables")):
         for base in bases:
             for path in sorted(glob.glob(os.path.join(base, "**", "*" + extension), recursive=True)):
                 folder = os.path.dirname(os.path.relpath(path, base))
@@ -232,6 +258,12 @@ def scan_manifest(project_root: str) -> dict[str, Any]:
                 title = os.path.basename(path)[:-len(extension)]
                 plot[kind].append(dict(title=title, pdf=path) if kind == "figures" else dict(title=title, tex=path))
     plots = list(by_folder.values())
+    for plot in plots:  # each file of a folder can be chosen by its name (`files:s1_compress/ratio`), see enb._report_keys
+        for kind in ("figures", "tables"):
+            if len(plot[kind]) > 1:
+                for entry in plot[kind]:
+                    entry["id"] = _report_keys.slug(entry["title"])
+    _report_keys.assign_keys(plots)
     return dict(project=os.path.basename(os.path.abspath(project_root)), project_root=os.path.abspath(project_root),
                 date=datetime.date.today().isoformat(), settings={}, tables=_persisted_tables(project_root),
                 plots=plots)
@@ -248,8 +280,10 @@ def _merge_manifests(manifests: list[dict[str, Any]]) -> dict[str, Any]:
         for root, counts in ((other.get("settings") or {}).get("datasets") or {}).items():
             datasets.setdefault(root, counts)
         tables.update({t["name"]: t for t in other.get("tables", [])})
-        plots.update({tuple(f["pdf"] for f in p["figures"]) + (p["title"],): p for p in other.get("plots", [])})
+        for plot in other.get("plots", []):  # the stage that declares a plot first keeps it (the key of the plot)
+            plots.setdefault(tuple(f["pdf"] for f in plot["figures"]) + (plot["title"],), plot)
     merged["tables"], merged["plots"] = list(tables.values()), list(plots.values())
+    _report_keys.assign_keys(merged["plots"])
     return merged
 
 
@@ -283,8 +317,8 @@ def collect_manifest(project_root: str, scripts: Iterable[str] | None = None,
     manifests = [m for m in manifests if m.get("plots")]
     if manifests:
         return _merge_manifests(manifests)
-    messages.append("no stage script declares a plot: the figures and tables are those found in the plots and "
-                    "analysis folders")
+    messages.append("no stage script declares a plot: the figures and tables are those found in the output folder "
+                    "(or the plots and analysis folders)")
     return scan_manifest(project_root)
 
 
@@ -302,6 +336,45 @@ def _datasets_text(context: ReportContext) -> str:
     return r"\newline ".join(lines) if lines else "not declared"
 
 
+def overview_latex(context: ReportContext) -> str:
+    """A `tabular` with the project, the date, the datasets and how many tables and figures the experiment has."""
+    return "\n".join([r"\begin{tabular}{@{}ll@{}}", r"\toprule",
+                      rf"Project & {latex_escape(context.title)} \\",
+                      rf"Date & {latex_escape(context.date)} \\",
+                      rf"Datasets & \parbox[t]{{0.7\linewidth}}{{{_datasets_text(context)}}} \\",
+                      rf"Stored tables & {len(context.data_tables)} \\",
+                      rf"Figures & {len(context.figures)} \\", r"\bottomrule", r"\end{tabular}"])
+
+
+def overview_markdown(context: ReportContext) -> str:
+    """The overview (see :func:`overview_latex`) as a Markdown table."""
+    escape = _report_refs.markdown_escape
+    return "\n".join(["| | |", "|---|---|", f"| Project | {escape(context.title)} |", f"| Date | {context.date} |",
+                      f"| Datasets | {escape('; '.join(_datasets_plain(context))) or 'not declared'} |",
+                      f"| Stored tables | {len(context.data_tables)} |", f"| Figures | {len(context.figures)} |"])
+
+
+def _datasets_plain(context: ReportContext) -> list[str]:
+    lines = []
+    for root, counts in context.datasets.items():
+        if not counts or list(counts.values()) == [None]:
+            lines.append(f"{root} (all files)")
+        else:
+            lines.append(f"{root}: " + ", ".join(f"{name} {count}" for name, count in counts.items()))
+    return lines
+
+
+def _stage_title(stage: str | None) -> str:
+    """The title of the section of the plots of a stage (`performance` is `Performance`)."""
+    return (stage or "Other plots").replace("_", " ").capitalize()
+
+
+def _path_macro_lines(context: ReportContext) -> list[str]:
+    """The lines that the preamble of a default document needs when the name of some file has characters such as `%` or `#`."""
+    paths = [item.relative_path for item in (*context.figures, *context.tables)]
+    return [_report_refs.PATH_MACROS] if any(map(_report_refs.needs_path_macros, paths)) else []
+
+
 def default_report_tex(context: ReportContext) -> str:
     """The text of `report.tex` for a :class:`ReportContext`: an overview (project, date, datasets), the persisted
     tables with their rows and columns, and every plot with its figures and tables, all by relative path."""
@@ -309,12 +382,8 @@ def default_report_tex(context: ReportContext) -> str:
              rf"\renewcommand{{\documentTitle}}{{{latex_escape(context.title)}}}",
              r"\renewcommand{\documentSubtitle}{Experiment report}",
              rf"\renewcommand{{\documentDate}}{{{latex_escape(context.date)}}}",
-             r"\begin{document}", r"\maketitle", "", r"\section{Overview}", r"\begin{tabular}{@{}ll@{}}", r"\toprule",
-             rf"Project & {latex_escape(context.title)} \\",
-             rf"Date & {latex_escape(context.date)} \\",
-             rf"Datasets & \parbox[t]{{0.7\linewidth}}{{{_datasets_text(context)}}} \\",
-             rf"Stored tables & {len(context.data_tables)} \\",
-             rf"Figures & {len(context.figures)} \\", r"\bottomrule", r"\end{tabular}", ""]
+             *_path_macro_lines(context),
+             r"\begin{document}", r"\maketitle", "", r"\section{Overview}", overview_latex(context), ""]
     if context.data_tables:
         lines += [r"\section{Stored tables}", r"\begin{longtable}{@{}lrp{0.65\linewidth}@{}}", r"\toprule",
                   r"Table & Rows & Columns \\", r"\midrule", r"\endhead"]
@@ -322,9 +391,14 @@ def default_report_tex(context: ReportContext) -> str:
             lines.append(rf"{latex_escape(table['name'])} & {table['rows']} & "
                          rf"{latex_escape(', '.join(table['columns']))} \\")
         lines += [r"\bottomrule", r"\end{longtable}", ""]
-    if context.plots:
+    stages = list(dict.fromkeys(plot.stage for plot in context.plots))
+    if context.plots and len(stages) < 2:
         lines += [r"\section{Figures}", ""]
+    previous_stage = None
     for plot in context.plots:
+        if len(stages) > 1 and plot.stage != previous_stage:  # one section per stage that declares plots
+            lines += [rf"\section{{{latex_escape(_stage_title(plot.stage))}}}", ""]
+            previous_stage = plot.stage
         lines.append(rf"\subsection{{{latex_escape(plot.title)}}}")
         facts = []
         if plot.columns:
@@ -335,11 +409,12 @@ def default_report_tex(context: ReportContext) -> str:
             lines.append(", ".join(facts) + ".")
         for figure in plot.figures:
             lines += [r"\begin{figure}[htbp]", r"\centering",
-                      rf"\includegraphics[width=\linewidth,height=0.7\textheight,keepaspectratio]{{{figure.relative_path}}}",
+                      rf"\includegraphics[width=\linewidth,height=0.7\textheight,keepaspectratio]"
+                      rf"{{{_report_refs.latex_path(figure.relative_path)}}}",
                       rf"\caption{{{latex_escape(figure.title)}}}", r"\end{figure}"]
         for table in plot.tables:
             lines += [r"\begin{table}[htbp]", r"\centering", r"\small",
-                      rf"\fitwidth{{\input{{{table.relative_path}}}}}",
+                      rf"\fitwidth{{\input{{{_report_refs.latex_path(table.relative_path)}}}}}",
                       rf"\caption{{{latex_escape(table.title)}}}", r"\end{table}"]
         lines += [r"\FloatBarrier", ""]
     lines.append(r"\end{document}")
@@ -353,13 +428,26 @@ def default_slides_tex(context: ReportContext) -> str:
              r"\mode<presentation>{", r"\usetheme{Frankfurt}", r"\usecolortheme{dove}", r"\setbeamercovered{invisible}",
              r"\setbeamertemplate{navigation symbols}{}", r"}",
              rf"\title{{\textbf{{{latex_escape(context.title)}}}}}", rf"\date{{{latex_escape(context.date)}}}",
+             *_path_macro_lines(context),
              r"\begin{document}", r"\begin{frame}", r"\titlepage", r"\end{frame}", ""]
-    for figure in context.figures:
-        lines += [rf"\begin{{frame}}{{{latex_escape(figure.title)}}}", r"\centering",
-                  rf"\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{{{figure.relative_path}}}",
-                  r"\end{frame}", ""]
+    stages = list(dict.fromkeys(plot.stage for plot in context.plots))
+    previous_stage = None
+    for plot in context.plots:
+        if len(stages) > 1 and plot.stage != previous_stage:  # sections of the stages (they make no frame)
+            lines += [rf"\section{{{latex_escape(_stage_title(plot.stage))}}}", ""]
+            previous_stage = plot.stage
+        for figure in plot.figures:
+            lines += _slide_lines(figure)
     lines.append(r"\end{document}")
     return "\n".join(lines) + "\n"
+
+
+def _slide_lines(figure: ReportFigure) -> list[str]:
+    """The lines of the frame of one figure of the default slides: its title and the figure."""
+    return [rf"\begin{{frame}}{{{latex_escape(figure.title)}}}", r"\centering",
+            rf"\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]"
+            rf"{{{_report_refs.latex_path(figure.relative_path)}}}",
+            r"\end{frame}", ""]
 
 
 _GENERATORS = {DEFAULT_REPORT: default_report_tex, DEFAULT_SLIDES: default_slides_tex}
@@ -387,33 +475,88 @@ def latex_tools() -> str | None:
     return "latexmk" if shutil.which("latexmk") else "pdflatex" if shutil.which("pdflatex") else None
 
 
-def compile_tex(folder: str, tex_name: str) -> tuple[str | None, str]:
+class ToolsUnavailable(RuntimeError):
+    """The programs that build the document are neither on this machine nor can they be run in the docs container."""
+
+
+def run_tool(argv: list[str], folder: str, project_root: str, tools: str = "auto") -> subprocess.CompletedProcess:
+    """Run `argv` in `folder` (a folder of the project) with the programs of the host (`tools="host"`), of the docs
+    container (`"container"`) or, `"auto"`, the host's if it has `argv[0]` and the container's otherwise.
+    ToolsUnavailable if it cannot be run."""
+    on_host = shutil.which(argv[0]) is not None
+    if tools == "host" and not on_host:
+        raise ToolsUnavailable(f"{argv[0]} is not installed on this machine")
+    if tools == "host" or (tools == "auto" and on_host):
+        return subprocess.run(argv, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=1200,
+                              check=False)
+    try:
+        return _docs_image.run(argv, project_root, folder)
+    except _docs_image.DocsImageError as error:
+        raise ToolsUnavailable(str(error)) from error
+
+
+def compile_tex(folder: str, tex_name: str, project_root: str | None = None, tools: str = "auto") -> tuple[str | None, str]:
     """Compile `folder/tex_name` to a PDF next to it with latexmk (else pdflatex, twice) and return `(pdf path or None,
-    message)`. The files that LaTeX leaves are removed if it succeeds; if it fails, the log is kept."""
-    tool = latex_tools()
+    message)`. The files that LaTeX leaves are removed if it succeeds; if it fails, the log is kept. `tools` says where
+    LaTeX runs, see :func:`run_tool` (the container needs `project_root`, by default the folder two levels above)."""
+    project_root = project_root or os.path.dirname(os.path.dirname(os.path.abspath(folder)))
     stem = tex_name[:-len(".tex")]
-    if tool is None:
+    host_tool = latex_tools()
+    tool = "latexmk" if tools == "container" or (tools == "auto" and host_tool is None) else (host_tool or "latexmk")
+    if tools == "host" and host_tool is None or tools == "auto" and host_tool is None and _docs_image.find_engine() is None:
         return None, (f"LaTeX (latexmk or pdflatex) is not installed: compile with "
-                      f"`cd {os.path.relpath(folder)} && latexmk -pdf {tex_name}`")
+                      f"`cd {os.path.relpath(folder)} && latexmk -pdf {tex_name}`, or install podman to build in a container")
     commands = ([["latexmk", "-pdf", "-interaction=nonstopmode", "-halt-on-error", tex_name]] if tool == "latexmk"
                 else [["pdflatex", "-interaction=nonstopmode", "-halt-on-error", tex_name]] * 2)
-    for command in commands:
-        result = subprocess.run(command, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                timeout=1200, check=False)
-        if result.returncode != 0:
-            errors = [line for line in result.stdout.splitlines() if line.startswith("!") or "Error" in line]
-            return None, (f"{tool} failed on {tex_name} (see {os.path.join(os.path.relpath(folder), stem + '.log')}): "
-                          + "; ".join(errors[:3]))
-    if tool == "latexmk":
-        subprocess.run(["latexmk", "-c", tex_name], cwd=folder, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       check=False)
+    try:
+        for command in commands:
+            result = run_tool(command, folder, project_root, tools)
+            if result.returncode != 0:
+                errors = [line for line in result.stdout.splitlines() if line.startswith("!") or "Error" in line]
+                return None, (f"{tool} failed on {tex_name} (see {os.path.join(os.path.relpath(folder), stem + '.log')}): "
+                              + "; ".join(errors[:3]))
+        if tool == "latexmk":
+            run_tool(["latexmk", "-c", tex_name], folder, project_root, tools)
+    except ToolsUnavailable as error:
+        return None, str(error)
     pdf = os.path.join(folder, stem + ".pdf")
     for extension in _LATEX_BY_PRODUCTS:
         try:
             os.remove(os.path.join(folder, f"{stem}.{extension}"))
         except OSError:
             pass
-    return (pdf if os.path.isfile(pdf) else None), f"{tool} built {os.path.relpath(pdf)}"
+    if not os.path.isfile(pdf):
+        return None, f"{tool} ended without errors on {tex_name} but wrote no {os.path.relpath(pdf)}"
+    return pdf, f"{tool} built {os.path.relpath(pdf)}"
+
+
+def build_markdown(folder: str, settings: dict, project_root: str, tools: str = "auto") -> tuple[list[str], list[str]]:
+    """Build the outputs (`pdf`, `html`) that `report.ini` of a Markdown report asks for with pandoc, from the copy of the
+    source whose references were resolved (in `_generated`). Return `(files built, messages)`."""
+    main = settings["main"]
+    stem = os.path.splitext(main)[0]
+    resolved = {"pdf": os.path.join(_report_refs.GENERATED_FOLDER, main.replace(os.sep, "__")),
+                "html": os.path.join(_report_refs.GENERATED_FOLDER, stem.replace(os.sep, "__") + ".html.md")}
+    built, messages = [], []
+    for extension in ("pdf", "html"):
+        if not settings.get(extension):
+            continue
+        command = shlex.split(settings[extension].format(src=resolved[extension], stem=stem))
+        if os.pathsep != ":" and tools != "container" and shutil.which(command[0]):
+            # On the host of a system whose lists of folders are not written with `:` (Windows), pandoc wants its separator
+            command = [arg.replace(":", os.pathsep) if arg.startswith("--resource-path=") else arg for arg in command]
+        try:
+            result = run_tool(command, folder, project_root, tools)
+        except ToolsUnavailable as error:
+            messages.append(f"{extension}: {error}")
+            continue
+        target = os.path.join(folder, f"{stem}.{extension}")
+        if result.returncode == 0 and os.path.isfile(target):
+            built.append(target)
+            messages.append(f"pandoc built {os.path.relpath(target)}")
+        else:
+            messages.append(f"{extension}: {command[0]} failed: " + "; ".join(result.stdout.strip().splitlines()[-3:]))
+    return built, messages
 
 
 def _document_sources(folder: str) -> list[str]:
@@ -428,25 +571,39 @@ def _document_sources(folder: str) -> list[str]:
     return found
 
 
+#: Words of `enb report <word>` that are commands, not the names of reports
+RESERVED_NAMES = ("list", "check", "new", "kits", "docs")
+
+
+def normalize_name(name: str) -> str:
+    """The name of a report folder (`report/<name>/` or `<name>` as it is given). ValueError if it cannot be the name of one."""
+    return _normalize_name(name)
+
+
 def _normalize_name(name: str) -> str:
     name = str(name).replace(os.sep, "/").strip("/")
-    if name.startswith(REPORT_FOLDER + "/"):
-        name = name[len(REPORT_FOLDER) + 1:]
+    if name in RESERVED_NAMES:
+        raise ValueError(f"{name!r} is the command `enb report {name}`, not a name that a report can have")
+    for prefix in dict.fromkeys((options.report_dir or REPORT_FOLDER, REPORT_FOLDER)):
+        if name.startswith(prefix.strip("/") + "/"):
+            name = name[len(prefix.strip("/")) + 1:]
+            break
     if not name or "/" in name or name in (".", "..") or name.startswith("."):
         raise ValueError(f"Not the name of a report: {name!r}. Reports are the folders report/<name>/ of the project.")
     return name
 
 
 def available_reports(project_root: str) -> list[str]:
-    """The names of the reports of a project: the two defaults and the folders of `report/` that have a LaTeX document
-    or a `build.py`."""
-    base = os.path.join(project_root, REPORT_FOLDER)
+    """The names of the reports of a project: the two defaults and the folders of `report/` that have a LaTeX document,
+    a Markdown source or a `build.py`."""
+    base = report_root(project_root)
     names = [DEFAULT_REPORT, DEFAULT_SLIDES]
     if os.path.isdir(base):
         for entry in sorted(os.listdir(base)):
             folder = os.path.join(base, entry)
             if (entry not in names and os.path.isdir(folder)
-                    and (_document_sources(folder) or os.path.isfile(os.path.join(folder, "build.py")))):
+                    and (_document_sources(folder) or os.path.isfile(os.path.join(folder, "build.py"))
+                         or _report_refs.sources(folder))):
                 names.append(entry)
     return names
 
@@ -461,8 +618,58 @@ def _run_build_py(path: str, context: ReportContext) -> None:
     module.build(context)
 
 
-def _build_one(name: str, project_root: str, manifest: Mapping[str, Any], compile_pdf: bool) -> ReportResult:
-    folder = os.path.join(project_root, REPORT_FOLDER, name)
+def _write_generated(folder: str, context: ReportContext, result: ReportResult) -> bool:
+    """For a report of the user whose sources choose plots (see :mod:`enb._report_refs`): say what is wrong with the references
+    and write its `_generated` folder (the LaTeX macros and the Markdown with the references resolved). False if some
+    reference is wrong: the report is not compiled then."""
+    if not _report_refs.uses_references(folder):
+        return True
+    plots = context._manifest_plots  # pylint: disable=protected-access
+    issues = _report_refs.problems(folder, plots)
+    for severity, text in issues:
+        result.messages.append(("ERROR: " if severity == "error" else "") + text)
+    if any(severity == "error" for severity, _ in issues):
+        result.status = "failed"
+        return False
+    datasets_md = "\n".join(f"- {_report_refs.markdown_escape(line)}" for line in _datasets_plain(context))
+    for written in (_report_refs.write_latex(folder, plots, context.project_root, overview_latex(context),
+                                             _datasets_text(context)),
+                    *_report_refs.write_markdown(folder, plots, context.project_root, overview_markdown(context),
+                                                 datasets_md)):
+        if written:
+            result.files.append(written)
+    return True
+
+
+def check_reports(project_root: str, manifest: Mapping[str, Any], names: Iterable[str] = ()) -> tuple[list[str], bool]:
+    """Check, without building anything, the references to plots in the sources of the reports `names` (by default, all those
+    of the project that have any): the lines to print (one per problem, with file and line) and whether there is no error."""
+    context_plots = list(manifest.get("plots") or [])
+    names = [_normalize_name(n) for n in names] or available_reports(project_root)
+    lines, ok = [], True
+    for name in names:
+        folder = os.path.join(report_root(project_root), name)
+        if name not in DEFAULT_MAIN_FILES and not os.path.isdir(folder):
+            lines.append(f"{name}: ERROR there is no folder {os.path.relpath(folder)} "
+                         f"(reports: {', '.join(available_reports(project_root))})")
+            ok = False
+            continue
+        if name in DEFAULT_MAIN_FILES or not _report_refs.uses_references(folder):
+            continue
+        count = len(_report_refs.find_references(folder))
+        issues = _report_refs.problems(folder, context_plots)
+        lines.append(f"{name}: {count} reference(s), {sum(1 for sev, _ in issues if sev == 'error')} error(s), "
+                     f"{sum(1 for sev, _ in issues if sev == 'warning')} warning(s)")
+        lines += [("  ERROR " if severity == "error" else "  warning ") + text for severity, text in issues]
+        ok = ok and not any(severity == "error" for severity, _ in issues)
+    if not lines:
+        lines.append("no report of the project chooses plots (see `enb report list` for the keys that can be used)")
+    return lines, ok
+
+
+def _build_one(name: str, project_root: str, manifest: Mapping[str, Any], compile_pdf: bool,
+               tools: str = "auto") -> ReportResult:
+    folder = os.path.join(report_root(project_root), name)
     result = ReportResult(name=name, folder=folder)
     build_py = os.path.join(folder, "build.py")
     context = ReportContext(manifest, project_root, name, folder)
@@ -471,6 +678,8 @@ def _build_one(name: str, project_root: str, manifest: Mapping[str, Any], compil
         result.status = "failed"
         result.messages.append(f"there is no folder {os.path.relpath(folder)}: create it with a .tex document or a "
                                f"build.py (reports: {', '.join(available_reports(project_root))})")
+        return result
+    if not is_default and not _write_generated(folder, context, result):
         return result
     if os.path.isfile(build_py):
         try:
@@ -507,24 +716,64 @@ def _build_one(name: str, project_root: str, manifest: Mapping[str, Any], compil
         else:
             result.messages.append(f"{os.path.relpath(main)} has no `{MARKER}` first line: it is not rewritten, only "
                                    f"compiled")
-    if compile_pdf:
+    settings = _report_kits.read_report_ini(folder)
+    if compile_pdf and settings and settings.get("main") and not is_default:
+        _build_from_settings(folder, settings, project_root, tools, result)
+    elif compile_pdf:
         sources = _document_sources(folder)
         for source in sources:
-            pdf, message = compile_tex(folder, source)
+            pdf, message = compile_tex(folder, source, project_root, tools)
             result.messages.append(message)
             if pdf:
                 result.pdfs.append(pdf)
-            elif latex_tools() is not None:
+            elif latex_tools() is not None or tools == "container":
                 result.status = "failed"
         if sources and not result.pdfs and result.ok:
             result.status = "written"
     return result
 
 
+def _build_from_settings(folder: str, settings: dict, project_root: str, tools: str, result: ReportResult) -> None:
+    """Build a report that has a `report.ini` (made by `enb report new`): its main LaTeX file, or the pandoc outputs."""
+    main = settings["main"]
+    if settings.get("build"):  # the template has its own build system (e.g. buildDoc.sh): run it, then look for its PDFs
+        try:
+            done = run_tool(shlex.split(settings["build"]), folder, project_root, tools)
+        except ToolsUnavailable as error:
+            result.messages.append(str(error))
+            result.status = "written"
+            return
+        pdfs = sorted(glob.glob(os.path.join(folder, settings.get("output", "*.pdf"))))
+        if done.returncode == 0 and pdfs:
+            result.pdfs += pdfs
+            result.messages.append(f"{settings['build']} built {', '.join(os.path.relpath(p) for p in pdfs)}")
+        else:
+            result.status = "failed"
+            result.messages.append(f"{settings['build']} failed: " + "; ".join(done.stdout.strip().splitlines()[-3:]))
+        return
+    if settings.get("format", "latex") == "latex":
+        pdf, message = compile_tex(folder, main, project_root, tools)
+        result.messages.append(message)
+        if pdf:
+            result.pdfs.append(pdf)
+        else:
+            result.status = "failed" if (latex_tools() is not None or tools == "container") else "written"
+        return
+    built, messages = build_markdown(folder, settings, project_root, tools)
+    result.messages += messages
+    result.pdfs += [b for b in built if b.endswith(".pdf")]
+    result.files += [b for b in built if not b.endswith(".pdf")]
+    wanted = [extension for extension in ("pdf", "html") if settings.get(extension)]
+    if len(built) < len(wanted):  # an output that could not be built is a failure, also when the other one was
+        missing = [extension for extension in wanted if not any(b.endswith("." + extension) for b in built)]
+        no_tools = tools != "container" and (shutil.which("pandoc") is None or missing == ["pdf"] and latex_tools() is None)
+        result.status = "written" if no_tools else "failed"
+
+
 def build_report(*names: str, manifest: Mapping[str, Any] | None = None, project_root: str | None = None,
-                 compile_pdf: bool = True) -> list[ReportResult]:
-    """Build reports of the project: the folders `report/<name>/` of `names` (by default, `default_report` and
-    `default_slides`). Return one :class:`ReportResult` per report.
+                 compile_pdf: bool = True, tools: str = "auto") -> list[ReportResult]:
+    """Build reports of the project: the folders `report/<name>/` of `names` (by default all those that exist: with no
+    folder in `report/` nothing is built). Return one :class:`ReportResult` per report.
 
     - A default report is written from what the experiment produced (it needs its `.tex` to carry the first line that
       `enb report` writes, or not to exist). Another folder is never written by enb: if it has a `build.py`, its
@@ -534,6 +783,8 @@ def build_report(*names: str, manifest: Mapping[str, Any] | None = None, project
       current script declared (call :func:`enb.run_stage` first so that the figures exist) or, if it declared no
       plot, what is found in the plots and analysis folders.
     - `project_root`: the project folder (by default, that of the script).
+    - `tools`: where LaTeX and pandoc run: `"host"`, `"container"` (the shared `enb-docs` image, built once) or `"auto"`
+      (the host's if it has them, else the container).
     """
     if enb.tables._failures.skip_outputs():  # some rows failed: the documents would show incomplete data
         return []
@@ -542,5 +793,152 @@ def build_report(*names: str, manifest: Mapping[str, Any] | None = None, project
         manifest = enb._stages.report_manifest()
         if not manifest["plots"]:
             manifest = scan_manifest(project_root)
-    names = [_normalize_name(n) for n in names] or [DEFAULT_REPORT, DEFAULT_SLIDES]
-    return [_build_one(name, project_root, manifest, compile_pdf) for name in names]
+    names = [_normalize_name(n) for n in names] or run_report_names(project_root)
+    return [_build_one(name, project_root, manifest, compile_pdf, tools) for name in names]
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# All the reports of a run: only those whose inputs changed
+
+#: File of a report folder where the last build is remembered (a hidden file: the sources of the report do not include it)
+BUILT_STATE_FILE = ".enb-built"
+#: Files that building a report leaves in its folder: they are not inputs
+_OUTPUT_SUFFIXES = (".aux", ".log", ".out", ".toc", ".bbl", ".blg", ".fls", ".fdb_latexmk", ".synctex.gz", ".nav", ".snm",
+                    ".vrb", ".lof", ".lot", ".bcf", ".run.xml", ".html")
+
+
+def run_report_names(project_root: str) -> list[str]:
+    """The reports that `enb run` builds: the folders of `report/` (see :func:`available_reports`) that exist; the two
+    default documents only if their folders are there (`enb report` or `enb install default-report` made them)."""
+    return [name for name in available_reports(project_root) if os.path.isdir(os.path.join(report_root(project_root), name))]
+
+
+def _file_digest(digest: Any, path: str, label: str) -> None:
+    digest.update(label.encode("utf-8", "replace") + b"\0")
+    try:
+        with open(path, "rb") as file:
+            for block in iter(lambda: file.read(1 << 20), b""):
+                digest.update(block)
+    except OSError:
+        digest.update(b"<missing>")
+    digest.update(b"\1")
+
+
+def inputs_digest(name: str, project_root: str, manifest: Mapping[str, Any]) -> str:
+    """A hash of everything that decides the output of a report: the files of its folder that are not outputs (not
+    `_generated/`, hidden files, what LaTeX leaves nor a PDF that has a source of the same name), the content of the
+    figures and tables of the plots that it chooses (all of them for the default documents and for a folder with a
+    `build.py`, which can use any) and the stored tables (their rows and columns) that those documents describe."""
+    import hashlib  # pylint: disable=import-outside-toplevel
+    folder = os.path.join(report_root(project_root), name)
+    digest = hashlib.sha256()
+    for base, directories, files in os.walk(folder):
+        directories[:] = sorted(d for d in directories if d != _report_refs.GENERATED_FOLDER and not d.startswith("."))
+        stems = {os.path.splitext(f)[0] for f in files if f.endswith((".tex", ".md", ".markdown", ".Rmd"))}
+        for entry in sorted(files):
+            if entry.startswith(".") or entry.endswith(_OUTPUT_SUFFIXES) or (
+                    entry.endswith(".pdf") and entry[:-4] in stems):
+                continue
+            _file_digest(digest, os.path.join(base, entry), os.path.relpath(os.path.join(base, entry), folder))
+    plots = list(manifest.get("plots") or [])
+    everything = name in DEFAULT_MAIN_FILES or os.path.isfile(os.path.join(folder, "build.py"))
+    if not everything:
+        chosen = {}
+        for found in _report_refs.find_references(folder):
+            try:
+                for plot in _report_keys.resolve(found.reference, plots, allow_empty=True):
+                    chosen[plot["key"]] = plot
+            except _report_keys.ReferenceError:
+                digest.update(("bad:" + found.reference).encode())
+        plots = [chosen[key] for key in sorted(chosen)]
+    for plot in sorted(plots, key=lambda p: str(p.get("key"))):
+        digest.update(str(plot.get("key")).encode() + b"\2")
+        for kind, field in (("figures", "pdf"), ("tables", "tex")):
+            for entry in plot.get(kind) or []:
+                if os.path.isfile(entry[field]):
+                    _file_digest(digest, entry[field], f"{kind}:{os.path.basename(entry[field])}")
+    if everything:
+        digest.update(json.dumps([[t.get("name"), t.get("rows"), t.get("columns")] for t in manifest.get("tables") or []],
+                                 default=str).encode())
+    return digest.hexdigest()
+
+
+def read_built_state(folder: str) -> dict[str, Any]:
+    """What the last build of the report in `folder` remembered (`digest`, `seconds`, `pdfs`), or {}."""
+    try:
+        with open(os.path.join(folder, BUILT_STATE_FILE), encoding="utf-8") as file:
+            state = json.load(file)
+        return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_built_state(folder: str, digest: str, seconds: float, pdfs: Iterable[str]) -> None:
+    try:
+        with open(os.path.join(folder, BUILT_STATE_FILE), "w", encoding="utf-8") as file:
+            json.dump(dict(digest=digest, seconds=round(seconds, 2),
+                           pdfs=[os.path.relpath(p, folder) for p in pdfs]), file)
+    except OSError:
+        pass
+
+
+def is_up_to_date(name: str, project_root: str, manifest: Mapping[str, Any]) -> tuple[bool, list[str]]:
+    """`(True, pdfs)` if the report was built from the inputs that it has now and its PDFs are still there; else `(False, [])`."""
+    folder = os.path.join(report_root(project_root), name)
+    state = read_built_state(folder)
+    pdfs = [os.path.join(folder, p) for p in state.get("pdfs") or []]
+    if not state.get("digest") or not pdfs or not all(os.path.isfile(p) for p in pdfs):
+        return False, []
+    return (state["digest"] == inputs_digest(name, project_root, manifest)), pdfs
+
+
+def build_reports(project_root: str, manifest: Mapping[str, Any], names: Iterable[str] | None = None, force: bool = False,
+                  jobs: int | None = None, compile_pdf: bool = True, tools: str = "auto",
+                  on_event: Callable[[str, str, Mapping[str, Any]], None] | None = None) -> list[ReportResult]:
+    """Build the reports `names` (by default those of :func:`run_report_names`), in parallel (`jobs`: at most that many at a
+    time, half the CPUs by default), skipping those whose inputs are the ones of their last build (unless `force`). Returns
+    a :class:`ReportResult` per report, in order: `status` is "up to date" for the skipped ones. A report that fails does not
+    stop the others. `on_event(name, state, info)` is called from the threads with the states `running` (`info` has the
+    seconds that the last build took, `previous`), `up to date` and `done` or `failed` (`info` has the `result`)."""
+    import concurrent.futures  # pylint: disable=import-outside-toplevel
+    import time  # pylint: disable=import-outside-toplevel
+    names = [_normalize_name(n) for n in names] if names else run_report_names(project_root)
+    emit = on_event or (lambda *_: None)
+    jobs = max(1, jobs or (os.cpu_count() or 2) // 2)
+    results: dict[str, ReportResult] = {}
+    todo = []
+    for name in names:
+        up_to_date, pdfs = (False, []) if force else is_up_to_date(name, project_root, manifest)
+        if up_to_date:
+            results[name] = ReportResult(name=name, folder=os.path.join(report_root(project_root), name),
+                                         status="up to date", pdfs=pdfs, messages=["up to date: nothing changed"])
+            emit(name, "up to date", dict(result=results[name]))
+        else:
+            todo.append(name)
+    if todo and compile_pdf and tools != "host" and latex_tools() is None:
+        try:
+            _docs_image.ensure_image()  # once, here: the builds that follow would otherwise start building it together
+        except Exception:  # pylint: disable=broad-except
+            pass  # each report says what it could not do
+
+    def build(name: str) -> ReportResult:
+        folder = os.path.join(report_root(project_root), name)
+        emit(name, "running", dict(previous=read_built_state(folder).get("seconds")))
+        started = time.time()
+        try:
+            digest = inputs_digest(name, project_root, manifest)
+            result = _build_one(name, project_root, manifest, compile_pdf, tools)
+        except Exception as error:  # pylint: disable=broad-except
+            result = ReportResult(name=name, folder=folder, status="failed",
+                                  messages=[f"failed: {error!r}\n" + traceback.format_exc()])
+            digest = None
+        if result.status == "built" and result.pdfs and digest is not None:
+            _write_built_state(folder, digest, time.time() - started, result.pdfs)
+        emit(name, "done" if result.ok else "failed", dict(result=result, seconds=time.time() - started))
+        return result
+
+    if todo:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            for name, result in zip(todo, pool.map(build, todo)):
+                results[name] = result
+    return [results[name] for name in names]

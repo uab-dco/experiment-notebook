@@ -680,7 +680,7 @@ class CompressionExperiment(enb.experiments.Experiment):
     @enb.tables.column_function([
         enb.tables.ColumnProperties(
             name=f"compression_efficiency_{B}byte_entropy",
-            labytesel=f"Compression efficiency ({B}bytes entropy)",
+            label=f"Compression efficiency ({B}-byte entropy)",
             plot_min=0, plot_max=B) for B in (1, 2, 4)])
     def set_efficiency(self, index: tuple[str, str], row: pd.Series) -> None:
         file_path, codec_name = self.index_to_path_task(index)

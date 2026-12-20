@@ -34,17 +34,18 @@ Layout of an agent-friendly project
         dependencies.txt     extra pip packages for enb run (optional)
         enb.ini              project options (optional)
         datasets/            inputs; symbolic links to the originals are fine
-        persistence/         written by enb: one <Table>.parquet/ folder per table
-        plots/<script>/      figures of each script
-        analysis/<script>/   csv and tex tables of each script
-        report/<name>/       LaTeX reports; enb report builds default_report/ and default_slides/ (see Reports)
+        output/              written by enb (a project that already has persistence/, plots/ or analysis/ keeps them):
+          persistence/       one <Table>.parquet/ folder per table
+          <script>/          figures of each script and their csv and tex tables, side by side
+        report/<name>/       reports, slides and papers; enb report builds default_report/ and default_slides/ (see Reports)
 
 - A stage is ``s<number>_<name>.py``; the number may have decimals (``s1.5_tune.py``) and sets the order.
 - Shared classes go in plain modules at the project root (``common.py``) and are imported with ``import common``.
   Stages do not import each other: importing runs them, and names with a dot cannot be imported.
 - Do not write ``os.chdir(...)``: ``import enb`` changes to the folder of the script, and ``enb run`` runs every stage
   from the project root. Write paths relative to the project root.
-- ``persistence/``, ``plots/`` and ``analysis/`` are outputs: change the code and run again, never edit them.
+- ``output/`` (``persistence/``, ``plots/`` and ``analysis/`` in an older project) holds outputs: change the code and run
+  again, never edit them.
 
 See :doc:`running_stages` for the details.
 
@@ -202,7 +203,8 @@ Common mistakes
   |enb| logger, turns numpy floating point errors and ``UserWarning`` into exceptions, and parses its options from the
   command line (read them in ``enb.config.options``).
 - Running heavy experiments, builds or tests inside a synced tree.
-- Editing generated files (``persistence/``, ``plots/``, ``analysis/``) instead of changing the code and running again.
+- Editing generated files (``output/``, or ``persistence/``, ``plots/``, ``analysis/``; ``report/<name>/_generated/``)
+  instead of changing the code and running again.
 - Changing what a task does without changing its name (see above).
 
 Not covered yet

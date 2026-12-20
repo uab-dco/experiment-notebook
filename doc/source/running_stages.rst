@@ -15,7 +15,7 @@ Why stages
 
 - **Reproducible:** every stage runs in the same container image, built from the |enb| version that created it and the
   pinned versions of its dependencies. The Python of the host does not matter.
-- **Resumable:** the results of each stage are stored in the project's ``persistence/`` folder, so running a stage
+- **Resumable:** the results of each stage are stored in the project's ``output/persistence/`` folder, so running a stage
   again only computes what is missing.
 - **Selectable:** run all the stages, one of them, or a range, with options that can differ between runs.
 - **Portable:** the same project can run on a cluster of computers with ``enb run --ssh_csv``
@@ -34,9 +34,17 @@ Project layout
         datasets/             input data (symbolic links to the originals are fine)
         plugins/              codec binaries and wrappers
         enb.ini               optional project options
-        persistence/          created by |enb|: one ``<Table>.parquet`` folder per table
-        plots/<script>/       created by the stages
-        analysis/<script>/    created by the stages
+        report/<name>/        your reports (see :doc:`reports`)
+        output/               created by |enb|: everything that the stages produce
+            persistence/      one ``<Table>.parquet`` folder per table (what a rerun reuses)
+            <script>/         the plots of each stage and the tables behind them, side by side
+                              (``saving_by_cohort.pdf``, ``.png``, ``.csv`` and ``.tex``)
+
+A project that already has ``persistence/``, ``plots/`` or ``analysis/`` folders at its root, from before
+``output/`` existed, keeps using them. The folders are the ``persistence_dir``, ``plot_dir`` and ``analysis_dir`` options,
+and the reports are in ``report_dir`` (``report`` by default).
+
+When the last stage ends, ``enb run`` builds the reports of ``report/`` that changed (see :doc:`reports`).
 
 A file is a stage if its name is ``s<number>_<anything>.py`` (or ``stage<number>_<anything>.py``; use one of the
 two forms in a project, not both). The number may have decimals: ``s1.5_tune.py`` runs
@@ -58,9 +66,9 @@ done to make this so (``import enb`` also makes the folder of the script the wor
 
     ...  # declare your experiment and analysis, as in the previous chapters
 
-Stages should read what the previous ones wrote (in ``persistence/``, ``analysis/`` or ``datasets/``) and fail with a
+Stages should read what the previous ones wrote (in ``output/``, or ``persistence/``, ``analysis/`` in an older project, or ``datasets/``) and fail with a
 clear message when it is missing, instead of calling each other. Keep each stage's outputs in its own
-``plots/<script name>/`` and ``analysis/<script name>/`` folders.
+``output/<script name>/`` folder (``plots/<script name>/`` and ``analysis/<script name>/`` in an older project).
 
 ``enb run``
 -----------
@@ -132,8 +140,9 @@ What happens the first time
 
 1. |enb| creates the container definition of the project (a ``Containerfile``, a ``dependencies.txt`` with the
    pinned requirements of |enb| followed by your own ``dependencies.txt``, and, if |enb| is installed from source,
-   a copy of its code). It is **not** stored in the project but in your user configuration folder
-   (``~/.config/enb/run/<project path>`` on Linux).
+   a link to a copy of its code). It is **not** stored in the project but in your user configuration folder
+   (``~/.config/enb/run/<project path>`` on Linux); the copy of the |enb| code is one per version, shared by all
+   your projects (``~/.config/enb/src/``), and removed when no project uses it any more.
 2. It builds the image (the first run needs network access and takes a while). Later runs reuse the image; it is
    rebuilt if your ``dependencies.txt`` or the |enb| code changed.
 3. For each selected stage it runs ``python <stage>.py <your options>`` in a container with the project mounted at

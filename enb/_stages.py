@@ -239,7 +239,7 @@ def checklist() -> list[tuple[str, str]]:
             items.append(("x", f"{label} built (up to date)"))
     if not documents:
         items.append(("?", "no report or slides (no LaTeX document in report/ or slides/): "
-                           "`enb report` builds report/default_report and report/default_slides"))
+                           "`enb report new <kit> <name>` creates one"))
     return items
 
 
@@ -301,6 +301,12 @@ def report_manifest() -> dict[str, Any]:
     plots = []
     for analysis in [a for a in _registry["analyses"] if isinstance(a, Analysis)]:
         plots.extend(analysis.report_plots())
+    from enb import _report_keys  # pylint: disable=import-outside-toplevel
+    script = os.path.basename(sys.argv[0]) if sys.argv and sys.argv[0] else ""
+    number, stage = _report_keys.stage_of_script(script) if script else ("", "")
+    for plot in plots:  # the stage that declares them is part of the key that chooses them (see enb._report_keys)
+        plot["stage"], plot["stage_number"] = stage or None, number
+    _report_keys.assign_keys(plots)
     root = os.path.abspath(_project_folder())
     return dict(project=os.path.basename(root), project_root=root, date=datetime.date.today().isoformat(),
                 settings=enb.settings().as_dict(), tables=tables, plots=plots)
@@ -313,6 +319,7 @@ def _write_report_manifest() -> None:
         return
     import json  # pylint: disable=import-outside-toplevel
     try:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with open(path, "w", encoding="utf-8") as file:
             json.dump(report_manifest(), file, indent=1, default=str)
     except Exception as error:  # pylint: disable=broad-except
@@ -367,6 +374,7 @@ def _at_exit() -> None:
             sys.stdout.flush()
             sys.stderr.flush()
             _exit_now()
+    _write_report_manifest()  # `enb run` asks for it: it builds the reports from what its stages tell
     enb._console.settings.show_final()
 
 

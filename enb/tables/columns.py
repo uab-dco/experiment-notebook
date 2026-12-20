@@ -168,12 +168,25 @@ class ColumnProperties:
         return f"{self.__class__.__name__}({args})"
 
 
+#: Words of a column name that are shown as acronyms or with the case of their unit in the labels that enb makes
+#: from column names (`psnr_db` is `PSNR dB`). A column defined with a `label` is shown as written.
+DISPLAY_WORDS = {word.lower(): word for word in (
+    "PSNR", "MSE", "PAE", "SNR", "SSIM", "SAM", "RMSE", "MAE", "CDF", "PDF", "ROI", "CPU", "GPU", "RAM", "IO", "ID", "URL",
+    "RGB", "PCA", "DCT", "FFT", "CSV", "SHA256", "MD5", "JPEG", "PNG", "FITS", "PGM", "PPM", "HDF5", "bpp", "bps", "bpppc",
+    "dB", "Hz", "kHz", "MHz", "GHz", "KB", "MB", "GB", "TB", "KiB", "MiB", "GiB", "ms", "µs", "ns")}
+
+
 def clean_column_name(column_name: object) -> str:
-    """Return a cleaned version of the column name, more indicated for display.
+    """Return a cleaned version of the column name, more indicated for display: without underscores, with a capital
+    first letter and the acronyms and units of :data:`DISPLAY_WORDS` as they are written (`psnr_db` is `PSNR dB`). A word
+    that is already written in capitals is left as it is (`MS_ssim` is `MS SSIM`, not `ms SSIM`).
     """
-    column_name = str(column_name).replace("_", " ").strip()
-    column_name = column_name[:1].upper() + column_name[1:]
-    return column_name
+    words = str(column_name).replace("_", " ").strip().split(" ")
+    known = words[0].lower() in DISPLAY_WORDS
+    words = [word if len(word) > 1 and word.isupper() else DISPLAY_WORDS.get(word.lower(), word) for word in words]
+    if not known and words[0]:
+        words[0] = words[0][:1].upper() + words[0][1:]
+    return " ".join(words)
 
 
 def column_function(*column_property_list, **kwargs) -> Callable[[F], F]:

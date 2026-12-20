@@ -352,8 +352,8 @@ linked data that it uses. Nothing else is mounted from the head.
 A node that lacks a linked folder that it needs is set up wrong. A node with a ``datasets`` filter does not need a
 folder whose dataset entries all are excluded by its filter (with cohort filters, every linked folder is needed).
 
-The same applies to ``persistence/``, ``plots/`` and ``analysis/``: inside the project they are those of the head; as
-links to folders outside, the nodes resolve them in their own filesystem, so keep ``persistence/`` inside the project
+The same applies to ``output/`` (or ``persistence/``, ``plots/`` and ``analysis/``): inside the project they are those of
+the head; as links to folders outside, the nodes resolve them in their own filesystem, so keep the persistence inside the project
 if the rows read tables of earlier stages.
 
 Firewall

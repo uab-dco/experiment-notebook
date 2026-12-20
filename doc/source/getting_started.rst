@@ -58,11 +58,10 @@ and run it with ``python tour1.py``. There is no ``main``, no loop and no ``get_
     :width: 70%
     :alt: Mean compressed data rate of two codecs
 
-    ``plots/tour1/``: the figure as a PDF and a PNG. ``analysis/tour1/`` has the numbers behind it, as CSV and as a
-    LaTeX table.
+    ``output/tour1/``: the figure as a PDF and a PNG, and the numbers behind it, as CSV and as a LaTeX table.
 
 Now run it again, with ``-v``. Nothing is computed: the progress boxes show 60 images and 120 rows loaded in a fraction
-of a second. Every table is stored automatically in ``persistence/`` (one Parquet folder per table), so a run only
+of a second. Every table is stored automatically in ``output/persistence/`` (one Parquet folder per table), so a run only
 computes what is missing: new images, new codecs or new columns. If a run is interrupted, running it again continues
 from what was saved.
 
@@ -88,8 +87,8 @@ instance). Before computing anything, ask |enb| whether the project makes sense:
     $ enb check tour2.py
     tour2.py:
       Dataset datasets: 8bit: 48 files, 16bit: 12 files
-      Table ImagePropertiesTable: 60 rows stored in persistence/ImagePropertiesTable.parquet (9.6 kB); 60 of 60 expected rows are stored.
-      Table MyExperiment: nothing stored yet in persistence/MyExperiment.parquet; 240 rows to compute.
+      Table ImagePropertiesTable: 60 rows stored in output/persistence/ImagePropertiesTable.parquet (9.6 kB); 60 of 60 expected rows are stored.
+      Table MyExperiment: nothing stored yet in output/persistence/MyExperiment.parquet; 240 rows to compute.
       Plot Boxplot('space_saving_percent') group_by='task_label'
       Plot Scatter('bpppc', 'compression_time_seconds') group_by='task_label'
       Checklist:
@@ -168,7 +167,7 @@ inches) or of a page (7.16 inches). Each plot is one line, and the options say w
 * ``group_by`` draws one group per value of a column (here, one per codec).
 * ``baseline`` compares every group against one of them (the first plot shows differences to LZMA level 5).
 * ``where`` selects rows with a pandas query; a named ``analysis.transform(...)`` changes the dataframe for some plots.
-* ``enb.analysis.JointTable`` produces a LaTeX table (``analysis/``) and an image of it.
+* ``enb.analysis.JointTable`` produces a LaTeX table (``output/<script>/``) and an image of it.
 
 .. figure:: _static/walkthrough_b/boxplot_ieee.png
     :width: 60%
@@ -197,7 +196,7 @@ versions of everything:
         s1_compression.py         # the experiment (Session 3)
         s2_plots.py               # the figures (Session 4)
         enb.ini                   # options shared by all stages
-        datasets/  persistence/  plots/  analysis/
+        datasets/  report/  output/
 
 .. code-block:: bash
 
