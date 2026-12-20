@@ -409,20 +409,16 @@ open("count.txt", "w").write(str(len(data)))
         self.assertIn("[ ] table T computed (nothing stored yet)", result.stdout)
         self.assertIn("[ ] plot Boxplot('size') drawn (1 of 1 figure files missing)", result.stdout)
         self.assertIn("[?] no report or slides", result.stdout)
-        # A report whose PDF does not exist, then one that is up to date
-        os.makedirs(os.path.join(self.folder, "slides"))
-        tex = os.path.join(self.folder, "slides", "talk.tex")
+        # A report that was never built
+        os.makedirs(os.path.join(self.folder, "report", "talk"))
+        tex = os.path.join(self.folder, "report", "talk", "talk.tex")
         with open(tex, "w") as file:
             file.write("\\documentclass{beamer}\n")
         run_script(self.folder, script)
         result = run_script(self.folder, script, env=env)
         self.assertIn("[?] table T has 4 rows stored", result.stdout)
         self.assertIn("[x] plot Boxplot('size') drawn", result.stdout)
-        self.assertIn("[ ] slides/talk.tex built (no PDF yet)", result.stdout)
-        with open(os.path.join(self.folder, "slides", "talk.pdf"), "wb") as file:
-            file.write(b"%PDF")
-        result = run_script(self.folder, script, env=env)
-        self.assertIn("[x] slides/talk.tex built (up to date)", result.stdout)
+        self.assertIn("[ ] report/talk/talk.tex built (not yet: run `enb report build talk`)", result.stdout)
 
     def test_facet_and_layout_options_are_known(self):
         known = enb.analysis.known_plot_options("TwoNumericAnalyzer")
