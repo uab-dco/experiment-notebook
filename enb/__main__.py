@@ -818,8 +818,17 @@ def install_command(parser: argparse.ArgumentParser, options: argparse.Namespace
 
 
 def main() -> None:
-    """Entry point for the enb CLI (not just importing enb from a script).
-    """
+    """Entry point for the enb CLI (not just importing enb from a script). Ctrl-C ends it with one line and status 130,
+    whatever the command was doing, instead of a traceback."""
+    try:
+        _main()
+    except KeyboardInterrupt:
+        sys.stderr.write("enb: interrupted (Ctrl-C), stopping.\n")
+        sys.stderr.flush()
+        sys.exit(130)
+
+
+def _main() -> None:
     cli_parser = _get_cli_parser()
     sys.argv[:] = _report_shorthand(sys.argv)
     cli_options, _ = cli_parser.parse_known_args()
