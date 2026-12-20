@@ -12,10 +12,19 @@ path (``../../output/...``), never copied.
 
 .. code-block:: bash
 
-    enb report                   # report/default_report/report.pdf and report/default_slides/slides.pdf
-    enb report default_slides    # only the slides
-    enb report --no-pdf          # write the .tex files, do not compile them
-    enb report my_talk           # your own report/my_talk/ (see below)
+    enb init                              # a project to complete: stages, report/results (LaTeX) and report/slides (Beamer)
+    enb report                            # the reports of the project (report/<name>/) and the commands
+    enb report new report-latex results   # create report/results/, from a template; any name you like
+    enb report new slides-beamer talk     # report/talk/, slides
+    enb report build                      # build every report (or: enb report build results talk)
+    enb report results                    # short for `enb report build results`
+    enb report list                       # the keys that your documents use to choose plots
+    enb report check                      # verify those references without building
+    enb report kits                       # the templates
+
+The documents are folders ``report/<name>/``, as many as you want. Nothing is built where there is no such folder, and ``enb run``
+builds them when the stages end (see below). ``enb init [dir]`` starts a project with two stages and two documents whose
+TODO marks you complete; it never overwrites a file that exists.
 
 The same from a script, after the plots were drawn:
 
@@ -29,8 +38,12 @@ each script tells which plots it declares, where they write their files and whic
 lists only the files that exist: run the experiment first. If no stage script declares a plot, the PDF and ``.tex`` files found
 in ``output/`` (or in ``plots/`` and ``analysis/``, in a project with the former folders) are used.
 
-The default documents
----------------------
+The generated default documents
+-------------------------------
+
+These two are only built when you ask for them by name (``enb report build default_report default_slides``): they are written from
+what the experiment produced, with no choice of plots. The kits below are the way to have documents of your own.
+
 
 ``report/default_report/report.tex``
     A technical report: a title block with the name of the project (its folder) and the date, an overview (the
