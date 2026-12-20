@@ -117,14 +117,29 @@ class TestReferences(unittest.TestCase):
         base = os.path.join(project.folder, "_generated")
         text = refs.resolve_markdown("A {{plot perf:ratio}}\n{{figure perf:ratio}}\n{{table perf:ratio}}\n{{overview}}",
                                      project.manifest["plots"], project.root, base, overview="OV")
-        self.assertIn("![](../../../plots/ratio.pdf)", text)
-        self.assertIn("![Ratio vs time](../../../plots/ratio.pdf)", text)
+        self.assertEqual(2, text.count("![](../../../plots/ratio.pdf)"))  # a figure is only the image
         self.assertIn("\\input{../../../analysis/ratio.tex}", text)
+        self.assertNotIn("\\begin{table}", text)  # and a table without caption is not a float
+        self.assertIn("\\begin{center}", text)
+        captions = refs.resolve_markdown("{{gallery perf:ratio}}\n{{figure perf:ratio | My caption, with [brackets]}}\n"
+                                         "{{table perf:ratio|Mine}}", project.manifest["plots"], project.root, base)
+        self.assertIn("![Ratio vs time](../../../plots/ratio.pdf)", captions)  # the gallery has the title of the plot
+        self.assertIn(r"![My caption, with \[brackets\]](../../../plots/ratio.pdf)", captions)
+        self.assertIn("\\begin{table}[htbp]\\centering\\caption{Mine}", captions)
+        project.source("c.md", "{{figure perf:ratio | A caption}}\n")
+        self.assertEqual(["perf:ratio"], [f.reference for f in refs.find_references(project.folder) if f.path.endswith("c.md")])
         self.assertTrue(text.endswith("OV"))
         html = refs.resolve_markdown("{{table perf:ratio}}", project.manifest["plots"], project.root, base, html=True)
         self.assertIn("<!-- table", html)
         with self.assertRaises(keys.ReferenceError):
             refs.resolve_markdown("{{plot perf:nothing}}", project.manifest["plots"], project.root, base)
+
+    def test_the_scanner_reads_options_with_brackets_braces_and_commands_and_skips_your_own_macros(self):
+        calls = refs.latex_calls(r"""\enbfigure[caption={Ratio [dB], see \cite[p.~3]{x}},width=3cm]{perf:ratio}
+\enbplot{a:b} \enbtable [ caption = {T} ] { c:d }
+\newcommand{\myfig}[1]{\enbfigure[width=1cm]{#1}} \enbfigures{x:y} \enbtabular{*}""")
+        self.assertEqual([("figure", "perf:ratio"), ("plot", "a:b"), ("table", " c:d "), ("tabular", "*")],
+                         [(macro, reference) for macro, _, reference in calls])
 
     def test_building_a_report_writes_generated_and_stops_on_a_wrong_reference(self):
         project = Project(self)
@@ -186,6 +201,28 @@ class TestReferences(unittest.TestCase):
         # without caption= they are the image and the table, no floats: nothing else is numbered
         self.assertNotIn("Figure 2", text)
         self.assertNotIn("Table 2", text)
+
+    @unittest.skipUnless(HAS_LATEX and shutil.which("pdftotext"), "needs pdflatex and pdftotext")
+    def test_the_options_of_the_macros_are_read_as_keys(self):
+        project = Project(self)
+        project.source("main.tex", "\\documentclass{article}\n\\input{_generated/enbplots}\n\\begin{document}\n"
+                                   "\\enbfigure[caption=Plain caption, width=3cm]{perf:b}\n"
+                                   "\\enbfigure[caption = {Spaces around}]{perf:b}\n"
+                                   "\\enbfigure[caption={First},caption={Second wins}]{perf:b}\n"
+                                   "\\enbfigure[caption={Ratio [dB], and \\cite[p.~3]{x}}]{perf:b}\n"
+                                   "\\enbfigure[caption={}]{perf:b}\n"
+                                   "\\enbgallery[caption={Mine}]{perf:b}\n"
+                                   "\\enbplot[caption={Alias}]{perf:b}\n"
+                                   "\\enbfigure[label=mylab,caption={Labelled}]{perf:b} See Figure~\\ref{mylab}.\n"
+                                   "\\enbtable[caption={Table, with comma}]{perf:ratio}\n\\end{document}\n")
+        result, = enb.reports.build_report("mine", manifest=project.manifest, project_root=project.root)
+        self.assertTrue(result.ok, result.messages)
+        text = subprocess.run(["pdftotext", result.pdfs[0], "-"], capture_output=True, text=True, check=False).stdout
+        for caption in ("Plain caption", "Spaces around", "Second wins", "Ratio [dB], and", "Mine", "Alias", "Labelled",
+                        "Table, with comma"):
+            self.assertIn(caption, text)
+        self.assertNotIn("First", text)  # the last caption wins
+        self.assertIn("Figure 8", text)  # the empty caption also makes a float
 
     @unittest.skipUnless(HAS_LATEX, "pdflatex is not installed")
     def test_a_missing_reference_stops_latex_with_a_message(self):
@@ -270,7 +307,7 @@ class TestRobustness(unittest.TestCase):
     def test_markdown_images_have_safe_destinations_and_plain_captions(self):
         project = self.odd_project()
         base = os.path.join(project.folder, "_generated")
-        text = refs.resolve_markdown("{{figure other:odd}}\n\n{{frames other:odd}}\n\n{{table other:odd}}",
+        text = refs.resolve_markdown("{{gallery other:odd}}\n\n{{frames other:odd}}\n\n{{table other:odd}}",
                                      project.manifest["plots"], project.root, base, run_folder=project.folder)
         self.assertIn(r"![50% of \*a\_b\* \[x\] \& #1](../../../output/s1%20x/50%25%20%26%20%231_a.pdf)", text)
         self.assertIn("## 50% of \\*a\\_b\\* \\[x\\] \\& #1\n", text)
