@@ -111,6 +111,8 @@ class TestStageManifests(unittest.TestCase):
                 json.dump(dict(project="p", project_root="/work", date="d", settings={}, tables=[], plots=[plot]), file)
             manifest = project._manifest_from_stages(root, [(1, "s1_x.py"), (2, "s2_y.py")])  # s2 wrote none
             self.assertEqual(os.path.join(root, "output/s1_x/t.pdf"), manifest["plots"][0]["figures"][0]["pdf"])
+            self.assertEqual(os.path.basename(root), manifest["project"])
+            self.assertEqual(os.path.abspath(root), manifest["project_root"])
             self.assertIsNone(project._manifest_from_stages(root, [(2, "s2_y.py")]))
 
     def test_the_stages_are_told_where_to_write_theirs(self):

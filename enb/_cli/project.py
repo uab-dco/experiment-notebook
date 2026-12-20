@@ -1568,7 +1568,11 @@ def _manifest_from_stages(project_dir: str, stages: Sequence[tuple[Any, str]]) -
             continue
         if manifest.get("plots"):
             manifests.append(manifest)
-    return enb.reports._merge_manifests(manifests) if manifests else None  # pylint: disable=protected-access
+    if not manifests:
+        return None
+    merged = enb.reports._merge_manifests(manifests)  # pylint: disable=protected-access
+    merged["project"], merged["project_root"] = os.path.basename(os.path.abspath(project_dir)), os.path.abspath(project_dir)
+    return merged  # (the stages saw the project as /work: neither its name nor its root is theirs)
 
 
 def build_run_reports(project_dir: str, stages: Sequence[tuple[Any, str]], stage_times: Mapping[str, float]) -> bool:
