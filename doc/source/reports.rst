@@ -69,8 +69,8 @@ is compiled, and it is part of what the report is built from:
 
 The ``context`` (:class:`enb.reports.ReportContext`) has ``figures`` and ``tables`` (lists with ``title``, ``path`` and
 ``relative_path``), ``plots`` (each with its ``figures`` and ``tables``), ``data_tables`` (name, rows and columns of
-the persisted tables), ``settings`` (:func:`enb.settings` as a dictionary), ``datasets``, ``title``, ``date`` and
-``output_folder``; ``missing_figures`` and ``missing_tables`` count the files that the plots should have written and are not
+the persisted tables), ``settings`` (:func:`enb.settings` as a dictionary), ``datasets``, ``title``, ``date``,
+``project_root``, ``name`` (of the report) and ``output_folder``; ``missing_figures`` and ``missing_tables`` count the files that the plots should have written and are not
 there yet.
 
 ``enb check`` lists each report of the project in its checklist, with the state of its last build (the one that
