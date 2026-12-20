@@ -540,28 +540,27 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
     def speed_fills_line(self) -> bool:
         """True if the speed of the whole computation is alone in its line, in the box of the stage with a single machine: its
         plot then has all the width of the line (see `speed_markup`)."""
-        return self.embedded_width is not None and not (self.split_bars and self.shows_host_names()) \
-            and self.speed_width() > 0
+        return self.embedded_width is not None and not self.shows_host_names() and self.speed_width() > 0
 
     def speed_markup(self, name: str | None = None, line_width: int | None = None, first: bool = False,
                      fill_width: int | None = None) -> str | None:
         """Markup of the speed column (see `speed_cell`) of the line of the host `name`, or of the whole computation if
         `name` is None. All the plots are on the scale of the fastest moment of the whole computation, and each character
-        of them is the same time (the round time of the plot over its width, see :mod:`enb._console.controls`). None if the box is too narrow for the speed. With the box
-        above and several hosts, the whole computation has only the text of its speed and the line of each host
-        (`line_width` characters wide) the plot of its speed in all the width that its name, rows and speed text leave.
+        of them is the same time (the round time of the plot over its width, see :mod:`enb._console.controls`). None if the box is too narrow for the speed, and for the whole computation
+        with several hosts (the sum of their speeds is not shown). With the box above and several hosts, the line of each host
+        (`line_width` characters wide) has the plot of its speed in all the width that its name, rows and speed text leave.
         With `first`, the time that the plot spans is written after it (only in one line)."""
         from enb._console import controls  # pylint: disable=import-outside-toplevel
         width = self.speed_width()
         if not width:
             return None
         progress = self.progress
+        if name is None and self.shows_host_names():
+            return None  # the speed of each host is in its own line: there is no line with the total of them
         per_host = self.split_bars and self.shows_host_names()
         if fill_width and not per_host and name is None:
             # a single machine: the plot of the speed has all the width of the line, before its text
             width = fill_width
-        if per_host and name is None:
-            return speed_cell(self, progress.speed, [], 0, SPEED_TEXT_WIDTH)
         if per_host and line_width:
             width = max(SPEED_TEXT_WIDTH, line_width - self.host_columns(line_width).width - 1)
         points = max(SPEED_PLOT_WIDTH, width - SPEED_TEXT_WIDTH - 1 - SPEED_SCALE_SLOT)

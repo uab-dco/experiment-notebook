@@ -110,7 +110,7 @@ class TestBarsAreAligned(unittest.TestCase):
                 lines = self.render(node_count, width=width)
                 columns = {line.index("rows/s") for line in lines if "rows/s" in line}
                 self.assertEqual(1, len(columns), "\n".join(lines))
-                self.assertEqual(node_count + 1 if node_count > 1 else 2, sum("rows/s" in line for line in lines))
+                self.assertEqual(node_count if node_count > 1 else 2, sum("rows/s" in line for line in lines))  # several hosts: no line with their total
                 self.assertEqual(1, len({self.starts(line)[0] for line in lines if "Jobs" in line}),
                                  "\n".join(lines))
         self.assertNotIn("rows/s", "\n".join(self.render(3, width=80)))
@@ -200,7 +200,7 @@ class TestPanelColumns(unittest.TestCase):
         self.assertIn(enb._console.progress.speed_plot([2.0, 8.0, 4.0], 8.0), total)
         self.assertEqual(len(total), len(node))
 
-    def test_with_several_machines_each_one_plots_in_all_the_width_after_its_speed_and_the_total_has_only_text(self):
+    def test_with_several_machines_each_one_plots_in_all_the_width_after_its_speed_and_there_is_no_total(self):
         import io  # pylint: disable=import-outside-toplevel
         tracker = self.tracker(total=200, completed=50, speed=1.0)
         progress = tracker.progress
@@ -211,9 +211,8 @@ class TestPanelColumns(unittest.TestCase):
         tracker.shows_host_names = lambda: True
         with unittest.mock.patch.object(type(tracker), "split_bars", new_callable=unittest.mock.PropertyMock,
                                         return_value=True):
-            total, node = plain(tracker.speed_markup()), plain(tracker.speed_markup("node", 100))
-        self.assertEqual(enb._console.progress.SPEED_TEXT_WIDTH, len(total))
-        self.assertNotIn("▇", total)
+            total, node = tracker.speed_markup(), plain(tracker.speed_markup("node", 100))
+        self.assertIsNone(total)  # the sum of the speeds of the machines has no line
         self.assertTrue(node.lstrip().startswith("3.00 rows/s"), node)  # the text, then the plot
         self.assertEqual(100 - tracker.host_columns(100).width - 1, len(node))
         self.assertIn(enb._console.progress.speed_plot([1.0, 2.0, 1.0], 8.0, 10).strip(), node)
