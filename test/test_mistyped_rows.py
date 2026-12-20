@@ -484,10 +484,10 @@ class TestScripts(unittest.TestCase):
             self.assertIn("found str 'unknown'", output)
             self.assertIn("Dependent (from Sizes)", output)
             self.assertIn("REPORTS []", output)
-            persisted = os.listdir(os.path.join(tmp, "persistence"))
+            persisted = os.listdir(os.path.join(tmp, "output", "persistence"))
             self.assertIn("Independent.parquet", persisted)
             self.assertNotIn("Dependent.parquet", persisted)
-            self.assertEqual([], [name for _, _, names in os.walk(os.path.join(tmp, "plots"))
+            self.assertEqual([], [name for _, _, names in os.walk(os.path.join(tmp, "output"))
                                   for name in names if name.endswith(".pdf")])
 
 

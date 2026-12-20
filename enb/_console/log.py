@@ -80,6 +80,8 @@ class ConsoleLogReporter(reporting.Reporter):
         foreign = reporting.foreign_file(message.file)
         if foreign is not None and message.data is None and not message.rule:
             foreign.write(f"{message.text}{message.end}")  # e.g. dill captures what dis.dis prints
+            if not message.end.endswith("\n") and hasattr(foreign, "flush"):
+                foreign.flush()  # a partial line is shown at once, not when the rest of the line arrives
             return
         file = message.file or sys.stdout
         last_end, last_level = self.last_end, self.last_level

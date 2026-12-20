@@ -124,9 +124,9 @@ class NativeTemplateTests:
         self.assertEqual(0, status, output)
         status, output = run([sys.executable, "s1_kernels.py", "-q"], cwd=self.dir)
         self.assertEqual(0, status, output)
-        figures = [f for _, _, files in os.walk(self.installed("plots", "s1_kernels")) for f in files if f.endswith(".png")]
+        figures = [f for _, _, files in os.walk(self.installed("output", "s1_kernels")) for f in files if f.endswith(".png")]
         self.assertEqual(4, len(figures), figures)  # one scatter per kernel
-        self.assertTrue(os.path.isdir(self.installed("persistence")))
+        self.assertTrue(os.path.isdir(self.installed("output", "persistence")))
 
     def test_benchmark_runs(self):
         status, output = run([sys.executable, "benchmark.py", "--sizes", "1000", "20000", "--repeat", "2",
@@ -213,8 +213,8 @@ class TestWithoutToolchain(unittest.TestCase):
             status, output = run([sys.executable, *script.split()], cwd=target)
             self.assertEqual(0, status, output)
         self.assertIn("native library is not built", output)
-        self.assertTrue(os.path.isfile(os.path.join(target, "plots", "s1_kernels", "hamming.pdf")))
-        with open(os.path.join(target, "analysis", "s1_kernels", "hamming.csv"), encoding="utf-8") as file:
+        self.assertTrue(os.path.isfile(os.path.join(target, "output", "s1_kernels", "hamming.pdf")))
+        with open(os.path.join(target, "output", "s1_kernels", "hamming.csv"), encoding="utf-8") as file:
             self.assertNotIn("native (c)", file.read())
 
     def test_missing_library_can_be_required(self):

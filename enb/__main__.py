@@ -711,7 +711,8 @@ def report_status_command(parser: argparse.ArgumentParser) -> int:
         for name, kit, state in rows:
             sys.stdout.write(f"    {name:<{width[0]}}  {kit:<{width[1]}}  {state}\n")
     sys.stdout.write("\n")
-    parser.print_help()
+    _say("commands: `new <kit> <name>`, `build [name ...]`, `list [reference ...]`, `check`, `kits`, `docs`; "
+         "`enb report -h` has the details and how a document chooses plots (references).")
     return 0
 
 

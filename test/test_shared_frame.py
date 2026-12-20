@@ -163,7 +163,8 @@ class TestSharedFrame(unittest.TestCase):
         done = subprocess.run([sys.executable, "-c", script, "exit"], env=env, capture_output=True, text=True)
         self.assertFalse(os.path.exists(done.stdout.split()[0]), done.stderr)
         process = subprocess.Popen([sys.executable, "-c", script, "wait"], env=env, stdout=subprocess.PIPE,
-                                   text=True, start_new_session=True)
+                                   text=True, start_new_session=True,  # (SIGINT is ignored in a job in the background)
+                                   preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
         path = process.stdout.readline().strip()
         self.assertTrue(os.path.exists(path))
         os.killpg(process.pid, signal.SIGINT)

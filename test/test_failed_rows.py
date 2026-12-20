@@ -126,7 +126,7 @@ class TestScripts(unittest.TestCase):
         return result.returncode, result.stdout + result.stderr
 
     def plots(self):
-        return [name for _, _, names in os.walk(os.path.join(self.tmp.name, "plots")) for name in names
+        return [name for _, _, names in os.walk(os.path.join(self.tmp.name, "output")) for name in names
                 if name.endswith(".pdf")]
 
     SCRIPT = """
@@ -154,7 +154,7 @@ class TestScripts(unittest.TestCase):
         self.assertIn("Sizes 'datasets/bad.raw'", output)
         self.assertEqual([], self.plots())
         # the other table was computed
-        self.assertTrue(os.path.isdir(os.path.join(self.tmp.name, "persistence", "Names.parquet")), output)
+        self.assertTrue(os.path.isdir(os.path.join(self.tmp.name, "output", "persistence", "Names.parquet")), output)
         with mock.patch.dict(os.environ, BREAK="0"):
             status, output = self.run_script(self.SCRIPT)
         self.assertEqual(0, status, output)
