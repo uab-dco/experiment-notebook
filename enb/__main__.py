@@ -249,7 +249,18 @@ def _get_cli_parser() -> enb._cli.cli_help.HelpArgumentParser:
         "kits",
         help="List the templates that `enb report new` can start from.",
         description="List the templates (kits): reports, slides and papers, in LaTeX or Markdown, those of enb and your "
-                    "own (folders report_kits/<name>/ of the enb configuration folder).")
+                    "own. Yours are the folders <name>/ (with a kit.ini) in report_kits/ of the enb configuration folder and "
+                    "in the folders that you add with `enb report kits add <folder>`: that is how your institution's or "
+                    "group's templates are always at hand.")
+    cli_parser.report_kits_parser.add_argument("action", nargs="?", default="list", choices=("list", "add", "remove"),
+                                               metavar="list|add|remove",
+                                               help="list (default); add: remember a folder with your kits (in your enb.ini, "
+                                                    "option report_kits_dir); remove: forget it.")
+    cli_parser.report_kits_parser.add_argument("folder", nargs="?", help="The folder to add or remove.")
+    cli_parser.report_kits_parser.enb_examples = [
+        ("enb report kits", "the kits of enb and yours, with where they are"),
+        ("enb report kits add ~/work/templates", "every <name>/ with a kit.ini in it becomes a kit of yours"),
+        ("enb report kits remove ~/work/templates", "forget that folder (the files are not touched)")]
     cli_parser.report_docs_parser = report_commands.add_parser(
         "docs",
         help="Manage the container that builds documents on machines without LaTeX.",
@@ -714,15 +725,32 @@ def report_new_command(words: list[str], title: str | None, subtitle: str, autho
     return 0
 
 
-def report_kits_command() -> int:
-    """Run `enb report kits`."""
+def report_kits_command(action: str = "list", folder: str | None = None) -> int:
+    """Run `enb report kits [list|add|remove [folder]]`."""
     from enb import _report_kits  # pylint: disable=import-outside-toplevel
-    folder = _report_kits.user_kits_folder()
+    if action in ("add", "remove"):
+        if not folder:
+            _say(f"`enb report kits {action}` needs the folder: enb report kits {action} ~/work/templates")
+            return 2
+        if action == "add":
+            try:
+                found = _report_kits.add_kits_folder(folder)
+            except ValueError as error:
+                _say(str(error))
+                return 1
+            _say(f"{os.path.abspath(os.path.expanduser(folder))} added to {_report_kits.user_ini_path()} (report_kits_dir); "
+                 f"its kits: {', '.join(found)}")
+        else:
+            _say("removed from your kit folders" if _report_kits.remove_kits_folder(folder)
+                 else f"{folder} is not one of your kit folders (see `enb report kits`)")
+        return 0
     _say("kits (name, kind, format, where from, style folder, description); `enb report new <kit> <name>` makes a report "
          "from one; the look of each kit is in its style/ folder")
     sys.stdout.write("\n".join(_report_kits.kit_lines()) + "\n")
-    _say(f"your kits folder: {folder}" + ("" if os.path.isdir(folder) else " (it does not exist yet: a folder <name>/ "
-                                          "with the files of a kit there is a kit of yours)"))
+    for folder_of_kits in _report_kits.kits_folders():
+        _say(f"your kits folder: {folder_of_kits}" + ("" if os.path.isdir(folder_of_kits) else " (it does not exist yet)"))
+    _say("add another folder with `enb report kits add <folder>`; a kit is a folder <name>/ with a kit.ini and the files of "
+         "the document (see the documentation, 'Your own kits')")
     return 0
 
 
@@ -839,7 +867,7 @@ def report_command(options: argparse.Namespace, parser: argparse.ArgumentParser)
     if command == "check":
         return report_check_command(options.names)
     if command == "kits":
-        return report_kits_command()
+        return report_kits_command(options.action, options.folder)
     return report_docs_command(options.action)
 
 

@@ -47,8 +47,81 @@ _TEXT_EXTENSIONS = (".tex", ".md", ".sty", ".cls", ".bib", ".txt", ".css", ".lat
 
 
 def user_kits_folder() -> str:
-    """The folder of the kits of the user (it may not exist)."""
+    """The default folder of the kits of the user (it may not exist)."""
     return os.path.join(enb.user_config_dir, "report_kits")
+
+
+def configured_kits_folders() -> list[str]:
+    """The folders that the user has added with `enb report kits add` (option `report_kits_dir`, `:` separated)."""
+    value = str(getattr(enb.config.options, "report_kits_dir", "") or "")
+    return [os.path.abspath(os.path.expanduser(part)) for part in value.split(":") if part.strip()]
+
+
+def kits_folders() -> list[str]:
+    """All the folders with kits of the user, in order: the default one and then the configured ones (a later folder hides
+    the kits with the same name of an earlier one)."""
+    folders = [user_kits_folder()]
+    folders += [folder for folder in configured_kits_folders() if folder not in folders]
+    return folders
+
+
+def user_ini_path() -> str:
+    """The `enb.ini` of the user, where `enb report kits add` keeps the folders."""
+    return os.path.join(enb.user_config_dir, "enb.ini")
+
+
+def write_configured_kits_folders(folders: list[str], ini_path: str | None = None) -> str:
+    """Set `report_kits_dir` in the user `enb.ini` (created if needed; the rest of the file and its comments are kept) and in the
+    running options. Return the path of the file."""
+    ini_path = ini_path or user_ini_path()
+    line = "report_kits_dir = " + ":".join(folders)
+    lines = []
+    if os.path.isfile(ini_path):
+        with open(ini_path, encoding="utf-8") as file:
+            lines = file.read().splitlines()
+    section = None
+    for position, current in enumerate(lines):
+        stripped = current.strip()
+        if stripped.startswith("["):
+            section = stripped
+        elif section == "[enb.config.options]" and re.match(r"report_kits_dir\s*[=:]", stripped):
+            lines[position] = line
+            break
+    else:
+        if "[enb.config.options]" in (item.strip() for item in lines):
+            lines.insert([item.strip() for item in lines].index("[enb.config.options]") + 1, line)
+        else:
+            lines += (["" ] if lines else []) + ["[enb.config.options]", line]
+    os.makedirs(os.path.dirname(ini_path), exist_ok=True)
+    with open(ini_path, "w", encoding="utf-8") as file:
+        file.write("\n".join(lines) + "\n")
+    enb.config.options.report_kits_dir = ":".join(folders)
+    return ini_path
+
+
+def add_kits_folder(folder: str) -> list[str]:
+    """Keep `folder` as a folder with kits of the user. ValueError if it is not a folder or has no kit."""
+    folder = os.path.abspath(os.path.expanduser(folder))
+    if not os.path.isdir(folder):
+        raise ValueError(f"{folder} is not a folder")
+    found = [entry for entry in sorted(os.listdir(folder)) if os.path.isfile(os.path.join(folder, entry, KIT_FILE))]
+    if not found:
+        raise ValueError(f"{folder} has no kit: a kit is a folder <name>/ with a kit.ini (see `enb report kits -h`)")
+    folders = configured_kits_folders()
+    if folder not in folders:
+        folders.append(folder)
+        write_configured_kits_folders(folders)
+    return found
+
+
+def remove_kits_folder(folder: str) -> bool:
+    """Forget a folder added with :func:`add_kits_folder`; False if it was not one."""
+    folder = os.path.abspath(os.path.expanduser(folder))
+    folders = configured_kits_folders()
+    if folder not in folders:
+        return False
+    write_configured_kits_folders([f for f in folders if f != folder])
+    return True
 
 
 @dataclasses.dataclass
@@ -123,7 +196,7 @@ def load_kit(folder: str, name: str | None = None, source: str = "enb") -> Kit:
 def list_kits() -> list[Kit]:
     """The kits of the user and those of enb (a kit of the user hides one of enb with the same name), sorted by name."""
     kits = {}
-    for source, base in (("enb", BUNDLED_FOLDER), ("user", user_kits_folder())):
+    for source, base in [("enb", BUNDLED_FOLDER)] + [("user", folder) for folder in kits_folders()]:
         if not os.path.isdir(base):
             continue
         for entry in sorted(os.listdir(base)):

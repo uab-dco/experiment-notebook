@@ -151,10 +151,49 @@ generic and carry no logo and **no mention of enb** in the documents that they p
 ``slides-beamer``, ``slides-md`` and the paper kits ``paper-ieee``, ``paper-ieee-conf``, ``paper-acm`` and
 ``paper-elsevier``. Everything that gives a document its look is in the ``style/`` folder of the kit, which is copied into
 ``report/<name>/style/`` (the title block and authors, the class or theme, templates, logos): the document files
-(``main.tex``, ``slides.tex``, ``report.md``) keep only your text, and to restyle you edit or add files in ``style/``. Your own kits are folders ``report_kits/<name>/`` in the user configuration folder of enb (``~/.config/enb`` on Linux),
-for instance your institution's templates with their logos; they hide a kit of enb of the same name. ``enb report new
-/path/to/folder <name>`` uses any template folder as a kit. ``report/<name>/report.ini`` remembers which kit it came from and
+(``main.tex``, ``slides.tex``, ``report.md``) keep only your text, and to restyle you edit or add files in ``style/``. ``enb report new /path/to/folder <name>`` uses any template folder as a kit; the next section keeps your own kits always at hand. ``report/<name>/report.ini`` remembers which kit it came from and
 how to build it.
+
+Your own kits: your institution's or group's templates
+-------------------------------------------------------
+
+Your own kits are not part of enb and do not show in a fresh installation: you keep them in a folder of yours (a Git
+repository, a synchronized folder, ...) and tell enb where it is once. Then they are listed by ``enb report kits`` and used by
+``enb report new`` in every project, next to those of enb. A kit of yours hides one of enb with the same name.
+
+.. code-block:: bash
+
+    enb install custom-kits ~/my_kits       # three examples to adapt: a LaTeX report, Beamer slides, a Markdown report
+    enb report kits add ~/my_kits           # remembered in your enb.ini: option report_kits_dir (see below)
+    enb report kits                         # my-report, my-slides and my-report-md are now there ("user")
+    enb report new my-slides defense --title "Thesis defense"
+    enb report kits remove ~/my_kits        # forget the folder (its files are not touched)
+
+``enb report kits add`` writes ``report_kits_dir`` in the ``[enb.config.options]`` section of the ``enb.ini`` of your user
+configuration folder (``~/.config/enb/enb.ini`` on Linux), a list of folders separated by ``:``; you can also edit it by hand,
+and the folder ``report_kits/`` of that configuration folder is always read too. A kit is a folder ``<name>/`` inside one of
+those folders:
+
+.. code-block:: text
+
+    my_kits/
+      my-report/
+        kit.ini             # kind (report|slides|paper), format (latex|markdown), description, main (the file to build)
+        main.tex            # your text, with @@title@@, @@subtitle@@, @@authors@@ and @@date@@ where they go
+        style/              # everything that gives the look: class, theme, templates, logos
+          enbreport.cls
+          style.tex
+          logo.png
+
+The examples show the usual changes: ``style/logo.png`` is the logo (replace the file; the LaTeX report puts it in the page
+header, Beamer on every slide, the Markdown report in the PDF header and the HTML page) and ``brand`` is the colour of the
+headings (change the ``\definecolor{brand}{HTML}{...}`` line, or ``--brand`` in ``style/report.css``). To use the template that
+you already have (a class of your institution, a thesis template), copy it into ``<name>/``, put the class, images and
+configuration in ``style/``, change the ``\documentclass`` and ``\input`` lines of the main file to read them from there, and
+put ``@@title@@`` and the others where they go. A template that has its own build system (a Makefile) says how to build it in
+``kit.ini`` (``build =`` the command, ``output =`` the file it makes); a Markdown kit gives the pandoc command of each output
+(``pdf =``, ``html =``), see ``report-md``. Kits are copied into the report, so changing a
+kit does not change the reports already made from it.
 
 A LaTeX report you can move (Overleaf)
 --------------------------------------
