@@ -7,12 +7,14 @@ writes `\\input{../_generated/enbplots}`, and sets `\\newcommand{\\enbroot}{...}
 document to the project, `../..` by default) and then uses
 
 - `\\enbplot[<includegraphics options>]{ref}`: the figure(s) of the plot, as images with no float or caption;
-- `\\enbfigure[<includegraphics options>]{ref}`: a `figure` float with the image, the title of the plot as caption and the
-  label `fig:<key>`;
-- `\\enbtable{ref}` (a `table` float with the table of the plot, at its size or made smaller to fit the line, its title as
-  caption above it and the label `tab:<key>`; the figures or tables of a plot that has several get `fig:<key>-<variant>`) and
-  `\\enbtabular{ref}` (the bare table, to put in your own environment);
-- `\\enbgallery[<includegraphics options>]{ref}`: a `figure` float for every plot that the reference chooses (use a glob);
+- `\\enbfigure[<includegraphics options>]{ref}`: the image, with no float: it is only an `\\includegraphics`. With
+  `caption={text}` among the options (the text in braces; `\\enbtitle` is the title of the plot) it is a `figure` float with
+  that caption and the label `fig:<key>`;
+- `\\enbtable[caption={text}]{ref}`: the table of the plot, at its size or made smaller to fit the line, centered; with
+  `caption={text}` a `table` float with the caption above it and the label `tab:<key>` (the figures or tables of a plot that has
+  several get `fig:<key>-<variant>`); `\\enbtabular{ref}` is the bare table, to put in your own environment;
+- `\\enbgallery[<includegraphics options>]{ref}`: a `figure` float with the title of the plot as caption for every plot that
+  the reference chooses (use a glob);
 - `\\enbframes[<includegraphics options>]{ref}`: for slides, a Beamer frame for every figure, with the title of its plot;
 - `\\enboverview`, `\\enbdatasets`: a table of the project and the settings, and the datasets, to start a report.
 
@@ -209,7 +211,7 @@ def markdown_url(path: str) -> str:
 
 _STYLE = r"""% enb-generated: written by `enb report` in every build; do not edit (put your own macros in your documents).
 % Plots and tables of the experiment chosen by reference, see the documentation of `enb report`:
-%   \enbplot[opts]{ref}  \enbfigure[opts]{ref}  \enbtable{ref}  \enbtabular{ref}  \enbgallery[opts]{ref}  \enbframes[opts]{ref}
+%   \enbplot[opts]{ref}  \enbfigure[opts]{ref}  \enbtable[caption={text}]{ref}  \enbtabular{ref}  \enbgallery[opts]{ref}  \enbframes[opts]{ref}
 %   \enboverview  \enbdatasets
 \makeatletter
 \providecommand{\enbroot}{@@ROOT@@}% path from the folder of the document to the project folder
@@ -221,13 +223,20 @@ _STYLE = r"""% enb-generated: written by `enb report` in every build; do not edi
   \PackageError{enbplots}{No plot for the reference '#3'}{Run `enb report` again and read what it says about the references.}%
   \else #2\csname\enb@k @#1\endcsname\fi}
 \newcommand{\enbplot}[2][width=\linewidth]{\enb@each{figs}{\def\enb@item##1##2##3{\includegraphics[#1]{\enbroot/##1}\par}}{#2}}
-\newcommand{\enbfigure}[2][width=\linewidth]{\enb@each{figs}{\def\enb@item##1##2##3{\begin{figure}[htbp]\centering\includegraphics[#1]{\enbroot/##1}\caption{##2}\label{fig:##3}\end{figure}}}{#2}}
-\newcommand{\enbgallery}[2][width=\linewidth]{\enbfigure[#1]{#2}}
+% caption={text} among the options (the text in braces; \enbtitle is the title of the plot) turns the image or table into a float
+\newcommand{\enb@opts}[1]{\in@{caption=}{#1}\ifin@\enb@splitcaption#1\enb@end\else\def\enb@fopts{#1}\def\enb@cap{}\fi}
+\def\enb@splitcaption#1caption={#2}#3\enb@end{\def\enb@fopts{#1#3}\def\enb@cap{#2}}
+\newcommand{\enb@picture}[3]{\def\enbtitle{#2}\ifx\enb@cap\@empty\expandafter\includegraphics\expandafter[\enb@fopts]{\enbroot/#1}\par
+  \else\begin{figure}[htbp]\centering\expandafter\includegraphics\expandafter[\enb@fopts]{\enbroot/#1}\caption{\enb@cap}\label{fig:#3}\end{figure}\fi}
+\newcommand{\enbfigure}[2][]{\enb@opts{width=\linewidth,#1}\enb@each{figs}{\def\enb@item##1##2##3{\enb@picture{##1}{##2}{##3}}}{#2}}
+\newcommand{\enbgallery}[2][]{\enbfigure[#1,caption={\enbtitle}]{#2}}
 \newcommand{\enbframes}[2][height=0.78\textheight,keepaspectratio]{\enb@each{figs}{\def\enb@item##1##2##3{\begin{frame}{##2}\centering\includegraphics[#1]{\enbroot/##1}\end{frame}}}{#2}}
 \newcommand{\enbtabular}[1]{\enb@each{tabs}{\def\enb@item##1##2##3{\input{\enbroot/##1}}}{#1}}
 \newsavebox{\enb@box}% a table wider than the line is made smaller to fit; a narrower one keeps its size
 \newcommand{\enb@fit}[1]{\sbox{\enb@box}{#1}\ifdim\wd\enb@box>\linewidth\resizebox{\linewidth}{!}{\usebox{\enb@box}}\else\usebox{\enb@box}\fi}
-\newcommand{\enbtable}[1]{\enb@each{tabs}{\def\enb@item##1##2##3{\begin{table}[htbp]\centering\caption{##2}\label{tab:##3}\smallskip\small\enb@fit{\input{\enbroot/##1}}\end{table}}}{#1}}
+\newcommand{\enb@tabular}[3]{\def\enbtitle{#2}\ifx\enb@cap\@empty\begin{center}\small\enb@fit{\input{\enbroot/#1}}\end{center}
+  \else\begin{table}[htbp]\centering\caption{\enb@cap}\label{tab:#3}\smallskip\small\enb@fit{\input{\enbroot/#1}}\end{table}\fi}
+\newcommand{\enbtable}[2][]{\enb@opts{#1}\enb@each{tabs}{\def\enb@item##1##2##3{\enb@tabular{##1}{##2}{##3}}}{#2}}
 """
 
 

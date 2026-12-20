@@ -122,13 +122,16 @@ that enb owns and rewrites in each build; the files of your document are never t
     \input{_generated/enbplots}
     \begin{document}
     \enboverview                                      % project, date, datasets
-    \enbfigure[width=0.8\linewidth]{perf:ratio}        % a figure float, the plot title as caption
-    \enbtable{perf:ratio}                             % the table of the analysis, as a float
+    \enbfigure[width=0.8\linewidth]{perf:ratio}        % the image only (an \includegraphics)
+    \enbfigure[caption={\enbtitle}]{perf:ratio}        % a figure float; \enbtitle is the title of the plot
+    \enbtable{perf:ratio}                             % the table of the analysis, centered, no float
+    \enbtable[caption={Ratios}]{perf:ratio}           % a table float with that caption above it
     \enbplot{perf:ratio}  \enbtabular{perf:ratio}      % the bare image or table, for your own environment
     \enbgallery{perf:*}                               % all the figures that match
     \enbframes{*}                                     % Beamer: one frame per figure
 
-``\enbfigure`` and ``\enbtable`` set the labels ``fig:<key>`` and ``tab:<key>`` with ``-`` for the ``:`` (``\ref{fig:performance-ratio_vs_time}``);
+``\enbfigure`` and ``\enbtable`` are only the image and the table, unless ``caption={text}`` is among their options (in braces): then they are
+a ``figure`` or ``table`` float and set the labels ``fig:<key>`` and ``tab:<key>`` with ``-`` for the ``:`` (``\ref{fig:performance-ratio_vs_time}``);
 the figures of a plot that has several get ``fig:<key>-<variant>``. The caption of a table goes above it, and a table wider
 than the line is made smaller to fit. The macro says what is taken, so ``@table`` or ``@figure`` are not needed there (one that
 contradicts the macro is an error).
