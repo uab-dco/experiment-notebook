@@ -32,7 +32,7 @@ class TestInterrupt(unittest.TestCase):
 
     def test_ctrl_c_in_the_main_of_the_cli_exits_with_130_and_one_line(self):
         code = ("import sys, enb.__main__ as m\n"
-                "def slow(): import time; print('ready', flush=True); time.sleep(30)\n"
+                "def slow(): import time; sys.__stdout__.write('ready\\n'); sys.__stdout__.flush(); time.sleep(30)\n"
                 "m._main = slow\nm.main()\n")
         result = run_and_interrupt(code, 0.3, wait_for_ready=True)
         self.assertNotIn("Traceback", result.stderr, result.stderr)
