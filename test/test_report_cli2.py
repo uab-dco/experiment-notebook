@@ -282,6 +282,44 @@ class TestInitUsesTheKits(unittest.TestCase):
         self.assertIn("warning: the folder already has stage scripts (s0_mine.py)", fourth.stdout)
 
 
+class TestDocumentsAndGitignore(unittest.TestCase):
+    def test_one_test_for_a_document_everywhere(self):
+        from enb import _report_kits
+        with tempfile.TemporaryDirectory() as tmp:
+            texts = {"doc.tex": "  \\documentclass{article}\n", "late.tex": "\\usepackage{x}\n\n\\documentclass[a]{b}\n",
+                     "comment.tex": "% \\documentclass{article}\n%\\documentclass{x}\n", "inline.tex": "\\newcommand{\\a}{b} \\documentclass\n",
+                     "empty.tex": ""}
+            for name, text in texts.items():
+                write(tmp, name, text)
+            self.assertEqual(["doc.tex", "late.tex"], enb.reports._document_sources(tmp))  # pylint: disable=protected-access
+            self.assertEqual([name for name in sorted(texts) if name in ("doc.tex", "late.tex")],
+                             [name for name in sorted(texts) if _report_kits.is_latex_document(os.path.join(tmp, name))])
+            os.remove(os.path.join(tmp, "late.tex"))
+            self.assertEqual(("doc.tex", "latex"), _report_kits._infer_main(tmp))  # pylint: disable=protected-access
+
+    def test_every_new_report_ignores_the_state_file_and_only_latex_ignores_its_leftovers(self):
+        from enb import _report_kits
+        with tempfile.TemporaryDirectory() as tmp:
+            for kit_name, latex in (("report-latex", True), ("slides-beamer", True), ("report-md", False), ("slides-md", False)):
+                folder = _report_kits.new_report(_report_kits.find_kit(kit_name), kit_name, tmp)
+                with open(os.path.join(folder, ".gitignore"), encoding="utf-8") as file:
+                    lines = file.read().splitlines()
+                self.assertIn(".enb-built", lines, kit_name)
+                self.assertEqual(latex, "*.aux" in lines, kit_name)
+                self.assertNotIn("_generated/", lines)
+
+    def test_the_warnings_of_a_build_have_the_prefix_of_the_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write(tmp, "report", "mine", "main.tex", "\\documentclass{article}\n\\input{_generated/enbplots}\n"
+                  "\\begin{document}\n\\enbfigure{perf:ratio}\n\\end{document}\n")
+            figure = os.path.join(tmp, "output", "ratio.pdf")
+            manifest = dict(project="p", date="2026-12-20", settings={}, tables=[], plots=[dict(
+                title="Ratio", key="perf:ratio", stage="perf", figures=[dict(title="r", pdf=figure)], tables=[])])
+            result, = enb.reports.build_report("mine", manifest=manifest, project_root=tmp, compile_pdf=False)
+            self.assertTrue(result.ok, result.messages)
+            self.assertTrue(any(m.startswith("warning: ") and "do not exist yet" in m for m in result.messages), result.messages)
+
+
 class TestKitStyleFolder(unittest.TestCase):
     def test_every_kit_keeps_its_styling_in_a_style_folder(self):
         from enb import _report_kits

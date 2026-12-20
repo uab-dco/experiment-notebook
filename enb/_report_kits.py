@@ -64,15 +64,28 @@ class Kit:
     output: str = ""
 
 
+#: A line whose first thing is `\\documentclass`: a comment that names it (as the style files of the kits do) is not one
+_DOCUMENTCLASS_RE = re.compile(r"^[ \t]*\\documentclass", re.MULTILINE)
+
+
+def is_latex_document(path: str) -> bool:
+    """True if the file is a LaTeX document (a main file): it has a line that starts with `\\documentclass`, not counting the
+    comments. It is the one test that enb uses everywhere to tell a main file from the files that it inputs."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as file:
+            return bool(_DOCUMENTCLASS_RE.search(file.read(20000)))
+    except OSError:
+        return False
+
+
 def _infer_main(folder: str) -> tuple[str, str]:
     """`(main, format)` of a template folder without `kit.ini`: its only document."""
     documents = []
     for entry in sorted(os.listdir(folder)):
         path = os.path.join(folder, entry)
         if entry.endswith(".tex") and os.path.isfile(path):
-            with open(path, encoding="utf-8", errors="replace") as file:
-                if "\\documentclass" in file.read(20000):
-                    documents.append((entry, "latex"))
+            if is_latex_document(path):
+                documents.append((entry, "latex"))
         elif entry.endswith(".md") and os.path.isfile(path):
             documents.append((entry, "markdown"))
     if len(documents) != 1:
@@ -160,12 +173,14 @@ def new_report(kit: Kit, name: str, project_root: str, title: str | None = None,
     values = dict(title=title or os.path.basename(os.path.abspath(project_root)), subtitle=subtitle, authors=authors,
                   date=date or datetime.date.today().isoformat(), name=name)
     shutil.copytree(kit.folder, folder, ignore=shutil.ignore_patterns(KIT_FILE, "__pycache__", ".*"))
-    if kit.format == "latex":
-        with open(os.path.join(folder, ".gitignore"), "w", encoding="utf-8") as file:
-            file.write("# What LaTeX writes when it compiles; _generated/ is kept: it has the figures, so the folder compiles anywhere\n"
-                       + "".join(f"*{extension}\n" for extension in (".aux", ".log", ".out", ".toc", ".bbl", ".blg", ".bcf",
-                                                                    ".run.xml", ".fls", ".fdb_latexmk", ".synctex.gz", ".nav",
-                                                                    ".snm", ".vrb")))
+    with open(os.path.join(folder, ".gitignore"), "w", encoding="utf-8") as file:
+        file.write("# What enb remembers about the last build of this report (it changes at each build)\n"
+                   f"{reports.BUILT_STATE_FILE}\n")
+        if kit.format == "latex":
+            file.write("# What LaTeX writes when it compiles; _generated/ is kept: it has the figures, so the folder compiles "
+                       "anywhere\n" + "".join(f"*{extension}\n" for extension in (
+                           ".aux", ".log", ".out", ".toc", ".bbl", ".blg", ".bcf", ".run.xml", ".fls", ".fdb_latexmk",
+                           ".synctex.gz", ".nav", ".snm", ".vrb")))
     for base, _, files in os.walk(folder):
         for file_name in files:
             path = os.path.join(base, file_name)

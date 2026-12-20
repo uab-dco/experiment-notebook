@@ -449,14 +449,13 @@ def build_markdown(folder: str, settings: dict, project_root: str, tools: str = 
 
 
 def _document_sources(folder: str) -> list[str]:
-    """The `.tex` files directly in folder that are documents (they have a `\\documentclass`)."""
+    """The `.tex` files directly in folder that are documents (a line that starts with `\\documentclass`, see
+    :func:`enb._report_kits.is_latex_document`)."""
     found = []
     for entry in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         path = os.path.join(folder, entry)
-        if entry.endswith(".tex") and os.path.isfile(path):
-            with open(path, encoding="utf-8", errors="replace") as file:
-                if "\\documentclass" in file.read(20000):
-                    found.append(entry)
+        if entry.endswith(".tex") and os.path.isfile(path) and _report_kits.is_latex_document(path):
+            found.append(entry)
     return found
 
 
@@ -537,7 +536,7 @@ def _write_generated(folder: str, context: ReportContext, result: ReportResult) 
     plots = context._manifest_plots  # pylint: disable=protected-access
     issues = _report_refs.problems(folder, plots)
     for severity, text in issues:
-        result.messages.append(("ERROR: " if severity == "error" else "") + text)
+        result.messages.append(("ERROR: " if severity == "error" else "warning: ") + text)
     if any(severity == "error" for severity, _ in issues):
         result.status = "failed"
         return False

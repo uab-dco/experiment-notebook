@@ -172,17 +172,44 @@ class TestUserDocuments(ProjectTestCase):
         self.assertTrue(os.path.isfile(self.path("talk", "talk.pdf")))
         self.assertIn("talk.pdf", result.stdout)
 
-    def test_the_checklist_knows_the_nested_layout_and_the_flat_ones(self):
-        os.makedirs(self.path("talk"))
-        os.makedirs(os.path.join(self.folder, "slides"))
-        for path in (self.path("talk", "talk.tex"), self.path("flat.tex"), os.path.join(self.folder, "slides", "old.tex"),
-                     self.path("talk", "notes.tex")):
-            with open(path, "w", encoding="utf-8") as file:
-                file.write("\\documentclass{article}\n" if "notes" not in path else "\\section{x}\n")
+    def check_lines(self):
         result = run_python(self.folder, self.stage_name, env={enb._stages.CHECK_ENV: "1"})
-        for label in ("report/talk/talk.tex", "report/flat.tex", "slides/old.tex"):
-            self.assertIn(f"[ ] {label} built (no PDF yet)", result.stdout)
-        self.assertNotIn("notes.tex", result.stdout)  # no \documentclass: it is not a document
+        return [line for line in result.stdout.splitlines() if line.strip().startswith("[")]
+
+    def test_the_checklist_lists_the_reports_by_their_state(self):
+        self.assertIn("[?] no report or slides", "\n".join(self.check_lines()))
+        os.makedirs(self.path("talk"))
+        with open(self.path("talk", "talk.tex"), "w", encoding="utf-8") as file:
+            file.write("\\documentclass{article}\n\\begin{document}\nMine.\\end{document}\n")
+        with open(self.path("talk", "style.tex"), "w", encoding="utf-8") as file:  # only talks about it: not a document
+            file.write("% in main.tex:\n%\\documentclass{article}\n\\newcommand{\\x}{y}  % \\documentclass again\n")
+        os.makedirs(self.path("notes"))
+        with open(self.path("notes", "report.md"), "w", encoding="utf-8") as file:
+            file.write("# Notes\n")
+        lines = "\n".join(self.check_lines())
+        self.assertIn("[ ] report/talk/talk.tex built (not yet: run `enb report build talk`)", lines)
+        self.assertIn("[ ] report/notes/report.md built (not yet: run `enb report build notes`)", lines)
+        self.assertNotIn("style.tex", lines)
+        self.assertNotIn("run `enb report`", lines.replace("run `enb report build", ""))
+
+    @unittest.skipUnless(HAS_LATEX, "LaTeX is not installed")
+    def test_the_checklist_follows_the_state_of_the_last_build_not_the_times_of_the_files(self):
+        os.makedirs(self.path("talk"))
+        main = self.path("talk", "talk.tex")
+        with open(main, "w", encoding="utf-8") as file:
+            file.write("\\documentclass{article}\n\\begin{document}\nMine.\\end{document}\n")
+        result = enb_report(self.folder, "build", "--host", "talk")
+        self.assertEqual(0, result.returncode, result.stdout)
+        self.assertIn("[x] report/talk/talk.tex built (up to date)", "\n".join(self.check_lines()))
+        os.utime(main, (4102444800, 4102444800))  # a newer file with the same content does not make it old
+        self.assertIn("[x] report/talk/talk.tex built (up to date)", "\n".join(self.check_lines()))
+        with open(main, "a", encoding="utf-8") as file:
+            file.write("% changed\n")
+        self.assertIn("[ ] report/talk/talk.tex built (out of date", "\n".join(self.check_lines()))
+        with open(main, "w", encoding="utf-8") as file:
+            file.write("\\documentclass{article}\n\\begin{document}\\undefined\\end{document}\n")
+        enb_report(self.folder, "build", "--host", "talk")
+        self.assertIn("[ ] report/talk/talk.tex built (its last build failed", "\n".join(self.check_lines()))
 
 
 class TestScripts(unittest.TestCase):

@@ -138,42 +138,45 @@ def table_report_lines(table: Table) -> list[str]:
     return [f"Table {name}: " + "; ".join(parts) + "."]
 
 
-#: Names of the folders of a project where LaTeX documents (reports, slides) are looked for
-DOCUMENT_FOLDERS = ("report", "slides")
-
-
 def _project_folder() -> str:
     return getattr(options, "project_root", None) or os.getcwd()
 
 
-def _documents() -> list[tuple[str, str | None]]:
-    """The main LaTeX files of the project (those with a \\documentclass) in its report and slides folders, as
-    (path of the .tex, path of its PDF or None): the files directly in those folders (`report/main.tex`) and those in
-    a folder of their own (`report/<name>/main.tex`, as `enb report` builds them). The PDF is looked for next to the
-    source and in its `build` folder."""
-    found = []
-    for name in DOCUMENT_FOLDERS:
-        base = os.path.join(_project_folder(), name)
-        if not os.path.isdir(base):
-            continue
-        folders = [base] + [os.path.join(base, entry) for entry in sorted(os.listdir(base))
-                            if entry != "build" and os.path.isdir(os.path.join(base, entry))]
-        for folder in folders:
-            for entry in sorted(os.listdir(folder)):
-                path = os.path.join(folder, entry)
-                if not entry.endswith(".tex") or not os.path.isfile(path):
-                    continue
-                try:
-                    with open(path, encoding="utf-8", errors="replace") as file:
-                        if "\\documentclass" not in file.read(20000):
-                            continue
-                except OSError:
-                    continue
-                stem = entry[:-len(".tex")]
-                pdfs = [p for p in (os.path.join(folder, stem + ".pdf"), os.path.join(folder, "build", stem + ".pdf"))
-                        if os.path.isfile(p)]
-                found.append((path, max(pdfs, key=os.path.getmtime) if pdfs else None))
-    return found
+def _report_items() -> list[tuple[str, str]]:
+    """The checklist items of the reports of the project (the folders of its reports folder, see
+    :func:`enb.reports.available_reports`): whether each was built from the inputs that it has now, according to what its
+    last build remembered (`.enb-built`). The plots of the other stages are those of the last `enb run`, if there was one."""
+    import enb.reports  # pylint: disable=import-outside-toplevel
+    from enb import _report_kits, _report_refs  # pylint: disable=import-outside-toplevel
+    root = os.path.abspath(_project_folder())
+    names = enb.reports.available_reports(root)
+    if not names:
+        return [("?", "no report or slides (no folder with a document in "
+                      f"{os.path.relpath(enb.reports.report_root(root), root)}/): `enb report new <kit> <name>` creates one")]
+    manifest = None
+    try:
+        from enb._cli import project  # pylint: disable=import-outside-toplevel
+        manifest = project._manifest_from_stages(root, project.list_stages(root))  # pylint: disable=protected-access
+    except Exception:  # pylint: disable=broad-except
+        pass
+    manifest = manifest or report_manifest()
+    items = []
+    for name in names:
+        folder = os.path.join(enb.reports.report_root(root), name)
+        main = (_report_kits.read_report_ini(folder) or {}).get("main") or next(
+            iter(enb.reports._document_sources(folder) or  # pylint: disable=protected-access
+                 [os.path.relpath(p, folder) for p in _report_refs.sources(folder)[:1]]), "")
+        label = os.path.relpath(os.path.join(folder, main), root) if main else os.path.relpath(folder, root) + "/"
+        state, _ = enb.reports.report_state(name, root, manifest)
+        if state == "built":
+            items.append(("x", f"{label} built (up to date)"))
+        elif state == "never built":
+            items.append((" ", f"{label} built (not yet: run `enb report build {name}`)"))
+        elif state == "failed":
+            items.append((" ", f"{label} built (its last build failed: `enb report build {name}` shows why)"))
+        else:
+            items.append((" ", f"{label} built (out of date: its sources, plots or PDF changed; run `enb report build {name}`)"))
+    return items
 
 
 def checklist() -> list[tuple[str, str]]:
@@ -211,31 +214,16 @@ def checklist() -> list[tuple[str, str]]:
         else:
             items.append(("?" if not pending else " ", f"table {name} has {status['stored_rows']} rows stored"
                           + ("; columns to compute" if pending else " (how many it needs is not known until it runs)")))
-    figures = []
     for analysis in [a for a in _registry["analyses"] if isinstance(a, Analysis)]:
         for (spec, _), paths in zip(analysis.plots, analysis.figure_paths()):
             drawn = [p for p in paths if os.path.isfile(p)]
-            figures.extend(drawn)
             if len(drawn) == len(paths):
                 stale = [p for p in drawn if os.path.getmtime(p) < newest_data]
                 items.append((" " if stale else "x", f"plot {spec!r} drawn" +
                               (" (older than the stored data: draw it again)" if stale else "")))
             else:
                 items.append((" ", f"plot {spec!r} drawn ({len(paths) - len(drawn)} of {len(paths)} figure files missing)"))
-    newest_figure = max((os.path.getmtime(p) for p in figures), default=0.0)
-    documents = _documents()
-    for path, pdf in documents:
-        label = os.path.relpath(path, _project_folder())
-        hint = ""
-        if pdf is None:
-            items.append((" ", f"{label} built (no PDF yet{hint})"))
-        elif os.path.getmtime(pdf) < max(os.path.getmtime(path), newest_figure):
-            items.append((" ", f"{label} built (its PDF is older than the source or the figures{hint})"))
-        else:
-            items.append(("x", f"{label} built (up to date)"))
-    if not documents:
-        items.append(("?", "no report or slides (no LaTeX document in report/ or slides/): "
-                           "`enb report new <kit> <name>` creates one"))
+    items.extend(_report_items())
     return items
 
 
