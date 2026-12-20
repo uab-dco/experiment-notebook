@@ -4,6 +4,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -94,6 +95,11 @@ class TestFirstRun(unittest.TestCase):
                 self.skipTest("enb is not installed from source here")
             self.assertTrue(os.path.isfile(copy))
             # The copy is old: the source has changed since it was made (recorded in the marker), so it is replaced
+            # by a link to a new shared copy. Here, enb_src is made an old copy of its own, to see the difference
+            link = os.path.join(run_dir, enb._cli.project.ENB_SOURCE_DIR_NAME)
+            shared = os.path.realpath(link)
+            os.remove(link)
+            shutil.copytree(shared, link)
             with open(copy, "a") as old:
                 old.write("# old\n")
             with open(os.path.join(run_dir, enb._cli.project.ENB_SOURCE_MARKER_NAME), "w") as marker:
@@ -361,6 +367,8 @@ class TestFirstRun(unittest.TestCase):
             open(os.path.join(d, "s0_a.py"), "w").close()
             enb._cli.project.create_container_definition(d)
             enb_src = os.path.join(enb._cli.project.project_run_dir(d), "enb_src")
+            if os.path.islink(enb_src):  # a link to the shared copy of the source: put a folder of the test instead
+                os.remove(enb_src)
             os.makedirs(enb_src, exist_ok=True)
             with open(os.path.join(enb_src, "x.py"), "w") as f:
                 f.write("old")

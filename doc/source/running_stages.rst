@@ -140,8 +140,9 @@ What happens the first time
 
 1. |enb| creates the container definition of the project (a ``Containerfile``, a ``dependencies.txt`` with the
    pinned requirements of |enb| followed by your own ``dependencies.txt``, and, if |enb| is installed from source,
-   a copy of its code). It is **not** stored in the project but in your user configuration folder
-   (``~/.config/enb/run/<project path>`` on Linux).
+   a link to a copy of its code). It is **not** stored in the project but in your user configuration folder
+   (``~/.config/enb/run/<project path>`` on Linux); the copy of the |enb| code is one per version, shared by all
+   your projects (``~/.config/enb/src/``), and removed when no project uses it any more.
 2. It builds the image (the first run needs network access and takes a while). Later runs reuse the image; it is
    rebuilt if your ``dependencies.txt`` or the |enb| code changed.
 3. For each selected stage it runs ``python <stage>.py <your options>`` in a container with the project mounted at
