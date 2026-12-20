@@ -873,10 +873,12 @@ def read_built_state(folder: str) -> dict[str, Any]:
         return {}
 
 
-def _write_built_state(folder: str, digest: str, seconds: float, pdfs: Iterable[str]) -> None:
+def _write_built_state(folder: str, digest: str, seconds: float, pdfs: Iterable[str], status: str = "built") -> None:
+    """Remember a build in `folder`: its `status` ("built" or "failed"), the `digest` of its inputs, how long it took and
+    its PDFs (those that the readers of the file know: `digest`, `seconds` and `pdfs`; `status` is optional there)."""
     try:
         with open(os.path.join(folder, BUILT_STATE_FILE), "w", encoding="utf-8") as file:
-            json.dump(dict(digest=digest, seconds=round(seconds, 2),
+            json.dump(dict(status=status, digest=digest, seconds=round(seconds, 2),
                            pdfs=[os.path.relpath(p, folder) for p in pdfs]), file)
     except OSError:
         pass
@@ -887,9 +889,33 @@ def is_up_to_date(name: str, project_root: str, manifest: Mapping[str, Any]) -> 
     folder = os.path.join(report_root(project_root), name)
     state = read_built_state(folder)
     pdfs = [os.path.join(folder, p) for p in state.get("pdfs") or []]
-    if not state.get("digest") or not pdfs or not all(os.path.isfile(p) for p in pdfs):
+    if state.get("status", "built") != "built" or not state.get("digest") or not pdfs \
+            or not all(os.path.isfile(p) for p in pdfs):
         return False, []
     return (state["digest"] == inputs_digest(name, project_root, manifest)), pdfs
+
+
+#: The states that :func:`report_state` tells
+REPORT_STATES = ("built", "out of date", "never built", "failed")
+
+
+def report_state(name: str, project_root: str, manifest: Mapping[str, Any] | None = None) -> tuple[str, list[str]]:
+    """`(state, pdfs)` of a report according to what its last build remembered (`.enb-built`): "built" (its PDFs are there and
+    its inputs are those of the build), "out of date" (they changed, or a PDF is gone), "failed" (the last build failed and
+    nothing changed since) or "never built". Without a `manifest` the plots that the report chooses are not compared,
+    only its own files."""
+    folder = os.path.join(report_root(project_root), name)
+    state = read_built_state(folder)
+    if not state.get("digest"):
+        return "never built", []
+    pdfs = [os.path.join(folder, p) for p in state.get("pdfs") or []]
+    current = None if manifest is None else inputs_digest(name, project_root, manifest)
+    same = current is None or current == state["digest"]
+    if state.get("status", "built") == "failed":
+        return ("failed" if same else "out of date"), []
+    if not pdfs or not all(os.path.isfile(p) for p in pdfs):
+        return ("never built" if not pdfs else "out of date"), []
+    return ("built" if same else "out of date"), pdfs
 
 
 def build_reports(project_root: str, manifest: Mapping[str, Any], names: Iterable[str] | None = None, force: bool = False,
@@ -934,6 +960,8 @@ def build_reports(project_root: str, manifest: Mapping[str, Any], names: Iterabl
             digest = None
         if result.status == "built" and result.pdfs and digest is not None:
             _write_built_state(folder, digest, time.time() - started, result.pdfs)
+        elif result.status == "failed" and digest is not None and os.path.isdir(folder):
+            _write_built_state(folder, digest, time.time() - started, [], status="failed")
         emit(name, "done" if result.ok else "failed", dict(result=result, seconds=time.time() - started))
         return result
 

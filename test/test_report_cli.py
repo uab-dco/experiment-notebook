@@ -49,7 +49,7 @@ class TestReportCommands(unittest.TestCase):
         listing = enb_cli(self.folder, "report")
         self.assertIn("my_results", listing.stdout)
         self.assertIn("talk_2027", listing.stdout)
-        self.assertIn("not built yet", listing.stdout)
+        self.assertIn("never built", listing.stdout)
 
     def test_a_name_is_short_for_build(self):
         enb_cli(self.folder, "report", "new", "mine")
