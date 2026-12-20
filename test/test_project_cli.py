@@ -445,9 +445,13 @@ class TestFirstRun(unittest.TestCase):
                 os.symlink(data, os.path.join(proj, skipped, "link"))
             self.assertEqual(enb._cli.project.symlink_mounts(proj, max_depth=5), [])
 
-    def test_init_command_is_gone(self):
+    def test_init_command_makes_a_project_not_a_container_definition(self):
+        """`enb init` was once the creation of the container definition (that is made by the first `enb run`); it now starts
+        a project: stages and documents to complete."""
         with tempfile.TemporaryDirectory() as d:
-            self.assertNotEqual(enb_cli("init", cwd=d).returncode, 0)
+            self.assertEqual(0, enb_cli("init", cwd=d).returncode)
+            self.assertTrue(os.path.isfile(os.path.join(d, "s1_experiment.py")))
+            self.assertFalse(os.path.exists(enb._cli.project.project_run_dir(d)))
 
 
 class TestEnbSourceCopy(unittest.TestCase):
