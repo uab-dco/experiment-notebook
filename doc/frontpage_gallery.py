@@ -155,7 +155,7 @@ class Collatz(enb.Table):
 # The inputs: one row per block of 100 integers
 df = Collatz().get_df(target_indices=range(30_000))
 '''),
-    ("hbar", "Bars: the mean of a column for each group", "*hbar*", None, '''\
+    ("hbar", "Bars: the mean of a column for each group", "*meanbars*", None, '''\
 analysis = enb.Analysis(experiment)
 analysis.plot(enb.analysis.MeanBars("bpppc", group_by="task_label"))
 '''),
@@ -362,8 +362,8 @@ df = Collatz().get_df(target_indices=range(15_000))
     "interrupted": dict(
         title="Interrupted? Run it again",
         lexer=None, code=None,
-        side='''<p class="enb-session-line">Stopped with Ctrl-C at 500 of 1200 rows: nothing is lost; run it again and it continues from what was saved</p>
-<img class="enb-execution" src="_static/frontpage/interrupted.gif" alt="enb run -v interrupted at 500 rows, then run again: 500 rows loaded, the rest computed">
+        side='''<p class="enb-session-line">Stopped with Ctrl-C part way (here at 542 of 1200 rows): nothing is lost; run it again and it continues from what was saved</p>
+<img class="enb-execution" src="_static/frontpage/interrupted.gif" alt="enb run -v interrupted at 542 of 1200 rows, then run again: it ends with all 1200 rows">
 <p class="enb-session-line">Results are saved every 15 minutes by default; change it with <code>enb run --save_period 60</code> (seconds). A shorter period loses less work if a run is killed, a longer one spends less time saving.</p>'''),
     "sessions": dict(
         title="Add data, run again",
@@ -465,10 +465,13 @@ def make_data(folder):
                    stderr=subprocess.DEVNULL)
 
 
-ENB_GIF = os.environ.get("ENB_GIF", os.path.expanduser("~/tmp/enb/gif_tool/enb_gif.py"))
-#: Examples whose execution is captured as a terminal GIF: name -> size of the terminal (columns x rows)
-#: (rows to spare, so that nothing scrolls away: the GIF is cropped to what is used)
-EXECUTIONS = {"music": "92x34", "ports": "92x34", "birthday": "92x34", "pi": "92x34", "texts": "92x38", "compression": "68x40", "rows": "92x34"}
+ENB_GIF = os.environ.get("ENB_GIF", os.path.join(HERE, "enb_gif.py"))  # records a terminal (tmux) and renders the GIF
+#: Examples whose execution is captured as a terminal GIF: name -> size of the terminal (columns x rows). The captures are
+#: real runs of `enb run <script> -vv` (the live screen of enb run) typed in a terminal (tmux, see enb_gif.py), in a project
+#: where the container image of enb run was already built (see `prepare_enb_run`)
+EXECUTIONS = {"music": "92x24", "ports": "92x24", "birthday": "92x24", "pi": "92x24", "texts": "92x26", "compression": "92x32", "rows": "92x24"}
+#: Options of `enb run` that an example needs (they go before the stage): the port scan looks for the servers of this computer
+ENGINE_OPTIONS = {"ports": ' --engine-opts "--network=host"'}
 #: Code that the page does not show, before an example (the dummy servers that the port scan finds)
 #: Helper process that listens on a few ports, which the port scan example finds
 SERVERS = "import socket, time\nservers = []\nfor port in (40123, 45678, 52000, 58008):\n    server = socket.socket()\n    server.bind(('127.0.0.1', port))\n    server.listen()\n    servers.append(server)\ntime.sleep(36000)\n"
@@ -483,37 +486,81 @@ experiment = MyExperiment(codecs=codecs)
 '''}
 
 
-#: Added to the recorded scripts: only the progress box of -vv, without the log messages (settings summary, notices)
-BOX_ONLY = ("enb._console.reporting.Reporters.log.remove(enb._console.reporting.Reporters.console_log)\n"
-            "enb.config.options.verbose = 2\n")
+PROMPT = r"wait:^\$ *$"
 
 
-def record_gif(name, code, show, folder, hidden):
-    """Run the example as a stage script (``s0_<name>.py``) in a real terminal, showing the progress box of -vv, and
-    render the recording as a GIF. Return the file name of the GIF."""
-    script = f"s0_{name}.py"
+def prepare_enb_run(workdir):
+    """A folder with an `enb` command (the one that runs this script) for the shell of the captures, and the container image
+    of the project built, so that no capture shows the build. Return the environment of the captures."""
+    import stat
+    bin_dir = os.path.join(workdir, ".bin")
+    os.makedirs(bin_dir, exist_ok=True)
+    wrapper = os.path.join(bin_dir, "enb")
+    with open(wrapper, "w", encoding="utf-8") as file:
+        file.write(f'#!/bin/sh\nexec "{sys.executable}" -m enb "$@"\n')
+    os.chmod(wrapper, os.stat(wrapper).st_mode | stat.S_IEXEC)
+    environment = dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"],
+                       PYTHONPATH=os.path.dirname(HERE) + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    build_image(workdir, environment)
+    return environment
+
+
+def build_image(folder, environment):
+    """Run a trivial stage with `enb run` in the project `folder`, which builds its container image (once)."""
+    with open(os.path.join(folder, "s0_warm.py"), "w", encoding="utf-8") as file:
+        file.write("print('ready')\n")
+    subprocess.run(["enb", "run", "s0_warm.py"], cwd=folder, check=True, env=environment, stdout=subprocess.DEVNULL)
+    os.rename(os.path.join(folder, "s0_warm.py"), os.path.join(folder, "done_warm.py"))
+
+
+def record_gif(name, code, show, folder, hidden, environment, command_options="", script=None, title="enb run"):
+    """Run the example as a stage script (``s0_<name>.py``) with `enb run <script> -vv` typed in a terminal and render the
+    recording as a GIF. Return the file name of the GIF."""
+    script = script or f"s0_{name}.py"
     with open(os.path.join(folder, script), "w", encoding="utf-8") as file:
-        file.write(hidden.replace("import enb\n", "import enb\n" + BOX_ONLY) + code.split("#--plot--\n")[0] + f"\nimport sys\nimport pandas as pd\n"
+        file.write(hidden + code.split("#--plot--\n")[0] + (f"\nimport sys\nimport pandas as pd\n"
                    f"with pd.option_context('display.width', 78, 'display.max_columns', 8, 'display.precision', 3, "
-                   f"'display.max_colwidth', 30):\n    sys.stdout.write(str({show}) + '\\n')\n")
+                   f"'display.max_colwidth', 30):\n    sys.stdout.write(str({show}) + '\\n')\n" if show else ""))
+    return record_steps(name, folder, ["type:clear", "mark:", f"type:enb run{command_options} {script} -vv", PROMPT, "sleep:1"],
+                        environment, title)
+
+
+def record_steps(name, folder, steps, environment, title="enb run"):
+    """Type the `steps` in a shell in `folder` (see enb_gif.py) and render the GIF OUT_DIR/<name>.gif. Return its file name."""
     cast = os.path.join(folder, f"{name}.cast")
     gif = os.path.join(OUT_DIR, f"{name}.gif")
-    environment = dict(os.environ, PYTHONPATH=os.path.dirname(HERE))
-    command = f"printf '\\033[1m$ enb run -vv\\033[0m\\n'; {sys.executable} {script} 2>/dev/null"
-    subprocess.run([sys.executable, ENB_GIF, "record", "--size", EXECUTIONS[name], "--out", cast, "--cwd", folder,
-                    "--", "bash", "-c", command], check=True, env=environment, stdout=subprocess.DEVNULL)
-    # real time (no speed-up, pauses not shortened): the time counters of the box are true
-    subprocess.run([sys.executable, ENB_GIF, "render", cast, "--out", gif, "--title", "enb run", "--speed", "1",
+    command = [sys.executable, ENB_GIF, "record", "--size", EXECUTIONS[name], "--out", cast, "--cwd", folder]
+    for step in steps:
+        command += ["--step", step]
+    subprocess.run(command, check=True, env=environment, stdout=subprocess.DEVNULL)
+    # real time (no speed-up, pauses not shortened): the time counters of the screen are true
+    subprocess.run([sys.executable, ENB_GIF, "render", cast, "--out", gif, "--title", title, "--speed", "1",
                     "--max-gap", "3600", "--fps", "6", "--font-size", "16", "--max-kb", "2000", "--hold", "3.5"], check=True, stdout=subprocess.DEVNULL)
+    for script in glob.glob(os.path.join(folder, "s[0-9]*_*.py")):  # the stage list of the next capture has only its own script
+        os.rename(script, os.path.join(folder, "done_" + os.path.basename(script)))
     return f"{name}.gif"
+
+
+def record_limits(workdir, environment):
+    """The CPU and memory limits example, alone in its project: the command that the slide shows, typed as it is."""
+    folder = os.path.join(workdir, "limits")
+    os.makedirs(folder)
+    with open(os.path.join(folder, "s0_limits.py"), "w", encoding="utf-8") as file:
+        file.write("import enb\n\n" + OTHER_SLIDES["limits"]["code"])
+    EXECUTIONS["limits"] = "92x24"
+    # a first, quick run (its results are kept apart) builds the container image: the capture does not show it
+    return record_steps("limits", folder, ["type:enb run -q --persistence_dir warm_persistence", PROMPT, "type:clear", "mark:",
+                                           "type:enb run -vv --cpu_limit 4 --memory_limit 50%", PROMPT, "sleep:1"], environment)
 
 
 def spreadsheet_screenshot(folder, store):
     """Export the table with ``enb csv`` and open the CSV in LibreOffice Calc (under a virtual display): a real screenshot.
     Return the file name of the png."""
-    subprocess.run([sys.executable, "-m", "enb", "csv", f"output/persistence/{store}"], cwd=folder, check=True,
-                   env=dict(os.environ, PYTHONPATH=os.path.dirname(HERE)), stdout=subprocess.DEVNULL,
-                   stderr=subprocess.DEVNULL)
+    done = subprocess.run([sys.executable, "-m", "enb", "csv", f"output/persistence/{store}"], cwd=folder, check=False,
+                          env=dict(os.environ, PYTHONPATH=os.path.dirname(HERE)), stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True)
+    if done.returncode != 0:
+        raise RuntimeError(f"enb csv failed ({done.returncode}):\n{done.stdout}")
     csv_path = glob.glob(os.path.join(folder, "output", "persistence", "*.csv"))[0]
     with open(csv_path, encoding="utf-8") as file:
         head = [line.rstrip("\n") for _, line in zip(range(5), file)]
@@ -585,7 +632,8 @@ def run_example(name, pattern, code, show, folder, namespace, hidden=""):
     if pattern:
         found = sorted(glob.glob(os.path.join(folder, "output", name, "**", pattern + ".png"), recursive=True))
         if not found:
-            raise RuntimeError(f"Example {name} did not write a png matching {pattern}")
+            raise RuntimeError(f"Example {name} did not write a png matching {pattern}; there are "
+                               f"{sorted(glob.glob(os.path.join(folder, 'output', '**', '*.png'), recursive=True))}")
         figure = found[0]
     return figure, output, progress
 
@@ -677,13 +725,15 @@ def main():
     by_name = {}
     with tempfile.TemporaryDirectory(prefix="enb-gallery-") as workdir:
         make_data(workdir)
+        environment = prepare_enb_run(workdir)
         import enb
         enb.config.options.project_root = workdir  # as in a project: the indices of the tables are relative to it
         os.chdir(workdir)  # the worker processes (created later) inherit it: the shown relative paths work
         namespace = {"__name__": "__main__"}
         for index, (name, title, code_unused, pattern, show, code) in enumerate(
                 [(r[0], r[1], None, r[2], r[3], r[4].replace("#--plot--\n", "")) for r in RUNS]):
-            gif = record_gif(name, RUNS[index][4], show, workdir, PRELUDE + HIDDEN.get(name, "")) if name in EXECUTIONS else None
+            gif = record_gif(name, RUNS[index][4], show, workdir, PRELUDE + HIDDEN.get(name, ""), environment,
+                             ENGINE_OPTIONS.get(name, "")) if name in EXECUTIONS else None
             figure_path, output, progress = run_example(name, pattern, code, show, workdir, namespace,
                                               (PRELUDE if index == 0 else "") + HIDDEN.get(name, ""))
             if figure_path:
@@ -706,7 +756,10 @@ def main():
         read_code = f'import pandas as pd\n\ndf = pd.read_parquet("output/persistence/{store}")\nprint(df.shape)\n'
         shape = pd.read_parquet(os.path.join(workdir, "output", "persistence", store)).shape
         listing = store_listing(workdir, store)
+        import enb.tables._storage  # pylint: disable=import-outside-toplevel
+        enb.tables._storage._release_all_writers()  # the tables of this process hold their locks until it ends; `enb csv` needs it
         csv_png = spreadsheet_screenshot(workdir, store)
+        record_limits(workdir, environment)
     html_slides = {}
     for name, (title, code, output, side, gif) in by_name.items():
         if side:

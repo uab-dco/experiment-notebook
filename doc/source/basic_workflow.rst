@@ -105,35 +105,34 @@ paths as they are used: relative to the project when inside it, ``~/...`` when i
 the user name, so it can be pasted into a report as it is::
 
     enb settings
-      stage         s1_search.py
-      project       .
-      datasets      data: people 12, all_txt 40
-      persistence   output/persistence (saved every 900 s)
-      outputs       plots output/s1_search, analysis output/s1_search
-      computing     CPUs all, memory limit 90%, cluster none
-      run           quick off, force no, render only no, cohort all
+      stage        s1_search.py
+      project      .
+      datasets     data: people 12, all_txt 40
+      persistence  output/persistence (saved every 900 s)
+      outputs      plots output/s1_search, analysis output/s1_search
+      computing    CPUs all, memory limit 90%, cluster none
+      run          quick off, force no, render only no, cohort all
 
 The box at the start
 ____________________
 
-With ``-v`` or more, |enb| shows the same in a box, once, before the first progress box. With a ray cluster it also
-lists the computers: CPUs, state and which part of the datasets each one may run::
+With ``-v`` or more, |enb| shows a box at the start of the stage (at the top of the screen in a terminal; once, before
+the first table, in a log): the project, the checklist of the stages with the first line of the docstring of each, and, if
+some are not the default, the options of the run (``--cohort``, ``--quick``, ``--force``, ``--render_only``)::
 
-    ╭─ enb · s3_performance ───────────────────────────────────────────╮
-    │ datasets     /data/datasets (all files)                          │
-    │ cluster      cluster.csv                                         │
-    │ persistence  /data/experiment/output/persistence · every 300 s   │
-    │ outputs      output/…                                            │
-    │ computing    20 CPUs · RAM 90% · cohort all                      │
-    ├─ cluster · 3 of 3 machines · 32 CPUs ────────────────────────────┤
-    │ node-a       20 CPUs    head       all datasets                │
-    │ 192.0.2.11      4 CPUs    joined     7 dataset groups            │
-    │ 192.0.2.14      8 CPUs    joined     6 dataset groups            │
-    ╰──────────────────────────────────────────────────────────────────╯
+    ╭─ enb @ /home/me/project ─────────────────────────────────────────────────────╮
+    │ options    quick 1                                                           │
+    │                                                                              │
+    │ Stages                                                                       │
+    │ ☐ 0  ☐ 1  experiment                                                         │
+    │ Measure each file of the dataset and plot the results (replace what is       │
+    │ measured with your own columns).                                             │
+    ╰──────────────────────────────────────────────────────────────────────────────╯
 
-The title is the stage, and a ``…`` in the outputs stands for the folder with its name. Lines for the project folder,
-``quick``, ``force`` and ``render only`` appear only when they are not the default. The messages about starting ray are
-in the debug log.
+The rest of what ``print(enb.settings())`` shows is in the places where it matters: the dataset (its cohorts and number of
+samples) in the box of the table that uses it, and the limits of the CPUs and of the memory in the line of each machine.
+With a ray cluster every machine, the head and the nodes, has its line (see :doc:`cluster_setup`). The messages about
+starting ray are in the debug log.
 
 Every table, including a plain |Table|, stores its rows automatically in ``output/persistence/<ClassName>.parquet``, so a
 rerun only computes what is missing. Pass ``persist=False`` to a table that must not be stored. Tables with the
