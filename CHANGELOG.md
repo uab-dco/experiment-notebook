@@ -3,6 +3,7 @@
 
 # Current development version v2.0.0-dev
 
+- **Change (CLI):** in the help screens, the examples of a box share one comment column (also after an example with a long command), and the `enb clean` example says what it removes
 - **New (reports):** your own kits are kept in folders that you add once, `enb report kits add <folder>` / `remove` (option `report_kits_dir` in your user `enb.ini`), so your institution's templates are always listed and usable by `enb report new`; `enb install custom-kits <dir>` copies three examples (LaTeX report, Beamer slides, Markdown report, with a logo and a colour in their `style/`) to adapt
 - **Change (reports):** `\enbfigure`/`\enbtable` options are read as `key=value` (`caption`, `label`; the rest go to `\includegraphics`; the last value wins; captions may hold commas, brackets and `\cite`), the scanner no longer misses references after a `]` in a caption nor takes the body of your own macros for a reference, `\enbplot` is an alias of `\enbfigure`, `\enbframes` is gone (Beamer slides write their frames and use `\enbfigure`), and Markdown has captions: `{{figure ref | Caption}}`, `{{table ref | Caption}}` (a figure or table without one is only the image or the table; `{{gallery ref}}` has the title of each plot)
 - **Change (CLI):** Ctrl-C ends `enb` with one line and status 130 (also while enb is imported), never with a traceback
