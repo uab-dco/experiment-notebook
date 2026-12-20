@@ -35,6 +35,8 @@ STAGE_STARTED_VARIABLE = "ENB_STAGE_STARTED"
 PROJECT_VARIABLE = "ENB_PROJECT"
 #: "1" when `enb run` builds the reports after the last stage: they draw the one box that ends the run, so the stages do not
 REPORTS_FOLLOW_VARIABLE = "ENB_REPORTS_FOLLOW"
+#: What the implicit last stage (the reports) is called in the list of stages
+REPORTS_LABEL = "R"
 #: Epoch seconds when `enb run` started (the time of the log is counted from it)
 RUN_STARTED_VARIABLE = "ENB_RUN_STARTED"
 
@@ -113,6 +115,9 @@ def stage_plan(environ: Mapping[str, str] | None = None, argv0: str | None = Non
                "name": stage_title(name), "description": describe_stage(os.path.join(folder, name)),
                "fraction": 1.0 if states.get(name) == DONE else fractions.get(name)}
               for name in names]
+    if environ.get(REPORTS_FOLLOW_VARIABLE) == "1":  # the reports are the last, implicit stage of the run
+        stages.append({"label": REPORTS_LABEL, "state": SCHEDULED, "seconds": None, "name": "reports",
+                       "description": "Build the documents of report/ whose inputs changed.", "fraction": None})
     return _collapse(stages)
 
 

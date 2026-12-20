@@ -185,3 +185,21 @@ class TestInstallInfo(unittest.TestCase):
             info = project._enb_install_info()
         self.assertEqual("source", info["mode"])
         self.assertEqual(os.path.dirname(os.path.dirname(os.path.abspath(enb.__file__))), info["source_root"])
+
+
+class TestReportsAsLastStage(unittest.TestCase):
+    def test_the_reports_are_the_last_scheduled_stage_and_the_run_continues(self):
+        from enb._console import plan
+        with tempfile.TemporaryDirectory() as root:
+            for name in ("s0_a.py", "s1_b.py"):
+                with open(os.path.join(root, name), "w", encoding="utf-8") as file:
+                    file.write('"""Does it."""\n')
+            environ = {plan.STAGES_VARIABLE: "s0_a.py,s1_b.py", plan.STAGE_VARIABLE: "s1_b.py"}
+            argv0 = os.path.join(root, "s1_b.py")
+            self.assertEqual(["0", "1"], [stage["label"] for stage in plan.stage_plan(environ, argv0)])
+            self.assertFalse(plan.run_continues(environ, argv0))  # the last stage, no reports: its box ends the run
+            environ[plan.REPORTS_FOLLOW_VARIABLE] = "1"
+            stages = plan.stage_plan(environ, argv0)
+            self.assertEqual(["0", "1", plan.REPORTS_LABEL], [stage["label"] for stage in stages])
+            self.assertEqual(plan.SCHEDULED, stages[-1]["state"])
+            self.assertTrue(plan.run_continues(environ, argv0))  # the box of the run is the one with the reports
