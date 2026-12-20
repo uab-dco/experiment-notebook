@@ -102,7 +102,7 @@ Two more parts of a reference pick among things that look alike:
   the plots a ``name=`` is the clean way: the key is then yours and does not depend on the type.
 - **One figure of a plot.** A plot that draws several figures (one per column) has *variants*, which ``enb report list`` shows. Write
   ``perf:speeds/bpp_vs_time`` to take that one: after ``/`` goes its column (``bpp_vs_time``), the start of it if unique
-  (``bpp_vs_t``) or its position (``2``). The same goes for its tables, ``perf:speeds/2@table``. A variant on a plot with a
+  (``bpp_vs_t``) or its position (``2``). The same goes for its tables (``\enbtable{perf:speeds/2}``). A variant on a plot with a
   single figure, or one that matches none or several, is an error that lists the variants.
 
 In LaTeX, a document in ``report/<name>/`` loads the macros that enb writes in ``report/<name>/_generated/`` (a folder
@@ -117,19 +117,23 @@ that enb owns and rewrites in each build; the files of your document are never t
     \enbfigure[caption={\enbtitle}]{perf:ratio}        % a figure float; \enbtitle is the title of the plot
     \enbtable{perf:ratio}                             % the table of the analysis, centered, no float
     \enbtable[caption={Ratios}]{perf:ratio}           % a table float with that caption above it
-    \enbplot{perf:ratio}  \enbtabular{perf:ratio}      % the bare image or table, for your own environment
+    \enbtabular{perf:ratio}                           % the bare table, for your own environment
     \enbgallery{perf:*}                               % all the figures that match
-    \enbframes{*}                                     % Beamer: one frame per figure
 
-``\enbfigure`` and ``\enbtable`` are only the image and the table, unless ``caption={text}`` is among their options (in braces): then they are
+``\enbfigure`` and ``\enbtable`` are only the image and the table, unless ``caption=`` is among their options: then they are
 a ``figure`` or ``table`` float and set the labels ``fig:<key>`` and ``tab:<key>`` with ``-`` for the ``:`` (``\ref{fig:performance-ratio_vs_time}``);
-the figures of a plot that has several get ``fig:<key>-<variant>``. The caption of a table goes above it, and a table wider
-than the line is made smaller to fit. The macro says what is taken, so ``@table`` or ``@figure`` are not needed there (one that
-contradicts the macro is an error).
+``label=name`` sets another label. Options are read as ``key=value``: ``caption`` and ``label`` are for enb (the caption may have
+commas, brackets or ``\cite`` if it is in braces), all the others go to ``\includegraphics`` (``width=\linewidth`` by default), and
+the last value of a key wins; ``caption={}`` still makes a float. The figures of a plot that has several get
+``fig:<key>-<variant>``. The caption of a table goes above it, and a table wider than the line is made smaller to fit.
+``\enbgallery`` is ``\enbfigure`` with ``caption={\enbtitle}`` (yours replaces it). ``\enbplot`` is the name that ``\enbfigure`` had
+at first and does the same. The macro says what is taken, so there is no ``@table`` or ``@figure`` in a reference (``enb report
+list perf:ratio@table`` still shows the table files).
 
 If the document is in a subfolder (e.g. ``tex/``), define ``\newcommand{\enbroot}{../../..}`` (the path from the document to
-the project) before the ``\input``. In Markdown the same are ``{{plot ref}}``, ``{{figure ref}}``, ``{{table ref}}``,
-``{{gallery ref}}``, ``{{frames ref}}``, ``{{overview}}`` and ``{{datasets}}``. ``enb report check`` verifies every reference
+the project) before the ``\input``. In Markdown the same are ``{{figure ref}}`` and ``{{table ref}}`` (only the image and the
+table), ``{{figure ref | Caption text}}`` and ``{{table ref | Caption text}}`` (with a caption), ``{{gallery ref}}`` (each figure with the
+title of its plot as caption), ``{{frames ref}}`` (a ``##`` slide for each figure, for slides-md), ``{{overview}}`` and ``{{datasets}}``. ``enb report check`` verifies every reference
 of every report (file and line) without building anything, and a wrong reference stops the build of that report.
 
 Kits: start from a styled template

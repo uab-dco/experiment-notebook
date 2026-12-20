@@ -6,23 +6,23 @@ LaTeX. A report that wants plots has `\\input{_generated/enbplots}` (from its ow
 writes `\\input{../_generated/enbplots}`, and sets `\\newcommand{\\enbroot}{...}` before it: the path from the folder of the
 document to the project, `../..` by default) and then uses
 
-- `\\enbplot[<includegraphics options>]{ref}`: the figure(s) of the plot, as images with no float or caption;
-- `\\enbfigure[<includegraphics options>]{ref}`: the image, with no float: it is only an `\\includegraphics`. With
-  `caption={text}` among the options (the text in braces; `\\enbtitle` is the title of the plot) it is a `figure` float with
-  that caption and the label `fig:<key>`;
-- `\\enbtable[caption={text}]{ref}`: the table of the plot, at its size or made smaller to fit the line, centered; with
-  `caption={text}` a `table` float with the caption above it and the label `tab:<key>` (the figures or tables of a plot that has
-  several get `fig:<key>-<variant>`); `\\enbtabular{ref}` is the bare table, to put in your own environment;
-- `\\enbgallery[<includegraphics options>]{ref}`: a `figure` float with the title of the plot as caption for every plot that
-  the reference chooses (use a glob);
-- `\\enbframes[<includegraphics options>]{ref}`: for slides, a Beamer frame for every figure, with the title of its plot;
+- `\\enbfigure[<options>]{ref}`: the image(s) of the plot, with no float. The options are `\\includegraphics` options
+  (`width=\\linewidth` by default), `caption={text}` (the text in braces, with commas, brackets or `\\cite` if needed;
+  `\\enbtitle` is the title of the plot) which makes it a `figure` float with that caption and the label `fig:<key>`, and
+  `label=name` for another label. The last value of an option wins. (`\\enbplot` is the same macro, from the first version.)
+- `\\enbtable[caption={text},label=name]{ref}`: the table of the plot, at its size or made smaller to fit the line, centered;
+  with `caption=` a `table` float with the caption above it and the label `tab:<key>` (the figures or tables of a plot that
+  has several get `fig:<key>-<variant>`); `\\enbtabular{ref}` is the bare table, to put in your own environment;
+- `\\enbgallery[<options>]{ref}`: a `figure` float with the title of the plot as caption (or your `caption=`) for every plot
+  that the reference chooses (use a glob);
 - `\\enboverview`, `\\enbdatasets`: a table of the project and the settings, and the datasets, to start a report.
 
 `ref` is a reference to the plots (see :mod:`enb._report_keys`): `performance:ratio_vs_time`, `perf:ratio`, `perf:*`.
 
-Markdown. The `.md` files of the folder may contain `{{plot ref}}`, `{{figure ref}}`, `{{table ref}}`, `{{gallery ref}}`,
-`{{overview}}` and `{{datasets}}`; :func:`resolve_markdown` returns the Markdown with them replaced (figures as images with
-the title as caption, tables as raw LaTeX for PDF output).
+Markdown. The `.md` files of the folder may contain `{{figure ref}}`, `{{table ref}}`, `{{gallery ref}}`, `{{frames ref}}`,
+`{{overview}}` and `{{datasets}}`; :func:`resolve_markdown` returns the Markdown with them replaced. As in LaTeX, a figure is
+only the image and a table the bare table, and both get a caption (and are floats) with `{{figure ref | Caption text}}` and
+`{{table ref | Caption text}}`; a gallery is a figure with the title of each plot as caption; tables are raw LaTeX for PDF output.
 
 The references are found by reading the sources of the folder, so a mistake (no plot, ambiguous) is reported with the file
 and line, by `enb report check` and when the report is built.
@@ -55,9 +55,10 @@ LATEX_FILE = "enbplots"
 #: Extensions of the sources that are read for references
 LATEX_EXTENSIONS, MARKDOWN_EXTENSIONS = (".tex",), (".md", ".markdown")
 
-_LATEX_MACROS = ("plot", "figure", "table", "tabular", "gallery", "frames")
-_LATEX_RE = re.compile(r"\\enb(" + "|".join(_LATEX_MACROS) + r")\*?\s*(?:\[[^\]]*\])?\s*\{([^{}]*)\}")
-_MARKDOWN_RE = re.compile(r"\{\{\s*(" + "|".join(_LATEX_MACROS) + r")\s+([^{}]*?)\s*\}\}")
+_LATEX_MACROS = ("plot", "figure", "table", "tabular", "gallery")
+_MARKDOWN_MACROS = _LATEX_MACROS + ("frames",)  # `{{frames ref}}`: a `##` heading and the image for each, one slide in pandoc slides
+_LATEX_START_RE = re.compile(r"\\enb(" + "|".join(_LATEX_MACROS) + r")(?![A-Za-z@])")
+_MARKDOWN_RE = re.compile(r"\{\{\s*(" + "|".join(_MARKDOWN_MACROS) + r")\s+([^{}]*?)\s*\}\}")  # `{{figure ref | Caption}}`
 _MARKDOWN_PLAIN_RE = re.compile(r"\{\{\s*(overview|datasets)\s*\}\}")
 #: What a Markdown source has that is not text to resolve: fenced code, HTML comments and inline code
 _MARKDOWN_SKIP_RE = re.compile(r"```.*?```|~~~.*?~~~|<!--.*?-->|`[^`\n]*`", re.S)
@@ -110,6 +111,59 @@ def _strip_comments(text: str) -> str:
     return "\n".join(re.sub(r"(?<!\\)%.*", "", line) for line in text.splitlines())
 
 
+def _balanced(text: str, start: int, opening: str, closing: str) -> int | None:
+    """The position after the group of `text` that opens with `opening` at `start` and its closing character, counting the
+    braces: a `]` inside `{...}` (as in `caption={Ratio [dB]}`) does not end an optional argument. None if it is not closed."""
+    depth, braces, position = 0, 0, start
+    while position < len(text):
+        char = text[position]
+        if char == "\\":
+            position += 2
+            continue
+        if char == "{":
+            braces += 1
+        elif char == "}":
+            braces -= 1
+            if opening == "{" and braces == 0:
+                return position + 1
+        elif opening == "[" and braces == 0:
+            if char == "[":
+                depth += 1
+            elif char == "]":
+                depth -= 1
+                if depth == 0:
+                    return position + 1
+        position += 1
+    return None
+
+
+def latex_calls(text: str) -> list[tuple[str, int, str]]:
+    """The uses of the macros of enb in `text` (without comments): `(macro, position, reference)`. The optional argument may
+    hold braces and brackets (`caption={See \\cite[p.~3]{x}}`), and a use whose reference has a `#` (the body of your
+    own macro, `\\newcommand{\\myfigure}[1]{\\enbfigure{#1}}`) is not a reference to a plot."""
+    calls = []
+    for match in _LATEX_START_RE.finditer(text):
+        position = match.end()
+        while position < len(text) and text[position].isspace():
+            position += 1
+        if position < len(text) and text[position] == "[":
+            position = _balanced(text, position, "[", "]")
+            if position is None:
+                continue
+            while position < len(text) and text[position].isspace():
+                position += 1
+        if position >= len(text) or text[position] != "{":
+            continue
+        end = _balanced(text, position, "{", "}")
+        if end is None:
+            continue
+        reference = text[position + 1:end - 1]
+        if "#" in reference or "{" in reference:
+            continue
+        calls.append((match.group(1), match.start(), reference))
+    return calls
+
+
 def find_references(folder: str) -> list[Found]:
     """Every reference to a plot that the sources of the folder make."""
     found = []
@@ -117,9 +171,12 @@ def find_references(folder: str) -> list[Found]:
         latex = path.endswith(LATEX_EXTENSIONS)
         # The whole text at once (same lines, without comments or code): a reference may be written in several lines
         text = _strip_comments(_read(path)) if latex else _mask_markdown(_read(path))
-        for match in (_LATEX_RE if latex else _MARKDOWN_RE).finditer(text):
-            found.append(Found(path, text.count("\n", 0, match.start()) + 1, match.group(1),
-                               re.sub(r"\s+", "", match.group(2))))
+        if latex:
+            calls = latex_calls(text)
+        else:
+            calls = [(m.group(1), m.start(), m.group(2).partition("|")[0]) for m in _MARKDOWN_RE.finditer(text)]
+        for macro, position, reference in calls:
+            found.append(Found(path, text.count("\n", 0, position) + 1, macro, re.sub(r"\s+", "", reference)))
     return found
 
 
@@ -211,7 +268,7 @@ def markdown_url(path: str) -> str:
 
 _STYLE = r"""% enb-generated: written by `enb report` in every build; do not edit (put your own macros in your documents).
 % Plots and tables of the experiment chosen by reference, see the documentation of `enb report`:
-%   \enbplot[opts]{ref}  \enbfigure[opts]{ref}  \enbtable[caption={text}]{ref}  \enbtabular{ref}  \enbgallery[opts]{ref}  \enbframes[opts]{ref}
+%   \enbfigure[opts,caption={text},label=name]{ref}  \enbtable[caption={text}]{ref}  \enbtabular{ref}  \enbgallery[opts]{ref}
 %   \enboverview  \enbdatasets
 \makeatletter
 \providecommand{\enbroot}{@@ROOT@@}% path from the folder of the document to the project folder
@@ -222,20 +279,29 @@ _STYLE = r"""% enb-generated: written by `enb report` in every build; do not edi
 \newcommand{\enb@each}[3]{\enb@key{#3}\expandafter\ifx\csname\enb@k @#1\endcsname\relax
   \PackageError{enbplots}{No plot for the reference '#3'}{Run `enb report` again and read what it says about the references.}%
   \else #2\csname\enb@k @#1\endcsname\fi}
-\newcommand{\enbplot}[2][width=\linewidth]{\enb@each{figs}{\def\enb@item##1##2##3{\includegraphics[#1]{\enbroot/##1}\par}}{#2}}
-% caption={text} among the options (the text in braces; \enbtitle is the title of the plot) turns the image or table into a float
-\newcommand{\enb@opts}[1]{\in@{caption=}{#1}\ifin@\enb@splitcaption#1\enb@end\else\def\enb@fopts{#1}\def\enb@cap{}\fi}
-\def\enb@splitcaption#1caption=#2#3\enb@end{\def\enb@fopts{#1#3}\def\enb@cap{#2}}
-\newcommand{\enb@picture}[3]{\def\enbtitle{#2}\ifx\enb@cap\@empty\expandafter\includegraphics\expandafter[\enb@fopts]{\enbroot/#1}\par
-  \else\begin{figure}[htbp]\centering\expandafter\includegraphics\expandafter[\enb@fopts]{\enbroot/#1}\caption{\enb@cap}\label{fig:#3}\end{figure}\fi}
+% Options: `caption={text}` and `label=name` are for enb (the text may have commas, brackets or \cite; \enbtitle is the title of the plot);
+% every other option goes to \includegraphics. The last value of a key wins; `caption={}` still makes a float.
+\newif\ifenb@hascap
+\ExplSyntaxOn
+\keys_define:nn { enb }
+  {
+    caption .code:n = { \def\enb@cap{#1}\enb@hascaptrue },
+    label   .code:n = { \def\enb@lab{#1} },
+  }
+\newcommand{\enb@opts}[1]{\enb@hascapfalse\def\enb@cap{}\def\enb@lab{}\keys_set_known:nnN { enb } { #1 } \enb@fopts}
+\ExplSyntaxOff
+\newcommand{\enb@picture}[3]{\def\enbtitle{#2}\ifenb@hascap
+  \begin{figure}[htbp]\centering\expandafter\includegraphics\expandafter[\enb@fopts]{\enbroot/#1}\caption{\enb@cap}\ifx\enb@lab\@empty\label{fig:#3}\else\label{\enb@lab}\fi\end{figure}
+  \else\expandafter\includegraphics\expandafter[\enb@fopts]{\enbroot/#1}\par\fi}
 \newcommand{\enbfigure}[2][]{\enb@opts{width=\linewidth,#1}\enb@each{figs}{\def\enb@item##1##2##3{\enb@picture{##1}{##2}{##3}}}{#2}}
-\newcommand{\enbgallery}[2][]{\enbfigure[#1,caption={\enbtitle}]{#2}}
-\newcommand{\enbframes}[2][height=0.78\textheight,keepaspectratio]{\enb@each{figs}{\def\enb@item##1##2##3{\begin{frame}{##2}\centering\includegraphics[#1]{\enbroot/##1}\end{frame}}}{#2}}
+\newcommand{\enbplot}{\enbfigure}% the same as \enbfigure (the name of the first version)
+\newcommand{\enbgallery}[2][]{\enbfigure[caption={\enbtitle},#1]{#2}}
 \newcommand{\enbtabular}[1]{\enb@each{tabs}{\def\enb@item##1##2##3{\input{\enbroot/##1}}}{#1}}
 \newsavebox{\enb@box}% a table wider than the line is made smaller to fit; a narrower one keeps its size
 \newcommand{\enb@fit}[1]{\sbox{\enb@box}{#1}\ifdim\wd\enb@box>\linewidth\resizebox{\linewidth}{!}{\usebox{\enb@box}}\else\usebox{\enb@box}\fi}
-\newcommand{\enb@tabular}[3]{\def\enbtitle{#2}\ifx\enb@cap\@empty\begin{center}\small\enb@fit{\input{\enbroot/#1}}\end{center}
-  \else\begin{table}[htbp]\centering\caption{\enb@cap}\label{tab:#3}\smallskip\small\enb@fit{\input{\enbroot/#1}}\end{table}\fi}
+\newcommand{\enb@tabular}[3]{\def\enbtitle{#2}\ifenb@hascap
+  \begin{table}[htbp]\centering\caption{\enb@cap}\ifx\enb@lab\@empty\label{tab:#3}\else\label{\enb@lab}\fi\smallskip\small\enb@fit{\input{\enbroot/#1}}\end{table}
+  \else\begin{center}\small\enb@fit{\input{\enbroot/#1}}\end{center}\fi}
 \newcommand{\enbtable}[2][]{\enb@opts{#1}\enb@each{tabs}{\def\enb@item##1##2##3{\enb@tabular{##1}{##2}{##3}}}{#2}}
 """
 
@@ -359,11 +425,11 @@ def svg_of(pdf: str, folder: str, name: str | None = None) -> str | None:
 def resolve_markdown(text: str, plots: Sequence[Mapping[str, Any]], project_root: str, base: str, overview: str = "",
                      datasets: str = "", html: bool = False, images: list | None = None,
                      run_folder: str | None = None) -> str:
-    """`text` (Markdown) with the `{{plot ref}}`, `{{figure ref}}`, `{{gallery ref}}`, `{{frames ref}}`, `{{table ref}}`,
+    """`text` (Markdown) with the `{{figure ref}}`, `{{gallery ref}}`, `{{frames ref}}`, `{{table ref}}`,
     `{{overview}}` and `{{datasets}}` replaced. Paths are relative to the folder `base` (that of the document that pandoc
     reads); those of the tables, which LaTeX reads, to `run_folder`, the folder where pandoc is run (by default, `base`).
-    Figures are images with their title as caption (`frames`: each under a `##` heading, one slide for each in
-    pandoc slides); tables are raw LaTeX. With `html=True`, the figures are SVG (converted into `base/img`) and the tables,
+    Figures are images, with no caption unless `| caption` is given (`gallery`: the title of the plot; `frames`: each under a
+    `##` heading, one slide for each in pandoc slides); tables are raw LaTeX, a float only with a caption. With `html=True`, the figures are SVG (converted into `base/img`) and the tables,
     which are LaTeX, are left out with a comment. The SVG of a figure is named after its path in the project (two figures with
     the same file name in different folders are different images); if `images` is a list, the SVG files used are added to it."""
 
@@ -379,7 +445,7 @@ def resolve_markdown(text: str, plots: Sequence[Mapping[str, Any]], project_root
                 images.append(path)
         return markdown_url(os.path.relpath(path or entry["pdf"], base).replace(os.sep, "/"))
 
-    def figures(reference: str, mode: str) -> str:
+    def figures(reference: str, mode: str, caption: str | None) -> str:
         blocks = []
         variant = keys.parse_reference(reference).variant
         for plot in keys.resolve(reference, plots, allow_empty=True):
@@ -387,11 +453,14 @@ def resolve_markdown(text: str, plots: Sequence[Mapping[str, Any]], project_root
                 path, title = image(entry), markdown_escape(entry.get("title") or plot["title"])
                 if path is None:
                     continue
-                blocks.append(f"## {title}\n\n![]({path})" if mode == "frames"
-                              else f"![{title if mode != 'plot' else ''}]({path})")
+                if mode == "frames":
+                    blocks.append(f"## {title}\n\n![]({path})")
+                else:  # a caption written by the user, or the title of the plot in a gallery; none in a figure
+                    text = markdown_escape(caption) if caption is not None else (title if mode == "gallery" else "")
+                    blocks.append(f"![{text}]({path})")
         return "\n\n".join(blocks)
 
-    def tables(reference: str) -> str:
+    def tables(reference: str, caption: str | None) -> str:
         blocks = []
         variant = keys.parse_reference(reference).variant
         for plot in keys.resolve(reference, plots, allow_empty=True):
@@ -401,20 +470,25 @@ def resolve_markdown(text: str, plots: Sequence[Mapping[str, Any]], project_root
                         blocks.append(f"<!-- table {plot['key']}: the tables of the analysis are LaTeX, not shown in HTML -->")
                     else:
                         path = os.path.relpath(entry["tex"], run_folder or base).replace(os.sep, "/")
-                        # Made smaller only if it is wider than the line
-                        blocks.append("```{=latex}\n" + (PATH_MACROS + "\n" if needs_path_macros(path) else "")
-                                      + "\\begin{table}[htbp]\\centering"
-                                      f"\\caption{{{latex_escape(entry.get('title') or plot['title'])}}}\\smallskip\\small"
-                                      f"\\sbox0{{\\input{{{latex_path(path)}}}}}"
-                                      "\\ifdim\\wd0>\\linewidth\\resizebox{\\linewidth}{!}{\\usebox0}\\else\\usebox0\\fi"
-                                      "\n\\end{table}\n```")
+                        # Made smaller only if it is wider than the line; a float only if the user gives a caption
+                        before = PATH_MACROS + "\n" if needs_path_macros(path) else ""
+                        body = (f"\\sbox0{{\\input{{{latex_path(path)}}}}}"
+                                "\\ifdim\\wd0>\\linewidth\\resizebox{\\linewidth}{!}{\\usebox0}\\else\\usebox0\\fi")
+                        if caption is None:
+                            blocks.append("```{=latex}\n" + before + "\\begin{center}\\small" + body + "\\end{center}\n```")
+                        else:
+                            blocks.append("```{=latex}\n" + before + "\\begin{table}[htbp]\\centering"
+                                          f"\\caption{{{latex_escape(caption)}}}\\smallskip\\small" + body
+                                          + "\n\\end{table}\n```")
         return "\n\n".join(blocks)
 
     def replace(match: re.Match) -> str:
-        macro, reference = match.group(1), re.sub(r"\s+", "", match.group(2))
+        macro = match.group(1)
+        reference, separator, caption = match.group(2).partition("|")
+        reference, caption = re.sub(r"\s+", "", reference), (caption.strip() if separator else None)
         if macro in ("table", "tabular"):
-            return tables(reference)
-        return figures(reference, "figure" if macro == "gallery" else macro)
+            return tables(reference, caption)
+        return figures(reference, "figure" if macro == "plot" else macro, caption)
 
     masked = _mask_markdown(text)
     pieces, last = [], 0

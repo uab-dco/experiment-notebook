@@ -28,6 +28,26 @@ def _end_with_failed_rows() -> None:
 # Registered before any other hook of enb, so that it runs after all of them
 _atexit.register(_end_with_failed_rows)
 
+
+def _quiet_interrupt_hook() -> None:
+    """Ctrl-C while enb is still being imported (it takes seconds) ends with one line, not with a traceback of the import.
+    :func:`enb.parallel._interrupt.install_excepthook` recognizes this hook and keeps it (it says the same)."""
+    if _sys.excepthook is not _sys.__excepthook__:
+        return  # somebody else's hook: leave it alone
+
+    def excepthook(exc_type, exc_value, exc_traceback):
+        if issubclass(exc_type, KeyboardInterrupt):
+            _sys.stderr.write("enb: interrupted (Ctrl-C), stopping.\n")
+            _sys.stderr.flush()
+            return
+        _sys.__excepthook__(exc_type, exc_value, exc_traceback)
+
+    excepthook._enb_interrupt_hook = True  # pylint: disable=protected-access
+    _sys.excepthook = excepthook
+
+
+_quiet_interrupt_hook()
+
 # Make all warnings errors
 _np.seterr(all="raise")
 _warnings.simplefilter('error', UserWarning)

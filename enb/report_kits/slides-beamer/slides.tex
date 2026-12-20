@@ -12,10 +12,14 @@
   \enboverview
 \end{frame}
 
-% A slide with one plot, chosen by reference (`enb report list`):
-% \begin{frame}{Compression ratio}\centering\enbplot[height=0.78\textheight,keepaspectratio]{performance:ratio_vs_time}\end{frame}
-
-% One slide for each plot that the reference chooses, with its title:
-\enbframes{*}
+% Slides are yours: a frame per figure, with the plot chosen by reference (`enb report list` shows them).
+% \enbfigure is the image only, so the frame, its title and the size are whatever you write:
+% \begin{frame}{Compression ratio}
+%   \centering\enbfigure[height=0.78\textheight,keepaspectratio]{performance:ratio_vs_time}
+% \end{frame}
+%
+% A table, or a figure with a caption:
+% \begin{frame}{Results}\enbtable{performance:ratio_vs_time}\end{frame}
+% \begin{frame}{Results}\enbfigure[width=\linewidth,caption={\enbtitle}]{performance:ratio_vs_time}\end{frame}
 
 \end{document}

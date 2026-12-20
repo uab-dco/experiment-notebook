@@ -18,7 +18,7 @@ aspectratio: 169
 
 ## Compression ratio
 
-{{plot performance:ratio_vs_time}}
+{{figure performance:ratio_vs_time}}
 -->
 
 {{frames *}}
