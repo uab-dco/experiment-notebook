@@ -196,17 +196,24 @@ versions of everything:
         s1_compression.py         # the experiment (Session 3)
         s2_plots.py               # the figures (Session 4)
         enb.ini                   # options shared by all stages
-        datasets/  report/  output/
+        datasets/
+        report/paper/             # your paper: the text is yours, the figures are chosen by key
+        output/                   # what the stages produce: output/persistence/, output/s2_plots/, ...
 
 .. code-block:: bash
 
-    enb check                     # every stage, without computing anything
-    enb run                       # all the stages in order, in the container
-    enb run compression -q        # only one stage, as a pilot
-    enb clean                     # when you are done: free the disk
+    enb check                         # every stage, without computing anything
+    enb report new paper-ieee paper   # report/paper/, from a template (enb report kits lists them)
+    enb run                           # all the stages in order, in the container, then the reports that changed
+    enb run compression -q            # only one stage, as a pilot
+    enb report                        # the documents of the project and whether they are up to date
+    enb clean                         # when you are done: free the disk
 
-The details, and what happens the first time, are in :doc:`running_stages`. The same stages run on several computers
-with ``enb run --ssh_csv cluster.csv`` (:doc:`cluster_setup`), and if an AI agent writes or runs the experiments, give it
+In ``report/paper/main.tex`` a figure is chosen by its key, not by its path: a plot of ``s2_plots.py`` declared with
+``name="rates"`` is ``\enbfigure[caption={Rate}]{plots:rates}`` (``enb report list`` prints the keys of the plots), so
+that the paper follows the experiment every time it runs again (:doc:`reports`). To start a new project with this shape,
+``enb init my_project`` writes two stages, a report and slides to complete. The details of the stages, and what happens
+the first time, are in :doc:`running_stages`. The same stages run on several computers with ``enb run --ssh_csv cluster.csv`` (:doc:`cluster_setup`), and if an AI agent writes or runs the experiments, give it
 the skill file described in :doc:`agents`.
 
 *You now have:* a folder that anyone can run again, on one computer or on a cluster, and get the same results.

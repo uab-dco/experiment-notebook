@@ -46,6 +46,11 @@ and the reports are in ``report_dir`` (``report`` by default).
 
 When the last stage ends, ``enb run`` builds the reports of ``report/`` that changed (see :doc:`reports`).
 
+``enb init my_experiment`` creates such a project to complete (``enb init`` alone uses the working folder): a stage that
+prepares sample data (``s0_data.py``), a stage with a table and its plots (``s1_experiment.py``), the documents
+``report/results`` (a LaTeX report) and ``report/slides`` (Beamer slides) that include those plots, and a ``.gitignore``.
+It runs as it is (``cd my_experiment && enb run``) and never overwrites a file that exists.
+
 A file is a stage if its name is ``s<number>_<anything>.py`` (or ``stage<number>_<anything>.py``; use one of the
 two forms in a project, not both). The number may have decimals: ``s1.5_tune.py`` runs
 between ``s1_*.py`` and ``s2_*.py``. The stages are ordered by that number, read as a decimal number
@@ -147,6 +152,8 @@ What happens the first time
    rebuilt if your ``dependencies.txt`` or the |enb| code changed.
 3. For each selected stage it runs ``python <stage>.py <your options>`` in a container with the project mounted at
    ``/work``. Files you write there appear in your project folder.
+4. When the last stage ends, it builds the reports of ``report/`` whose inputs changed, and the run ends with one box:
+   the stages and, under them, a row for each report.
 
 To add a Python package, put it in the project's ``dependencies.txt`` and run again. A package that is not on PyPI
 as a wheel can be given as a tarball URL (the container has no ``git``).
@@ -171,7 +178,8 @@ Resources
 - **One run at a time:** |enb| already parallelizes inside a run. Do not start two ``enb run`` of the same project at
   once: they compete for CPUs and memory, distort timing columns, and the second writer on a table is refused.
 - **Stopping:** press Ctrl-C once; workers and external codecs are stopped, locks released, and what was already saved
-  is kept. A second Ctrl-C forces the exit. Running again resumes the work.
+  is kept. A second Ctrl-C forces the exit. ``enb`` ends with one line (``enb: interrupted (Ctrl-C), stopping.``) and
+  status 130, without a traceback. Running again resumes the work.
 
 Changing the limits while a stage runs
 ++++++++++++++++++++++++++++++++++++++
@@ -182,7 +190,8 @@ the stage runs, without stopping it:
 - **F5** (CPU limit) and **F6** (memory limit) open an editor in the place of the log. Up and down choose all the
   machines or one of them, left and right change the value (one CPU, or 5% of the RAM, per key press), Enter applies
   and Esc cancels. The value for all the machines replaces those set for each one.
-- **F7** changes the time that each character of the speed plots stands for (1 minute to 1 day).
+- **F7** changes the span of the speed plots: by default (``all``) they show the whole run, autoscaled; F7 goes through
+  fixed spans (1 minute to 1 day) and back to ``all``.
 
 A CPU limit cannot go over what may run in a machine: the processes of the pool (``cpu_limit``, or all the CPUs), or
 the CPUs that ray has in a node (its ``cpu_limit`` in the cluster CSV); the editor shows that maximum (``at most``).
@@ -211,8 +220,9 @@ lists them in execution order.
 -------------
 
 ``enb run`` keeps three things per project **outside** the project folder: the container image, a local copy
-used as build context, and the container definition. ``enb clean`` removes all three. Your project files, the
-``persistence/`` results, plots and analysis are never touched.
+used as build context, and the container definition. ``enb clean`` removes all three, and the shared copies of the
+|enb| code that no project uses any more. Your project files, ``output/`` (or ``persistence/``, ``plots/`` and
+``analysis/``) and ``report/`` are never touched.
 
 .. code-block:: bash
 
