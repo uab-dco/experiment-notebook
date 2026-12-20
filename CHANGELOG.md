@@ -3,6 +3,7 @@
 
 # Current development version v2.0.0-dev
 
+- **Change (live box):** with several machines there is no line with the total throughput (the sum of their speeds): each machine has its own
 - **Fix (CLI):** a script (or `enb`) stopped with Ctrl-C ends as killed by SIGINT after its cleanups (status 130 in a shell, so `make` and scripts that call it stop too), not with status 1
 - **Fix (CLI):** in the list of stages, the checkbox of a group of stages is under those of the stages
 - **Fix (analysis):** the fields of the `index` of a table count as columns when `enb check` and `enb report` verify the plots (a plot of `Table(index=["system", "workers"])` against `workers` was refused as "not a column of the table")
