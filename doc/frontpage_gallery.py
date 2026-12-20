@@ -285,8 +285,8 @@ my_project/
     dependencies.txt     # versions, pinned once
     s0_experiment.py
     datasets/
-    persistence/         # Parquet
-    plots/               # PDF, PNG
+    report/              # your papers and slides
+    output/              # Parquet tables, PDF and PNG plots
 
 $ enb run                # in a container, the same everywhere
 ''',
@@ -334,7 +334,7 @@ df = Collatz().get_df(target_indices=range(1_200))
     "limits": dict(
         title="CPU and memory limits: set them in the command",
         lexer="python", side="", execution="limits.gif",
-        files=[("Command: at most 4 CPUs and half of the RAM", "$ enb run -vv --cpu_limit 4 --ram_fraction 0.5\n")],
+        files=[("Command: at most 4 CPUs and half of the RAM", "$ enb run -vv --cpu_limit 4 --memory_limit 50%\n")],
         code='''\
 class Collatz(enb.Table):
     def column_longest_chain(self, sample, row):
@@ -354,9 +354,9 @@ df = Collatz().get_df(target_indices=range(15_000))
         lexer=None, code=None,
         side='''<ul class="enb-points enb-points-wide">
   <li><strong>Cache-friendly order:</strong> the jobs that read the same file run together, so they share it in the cache of the operating system.</li>
-  <li><strong>Memory self-calibration:</strong> every job measures the RAM it needs. From the finished ones, enb learns what each kind of job needs (a fixed part plus a part proportional to its input) and starts a new job only if the expected total fits in <code>ram_fraction</code> of the RAM (90% by default).</li>
+  <li><strong>Memory self-calibration:</strong> every job measures the RAM it needs. From the finished ones, enb learns what each kind of job needs (a fixed part plus a part proportional to its input) and starts a new job only if the expected total fits in <code>memory_limit</code> (90% of the RAM by default).</li>
   <li><strong>Parallel by default:</strong> the rows of your tables are computed by worker processes, and all the figures of an analysis are drawn in one parallel batch.</li>
-  <li><strong>Configurable limits:</strong> the maximum number of CPUs (<code>--cpu_limit</code>) and, where the system reports it, the fraction of the memory that jobs may use (<code>--ram_fraction</code>), per computer.</li>
+  <li><strong>Configurable limits:</strong> the maximum number of CPUs (<code>--cpu_limit</code>) and, where the system reports it, the memory that jobs may use (<code>--memory_limit</code>), per computer.</li>
   <li><strong>Careful start:</strong> until it has measured a kind of job, only 2 run at once, a number that doubles every 30 s. No out-of-memory crashes, and no idle cores once it has learned.</li>
 </ul>'''),
     "interrupted": dict(
@@ -385,7 +385,7 @@ PANELS = [
 
 SVG_BLOCKS = '''<svg viewBox="0 0 560 270" role="img" aria-label="A table is a folder with a manifest and immutable Parquet blocks" class="enb-diagram">
   <rect x="8" y="8" width="544" height="254" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
-  <text x="24" y="36" class="d-title">persistence/@STORE@/</text>
+  <text x="24" y="36" class="d-title">output/persistence/@STORE@/</text>
   <rect x="24" y="52" width="512" height="52" rx="8" fill="#f3ac05"/>
   <text x="40" y="74" class="d-strong">_manifest.json</text>
   <text x="40" y="94" class="d-small">the live blocks, the columns and their kinds; replaced atomically</text>
@@ -399,7 +399,7 @@ SVG_BLOCKS = '''<svg viewBox="0 0 560 270" role="img" aria-label="A table is a f
 SVG_COPY = '''<svg viewBox="0 0 560 270" role="img" aria-label="Copy the folder to another computer and read it with any Parquet tool" class="enb-diagram">
   <rect x="8" y="40" width="190" height="190" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
   <text x="24" y="70" class="d-title">your computer</text>
-  <rect x="24" y="86" width="158" height="52" rx="8" fill="#f3ac05"/><text x="36" y="108" class="d-strong">my_project/</text><text x="36" y="127" class="d-small">persistence/ plots/</text>
+  <rect x="24" y="86" width="158" height="52" rx="8" fill="#f3ac05"/><text x="36" y="108" class="d-strong">my_project/</text><text x="36" y="127" class="d-small">output/ report/</text>
   <text x="24" y="170" class="d-small">computed once,</text><text x="24" y="190" class="d-small">stored as you go</text>
   <path d="M206 135 H 354" stroke="#3f3f3f" stroke-width="3" fill="none" marker-end="url(#arrow)"/>
   <text x="212" y="120" class="d-strong">just copy it</text>
@@ -511,10 +511,10 @@ def record_gif(name, code, show, folder, hidden):
 def spreadsheet_screenshot(folder, store):
     """Export the table with ``enb csv`` and open the CSV in LibreOffice Calc (under a virtual display): a real screenshot.
     Return the file name of the png."""
-    subprocess.run([sys.executable, "-m", "enb", "csv", f"persistence/{store}"], cwd=folder, check=True,
+    subprocess.run([sys.executable, "-m", "enb", "csv", f"output/persistence/{store}"], cwd=folder, check=True,
                    env=dict(os.environ, PYTHONPATH=os.path.dirname(HERE)), stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL)
-    csv_path = glob.glob(os.path.join(folder, "persistence", "*.csv"))[0]
+    csv_path = glob.glob(os.path.join(folder, "output", "persistence", "*.csv"))[0]
     with open(csv_path, encoding="utf-8") as file:
         head = [line.rstrip("\n") for _, line in zip(range(5), file)]
     EXTRAS["csv"] = [("CSV output (trimmed)", highlight("\n".join((line[:104] + " ...") if len(line) > 104 else line
@@ -556,9 +556,9 @@ def run_example(name, pattern, code, show, folder, namespace, hidden=""):
     of the expression `show` (or None)."""
     import enb
     import pandas as pd
-    enb.config.options.plot_dir = os.path.join(folder, "plots", name)
-    enb.config.options.analysis_dir = os.path.join(folder, "analysis", name)
-    enb.config.options.persistence_dir = os.path.join(folder, "persistence")
+    enb.config.options.plot_dir = os.path.join(folder, "output", name)
+    enb.config.options.analysis_dir = os.path.join(folder, "output", name)
+    enb.config.options.persistence_dir = os.path.join(folder, "output", "persistence")
     enb.config.options.base_dataset_dir = os.path.join(folder, "datasets")
     if folder not in sys.path:
         sys.path.insert(0, folder)
@@ -583,7 +583,7 @@ def run_example(name, pattern, code, show, folder, namespace, hidden=""):
             output = str(eval(show, namespace))
     figure = None
     if pattern:
-        found = sorted(glob.glob(os.path.join(folder, "plots", name, "**", pattern + ".png"), recursive=True))
+        found = sorted(glob.glob(os.path.join(folder, "output", name, "**", pattern + ".png"), recursive=True))
         if not found:
             raise RuntimeError(f"Example {name} did not write a png matching {pattern}")
         figure = found[0]
@@ -657,11 +657,11 @@ def carousel_html(key, slides):
 
 def store_listing(folder, store):
     """The real content of the persistence folder of a table, as a tree with file sizes."""
-    lines = ["persistence/", f"    {store}/"]
-    for name in sorted(os.listdir(os.path.join(folder, "persistence", store))):
+    lines = ["output/persistence/", f"    {store}/"]
+    for name in sorted(os.listdir(os.path.join(folder, "output", "persistence", store))):
         if name.endswith(".lock"):
             continue
-        size = os.path.getsize(os.path.join(folder, "persistence", store, name))
+        size = os.path.getsize(os.path.join(folder, "output", "persistence", store, name))
         lines.append(f"        {name:<34} {size / 1024:6.1f} KB")
     return "\n".join(lines) + "\n"
 
@@ -695,7 +695,7 @@ def main():
             else:
                 side = '<div class="enb-output-note">Result:</div>' if False else ""
             if name == "table":
-                tex = glob.glob(os.path.join(workdir, "analysis", name, "**", "*.tex"), recursive=True)
+                tex = glob.glob(os.path.join(workdir, "output", name, "**", "*.tex"), recursive=True)
                 if tex:
                     lines = open(sorted(tex)[0], encoding="utf-8").read().splitlines()
                     EXTRAS[name] = [("LaTeX output (trimmed)", highlight("\n".join(lines[:14] + (["..."] if len(lines) > 14 else [])), "latex"))]
@@ -703,8 +703,8 @@ def main():
         # The persistence folder, as it was really written, and read back with plain pandas
         import pandas as pd
         store = "MyExperiment.parquet"
-        read_code = f'import pandas as pd\n\ndf = pd.read_parquet("persistence/{store}")\nprint(df.shape)\n'
-        shape = pd.read_parquet(os.path.join(workdir, "persistence", store)).shape
+        read_code = f'import pandas as pd\n\ndf = pd.read_parquet("output/persistence/{store}")\nprint(df.shape)\n'
+        shape = pd.read_parquet(os.path.join(workdir, "output", "persistence", store)).shape
         listing = store_listing(workdir, store)
         csv_png = spreadsheet_screenshot(workdir, store)
     html_slides = {}
@@ -724,7 +724,7 @@ def main():
         side_label="In short", stack=True)
     html_slides["csv"] = slide_html(
         "CSV on demand: the same table opens in any spreadsheet",
-        highlight(f"$ enb csv persistence/{store}\n", "bash"),
+        highlight(f"$ enb csv output/persistence/{store}\n", "bash"),
         f'<img src="_static/frontpage/gallery/{csv_png}" alt="The CSV of the experiment opened in LibreOffice Calc">',
         goal=GOALS["csv"], label="Command", side_label="Opened in a spreadsheet", stack=True,
         sections=EXTRAS.get("csv", ()))

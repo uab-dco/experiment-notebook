@@ -149,8 +149,8 @@
     dependencies.txt     # versions, pinned once
     s0_experiment.py
     datasets/
-    persistence/         # Parquet
-    plots/               # PDF, PNG
+    report/              # your papers and slides
+    output/              # Parquet tables, PDF and PNG plots
 
 $ enb run                # in a container, the same everywhere
 </pre></div></div>
@@ -162,14 +162,14 @@ $ enb run                # in a container, the same everywhere
 </figure>
 <figure class="enb-slide enb-slide-stack">
   <h3 class="enb-slide-title enb-slide-title-wide" title="A table is a folder: a manifest and immutable Parquet blocks (the listing is the real one)">Standard Parquet, saved as you compute</h3>
-  <div class="enb-slide-code"><div class="enb-section">Files on disk</div><div class="highlight"><pre><span></span>persistence/
+  <div class="enb-slide-code"><div class="enb-section">Files on disk</div><div class="highlight"><pre><span></span>output/persistence/
     MyExperiment.parquet/
         _manifest.json                        2.1 KB
         block_111ad46e672c4b28bddea60091a15f88.parquet   35.6 KB
 </pre></div></div>
   <div class="enb-slide-plot"><div class="enb-section">How it is stored</div><svg viewBox="0 0 560 270" role="img" aria-label="A table is a folder with a manifest and immutable Parquet blocks" class="enb-diagram">
   <rect x="8" y="8" width="544" height="254" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
-  <text x="24" y="36" class="d-title">persistence/MyExperiment.parquet/</text>
+  <text x="24" y="36" class="d-title">output/persistence/MyExperiment.parquet/</text>
   <rect x="24" y="52" width="512" height="52" rx="8" fill="#f3ac05"/>
   <text x="40" y="74" class="d-strong">_manifest.json</text>
   <text x="40" y="94" class="d-small">the live blocks, the columns and their kinds; replaced atomically</text>
@@ -184,13 +184,13 @@ $ enb run                # in a container, the same everywhere
   <h3 class="enb-slide-title enb-slide-title-wide" title="Copy the folder, and anything that reads Parquet can use it">Copy the folder; read it on any platform</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
 
-<span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_parquet</span><span class="p">(</span><span class="s2">"persistence/MyExperiment.parquet"</span><span class="p">)</span>
+<span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_parquet</span><span class="p">(</span><span class="s2">"output/persistence/MyExperiment.parquet"</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">df</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
 </pre></div><div class="enb-section">Output</div><pre class="enb-output">(300, 24)</pre></div>
   <div class="enb-slide-plot"><div class="enb-section">In short</div><svg viewBox="0 0 560 270" role="img" aria-label="Copy the folder to another computer and read it with any Parquet tool" class="enb-diagram">
   <rect x="8" y="40" width="190" height="190" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
   <text x="24" y="70" class="d-title">your computer</text>
-  <rect x="24" y="86" width="158" height="52" rx="8" fill="#f3ac05"/><text x="36" y="108" class="d-strong">my_project/</text><text x="36" y="127" class="d-small">persistence/ plots/</text>
+  <rect x="24" y="86" width="158" height="52" rx="8" fill="#f3ac05"/><text x="36" y="108" class="d-strong">my_project/</text><text x="36" y="127" class="d-small">output/ report/</text>
   <text x="24" y="170" class="d-small">computed once,</text><text x="24" y="190" class="d-small">stored as you go</text>
   <path d="M206 135 H 354" stroke="#3f3f3f" stroke-width="3" fill="none" marker-end="url(#arrow)"/>
   <text x="212" y="120" class="d-strong">just copy it</text>
@@ -206,7 +206,7 @@ $ enb run                # in a container, the same everywhere
 </figure>
 <figure class="enb-slide enb-slide-stack">
   <h3 class="enb-slide-title enb-slide-title-wide" title="CSV on demand: the same table opens in any spreadsheet">CSV for any spreadsheet</h3>
-  <div class="enb-slide-code"><div class="enb-section">Command</div><div class="highlight"><pre><span></span>$<span class="w"> </span>enb<span class="w"> </span>csv<span class="w"> </span>persistence/MyExperiment.parquet
+  <div class="enb-slide-code"><div class="enb-section">Command</div><div class="highlight"><pre><span></span>$<span class="w"> </span>enb<span class="w"> </span>csv<span class="w"> </span>output/persistence/MyExperiment.parquet
 </pre></div><div class="enb-section">CSV output (trimmed)</div><div class="highlight"><pre><span></span>__atable_index,file_path,task_name,task_apply_time,task_label,param_dict,family_label,compressed_size_by ...
 "('datasets/gradient00-u8be-1x160x160.raw', 'BZIP2__compression_level=5')",datasets/gradient00-u8be-1x16 ...
 "('datasets/gradient00-u8be-1x160x160.raw', 'LZ77Huffman__compression_level=5')",datasets/gradient00-u8b ...
@@ -451,7 +451,7 @@ node2,192.168.1.11
         <span class="k">return</span> <span class="n">longest</span>
 
 <span class="n">df</span> <span class="o">=</span> <span class="n">Collatz</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="nb">range</span><span class="p">(</span><span class="mi">15_000</span><span class="p">))</span>
-</pre></div><div class="enb-section">Command: at most 4 CPUs and half of the RAM</div><div class="highlight"><pre><span></span>$ enb run -vv --cpu_limit 4 --ram_fraction 0.5
+</pre></div><div class="enb-section">Command: at most 4 CPUs and half of the RAM</div><div class="highlight"><pre><span></span>$ enb run -vv --cpu_limit 4 --memory_limit 50%
 </pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/limits.gif" alt="Terminal capture of the run"></div>
   <div class="enb-slide-plot"></div>
 </figure>
@@ -460,9 +460,9 @@ node2,192.168.1.11
   
   <div class="enb-slide-plot"><ul class="enb-points enb-points-wide">
   <li><strong>Cache-friendly order:</strong> the jobs that read the same file run together, so they share it in the cache of the operating system.</li>
-  <li><strong>Memory self-calibration:</strong> every job measures the RAM it needs. From the finished ones, enb learns what each kind of job needs (a fixed part plus a part proportional to its input) and starts a new job only if the expected total fits in <code>ram_fraction</code> of the RAM (90% by default).</li>
+  <li><strong>Memory self-calibration:</strong> every job measures the RAM it needs. From the finished ones, enb learns what each kind of job needs (a fixed part plus a part proportional to its input) and starts a new job only if the expected total fits in <code>memory_limit</code> (90% of the RAM by default).</li>
   <li><strong>Parallel by default:</strong> the rows of your tables are computed by worker processes, and all the figures of an analysis are drawn in one parallel batch.</li>
-  <li><strong>Configurable limits:</strong> the maximum number of CPUs (<code>--cpu_limit</code>) and, where the system reports it, the fraction of the memory that jobs may use (<code>--ram_fraction</code>), per computer.</li>
+  <li><strong>Configurable limits:</strong> the maximum number of CPUs (<code>--cpu_limit</code>) and, where the system reports it, the memory that jobs may use (<code>--memory_limit</code>), per computer.</li>
   <li><strong>Careful start:</strong> until it has measured a kind of job, only 2 run at once, a number that doubles every 30 s. No out-of-memory crashes, and no idle cores once it has learned.</li>
 </ul></div>
 </figure>
