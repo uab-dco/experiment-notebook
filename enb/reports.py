@@ -571,8 +571,28 @@ def _document_sources(folder: str) -> list[str]:
     return found
 
 
-#: Words of `enb report <word>` that are commands, not the names of reports
-RESERVED_NAMES = ("list", "check", "new", "kits", "docs")
+#: Words of `enb report <word>` that are commands (or mean something there), not the names of reports
+RESERVED_NAMES = ("list", "check", "new", "kits", "docs", "build", "help", "all")
+
+
+def find_project_root(start: str | None = None) -> str:
+    """The folder of the project that `start` (by default the working dir) is in: the first one, from `start` up, that has the
+    reports folder (`report/`) or stage scripts (`s<N>_*.py`). If there is none, `start` itself."""
+    from enb._cli import project  # pylint: disable=import-outside-toplevel
+    start = os.path.abspath(start or os.getcwd())
+    folder = start
+    while True:
+        try:
+            has_stages = any(project.STAGE_RE.match(entry) and os.path.isfile(os.path.join(folder, entry))
+                             for entry in os.listdir(folder))
+        except OSError:
+            has_stages = False
+        if has_stages or os.path.isdir(report_root(folder)):
+            return folder
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            return start
+        folder = parent
 
 
 def normalize_name(name: str) -> str:
@@ -588,8 +608,9 @@ def _normalize_name(name: str) -> str:
         if name.startswith(prefix.strip("/") + "/"):
             name = name[len(prefix.strip("/")) + 1:]
             break
-    if not name or "/" in name or name in (".", "..") or name.startswith("."):
-        raise ValueError(f"Not the name of a report: {name!r}. Reports are the folders report/<name>/ of the project.")
+    if not name or "/" in name or "\\" in name or re.search(r"\s", name) or name in (".", "..") or name.startswith("."):
+        raise ValueError(f"Not the name of a report: {name!r} (no spaces nor path separators). Reports are the folders "
+                         f"report/<name>/ of the project.")
     return name
 
 
@@ -650,8 +671,8 @@ def check_reports(project_root: str, manifest: Mapping[str, Any], names: Iterabl
     for name in names:
         folder = os.path.join(report_root(project_root), name)
         if name not in DEFAULT_MAIN_FILES and not os.path.isdir(folder):
-            lines.append(f"{name}: ERROR there is no folder {os.path.relpath(folder)} "
-                         f"(reports: {', '.join(available_reports(project_root))})")
+            lines.append(f"{name}: ERROR there is no report {name!r}: there is no folder {os.path.relpath(folder)} "
+                         f"(reports: {', '.join(available_reports(project_root)) or 'none'})")
             ok = False
             continue
         if name in DEFAULT_MAIN_FILES or not _report_refs.uses_references(folder):
@@ -676,8 +697,8 @@ def _build_one(name: str, project_root: str, manifest: Mapping[str, Any], compil
     is_default = name in DEFAULT_MAIN_FILES
     if not is_default and not os.path.isdir(folder):
         result.status = "failed"
-        result.messages.append(f"there is no folder {os.path.relpath(folder)}: create it with a .tex document or a "
-                               f"build.py (reports: {', '.join(available_reports(project_root))})")
+        result.messages.append(f"there is no report {name!r}: there is no folder {os.path.relpath(folder)} (create one with "
+                               f"`enb report new <kit> {name}`; reports: {', '.join(available_reports(project_root)) or 'none'})")
         return result
     if not is_default and not _write_generated(folder, context, result):
         return result

@@ -729,6 +729,10 @@ def report_check_command(names: list[str]) -> int:
     building anything. Return 0 if there is no error (missing files are only warnings)."""
     import enb.reports  # pylint: disable=import-outside-toplevel
     project_root = os.getcwd()
+    problem = _unknown_reports(project_root, names)
+    if problem:
+        _say(problem)
+        return 1
     messages = []
     manifest = enb.reports.collect_manifest(project_root, messages=messages)
     lines, ok = enb.reports.check_reports(project_root, manifest, names)
@@ -746,6 +750,10 @@ def report_build_command(names: list[str], compile_pdf: bool = True, tools: str 
         _say(f"nothing to build: there is no report in {os.path.relpath(enb.reports.report_root(project_root))}/. "
              "Create one with `enb report new <kit> <name>` (`enb report kits` lists the templates).")
         return 0
+    problem = _unknown_reports(project_root, names)
+    if problem:
+        _say(problem)
+        return 1
     messages = []
     manifest = enb.reports.collect_manifest(project_root, messages=messages)
     for message in messages:
@@ -766,9 +774,37 @@ def report_build_command(names: list[str], compile_pdf: bool = True, tools: str 
     return 0 if all(result.ok for result in results) else 1
 
 
+def _enter_project() -> str:
+    """Make the folder of the project the working dir if the working dir is inside it (see
+    :func:`enb.reports.find_project_root`), saying so. Return the project folder."""
+    import enb.reports  # pylint: disable=import-outside-toplevel
+    root = enb.reports.find_project_root()
+    if root != os.getcwd():
+        os.chdir(root)
+        _say(f"project in {root}")
+    return root
+
+
+def _unknown_reports(project_root: str, names: list[str]) -> str | None:
+    """The message for the first of `names` that is not a report of the project (nothing is run to find out), or None."""
+    import enb.reports  # pylint: disable=import-outside-toplevel
+    existing = enb.reports.run_report_names(project_root)
+    for name in names:
+        try:
+            normalized = enb.reports.normalize_name(name)
+        except ValueError as error:
+            return str(error)
+        if normalized not in existing:
+            return (f"there is no report {name!r} in {os.path.relpath(enb.reports.report_root(project_root))}/ "
+                    f"(reports: {', '.join(existing) or 'none'}; `enb report new <kit> {normalized}` creates one)")
+    return None
+
+
 def report_command(options: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     """Run `enb report <command>` (see its subparsers)."""
     command = options.report_command
+    if command in (None, "build", "list", "check"):
+        _enter_project()
     if command is None:
         return report_status_command(parser)
     if command == "new":
@@ -785,13 +821,44 @@ def report_command(options: argparse.Namespace, parser: argparse.ArgumentParser)
 
 
 REPORT_COMMANDS = ("new", "build", "list", "check", "kits", "docs")
+#: The options of `enb report build`: `enb report --no-pdf` is `enb report build --no-pdf`
+REPORT_BUILD_OPTIONS = ("--no-pdf", "--force", "--host", "--container")
 
 
 def _report_shorthand(argv: list[str]) -> list[str]:
-    """`enb report <name> ...` and `enb report --no-pdf` are `enb report build ...`."""
+    """`enb report <name> ...` (when the project has the report `name`) and `enb report --no-pdf` (an option of `build`) are
+    `enb report build ...`. Any other word or option is left to the parser, or to :func:`_unknown_report_word`."""
     if len(argv) > 2 and argv[1] == "report" and argv[2] not in REPORT_COMMANDS + ("-h", "--help"):
-        return argv[:2] + ["build"] + argv[2:]
+        if argv[2].startswith("-"):
+            return argv[:2] + ["build"] + argv[2:] if argv[2] in REPORT_BUILD_OPTIONS else argv
+        if _is_report_of_project(argv[2]):
+            return argv[:2] + ["build"] + argv[2:]
     return argv
+
+
+def _is_report_of_project(word: str) -> bool:
+    import enb.reports  # pylint: disable=import-outside-toplevel
+    try:
+        return enb.reports.normalize_name(word) in enb.reports.run_report_names(enb.reports.find_project_root())
+    except ValueError:
+        return False
+
+
+def _unknown_report_word(argv: list[str]) -> str | None:
+    """The error message if `enb report <word>` has a word that is neither a command nor a report of the project (the stage
+    scripts are not run to find out), else None. It offers the closest command or report."""
+    import difflib  # pylint: disable=import-outside-toplevel
+    import enb.reports  # pylint: disable=import-outside-toplevel
+    if not (len(argv) > 2 and argv[1] == "report") or argv[2].startswith("-") or argv[2] in REPORT_COMMANDS:
+        return None
+    word = argv[2]
+    reports = enb.reports.run_report_names(enb.reports.find_project_root())
+    if _is_report_of_project(word):
+        return None
+    close = difflib.get_close_matches(word, list(REPORT_COMMANDS) + reports, n=1)
+    return (f"unknown command or report {word!r}" + (f"; did you mean {close[0]!r}?" if close else "")
+            + f" Commands: {', '.join(REPORT_COMMANDS)}. Reports: {', '.join(reports) or 'none yet'}. "
+              "See `enb report -h`.")
 
 
 def init_command(directory: str, title: str | None, authors: str) -> int:
@@ -827,8 +894,16 @@ def main() -> None:
     """Entry point for the enb CLI (not just importing enb from a script).
     """
     cli_parser = _get_cli_parser()
+    unknown_word = _unknown_report_word(sys.argv)
+    if unknown_word:
+        _say(unknown_word)
+        sys.exit(1)
     sys.argv[:] = _report_shorthand(sys.argv)
-    cli_options, _ = cli_parser.parse_known_args()
+    cli_options, unrecognized = cli_parser.parse_known_args()
+    if unrecognized and cli_options.command in ("report", "init"):  # only `enb run` forwards the options that it does not know
+        leaf = {"report": getattr(cli_parser, f"report_{getattr(cli_options, 'report_command', None)}_parser",
+                                  cli_parser.report_parser), "init": cli_parser.init_parser}[cli_options.command]
+        leaf.error(f"unrecognized arguments: {' '.join(unrecognized)}")
 
     if cli_options.command is None:
         cli_parser.print_help()

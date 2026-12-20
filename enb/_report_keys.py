@@ -35,6 +35,10 @@ if TYPE_CHECKING:
 DISK_STAGE = "files"
 #: What a reference can ask of a plot
 KINDS = ("figure", "table")
+#: The keys that a filter `[key=value]` of a reference can have; the old names of three of them (`group_by`, `column`, `plot_type`)
+#: are still read, so that the documents that use them keep working
+FILTER_KEYS = ("group", "columns", "type", "analyzer", "title")
+_FILTER_ALIASES = {"group_by": "group", "column": "columns", "plot_type": "type"}
 _STAGE_FILE_RE = re.compile(r"^(?:s|stage)(\d+(?:\.\d+)?)_(.+)\.py$")
 _REFERENCE_RE = re.compile(r"^(?:(?P<stage>[^:\[\]@]*):)?(?P<name>[^:\[\]@]*)(?:\[(?P<filters>[^\]]*)\])?(?:@(?P<kind>\w+))?$")
 
@@ -114,7 +118,10 @@ def parse_reference(text: str) -> Reference:
         key, separator, value = item.partition("=")
         if not separator or not key.strip() or not value.strip():
             raise ReferenceError(f"bad filter {item!r} in {text!r}: write [name=value, ...]")
-        filters[key.strip()] = value.strip()
+        key = key.strip().lower()
+        if key not in FILTER_KEYS and key not in _FILTER_ALIASES:
+            raise ReferenceError(f"unknown filter key {key!r} in {text!r}: the keys are {', '.join(FILTER_KEYS)}")
+        filters[key] = value.strip()
     kind = match.group("kind") or "figure"
     if kind not in KINDS:
         raise ReferenceError(f"unknown kind @{kind} in {text!r}: use one of {', '.join('@' + k for k in KINDS)}")
@@ -141,11 +148,10 @@ def _matches(pattern: str, candidates: Sequence[str]) -> int:
 
 
 def _passes(plot: dict[str, Any], filters: dict) -> bool:
-    haystack = {"group": plot.get("group_by") or "", "group_by": plot.get("group_by") or "",
-                "columns": plot.get("columns") or "", "column": plot.get("columns") or "",
+    haystack = {"group": plot.get("group_by") or "", "columns": plot.get("columns") or "",
                 "analyzer": plot.get("analyzer") or "", "title": plot.get("title") or "",
-                "type": plot.get("plot_type") or "", "plot_type": plot.get("plot_type") or ""}
-    return all(value.lower() in haystack.get(key, "").lower() for key, value in filters.items())
+                "type": plot.get("plot_type") or ""}
+    return all(value.lower() in haystack.get(_FILTER_ALIASES.get(key, key), "").lower() for key, value in filters.items())
 
 
 def _file_names(plot: dict[str, Any]) -> list[str]:
