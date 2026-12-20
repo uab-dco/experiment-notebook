@@ -27,6 +27,8 @@ Before you install: your working environment
   ``python3 -m venv .venv`` and then ``source .venv/bin/activate`` (Windows: ``.venv\\Scripts\\activate``).
 * **A container engine** (podman or docker), only to run stages with ``enb run``: it builds the container that
   runs your project in a reproducible environment. Plain ``python my_script.py`` does not need it.
+* **LaTeX and pandoc**, only to build the reports and slides of ``enb report`` on the machine; without them, those
+  documents are built in a shared container (podman or docker), see :doc:`reports`.
 * **A compiler** (``make``, ``cmake``, ``gcc``), only for the plugins that build third-party codecs.
 * **Platforms.** Linux is the supported platform and the one the test battery runs on for every change. macOS and
   Windows are checked by the same battery on GitHub Actions (see ``.github/workflows/tests.yml``) and work with
