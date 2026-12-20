@@ -140,6 +140,11 @@ def _enb_install_info() -> dict[str, Any]:
         direct_url = json.loads(dist.read_text("direct_url.json") or "null")
     except importlib.metadata.PackageNotFoundError:
         dist, direct_url = None, None
+    # Running from a source tree (e.g. with PYTHONPATH) that is not the installed one: the container gets the tree that runs
+    if os.path.isfile(os.path.join(package_root, "setup.py")) \
+            and not (direct_url and "dir_info" in direct_url and os.path.realpath(urllib.request.url2pathname(
+                urllib.parse.urlparse(direct_url["url"]).path)) == os.path.realpath(package_root)):
+        return dict(mode="source", source_root=package_root, editable=True)
     if dist is not None and direct_url is None:
         return dict(mode="pypi", requirement=f"enb=={dist.version}")
     if direct_url and "vcs_info" in direct_url:

@@ -162,3 +162,24 @@ class TestReportsBox(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestInstallInfo(unittest.TestCase):
+    def test_running_tree_wins_over_the_installed_one(self):
+        """With enb installed (editable) from one tree and run from another (PYTHONPATH), the container gets the running one."""
+        import json
+        import unittest.mock
+        import enb
+        from enb._cli import project
+
+        class Dist:
+            version = "0"
+
+            @staticmethod
+            def read_text(name):
+                return json.dumps(dict(url="file:///somewhere/else/enb", dir_info=dict(editable=True)))
+
+        with unittest.mock.patch("importlib.metadata.distribution", return_value=Dist()):
+            info = project._enb_install_info()
+        self.assertEqual("source", info["mode"])
+        self.assertEqual(os.path.dirname(os.path.dirname(os.path.abspath(enb.__file__))), info["source_root"])
