@@ -152,13 +152,14 @@ class DeflateExperiment(enb.Experiment):
   the declared datasets are verified (the folder exists, every cohort has files), every table reports how many of
   its rows are already stored and which columns are still to compute, and unknown plot options or columns are errors
   (also raised when `analysis.plot(...)` is called). Run it first; it computes nothing.
-- `enb report`: builds `report/default_report/report.tex` and `report/default_slides/slides.tex` (one figure per slide)
-  from the figures and tables of the plots, by relative path, and compiles them to PDF (LaTeX of the machine, or a shared
-  container). Own documents go in `report/<name>/`: `enb report kits` lists the templates (reports, slides, papers; LaTeX
-  or Markdown), `enb report new <kit> <name>` starts one and `enb report <name>` builds it. Inside them choose plots by
-  key, never by path: `enb report list` prints the keys (`<stage>:<name>`), used as `\enbfigure{perf:ratio}`,
-  `\enbtable{perf:ratio}`, `\enbgallery{perf:*}` after `\input{_generated/enbplots}` in LaTeX or `{{figure perf:ratio}}`
-  in Markdown; `enb report check` verifies them. Never edit `report/<name>/_generated/`.
+- `enb report`: lists the reports of the project (`report/<name>/`) with their kit and state (built, out of date, never built,
+  failed). `enb report kits` lists the templates (reports, slides, papers; LaTeX or Markdown), `enb report new <kit> <name>`
+  starts a report from one (its look is in the `style/` folder it gets) and `enb report build [name]` builds it to PDF (LaTeX of
+  the machine, or a shared container); it is the build that `enb run` does at its end, and it skips the reports whose inputs did
+  not change (`--force` builds them anyway). Inside them choose plots by key, never by path: `enb report list` prints the keys
+  (`<stage>:<name>`), used as `\enbfigure{perf:ratio}`, `\enbtable{perf:ratio}`, `\enbgallery{perf:*}` after
+  `\input{_generated/enbplots}` in LaTeX or `{{figure perf:ratio}}` in Markdown (Beamer frames are written by hand, with
+  `\enbfigure` inside); `enb report check` verifies them. Never edit `report/<name>/_generated/`.
 - `python3 s1_compress.py -q -v`: pilot on the first file(s); `-qq`... for more. Then the full run without `-q`.
 - `enb run -v`: every stage, in order, in a container (podman or docker). `enb run 1`, `enb run 1.5`,
   `enb run 0-2`, `enb run s1_compress.py` select stages. Options of `enb run` (`--dry-run`, `--engine`,

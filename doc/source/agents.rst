@@ -37,7 +37,7 @@ Layout of an agent-friendly project
         output/              written by enb (a project that already has persistence/, plots/ or analysis/ keeps them):
           persistence/       one <Table>.parquet/ folder per table
           <script>/          figures of each script and their csv and tex tables, side by side
-        report/<name>/       reports, slides and papers; enb report builds default_report/ and default_slides/ (see Reports)
+        report/<name>/       reports, slides and papers, each from a kit with its look in style/ (see Reports)
 
 - A stage is ``s<number>_<name>.py``; the number may have decimals (``s1.5_tune.py``) and sets the order.
 - Shared classes go in plain modules at the project root (``common.py``) and are imported with ``import common``.
@@ -152,9 +152,8 @@ Commands for the workflow
        datasets are verified, unknown plot options and columns are reported, and each table tells how many of its rows are
        already stored and which columns are still to compute. Computes nothing; run it first.
    * - ``enb report``
-     - Build a LaTeX report and slides from the figures and tables of the plots (``report/default_report``,
-       ``report/default_slides``); your own ``report/<name>/`` is compiled (and its ``build.py`` run) by
-       ``enb report <name>``. See :doc:`reports`.
+     - Make and build the reports, slides and papers of ``report/<name>/``, which choose the figures and tables of the plots
+       by key: ``enb report new <kit> <name>``, ``enb report build [name]``, ``enb report list`` and ``check``. See :doc:`reports`.
    * - ``python3 s1_compress.py -q -v``
      - Pilot on the first file (``-qq`` for two, and so on).
    * - ``enb run -v``

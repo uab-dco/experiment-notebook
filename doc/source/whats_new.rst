@@ -57,10 +57,9 @@ Misspelled options and columns are an error as soon as ``analysis.plot(...)`` is
 Reports and slides
 ------------------
 
-``enb report`` builds a LaTeX report (``report/default_report``) and slides with one figure per slide
-(``report/default_slides``) from the figures and tables that the plots wrote, referenced by relative path, and compiles
-them if LaTeX is installed. Your own reports live next to them in ``report/<name>/`` (a ``.tex``, and optionally a
-``build.py``). See :doc:`reports`.
+``enb report`` makes (``new``) and builds (``build``) the reports, slides and papers of ``report/<name>/`` from templates
+(kits) whose text is yours and that choose the figures and tables of the plots by key, and compiles them if LaTeX or
+pandoc is installed. See :doc:`reports`.
 
 Modules and class names (breaking)
 ----------------------------------

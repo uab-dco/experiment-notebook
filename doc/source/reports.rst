@@ -6,76 +6,53 @@ Reports and slides: ``enb report``
 ==================================
 
 An experiment ends in figures and tables: the PDF files of the plots and the ``.tex`` tables of the analyses.
-``enb report`` collects them into a LaTeX report and a set of slides, so that the first version of a document
-costs one command, and re-running the experiment and ``enb report`` refreshes it. The files are referenced by relative
-path (``../../output/...``), never copied.
+``enb report`` makes the documents that use them (reports, slides, papers), from templates (kits) that enb or you provide:
+the text is yours, the figures and tables are chosen by a short key (``perf:ratio``), so that re-running the experiment and
+building the report refreshes them.
 
 .. code-block:: bash
 
     enb init                              # a project to complete: stages, report/results (LaTeX) and report/slides (Beamer)
-    enb report                            # the reports of the project (report/<name>/) and the commands
+    enb report                            # the reports of the project: kit and state (built, out of date, never built, failed)
     enb report new report-latex results   # create report/results/, from a template; any name you like
     enb report new slides-beamer talk     # report/talk/, slides
-    enb report build                      # build every report (or: enb report build results talk)
-    enb report results                    # short for `enb report build results`
+    enb report build                      # build the reports whose inputs changed (or: enb report build results talk)
+    enb report build --force              # build them all, even if nothing changed
+    enb report results                    # short for `enb report build results`, for a report that exists
     enb report list                       # the keys that your documents use to choose plots
     enb report check                      # verify those references without building
-    enb report kits                       # the templates
+    enb report kits                       # the templates, and the folder of yours
 
 The documents are folders ``report/<name>/``, as many as you want. Nothing is built where there is no such folder, and ``enb run``
-builds them when the stages end (see below). ``enb init [dir]`` starts a project with two stages and two documents whose
-TODO marks you complete; it never overwrites a file that exists.
+builds them when the stages end (see below): ``enb report build`` is the same build, so both agree on what is up to date. ``enb init
+[dir]`` starts a project with two stages and two documents (the kits ``report-latex`` and ``slides-beamer``) whose TODO marks you
+complete; it never overwrites a file that exists. The commands find the project from any of its subfolders (the first folder, going
+up, that has ``report/`` or stage scripts); the ones that create something (``new``, ``init``) use the folder where you are.
+Options that a command does not know are an error, and ``enb report <word>`` is a build only if ``report/<word>/`` exists.
 
 The same from a script, after the plots were drawn:
 
 .. code-block:: python
 
     enb.run_stage()                 # draw the figures now
-    enb.build_report()              # or enb.build_report("default_slides", compile_pdf=False)
+    enb.build_report()              # every report of report/ (or enb.build_report("talk", compile_pdf=False))
 
 ``enb report`` runs the stage scripts (``s<x.y>_*.py``) in check mode, like ``enb check``: nothing is computed, but
 each script tells which plots it declares, where they write their files and which tables it persists. The report
 lists only the files that exist: run the experiment first. If no stage script declares a plot, the PDF and ``.tex`` files found
 in ``output/`` (or in ``plots/`` and ``analysis/``, in a project with the former folders) are used.
 
-The generated default documents
--------------------------------
-
-These two are only built when you ask for them by name (``enb report build default_report default_slides``): they are written from
-what the experiment produced, with no choice of plots. The kits below are the way to have documents of your own.
-
-
-``report/default_report/report.tex``
-    A technical report: a title block with the name of the project (its folder) and the date, an overview (the
-    datasets and their cohorts), the persisted tables with their number of rows and their columns, and for each plot a
-    section with its figure and its analysis table. It uses the class ``report/default_report/enbreport.cls``, which is
-    copied there the first time and is yours to edit: ``enb report`` never overwrites it.
-
-``report/default_slides/slides.tex``
-    A beamer presentation (the Frankfurt theme) with a title slide and **one figure per slide**, whose only text is the
-    name of the plot (the ``name=`` of the plot, or the plot itself, e.g. ``Scatter('size', 'half')``). Nothing else
-    is written: no numbers, no claims.
-
-Both start with a comment line saying that the file is rewritten by ``enb report``. While that line is there, the
-file is generated again every time. To customize it:
-
-- copy the folder to a new name (``cp -r report/default_slides report/my_talk``) and edit the copy: ``enb report
-  my_talk`` compiles it, and ``enb report`` never writes in it; or
-- delete the first line of the file: ``enb report`` then only compiles it.
-
-``enb install default-report .`` copies the two folders (the class and the skeletons) into the working folder, if you
-want to edit the class before the first run.
-
 Your own reports
 ----------------
 
-Any folder ``report/<name>/`` with a ``.tex`` file that has a ``\documentclass`` is a report: ``enb report <name>``
-compiles it (``latexmk -pdf``, or ``pdflatex`` twice if ``latexmk`` is not installed; the PDF is left next to the
-source and its path is printed). ``enb`` never writes in a folder that is not ``default_report`` or ``default_slides``.
-Write the LaTeX by hand, including the figures and tables by relative path.
+Any folder ``report/<name>/`` with a ``.tex`` file that has a line starting with ``\documentclass`` (or a Markdown source) is a
+report: ``enb report build <name>`` compiles it (``latexmk -pdf``, or ``pdflatex`` twice if ``latexmk`` is not installed; the PDF
+is left next to the source and its path is printed). enb only writes ``_generated/`` in it (what the references of your sources
+need): the sources are yours. Names that are commands (``build``, ``list``, ``new``, ``check``, ``kits``, ``docs``, ``help``,
+``all``) or that have spaces or path separators cannot be the name of a report.
 
-To generate it, add a ``build.py`` to the folder that defines ``build(context)``. ``enb report <name>`` runs it, then
-compiles the ``.tex`` files that the folder has:
+Advanced: to generate sources, add a ``build.py`` to the folder that defines ``build(context)``. It is run before the folder
+is compiled, and it is part of what the report is built from:
 
 .. code-block:: python
 
@@ -93,11 +70,12 @@ compiles the ``.tex`` files that the folder has:
 The ``context`` (:class:`enb.reports.ReportContext`) has ``figures`` and ``tables`` (lists with ``title``, ``path`` and
 ``relative_path``), ``plots`` (each with its ``figures`` and ``tables``), ``data_tables`` (name, rows and columns of
 the persisted tables), ``settings`` (:func:`enb.settings` as a dictionary), ``datasets``, ``title``, ``date`` and
-``output_folder``. The functions ``enb.reports.default_report_tex(context)`` and ``default_slides_tex(context)``
-return the text of the default files, if you want to start from them.
+``output_folder``; ``missing_figures`` and ``missing_tables`` count the files that the plots should have written and are not
+there yet.
 
-``enb check`` lists the documents of ``report/<name>/``, ``report/*.tex`` and ``slides/*.tex`` in its checklist, and
-suggests ``enb report`` when the default ones are missing or their PDF is older than the figures.
+``enb check`` lists each report of the project in its checklist, with the state of its last build (the one that
+``.enb-built`` remembers, not the times of the files): built and up to date, out of date, never built or failed, with the
+``enb report build <name>`` that fixes it.
 
 Choosing plots by reference
 ---------------------------
@@ -159,16 +137,17 @@ Kits: start from a styled template
 
 .. code-block:: bash
 
-    enb report kits                               # the templates: kind, format, where from
+    enb report kits                               # the templates: kind, format, where from, style folder
     enb report new report-md summary --title "Results" --authors "A. Author"
-    enb report summary                            # builds report/summary/ (PDF, and a single HTML page for Markdown)
+    enb report build summary                      # builds report/summary/ (PDF, and a single HTML page for Markdown)
 
 A *kit* is a template folder with a ``kit.ini`` (``kind`` report, slides or paper; ``format`` latex or markdown; the file to
 build, or the pandoc commands, or the ``build`` command of a template that has its own build system). The kits of enb are
 generic and carry no logo and **no mention of enb** in the documents that they produce: ``report-latex``, ``report-md``,
 ``slides-beamer``, ``slides-md`` and the paper kits ``paper-ieee``, ``paper-ieee-conf``, ``paper-acm`` and
-``paper-elsevier``. Everything about the look (title, authors, theme) is in one small ``style`` file or in the header of
-the Markdown. Your own kits are folders ``report_kits/<name>/`` in the user configuration folder of enb (``~/.config/enb`` on Linux),
+``paper-elsevier``. Everything that gives a document its look is in the ``style/`` folder of the kit, which is copied into
+``report/<name>/style/`` (the title block and authors, the class or theme, templates, logos): the document files
+(``main.tex``, ``slides.tex``, ``report.md``) keep only your text, and to restyle you edit or add files in ``style/``. Your own kits are folders ``report_kits/<name>/`` in the user configuration folder of enb (``~/.config/enb`` on Linux),
 for instance your institution's templates with their logos; they hide a kit of enb of the same name. ``enb report new
 /path/to/folder <name>`` uses any template folder as a kit. ``report/<name>/report.ini`` remembers which kit it came from and
 how to build it.
@@ -191,19 +170,19 @@ adds a ``.gitignore`` for that). Markdown reports are not meant for Overleaf.
 Where LaTeX and pandoc run
 --------------------------
 
-By default the programs of the machine are used if they are installed. Otherwise (or with ``enb report --container``) the
+By default the programs of the machine are used if they are installed. Otherwise (or with ``enb report build --container``) the
 documents are built in a container: one image ``enb-docs:<hash>``, shared by all the projects of the machine, with LaTeX
 (including the classes of the publishers), latexmk, pandoc and poppler. The first use builds it (a few minutes, once per
 machine); its definition is in ``<user configuration folder>/docs/`` and the image is in the local storage of podman or
 docker, so nothing about it is in a project. ``enb report docs`` shows its state, ``enb report docs build`` builds it now and
-``enb report docs remove`` removes it. ``enb report --host`` never uses the container.
+``enb report docs remove`` removes it. ``enb report build --host`` never uses the container.
 
 Limitations
 -----------
 
 - The titles and the names of the files may have any character that LaTeX can write, but pdfLaTeX does not know every Unicode
   letter (e.g. Greek ones in the name of the project folder, which is the default title): the error of LaTeX names the character.
-  ``{`` and ``}`` in the name of a figure file are not supported by the default documents.
+  ``{`` and ``}`` in the name of a figure file are not supported.
 - In the HTML page of a Markdown report the tables of the plots, which are LaTeX, are left out.
 - The ``.tex`` tables of ``enb.analysis.JointTable`` plots are not a single ``tabular`` and are left out of the report (their figure
   is included). The tables of the panels of a ``facet_by`` plot are not listed.
@@ -216,12 +195,14 @@ Reports in ``enb run``
 
 When the last stage of ``enb run`` ends, the reports of the project are built: every folder of ``report/`` (the
 ``report_dir`` option) that exists, in parallel, and **only those whose inputs changed** since their last build. Their inputs are
-the files of their folder (not ``_generated/``, not what LaTeX leaves), the figures and tables that their references choose and,
-for the default documents and the folders with a ``build.py``, all the plots and the stored tables. The last build is remembered
-in ``report/<name>/.enb-built``; if you delete the PDF, the report is built again.
+the files of their folder (``style/`` included; not ``_generated/``, not what LaTeX leaves), the figures and tables that their
+references choose and, for the folders with a ``build.py``, all the plots and the stored tables. The last build, successful or not,
+is remembered in ``report/<name>/.enb-built`` (the kits make Git ignore it); if you delete the PDF, the report is built again.
+``enb report build`` is the same build (add ``--force`` to build a report whose inputs did not change) and ``enb report`` shows
+the state of each report.
 
 The box of ``enb run`` shows them under the stages, which are all done: a row for each report, with a bar that is estimated from
 the time that its last build took, and, when it ends, the path of the file that it rendered (``up to date`` for those that
 were skipped). A report that fails does not stop the others (its row says ``FAILED`` and the error is logged), and ``enb run``
-ends with status 1. ``run_reports = False`` in an ``enb.ini`` turns this off: ``enb report`` still builds them.
+ends with status 1. ``run_reports = False`` in an ``enb.ini`` turns this off: ``enb report build`` still builds them.
 A project with no folders in ``report/`` has nothing to build (``enb report new <kit> <name>`` makes one).

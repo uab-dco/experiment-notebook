@@ -97,7 +97,7 @@ instance). Before computing anything, ask |enb| whether the project makes sense:
         [ ] table MyExperiment computed (nothing stored yet)
         [ ] plot Boxplot('space_saving_percent') drawn (1 of 1 figure files missing)
         [ ] plot Scatter('bpppc', 'compression_time_seconds') drawn (1 of 1 figure files missing)
-        [?] no report or slides (no LaTeX document in report/ or slides/): `enb report` builds report/default_report and report/default_slides
+        [?] no report or slides (no folder with a document in report/): `enb report new <kit> <name>` creates one
 
     1 of 1 scripts checked fine.
 
