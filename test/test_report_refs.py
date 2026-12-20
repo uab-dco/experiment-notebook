@@ -173,15 +173,19 @@ class TestReferences(unittest.TestCase):
     def test_the_macros_compile_and_put_the_figures_and_tables_in_the_document(self):
         project = Project(self)
         project.source("main.tex", "\\documentclass{article}\n\\input{_generated/enbplots}\n\\begin{document}\n"
-                                   "\\enbfigure[width=5cm]{perf:ratio_vs_time}\n\\enbtable{perf:ratio}\n"
-                                   "\\enbgallery{perf:*}\n\\enbplot{perf:b}\n\\end{document}\n")
+                                   "\\enbfigure[width=5cm,caption={Chosen \\enbtitle}]{perf:ratio_vs_time}\n"
+                                   "\\enbtable[caption={Own caption of \\enbtitle}]{perf:ratio}\n\\enbtable{perf:b}\n"
+                                   "\\enbfigure{perf:b}\n\\enbplot{perf:b}\n\\end{document}\n")
         result, = enb.reports.build_report("mine", manifest=project.manifest, project_root=project.root)
         self.assertTrue(result.ok, result.messages)
         self.assertEqual(1, len(result.pdfs), result.messages)
         text = subprocess.run(["pdftotext", result.pdfs[0], "-"], capture_output=True, text=True, check=False).stdout \
-            if shutil.which("pdftotext") else "Figure 1: Ratio vs time Table 1: Ratio (table)"
-        self.assertIn("Figure 1: Ratio vs time", text)
-        self.assertIn("Table 1: Ratio (table)", text)
+            if shutil.which("pdftotext") else "Figure 1: Chosen Ratio vs time Table 1: Own caption of Ratio (table)"
+        self.assertIn("Figure 1: Chosen Ratio vs time", text)
+        self.assertIn("Table 1: Own caption of Ratio (table)", text)
+        # without caption= they are the image and the table, no floats: nothing else is numbered
+        self.assertNotIn("Figure 2", text)
+        self.assertNotIn("Table 2", text)
 
     @unittest.skipUnless(HAS_LATEX, "pdflatex is not installed")
     def test_a_missing_reference_stops_latex_with_a_message(self):
