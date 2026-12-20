@@ -189,13 +189,18 @@ Resource limits
 Reading the progress box
 ------------------------
 
-With ``-v`` in a terminal a stage draws one live box: the machines (workers as blocks, CPU, RAM, swap, disk), the
-checklist of the stages (name, first line of the docstring, times) and of the steps of the current stage, and the box of
-the table that runs (its description, its datasets, the ``Rows x/y`` bar with speed and time left, the rows of each
-machine). In the screen of ``enb run`` the log is at the bottom, and F5, F6 and F7 change the CPU limit, the memory limit
-and the span of the speed plots while the stage runs (:doc:`running_stages`). The run ends with one box: the stages and,
-under them, the reports that were built. ``enb.report_table(title, rows)`` shows a table of your own results, given as a
-list of dictionaries, in a box of the same style (from ``-v``).
+With ``-v`` in a terminal a stage draws one live screen: a line for each machine (workers as blocks, CPU, RAM, swap and
+disk), the checklist of the stages (name, first line of the docstring, times), and under "Current stage" a bar for the
+tables of the stage and, for the one that runs, its rows done over the total, its description, its dataset and a plot of
+the rows per second, followed by the plots that are drawn. In ``enb run`` the log is at the bottom, and F5, F6 and F7 change the CPU
+limit, the memory limit and the span of the speed plots while the stage runs (:doc:`running_stages`). When a stage
+of ``enb run`` ends it leaves one line (``Stage experiment done in 4.4s (9 rows)``, and one per table from ``-vv``); a script run
+with ``python`` ends with a box of the stages and the tables, each with its time and its description. When the
+output is not a terminal (a log file, a pipe, a CI job) there is no live screen: each table prints a box of its own, with
+the rows done, their speed and the average jobs and CPU and the peak RAM (``Avg. Jobs``, ``Avg. CPU``, ``Peak RAM``).
+The run of ``enb run`` ends with one box: the stages and, under them, the reports that were built.
+``enb.report_table(title, rows)`` shows a table of your own results, given as a list of dictionaries, in a box of the
+same style (from ``-v``).
 
 Common mistakes
 ---------------

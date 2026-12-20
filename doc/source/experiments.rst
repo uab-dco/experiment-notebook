@@ -456,29 +456,26 @@ building a container.
 Live progress and reports
 -------------------------
 
-While a table is computed, |enb| shows a live box in the terminal: the table and the script that started it, the rows
-done with the speed and the time left, and the time elapsed in the top right corner.
+While a stage runs, |enb| shows a live screen in the terminal (from ``-v``): a line for each computer (workers as blocks,
+CPU, RAM, swap and disk), the checklist of the stages and, under "Current stage", a bar for each table with the rows done
+over the total, the time that it has taken and a plot of the rows per second. The checklist and the options of the run that are
+not the default are at the top. When a script that you run with ``python`` ends, the screen is replaced by a box with the stages and the tables, each with its
+time and its description; the stages of ``enb run`` leave one line each (:doc:`running_stages`). When a stored table is read again, its rows are loaded and only the new ones are computed (below: 1200 stored rows
+loaded and 100 new ones computed).
 
 .. image:: _static/frontpage/session2.gif
    :align: center
-   :alt: The live progress box of enb with three computers: stored rows loaded, new rows computed
+   :alt: A second run of a stage in a terminal: 1200 stored rows loaded, 100 new rows computed
 
-With the information level (``-vv``, or ``-v`` if your ``enb.ini`` already has ``verbose = 1``) the box also has one
-line per computer with its jobs (CPUs in use over CPUs), CPU, RAM, swap and disk. When a ray cluster is used
-(see :doc:`cluster_setup`), the head and each remote node have their line from ``-v``, starting with the name of the
-host. With
-several computers, the number next to each name is that of the rows computed there so far. When the computation ends,
-these lines show the average jobs and CPU, the peak RAM and the rows of each host, for instance with two computers
-(``…`` stands for the bars)::
+When a ray cluster is used (see :doc:`cluster_setup`) the head and each remote node have their line from ``-v``,
+starting with the name of the host; a node of the file that is missing has a line too, with its state and its last error. When the
+stage ends, a table tells for each computer the average number of workers and CPU use, the rows that it computed and its rows per
+second. Only the rows computed in this run are counted, not those loaded from persistence. A row that ray runs again (e.g., its
+worker died) counts once, for the host that finished it.
 
-    workstation 600 (75%) … Avg. Jobs: 7/8 …    … Avg. CPU: 91% …  … Peak RAM: 40% …
-    laptop      200 (25%) … Avg. Jobs: 4/4 …    … Avg. CPU: 88% …  … Peak RAM: 55% …
-
-``600 (75%)`` means that this host computed 600 rows, 75% of those computed by all the hosts. They depend on
-the number of jobs of each host and on when it joined. Only the rows computed in this run are
-counted, not those loaded from persistence. A row with a failing column is not part of these figures: the line adds
-``| 2 failed``. A row that ray runs again (e.g., its worker died) counts once, for the host that finished it. In
-narrow terminals the share is left out and long host names are cut.
+If the output is not a terminal (a log file, a pipe, a CI job) there is no live screen: each table prints a box of its own,
+with its dataset, the rows done and their speed, and the average jobs and CPU and the peak RAM of each computer
+(``Avg. Jobs``, ``Avg. CPU``, ``Peak RAM``).
 
 Other interfaces can show the same information and the log messages through ``enb._console.reporting``. The box is shown only on
 interactive terminals; use ``--force_live_progress`` to show it anyway (e.g., when recording a terminal) and

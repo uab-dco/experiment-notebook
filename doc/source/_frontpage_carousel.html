@@ -16,7 +16,7 @@
 <span class="n">table</span> <span class="o">=</span> <span class="n">Birthdays</span><span class="p">(</span><span class="n">dataset</span><span class="o">=</span><span class="nb">range</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">100</span><span class="p">))</span>
 <span class="n">analysis</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Analysis</span><span class="p">(</span><span class="n">table</span><span class="p">)</span>
 <span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">Line</span><span class="p">(</span><span class="s2">"group_size"</span><span class="p">,</span> <span class="s2">"shared_probability"</span><span class="p">))</span>
-</pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/birthday.gif" alt="Terminal capture: enb run -v"></div>
+</pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/birthday.gif" alt="Terminal capture of the run"></div>
   <div class="enb-slide-plot"><div class="enb-section">Plot</div><img src="_static/frontpage/gallery/birthday.png" alt="A probability experiment: the birthday paradox"></div>
 </figure>
 <figure class="enb-slide enb-slide-bigplot">
@@ -37,7 +37,7 @@
 <span class="n">analysis</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Analysis</span><span class="p">(</span><span class="n">lossy</span><span class="p">)</span>
 <span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">Line</span><span class="p">(</span><span class="s2">"bpppc"</span><span class="p">,</span> <span class="s2">"psnr_dr"</span><span class="p">,</span>
     <span class="n">group_by</span><span class="o">=</span><span class="n">families</span><span class="p">,</span> <span class="n">x_min</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">y_min</span><span class="o">=</span><span class="mi">25</span><span class="p">))</span>
-</pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/compression.gif" alt="Terminal capture: enb run -v"></div>
+</pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/compression.gif" alt="Terminal capture of the run"></div>
   <div class="enb-slide-plot"><div class="enb-section">Plot</div><img src="_static/frontpage/gallery/compression.png" alt="Lossy compression: a rate-distortion plot, one line per codec family"></div>
 </figure>
 <figure class="enb-slide">
@@ -55,7 +55,7 @@
 <span class="n">table</span> <span class="o">=</span> <span class="n">TextStats</span><span class="p">(</span><span class="n">dataset</span><span class="o">=</span><span class="n">enb</span><span class="o">.</span><span class="n">Dataset</span><span class="p">(</span><span class="s2">"texts"</span><span class="p">))</span>
 <span class="n">analysis</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Analysis</span><span class="p">(</span><span class="n">table</span><span class="p">)</span>
 <span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">Scatter</span><span class="p">(</span><span class="s2">"words"</span><span class="p">,</span> <span class="s2">"unique_words"</span><span class="p">))</span>
-</pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/texts.gif" alt="Terminal capture: enb run -v"></div>
+</pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/texts.gif" alt="Terminal capture of the run"></div>
   <div class="enb-slide-plot"><div class="enb-section">Plot</div><img src="_static/frontpage/gallery/texts.png" alt="A table whose rows are files and whose columns are Python methods"></div>
 </figure>
 <figure class="enb-slide">
@@ -73,7 +73,7 @@
 <span class="n">top5</span> <span class="o">=</span> <span class="n">df</span><span class="p">[</span><span class="n">df</span><span class="o">.</span><span class="n">artist</span><span class="o">.</span><span class="n">isin</span><span class="p">(</span><span class="n">df</span><span class="o">.</span><span class="n">artist</span><span class="o">.</span><span class="n">value_counts</span><span class="p">()</span><span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">5</span><span class="p">)</span><span class="o">.</span><span class="n">index</span><span class="p">)]</span>
 <span class="n">analysis</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Analysis</span><span class="p">(</span><span class="n">df</span><span class="o">=</span><span class="n">top5</span><span class="p">)</span>
 <span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">Boxplot</span><span class="p">(</span><span class="s2">"size_kb"</span><span class="p">,</span> <span class="n">group_by</span><span class="o">=</span><span class="s2">"artist"</span><span class="p">,</span> <span class="n">sort_by_average</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
-</pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/music.gif" alt="Terminal capture: enb run -v"></div>
+</pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/music.gif" alt="Terminal capture of the run"></div>
   <div class="enb-slide-plot"><div class="enb-section">Plot</div><img src="_static/frontpage/gallery/music.png" alt="A music folder: the artist of every mp3, and the top 5"></div>
 </figure>
 <figure class="enb-slide">
@@ -86,7 +86,7 @@
 <span class="n">df</span> <span class="o">=</span> <span class="n">PortScan</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="nb">range</span><span class="p">(</span><span class="mi">40000</span><span class="p">,</span> <span class="mi">60000</span><span class="p">))</span>
 <span class="c1"># The result is a regular pandas DataFrame</span>
 <span class="n">open_ports</span> <span class="o">=</span> <span class="n">df</span><span class="p">[</span><span class="n">df</span><span class="o">.</span><span class="n">open</span><span class="p">]</span>
-</pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/ports.gif" alt="Terminal capture: enb run -v"></div>
+</pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/ports.gif" alt="Terminal capture of the run"></div>
   <div class="enb-slide-plot"></div>
 </figure>
 <figure class="enb-slide">
@@ -102,7 +102,7 @@
 <span class="n">table</span> <span class="o">=</span> <span class="n">MonteCarloPi</span><span class="p">(</span><span class="n">dataset</span><span class="o">=</span><span class="nb">range</span><span class="p">(</span><span class="mi">10</span><span class="o">**</span><span class="mi">4</span><span class="p">,</span> <span class="mi">4</span> <span class="o">*</span> <span class="mi">10</span><span class="o">**</span><span class="mi">6</span><span class="p">,</span> <span class="mi">10</span><span class="o">**</span><span class="mi">4</span><span class="p">))</span>
 <span class="n">analysis</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Analysis</span><span class="p">(</span><span class="n">table</span><span class="p">)</span>
 <span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">Line</span><span class="p">(</span><span class="s2">"samples"</span><span class="p">,</span> <span class="s2">"estimate"</span><span class="p">))</span>
-</pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/pi.gif" alt="Terminal capture: enb run -v"></div>
+</pre></div><div class="enb-section">Execution</div><img class="enb-execution" src="_static/frontpage/gallery/pi.gif" alt="Terminal capture of the run"></div>
   <div class="enb-slide-plot"><div class="enb-section">Plot</div><img src="_static/frontpage/gallery/pi.png" alt="Not only files: an experiment can be anything computable"></div>
 </figure>
 <figure class="enb-slide enb-slide-stack">
@@ -164,8 +164,8 @@ $ enb run                # in a container, the same everywhere
   <h3 class="enb-slide-title enb-slide-title-wide" title="A table is a folder: a manifest and immutable Parquet blocks (the listing is the real one)">Standard Parquet, saved as you compute</h3>
   <div class="enb-slide-code"><div class="enb-section">Files on disk</div><div class="highlight"><pre><span></span>output/persistence/
     MyExperiment.parquet/
-        _manifest.json                        2.1 KB
-        block_111ad46e672c4b28bddea60091a15f88.parquet   35.6 KB
+        _manifest.json                        3.5 KB
+        block_9ab91c98ba174d2c97eabe5d8bdb34f0.parquet   35.7 KB
 </pre></div></div>
   <div class="enb-slide-plot"><div class="enb-section">How it is stored</div><svg viewBox="0 0 560 270" role="img" aria-label="A table is a folder with a manifest and immutable Parquet blocks" class="enb-diagram">
   <rect x="8" y="8" width="544" height="254" rx="12" fill="#faf7fc" stroke="#835b96" stroke-width="2"/>
@@ -219,7 +219,7 @@ $ enb run                # in a container, the same everywhere
   <h3 class="enb-slide-title enb-slide-title-wide" title="Tables for your paper, as an image and as LaTeX">Example 1: LaTeX tables for the paper, and CSV</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">analysis</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Analysis</span><span class="p">(</span><span class="n">experiment</span><span class="p">)</span>
 <span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">JointTable</span><span class="p">(</span><span class="s2">"task_label"</span><span class="p">,</span> <span class="s2">"type_name"</span><span class="p">,</span> <span class="s2">"compression_ratio"</span><span class="p">))</span>
-</pre></div><div class="enb-section">LaTeX output (trimmed)</div><div class="highlight"><pre><span></span><span class="c">% Column selection: 'Task label' 'Type name' 'compression_ratio'</span>
+</pre></div><div class="enb-section">LaTeX output (trimmed)</div><div class="highlight"><pre><span></span><span class="c">% Column selection: 'Task' 'Type name' 'compression_ratio'</span>
 
 <span class="c">% Statistic: avg</span>
 <span class="k">\begin</span><span class="nb">{</span>tabular<span class="nb">}{</span>lccccc<span class="nb">}</span>
@@ -267,7 +267,7 @@ $ enb run                # in a container, the same everywhere
   <h3 class="enb-slide-title enb-slide-title-wide" title="Tables for your paper, as an image and as LaTeX">Example 3: LaTeX tables for the paper, and CSV</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">analysis</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Analysis</span><span class="p">(</span><span class="n">experiment</span><span class="p">)</span>
 <span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">JointTable</span><span class="p">(</span><span class="s2">"task_label"</span><span class="p">,</span> <span class="s2">"type_name"</span><span class="p">,</span> <span class="s2">"compression_ratio"</span><span class="p">))</span>
-</pre></div><div class="enb-section">LaTeX output (trimmed)</div><div class="highlight"><pre><span></span><span class="c">% Column selection: 'Task label' 'Type name' 'compression_ratio'</span>
+</pre></div><div class="enb-section">LaTeX output (trimmed)</div><div class="highlight"><pre><span></span><span class="c">% Column selection: 'Task' 'Type name' 'compression_ratio'</span>
 
 <span class="c">% Statistic: avg</span>
 <span class="k">\begin</span><span class="nb">{</span>tabular<span class="nb">}{</span>lccccc<span class="nb">}</span>
@@ -297,7 +297,7 @@ $ enb run                # in a container, the same everywhere
 <figure class="enb-slide enb-slide-stack">
   <h3 class="enb-slide-title enb-slide-title-wide" title="Bars: the mean of a column for each group">Example 5: Compare the codecs at a glance</h3>
   <div class="enb-slide-code"><div class="enb-section">Python code</div><div class="highlight"><pre><span></span><span class="n">analysis</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Analysis</span><span class="p">(</span><span class="n">experiment</span><span class="p">)</span>
-<span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">Bars</span><span class="p">(</span><span class="s2">"bpppc"</span><span class="p">,</span> <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">))</span>
+<span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">MeanBars</span><span class="p">(</span><span class="s2">"bpppc"</span><span class="p">,</span> <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">))</span>
 </pre></div></div>
   <div class="enb-slide-plot"><div class="enb-section">Output</div><img src="_static/frontpage/gallery/hbar.png" alt="Bars: the mean of a column for each group"></div>
 </figure>
@@ -369,12 +369,10 @@ $ enb run                # in a container, the same everywhere
 
 <span class="n">images</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Dataset</span><span class="p">(</span><span class="s2">"datasets"</span><span class="p">,</span> <span class="n">cohorts</span><span class="o">=</span><span class="p">{</span><span class="s2">"8bit"</span><span class="p">:</span> <span class="s2">"*-u8be-*.raw"</span><span class="p">})[</span><span class="s2">"8bit"</span><span class="p">]</span>
 <span class="n">analysis</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Analysis</span><span class="p">(</span><span class="n">PixelValues</span><span class="p">(</span><span class="n">dataset</span><span class="o">=</span><span class="n">images</span><span class="p">))</span>
-<span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">DictLine</span><span class="p">(</span><span class="s2">"pixel_values"</span><span class="p">,</span> <span class="n">group_by</span><span class="o">=</span><span class="s2">"kind"</span><span class="p">,</span> <span class="n">combine_groups</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-                                    <span class="n">left_y_label</span><span class="o">=</span><span class="s2">"Pixels (%)"</span><span class="p">,</span> <span class="n">fig_width</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span> <span class="n">x_by_key_value</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>  <span class="c1"># keys to scale</span>
-                                    <span class="n">extra</span><span class="o">=</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">HorizontalLine</span><span class="p">(</span><span class="mf">6.25</span><span class="p">,</span> <span class="n">line_style</span><span class="o">=</span><span class="s2">"--"</span><span class="p">),</span>
-                                    <span class="n">modify</span><span class="o">=</span><span class="k">lambda</span> <span class="n">ax</span><span class="p">:</span> <span class="n">ax</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span>
-                               <span class="s2">"all values equally frequent"</span><span class="p">,</span> <span class="n">xy</span><span class="o">=</span><span class="p">(</span><span class="mi">72</span><span class="p">,</span> <span class="mf">6.25</span><span class="p">),</span> <span class="n">xytext</span><span class="o">=</span><span class="p">(</span><span class="mi">40</span><span class="p">,</span> <span class="mi">33</span><span class="p">),</span>
-                               <span class="n">arrowprops</span><span class="o">=</span><span class="nb">dict</span><span class="p">(</span><span class="n">arrowstyle</span><span class="o">=</span><span class="s2">"-&gt;"</span><span class="p">))))</span>
+<span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">Line</span><span class="p">(</span><span class="s2">"pixel_values"</span><span class="p">,</span> <span class="n">group_by</span><span class="o">=</span><span class="s2">"kind"</span><span class="p">,</span> <span class="n">fig_width</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span>
+                                <span class="n">x_label</span><span class="o">=</span><span class="s2">"Pixel value"</span><span class="p">,</span> <span class="n">y_label</span><span class="o">=</span><span class="s2">"Pixels (%)"</span><span class="p">,</span>
+                                <span class="n">extra</span><span class="o">=</span><span class="p">[</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">HorizontalLine</span><span class="p">(</span><span class="mf">6.25</span><span class="p">,</span> <span class="n">line_style</span><span class="o">=</span><span class="s2">"--"</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="s2">"black"</span><span class="p">),</span>
+                                       <span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">Arrow</span><span class="p">((</span><span class="mi">130</span><span class="p">,</span> <span class="mi">30</span><span class="p">),</span> <span class="p">(</span><span class="mi">72</span><span class="p">,</span> <span class="mf">6.25</span><span class="p">),</span> <span class="s2">"all values equally frequent"</span><span class="p">)]))</span>
 </pre></div></div>
   <div class="enb-slide-plot"><div class="enb-section">Output</div><img src="_static/frontpage/gallery/dict.png" alt="Dictionaries: a line for every group, plus anything you want to add"></div>
 </figure>
@@ -489,8 +487,8 @@ node2,192.168.1.11
 <figure class="enb-slide enb-slide-wide enb-slide-stack">
   <h3 class="enb-slide-title enb-slide-title-free" title="Interrupted? Run it again">Interrupted? Run it again: it continues from what was saved</h3>
   
-  <div class="enb-slide-plot"><p class="enb-session-line">Stopped with Ctrl-C at 500 of 1200 rows: nothing is lost; run it again and it continues from what was saved</p>
-<img class="enb-execution" src="_static/frontpage/interrupted.gif" alt="enb run -v interrupted at 500 rows, then run again: 500 rows loaded, the rest computed">
+  <div class="enb-slide-plot"><p class="enb-session-line">Stopped with Ctrl-C part way (here at 542 of 1200 rows): nothing is lost; run it again and it continues from what was saved</p>
+<img class="enb-execution" src="_static/frontpage/interrupted.gif" alt="enb run -v interrupted at 542 of 1200 rows, then run again: it ends with all 1200 rows">
 <p class="enb-session-line">Results are saved every 15 minutes by default; change it with <code>enb run --save_period 60</code> (seconds). A shorter period loses less work if a run is killed, a longer one spends less time saving.</p></div>
 </figure>
 <figure class="enb-slide">

@@ -60,8 +60,8 @@ and run it with ``python tour1.py``. There is no ``main``, no loop and no ``get_
 
     ``output/tour1/``: the figure as a PDF and a PNG, and the numbers behind it, as CSV and as a LaTeX table.
 
-Now run it again, with ``-v``. Nothing is computed: the progress boxes show 60 images and 120 rows loaded in a fraction
-of a second. Every table is stored automatically in ``output/persistence/`` (one Parquet folder per table), so a run only
+Now run it again, with ``-v``. Nothing is computed: the stored rows of the 60 images and the 120 (image, codec) rows are
+loaded in a fraction of a second, and the tables of the box at the end are complete at once. Every table is stored automatically in ``output/persistence/`` (one Parquet folder per table), so a run only
 computes what is missing: new images, new codecs or new columns. If a run is interrupted, running it again continues
 from what was saved.
 
@@ -89,8 +89,8 @@ instance). Before computing anything, ask |enb| whether the project makes sense:
       Dataset datasets: 8bit: 48 files, 16bit: 12 files
       Table ImagePropertiesTable: 60 rows stored in output/persistence/ImagePropertiesTable.parquet (9.6 kB); 60 of 60 expected rows are stored.
       Table MyExperiment: nothing stored yet in output/persistence/MyExperiment.parquet; 240 rows to compute.
-      Plot Boxplot('space_saving_percent') group_by='task_label'
-      Plot Scatter('bpppc', 'compression_time_seconds') group_by='task_label'
+      Plot Boxplot('space_saving_percent') group_by='task_label' -> output/tour2/boxplot_space_saving_percent_by_task_label.pdf
+      Plot Scatter('bpppc', 'compression_time_seconds') group_by='task_label' -> output/tour2/scatter_compression_time_seconds_vs_bpppc_by_task_label.pdf
       Checklist:
         [x] dataset datasets found, no empty cohort
         [x] table ImagePropertiesTable computed (60 of 60 rows)
@@ -98,6 +98,7 @@ instance). Before computing anything, ask |enb| whether the project makes sense:
         [ ] plot Boxplot('space_saving_percent') drawn (1 of 1 figure files missing)
         [ ] plot Scatter('bpppc', 'compression_time_seconds') drawn (1 of 1 figure files missing)
         [?] no report or slides (no folder with a document in report/): `enb report new <kit> <name>` creates one
+      The script stopped at the first computation of a table: what it declares after that point was not checked.
 
     1 of 1 scripts checked fine.
 

@@ -152,8 +152,8 @@ What happens the first time
    rebuilt if your ``dependencies.txt`` or the |enb| code changed.
 3. For each selected stage it runs ``python <stage>.py <your options>`` in a container with the project mounted at
    ``/work``. Files you write there appear in your project folder.
-4. When the last stage ends, it builds the reports of ``report/`` whose inputs changed, and the run ends with one box:
-   the stages and, under them, a row for each report.
+4. When the last stage ends, it builds the reports of ``report/`` whose inputs changed (the checklist of the stages has an ``R``
+   row for them), and the run ends with one box: the stages and, under them, a row for each report.
 
 To add a Python package, put it in the project's ``dependencies.txt`` and run again. A package that is not on PyPI
 as a wheel can be given as a tarball URL (the container has no ``git``).
@@ -185,13 +185,17 @@ Changing the limits while a stage runs
 ++++++++++++++++++++++++++++++++++++++
 
 In the screen of ``enb run`` (when the output is a terminal), the bottom border of the box lists keys that change how
-the stage runs, without stopping it:
+the stage runs, without stopping it (``log level [Ins]/[Del]  CPU limit [F5]  mem limit [F6]  ▁▃▅ all [F7]  RAM packing [F8]``):
 
 - **F5** (CPU limit) and **F6** (memory limit) open an editor in the place of the log. Up and down choose all the
   machines or one of them, left and right change the value (one CPU, or 5% of the RAM, per key press), Enter applies
   and Esc cancels. The value for all the machines replaces those set for each one.
 - **F7** changes the span of the speed plots: by default (``all``) they show the whole run, autoscaled; F7 goes through
   fixed spans (1 minute to 1 day) and back to ``all``.
+- **F8** (RAM packing) opens the same editor for how tightly rows are packed in the memory that they may use: 0 reserves the
+  peak of every row (the default), 1 what they use on average.
+- **Insert** and **Delete** raise and lower the level of the messages that the log area shows (its title lists the
+  levels, the current one in brackets).
 
 A CPU limit cannot go over what may run in a machine: the processes of the pool (``cpu_limit``, or all the CPUs), or
 the CPUs that ray has in a node (its ``cpu_limit`` in the cluster CSV); the editor shows that maximum (``at most``).
