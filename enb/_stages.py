@@ -176,10 +176,6 @@ def _documents() -> list[tuple[str, str | None]]:
     return found
 
 
-#: The reports that `enb report` builds by default, each in `report/<name>/`: name and main file
-DEFAULT_DOCUMENTS = (("default_report", "report.tex"), ("default_slides", "slides.tex"))
-
-
 def checklist() -> list[tuple[str, str]]:
     """What is done and what is left in the project, from what the script declared and what is on disk, without
     computing anything: a list of `(mark, text)` where mark is "x" (done), " " (to do) or "?" (cannot be known)."""
@@ -230,7 +226,7 @@ def checklist() -> list[tuple[str, str]]:
     documents = _documents()
     for path, pdf in documents:
         label = os.path.relpath(path, _project_folder())
-        hint = "; run `enb report`" if os.path.basename(os.path.dirname(path)) in dict(DEFAULT_DOCUMENTS) else ""
+        hint = ""
         if pdf is None:
             items.append((" ", f"{label} built (no PDF yet{hint})"))
         elif os.path.getmtime(pdf) < max(os.path.getmtime(path), newest_figure):

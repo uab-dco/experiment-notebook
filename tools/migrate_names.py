@@ -146,7 +146,7 @@ NAMES = {
             "WrapperCodec"),
     },
     "enb.declarative": {
-        "enb._stages": ("CHECK_ENV CheckStop DEFAULT_DOCUMENTS DOCUMENT_FOLDERS REPORT_MANIFEST_ENV _at_exit _check_stopped "
+        "enb._stages": ("CHECK_ENV CheckStop DOCUMENT_FOLDERS REPORT_MANIFEST_ENV _at_exit _check_stopped "
             "_documents _failed _format_bytes _is_test_runner _lock _project_folder _registry _short_path "
             "_write_report_manifest check_report checklist install is_check_mode report_manifest run_stage "
             "stop_if_checking table_report_lines"),

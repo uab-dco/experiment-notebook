@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
-"""Reports and slides built from what an experiment produced (`enb report`, :func:`enb.build_report`).
+"""Reports, slides and papers of a project (`enb report`, :func:`enb.build_report`, and the end of `enb run`).
 
-A report is a folder `report/<name>/` of the project. Two of them are built by enb itself, from the figures (PDF) and
-the tables (`.tex`) that the declared plots wrote, the persisted tables and the settings of the run:
+A report is a folder `report/<name>/` of the project, with any name: made with `enb report new <kit> <name>` from a kit (see
+:mod:`enb._report_kits`) or written by hand. Its sources (LaTeX or Markdown) choose the figures and tables of the plots that
+the stages declare by key, e.g. `\\enbfigure{perf:ratio}` (see :mod:`enb._report_refs` and :mod:`enb._report_keys`); enb writes
+what they need in `report/<name>/_generated/` and compiles the document to PDF (and HTML) with the LaTeX and pandoc of the
+machine or of a shared container. Nothing is generated for a project that has no report folder.
 
-- `report/default_report/report.tex`: a technical report with an overview, the persisted tables and every figure with
-  its table, on the class `enbreport.cls` (copied next to it, yours to edit).
-- `report/default_slides/slides.tex`: slides with one figure per slide and the name of its plot as the only text.
+The build is incremental: the inputs of each report (its sources and the content of the figures and tables that it chooses)
+are hashed and remembered in `report/<name>/.enb-built` (:func:`build_reports`, the engine of `enb run` and of
+`enb report build`), so that a report whose inputs did not change is not built again.
 
-The figures and tables are referenced by relative path, never copied, so running the experiment again and then
-`enb report` refreshes them (the reports of yours that choose plots by reference get copies instead, see
-:mod:`enb._report_refs`, so that their folder can be moved). These two files start with a line that says that they are regenerated: delete it, or copy
-the folder to another name, to write them by hand. Any other folder `report/<name>/` is yours: `enb report <name>`
-never writes in it except through its optional `build.py`, which defines ``build(context)`` and receives a
-:class:`ReportContext` (the figures, the tables, the settings and the output folder) to write whatever it wants.
-After that, the `.tex` files of the folder that have a `\\documentclass` are compiled to PDF with latexmk or pdflatex,
-if LaTeX is installed.
+For anything that the sources cannot say, a folder may have a `build.py` (advanced): it defines ``build(context)`` and receives
+a :class:`ReportContext` (the figures, the tables, the settings and the output folder) to write whatever it wants before the
+documents of the folder are compiled.
 """
 
 from __future__ import annotations
@@ -54,14 +52,6 @@ def report_root(project_root: str) -> str:
     """The folder with the reports of the project: the `report_dir` option (relative to the project), `report/` by default."""
     return os.path.join(project_root, options.report_dir or REPORT_FOLDER)
 
-
-#: Default documents: the name of their folder in `report/`, their main file and which generator writes it
-DEFAULT_REPORT, DEFAULT_SLIDES = "default_report", "default_slides"
-DEFAULT_MAIN_FILES = {DEFAULT_REPORT: "report.tex", DEFAULT_SLIDES: "slides.tex"}
-#: Text that the first line of the files written by `enb report` contains (the file is regenerated while it is there)
-MARKER = "enb-report-generated"
-MARKER_LINE = (f"% {MARKER}: this file is rewritten by `enb report`. To customize it, copy this folder to "
-               f"report/<new name>/ (or delete this line and `enb report` will only compile it).")
 
 #: LaTeX files that the compilation leaves next to the source and that are removed after it, if no PDF is left behind
 _LATEX_BY_PRODUCTS = ("aux", "log", "out", "toc", "nav", "snm", "vrb", "fls", "fdb_latexmk", "synctex.gz")
@@ -115,7 +105,8 @@ class ReportContext:
     - `data_tables`: the persisted tables, as dicts with `name`, `rows` and `columns`.
     - `plots`: the :class:`ReportPlot` of the experiment; `figures` and `tables` are all their figures and tables, in
       order. Only files that exist are listed.
-    - `missing`: the number of figure and table files that the plots should have written and are not there.
+    - `missing_figures` and `missing_tables`: the number of figure and table files that the plots should have written and are
+      not there; `missing` is their sum.
     - `skipped_tables`: the number of table files that are left out because they are not a single `tabular` that
       can be `\\input` as it is.
     - `relpath(path)`: `path` relative to the output folder, as LaTeX likes it.
@@ -127,7 +118,7 @@ class ReportContext:
         self.date = manifest.get("date") or datetime.date.today().isoformat()
         self.settings = manifest.get("settings") or {}
         self.data_tables = list(manifest.get("tables") or [])
-        self.plots, self.missing, self.skipped_tables = [], 0, 0
+        self.plots, self.missing_figures, self.missing_tables, self.skipped_tables = [], 0, 0, 0
         for plot in manifest.get("plots") or []:
             figures, tables = [], []
             for figure in plot.get("figures", []):
@@ -135,18 +126,19 @@ class ReportContext:
                     figures.append(ReportFigure(figure["title"], figure["pdf"], self.relpath(figure["pdf"]),
                                                 plot["title"]))
                 else:
-                    self.missing += 1
+                    self.missing_figures += 1
             for table in plot.get("tables", []):
                 if os.path.isfile(table["tex"]) and not _is_single_tabular(table["tex"]):
                     self.skipped_tables += 1  # not a table that can be \\input as it is (e.g. the Table plot)
                 elif os.path.isfile(table["tex"]):
                     tables.append(ReportTable(table["title"], table["tex"], self.relpath(table["tex"]), plot["title"]))
                 else:
-                    self.missing += 1
+                    self.missing_tables += 1
             if figures or tables:
                 self.plots.append(ReportPlot(plot["title"], plot.get("analyzer"), plot.get("columns", ""),
                                              plot.get("group_by"), figures, tables, key=plot.get("key", ""),
                                              stage=plot.get("stage"), name=plot.get("name")))
+        self.missing = self.missing_figures + self.missing_tables
         self._manifest_plots = list(manifest.get("plots") or [])
         self.figures = [f for plot in self.plots for f in plot.figures]
         self.tables = [t for plot in self.plots for t in plot.tables]
@@ -323,7 +315,7 @@ def collect_manifest(project_root: str, scripts: Iterable[str] | None = None,
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# The default documents
+# Pieces of text that the documents use
 
 def _datasets_text(context: ReportContext) -> str:
     lines = []
@@ -362,109 +354,6 @@ def _datasets_plain(context: ReportContext) -> list[str]:
         else:
             lines.append(f"{root}: " + ", ".join(f"{name} {count}" for name, count in counts.items()))
     return lines
-
-
-def _stage_title(stage: str | None) -> str:
-    """The title of the section of the plots of a stage (`performance` is `Performance`)."""
-    return (stage or "Other plots").replace("_", " ").capitalize()
-
-
-def _path_macro_lines(context: ReportContext) -> list[str]:
-    """The lines that the preamble of a default document needs when the name of some file has characters such as `%` or `#`."""
-    paths = [item.relative_path for item in (*context.figures, *context.tables)]
-    return [_report_refs.PATH_MACROS] if any(map(_report_refs.needs_path_macros, paths)) else []
-
-
-def default_report_tex(context: ReportContext) -> str:
-    """The text of `report.tex` for a :class:`ReportContext`: an overview (project, date, datasets), the persisted
-    tables with their rows and columns, and every plot with its figures and tables, all by relative path."""
-    lines = [MARKER_LINE, r"\documentclass{enbreport}",
-             rf"\renewcommand{{\documentTitle}}{{{latex_escape(context.title)}}}",
-             r"\renewcommand{\documentSubtitle}{Experiment report}",
-             rf"\renewcommand{{\documentDate}}{{{latex_escape(context.date)}}}",
-             *_path_macro_lines(context),
-             r"\begin{document}", r"\maketitle", "", r"\section{Overview}", overview_latex(context), ""]
-    if context.data_tables:
-        lines += [r"\section{Stored tables}", r"\begin{longtable}{@{}lrp{0.65\linewidth}@{}}", r"\toprule",
-                  r"Table & Rows & Columns \\", r"\midrule", r"\endhead"]
-        for table in context.data_tables:
-            lines.append(rf"{latex_escape(table['name'])} & {table['rows']} & "
-                         rf"{latex_escape(', '.join(table['columns']))} \\")
-        lines += [r"\bottomrule", r"\end{longtable}", ""]
-    stages = list(dict.fromkeys(plot.stage for plot in context.plots))
-    if context.plots and len(stages) < 2:
-        lines += [r"\section{Figures}", ""]
-    previous_stage = None
-    for plot in context.plots:
-        if len(stages) > 1 and plot.stage != previous_stage:  # one section per stage that declares plots
-            lines += [rf"\section{{{latex_escape(_stage_title(plot.stage))}}}", ""]
-            previous_stage = plot.stage
-        lines.append(rf"\subsection{{{latex_escape(plot.title)}}}")
-        facts = []
-        if plot.columns:
-            facts.append(f"Columns: {latex_escape(plot.columns)}")
-        if plot.group_by:
-            facts.append(f"grouped by {latex_escape(plot.group_by)}")
-        if facts:
-            lines.append(", ".join(facts) + ".")
-        for figure in plot.figures:
-            lines += [r"\begin{figure}[htbp]", r"\centering",
-                      rf"\includegraphics[width=\linewidth,height=0.7\textheight,keepaspectratio]"
-                      rf"{{{_report_refs.latex_path(figure.relative_path)}}}",
-                      rf"\caption{{{latex_escape(figure.title)}}}", r"\end{figure}"]
-        for table in plot.tables:
-            lines += [r"\begin{table}[htbp]", r"\centering", r"\small",
-                      rf"\fitwidth{{\input{{{_report_refs.latex_path(table.relative_path)}}}}}",
-                      rf"\caption{{{latex_escape(table.title)}}}", r"\end{table}"]
-        lines += [r"\FloatBarrier", ""]
-    lines.append(r"\end{document}")
-    return "\n".join(lines) + "\n"
-
-
-def default_slides_tex(context: ReportContext) -> str:
-    """The text of `slides.tex` for a :class:`ReportContext`: a title slide and one slide per figure, whose only text
-    is the title of its plot."""
-    lines = [MARKER_LINE, r"\documentclass[usenames,dvipsnames]{beamer}", r"\usepackage[utf8]{inputenc}",
-             r"\mode<presentation>{", r"\usetheme{Frankfurt}", r"\usecolortheme{dove}", r"\setbeamercovered{invisible}",
-             r"\setbeamertemplate{navigation symbols}{}", r"}",
-             rf"\title{{\textbf{{{latex_escape(context.title)}}}}}", rf"\date{{{latex_escape(context.date)}}}",
-             *_path_macro_lines(context),
-             r"\begin{document}", r"\begin{frame}", r"\titlepage", r"\end{frame}", ""]
-    stages = list(dict.fromkeys(plot.stage for plot in context.plots))
-    previous_stage = None
-    for plot in context.plots:
-        if len(stages) > 1 and plot.stage != previous_stage:  # sections of the stages (they make no frame)
-            lines += [rf"\section{{{latex_escape(_stage_title(plot.stage))}}}", ""]
-            previous_stage = plot.stage
-        for figure in plot.figures:
-            lines += _slide_lines(figure)
-    lines.append(r"\end{document}")
-    return "\n".join(lines) + "\n"
-
-
-def _slide_lines(figure: ReportFigure) -> list[str]:
-    """The lines of the frame of one figure of the default slides: its title and the figure."""
-    return [rf"\begin{{frame}}{{{latex_escape(figure.title)}}}", r"\centering",
-            rf"\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]"
-            rf"{{{_report_refs.latex_path(figure.relative_path)}}}",
-            r"\end{frame}", ""]
-
-
-_GENERATORS = {DEFAULT_REPORT: default_report_tex, DEFAULT_SLIDES: default_slides_tex}
-
-
-def bundled_folder(name: str) -> str:
-    """The folder of the skeleton of a default document that ships with enb (the files of `enb install default-report`)."""
-    return os.path.join(os.path.dirname(os.path.abspath(enb.plugins.__file__)), "template_default_report",
-                        REPORT_FOLDER, name)
-
-
-def is_generated(path: str) -> bool:
-    """True if the file does not exist or its first line has the marker of the files that `enb report` rewrites."""
-    if not os.path.isfile(path):
-        return True
-    with open(path, encoding="utf-8", errors="replace") as file:
-        return MARKER in file.readline()
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -615,10 +504,10 @@ def _normalize_name(name: str) -> str:
 
 
 def available_reports(project_root: str) -> list[str]:
-    """The names of the reports of a project: the two defaults and the folders of `report/` that have a LaTeX document,
-    a Markdown source or a `build.py`."""
+    """The names of the reports of a project: the folders of `report/` that have a LaTeX document, a Markdown source or a
+    `build.py`."""
     base = report_root(project_root)
-    names = [DEFAULT_REPORT, DEFAULT_SLIDES]
+    names = []
     if os.path.isdir(base):
         for entry in sorted(os.listdir(base)):
             folder = os.path.join(base, entry)
@@ -670,12 +559,12 @@ def check_reports(project_root: str, manifest: Mapping[str, Any], names: Iterabl
     lines, ok = [], True
     for name in names:
         folder = os.path.join(report_root(project_root), name)
-        if name not in DEFAULT_MAIN_FILES and not os.path.isdir(folder):
+        if not os.path.isdir(folder):
             lines.append(f"{name}: ERROR there is no report {name!r}: there is no folder {os.path.relpath(folder)} "
                          f"(reports: {', '.join(available_reports(project_root)) or 'none'})")
             ok = False
             continue
-        if name in DEFAULT_MAIN_FILES or not _report_refs.uses_references(folder):
+        if not _report_refs.uses_references(folder):
             continue
         count = len(_report_refs.find_references(folder))
         issues = _report_refs.problems(folder, context_plots)
@@ -694,13 +583,12 @@ def _build_one(name: str, project_root: str, manifest: Mapping[str, Any], compil
     result = ReportResult(name=name, folder=folder)
     build_py = os.path.join(folder, "build.py")
     context = ReportContext(manifest, project_root, name, folder)
-    is_default = name in DEFAULT_MAIN_FILES
-    if not is_default and not os.path.isdir(folder):
+    if not os.path.isdir(folder):
         result.status = "failed"
         result.messages.append(f"there is no report {name!r}: there is no folder {os.path.relpath(folder)} (create one with "
                                f"`enb report new <kit> {name}`; reports: {', '.join(available_reports(project_root)) or 'none'})")
         return result
-    if not is_default and not _write_generated(folder, context, result):
+    if not _write_generated(folder, context, result):
         return result
     if os.path.isfile(build_py):
         try:
@@ -710,35 +598,8 @@ def _build_one(name: str, project_root: str, manifest: Mapping[str, Any], compil
             result.status = "failed"
             result.messages.append(f"{os.path.relpath(build_py)} failed: {error!r}\n" + traceback.format_exc())
             return result
-    elif is_default:
-        os.makedirs(folder, exist_ok=True)
-        bundled = bundled_folder(name)
-        for entry in sorted(os.listdir(bundled)) if os.path.isdir(bundled) else []:
-            destination = os.path.join(folder, entry)
-            if entry != DEFAULT_MAIN_FILES[name] and not os.path.exists(destination):
-                shutil.copy(os.path.join(bundled, entry), destination)  # the class of the report: yours from now on
-                result.files.append(destination)
-        main = os.path.join(folder, DEFAULT_MAIN_FILES[name])
-        if is_generated(main):
-            with open(main, "w", encoding="utf-8") as file:
-                file.write(_GENERATORS[name](context))
-            result.files.append(main)
-            result.messages.append(
-                f"wrote {os.path.relpath(main)} ({len(context.figures)} figures"
-                + (f", {len(context.tables)} tables" if name == DEFAULT_REPORT else "") + ")")
-            if context.skipped_tables and name == DEFAULT_REPORT:
-                result.messages.append(f"{context.skipped_tables} analysis table file(s) are not a single tabular "
-                                       f"(e.g. those of enb.analysis.JointTable plots): left out of the report")
-            if context.missing:
-                result.messages.append(f"{context.missing} figure files of the declared plots do not exist yet "
-                                       f"(run the experiment): they are not in the document")
-            if not context.figures and not context.tables:
-                result.messages.append("there are no figures nor tables yet: run the experiment first")
-        else:
-            result.messages.append(f"{os.path.relpath(main)} has no `{MARKER}` first line: it is not rewritten, only "
-                                   f"compiled")
     settings = _report_kits.read_report_ini(folder)
-    if compile_pdf and settings and settings.get("main") and not is_default:
+    if compile_pdf and settings and settings.get("main"):
         _build_from_settings(folder, settings, project_root, tools, result)
     elif compile_pdf:
         sources = _document_sources(folder)
@@ -796,10 +657,9 @@ def build_report(*names: str, manifest: Mapping[str, Any] | None = None, project
     """Build reports of the project: the folders `report/<name>/` of `names` (by default all those that exist: with no
     folder in `report/` nothing is built). Return one :class:`ReportResult` per report.
 
-    - A default report is written from what the experiment produced (it needs its `.tex` to carry the first line that
-      `enb report` writes, or not to exist). Another folder is never written by enb: if it has a `build.py`, its
-      ``build(context)`` is run (see :class:`ReportContext`).
-    - Then the `.tex` documents of the folder are compiled to PDF, if `compile_pdf` and LaTeX is installed.
+    - enb writes only the `_generated/` folder of a report (what its sources need to choose plots by key): its sources are
+      yours. If the folder has a `build.py`, its ``build(context)`` is run (see :class:`ReportContext`).
+    - Then the documents of the folder are compiled to PDF (and HTML), if `compile_pdf` and the tools are there.
     - `manifest`: what the project produced (see :func:`enb._stages.report_manifest`). If None, it is what the
       current script declared (call :func:`enb.run_stage` first so that the figures exist) or, if it declared no
       plot, what is found in the plots and analysis folders.
@@ -829,8 +689,7 @@ _OUTPUT_SUFFIXES = (".aux", ".log", ".out", ".toc", ".bbl", ".blg", ".fls", ".fd
 
 
 def run_report_names(project_root: str) -> list[str]:
-    """The reports that `enb run` builds: the folders of `report/` (see :func:`available_reports`) that exist; the two
-    default documents only if their folders are there (`enb report` or `enb install default-report` made them)."""
+    """The reports that `enb run` builds: the folders of `report/` that are reports (see :func:`available_reports`)."""
     return [name for name in available_reports(project_root) if os.path.isdir(os.path.join(report_root(project_root), name))]
 
 
@@ -848,8 +707,8 @@ def _file_digest(digest: Any, path: str, label: str) -> None:
 def inputs_digest(name: str, project_root: str, manifest: Mapping[str, Any]) -> str:
     """A hash of everything that decides the output of a report: the files of its folder that are not outputs (not
     `_generated/`, hidden files, what LaTeX leaves nor a PDF that has a source of the same name), the content of the
-    figures and tables of the plots that it chooses (all of them for the default documents and for a folder with a
-    `build.py`, which can use any) and the stored tables (their rows and columns) that those documents describe."""
+    figures and tables of the plots that it chooses (all of them for a folder with a `build.py`, which can use any) and the
+    stored tables (their rows and columns) then."""
     import hashlib  # pylint: disable=import-outside-toplevel
     folder = os.path.join(report_root(project_root), name)
     digest = hashlib.sha256()
@@ -862,7 +721,7 @@ def inputs_digest(name: str, project_root: str, manifest: Mapping[str, Any]) -> 
                 continue
             _file_digest(digest, os.path.join(base, entry), os.path.relpath(os.path.join(base, entry), folder))
     plots = list(manifest.get("plots") or [])
-    everything = name in DEFAULT_MAIN_FILES or os.path.isfile(os.path.join(folder, "build.py"))
+    everything = os.path.isfile(os.path.join(folder, "build.py"))
     if not everything:
         chosen = {}
         for found in _report_refs.find_references(folder):
