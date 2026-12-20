@@ -25,7 +25,7 @@ make                      # builds build/libenbn.so (needs a C compiler and make
 python3 test_fastkernels.py
 python3 benchmark.py
 python3 s0_make_data.py   # writes data/ (about 16 MB; --small for about 2 MB)
-python3 s1_kernels.py     # runs the experiment in parallel and draws plots/s1_kernels/
+python3 s1_kernels.py     # runs the experiment in parallel and draws output/s1_kernels/
 ```
 
 Run the stages directly with `python3` as above. (`enb run` executes stages in a container: the library would have to be

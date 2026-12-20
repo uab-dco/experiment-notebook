@@ -44,8 +44,8 @@ Persistence
 ===========
 
 Every table stores its rows automatically (unless it is created with `persist=False`), by default in
-`<persistence_dir>/<Table>.parquet/`, where `persistence_dir` is the option of that name (`persistence/` in the
-project by default). The working persistence of a table with `csv_support_path=<dir>/persistence_<Table>.csv` is the folder
+`<persistence_dir>/<Table>.parquet/`, where `persistence_dir` is the option of that name (`output/persistence/` in the
+project by default, `persistence/` in a project with the former layout). The working persistence of a table with `csv_support_path=<dir>/persistence_<Table>.csv` is the folder
 `<dir>/<Table>.parquet/` (see :mod:`enb.tables._storage`): Apache Parquet blocks of up to
 `options.persistence_block_rows` rows and a manifest that is replaced atomically at the end of every chunk, so that
 a killed run never leaves a partial row. Only one process can write to a table at a time (a second live writer gets
@@ -676,7 +676,7 @@ class Table(metaclass=MetaTable):
         :param path_fields: which key fields are file paths, see :attr:`path_fields`. If None, the class attribute.
         :param persist: if False, the table is not stored (it is computed again in every run), unless a
           `csv_support_path` is given. By default, the rows are stored in the persistence folder of the project
-          (`enb.config.options.persistence_dir`, `persistence/` by default), in `<ClassName>.parquet`.
+          (`enb.config.options.persistence_dir`, `output/persistence/` by default), in `<ClassName>.parquet`.
         :param dataset: the inputs of the table, which `get_df()` without `target_indices` computes, instead of all
           the files in the dataset dir: an :class:`enb.Dataset` (or one of its cohorts) for files, or any collection of
           values, e.g. `range(2, 100)`.

@@ -28,7 +28,7 @@ make                      # cargo build --release, then build/libenbn.so (needs 
 python3 test_fastkernels.py
 python3 benchmark.py
 python3 s0_make_data.py   # writes data/ (about 16 MB; --small for about 2 MB)
-python3 s1_kernels.py     # runs the experiment in parallel and draws plots/s1_kernels/
+python3 s1_kernels.py     # runs the experiment in parallel and draws output/s1_kernels/
 ```
 
 If `cargo` is not installed, `enb install native-rust` still copies the files and tells you how to install Rust (with

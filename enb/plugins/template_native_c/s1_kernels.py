@@ -2,7 +2,7 @@
 """Stage 1: run the kernels of fastkernels (native, numpy and pure Python) on every file of data/ and plot the times.
 
 Input: data/ (run s0_make_data.py first) and the library built with `make` (without it, only the numpy and pure
-Python tasks run). Output: persistence/KernelExperiment.parquet and the figures in plots/s1_kernels/.
+Python tasks run). Output: output/persistence/KernelExperiment.parquet and the figures in output/s1_kernels/.
 Usage: python3 s1_kernels.py [-q] [-v]      (-q: only the first files; every enb option is accepted, see -h)
 """
 import os
