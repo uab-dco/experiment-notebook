@@ -54,12 +54,25 @@ Bars from the minimum to the maximum or between quantiles (``x_spread=``, ``y_sp
 reference lines whose position may depend on the data (:ref:`sec_reference_lines`) are new too.
 Misspelled options and columns are an error as soon as ``analysis.plot(...)`` is called.
 
+Project layout
+--------------
+
+A new project keeps everything that its stages produce in ``output/``: the stored tables in ``output/persistence/`` and,
+in ``output/<script>/``, the figures of each script next to the tables behind them (``.pdf``, ``.png``, ``.csv``,
+``.tex``). A project that already has ``persistence/``, ``plots/`` or ``analysis/`` at its root, or that sets
+``persistence_dir``, ``plot_dir`` or ``analysis_dir``, keeps using those folders. ``enb init [dir]`` starts a project:
+two stages and two documents to complete (:doc:`running_stages`).
+
 Reports and slides
 ------------------
 
-``enb report`` makes (``new``) and builds (``build``) the reports, slides and papers of ``report/<name>/`` from templates
-(kits) whose text is yours and that choose the figures and tables of the plots by key, and compiles them if LaTeX or
-pandoc is installed. See :doc:`reports`.
+``enb report`` is the place for the documents of a project: reports, slides and papers, each a folder ``report/<name>/``
+made from a template (a *kit*: ``enb report kits``, ``enb report new <kit> <name>``) whose text is yours and whose look is
+in its ``style/`` folder. The documents choose the figures and tables of the plots by key (``\enbfigure{perf:ratio}``,
+``{{figure perf:ratio}}``; ``enb report list`` prints the keys), and ``enb run`` builds the ones whose inputs changed when
+its last stage ends (``enb report build`` does the same by hand). The ``report/default_report`` and
+``report/default_slides`` that enb used to generate, and ``enb install default-report``, are gone: the kits replace them.
+Your own kits live in folders that you add with ``enb report kits add <folder>``. See :doc:`reports`.
 
 Modules and class names (breaking)
 ----------------------------------
@@ -112,7 +125,7 @@ Changed behavior
   ``df.loc[enb.atable.indices_to_internal_loc(x)]`` (1.x names) with ``df.loc[x]`` (also on ``self.dataset_table_df``). Only
   declared path fields are rewritten (:ref:`sec_row_keys`), and ``Experiment.get_df`` takes ``files=`` and
   ``tasks=``. Stored results are found as before.
-- **Persistence:** each table is a Parquet folder, ``persistence/<Table>.parquet/``, saved every ``save_period``
+- **Persistence:** each table is a Parquet folder, ``output/persistence/<Table>.parquet/``, saved every ``save_period``
   seconds (900 by default; it was 60); old ``persistence_<Table>.csv`` files are imported once. Every table is now
   stored automatically, also a plain |Table| (before, it needed a ``csv_support_path``); ``persist=False`` disables
   it, and the ``csv_support_path`` argument is no longer needed.
@@ -124,9 +137,11 @@ Changed behavior
 - **Parallel rows:** a worker shares one table object per chunk (``reuse_row_context=True``): column functions must
   not depend on state left by a previous row.
 - **RAM:** the dispatcher learns what each kind of row needs (``Table.row_ram_key``, ``row_input_bytes``) and keeps
-  the use within ``ram_fraction`` (:doc:`running_stages`).
+  the use within ``memory_limit`` (90% by default; ``ram_fraction`` is its former name; :doc:`experiments`).
 - **Containers:** ``enb run`` keeps its container definition outside the project (in your user configuration
-  folder); ``enb clean`` and ``enb clean --all`` remove what it keeps.
+  folder), with one copy of the |enb| code per version shared by all the projects; ``enb clean`` and ``enb clean --all``
+  remove what it keeps.
+- **Interrupting:** Ctrl-C ends ``enb`` with one line and status 130, never with a traceback.
 - ``ReindexedVersion`` writes in ``version_base_dir``, like the other file versions.
 
 New templates
