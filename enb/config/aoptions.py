@@ -454,6 +454,15 @@ class DirOptions:
         """
         return str(value or "report")
 
+    @OptionsBase.property(type=str)
+    def report_kits_dir(self, value) -> str:
+        """Folders with your own kits for `enb report new` (templates of reports, slides and papers), separated by `:`.
+
+        Each subfolder that has a `kit.ini` is a kit (see `enb report kits`); yours hide those of enb with the same name.
+        `enb report kits add <folder>` and `enb report kits remove <folder>` change it in your user `enb.ini`.
+        """
+        return ":".join(os.path.expanduser(part) for part in str(value or "").split(":") if part.strip())
+
     # Output plots dir
     @OptionsBase.property(action=_singleton_cli.WritableOrCreableDirAction)
     def plot_dir(self, value) -> str:
