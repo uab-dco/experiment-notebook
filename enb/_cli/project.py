@@ -37,7 +37,7 @@ import enb
 import enb.parallel._cluster
 import enb.tables._ram_cache
 from enb._cli import _runbox
-from enb._console.plan import plan_variables, stage_label, stage_title, timing_variables
+from enb._console.plan import REPORTS_FOLLOW_VARIABLE, plan_variables, stage_label, stage_title, timing_variables
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -1230,7 +1230,9 @@ def run_commands(project_dir: str, stages: Iterable[tuple[float, str]], engine: 
         commands.append([engine, "run", "--rm", *tty_args, "-e", "PYTHONUNBUFFERED=1", *terminal_args(),
                          *plan_variables([name for _, name in stages], script, project_dir),
                          *(["-e", f"{enb._stages.REPORT_MANIFEST_ENV}={MANIFESTS_IN_CONTAINER}/{script}.json"]
-                           if enb.config.options.run_reports else []), *user_args,
+                           if enb.config.options.run_reports else []),
+                         *(["-e", f"{REPORTS_FOLLOW_VARIABLE}=1"]
+                           if enb.config.options.run_reports and enb.reports.run_report_names(project_dir) else []), *user_args,
                          *default_shm_size_args(engine_opts), *gpu_args(engine, engine_opts)[0],
                          *memory_args(engine, engine_opts)[0], *([] if script in no_cluster else extra_args),
                          *engine_opts, "-v", f"{project_dir}:/work", *link_args,

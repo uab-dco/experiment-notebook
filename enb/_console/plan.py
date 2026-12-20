@@ -33,6 +33,8 @@ STAGE_TIMES_VARIABLE = "ENB_STAGE_TIMES"
 STAGE_STARTED_VARIABLE = "ENB_STAGE_STARTED"
 #: Absolute path of the project folder (in the host: the stage sees it as /work)
 PROJECT_VARIABLE = "ENB_PROJECT"
+#: "1" when `enb run` builds the reports after the last stage: they draw the one box that ends the run, so the stages do not
+REPORTS_FOLLOW_VARIABLE = "ENB_REPORTS_FOLLOW"
 #: Epoch seconds when `enb run` started (the time of the log is counted from it)
 RUN_STARTED_VARIABLE = "ENB_RUN_STARTED"
 
@@ -63,6 +65,15 @@ def stage_title(script: str) -> str:
 
 def _order(label: str) -> tuple[int, ...]:
     return tuple(int(part) for part in label.split("."))
+
+
+def run_continues(environ: Mapping[str, str] | None = None, argv0: str | None = None) -> bool:
+    """True if `enb run` shows more after this stage ends (another stage runs, or the reports are built): the box that ends
+    the run is then drawn once, by the last thing that it does, and not by each stage."""
+    environ = os.environ if environ is None else environ
+    if environ.get(REPORTS_FOLLOW_VARIABLE) == "1":
+        return True
+    return any(stage["state"] == SCHEDULED for stage in stage_plan(environ, argv0))
 
 
 def stage_plan(environ: Mapping[str, str] | None = None, argv0: str | None = None,
