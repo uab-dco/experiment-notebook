@@ -772,8 +772,8 @@ def _build_from_settings(folder: str, settings: dict, project_root: str, tools: 
 
 def build_report(*names: str, manifest: Mapping[str, Any] | None = None, project_root: str | None = None,
                  compile_pdf: bool = True, tools: str = "auto") -> list[ReportResult]:
-    """Build reports of the project: the folders `report/<name>/` of `names` (by default, `default_report` and
-    `default_slides`). Return one :class:`ReportResult` per report.
+    """Build reports of the project: the folders `report/<name>/` of `names` (by default all those that exist: with no
+    folder in `report/` nothing is built). Return one :class:`ReportResult` per report.
 
     - A default report is written from what the experiment produced (it needs its `.tex` to carry the first line that
       `enb report` writes, or not to exist). Another folder is never written by enb: if it has a `build.py`, its
@@ -793,7 +793,7 @@ def build_report(*names: str, manifest: Mapping[str, Any] | None = None, project
         manifest = enb._stages.report_manifest()
         if not manifest["plots"]:
             manifest = scan_manifest(project_root)
-    names = [_normalize_name(n) for n in names] or [DEFAULT_REPORT, DEFAULT_SLIDES]
+    names = [_normalize_name(n) for n in names] or run_report_names(project_root)
     return [_build_one(name, project_root, manifest, compile_pdf, tools) for name in names]
 
 
