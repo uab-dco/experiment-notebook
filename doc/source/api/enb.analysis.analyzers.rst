@@ -62,6 +62,14 @@ enb.analysis.analyzers.two\_numeric module
    :show-inheritance:
    :undoc-members:
 
+enb.analysis.analyzers.values module
+------------------------------------
+
+.. automodule:: enb.analysis.analyzers.values
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 Module contents
 ---------------
 

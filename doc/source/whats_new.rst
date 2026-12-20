@@ -54,8 +54,8 @@ Bars from the minimum to the maximum or between quantiles (``x_spread=``, ``y_sp
 reference lines whose position may depend on the data (:ref:`sec_reference_lines`) are new too.
 Misspelled options and columns are an error as soon as ``analysis.plot(...)`` is called.
 
-Project layout
---------------
+Layout of a project
+-------------------
 
 A new project keeps everything that its stages produce in ``output/``: the stored tables in ``output/persistence/`` and,
 in ``output/<script>/``, the figures of each script next to the tables behind them (``.pdf``, ``.png``, ``.csv``,
