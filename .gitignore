@@ -67,3 +67,4 @@ test/persistence*
 /releases/
 /dist/
 /build/
+/test/output/
