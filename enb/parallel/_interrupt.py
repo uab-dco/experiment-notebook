@@ -86,6 +86,8 @@ def install_excepthook() -> None:
         if issubclass(exc_type, KeyboardInterrupt):
             sys.stderr.write("enb: interrupted (Ctrl-C), stopping.\n")
             sys.stderr.flush()
+            import enb  # pylint: disable=import-outside-toplevel
+            enb._end_by_sigint()  # pylint: disable=protected-access
             return
         previous_excepthook(exc_type, exc_value, exc_traceback)
 

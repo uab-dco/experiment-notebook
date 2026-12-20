@@ -362,10 +362,11 @@ def _aligned(rows: Iterable[tuple], now: float | None, scroll: bool = False, by_
             style = "bold"  # the group of the stage that runs: the stage itself is the bright one
         box = rich.text.Text(f"{' ' * indent}{_mark(state, scroll)} {label}", style=style,
                              no_wrap=True)
-        if weigh and name is not None:
-            # the checkbox and the number of a stage that runs, or that is partly verified as stored, are its bar
-            shown = fraction if fraction is not None and (state == "current" or (state == "scheduled" and 0 < fraction)) \
-                else None
+        if weigh:
+            # the checkbox and the number of a stage that runs, or that is partly verified as stored, are its bar (the
+            # group of stages has the same blanks, so that its checkbox is under the others)
+            shown = fraction if name is not None and fraction is not None and (
+                state == "current" or (state == "scheduled" and 0 < fraction)) else None
             box = _stage_mark(box, indent, shown, style, STAGE_STYLES["current"].replace("bold ", "")
                               if state == "current" else STAGE_STYLES["done"])
         if times_right:  # `20s ⏱` and, for the one that runs, `+ 1m09s` right after it: the icons are in one column

@@ -3,6 +3,8 @@
 
 # Current development version v2.0.0-dev
 
+- **Fix (CLI):** a script (or `enb`) stopped with Ctrl-C ends as killed by SIGINT after its cleanups (status 130 in a shell, so `make` and scripts that call it stop too), not with status 1
+- **Fix (CLI):** in the list of stages, the checkbox of a group of stages is under those of the stages
 - **Fix (analysis):** the fields of the `index` of a table count as columns when `enb check` and `enb report` verify the plots (a plot of `Table(index=["system", "workers"])` against `workers` was refused as "not a column of the table")
 - **Fix (CLI):** `enb check` (and a script run in check mode) compares the reports with the plots of all the stages, as `enb report build` does, so a report that was just built is no longer shown as "out of date" when several stages declare plots
 - **Change (CLI):** in the help screens, the examples of a box share one comment column (also after an example with a long command), and the `enb clean` example says what it removes

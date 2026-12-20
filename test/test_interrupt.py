@@ -85,7 +85,7 @@ class TestInterrupt(unittest.TestCase):
         # A new session, so that SIGINT sent to its process group behaves like the Ctrl-C of a terminal
         self.process = subprocess.Popen(
             [sys.executable, script_path, "--cpu_limit", "4", "--save_period", "1", "--base_tmp_dir", self.tmp_dir],
-            env=env, cwd=self.work_dir, start_new_session=True,
+            env=env, cwd=self.work_dir, start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         return script_path
 

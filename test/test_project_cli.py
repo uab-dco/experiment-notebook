@@ -324,6 +324,8 @@ class TestFirstRun(unittest.TestCase):
     def test_write_build_hash_defers_sigint_to_after_the_write(self):
         import signal
         import unittest.mock
+        # (a job in the background of a shell that is not interactive starts with SIGINT ignored)
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "s0_a.py"), "w").close()
             enb._cli.project.create_container_definition(d)

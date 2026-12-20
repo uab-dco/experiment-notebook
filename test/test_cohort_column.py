@@ -95,7 +95,7 @@ class CohortColumnCase(unittest.TestCase):
 
     def figures(self):
         found = []
-        for base, _, names in os.walk(os.path.join(self.folder, "plots")):
+        for base, _, names in os.walk(os.path.join(self.folder, "output")):
             found += [os.path.join(base, n) for n in names if n.endswith(".png")]
         return sorted(found)
 
@@ -267,7 +267,7 @@ json.dump(dict(columns=list(df.columns),
                info_table_has_it=bool(experiment.dataset_info_table._auto_cohort_column),
                experiment_table_has_it=bool(experiment._auto_cohort_column),
                joined="cohort" in experiment.joined_column_to_properties,
-               stored=sorted(os.listdir("persistence"))), open("result.json", "w"))
+               stored=sorted(os.listdir(os.path.join("output", "persistence")))), open("result.json", "w"))
 """
 
 

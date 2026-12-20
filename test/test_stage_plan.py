@@ -103,14 +103,15 @@ class TestStagePlan(unittest.TestCase):
                  dict(label="2.2", state="current", seconds=61.0, name="performance_runs"),
                  dict(label="2.3", state="scheduled", seconds=None, name="plots"),
                  dict(label="3", state="discarded", seconds=None, name=None, count=4)]
-        # the time is inside the bar, the number of stages of a group is in the column of the names
-        self.assertEqual(["☑ 0        ━━ ⏱ 2m05s ━━━  make_data",
-                          "☑ 1        ━━ ⏱ 1m40s ━━━  2 stages",
-                          "☐ 2",
-                          "    ☑ 2.1  ━━ ⏱   10s ━━━  c",
-                          "    ☐ 2.2  ── ⏱ 1m01s ───  performance_runs",
-                          "    ☐ 2.3                  plots",
-                          "☐ 3                        4 stages"], self.text_of(boxes.stage_tree(found, now=0.0)))
+        # the number of stages of a group is in the column of the names; the checkbox and the number have a blank at each
+        # side (also those of a group); the time of the stage that runs is not here, its stages have it
+        self.assertEqual([" ☑ 0       ⏱ 2m05s  make_data",
+                          " ☑ 1       ⏱ 1m40s  2 stages",
+                          " ☐ 2",
+                          "   ☑ 2.1   ⏱   10s  c",
+                          "   ☐ 2.2            performance_runs",
+                          "   ☐ 2.3            plots",
+                          " ☐ 3                4 stages"], self.text_of(boxes.stage_tree(found, now=0.0)))
 
     def test_the_project_path_is_given_to_the_stage_and_is_the_title_of_the_box(self):
         variables = plan.plan_variables(["s1_a.py"], "s1_a.py", "/data/exp/../exp2")
@@ -122,30 +123,27 @@ class TestStagePlan(unittest.TestCase):
                                    project_path="/data/exp2"), width=60)
         self.assertTrue(text.startswith("╭─ enb @ /data/exp2 ─"), text)
 
-    def test_the_bar_of_a_stage_has_its_time_inside_and_is_filled_with_its_progress(self):
+    def test_the_checkbox_of_a_stage_that_runs_is_a_bar_filled_with_its_progress_and_the_time_is_that_of_the_done(self):
         found = [dict(label="0", state="done", seconds=4.2, name="a", fraction=1.0),
                  dict(label="1", state="current", seconds=95.0, name="b", fraction=0.5),
                  dict(label="2", state="scheduled", seconds=None, name="c", fraction=0.4),
                  dict(label="3", state="scheduled", seconds=None, name="d")]
         rows = self.text_of(boxes.stage_tree(found, now=0.0))
-        self.assertIn("⏱  4.2s", rows[0])
-        self.assertIn("⏱ 1m35s", rows[1])
-        self.assertIn("40%", rows[2])  # no time yet: its percentage
-        self.assertNotIn("⏱", rows[2] + rows[3])
-        self.assertEqual("☐ 3", rows[3][:3])
-        self.assertEqual("d", rows[3].strip()[-1])  # no bar: nothing is known, the name takes its place
-        # the bar has a fixed width, and its fill is the part that is done
-        self.assertEqual(boxes.STAGE_BAR_WIDTH, len(rows[0]) - len("☑ 0  ") - len("  a"))
-        self.assertEqual(boxes.STAGE_BAR_WIDTH, len(rows[1]) - len("☐ 1  ") - len("  b"))
-        self.assertGreater(rows[0].count("━"), rows[1].count("━"))
-        self.assertGreater(rows[1].count("─"), rows[0].count("─"))
+        self.assertIn("⏱ 4.2s", rows[0])
+        self.assertNotIn("━", rows[0])
+        self.assertNotIn("⏱", "".join(rows[1:]))  # the time of the stage that runs is next to the title of the list
+        for row in rows[1:3]:  # the mark of a stage that runs, or that is partly stored, is a small bar
+            self.assertIn("━", row)
+            self.assertIn("─", row)
+        self.assertEqual(" ☐ 3", rows[3][:4])
+        self.assertNotIn("━", rows[3])
 
     def test_the_time_of_the_group_of_the_running_stage_is_not_shown(self):
         found = [dict(label="3.3", state="done", seconds=10.0, name="a"),
                  dict(label="3.4", state="current", seconds=5.0, name="b")]
         rows = self.text_of(boxes.stage_tree(found, now=0.0))
-        self.assertEqual("☐ 3", rows[0].rstrip())
-        self.assertIn("⏱   10s", rows[1])
+        self.assertEqual(" ☐ 3", rows[0].rstrip())
+        self.assertIn("⏱ 10s", rows[1])
 
     def test_the_stage_name_comes_from_the_script_name(self):
         found = plan.stage_plan({plan.STAGES_VARIABLE: "s1_search.py,s2.5_make_plots.py,stage3_none.py",

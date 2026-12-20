@@ -341,7 +341,7 @@ class TestCompressionExperiment(unittest.TestCase):
                 self.assertEqual(0, result.returncode, result.stdout + result.stderr)
                 df = pd.read_pickle(os.path.join(folder, "table.pkl"))
                 for name in ("tolerance", "parameter"):
-                    path, = glob.glob(os.path.join(folder, "analysis", "**", f"{name}.csv"), recursive=True)
+                    path, = glob.glob(os.path.join(folder, "output", "**", f"{name}.csv"), recursive=True)
                     tables.append(pd.read_csv(path))
                     for _, point in tables[-1].iterrows():
                         if name == "parameter":

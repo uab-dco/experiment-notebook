@@ -12,6 +12,7 @@ __since__ = "2020/03/31"
 import warnings as _warnings
 import atexit as _atexit
 import os as _os
+import signal as _signal
 import sys as _sys
 import appdirs as _appdirs
 import numpy as _np
@@ -29,6 +30,23 @@ def _end_with_failed_rows() -> None:
 _atexit.register(_end_with_failed_rows)
 
 
+def _end_by_sigint() -> None:
+    """End the process as one that Ctrl-C stopped: killed by SIGINT (a shell shows 130, and `make` and scripts that call this
+    one stop too), not with an ordinary failure status."""
+    try:
+        _atexit._run_exitfuncs()  # pylint: disable=protected-access  # the cleanups (temp dirs, workers) of a normal exit
+        _sys.stdout.flush()
+        _sys.stderr.flush()
+    except Exception:  # pylint: disable=broad-except
+        pass
+    try:
+        _signal.signal(_signal.SIGINT, _signal.SIG_DFL)
+        _os.kill(_os.getpid(), _signal.SIGINT)
+    except (OSError, ValueError):
+        pass
+    _os._exit(130)  # pylint: disable=protected-access
+
+
 def _quiet_interrupt_hook() -> None:
     """Ctrl-C while enb is still being imported (it takes seconds) ends with one line, not with a traceback of the import.
     :func:`enb.parallel._interrupt.install_excepthook` recognizes this hook and keeps it (it says the same)."""
@@ -39,6 +57,7 @@ def _quiet_interrupt_hook() -> None:
         if issubclass(exc_type, KeyboardInterrupt):
             _sys.stderr.write("enb: interrupted (Ctrl-C), stopping.\n")
             _sys.stderr.flush()
+            _end_by_sigint()
             return
         _sys.__excepthook__(exc_type, exc_value, exc_traceback)
 
