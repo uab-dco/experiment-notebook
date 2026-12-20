@@ -15,7 +15,6 @@ document to the project, `../..` by default) and then uses
   has several get `fig:<key>-<variant>`); `\\enbtabular{ref}` is the bare table, to put in your own environment;
 - `\\enbgallery[<options>]{ref}`: a `figure` float with the title of the plot as caption (or your `caption=`) for every plot
   that the reference chooses (use a glob);
-- `\\enbframes[<includegraphics options>]{ref}`: for slides, a Beamer frame for every figure, with the title of its plot;
 - `\\enboverview`, `\\enbdatasets`: a table of the project and the settings, and the datasets, to start a report.
 
 `ref` is a reference to the plots (see :mod:`enb._report_keys`): `performance:ratio_vs_time`, `perf:ratio`, `perf:*`.
@@ -56,9 +55,10 @@ LATEX_FILE = "enbplots"
 #: Extensions of the sources that are read for references
 LATEX_EXTENSIONS, MARKDOWN_EXTENSIONS = (".tex",), (".md", ".markdown")
 
-_LATEX_MACROS = ("plot", "figure", "table", "tabular", "gallery", "frames")
+_LATEX_MACROS = ("plot", "figure", "table", "tabular", "gallery")
+_MARKDOWN_MACROS = _LATEX_MACROS + ("frames",)  # `{{frames ref}}`: a `##` heading and the image for each, one slide in pandoc slides
 _LATEX_START_RE = re.compile(r"\\enb(" + "|".join(_LATEX_MACROS) + r")(?![A-Za-z@])")
-_MARKDOWN_RE = re.compile(r"\{\{\s*(" + "|".join(_LATEX_MACROS) + r")\s+([^{}]*?)\s*\}\}")  # `{{figure ref | Caption}}`
+_MARKDOWN_RE = re.compile(r"\{\{\s*(" + "|".join(_MARKDOWN_MACROS) + r")\s+([^{}]*?)\s*\}\}")  # `{{figure ref | Caption}}`
 _MARKDOWN_PLAIN_RE = re.compile(r"\{\{\s*(overview|datasets)\s*\}\}")
 #: What a Markdown source has that is not text to resolve: fenced code, HTML comments and inline code
 _MARKDOWN_SKIP_RE = re.compile(r"```.*?```|~~~.*?~~~|<!--.*?-->|`[^`\n]*`", re.S)
@@ -268,7 +268,7 @@ def markdown_url(path: str) -> str:
 
 _STYLE = r"""% enb-generated: written by `enb report` in every build; do not edit (put your own macros in your documents).
 % Plots and tables of the experiment chosen by reference, see the documentation of `enb report`:
-%   \enbfigure[opts,caption={text},label=name]{ref}  \enbtable[caption={text}]{ref}  \enbtabular{ref}  \enbgallery[opts]{ref}  \enbframes[opts]{ref}
+%   \enbfigure[opts,caption={text},label=name]{ref}  \enbtable[caption={text}]{ref}  \enbtabular{ref}  \enbgallery[opts]{ref}
 %   \enboverview  \enbdatasets
 \makeatletter
 \providecommand{\enbroot}{@@ROOT@@}% path from the folder of the document to the project folder
@@ -296,7 +296,6 @@ _STYLE = r"""% enb-generated: written by `enb report` in every build; do not edi
 \newcommand{\enbfigure}[2][]{\enb@opts{width=\linewidth,#1}\enb@each{figs}{\def\enb@item##1##2##3{\enb@picture{##1}{##2}{##3}}}{#2}}
 \newcommand{\enbplot}{\enbfigure}% the same as \enbfigure (the name of the first version)
 \newcommand{\enbgallery}[2][]{\enbfigure[caption={\enbtitle},#1]{#2}}
-\newcommand{\enbframes}[2][height=0.78\textheight,keepaspectratio]{\enb@each{figs}{\def\enb@item##1##2##3{\begin{frame}{##2}\centering\includegraphics[#1]{\enbroot/##1}\end{frame}}}{#2}}
 \newcommand{\enbtabular}[1]{\enb@each{tabs}{\def\enb@item##1##2##3{\input{\enbroot/##1}}}{#1}}
 \newsavebox{\enb@box}% a table wider than the line is made smaller to fit; a narrower one keeps its size
 \newcommand{\enb@fit}[1]{\sbox{\enb@box}{#1}\ifdim\wd\enb@box>\linewidth\resizebox{\linewidth}{!}{\usebox{\enb@box}}\else\usebox{\enb@box}\fi}

@@ -141,7 +141,6 @@ that enb owns and rewrites in each build; the files of your document are never t
     \enbtable[caption={Ratios}]{perf:ratio}           % a table float with that caption above it
     \enbtabular{perf:ratio}                           % the bare table, for your own environment
     \enbgallery{perf:*}                               % all the figures that match
-    \enbframes{*}                                     % Beamer: one frame per figure
 
 ``\enbfigure`` and ``\enbtable`` are only the image and the table, unless ``caption=`` is among their options: then they are
 a ``figure`` or ``table`` float and set the labels ``fig:<key>`` and ``tab:<key>`` with ``-`` for the ``:`` (``\ref{fig:performance-ratio_vs_time}``);
@@ -156,7 +155,7 @@ list perf:ratio@table`` still shows the table files).
 If the document is in a subfolder (e.g. ``tex/``), define ``\newcommand{\enbroot}{../../..}`` (the path from the document to
 the project) before the ``\input``. In Markdown the same are ``{{figure ref}}`` and ``{{table ref}}`` (only the image and the
 table), ``{{figure ref | Caption text}}`` and ``{{table ref | Caption text}}`` (with a caption), ``{{gallery ref}}`` (each figure with the
-title of its plot as caption), ``{{frames ref}}``, ``{{overview}}`` and ``{{datasets}}``. ``enb report check`` verifies every reference
+title of its plot as caption), ``{{frames ref}}`` (a ``##`` slide for each figure, for slides-md), ``{{overview}}`` and ``{{datasets}}``. ``enb report check`` verifies every reference
 of every report (file and line) without building anything, and a wrong reference stops the build of that report.
 
 Kits: start from a styled template
