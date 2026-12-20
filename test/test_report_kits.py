@@ -61,7 +61,7 @@ class TestKits(unittest.TestCase):
         settings = kits.read_report_ini(folder)
         self.assertEqual(("slides-md", "markdown", "slides.md"), (settings["kit"], settings["format"], settings["main"]))
         latex = kits.new_report(kits.find_kit("report-latex"), "rep", project.root, title="Rate & q_1")
-        with open(os.path.join(latex, "style.tex"), encoding="utf-8") as file:
+        with open(os.path.join(latex, "style", "style.tex"), encoding="utf-8") as file:
             self.assertIn(r"Rate \& q\_1", file.read())
         with self.assertRaises(ValueError):
             kits.new_report(kits.find_kit("report-md"), "talk", project.root)  # exists

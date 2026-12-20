@@ -1,11 +1,14 @@
 \documentclass[usenames,dvipsnames]{beamer}
 \usepackage[utf8]{inputenc}
-\input{style}
+% The look (theme, colors, title) is in style/style.tex
+\input{style/style}
+% The plots and tables of the experiment, which enb refreshes at each build (do not edit _generated/)
 \input{_generated/enbplots}% plots and tables of the experiment: see `enb report list`
 \begin{document}
 \begin{frame}\titlepage\end{frame}
 
 \begin{frame}{Overview}
+  % TODO: what was done, in a few words
   \enboverview
 \end{frame}
 

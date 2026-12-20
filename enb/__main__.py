@@ -864,17 +864,27 @@ def _unknown_report_word(argv: list[str]) -> str | None:
 def init_command(directory: str, title: str | None, authors: str) -> int:
     """Run `enb init [dir]`."""
     import enb._cli.init_project  # pylint: disable=import-outside-toplevel
+    others = enb._cli.init_project.existing_stages(directory)
     created, skipped = enb._cli.init_project.init_project(directory, title=title, authors=authors)
     where = os.path.relpath(directory) if os.path.abspath(directory) != os.getcwd() else "."
     sys.stdout.write(f"enb init: project in {os.path.abspath(directory)}\n")
+    if others:
+        sys.stdout.write(f"enb init: warning: the folder already has stage scripts ({', '.join(others)}): the new ones are "
+                         "added next to them, and `enb run` runs all of them in the order of their numbers\n")
     for path in created:
         sys.stdout.write(f"  created  {path}\n")
     for path in skipped:
         sys.stdout.write(f"  kept     {path} (it already existed)\n")
     prefix = "" if where == "." else f"cd {where} && "
-    sys.stdout.write(f"Next: `{prefix}enb run` runs the stages and builds the reports (report/results/main.pdf, "
-                     "report/slides/slides.pdf); edit the TODO marks in s1_experiment.py and in the documents, "
-                     "`enb report` lists them.\n")
+    documents = [pdf for folder, pdf in (("report/results/", "report/results/main.pdf"), ("report/slides/", "report/slides/slides.pdf"))
+                 if folder in created]
+    stages = [name for name in ("s0_data.py", "s1_experiment.py") if name in created]
+    if stages or documents:
+        sys.stdout.write(f"Next: `{prefix}enb run` runs the stages and builds the reports"
+                         + (f" ({', '.join(documents)})" if documents else "") + "; "
+                         + ("edit the TODO marks in s1_experiment.py and in the documents, " if "s1_experiment.py" in stages
+                            else "edit the TODO marks in the documents, " if documents else "")
+                         + "`enb report` lists the reports.\n")
     return 0
 
 

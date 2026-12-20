@@ -216,5 +216,104 @@ class TestProjectRoot(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(self.folder, "elsewhere", "report", "made", "main.tex")))
 
 
+class TestInitUsesTheKits(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.folder = os.path.realpath(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+
+    def read(self, *path):
+        with open(os.path.join(self.folder, *path), encoding="utf-8") as file:
+            return file.read()
+
+    def test_the_documents_of_init_are_those_of_the_kits(self):
+        result = enb_cli(self.folder, "init", "p", "--title", "Study", "--authors", "A. B.")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        for name, kit_name, main in (("results", "report-latex", "main.tex"), ("slides", "slides-beamer", "slides.tex")):
+            other = os.path.join(self.folder, "kit_" + name)
+            os.makedirs(other)
+            enb.reports._report_kits.new_report(enb.reports._report_kits.find_kit(kit_name), name, other,  # pylint: disable=protected-access
+                                                title="Study", authors="A. B.")
+            for entry in sorted(os.listdir(os.path.join(other, "report", name))):
+                if entry != "report.ini" and os.path.isfile(os.path.join(other, "report", name, entry)):
+                    self.assertEqual(self.read("kit_" + name, "report", name, entry),
+                                     self.read("p", "report", name, entry), entry)
+            self.assertIn("kit = " + kit_name, self.read("p", "report", name, "report.ini"))
+        self.assertIn("A. B.", self.read("p", "report", "results", "style", "style.tex"))
+        self.assertIn("A. B.", self.read("p", "report", "slides", "style", "style.tex"))
+        self.assertIn("\\documentAuthors", self.read("p", "report", "results", "style", "enbreport.cls"))
+
+    @unittest.skipUnless(HAS_LATEX and shutil.which("pdftotext"), "LaTeX or pdftotext is not installed")
+    def test_the_authors_show_in_the_title_block_of_the_report(self):
+        enb_cli(self.folder, "init", "p", "--authors", "Ada Lovelace")
+        result = enb_cli(os.path.join(self.folder, "p"), "report", "build", "--host", "results")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        text = subprocess.run(["pdftotext", os.path.join(self.folder, "p", "report", "results", "main.pdf"), "-"],
+                              capture_output=True, text=True, check=True).stdout
+        self.assertIn("Ada Lovelace", text)
+
+    def test_the_stage_text_names_a_key_that_exists(self):
+        enb_cli(self.folder, "init", "p")
+        text = self.read("p", "s1_experiment.py")
+        self.assertIn("experiment:ratio_vs_variety", text)
+        self.assertNotIn("size_vs_variety", text)
+        for key in ("experiment:ratio_vs_variety", "experiment:size_hist"):
+            self.assertIn(f'{key.split(":")[1]}"', text)  # the name= of the plot that makes that key
+
+    def test_next_is_only_for_what_was_created_and_stage_scripts_are_warned_about(self):
+        first = enb_cli(self.folder, "init", "p")
+        self.assertIn("Next:", first.stdout)
+        self.assertIn("report/results/main.pdf", first.stdout)
+        self.assertNotIn("warning", first.stdout)
+        second = enb_cli(self.folder, "init", "p")
+        self.assertNotIn("Next:", second.stdout)
+        self.assertIn("kept", second.stdout)
+        # only the documents are new: no stage is promised
+        os.remove(os.path.join(self.folder, "p", "report", "slides", "slides.tex"))
+        shutil.rmtree(os.path.join(self.folder, "p", "report", "slides"))
+        third = enb_cli(self.folder, "init", "p")
+        self.assertIn("Next:", third.stdout)
+        self.assertIn("report/slides/slides.pdf", third.stdout)
+        self.assertNotIn("report/results/main.pdf", third.stdout)
+        self.assertNotIn("s1_experiment.py", third.stdout.split("Next:")[1])
+        # a folder that has stages of its own
+        write(self.folder, "q", "s0_mine.py", "")
+        fourth = enb_cli(self.folder, "init", "q")
+        self.assertIn("warning: the folder already has stage scripts (s0_mine.py)", fourth.stdout)
+
+
+class TestKitStyleFolder(unittest.TestCase):
+    def test_every_kit_keeps_its_styling_in_a_style_folder(self):
+        from enb import _report_kits
+        for kit in _report_kits.list_kits():
+            if kit.source != "enb":
+                continue
+            with self.subTest(kit=kit.name):
+                self.assertTrue(os.path.isdir(os.path.join(kit.folder, "style")), kit.name)
+                self.assertTrue(os.listdir(os.path.join(kit.folder, "style")))
+                loose = [f for f in os.listdir(kit.folder) if f.endswith((".cls", ".sty", ".css", ".latex"))
+                         or f in ("style.tex", "header.tex")]
+                self.assertEqual([], loose)
+
+    def test_the_style_folder_is_copied_with_its_values_and_the_documents_are_the_only_documents(self):
+        from enb import _report_kits
+        with tempfile.TemporaryDirectory() as tmp:
+            for kit_name in ("report-latex", "slides-beamer", "paper-ieee", "report-md", "slides-md"):
+                kit = _report_kits.find_kit(kit_name)
+                folder = _report_kits.new_report(kit, kit_name, tmp, title="My title", authors="Ada")
+                self.assertTrue(os.path.isdir(os.path.join(folder, "style")), kit_name)
+                texts = []
+                for base, _, files in os.walk(folder):
+                    for name in files:
+                        if name.endswith((".tex", ".cls", ".md", ".latex", ".css")):
+                            with open(os.path.join(base, name), encoding="utf-8", errors="replace") as file:
+                                texts.append(file.read())
+                self.assertNotIn("@@", "".join(texts))
+                if kit.format == "latex":
+                    self.assertEqual([kit.main], enb.reports._document_sources(folder), kit_name)  # pylint: disable=protected-access
+                    with open(os.path.join(folder, kit.main), encoding="utf-8") as file:
+                        self.assertNotIn("\\input{style}", file.read())
+
+
 if __name__ == '__main__':
     unittest.main()

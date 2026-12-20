@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """`enb init [dir]`: a small project that runs as it is and that you complete: a stage that prepares sample data, a stage with a
-table and its plots, a LaTeX report and Beamer slides that choose those plots by key. Nothing to configure: the project uses
-the defaults of enb (`output/` for the results, `report/<name>/` for the documents)."""
+table and its plots, and a LaTeX report and Beamer slides that show those plots (`report/results/` and `report/slides/`: they
+are what `enb report new report-latex results` and `enb report new slides-beamer slides` make, from the kits of enb). Nothing to
+configure: the project uses the defaults of enb (`output/` for the results, `report/<name>/` for the documents)."""
 
 from __future__ import annotations
 
@@ -36,7 +37,8 @@ EXPERIMENT_STAGE = '''#!/usr/bin/env python3
 Inputs: the files below datasets/.
 Outputs: the table, kept in output/persistence/, and the figures and their tables, in output/s1_experiment/.
 Usage: `enb run` (all the stages), or `enb run 1` (this one).
-The plots are chosen by key (here, experiment:size_vs_variety) in the documents of report/.
+The plots have a key (here, experiment:ratio_vs_variety and experiment:size_hist: `enb report list` prints them) that the
+documents of report/ use to choose them.
 """
 import os
 import zlib
@@ -81,64 +83,6 @@ analysis.plot(enb.analysis.Histogram("size", name="size_hist"))
 table.get_df()
 '''
 
-REPORT_LATEX = r'''\documentclass{enbreport}
-% The look is in style.tex (title, subtitle, date) and in enbreport.cls (fonts, page, captions): both are yours.
-\input{style}
-% The plots and tables of the experiment, which enb refreshes at each build (do not edit _generated/)
-\input{_generated/enbplots}
-\begin{document}
-\maketitle
-
-\section{Overview}
-\enboverview
-
-\section{Method}
-% TODO: what was measured and how.
-
-\section{Results}
-% Plots and tables are chosen by key: `enb report list` prints them.
-%   \enbfigure[width=0.8\linewidth]{key}                       only the image
-%   \enbfigure[caption={Your text}]{key}                       a figure with caption and label
-%   \enbtable[caption={Your text}]{key}                        the table behind the plot
-% A plot with several figures has them as key/variant; [type=line] picks among plots of the same columns.
-\enbfigure[width=0.8\linewidth,caption={\enbtitle}]{experiment:ratio_vs_variety}
-\enbtable[caption={Statistics behind the plot above}]{experiment:ratio_vs_variety}
-\enbfigure[width=0.8\linewidth,caption={Sizes of the files}]{experiment:size_hist}
-
-\section{Conclusions}
-% TODO
-
-\end{document}
-'''
-
-SLIDES_LATEX = r'''\documentclass[usenames,dvipsnames]{beamer}
-\usepackage[utf8]{inputenc}
-% The look (theme, colors, title) is in style.tex
-\input{style}
-% The plots and tables of the experiment, which enb refreshes at each build (do not edit _generated/)
-\input{_generated/enbplots}
-\begin{document}
-\begin{frame}\titlepage\end{frame}
-
-\begin{frame}{Overview}
-  % TODO: what was done, in a few words
-  \enboverview
-\end{frame}
-
-% A slide per plot, with the key that `enb report list` prints:
-\begin{frame}{Compression ratio}
-  \centering\enbplot[height=0.78\textheight,keepaspectratio]{experiment:ratio_vs_variety}
-\end{frame}
-
-\begin{frame}{File sizes}
-  \centering\enbplot[height=0.78\textheight,keepaspectratio]{experiment:size_hist}
-\end{frame}
-
-% \enbframes{experiment:*}   % one frame per plot that the key chooses, titled with the plot
-
-\end{document}
-'''
-
 GITIGNORE = """# What enb and the containers write; the stages and report/ are what you keep
 output/
 .enb/
@@ -173,14 +117,21 @@ def init_project(target: str = ".", title: str | None = None, authors: str = "Au
     _write(os.path.join(root, ".gitignore"), GITIGNORE, created, skipped, root)
     # The sample data of s0_data.py is made by `enb run`; the folder exists so that `enb check` finds the dataset
     os.makedirs(os.path.join(root, "datasets"), exist_ok=True)
-    for name, kit_name, main, text in (("results", "report-latex", "main.tex", REPORT_LATEX),
-                                       ("slides", "slides-beamer", "slides.tex", SLIDES_LATEX)):
+    for name, kit_name in (("results", "report-latex"), ("slides", "slides-beamer")):
         folder = os.path.join(reports.report_root(root), name)
         if os.path.exists(folder):
             skipped.append(os.path.relpath(folder, root) + "/")
             continue
         _report_kits.new_report(_report_kits.find_kit(kit_name), name, root, title=title, authors=authors)
-        with open(os.path.join(folder, main), "w", encoding="utf-8") as file:
-            file.write(text)
         created.append(os.path.relpath(folder, root) + "/")
     return created, skipped
+
+
+def existing_stages(target: str = ".") -> list[str]:
+    """The stage scripts (`s<N>_*.py`) that the folder `target` already has, before `enb init` adds its own."""
+    from enb._cli import project  # pylint: disable=import-outside-toplevel
+    try:
+        return sorted(name for name in os.listdir(target) if project.STAGE_RE.match(name) and name not in
+                      ("s0_data.py", "s1_experiment.py"))
+    except OSError:
+        return []

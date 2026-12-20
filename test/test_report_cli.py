@@ -73,9 +73,9 @@ class TestInit(unittest.TestCase):
             created, skipped = enb._cli.init_project.init_project(target, title="Study", authors="A. B.")
             self.assertEqual([], skipped)
             for path in ("s0_data.py", "s1_experiment.py", ".gitignore", "report/results/main.tex",
-                         "report/slides/slides.tex", "report/results/enbreport.cls", "report/results/report.ini"):
+                         "report/slides/slides.tex", "report/results/style/enbreport.cls", "report/results/report.ini"):
                 self.assertTrue(os.path.exists(os.path.join(target, path)), path)
-            with open(os.path.join(target, "report", "results", "style.tex"), encoding="utf-8") as file:
+            with open(os.path.join(target, "report", "results", "style", "style.tex"), encoding="utf-8") as file:
                 text = file.read()
             self.assertIn("Study", text)
             self.assertIn("To change the look", text)

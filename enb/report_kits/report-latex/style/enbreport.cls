@@ -1,7 +1,7 @@
-% Generic report class used by the default report of `enb report` (report/default_report/report.tex).
-% This class is yours once it is in your report folder: enb never overwrites it.
+% Generic report class of this kit: page, fonts, header, captions and the title block.
+% It is yours: edit it freely (it is loaded as style/enbreport from main.tex).
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesClass{enbreport}[2026/12/09 Generic report class for the default report of enb]
+\ProvidesClass{style/enbreport}[2026/12/09 Generic report class]
 \LoadClass[11pt,a4paper]{article}
 
 \RequirePackage[utf8]{inputenc}
@@ -21,6 +21,7 @@
 % Contents of the title block: renew them in the document
 \newcommand{\documentTitle}{Report}
 \newcommand{\documentSubtitle}{}
+\newcommand{\documentAuthors}{}
 \newcommand{\documentDate}{\today}
 
 \renewcommand{\familydefault}{\sfdefault}
@@ -40,6 +41,8 @@
     {\Huge\bfseries\documentTitle\par}
     \vspace{0.4em}
     {\Large\documentSubtitle\par}
+    \vspace{0.4em}
+    {\large\documentAuthors\par}
     \vspace{0.4em}
     {\large\documentDate\par}
   \end{center}
