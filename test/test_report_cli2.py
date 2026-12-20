@@ -320,6 +320,58 @@ class TestDocumentsAndGitignore(unittest.TestCase):
             self.assertTrue(any(m.startswith("warning: ") and "do not exist yet" in m for m in result.messages), result.messages)
 
 
+class TestHelpAndMessages(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.folder = os.path.realpath(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_the_help_of_report_and_list_explain_the_references(self):
+        for args in (("report", "-h"), ("report", "list", "-h")):
+            text = enb_cli(self.folder, *args).stdout
+            self.assertIn("References", text)
+            self.assertIn("[stage:]name[/variant][[k=v,...]]", text)
+            for example in ("perf:ratio_vs_time", "perf:ratio_vs_time/ratio", "perf:*[type=line]"):
+                self.assertIn(example, text)
+            self.assertNotIn("@figure", text)
+            self.assertNotIn("@table", text)
+
+    def test_the_help_of_docs_names_its_choices(self):
+        text = enb_cli(self.folder, "report", "docs", "-h").stdout
+        for choice in ("status", "build", "remove"):
+            self.assertIn(choice, text)
+
+    def test_the_kits_come_with_the_folder_of_the_user_and_their_style_folder(self):
+        text = enb_cli(self.folder, "report", "kits").stdout
+        self.assertIn("your kits folder:", text)
+        self.assertRegex(text, r"report-latex\s+report\s+latex\s+enb\s+style/")
+        self.assertRegex(text, r"slides-md\s+slides\s+markdown\s+enb\s+style/")
+
+    def test_the_message_after_new_names_the_style_folder_and_gives_an_example_of_the_format(self):
+        latex = enb_cli(self.folder, "report", "new", "report-latex", "tex").stdout
+        self.assertIn("report/tex/style/", latex)
+        self.assertIn("\\enbfigure[caption={\\enbtitle}]{stage:plot}", latex)
+        self.assertNotIn("{{figure", latex)
+        markdown = enb_cli(self.folder, "report", "new", "report-md", "md").stdout
+        self.assertIn("report/md/style/", markdown)
+        self.assertIn("{{figure stage:plot}}", markdown)
+        self.assertNotIn("\\enbfigure", markdown)
+        self.assertIn("report build", enb_cli(self.folder, "-h").stdout)
+
+    def test_a_long_example_has_its_description_on_its_own_line(self):
+        import enb._cli.cli_help as cli_help
+        import io
+        import rich.console
+        buffer = io.StringIO()
+        console = rich.console.Console(file=buffer, width=70, highlight=False, color_system=None)
+        long_command = "enb report new paper-ieee my_paper --authors 'A. B.'"
+        console.print(cli_help.examples_renderable([("enb report build", "short one"), (long_command, "the description of it")]))
+        lines = buffer.getvalue().splitlines()
+        self.assertEqual("enb report build # short one", lines[0].rstrip())
+        self.assertEqual(long_command, lines[1].rstrip())
+        self.assertEqual("    # the description of it", lines[2].rstrip())
+
+
 class TestKitStyleFolder(unittest.TestCase):
     def test_every_kit_keeps_its_styling_in_a_style_folder(self):
         from enb import _report_kits

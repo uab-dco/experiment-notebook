@@ -39,6 +39,9 @@ from enb._report_refs import latex_escape
 #: Folder of the kits that ship with enb
 BUNDLED_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "report_kits")
 KIT_FILE, REPORT_FILE = "kit.ini", "report.ini"
+#: Folder of a kit (and of the reports made from it) with everything that gives the document its look: title block, class,
+#: theme, templates, logos... The files of the documents themselves stay clean of it
+STYLE_FOLDER = "style"
 KINDS, FORMATS = ("report", "slides", "paper"), ("latex", "markdown")
 _TEXT_EXTENSIONS = (".tex", ".md", ".sty", ".cls", ".bib", ".txt", ".css", ".latex", ".ini", ".yaml", ".yml", ".html")
 
@@ -146,10 +149,12 @@ def find_kit(name_or_path: str) -> Kit:
 
 
 def kit_lines() -> list[str]:
-    """The lines of `enb report kits`: name, kind, format, where it comes from and what it is."""
+    """The lines of `enb report kits`: name, kind, format, where it comes from, its style folder and what it is."""
     kits = list_kits()
     width = max((len(k.name) for k in kits), default=0)
-    return [f"{k.name:<{width}}  {k.kind:<6} {k.format:<8} {k.source:<5} {k.description}" for k in kits]
+    return [f"{k.name:<{width}}  {k.kind:<6} {k.format:<8} {k.source:<5} "
+            f"{(STYLE_FOLDER + '/') if os.path.isdir(os.path.join(k.folder, STYLE_FOLDER)) else '-':<7} {k.description}"
+            for k in kits]
 
 
 def _substitute(text: str, values: dict, fmt: str) -> str:

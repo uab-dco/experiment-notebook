@@ -10,7 +10,11 @@ more structure in these attributes (all optional):
 - ``enb_category``: on a subcommand parser, the title of the category it is listed under in the main screen.
 - ``enb_sections``: a list of ``(title, [(label, description), ...])`` shown instead of what is derived from the
   arguments of the parser (e.g., for ``enb run``, whose options are not argparse arguments).
-- ``enb_examples``: a list of ``(command, description)`` shown in an "Examples" box.
+- ``enb_examples``: a list of ``(command, description)`` shown in an "Examples" box. An example whose command is long has its
+  description on a line of its own under it, so that the description is not squeezed into a narrow column.
+- ``enb_notes``: a list of ``(title, items)`` sections added after the arguments (or after the commands, for a command with
+  subcommands), e.g. the grammar of what an argument means. An item is a text (a wrapped paragraph) or a
+  ``(example, description)`` pair (the examples are aligned in a grid).
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ import sys
 import rich.box
 import rich.console
 import rich.markup
+import rich.padding
 import rich.panel
 import rich.table
 import rich.text
@@ -89,6 +94,44 @@ def rows_table(rows: Iterable[Sequence[str] | str | None], label_style: str = ST
                           rich.text.Text(separator, style=STYLE_LABEL),
                           rich.text.Text(description, style=STYLE_TEXT))
     return table
+
+
+#: An example with a command longer than this has its description on a line of its own
+LONG_EXAMPLE = 34
+
+
+def examples_renderable(examples: Iterable[Sequence[str]]) -> rich.console.RenderableType:
+    """The rows of an "Examples" box: ``command  # description``, aligned in a grid; the examples with a long command are
+    shown as the command and, under it and indented, its description (wrapped), so the description keeps all the width."""
+    parts, short = [], []
+    for command, description in examples:
+        if len(command) <= LONG_EXAMPLE:
+            short.append((command, description, STYLE_COMMAND))
+            continue
+        if short:
+            parts.append(rows_table(short, separator="#", justify="left"))
+            short = []
+        parts.append(rich.text.Text(command, style=STYLE_COMMAND))
+        parts.append(rich.padding.Padding(rich.text.Text("# " + description, style=STYLE_TEXT), (0, 0, 0, 4)))
+    if short:
+        parts.append(rows_table(short, separator="#", justify="left"))
+    return rich.console.Group(*parts)
+
+
+def note_renderable(title: str, items: Iterable[str | Sequence[str]]) -> rich.console.RenderableType:
+    """A section of ``enb_notes``: the title, its paragraphs and, aligned, its ``(example, description)`` pairs."""
+    parts, pairs = [rich.text.Text(title, style=STYLE_CATEGORY)], []
+    for item in items:
+        if isinstance(item, str):
+            if pairs:
+                parts.append(rows_table(pairs, separator="#", justify="left"))
+                pairs = []
+            parts.append(rich.text.Text(item, style=STYLE_TEXT))
+        else:
+            pairs.append((item[0], item[1], STYLE_COMMAND))
+    if pairs:
+        parts.append(rows_table(pairs, separator="#", justify="left"))
+    return rich.console.Group(*parts)
 
 
 def print_box(console: rich.console.Console, title: str, renderable: rich.console.RenderableType) -> None:
@@ -187,9 +230,7 @@ def main_screen(parser: argparse.ArgumentParser, console: rich.console.Console) 
                                  style=STYLE_LABEL))
     examples = getattr(parser, "enb_examples", None)
     if examples:
-        print_box(console, f"[{STYLE_ACCENT}]Examples[/]", rows_table(
-            [(command, description, STYLE_COMMAND) for command, description in examples], separator="#",
-            justify="left"))
+        print_box(console, f"[{STYLE_ACCENT}]Examples[/]", examples_renderable(examples))
 
 
 def command_screen(parser: argparse.ArgumentParser, console: rich.console.Console) -> None:
@@ -202,17 +243,17 @@ def command_screen(parser: argparse.ArgumentParser, console: rich.console.Consol
         if parser.description:
             body += [rich.text.Text(parser.description.strip(), style=STYLE_TEXT), rich.text.Text("")]
         body.append(rows_table(["Commands"] + subs))
+        for note_title, note_rows in getattr(parser, "enb_notes", None) or ():
+            body += [rich.text.Text(""), note_renderable(note_title, note_rows)]
         print_box(console, title, rich.console.Group(*body))
         console.print(rich.text.Text(f"Use `{parser.prog} <command> -h` for the details of a command.",
                                      style=STYLE_LABEL))
         examples = getattr(parser, "enb_examples", None)
         if examples:
-            print_box(console, f"[{STYLE_ACCENT}]Examples[/]", rows_table(
-                [(command, description, STYLE_COMMAND) for command, description in examples], separator="#",
-                justify="left"))
+            print_box(console, f"[{STYLE_ACCENT}]Examples[/]", examples_renderable(examples))
         return
     title, _ = syntax_title(parser.prog, parser)
-    sections = getattr(parser, "enb_sections", None) or derived_sections(parser)
+    sections = list(getattr(parser, "enb_sections", None) or derived_sections(parser))
     body = []
     if parser.description:
         body.append(rich.text.Text(parser.description.strip(), style=STYLE_TEXT))
@@ -221,13 +262,13 @@ def command_screen(parser: argparse.ArgumentParser, console: rich.console.Consol
         if number:
             body.append(rich.text.Text(""))
         body.append(rows_table([section_title] + list(section_rows)))
+    for note_title, note_items in getattr(parser, "enb_notes", None) or ():
+        body += [rich.text.Text(""), note_renderable(note_title, note_items)]
     console.print()
     print_box(console, title, rich.console.Group(*body))
     examples = getattr(parser, "enb_examples", None)
     if examples:
-        print_box(console, f"[{STYLE_ACCENT}]Examples[/]", rows_table(
-            [(command, description, STYLE_COMMAND) for command, description in examples], separator="#",
-            justify="left"))
+        print_box(console, f"[{STYLE_ACCENT}]Examples[/]", examples_renderable(examples))
 
 
 def show_help(parser: argparse.ArgumentParser, file: IO[str] | None = None) -> None:

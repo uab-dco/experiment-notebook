@@ -61,7 +61,8 @@ def _get_cli_parser() -> enb._cli.cli_help.HelpArgumentParser:
         ("enb run 1 -v", "run the stages of group 1, passing -v to the scripts"),
         ("enb install --list", "list the available plugins and templates"),
         ("enb install hdf5 .", "install a plugin in the working dir"),
-        ("enb report", "build the default report and slides from the figures and tables of the experiments"),
+        ("enb report", "the reports of the project, their kit and whether they are built"),
+        ("enb report new report-latex results", "start the LaTeX report report/results/ (enb report build builds it)"),
         ("enb csv", "export the persisted tables as CSV files"),
         ("enb clean", "remove the container image kept for this project"),
     ]
@@ -171,7 +172,7 @@ def _get_cli_parser() -> enb._cli.cli_help.HelpArgumentParser:
         help="Start a project here (or in a given folder): stages, a report and slides to complete.",
         description="Prepare the folder (the working dir by default; it is created if needed) with a project that runs as it is: "
                     "a stage that prepares sample data, a stage with a table and its plots, and the report/ folders "
-                    "results (a LaTeX report) and slides (Beamer), which choose those plots by key. Complete the "
+                    "results (a LaTeX report) and slides (Beamer), made from the kits report-latex and slides-beamer. Complete the "
                     "TODO marks; there is nothing to configure. Files that already exist are never overwritten.")
     cli_parser.init_parser.add_argument("directory", nargs="?", default=".", metavar="dir",
                                         help="The folder of the project (default: the working dir).")
@@ -255,7 +256,9 @@ def _get_cli_parser() -> enb._cli.cli_help.HelpArgumentParser:
         description="The documents are built with the LaTeX and pandoc of the machine if they are installed, and otherwise in "
                     "one shared container image (`enb-docs`, built once per machine).")
     cli_parser.report_docs_parser.add_argument("action", nargs="?", default="status", choices=("status", "build", "remove"),
-                                               help="status (default), build the image now, or remove it.")
+                                               metavar="status|build|remove",
+                                               help="status: is the image built (default); build: build the image now; "
+                                                    "remove: remove it.")
 
     # run command
     cli_parser.run_parser = cli_parser.subparsers.add_parser(
@@ -314,7 +317,7 @@ def _get_cli_parser() -> enb._cli.cli_help.HelpArgumentParser:
         ("enb install hdf5 .", "install the hdf5 plugin in the working dir"),
         ("enb install template_basic_workflow_example my_project", "start a project from a template")]
     cli_parser.report_parser.enb_examples = [
-        ("enb report", "the reports of the project and what to do next"),
+        ("enb report", "the reports of the project, their kit and whether they are built"),
         ("enb report new report-latex results", "create report/results/ (any name): a LaTeX report"),
         ("enb report new slides-beamer talk_2027", "create report/talk_2027/: Beamer slides"),
         ("enb report new paper-ieee my_paper --authors 'A. B.'", "a paper, with its authors"),
@@ -324,6 +327,15 @@ def _get_cli_parser() -> enb._cli.cli_help.HelpArgumentParser:
         ("enb report list 'perf:*'", "the keys that your documents use to choose plots"),
         ("enb report check", "verify the plots chosen in your sources"),
         ("enb report kits", "the templates (yours too) for `new`")]
+    references = ("References: how a document chooses the plots of the stages", [
+        "A reference is written [stage:]name[/variant][[k=v,...]]: the stage of the script (s2_perf.py is perf, or 2), the name= "
+        "of the plot (or the start of it), /variant to take one figure of a plot that draws several, and [k=v] to keep the "
+        "plots whose group, columns, type, analyzer or title contain v. A * chooses every plot that matches.",
+        ("perf:ratio_vs_time", "the plot ratio_vs_time of the stage perf"),
+        ("perf:ratio_vs_time/ratio", "only its figure for the column ratio (or /1, the first one)"),
+        ("perf:*[type=line]", "all the line plots of the stage perf")])
+    cli_parser.report_parser.enb_notes = [references]
+    cli_parser.report_list_parser.enb_notes = [references]
     cli_parser.report_new_parser.enb_syntax = "[kit] <name> [options]"
     cli_parser.report_new_parser.enb_examples = [
         ("enb report new results", "report/results/, a LaTeX report"),
@@ -333,7 +345,8 @@ def _get_cli_parser() -> enb._cli.cli_help.HelpArgumentParser:
         ("enb report new /path/to/template mine", "any template folder works as a kit"),
         ("enb report new uab-slides defense", "one of your own kits (see `enb report kits`)")]
     cli_parser.report_build_parser.enb_examples = [
-        ("enb report build", "every report"),
+        ("enb report build", "every report whose inputs changed"),
+        ("enb report build --force", "every report, even if nothing changed"),
         ("enb report build results talk", "only those two; `enb report results talk` is the same"),
         ("enb report build --no-pdf", "write what enb generates, do not compile")]
     cli_parser.init_parser.enb_examples = [
@@ -670,6 +683,10 @@ def report_status_command(parser: argparse.ArgumentParser) -> int:
     return 0
 
 
+#: How a document of each format chooses a plot, as an example in the message after `enb report new`
+FIGURE_EXAMPLES = {"latex": r"\enbfigure[caption={\enbtitle}]{stage:plot}", "markdown": "{{figure stage:plot}}"}
+
+
 def report_new_command(words: list[str], title: str | None, subtitle: str, authors: str) -> int:
     """Run `enb report new [kit] <name>`: with one word it is the name and the kit is report-latex."""
     from enb import _report_kits  # pylint: disable=import-outside-toplevel
@@ -687,19 +704,25 @@ def report_new_command(words: list[str], title: str | None, subtitle: str, autho
         return 1
     import shlex  # pylint: disable=import-outside-toplevel
     name = shlex.quote(os.path.basename(folder))
-    _say(f"created {os.path.relpath(folder)} from the kit {kit.name} ({kit.kind}, {kit.format}).")
-    _say(f"edit {os.path.join(os.path.relpath(folder), kit.main)} (its style is in the style file next to it), then "
-         f"`enb report build {name}` builds it (`enb run` builds it when the stages end).")
-    _say("`enb report list` shows the plots that you can include by key, e.g. \\enbfigure[caption={\\enbtitle}]{stage:plot}.")
+    relative = os.path.relpath(folder)
+    _say(f"created {relative} from the kit {kit.name} ({kit.kind}, {kit.format}).")
+    style = os.path.join(relative, _report_kits.STYLE_FOLDER)
+    _say(f"edit {os.path.join(relative, kit.main)}"
+         + (f"; its look (class, theme, templates, logos...) is in {style}/" if os.path.isdir(style) else "")
+         + f". `enb report build {name}` builds it (`enb run` builds it when the stages end).")
+    _say(f"`enb report list` shows the plots that you can include by key, e.g. {FIGURE_EXAMPLES[kit.format]}")
     return 0
 
 
 def report_kits_command() -> int:
     """Run `enb report kits`."""
     from enb import _report_kits  # pylint: disable=import-outside-toplevel
-    _say("kits (name, kind, format, where from, description); give `enb report new <kit> <name>`; yours go in "
-         f"{_report_kits.user_kits_folder()}")
+    folder = _report_kits.user_kits_folder()
+    _say("kits (name, kind, format, where from, style folder, description); `enb report new <kit> <name>` makes a report "
+         "from one; the look of each kit is in its style/ folder")
     sys.stdout.write("\n".join(_report_kits.kit_lines()) + "\n")
+    _say(f"your kits folder: {folder}" + ("" if os.path.isdir(folder) else " (it does not exist yet: a folder <name>/ "
+                                          "with the files of a kit there is a kit of yours)"))
     return 0
 
 
