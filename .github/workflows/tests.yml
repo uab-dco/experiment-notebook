@@ -39,7 +39,7 @@ jobs:
 
   full:
     name: full, ${{ matrix.os }}, python ${{ matrix.python }}
-    needs: core
+    # It does not wait for the core jobs: one that waits for a machine (macOS can, for long) would hold the others back
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
