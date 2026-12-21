@@ -35,7 +35,7 @@ class TestCoreDependencies(unittest.TestCase):
         self.assertEqual("[]", last_line, result.stdout)
 
     def test_setup_does_not_require_them(self):
-        with open(os.path.join(ENB_ROOT, "setup.py")) as setup_file:
+        with open(os.path.join(ENB_ROOT, "setup.py"), encoding="utf-8") as setup_file:
             text = setup_file.read()
         for name in ("h5py", "sortedcontainers", "astropy"):
             self.assertNotIn(f'"{name}"', text)
@@ -47,7 +47,7 @@ class TestCoreDependencies(unittest.TestCase):
                 continue
             for name in files:
                 if name.endswith(".py"):
-                    with open(os.path.join(directory, name)) as source:
+                    with open(os.path.join(directory, name), encoding="utf-8") as source:
                         self.assertIsNone(pattern.search(source.read()), os.path.join(directory, name))
 
     def test_each_plugin_that_imports_them_declares_the_pip_module(self):
@@ -55,7 +55,7 @@ class TestCoreDependencies(unittest.TestCase):
                                ("plugin_lcnl", "sortedcontainers"), ("plugin_mcalic", "sortedcontainers"),
                                ("plugin_fpack", "astropy"), ("plugin_fits", "astropy"),
                                ("plugin_iraf_photometry", "astropy")):
-            with open(os.path.join(PLUGINS, plugin, "__plugin__.py")) as plugin_file:
+            with open(os.path.join(PLUGINS, plugin, "__plugin__.py"), encoding="utf-8") as plugin_file:
                 self.assertRegex(plugin_file.read(), r"required_pip_modules\s*=\s*\[[^\]]*[\"']" + module,
                                  plugin)
 
