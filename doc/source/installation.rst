@@ -87,7 +87,9 @@ same boxes: ``enb`` detects them, and the environment variable ``ENB_GLYPHS`` sa
 ``basic`` or ``ascii``; e.g., ``ENB_GLYPHS=basic`` in ``tmux`` on the Linux console).
 
 In your scripts, keep what runs the experiment under ``if __name__ == "__main__":``: Windows starts the processes of the
-pool by importing the script again, and each of them takes a few seconds to start.
+pool by importing the script again, and each of them takes a few seconds to start. For the same reason, what a script
+changes at run time in the classes and variables of its modules (a class attribute set after the import, a ``mock.patch``)
+is not seen by those processes on Windows; the options of ``enb`` are, as they are sent with each row.
 
 Instructions are provided for:
 
