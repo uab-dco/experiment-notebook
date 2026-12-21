@@ -14,11 +14,13 @@ import pandas as pd
 import enb
 from enb.config import options
 
-LOG = {"path": None}
+def log_path():
+    """In a folder taken from the options, which the workers also see on Windows (unlike globals of this module)."""
+    return os.path.join(options.base_tmp_dir, "calls.log")
 
 
 def log_call(name, index):
-    with open(LOG["path"], "a") as log_file:
+    with open(log_path(), "a") as log_file:
         log_file.write(f"{name} {index}\n")
 
 
@@ -45,7 +47,6 @@ class NanCase(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = os.path.realpath(self._tmp.name)
         self.csv = os.path.join(self.tmp, "persistence_NanTable.csv")
-        LOG["path"] = os.path.join(self.tmp, "calls.log")
         self._old = (options.cpu_limit, options.base_tmp_dir)
         options.cpu_limit = 2
         options.base_tmp_dir = self.tmp
@@ -55,9 +56,9 @@ class NanCase(unittest.TestCase):
         self._tmp.cleanup()
 
     def calls(self, name):
-        if not os.path.exists(LOG["path"]):
+        if not os.path.exists(log_path()):
             return 0
-        with open(LOG["path"]) as log_file:
+        with open(log_path()) as log_file:
             return sum(1 for line in log_file if line.startswith(name + " "))
 
     def get(self, table_class=NanTable, n=6):

@@ -3,6 +3,7 @@
 
 # Current development version v2.0.0-dev
 
+- **Fix (Windows):** tables computed as the script ends (no `get_df()`) failed with `NameError`: the processes of the pool did not get the imports of the script
 - **Fix (Windows):** the processes that compute the rows get the options of the script, also those changed while it runs (they start by importing it again, so they only had those of the command line and `.ini` files)
 - **Fix (Windows):** the stage of the native C and Rust templates keeps what runs the experiment under `if __name__ == "__main__":`, as Windows needs
 - **Fix (Windows):** the codecs that convert to PNG, PGM, PAM or FITS, or to little endian, and `pdf_to_png` failed with `PermissionError` on their temporary files; `enb install` failed to pip-install requirements such as `jinja2>=3.1.2`; the PNG codec no longer needs the `file` command

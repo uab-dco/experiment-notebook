@@ -280,6 +280,20 @@ def grow_local_pool(workers: int) -> None:
         enb.logger.warn(f"The pool could not get {workers} processes: {ex!r}")
 
 
+#: The script being run, noted while it runs: Python removes `__main__.__file__` when it ends, and what is computed then
+#: (at exit) still needs it to start the processes of the pool
+_MAIN_SCRIPT = getattr(sys.modules.get("__main__"), "__file__", None)
+
+
+def _restore_main_script() -> None:
+    """Where the processes of the pool import the script again (Windows), say which it is also after it ended. Without
+    this they would not have its globals (e.g., its imports)."""
+    main = sys.modules.get("__main__")
+    if _platform.WINDOWS and _MAIN_SCRIPT and main is not None and getattr(main, "__spec__", None) is None \
+            and getattr(main, "__file__", None) is None:
+        main.__file__ = _MAIN_SCRIPT
+
+
 def _check_main_guard() -> None:
     """Where the processes of the pool import the script again (Windows), a script that runs its experiment outside
     `if __name__ == "__main__":` would start it again in each of them, and the pool would replace them for ever. Raise an
@@ -309,6 +323,7 @@ class FallbackFuture:
 
     def __init__(self, fun: Callable, args: tuple, kwargs: dict[str, Any]) -> None:
         if self.__class__.pathos_pool is None:
+            _restore_main_script()
             _check_main_guard()
             self.__class__.pathos_pool = pathos.pools.ProcessPool(
                 nodes=options.cpu_limit

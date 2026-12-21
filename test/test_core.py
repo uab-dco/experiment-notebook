@@ -60,6 +60,23 @@ EXPERIMENT = """
         print("EXPERIMENT", len(df), bool(df["lossless_reconstruction"].all()), bool(plots))
 """
 
+AT_EXIT = """
+    import os
+    import enb
+
+    class Lengths(enb.Table):
+        def column_length(self, index, row):
+            return len(os.path.basename(index))
+
+    if __name__ == "__main__":
+        os.makedirs("datasets", exist_ok=True)
+        for name in ("a.raw", "bb.raw"):
+            with open(os.path.join("datasets", name), "wb") as output:
+                output.write(bytes(10))
+        analysis = enb.Analysis(Lengths(dataset=enb.Dataset("datasets")))
+        analysis.plot(enb.analysis.Histogram("length"))
+"""
+
 
 class TestCore(unittest.TestCase):
     def setUp(self):
@@ -85,6 +102,11 @@ class TestCore(unittest.TestCase):
 
     def test_a_compression_experiment_with_its_plots(self):
         self.assertIn("EXPERIMENT 3 True True", self.run_script(EXPERIMENT))
+
+    def test_what_is_computed_as_the_script_ends(self):
+        self.run_script(AT_EXIT)
+        self.assertTrue([name for _, _, names in os.walk(os.path.join(self.folder, "output")) for name in names
+                         if name.endswith(".pdf")])
 
     def test_a_new_project_runs_its_stages_and_lists_its_reports(self):
         self.run_python("-m", "enb", "init", "project")
