@@ -96,7 +96,7 @@ def node_data(remote_cluster: enb.parallel._cluster.Cluster | None) -> list[dict
 def _console(hosted: bool) -> rich.console.Console:
     """The console of the boxes of `enb run`. On its own screen, the standard output goes to the transcript (see
     :mod:`enb._console.hosted`), so the box is drawn on the output that the process was started with."""
-    return rich.console.Console(file=sys.__stdout__ if hosted else None, color_system=terminal.color_system())
+    return terminal.console(file=sys.__stdout__ if hosted else None, color_system=terminal.color_system())
 
 
 class RunBox:

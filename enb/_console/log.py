@@ -24,6 +24,7 @@ from .._misc import ExposedProperty
 from .._misc import Singleton
 from .. import config
 from . import reporting
+from . import terminal
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -120,7 +121,7 @@ class ConsoleLogReporter(reporting.Reporter):
         from . import hosted, screen  # pylint: disable=import-outside-toplevel
         if hosted.transcript_path() and not screen.current().active:
             console = None  # not the console of the last table: what follows the screen goes to the transcript
-        console = console or rich.console.Console(
+        console = console or terminal.console(
             file=file, markup=message.markup, highlight=message.highlight,
             force_terminal=True, force_interactive=True, force_jupyter=False)
 

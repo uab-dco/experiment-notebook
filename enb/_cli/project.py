@@ -1311,7 +1311,7 @@ def terminal_args() -> list[str]:
     live screen has the colors that the terminal has: the engine sets TERM=xterm otherwise, which has 16."""
     if not sys.stdout.isatty():
         return []
-    return [arg for name in ("TERM", "COLORTERM") if os.environ.get(name) for arg in ("-e", f"{name}={os.environ[name]}")]
+    return [arg for name in ("TERM", "COLORTERM", "ENB_GLYPHS") if os.environ.get(name) for arg in ("-e", f"{name}={os.environ[name]}")]
 
 
 def run_commands(project_dir: str, stages: Iterable[tuple[float, str]], engine: str, script_args: Sequence[str] = (),

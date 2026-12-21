@@ -20,6 +20,7 @@ import socket
 import psutil
 import time
 import rich
+from ._console import terminal
 
 if TYPE_CHECKING:
     import argparse
@@ -242,7 +243,7 @@ class BootstrapLogger:
     def __init__(self) -> None:
         from .config.aoptions import Options
         self.options = Options()
-        self.console = rich.console.Console(highlight=False, markup=False)
+        self.console = terminal.console(highlight=False, markup=False)
 
     def log(self, *args: object, style: str | None = None, **kwargs) -> None:
         self.console.print(*args, **kwargs, style=style, highlight=False, markup=False)
