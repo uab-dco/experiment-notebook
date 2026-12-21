@@ -517,10 +517,18 @@ class TableProgress:
         self._job_seconds, self._jobs_changed_at = self._total_job_seconds(now), now
         self.pending_rows = max(0, running_jobs)  # started or queued, not finished (running_jobs is capped below)
         self.waiting_rows = self._count_waiting_rows() if running_jobs > 0 else 0
-        self.running_jobs = max(0, min(self.max_jobs, running_jobs) - self.waiting_rows)
+        self.running_jobs = max(0, min(self.jobs_allowed(), running_jobs) - self.waiting_rows)
         if not self.running_jobs:
             self.calibration.pop("hold", None)  # nothing is held back if nothing runs
         self._notify("on_change")
+
+    def jobs_allowed(self) -> int:
+        """The jobs that may run at the same time now: `max_jobs`, or the CPU limit that the user set while the stage runs
+        (which may be over it; only with the local pool, see :mod:`enb.parallel._limits`)."""
+        if enb.parallel._ray.is_ray_enabled():
+            return self.max_jobs
+        limits = enb.parallel._limits
+        return limits.local_workers(limits.local_ceiling(self.max_jobs)) or self.max_jobs
 
     def _count_waiting_rows(self) -> int:
         """The rows waiting for memory in this machine and in the remote nodes of a ray cluster."""

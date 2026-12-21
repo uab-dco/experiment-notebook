@@ -234,15 +234,20 @@ class TestEditorBounds(TestEditor):
     def test_the_local_machine_without_a_box_is_the_pool(self):
         with mock.patch("enb._console.settings.last_nodes", []), cpu_limit(3):
             controls.open_editor("cpu")
-        self.assertEqual([3, 3], [t["maximum"] for t in controls.Editor.targets])
+        most = max(os.cpu_count() or 1, 3)  # over the cpu_limit of the options, up to the CPUs of the machine
+        self.assertEqual([most, most], [t["maximum"] for t in controls.Editor.targets])
 
     def test_the_box_shows_at_most_what_may_run(self):
         from test_progress import new_box  # pylint: disable=import-outside-toplevel
         reporter = new_box(2)
         reporter.progress.max_jobs, reporter.progress.running_jobs = 4, 1
-        limits.set_limit("cpu", 50, limits.this_machine())  # more than the processes of the pool
-        machine = enb._console.progress.machine_nodes(reporter)[0]
-        self.assertEqual((4, 4), (machine["cpus"], machine["max_cpus"]))
+        with mock.patch("os.cpu_count", return_value=16):
+            limits.set_limit("cpu", 50, limits.this_machine())  # more than the CPUs of the machine
+            machine = enb._console.progress.machine_nodes(reporter)[0]
+            self.assertEqual((16, 16), (machine["cpus"], machine["max_cpus"]))
+            limits.set_limit("cpu", 9, limits.this_machine())  # more than the cpu_limit (4): allowed
+            self.assertEqual(9, enb._console.progress.machine_nodes(reporter)[0]["cpus"])
+            self.assertEqual(9, reporter.progress.jobs_allowed())
         limits.set_limit("cpu", 2, limits.this_machine())
         self.assertEqual(2, enb._console.progress.machine_nodes(reporter)[0]["cpus"])
 
@@ -456,6 +461,38 @@ class TestRealRowsOfTheLocalPool(LimitsCase):
                 self.assertEqual(2, limited, (ram_fraction, rows, changes))
                 self.assertGreater(self.running_at_once(rows, changes[1] + 1.5 * RealRows.ROW_SECONDS, time.time()), 2,
                                    ram_fraction)
+
+
+class TestRaisingOverTheCpuLimit(TestRealRowsOfTheLocalPool):
+    def test_the_cpu_limit_applies_to_the_rows_that_start_after_it(self):
+        pass  # (tested by the parent)
+
+    def test_the_limit_can_be_raised_over_the_cpu_limit_of_the_options(self):
+        if (os.cpu_count() or 1) < 4:
+            self.skipTest("this machine has fewer than 4 CPUs")
+        with tempfile.TemporaryDirectory() as folder, cpu_limit(2), \
+                mock.patch.dict(os.environ, {RealRows.LOG_VARIABLE: os.path.join(folder, "rows.log")}):
+            log = os.environ[RealRows.LOG_VARIABLE]
+            enb.parallel.shutdown_pool()  # one of 2 processes is made
+            changes = []
+
+            def change():
+                deadline = time.time() + 60
+                while time.time() < deadline and not (os.path.exists(log) and os.path.getsize(log)):
+                    time.sleep(0.02)
+                limits.set_limit("cpu", 4, limits.this_machine())
+                changes.append(time.time())
+
+            thread = threading.Thread(target=change, daemon=True)
+            thread.start()
+            table = RealRows(index="i", csv_support_path=os.path.join(folder, "t.csv"))
+            table.get_df(target_indices=list(range(40)))
+            thread.join(10)
+            with open(log) as rows_file:
+                rows = [tuple(map(float, line.split())) for line in rows_file if line.strip()]
+            self.assertEqual(40, len(rows))
+            self.assertEqual(4, self.running_at_once(rows, changes[0] + 2.5 * RealRows.ROW_SECONDS, time.time()))
+        enb.parallel.shutdown_pool()
 
 
 class TestWhatTheBoxShows(LimitsCase):

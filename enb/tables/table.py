@@ -2289,9 +2289,11 @@ class Table(metaclass=MetaTable):
     def _live_limits(self) -> tuple[int | None, float | None]:
         """What the user changed while the stage runs (see :mod:`enb.parallel._limits`), for the local pool: the most rows that
         run at once (None if it was not changed) and the bytes that they may use (None if it was not changed)."""
-        pool_size = options.cpu_limit if options.cpu_limit and options.cpu_limit > 0 else os.cpu_count()
+        workers = enb.parallel._limits.local_workers(enb.parallel._limits.local_ceiling(options.cpu_limit))
+        if workers is not None and not enb.parallel._ray.is_ray_enabled():
+            enb.parallel.grow_local_pool(workers)
         fraction = enb.parallel._limits.local_memory_fraction()
-        return (enb.parallel._limits.local_workers(pool_size),
+        return (workers,
                 None if fraction is None else enb.tables._ram_budget.MemoryMeter().target(fraction))
 
     def _cohort_names_of_entries(self, indices: Sequence) -> dict[str, str] | None:

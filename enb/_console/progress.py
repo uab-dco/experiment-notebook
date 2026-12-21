@@ -1229,13 +1229,15 @@ def machine_nodes(reporter: ConsoleReporter) -> list[dict[str, Any]]:
     else:
         machines = [dict(name=socket.gethostname(), head=True, cpus=progress.max_jobs, state="joined",
                          running=progress.running_jobs, waiting=progress.waiting_rows,
-                         total_cpus=max(os.cpu_count() or 1, progress.max_jobs or 0), usage=progress.host_usage(),
+                         total_cpus=max(os.cpu_count() or 1, progress.max_jobs or 0),
+                         max_cpus=enb.parallel._limits.local_ceiling(progress.max_jobs), usage=progress.host_usage(),
                          reserved=progress.reserved,
                          ram_scale=progress.ram_scale)]
 
     for machine in machines:  # the limits that the user set while the stage runs (see enb.parallel._limits)
-        # The most that may run there whatever the limit: the processes of the pool, or the CPUs that ray has in the node
-        machine["max_cpus"] = machine["cpus"] or machine["total_cpus"]
+        # The most that the limit can be: all the CPUs of this machine (the local pool grows), or those that ray has in
+        # the node
+        machine.setdefault("max_cpus", machine["cpus"] or machine["total_cpus"])
         chosen = enb.parallel._limits.effective("cpu", machine["name"])
         if chosen is not None:
             machine["cpus"] = max(1, min(int(chosen), machine["max_cpus"] or int(chosen)))
@@ -1611,7 +1613,7 @@ class _JobsProgressColumn(_ProgressTextColumn):
                                 speed=tracker.speed_markup(name), bars=tracker.summary_bars)
         # With remote nodes, this line is that of the head (the jobs and CPUs of the head), the others are below
         head = next((node for node in progress.nodes if node["head"]), None) if len(progress.nodes) > 1 else None
-        running, allowed = (head["running"], head["cpus"]) if head else (progress.running_jobs, progress.max_jobs)
+        running, allowed = (head["running"], head["cpus"]) if head else (progress.running_jobs, progress.jobs_allowed())
         usage = dict(head.get("usage") or {}, cpu=head.get("cpu")) if head else progress.host_usage()
         if head:  # without it, the rows that wait for memory are already not among the running ones
             running = max(0, running - (head.get("waiting") or 0))

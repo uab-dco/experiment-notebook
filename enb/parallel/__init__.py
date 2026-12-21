@@ -255,6 +255,21 @@ def _run_recorded(folder: str, task: int, fun: Callable, args: tuple, kwargs: di
     return fun(*args, **kwargs)
 
 
+def grow_local_pool(workers: int) -> None:
+    """Make the local pool have at least `workers` processes (the user raised the CPU limit over the `cpu_limit` that it
+    was started with). The rows that are running are not touched: processes are only added."""
+    pool = FallbackFuture.pathos_pool
+    if pool is None:
+        return
+    try:
+        inner = pool._serve()  # pylint: disable=protected-access  # the multiprocess.Pool of the pathos pool
+        if workers > inner._processes:  # pylint: disable=protected-access
+            inner._processes = workers  # pylint: disable=protected-access
+            inner._repopulate_pool()  # pylint: disable=protected-access
+    except Exception as ex:  # pylint: disable=broad-except
+        enb.logger.warn(f"The pool could not get {workers} processes: {ex!r}")
+
+
 class FallbackFuture:
     """The fallback future is invoked when get is called.
     """

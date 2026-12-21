@@ -786,10 +786,12 @@ def dispatch_within_budget(starters: Sequence[Callable[[], Any]], sizes: Sequenc
         # The RAM in use with no rows running (it cannot be more than what is in use now)
         baseline = min(baseline, used) if running else used
         headroom = SWAP_HEADROOM_FRACTION * swap_free()
-        computing = len(running) if workers is None else min(len(running), workers)
+        # the limit set by the user may be over the processes that the pool had at first (it grows with it)
+        pool_workers = None if workers is None else max(workers, cap or 0)
+        computing = len(running) if pool_workers is None else min(len(running), pool_workers)
         live_per_row = max(0.0, used - baseline) / computing if running else 0.0
-        max_started = count if workers is None or not short_queue \
-            else workers + max(MIN_QUEUED_ROWS, int(workers * QUEUED_ROWS_PER_WORKER))
+        max_started = count if pool_workers is None or not short_queue \
+            else pool_workers + max(MIN_QUEUED_ROWS, int(pool_workers * QUEUED_ROWS_PER_WORKER))
         if cap is not None:  # the user limits the CPUs: no row waits in the pool for one
             max_started = min(max_started, max(1, cap))
         hold = None

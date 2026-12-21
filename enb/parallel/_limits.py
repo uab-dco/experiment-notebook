@@ -85,13 +85,19 @@ def this_machine() -> str:
     return socket.gethostname()
 
 
-def local_workers(pool_size: int | None) -> int | None:
+def local_ceiling(cpu_limit: int | None) -> int:
+    """The most that the CPU limit of this machine can be set to while a stage runs: all its CPUs, also over the `cpu_limit`
+    of the options (and that one, if it is larger)."""
+    return max(os.cpu_count() or 1, cpu_limit or 0)
+
+
+def local_workers(ceiling: int | None) -> int | None:
     """The most rows that the local pool may compute at once because of the limit set by the user, or None if there is none.
-    It is not over the processes of the pool (`pool_size`, the CPUs of the machine by default)."""
+    It is not over `ceiling` (see :func:`local_ceiling`; the CPUs of the machine by default)."""
     value = effective("cpu", this_machine())
     if value is None:
         return None
-    return max(1, min(int(value), pool_size or os.cpu_count() or 1))
+    return max(1, min(int(value), ceiling or os.cpu_count() or 1))
 
 
 def max_memory(ram_total: float | None, swap_total: float | None) -> float:

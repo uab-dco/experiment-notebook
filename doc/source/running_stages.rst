@@ -197,8 +197,9 @@ the stage runs, without stopping it (``log level [Ins]/[Del]  CPU limit [F5]  me
 - **Insert** and **Delete** raise and lower the level of the messages that the log area shows (its title lists the
   levels, the current one in brackets).
 
-A CPU limit cannot go over what may run in a machine: the processes of the pool (``cpu_limit``, or all the CPUs), or
-the CPUs that ray has in a node (its ``cpu_limit`` in the cluster CSV); the editor shows that maximum (``at most``).
+The CPU limit can be raised over the ``cpu_limit`` of the options, up to all the CPUs of this machine (the pool of
+processes grows with it). With ray it cannot go over the CPUs that ray has in a node (its ``cpu_limit`` in the cluster
+CSV). The editor shows the maximum (``at most``).
 The memory limit cannot go over the RAM plus the swap of the machine. With a ``memory_limit`` of 0 the memory limit
 starts as ``unlimited``; once set, the rows are planned within it, and going past the maximum makes it unlimited again.
 

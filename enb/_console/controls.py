@@ -109,7 +109,8 @@ def open_editor(kind: str, machines: list[dict] | None = None) -> None:
         import socket  # pylint: disable=import-outside-toplevel
         from enb.config import options  # pylint: disable=import-outside-toplevel
         pool = options.cpu_limit if options.cpu_limit and options.cpu_limit > 0 else (os.cpu_count() or 1)
-        machines = [dict(name=socket.gethostname(), cpus=pool, total_cpus=os.cpu_count(), max_cpus=pool)]
+        machines = [dict(name=socket.gethostname(), cpus=pool, total_cpus=os.cpu_count(),
+                         max_cpus=limits.local_ceiling(pool))]
     targets = []
     if kind == "cpu":
         everywhere = limits.get("cpu")
