@@ -22,6 +22,7 @@ from unittest import mock
 import numpy as np
 
 import enb
+from main_guard import guard
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PYTHON_PATH_ENV = dict(os.environ, PYTHONPATH=ENB_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
@@ -92,7 +93,7 @@ class NativeTemplateTests:
         status, output = run([sys.executable, "s0_make_data.py", "--small"], cwd=self.dir)
         self.assertEqual(0, status, output)
         with open(self.installed("driver.py"), "w", encoding="utf-8") as file:
-            file.write(DRIVER)
+            file.write(guard(DRIVER))
         status, output = run([sys.executable, "driver.py"], cwd=self.dir)  # default parallel execution
         self.assertEqual(0, status, output)
         with open(self.installed("driver_result.json"), encoding="utf-8") as file:

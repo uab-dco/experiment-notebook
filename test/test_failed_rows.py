@@ -9,7 +9,6 @@ import os
 import subprocess
 import sys
 import tempfile
-import textwrap
 import unittest
 from unittest import mock
 
@@ -19,6 +18,7 @@ from test_all import options
 import enb
 import enb.parallel._ray as ray_module
 import enb.tables._failures as failures
+from main_guard import guard
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -120,7 +120,7 @@ class TestScripts(unittest.TestCase):
 
     def run_script(self, text, *args):
         with open(os.path.join(self.tmp.name, "s0_a.py"), "w", encoding="utf-8") as file:
-            file.write(textwrap.dedent(text))
+            file.write(guard(text))
         result = subprocess.run([sys.executable, "s0_a.py", *args], cwd=self.tmp.name, capture_output=True,
                                 text=True, timeout=300, env=dict(os.environ, PYTHONPATH=ENB_ROOT), check=False)
         return result.returncode, result.stdout + result.stderr
@@ -193,7 +193,7 @@ class TestScripts(unittest.TestCase):
                 def column_size(self, index, row):
                     if "bad" in index and not os.path.exists("died"):
                         open("died", "w").close()
-                        os.kill(os.getpid(), signal.SIGKILL)
+                        os.kill(os.getpid(), getattr(signal, "SIGKILL", signal.SIGTERM))
                     return os.path.getsize(index)
 
             df = Dies(dataset=enb.Dataset("datasets")).get_df()
@@ -212,7 +212,7 @@ class TestScripts(unittest.TestCase):
                     if "bad" in index:
                         with open("times", "a") as times:
                             times.write("x")
-                        os.kill(os.getpid(), signal.SIGKILL)
+                        os.kill(os.getpid(), getattr(signal, "SIGKILL", signal.SIGTERM))
                     return os.path.getsize(index)
 
             df = Dies(dataset=enb.Dataset("datasets")).get_df()
@@ -240,7 +240,7 @@ class TestScripts(unittest.TestCase):
                 def column_length(self, index, row):
                     if "bad" in index and not os.path.exists("died"):
                         open("died", "w").close()
-                        os.kill(os.getpid(), signal.SIGKILL)
+                        os.kill(os.getpid(), getattr(signal, "SIGKILL", signal.SIGTERM))
                     return len(os.path.basename(index))
 
             data = enb.Dataset("datasets")
