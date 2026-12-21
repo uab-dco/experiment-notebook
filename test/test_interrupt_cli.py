@@ -28,6 +28,7 @@ def _default_sigint():
     signal.signal(signal.SIGINT, signal.SIG_DFL)
 
 
+@unittest.skipIf(os.name == "nt", "a process cannot send Ctrl-C (SIGINT) to another one on Windows")
 class TestInterrupt(unittest.TestCase):
     def test_ctrl_c_while_importing_enb_is_one_line(self):
         for delay in (0.3, 0.8, 1.5):  # in different parts of the import

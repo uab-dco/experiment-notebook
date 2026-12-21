@@ -61,6 +61,10 @@ def marker_processes(marker):
     return pids
 
 
+# Windows has no SIGINT to send to a process or its group, nor ps and pgrep
+posix_only = unittest.skipIf(os.name == "nt", "sends SIGINT and looks for processes with ps and pgrep: POSIX only")
+
+
 class TestInterrupt(unittest.TestCase):
     def setUp(self):
         self.work_dir = tempfile.mkdtemp(prefix="enb_test_interrupt_")
@@ -73,7 +77,8 @@ class TestInterrupt(unittest.TestCase):
         if self.process is not None and self.process.poll() is None:
             self.process.kill()
             self.process.wait()
-        subprocess.run(["pkill", "-9", "-f", self.marker], check=False)
+        if os.name != "nt":
+            subprocess.run(["pkill", "-9", "-f", self.marker], check=False)
 
     def start(self, rows=64, row_seconds=1.0, use_tcall=False):
         script_path = os.path.join(self.work_dir, "script.py")
@@ -129,18 +134,21 @@ class TestInterrupt(unittest.TestCase):
                                    capture_output=True, text=True).stdout.splitlines()
         self.assertEqual([], [line for line in survivors if " Z" not in line[:14]], survivors)
 
+    @posix_only
     def test_single_sigint_to_the_group_stops_workers(self):
         self.start()
         self.wait_until_running()
         output, elapsed = self.interrupt_and_collect(whole_group=True)
         self.check_clean_stop(output, elapsed)
 
+    @posix_only
     def test_single_sigint_to_main_process_stops_workers(self):
         self.start()
         self.wait_until_running()
         output, elapsed = self.interrupt_and_collect(whole_group=False)
         self.check_clean_stop(output, elapsed)
 
+    @posix_only
     def test_external_commands_are_killed_by_group_sigint(self):
         self.start(use_tcall=True)
         self.wait_until_running(expected_processes=4)
@@ -148,6 +156,7 @@ class TestInterrupt(unittest.TestCase):
         output, elapsed = self.interrupt_and_collect(whole_group=True)
         self.check_clean_stop(output, elapsed)
 
+    @posix_only
     def test_external_commands_are_killed_by_main_sigint(self):
         # Only the main process is signaled (e.g., `kill -INT <pid>`): the workers must not leave
         # their external commands behind
@@ -157,6 +166,7 @@ class TestInterrupt(unittest.TestCase):
         output, elapsed = self.interrupt_and_collect(whole_group=False)
         self.check_clean_stop(output, elapsed)
 
+    @posix_only
     def test_rows_checkpointed_before_sigint_are_kept(self):
         calls_path = os.path.join(self.work_dir, "calls.txt")
         rows = 120

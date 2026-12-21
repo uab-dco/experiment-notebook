@@ -241,7 +241,8 @@ class TestAdmission(GateCase):
 
     def test_the_folder_is_private(self):
         self.ticket()
-        self.assertEqual(0o700, os.stat(self.folder).st_mode & 0o777)
+        if os.name != "nt":  # Windows has no permission bits
+            self.assertEqual(0o700, os.stat(self.folder).st_mode & 0o777)
 
 
 class TestModelSummary(unittest.TestCase):

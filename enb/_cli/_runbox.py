@@ -49,10 +49,8 @@ def parse_hardware(output: str) -> dict[str, int] | None:
 
 def local_hardware() -> dict[str, int]:
     """The CPUs, RAM (bytes) and NVIDIA GPUs of this machine."""
-    try:
-        ram = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-    except (ValueError, OSError):
-        ram = 0
+    import psutil  # pylint: disable=import-outside-toplevel
+    ram = psutil.virtual_memory().total
     gpus = len(glob.glob("/dev/nvidia[0-9]*"))
     return dict(cpus=os.cpu_count() or 0, ram=ram, gpus=gpus)
 
