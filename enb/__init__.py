@@ -40,8 +40,9 @@ def _end_by_sigint() -> None:
     except Exception:  # pylint: disable=broad-except
         pass
     try:
-        _signal.signal(_signal.SIGINT, _signal.SIG_DFL)
-        _os.kill(_os.getpid(), _signal.SIGINT)
+        if _os.name != "nt":  # on Windows, os.kill(SIGINT) would end it with status 2
+            _signal.signal(_signal.SIGINT, _signal.SIG_DFL)
+            _os.kill(_os.getpid(), _signal.SIGINT)
     except (OSError, ValueError):
         pass
     _os._exit(130)  # pylint: disable=protected-access

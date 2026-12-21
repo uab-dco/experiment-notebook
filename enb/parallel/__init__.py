@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import atexit
 import os
 import shutil
+import sys
 import tempfile
 import time
 import datetime
@@ -23,6 +24,7 @@ from ..config import options
 from . import _ray
 from . import _interrupt
 from . import _limits
+from enb import _platform
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -223,11 +225,9 @@ class _LostTasks:
             return
         for name in names:
             try:
-                os.kill(int(name), 0)
-                continue  # alive
-            except ProcessLookupError:
-                pass
-            except (OSError, ValueError):
+                if _platform.pid_alive(int(name)):
+                    continue
+            except ValueError:
                 continue
             path = os.path.join(cls.folder, name)
             try:
@@ -270,6 +270,26 @@ def grow_local_pool(workers: int) -> None:
         enb.logger.warn(f"The pool could not get {workers} processes: {ex!r}")
 
 
+def _check_main_guard() -> None:
+    """Where the processes of the pool import the script again (Windows), a script that runs its experiment outside
+    `if __name__ == "__main__":` would start it again in each of them, and the pool would replace them for ever. Raise an
+    error that says so instead."""
+    if not _platform.WINDOWS:
+        return
+    main = sys.modules.get("__main__")
+    path = getattr(main, "__file__", None)
+    if path is None or getattr(main, "__spec__", None) is not None:  # not a script (e.g., `python -m ...`)
+        return
+    try:
+        with open(path, encoding="utf-8", errors="replace") as script:
+            guarded = "__main__" in script.read()
+    except OSError:
+        return
+    if not guarded:
+        raise RuntimeError(f'On Windows, what runs the experiment in {path} has to be under `if __name__ == "__main__":`, '
+                           'because the processes that compute the rows import the script again.')
+
+
 class FallbackFuture:
     """The fallback future is invoked when get is called.
     """
@@ -279,6 +299,7 @@ class FallbackFuture:
 
     def __init__(self, fun: Callable, args: tuple, kwargs: dict[str, Any]) -> None:
         if self.__class__.pathos_pool is None:
+            _check_main_guard()
             self.__class__.pathos_pool = pathos.pools.ProcessPool(
                 nodes=options.cpu_limit
                 if options.cpu_limit and options.cpu_limit > 0 else None,

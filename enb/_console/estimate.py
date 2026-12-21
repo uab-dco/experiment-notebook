@@ -30,6 +30,7 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
+from enb import _platform
 import enb
 from enb._console import plan
 
@@ -235,6 +236,13 @@ def _lowest_priority() -> None:
         pass
 
 
+def _low_priority_options() -> dict:
+    """Options of subprocess.Popen to start a process with the lowest priority."""
+    if _platform.WINDOWS:
+        return dict(creationflags=subprocess.IDLE_PRIORITY_CLASS)
+    return dict(preexec_fn=_lowest_priority)
+
+
 class _Checker(threading.Thread):
     """Checks, one after the other and with the lowest priority, the stages that have no record."""
 
@@ -262,7 +270,7 @@ class _Checker(threading.Thread):
             try:
                 process = subprocess.Popen([sys.executable, script], cwd=os.path.dirname(script), env=environment, stdin=subprocess.DEVNULL,
                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                           preexec_fn=_lowest_priority)
+                                           **_low_priority_options())
             except OSError:
                 return
             self.processes.append(process)

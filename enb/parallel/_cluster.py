@@ -84,6 +84,7 @@ import time
 import pandas as pd
 import psutil
 
+from enb import _platform
 import enb
 import enb.parallel._node_build
 
@@ -539,10 +540,7 @@ def ssh_command(node: ClusterNode, command: str) -> list[str]:
 
 def _kill(process: subprocess.Popen) -> None:
     """Kill the process and all those of its group (it has a session of its own)."""
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
+    _platform.kill_group(process.pid)
     process.wait()
 
 

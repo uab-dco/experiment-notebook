@@ -58,6 +58,7 @@ import socket
 import sys
 import time
 import uuid
+from enb import _platform
 
 import numpy as np
 import pandas as pd
@@ -334,17 +335,6 @@ def arrow_to_frame(table: pa.Table, key_column: str, kinds: Mapping[str, str], n
 # The store
 # ---------------------------------------------------------------------------------------------------------------------
 
-def _pid_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
-
 
 _open_stores = {}
 
@@ -526,7 +516,7 @@ class ParquetStore:
                 holder = self._read_lock()
                 if holder is not None and holder.get("hostname") == socket.gethostname():
                     pid = holder.get("pid")
-                    if pid != os.getpid() and isinstance(pid, int) and _pid_alive(pid):
+                    if pid != os.getpid() and isinstance(pid, int) and _platform.pid_alive(pid):
                         raise StoreLockedError(
                             f"Another process (pid {pid} on {holder.get('hostname')}) is writing to "
                             f"the persistence {self.folder!r}. Only one writer process per table is supported. "

@@ -30,9 +30,60 @@ Before you install: your working environment
 * **LaTeX and pandoc**, only to build the reports and slides of ``enb report`` on the machine; without them, those
   documents are built in a shared container (podman or docker), see :doc:`reports`.
 * **A compiler** (``make``, ``cmake``, ``gcc``), only for the plugins that build third-party codecs.
-* **Platforms.** Linux is the supported platform and the one the test battery runs on for every change. macOS and
-  Windows are checked by the same battery on GitHub Actions (see ``.github/workflows/tests.yml``) and work with
-  Python and, for ``enb run``, podman or docker; not everything is guaranteed there yet.
+* **Platforms.** Linux is the supported platform. On macOS and Windows the core works, see :ref:`platforms`.
+
+.. _platforms:
+
+Platforms: what works where
+---------------------------
+
+**Linux** is where enb is developed and where everything works.
+
+**macOS and Windows** support the core: tables and experiments run in parallel, their persistence, the plots and LaTeX
+tables of the analyzers, CSV export, and new projects (``enb init``) with their stages run by ``python``. The tests of
+that core (``test/test_platform.py`` and ``test/test_core.py``) run on the three systems on GitHub Actions
+(``.github/workflows/tests.yml``). The rest of the test battery runs there too, but on macOS and Windows its failures
+are only reported.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 16 25 25
+
+   * - Feature
+     - Linux
+     - macOS
+     - Windows
+   * - Tables, experiments, persistence, plots, CSV
+     - yes
+     - yes
+     - yes
+   * - Time and memory of external codecs
+     - yes (GNU ``time``)
+     - yes (``gtime`` if installed, else built in)
+     - yes (built in; the memory is the committed one)
+   * - Holding rows back so that they fit in the RAM
+     - yes
+     - approximate (no shared-memory or cgroup accounting)
+     - approximate
+   * - PDF reports and slides
+     - yes
+     - with LaTeX installed, or a container engine
+     - with LaTeX installed, or a container engine
+   * - ``enb run`` (stages in a container)
+     - yes
+     - not tested
+     - not tested
+   * - Plugins that compile third-party codecs
+     - yes
+     - some, with a compiler (not tested)
+     - not supported
+   * - Clusters (``--ssh_csv``, ray)
+     - yes
+     - not tested
+     - not supported
+
+In your scripts, keep what runs the experiment under ``if __name__ == "__main__":``: Windows starts the processes of the
+pool by importing the script again, and each of them takes a few seconds to start.
 
 Instructions are provided for:
 

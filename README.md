@@ -8,7 +8,9 @@ experiments.
   data (e.g., in CSV format).
 - You can easily create reproducible, redistributable software to be shared with others, e.g., as supplementary
   materials in your publication or project.
-- It runs on Linux, Windows and MacOS, in parallel. You can use clusters of Linux or MacOS computers.
+- It runs in parallel, on Linux (fully supported) and, for its core, on macOS and Windows: see
+  [what works where](https://miguelinux314.github.io/experiment-notebook/installation.html#platforms-what-works-where).
+  You can use clusters of Linux computers.
 
 ## Quick start
 

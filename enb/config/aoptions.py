@@ -47,6 +47,7 @@ from .. import default_output_plots_dir
 from .. import default_analysis_dir
 from .. import calling_script_dir
 from .. import is_enb_cli
+from enb import _platform
 from . import ini
 from . import singleton_cli as _singleton_cli
 
@@ -408,7 +409,8 @@ class DirOptions:
         return value
 
     # Temp dir
-    for default_tmp_dir in ["/dev/shm", "/var/run", tempfile.gettempdir()]:
+    # The first two only on Linux: on Windows they are folders of whatever drive is current
+    for default_tmp_dir in (["/dev/shm", "/var/run"] if _platform.LINUX else []) + [tempfile.gettempdir()]:
         try:
             _singleton_cli.WritableDirAction.assert_valid_value(default_tmp_dir)
             break

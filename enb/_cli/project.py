@@ -316,7 +316,12 @@ def _link_enb_source(run_dir: str, shared: str) -> None:
     temporary = link + ".new"
     if os.path.lexists(temporary):
         os.remove(temporary)
-    os.symlink(shared, temporary)
+    try:
+        os.symlink(shared, temporary)
+    except OSError:  # Windows only lets administrators (or with developer mode) make links: a copy of its own
+        shutil.rmtree(link, ignore_errors=True)
+        shutil.copytree(shared, link)
+        return
     os.replace(temporary, link)
 
 
@@ -1221,7 +1226,7 @@ MEMORY_LIMIT_UNAVAILABLE_MESSAGE = (
 def memory_limit_unavailable_reason(engine: str) -> str | None:
     """Return None if the container engine can set memory limits for the user, or a short text with the reason why
     it cannot (or why it could not be verified)."""
-    if os.path.basename(engine) != "podman":
+    if os.path.basename(engine) != "podman" or not sys.platform.startswith("linux"):
         return None
     path = f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service/cgroup.controllers"
     try:
@@ -1326,7 +1331,7 @@ def run_commands(project_dir: str, stages: Iterable[tuple[float, str]], engine: 
     build_context = local_build_context(project_dir)
     commands = [[engine, "build", "-t", image, "-f", os.path.join(build_context, CONTAINER_FILE_NAME), build_context]]
     user_args = ["--userns=keep-id"] if os.path.basename(engine) == "podman" \
-        else ["--user", f"{os.getuid()}:{os.getgid()}"]
+        else (["--user", f"{os.getuid()}:{os.getgid()}"] if hasattr(os, "getuid") else [])
     # A pseudo-terminal (when we have one) makes the stage output, including progress bars, appear in real time
     tty_args = (["-i"] if sys.stdin.isatty() else []) + (["-t"] if sys.stdout.isatty() else [])
     # Symlinks to data outside the project (the recommended way to provide datasets) are mounted where the link points

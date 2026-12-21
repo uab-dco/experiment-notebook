@@ -47,6 +47,7 @@ import threading
 import time
 import uuid
 
+from enb import _platform
 import enb
 from enb.config import options
 from enb.tables import _ram_budget
@@ -162,7 +163,7 @@ def gate_folder() -> str:
     if os.environ.get(GATE_FOLDER_VARIABLE):
         return os.environ[GATE_FOLDER_VARIABLE]
     base = "/tmp" if os.path.isdir("/tmp") else tempfile.gettempdir()
-    return os.path.join(base, f"enb_ram_gate_{os.getuid()}")
+    return os.path.join(base, f"enb_ram_gate_{_platform.user_id()}")
 
 
 def _mtime(path: str) -> float:
@@ -175,13 +176,12 @@ def _mtime(path: str) -> float:
 def _terminate_row() -> None:
     """Kill the programs that this worker runs and then the worker itself (the system releases what it holds). The row is
     computed again by the head, which sees a lost worker."""
-    import signal  # pylint: disable=import-outside-toplevel
     import psutil  # pylint: disable=import-outside-toplevel
     with contextlib.suppress(psutil.Error):
         for child in psutil.Process().children(recursive=True):
             with contextlib.suppress(psutil.Error):
                 child.kill()
-    os.kill(os.getpid(), signal.SIGKILL)
+    _platform.kill_now(os.getpid())
 
 
 def _node_memory() -> tuple[int, int]:
@@ -258,7 +258,7 @@ def _prepare(folder: str) -> None:
     """Create the folder of the gate, private to this user."""
     os.makedirs(folder, mode=0o700, exist_ok=True)
     status = os.lstat(folder)
-    if not stat.S_ISDIR(status.st_mode) or status.st_uid != os.getuid():
+    if not stat.S_ISDIR(status.st_mode) or not _platform.owned_by_user(status):
         raise PermissionError(f"{folder} is not a folder of this user")
 
 
@@ -289,12 +289,7 @@ def _is_alive(path: str, pid: int) -> bool:
             alive = True
         if alive:
             # A process forked by the row holds the lock too, and may outlive a worker that was killed
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                alive = False
-            except OSError:
-                pass
+            alive = _platform.pid_alive(pid)
         if not alive:
             with contextlib.suppress(OSError):
                 os.remove(path)

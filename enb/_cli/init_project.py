@@ -67,20 +67,22 @@ class Properties(enb.Table):
     # TODO: more columns, e.g. the result of a codec with `enb.compression` or a measure of your own
 
 
-# 1. The samples: every file below the folder (use cohorts= to group them)
-dataset = enb.Dataset("datasets")
+# The guard is needed on Windows, where the processes of the pool import this script again
+if __name__ == "__main__":
+    # 1. The samples: every file below the folder (use cohorts= to group them)
+    dataset = enb.Dataset("datasets")
 
-# 2. The table and the plots that it gets. Declare the plots before get_df(): `enb report list` and `enb check` stop where
-# the first table would be computed, so a plot declared after it is not seen by them. `name=` makes the key of a plot
-# (experiment:<name>) yours.
-table = Properties(dataset=dataset)
-analysis = enb.Analysis(table)
-analysis.plot(enb.analysis.Scatter("distinct_bytes", "zlib_ratio", name="ratio_vs_variety"))
-analysis.plot(enb.analysis.Histogram("size", name="size_hist"))
+    # 2. The table and the plots that it gets. Declare the plots before get_df(): `enb report list` and `enb check` stop where
+    # the first table would be computed, so a plot declared after it is not seen by them. `name=` makes the key of a plot
+    # (experiment:<name>) yours.
+    table = Properties(dataset=dataset)
+    analysis = enb.Analysis(table)
+    analysis.plot(enb.analysis.Scatter("distinct_bytes", "zlib_ratio", name="ratio_vs_variety"))
+    analysis.plot(enb.analysis.Histogram("size", name="size_hist"))
 
-# 3. The values: computed in parallel once and kept (running again only computes what is missing). enb draws the plots (and
-# the tables behind them) when the script ends.
-table.get_df()
+    # 3. The values: computed in parallel once and kept (running again only computes what is missing). enb draws the plots (and
+    # the tables behind them) when the script ends.
+    table.get_df()
 '''
 
 GITIGNORE = """# What enb and the containers write; the stages and report/ are what you keep

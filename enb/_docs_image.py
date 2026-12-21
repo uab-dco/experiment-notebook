@@ -110,7 +110,7 @@ def run(argv: Sequence[str], project_root: str, workdir: str, engine: str | None
     # The project is mounted as it is: no `:Z`, which would relabel the whole project (with SELinux) for this container
     # alone and take it away from another one that runs at the same time (another report, or `enb run`)
     user = ["--userns=keep-id", "--security-opt", "label=disable"] if os.path.basename(engine) == "podman" \
-        else ["--user", f"{os.getuid()}:{os.getgid()}"]
+        else (["--user", f"{os.getuid()}:{os.getgid()}"] if hasattr(os, "getuid") else [])
     command = [engine, "run", "--rm", *user, "-v", f"{project_root}:/work", "-w", os.path.join("/work", relative).replace(os.sep, "/"),
                "-e", "HOME=/tmp", tag, *argv]
     return subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout, check=False)

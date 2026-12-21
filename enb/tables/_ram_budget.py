@@ -27,6 +27,7 @@ import sys
 import threading
 import time
 
+from enb import _platform
 from enb._console.reporting import Status
 
 import enb
@@ -625,7 +626,7 @@ class MemoryMeter:
         self._read_at = now
         memory = self._psutil.virtual_memory()
         self._host_available = memory.available
-        self._swap_free = self._psutil.swap_memory().free
+        self._swap_free = _platform.swap_memory().free
         if self._cgroup_dir is None:
             self._used = memory.total - memory.available
             return
@@ -677,7 +678,7 @@ class MemoryMeter:
 def host_swap_total() -> int:
     """Bytes of swap of the machine."""
     import psutil  # pylint: disable=import-outside-toplevel
-    return psutil.swap_memory().total
+    return _platform.swap_memory().total
 
 
 def _unshared_ram(excess: float, excess_squares: float, headroom: float) -> float:

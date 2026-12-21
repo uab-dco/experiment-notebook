@@ -21,6 +21,7 @@ import os
 import socket
 import threading
 import time
+from enb import _platform
 
 #: Name of the file, in the gate folder of each node, with the limits that apply there
 FILE_NAME = "limits.json"
@@ -116,7 +117,7 @@ def local_memory_fraction() -> float | None:
         return None
     try:
         import psutil  # pylint: disable=import-outside-toplevel
-        return min(float(value), max_memory(psutil.virtual_memory().total, psutil.swap_memory().total))
+        return min(float(value), max_memory(psutil.virtual_memory().total, _platform.swap_memory().total))
     except Exception:  # pylint: disable=broad-except
         return float(value)
 

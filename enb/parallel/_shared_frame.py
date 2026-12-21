@@ -33,6 +33,7 @@ import pickle
 import tempfile
 import uuid
 from typing import Any, Optional
+from enb import _platform
 
 import numpy as np
 import pandas as pd
@@ -69,23 +70,13 @@ def _arrow_column(series: pd.Series) -> tuple[pa.Array | pa.ChunkedArray, bool]:
     return pa.Array.from_pandas(series), False
 
 
-def _pid_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
-
-
 def remove_orphaned_files(tmp_dir: str | None = None) -> None:
     """Delete shared files left by processes that no longer exist (killed without cleanup).
     Only files of this user whose name has the pattern of a SharedFrame file are considered."""
     for path in glob.glob(os.path.join(tmp_dir or tempfile.gettempdir(), f"{_FILE_PREFIX}*.arrow")):
         try:
             pid = int(os.path.basename(path)[len(_FILE_PREFIX):].split("_")[0])
-            if not _pid_alive(pid) and os.stat(path).st_uid == os.getuid():
+            if not _platform.pid_alive(pid) and _platform.owned_by_user(os.stat(path)):
                 os.remove(path)
         except (ValueError, OSError):
             continue
@@ -113,7 +104,7 @@ class SharedHandle:
     def _open_table(self) -> pa.Table:
         if self.kind == "file":
             stat = os.stat(self.path)
-            if stat.st_uid != os.getuid() or stat.st_size != self.size:
+            if not _platform.owned_by_user(stat) or stat.st_size != self.size:
                 raise RuntimeError(f"The shared file {self.path} is not the one that was written for this handle")
             table = pa.ipc.open_file(pa.memory_map(self.path, "r")).read_all()
         else:
