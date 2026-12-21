@@ -31,7 +31,7 @@ import errno
 import threading
 
 import enb
-from .. import config
+from .. import config, _platform
 from ..config import options
 from .._console import log
 from .._console.log import logger
@@ -445,8 +445,8 @@ def dataset_relative_path(path: str) -> str:
     base = options.base_dataset_dir
     for candidate, reference in ((os.path.abspath(path), os.path.abspath(base)),
                                  (os.path.realpath(path), os.path.realpath(base))):
-        relative = os.path.relpath(candidate, reference)
-        if relative != os.pardir and not relative.startswith(os.pardir + os.sep):
+        relative = _platform.relpath(candidate, reference)
+        if not os.path.isabs(relative) and relative != os.pardir and not relative.startswith(os.pardir + os.sep):
             return relative.replace(os.sep, "/")
     return path.replace(os.sep, "/")
 

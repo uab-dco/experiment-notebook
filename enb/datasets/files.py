@@ -22,7 +22,7 @@ import hashlib
 import time
 
 import enb
-from enb import tables
+from enb import _platform, tables
 from enb.tables import get_canonical_path
 
 if TYPE_CHECKING:
@@ -43,7 +43,7 @@ HASH_ALGORITHM = "sha256"
 def _is_inside_dir(path: str, base: str) -> bool:
     """True if path is base itself or is inside it (the prefix must end at a directory boundary,
     e.g., /x/orig2/f is not inside /x/orig)."""
-    base = base.rstrip(os.sep)
+    path, base = _platform.native(path), _platform.native(base).rstrip(os.sep)
     return path == base or path.startswith(base + os.sep)
 
 
@@ -61,7 +61,7 @@ def _replace_base_dir(path: str, old_base: str, new_base: str) -> str:
     and only the leading occurrence). Otherwise path is returned unchanged."""
     if not _is_inside_dir(path, old_base):
         return path
-    return new_base.rstrip(os.sep) + path[len(old_base.rstrip(os.sep)):]
+    return new_base.rstrip(os.sep) + _platform.native(path)[len(old_base.rstrip(os.sep)):]
 
 
 class FilePropertiesTable(tables.Table):

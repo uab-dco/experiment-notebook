@@ -39,6 +39,7 @@ import re
 from typing import TYPE_CHECKING
 
 from enb import _report_keys as keys
+from enb import _platform
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -186,7 +187,7 @@ def problems(folder: str, plots: Sequence[Mapping[str, Any]]) -> list[tuple[str,
     plots they choose should have and do not exist yet."""
     lines = []
     for found in find_references(folder):
-        where = f"{os.path.relpath(found.path)}:{found.line}"
+        where = f"{_platform.relpath(found.path)}:{found.line}"
         try:
             chosen = keys.resolve(found.reference, plots, allow_empty=True)
         except keys.ReferenceError as error:
@@ -333,7 +334,7 @@ def latex_text(plots: Sequence[Mapping[str, Any]], references: Sequence[str], pr
                 for entry in entries:
                     path = entry[field]
                     if os.path.isfile(path):
-                        relative = os.path.relpath(path, project_root).replace(os.sep, "/")
+                        relative = _platform.relpath(path, project_root).replace(os.sep, "/")
                         # The label: that of the plot, plus the variant when the plot has several figures (or tables)
                         label = plot["key"].replace(":", "-") + (f"-{entry['id']}" if entry.get("id") else "")
                         items.append(r"\enb@item{%s}{%s}{%s}" % (latex_path(path_of(relative) if path_of else relative),
@@ -397,7 +398,7 @@ def _sync_files(root: str, files: Mapping[str, str]) -> None:
     for current, folders, names in os.walk(root, topdown=False):
         for name in names:
             path = os.path.join(current, name)
-            if os.path.relpath(path, root).replace(os.sep, "/") not in files:
+            if _platform.relpath(path, root).replace(os.sep, "/") not in files:
                 os.remove(path)
         if current != root and not os.listdir(current):
             os.rmdir(current)
@@ -438,12 +439,12 @@ def resolve_markdown(text: str, plots: Sequence[Mapping[str, Any]], project_root
             return None
         path = None
         if html:
-            relative = os.path.relpath(entry["pdf"], project_root).replace(os.sep, "/")
+            relative = _platform.relpath(entry["pdf"], project_root).replace(os.sep, "/")
             path = svg_of(entry["pdf"], os.path.join(base, IMAGES_FOLDER),
                           name=os.path.splitext(safe_path(relative))[0].replace("/", "__"))
             if path and images is not None:
                 images.append(path)
-        return markdown_url(os.path.relpath(path or entry["pdf"], base).replace(os.sep, "/"))
+        return markdown_url(_platform.relpath(path or entry["pdf"], base).replace(os.sep, "/"))
 
     def figures(reference: str, mode: str, caption: str | None) -> str:
         blocks = []
@@ -469,7 +470,7 @@ def resolve_markdown(text: str, plots: Sequence[Mapping[str, Any]], project_root
                     if html:
                         blocks.append(f"<!-- table {plot['key']}: the tables of the analysis are LaTeX, not shown in HTML -->")
                     else:
-                        path = os.path.relpath(entry["tex"], run_folder or base).replace(os.sep, "/")
+                        path = _platform.relpath(entry["tex"], run_folder or base).replace(os.sep, "/")
                         # Made smaller only if it is wider than the line; a float only if the user gives a caption
                         before = PATH_MACROS + "\n" if needs_path_macros(path) else ""
                         body = (f"\\sbox0{{\\input{{{latex_path(path)}}}}}"
@@ -516,7 +517,7 @@ def write_markdown(folder: str, plots: Sequence[Mapping[str, Any]], project_root
         if not path.endswith(MARKDOWN_EXTENSIONS):
             continue
         os.makedirs(base, exist_ok=True)
-        name = os.path.relpath(path, folder).replace(os.sep, "__")
+        name = _platform.relpath(path, folder).replace(os.sep, "__")
         for html, target in ((False, os.path.join(base, name)),
                              (True, os.path.join(base, os.path.splitext(name)[0] + ".html.md"))):
             text = resolve_markdown(_read(path), plots, project_root, base, overview, datasets, html, images=images,

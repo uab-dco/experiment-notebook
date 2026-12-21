@@ -37,7 +37,7 @@ import tempfile
 import traceback
 
 import enb
-from enb import _docs_image, _report_keys, _report_kits, _report_refs
+from enb import _docs_image, _platform, _report_keys, _report_kits, _report_refs
 from enb.config import options
 
 if TYPE_CHECKING:
@@ -151,7 +151,7 @@ class ReportContext:
 
     def relpath(self, path: str) -> str:
         """`path` relative to the output folder of the report (with `/`, also on Windows)."""
-        return os.path.relpath(path, self.output_folder).replace(os.sep, "/")
+        return _platform.relpath(path, self.output_folder).replace(os.sep, "/")
 
     @property
     def datasets(self) -> dict:
@@ -243,7 +243,7 @@ def scan_manifest(project_root: str) -> dict[str, Any]:
                                    (_scan_dirs(project_root, ("output", "analysis"), options.analysis_dir), ".tex", "tables")):
         for base in bases:
             for path in sorted(glob.glob(os.path.join(base, "**", "*" + extension), recursive=True)):
-                folder = os.path.dirname(os.path.relpath(path, base))
+                folder = os.path.dirname(_platform.relpath(path, base))
                 plot = by_folder.setdefault(folder, dict(
                     title=folder or "Plots", analyzer=None, columns="", group_by=None, folder=folder or None,
                     figures=[], tables=[]))
@@ -396,7 +396,7 @@ def compile_tex(folder: str, tex_name: str, project_root: str | None = None, too
     tool = "latexmk" if tools == "container" or (tools == "auto" and host_tool is None) else (host_tool or "latexmk")
     if tools == "host" and host_tool is None or tools == "auto" and host_tool is None and _docs_image.find_engine() is None:
         return None, (f"LaTeX (latexmk or pdflatex) is not installed: compile with "
-                      f"`cd {os.path.relpath(folder)} && latexmk -pdf {tex_name}`, or install podman to build in a container")
+                      f"`cd {_platform.relpath(folder)} && latexmk -pdf {tex_name}`, or install podman to build in a container")
     commands = ([["latexmk", "-pdf", "-interaction=nonstopmode", "-halt-on-error", tex_name]] if tool == "latexmk"
                 else [["pdflatex", "-interaction=nonstopmode", "-halt-on-error", tex_name]] * 2)
     try:
@@ -404,7 +404,7 @@ def compile_tex(folder: str, tex_name: str, project_root: str | None = None, too
             result = run_tool(command, folder, project_root, tools)
             if result.returncode != 0:
                 errors = [line for line in result.stdout.splitlines() if line.startswith("!") or "Error" in line]
-                return None, (f"{tool} failed on {tex_name} (see {os.path.join(os.path.relpath(folder), stem + '.log')}): "
+                return None, (f"{tool} failed on {tex_name} (see {os.path.join(_platform.relpath(folder), stem + '.log')}): "
                               + "; ".join(errors[:3]))
         if tool == "latexmk":
             run_tool(["latexmk", "-c", tex_name], folder, project_root, tools)
@@ -417,8 +417,8 @@ def compile_tex(folder: str, tex_name: str, project_root: str | None = None, too
         except OSError:
             pass
     if not os.path.isfile(pdf):
-        return None, f"{tool} ended without errors on {tex_name} but wrote no {os.path.relpath(pdf)}"
-    return pdf, f"{tool} built {os.path.relpath(pdf)}"
+        return None, f"{tool} ended without errors on {tex_name} but wrote no {_platform.relpath(pdf)}"
+    return pdf, f"{tool} built {_platform.relpath(pdf)}"
 
 
 def build_markdown(folder: str, settings: dict, project_root: str, tools: str = "auto") -> tuple[list[str], list[str]]:
@@ -444,7 +444,7 @@ def build_markdown(folder: str, settings: dict, project_root: str, tools: str = 
         target = os.path.join(folder, f"{stem}.{extension}")
         if result.returncode == 0 and os.path.isfile(target):
             built.append(target)
-            messages.append(f"pandoc built {os.path.relpath(target)}")
+            messages.append(f"pandoc built {_platform.relpath(target)}")
         else:
             messages.append(f"{extension}: {command[0]} failed: " + "; ".join(result.stdout.strip().splitlines()[-3:]))
     return built, messages
@@ -561,7 +561,7 @@ def check_reports(project_root: str, manifest: Mapping[str, Any], names: Iterabl
     for name in names:
         folder = os.path.join(report_root(project_root), name)
         if not os.path.isdir(folder):
-            lines.append(f"{name}: ERROR there is no report {name!r}: there is no folder {os.path.relpath(folder)} "
+            lines.append(f"{name}: ERROR there is no report {name!r}: there is no folder {_platform.relpath(folder)} "
                          f"(reports: {', '.join(available_reports(project_root)) or 'none'})")
             ok = False
             continue
@@ -586,7 +586,7 @@ def _build_one(name: str, project_root: str, manifest: Mapping[str, Any], compil
     context = ReportContext(manifest, project_root, name, folder)
     if not os.path.isdir(folder):
         result.status = "failed"
-        result.messages.append(f"there is no report {name!r}: there is no folder {os.path.relpath(folder)} (create one with "
+        result.messages.append(f"there is no report {name!r}: there is no folder {_platform.relpath(folder)} (create one with "
                                f"`enb report new <kit> {name}`; reports: {', '.join(available_reports(project_root)) or 'none'})")
         return result
     if not _write_generated(folder, context, result):
@@ -594,10 +594,10 @@ def _build_one(name: str, project_root: str, manifest: Mapping[str, Any], compil
     if os.path.isfile(build_py):
         try:
             _run_build_py(build_py, context)
-            result.messages.append(f"ran {os.path.relpath(build_py)}")
+            result.messages.append(f"ran {_platform.relpath(build_py)}")
         except Exception as error:  # pylint: disable=broad-except
             result.status = "failed"
-            result.messages.append(f"{os.path.relpath(build_py)} failed: {error!r}\n" + traceback.format_exc())
+            result.messages.append(f"{_platform.relpath(build_py)} failed: {error!r}\n" + traceback.format_exc())
             return result
     settings = _report_kits.read_report_ini(folder)
     if compile_pdf and settings and settings.get("main"):
@@ -629,7 +629,7 @@ def _build_from_settings(folder: str, settings: dict, project_root: str, tools: 
         pdfs = sorted(glob.glob(os.path.join(folder, settings.get("output", "*.pdf"))))
         if done.returncode == 0 and pdfs:
             result.pdfs += pdfs
-            result.messages.append(f"{settings['build']} built {', '.join(os.path.relpath(p) for p in pdfs)}")
+            result.messages.append(f"{settings['build']} built {', '.join(_platform.relpath(p) for p in pdfs)}")
         else:
             result.status = "failed"
             result.messages.append(f"{settings['build']} failed: " + "; ".join(done.stdout.strip().splitlines()[-3:]))
@@ -720,7 +720,7 @@ def inputs_digest(name: str, project_root: str, manifest: Mapping[str, Any]) -> 
             if entry.startswith(".") or entry.endswith(_OUTPUT_SUFFIXES) or (
                     entry.endswith(".pdf") and entry[:-4] in stems):
                 continue
-            _file_digest(digest, os.path.join(base, entry), os.path.relpath(os.path.join(base, entry), folder))
+            _file_digest(digest, os.path.join(base, entry), _platform.relpath(os.path.join(base, entry), folder))
     plots = list(manifest.get("plots") or [])
     everything = os.path.isfile(os.path.join(folder, "build.py"))
     if not everything:
@@ -760,7 +760,7 @@ def _write_built_state(folder: str, digest: str, seconds: float, pdfs: Iterable[
     try:
         with open(os.path.join(folder, BUILT_STATE_FILE), "w", encoding="utf-8") as file:
             json.dump(dict(status=status, digest=digest, seconds=round(seconds, 2),
-                           pdfs=[os.path.relpath(p, folder) for p in pdfs]), file)
+                           pdfs=[_platform.relpath(p, folder) for p in pdfs]), file)
     except OSError:
         pass
 

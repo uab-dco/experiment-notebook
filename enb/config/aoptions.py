@@ -107,7 +107,7 @@ class OptionsBase(_singleton_cli.SingletonCLI):
         """
         value = os.path.expanduser(str(value))
         if value and value[0] == os.sep and not is_enb_cli:
-            value = os.path.relpath(value, resolve_project_root(self.project_root))
+            value = _platform.relpath(value, resolve_project_root(self.project_root))
         return value
 
     def __str__(self) -> str:
