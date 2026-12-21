@@ -148,8 +148,9 @@ Kits: start from a styled template
 A *kit* is a template folder with a ``kit.ini`` (``kind`` report, slides or paper; ``format`` latex or markdown; the file to
 build, or the pandoc commands, or the ``build`` command of a template that has its own build system). The kits of enb are
 generic and carry no logo and **no mention of enb** in the documents that they produce: ``report-latex``, ``report-md``,
-``slides-beamer``, ``slides-md`` and the paper kits ``paper-ieee``, ``paper-ieee-conf``, ``paper-acm`` and
-``paper-elsevier``. Everything that gives a document its look is in the ``style/`` folder of the kit, which is copied into
+``slides-beamer``, ``slides-md`` and the paper kits ``paper-ieee``, ``paper-ieee-conf``, ``paper-acm``,
+``paper-elsevier`` and ``paper-arxiv`` (a preprint for arXiv, which has no official template, on the community
+``arxiv.sty``, MIT license). Everything that gives a document its look is in the ``style/`` folder of the kit, which is copied into
 ``report/<name>/style/`` (the title block and authors, the class or theme, templates, logos): the document files
 (``main.tex``, ``slides.tex``, ``report.md``) keep only your text, and to restyle you edit or add files in ``style/``. ``enb report new /path/to/folder <name>`` uses any template folder as a kit; the next section keeps your own kits always at hand. ``report/<name>/report.ini`` remembers which kit it came from and
 how to build it.
