@@ -51,7 +51,7 @@ def _get_cli_parser() -> enb._cli.cli_help.HelpArgumentParser:
         prog="enb",
         description="Command line of the experiment notebook (enb) framework: run experiments in containers, "
                     "manage plugins and inspect persisted results. See "
-                    "https://github.com/miguelinux314/experiment-notebook for the full documentation.")
+                    "https://github.com/uab-dco/experiment-notebook for the full documentation.")
     cli_parser.enb_is_main = True
     cli_parser.enb_category_order = ["Experiments", "Data and plugins", "Help"]
     cli_parser.enb_command_order = ["init", "run", "check", "report", "touch", "clean"]

@@ -8,4 +8,4 @@ Default `enb` project structure:
   so that a run only computes what is missing), and the plots of each script, with the tables behind them, in
   `output/<script name>/`.
 
-Please visit https://miguelinux314.github.io/experiment-notebook `enb`.
+Please visit https://uab-dco.github.io/experiment-notebook `enb`.

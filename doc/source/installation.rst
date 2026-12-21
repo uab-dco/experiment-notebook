@@ -152,14 +152,14 @@ To get the latest version of enb, you can clone `enb` with
 
 .. code-block:: bash
 
-    git clone https://github.com/miguelinux314/experiment-notebook.git
+    git clone https://github.com/uab-dco/experiment-notebook.git
     cd experiment-notebook.git
 
 You can access the development version with
 
 .. code-block:: bash
 
-    git clone https://github.com/miguelinux314/experiment-notebook.git
+    git clone https://github.com/uab-dco/experiment-notebook.git
     cd experiment-notebook.git
     git checkout dev
 
@@ -167,14 +167,14 @@ You can access the development version with
 
     .. code-block:: bash
 
-    	git clone --depth=1 -b dev https://github.com/miguelinux314/experiment-notebook.git
+    	git clone --depth=1 -b dev https://github.com/uab-dco/experiment-notebook.git
 
 You can install a symbolic link to your local copy of the code (for whichever
 branch is checked out) with
 
 .. code-block:: bash
 
-    git clone https://github.com/miguelinux314/experiment-notebook.git
+    git clone https://github.com/uab-dco/experiment-notebook.git
     cd experiment-notebook.git
     pip install -e .
 
@@ -184,7 +184,7 @@ To update your repository, simply go into your `experiment-notebook.git` folder 
 
     git pull
 
-Feel free to `submit pull_requests <https://github.com/miguelinux314/experiment-notebook/pulls>`_
+Feel free to `submit pull_requests <https://github.com/uab-dco/experiment-notebook/pulls>`_
 for your desired contributions.
 
 .. warning::

@@ -124,7 +124,7 @@ html_context = {
 }
 
 rst_prolog = """
-:github_url: https://github.com/miguelinux314/experiment-notebook
+:github_url: https://github.com/uab-dco/experiment-notebook
 """
 
 html_logo = "img/enb_logo_small.png"

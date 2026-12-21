@@ -9,7 +9,7 @@ class NDZIPPlugin(enb.plugins.PluginMake):
     contrib_authors = ["Fabian Knorr"]
     contrib_reference_urls = ["https://github.com/fknorr/ndzip"]
     contrib_download_url_name = [
-        ("https://github.com/miguelinux314/experiment-notebook/blob/dev/contrib/ndzip-master-enb.zip?raw=true",
+        ("https://github.com/uab-dco/experiment-notebook/blob/dev/contrib/ndzip-master-enb.zip?raw=true",
          "ndzip-master-enb.zip")]
     extra_requirements_message = textwrap.dedent("""
     The following system packages should be installed for this plugin to be able to compile:

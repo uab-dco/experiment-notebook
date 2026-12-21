@@ -5,7 +5,7 @@ description: Write, run and check experiments with enb (Experiment NoteBook), th
 
 <!--
 enb skill file, installed with `enb install agent-skill <dir>` or downloaded from the enb manual
-(https://miguelinux314.github.io/experiment-notebook/agents.html).
+(https://uab-dco.github.io/experiment-notebook/agents.html).
 For Claude Code, save it as `.claude/skills/enb/SKILL.md` in the project (or in `~/.claude/skills/enb/SKILL.md`
 for every project). Other agents can read it as a plain instructions file.
 -->
@@ -216,4 +216,4 @@ of the same style (from `-v`).
   `enb.Analysis` of it: give the table `dataset=` instead.
 - One analysis over several experiments: build a DataFrame with pandas and use `enb.Analysis(df=...)`.
 
-More: https://miguelinux314.github.io/experiment-notebook/agents.html and the manual's Walkthrough.
+More: https://uab-dco.github.io/experiment-notebook/agents.html and the manual's Walkthrough.

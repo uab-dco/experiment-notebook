@@ -41,7 +41,7 @@ Some of the main features of ``enb`` are:
   * **Parallel in nature**: you can use all the CPUs / GPUs in your local machine, and even
     distribute the load across a cluster of computers (clusters only supported on Linux and MacOS).
 
-Please visit `the enb github page <https://github.com/miguelinux314/experiment-notebook>`_ for
+Please visit `the enb github page <https://github.com/uab-dco/experiment-notebook>`_ for
 full access to the code.
 
 .. note::

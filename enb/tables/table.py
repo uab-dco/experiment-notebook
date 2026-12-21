@@ -1397,7 +1397,7 @@ class Table(metaclass=MetaTable):
                              f"`dataset_files_extension` attribute set. It is currently "
                              f"{repr(self.dataset_files_extension)}. If empty, all files under "
                              f"the dataset folder should be obtained by default. Please visit "
-                             f"https://miguelinux314.github.io/experiment-notebook/data_curation.html for additional"
+                             f"https://uab-dco.github.io/experiment-notebook/data_curation.html for additional"
                              f"information")
             raise ValueError(f"No target indices could be found at base_dataset_dir={repr(options.base_dataset_dir)}. ")
 

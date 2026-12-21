@@ -9,7 +9,7 @@ class JPEGXLPlugin(enb.plugins.PluginMake):
     contrib_authors = ["See https://gitlab.com/wg1/jpeg-xl/-/blob/main/CONTRIBUTORS"]
     contrib_reference_urls = ["https://gitlab.com/wg1/jpeg-xl.git"]
     contrib_download_url_name = [
-        ("https://github.com/miguelinux314/experiment-notebook/blob/dev/contrib/jpegxl_0.12.0.zip?raw=true",
+        ("https://github.com/uab-dco/experiment-notebook/blob/dev/contrib/jpegxl_0.12.0.zip?raw=true",
          "jpegxl_git.zip")]
     extra_requirements_message = textwrap.dedent("""
             The cmake tool is needed to build this plugin, if not present already. 

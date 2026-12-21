@@ -34,28 +34,28 @@ you can run:
     enb install --list documentation
 
 For example, you can try the distributed (although not really accurate)
-[pi approximation project](https://github.com/miguelinux314/experiment-notebook/blob/dev/enb/plugins/template_montecarlo_pi/montecarlo_pi_experiment.py):
+[pi approximation project](https://github.com/uab-dco/experiment-notebook/blob/dev/enb/plugins/template_montecarlo_pi/montecarlo_pi_experiment.py):
 
     enb install montecarlo-pi ./mp
     ./mp/montecarlo_pi_experiment.py
 
 Or check out the most basic working examples with
-the [basic workflow example](https://github.com/miguelinux314/experiment-notebook/blob/dev/enb/plugins/template_basic_workflow_example/basic_workflow.py)
+the [basic workflow example](https://github.com/uab-dco/experiment-notebook/blob/dev/enb/plugins/template_basic_workflow_example/basic_workflow.py)
 
     enb install basic-workflow ./bw
     ./bw/basic_workflow.py
 
 ## Resources
 
-- A tutorial-like **user manual** is available at https://miguelinux314.github.io/experiment-notebook.
+- A tutorial-like **user manual** is available at https://uab-dco.github.io/experiment-notebook.
 
 - You can browse
-  the [detailed installation instructions](https://miguelinux314.github.io/experiment-notebook/installation.html).
+  the [detailed installation instructions](https://uab-dco.github.io/experiment-notebook/installation.html).
 
-- A [gallery of plots](https://miguelinux314.github.io/experiment-notebook/analyzing_data.html)
+- A [gallery of plots](https://uab-dco.github.io/experiment-notebook/analyzing_data.html)
   produced (semi-)automatically produced from enb experiment results and from external CSV files is also available.
 
-- Please refer to the [changelog](https://github.com/miguelinux314/experiment-notebook/blob/master/CHANGELOG.md)
+- Please refer to the [changelog](https://github.com/uab-dco/experiment-notebook/blob/master/CHANGELOG.md)
   for the main differences between consecutive `enb` versions.
 
 

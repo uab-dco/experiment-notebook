@@ -608,7 +608,7 @@ class HeadNode:
             raise RuntimeError(
                 "The ray module is not present or is not available. "
                 "Please see "
-                "https://miguelinux314.github.io/experiment-notebook/cluster_setup.html "
+                "https://uab-dco.github.io/experiment-notebook/cluster_setup.html "
                 "for information about how to configure it.")
 
         assert ray_port == int(ray_port), ray_port

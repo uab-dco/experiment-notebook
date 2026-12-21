@@ -8,7 +8,7 @@ class FLIFPlugin(enb.plugins.PluginMake):
     contrib_authors = ["The FLIF community"]
     contrib_reference_urls = ["https://flif.info"]
     contrib_download_url_name = [
-        ("https://github.com/miguelinux314/experiment-notebook/blob/dev/contrib/flif_0.3_2017.zip?raw=true",
+        ("https://github.com/uab-dco/experiment-notebook/blob/dev/contrib/flif_0.3_2017.zip?raw=true",
          "flif_0.3_2017.zip")]
     extra_requirements_message = """
     Additional packages are needed for this plugin. These need to be installed via pip, pacman, or 

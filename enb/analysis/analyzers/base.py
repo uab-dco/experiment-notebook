@@ -2,7 +2,7 @@
 """Automatic analysis and report of pandas :class:`pandas.DataFrames` (e.g.,
 produced by :class:`enb.experiments.Experiment` instances) using pyplot.
 
-See https://miguelinux314.github.io/experiment-notebook/analyzing_data.html
+See https://uab-dco.github.io/experiment-notebook/analyzing_data.html
 for detailed help.
 """
 

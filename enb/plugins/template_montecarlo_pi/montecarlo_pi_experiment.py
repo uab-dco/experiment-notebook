@@ -41,7 +41,7 @@ if __name__ == '__main__':
                   "You can run on a cluster with `enb run <stage> --ssh_csv enb_cluster.csv`, "
                   "or by creating an '*.ini' file with\n"
                   "[enb.config.options]\nssh_cluster_csv_path = enb_cluster.csv\n"
-                  "Please see https://miguelinux314.github.io/experiment-notebook/cluster_setup.html "
+                  "Please see https://uab-dco.github.io/experiment-notebook/cluster_setup.html "
                   "for more details.")
     else:
         print(f"Using cluster configuration file at {enb.config.options.ssh_cluster_csv_path}")

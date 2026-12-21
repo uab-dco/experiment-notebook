@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Experiment notebook (enb) library.
 
-Please see https://github.com/miguelinux314/experiment-notebook
+Please see https://github.com/uab-dco/experiment-notebook
 for further information.
 """
 __author__ = "Miguel Hernández-Cabronero"
