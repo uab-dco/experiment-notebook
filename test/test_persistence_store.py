@@ -387,7 +387,7 @@ class TestLock(StoreTestCase):
                 "try:\n"
                 "    s.commit(['a'], appends=pd.DataFrame({'a': [2]}, index=pd.Index(['y'], name='k')))\n"
                 "except ps.StoreLockedError as ex:\n"
-                "    print('LOCKED', ex)\n"
+                "    sys.stdout.write(f'LOCKED {ex}')\n"  # not print: enb wraps what it prints
                 "    sys.exit(3)\n")
         env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
         result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, check=False)

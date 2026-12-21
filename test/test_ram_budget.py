@@ -487,6 +487,10 @@ class TestFirstRows(unittest.TestCase):
         self.assertEqual(1.0, model.typical_ratio("k", 100 * GB))
 
 
+# macOS keeps in the resident size of a process much of what it frees, and reuses it
+freed_memory_leaves = unittest.skipIf(sys.platform == "darwin", "freed memory stays in the resident size on macOS")
+
+
 class TestMeasuringRows(unittest.TestCase):
     """What a worker measures for each row (in this process here)."""
 
@@ -526,6 +530,7 @@ class TestMeasuringRows(unittest.TestCase):
 
         return enb.tables._ram_budget.run_measured(row).attrs
 
+    @freed_memory_leaves
     def test_what_the_worker_already_held_is_not_part_of_the_next_rows(self):
         kept = []
 
@@ -547,6 +552,7 @@ class TestMeasuringRows(unittest.TestCase):
 
         self.assertLess(self.attributes(releases)[enb.tables._ram_budget.RETAINED_ATTRIBUTE], -200 * MB)
 
+    @freed_memory_leaves
     def test_the_typical_ram_of_a_row_is_its_average(self):
         def short_peak():
             time.sleep(0.5)

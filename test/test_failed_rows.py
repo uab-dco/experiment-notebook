@@ -5,6 +5,7 @@ those lost with the machine or process computing them (they are computed again).
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/12/13"
 
+import errno
 import os
 import subprocess
 import sys
@@ -285,7 +286,7 @@ class TestLoss(unittest.TestCase):
             for error, lost in ((errors.NodeDiedError(), True), (errors.WorkerCrashedError(), True),
                                 (errors.TaskCancelledError(), False), (ValueError("x"), False),
                                 (errors.RayTaskError(ValueError("x")), False),
-                                (errors.RayTaskError(OSError(107, "Transport endpoint is not connected")), True)):
+                                (errors.RayTaskError(OSError(errno.ENOTCONN, "Transport endpoint is not connected")), True)):
                 self.assertEqual(lost, enb.parallel.is_lost_error(error), error)
         self.assertTrue(enb.parallel.is_lost_error(enb.parallel.WorkerLostError()))
 

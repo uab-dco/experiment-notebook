@@ -3,6 +3,7 @@
 
 # Current development version v2.0.0-dev
 
+- **Fix (macOS):** the settings showed `/var`, `/tmp` and `/home` folders under `/private` or `/System/Volumes/Data`, where the names of other users were not hidden
 - **Fix (Windows):** tables computed as the script ends (no `get_df()`) failed with `NameError`: the processes of the pool did not get the imports of the script
 - **Fix (Windows):** the processes that compute the rows get the options of the script, also those changed while it runs (they start by importing it again, so they only had those of the command line and `.ini` files)
 - **Fix (Windows):** the stage of the native C and Rust templates keeps what runs the experiment under `if __name__ == "__main__":`, as Windows needs

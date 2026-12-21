@@ -33,7 +33,7 @@ SLOW_TABLE_SCRIPT = textwrap.dedent('''
         @tables.column_function("value", label="value")
         def set_value(self, index, row):
             if {use_tcall!r}:
-                get_status_output_time(f"sleep 120 # {{MARKER}}")
+                get_status_output_time(f"sleep 120; : {{MARKER}}")  # two commands: the shell (with the marker) stays
             else:
                 time.sleep({row_seconds!r})
             with open(os.path.join(WORK_DIR, "calls.txt"), "a") as f:

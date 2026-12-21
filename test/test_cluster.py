@@ -3,6 +3,7 @@
 No ssh, sshfs or container engine is needed: the processes are replaced by a recorder.
 """
 import os
+import socket
 import tempfile
 import unittest
 from unittest import mock
@@ -155,9 +156,9 @@ class TestOneFileForEveryNode(unittest.TestCase):
 
     def test_local_addresses_come_from_the_network_interfaces(self):
         import psutil
-        fake = {"lo": [mock.Mock(family=2, address="127.0.0.1")],
-                "eth-b": [mock.Mock(family=2, address="10.0.0.1"), mock.Mock(family=17, address="aa:bb"),
-                           mock.Mock(family=10, address="fe80::1%eth-b")]}
+        fake = {"lo": [mock.Mock(family=socket.AF_INET, address="127.0.0.1")],
+                "eth-b": [mock.Mock(family=socket.AF_INET, address="10.0.0.1"), mock.Mock(family=-1, address="aa:bb"),
+                           mock.Mock(family=socket.AF_INET6, address="fe80::1%eth-b")]}
         with mock.patch.object(psutil, "net_if_addrs", return_value=fake):
             found = enb.parallel._cluster.local_addresses()
         self.assertEqual({"127.0.0.1", "10.0.0.1", "fe80::1"}, found)

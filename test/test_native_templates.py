@@ -55,7 +55,7 @@ class NativeTemplateTests:
     """Tests common to the C and the Rust templates (mixed into one TestCase each)."""
     template_name = None
     required_tools = ()
-    library_name = "libenbn.so"
+    library_name = "libenbn.dylib" if sys.platform == "darwin" else "libenbn.so"
 
     @classmethod
     def setUpClass(cls):

@@ -71,6 +71,17 @@ def native(path: str) -> str:
     return path.replace("/", os.sep) if WINDOWS else path
 
 
+def familiar_path(real_path: str) -> str:
+    """`real_path` (see os.path.realpath) as the users know it: macOS keeps folders such as /var, /tmp and /home
+    elsewhere and links them, and the link is returned."""
+    if MACOS:
+        for prefix in ("/private", "/System/Volumes/Data"):
+            short = real_path.removeprefix(prefix)
+            if short != real_path and os.path.realpath(short) == real_path:
+                return short
+    return real_path
+
+
 class _NoSwap:
     total = used = free = sin = sout = 0
     percent = 0.0

@@ -132,6 +132,7 @@ class TestSets(unittest.TestCase):
 
         for method_name in ("get_df", "fill"):
             with tempfile.TemporaryDirectory() as tmp_dir:
+                tmp_dir = os.path.realpath(tmp_dir)  # the version table resolves links (e.g., /var on macOS)
                 original_dir = os.path.join(tmp_dir, "original")
                 os.makedirs(os.path.join(original_dir, "corpus"))
                 for i in range(5):

@@ -41,6 +41,8 @@ def setUpModule():
     """The container definitions go to the user configuration dir: use a temporary one, here and in the
     `enb` processes started by these tests."""
     global _CONFIG_HOME
+    # The enb processes see the real path of their folder, also where the temporary one is a link (macOS)
+    tempfile.tempdir = os.path.realpath(tempfile.gettempdir())
     _CONFIG_HOME = tempfile.mkdtemp(prefix="enb_test_config_")
     os.environ["XDG_CONFIG_HOME"] = _CONFIG_HOME
     # The build contexts (a copy of enb each) of the temporary projects of the tests go to a temporary cache too
@@ -53,6 +55,11 @@ def setUpModule():
 def tearDownModule():
     import shutil
     shutil.rmtree(_CONFIG_HOME, ignore_errors=True)
+    tempfile.tempdir = None
+
+
+# `enb run` asks the Linux of the host for its memory, and the tests of the container need a POSIX shell
+linux_only = unittest.skipUnless(sys.platform.startswith("linux"), "reads /proc/meminfo, or uses glibc: Linux only")
 
 
 def plain(text):
@@ -149,6 +156,7 @@ class TestFirstRun(unittest.TestCase):
             self.assertFalse(enb._cli.project.remove_replaced_image("podman", None, "enb-run-x"))
             self.assertFalse(any(c[1] == "rmi" for c in calls))
 
+    @linux_only
     def test_the_swap_of_the_host_is_read(self):
         with open("/proc/meminfo") as meminfo:
             expected = [int(l.split()[1]) * 1024 for l in meminfo if l.startswith("SwapTotal:")][0]
@@ -189,6 +197,7 @@ class TestFirstRun(unittest.TestCase):
             self.assertIn("--oom-score-adj=100", text)
             self.assertNotIn("--oom-score-adj=1000", text)
 
+    @linux_only
     def test_release_free_memory(self):
         import enb
         self.assertTrue(enb._misc.release_free_memory(force=True))
@@ -551,6 +560,7 @@ class TestRun(unittest.TestCase):
             self.assertFalse([a for a in enb._cli.project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman")[1]
                               if a.startswith("TERM=")])
 
+    @linux_only
     def test_run_command_shm_size_default_and_opts(self):
         ram = enb._cli.project.host_ram_bytes()
         self.assertGreater(ram, 0)
@@ -781,6 +791,7 @@ class TestRun(unittest.TestCase):
         self.assertEqual(split(["--a", "3", "-v"])[3], ["--a", "3", "-v"])
         self.assertEqual(split(["--a", "1", "--", "2.0"])[3], ["--a", "1", "--", "2.0"])
 
+    @linux_only
     def test_dry_run_shows_shm_size_and_opts(self):
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "s0_a.py"), "w").close()
