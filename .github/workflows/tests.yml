@@ -40,6 +40,8 @@ jobs:
   full:
     name: full, ${{ matrix.os }}, python ${{ matrix.python }}
     needs: core
+    # Also if a core job fails or gets no machine: each system tells what it can
+    if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
