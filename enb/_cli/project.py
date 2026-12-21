@@ -39,6 +39,7 @@ import enb
 import enb.parallel._cluster
 import enb.tables._ram_cache
 from enb._cli import _runbox
+from enb._console import hosted
 from enb._console.plan import REPORTS_FOLLOW_VARIABLE, plan_variables, stage_label, stage_title, timing_variables
 
 if TYPE_CHECKING:
@@ -1590,13 +1591,19 @@ def run_project(selector: str | None = None, project_dir: str = ".", engine: str
     commands = run_commands(project_dir, stages, found_engine or engine or "podman", script_args, engine_opts,
                             symlink_depth=symlink_depth, mounts=mounts, extra_args=extra_args, no_cluster=no_cluster)
     stage_names = [name for _, name in stages]
+    # One screen for the whole run: taken before the first stage and given back when everything ended
+    screen = None
+    if not dry_run and hosted.HostScreen.wanted():
+        screen = hosted.HostScreen(os.path.join(project_dir, ".enb"))
     box = _runbox.RunBox(", ".join(name.removesuffix(".py") for name in stage_names),
-                         _runbox.node_data(remote_cluster))
+                         _runbox.node_data(remote_cluster), hosted=screen is not None)
     if dry_run:
         box.shown = False
         for note in run_notes:
             enb.logger.verbose(f"enb run: {note}")
     else:
+        if screen is not None and not screen.enter():
+            screen, box.hosted = None, False
         box.start()
         for note in run_notes:
             box.say(note)
@@ -1634,9 +1641,14 @@ def run_project(selector: str | None = None, project_dir: str = ".", engine: str
                 box.finish()  # from here on the stage writes to the terminal
                 # The stage learns how long the previous ones took, and when it started
                 started = time.time()
-                command = [*command[:2], *timing_variables(stage_times, started, run_started), *command[2:]]
+                command = [*command[:2], *timing_variables(stage_times, started, run_started),
+                           *(["-e", f"{hosted.VARIABLE}=/work/.enb/{hosted.TRANSCRIPT_NAME}"] if screen else []),
+                           *command[2:]]
                 if remote_cluster is None or stage_names[index - 1] in no_cluster:
-                    status = subprocess.call(command, cwd=project_dir)
+                    if screen is None or hosted.imports_enb(os.path.join(project_dir, stages[index - 1][1])):
+                        status = subprocess.call(command, cwd=project_dir)
+                    else:
+                        status = screen.run(command, project_dir)
                 else:
                     status = _call_with_cluster(command, project_dir, remote_cluster)
                 stage_times[stages[index - 1][1]] = time.time() - started
@@ -1648,13 +1660,15 @@ def run_project(selector: str | None = None, project_dir: str = ".", engine: str
                     enb.logger.error(FIRST_RUN_MESSAGE.format(run=project_run_dir(project_dir),
                                                               deps=DEPENDENCIES_FILE_NAME, cont=CONTAINER_FILE_NAME))
                 return status
+        if not dry_run:
+            enb.logger.debug(f"enb run: finished ({', '.join(stage_names)})")
+            if enb.config.options.run_reports and not build_run_reports(project_dir, stages, stage_times, screen):
+                return 1
+        return 0
     finally:
         box.finish()
-    if not dry_run:
-        enb.logger.debug(f"enb run: finished ({', '.join(stage_names)})")
-        if enb.config.options.run_reports and not build_run_reports(project_dir, stages, stage_times):
-            return 1
-    return 0
+        if screen is not None:
+            screen.leave()
 
 
 def _manifest_from_stages(project_dir: str, stages: Sequence[tuple[Any, str]]) -> dict[str, Any] | None:
@@ -1684,7 +1698,8 @@ def _manifest_from_stages(project_dir: str, stages: Sequence[tuple[Any, str]]) -
     return merged  # (the stages saw the project as /work: neither its name nor its root is theirs)
 
 
-def build_run_reports(project_dir: str, stages: Sequence[tuple[Any, str]], stage_times: Mapping[str, float]) -> bool:
+def build_run_reports(project_dir: str, stages: Sequence[tuple[Any, str]], stage_times: Mapping[str, float],
+                      screen: hosted.HostScreen | None = None) -> bool:
     """Build the reports of the project at the end of `enb run`, in a box of their own: the stages (all done) and, under them,
     a row for each report with a bar and the path of the file that it rendered. The reports that are up to date are only
     shown. Return False if some report failed."""
@@ -1701,12 +1716,18 @@ def build_run_reports(project_dir: str, stages: Sequence[tuple[Any, str]], stage
             enb.logger.verbose(f"enb run: {message}")
     done = [dict(label=stage_label(name) or str(number), state="done", seconds=stage_times.get(name),
                  name=stage_title(name), description=None, fraction=1.0) for number, name in stages]
-    box = _runbox.ReportsBox(project_dir, done, names)
+    box = _runbox.ReportsBox(project_dir, done, names, hosted=screen is not None)
+    if screen is not None:
+        screen.clear()
     box.start()
     try:
         results = enb.reports.build_reports(project_dir, manifest, names, on_event=box.event)
     finally:
         box.finish()
+        if screen is not None:
+            screen.leave()  # the box stays in the terminal, after the log of the stages
+            if box.shown:
+                box.write()
     for result in results:
         if not box.shown:  # the box that says it is shown from -v
             enb.logger.message(f"enb run: report {result.name}: " + (", ".join(os.path.relpath(p, project_dir) for p in result.pdfs)

@@ -181,6 +181,15 @@ Resources
   is kept. A second Ctrl-C forces the exit. ``enb`` ends with one line (``enb: interrupted (Ctrl-C), stopping.``) and
   status 130, without a traceback. Running again resumes the work.
 
+One screen for the whole run
+++++++++++++++++++++++++++++
+
+In a terminal (with ``-v``), ``enb run`` takes the screen once, before the first stage, and gives it back when all the
+stages and reports are done, or when one fails or you stop the run. Each stage draws its box on that screen. What
+would otherwise stay in the terminal as each stage ends (its log and summary, the output of the stages that do not
+import enb, and messages of ``enb run``) is kept in ``.enb/screen.log`` meanwhile, and printed in order when the screen
+is given back, followed by the box of the reports.
+
 Changing the limits while a stage runs
 ++++++++++++++++++++++++++++++++++++++
 

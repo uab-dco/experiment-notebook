@@ -35,7 +35,7 @@ import rich.table
 import rich.text
 
 import enb
-from enb._console import controls, plan, reporting, terminal
+from enb._console import controls, hosted, plan, reporting, terminal
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -558,8 +558,11 @@ class Screen:
             if self.active:
                 return
             self.active = True
+            own_console = console is None
             self.console = console or rich.console.Console(file=sys.__stdout__, force_terminal=True,
                                                             color_system=terminal.color_system())
+            if own_console and hosted.transcript_path():  # the screen is that of `enb run`: neither taken nor given back
+                self.console.set_alt_screen = lambda enable=True: True
             self._saved = (list(reporting.Reporters.log), sys.stdout, sys.stderr)
             if reporting.Reporters.console_log in reporting.Reporters.log:
                 reporting.Reporters.log.remove(reporting.Reporters.console_log)
@@ -632,6 +635,13 @@ class Screen:
                 sys.stdout, sys.stderr = stdout, stderr
                 reporting.Reporters.log[:] = logs
             console = self.console
+            transcript = hosted.transcript_stream()
+            if transcript is not None:
+                # What is left in the terminal would be drawn over by the next stage: `enb run` writes it at the end.
+                # From here on, what the stage writes goes there too
+                console = rich.console.Console(file=transcript, force_terminal=True, width=self.console.width,
+                                               color_system=terminal.color_system())
+                sys.stdout = sys.stderr = transcript
             for line in self.log_area.visible_lines():
                 console.print(log_row(line, console.width, current_stage_name()))
             self.buffer.lines.clear()

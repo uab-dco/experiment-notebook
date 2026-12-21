@@ -117,6 +117,9 @@ class ConsoleLogReporter(reporting.Reporter):
             console.highlight = message.highlight
         except (AttributeError, ImportError):
             console = None
+        from . import hosted, screen  # pylint: disable=import-outside-toplevel
+        if hosted.transcript_path() and not screen.current().active:
+            console = None  # not the console of the last table: what follows the screen goes to the transcript
         console = console or rich.console.Console(
             file=file, markup=message.markup, highlight=message.highlight,
             force_terminal=True, force_interactive=True, force_jupyter=False)

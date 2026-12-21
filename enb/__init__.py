@@ -176,6 +176,7 @@ from ._console import progress as _progress
 from ._console import startup as _startup
 from ._console import steps as _steps
 from ._console import screen as _screen
+from ._console import hosted as _hosted
 from ._console import estimate as _estimate
 from ._console.steps import step, steps
 
@@ -244,6 +245,7 @@ if not _parallel_ray.is_parallel_process():
     _misc.capture_usr1()
     parallel._interrupt.install_excepthook()
     _stages.install()
+    _hosted.begin_stage()
 
 # Run the setter functions on the default values too, allowing validation and normalization
 config.options.run_setters()

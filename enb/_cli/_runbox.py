@@ -16,6 +16,7 @@ __since__ = "2026/12/17"
 import glob
 import os
 import socket
+import sys
 import threading
 import time
 from typing import TYPE_CHECKING
@@ -92,11 +93,19 @@ def node_data(remote_cluster: enb.parallel._cluster.Cluster | None) -> list[dict
     return machines
 
 
+def _console(hosted: bool) -> rich.console.Console:
+    """The console of the boxes of `enb run`. On its own screen, the standard output goes to the transcript (see
+    :mod:`enb._console.hosted`), so the box is drawn on the output that the process was started with."""
+    return rich.console.Console(file=sys.__stdout__ if hosted else None, color_system=terminal.color_system())
+
+
 class RunBox:
     """The box of `enb run` before the first stage: use :meth:`start`, :meth:`update` as the steps go, and
     :meth:`finish` when the stage starts or something fails (also if the box was not started: it is idempotent)."""
 
-    def __init__(self, title: str, nodes: Iterable[Mapping[str, Any]] = ()) -> None:
+    def __init__(self, title: str, nodes: Iterable[Mapping[str, Any]] = (), hosted: bool = False) -> None:
+        #: True if `enb run` owns the screen: the box is drawn on it and left there, for the stage to draw over it
+        self.hosted = hosted
         self.data = dict(kind="run", title=title, container="checking", nodes=[dict(node) for node in nodes])
         #: False if the verbosity does not ask for the box (the warnings that it would hold are then logged)
         self.shown = enb.logger.is_wanted(enb.logger.level_verbose)
@@ -107,9 +116,10 @@ class RunBox:
         """Start drawing the box in place, if the output is a terminal."""
         if not self.shown or self._live is not None:
             return
-        console = rich.console.Console(color_system=terminal.color_system())
+        console = _console(self.hosted)
         if console.is_terminal:
-            self._live = rich.live.Live(boxes.box(self.data), console=console, auto_refresh=False, transient=True)
+            self._live = rich.live.Live(boxes.box(self.data), console=console, auto_refresh=False,
+                                        transient=not self.hosted)
             self._live.start(refresh=True)
 
     def update(self, container: str | None = None, notes: Mapping[str, str] | None = None,
@@ -156,7 +166,10 @@ class ReportsBox:
     the reports that are up to date are not built). When it ends, the box stays on the screen with the path of each rendered
     file. Use :meth:`start`, :meth:`event` (a function of the build, see :func:`enb.reports.build_reports`) and :meth:`finish`."""
 
-    def __init__(self, project_dir: str, stages: Iterable[Mapping[str, Any]], names: Iterable[str]) -> None:
+    def __init__(self, project_dir: str, stages: Iterable[Mapping[str, Any]], names: Iterable[str],
+                 hosted: bool = False) -> None:
+        #: True if `enb run` owns the screen: the box is drawn on it, and written again once it is given back
+        self.hosted = hosted
         self.project_dir = project_dir
         self.data = dict(kind="startup", title="enb", project_path=project_dir, expanded=True, stages=[dict(s) for s in stages],
                          steps_title="Reports", steps=[dict(kind="step", label=name, detail="waiting", state="planned",
@@ -195,9 +208,9 @@ class ReportsBox:
         """Start drawing in place, if the output is a terminal (the box is kept at the end), and refresh the bars."""
         if not self.shown or self._live is not None:
             return
-        console = rich.console.Console(color_system=terminal.color_system())
+        console = _console(self.hosted)
         if console.is_terminal:
-            self._live = rich.live.Live(boxes.box(self.data), console=console, auto_refresh=False, transient=False)
+            self._live = rich.live.Live(boxes.box(self.data), console=console, auto_refresh=False, transient=self.hosted)
             self._live.start(refresh=True)
             self._ticker = threading.Thread(target=self._tick, daemon=True)
             self._ticker.start()
@@ -229,6 +242,10 @@ class ReportsBox:
                             detail=("up to date: " if state == "up to date" else "FAILED: " if state == "failed" else "")
                             + (where or "; ".join(result.messages[-1:])))
             self._draw()
+
+    def write(self) -> None:
+        """Write the box, as it ended, to the terminal (after `enb run` gave its screen back)."""
+        _console(False).print(boxes.box(self.data))
 
     def finish(self) -> None:
         """Stop drawing; where the box was not drawn in place, print it now."""
