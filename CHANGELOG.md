@@ -3,6 +3,7 @@
 
 # Current development version v2.0.0-dev
 
+- **Fix (Windows):** text files (ini files, tables, records) are read and written as UTF-8, not with the code page of the system, and the output of other programs that is not valid text no longer raises
 - **Fix (Windows):** tables failed as their rows finished (`os.getuid`), and when the performance counters were disabled (swap). What differs between operating systems is now in one place (`enb._platform`), and commands are timed without GNU `time` on Windows and macOS
 - **Fix (terminals):** the Linux console, the old Windows console and outputs that are not UTF-8 get characters that they can show (`ENB_GLYPHS` = full, basic or ascii to choose).
 - **Fix (Python 3.10):** tables computed as the script ends (no `get_df()`) failed when nothing had imported `pandas` support of `pyarrow` before.

@@ -161,7 +161,7 @@ class Template(Installable, metaclass=MetaTemplate):
                         raise ValueError(
                             f"Error installing template {cls.name}: output file {repr(output_path)} already exists "
                             f"and options.force={options.force}. Run with -f to overwrite.")
-                    with open(output_path[:-len(cls.templatable_extension)], "w") as output_file:
+                    with open(output_path[:-len(cls.templatable_extension)], "w", encoding="utf-8") as output_file:
                         output_file.write(templated_file.read())
                     if input_is_executable or output_path.endswith(".py"):
                         os.chmod(output_path[:-len(cls.templatable_extension)],

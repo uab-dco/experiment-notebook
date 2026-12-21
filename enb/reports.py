@@ -298,8 +298,10 @@ def collect_manifest(project_root: str, scripts: Iterable[str] | None = None,
         for number, script in enumerate(scripts):
             path = os.path.join(tmp, f"manifest_{number}.json")
             result = subprocess.run(
-                [sys.executable, script], cwd=project_root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                env=dict(os.environ, **{enb._stages.CHECK_ENV: "1", enb._stages.REPORT_MANIFEST_ENV: path}),
+                [sys.executable, script], cwd=project_root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
+                errors="replace",
+                env=dict(os.environ, PYTHONIOENCODING="utf-8",
+                         **{enb._stages.CHECK_ENV: "1", enb._stages.REPORT_MANIFEST_ENV: path}),
                 check=False)
             if os.path.isfile(path):
                 with open(path, encoding="utf-8") as file:
@@ -376,7 +378,7 @@ def run_tool(argv: list[str], folder: str, project_root: str, tools: str = "auto
     if tools == "host" and not on_host:
         raise ToolsUnavailable(f"{argv[0]} is not installed on this machine")
     if tools == "host" or (tools == "auto" and on_host):
-        return subprocess.run(argv, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=1200,
+        return subprocess.run(argv, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=1200,
                               check=False)
     try:
         return _docs_image.run(argv, project_root, folder)

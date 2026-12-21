@@ -25,11 +25,11 @@ class AbstractColorsTemplate:
 
         # Verify that no clashes exist with currently installed config files
         color_config = configparser.ConfigParser()
-        color_config.read(input_path)
+        color_config.read(input_path, encoding="utf-8")
 
         for ini_path in glob.glob(os.path.join(installation_dir, "*.ini")):
             existing_config = configparser.ConfigParser()
-            existing_config.read(ini_path)
+            existing_config.read(ini_path, encoding="utf-8")
 
             for cat_name, category in color_config.items():
                 if cat_name == "DEFAULT":

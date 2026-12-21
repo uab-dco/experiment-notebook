@@ -22,7 +22,7 @@ class CheckPort(enb.experiments.ExperimentTask):
         """Check whether a given port for a given url in url_file_path is open.
         Return True if and only if a socket could be open to that url:port.
         """
-        with open(url_file_path, "r") as url_file:
+        with open(url_file_path, "r", encoding="utf-8") as url_file:
             url = url_file.readline().strip()
         a_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         location = (url, self.param_dict['port'])
@@ -54,6 +54,6 @@ if __name__ == '__main__':
     # Display a list of observed open ports
     open_port_df = result_df[result_df["port_open"]]
     for url_file_path, url_df in open_port_df.groupby("file_path"):
-        print(f"Found open ports in {open(url_file_path, 'r').read().strip()}:\n - ", end="")
+        print(f"Found open ports in {open(url_file_path, 'r', encoding="utf-8").read().strip()}:\n - ", end="")
         print("\n - ".join(str(d['port']) for d in url_df["param_dict"]))
 

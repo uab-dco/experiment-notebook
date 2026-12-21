@@ -97,7 +97,7 @@ def fits_to_csv(
         iraf.txdump(filtered_phot_file.name,
                     fields="XC,YC,MAG,MERR", expr="yes", header="no", parameters="yes",
                     Stdout=csv_path)
-        with open(csv_path, "r+") as output_file:
+        with open(csv_path, "r+", encoding="utf-8") as output_file:
             rows = output_file.read().replace("  ", ",")
             output_file.seek(0)
             output_file.truncate(0)

@@ -21,7 +21,8 @@ class EnbFullIniTemplate(enb.plugins.Template):
         output_path = os.path.join(installation_dir, "enb.ini")
         if os.path.exists(output_path) and not options.force:
             raise ValueError(f"Output file {output_path} exists. Refusing to overwrite.")
-        with open(full_ini_path, "r") as input_file, open(output_path, "w") as output_file:
+        with open(full_ini_path, "r", encoding="utf-8") as input_file, \
+                open(output_path, "w", encoding="utf-8") as output_file:
             output_file.write(
                 f"# Project created {datetime.datetime.now()}.\n"
                 f"# Complete enb.ini. Default option values can be changed by uncommenting them below.\n"

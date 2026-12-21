@@ -217,7 +217,7 @@ def _write_in_node(run: str, limits: dict[str, float | int | None]) -> None:
     folder = enb.tables._ram_gate.gate_folder()
     os.makedirs(folder, mode=0o700, exist_ok=True)
     path = os.path.join(folder, FILE_NAME)
-    with open(path + ".tmp", "w") as limits_file:
+    with open(path + ".tmp", "w", encoding="utf-8") as limits_file:
         json.dump(dict(limits, run=run, time=time.time()), limits_file)
     os.replace(path + ".tmp", path)
 
@@ -234,7 +234,7 @@ def read_in_node(folder: str, run: str) -> dict[str, float | int | None]:
     cached = _Cache.read.get(folder)
     if cached is None or now - cached[0] > CACHE_SECONDS:
         try:
-            with open(os.path.join(folder, FILE_NAME)) as limits_file:
+            with open(os.path.join(folder, FILE_NAME), encoding="utf-8") as limits_file:
                 data = json.load(limits_file)
         except (OSError, ValueError):
             data = {}

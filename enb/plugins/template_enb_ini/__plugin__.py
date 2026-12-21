@@ -21,7 +21,8 @@ class EnbIniTemplate(enb.plugins.Template):
         if os.path.exists(output_path) and not options.force:
             raise ValueError(f"Output file {output_path} exists. Refusing to overwrite.")
         short_path = os.path.join(enb.enb_installation_dir, "config", "enb_ini_short.template")
-        with open(short_path, "r") as input_file, open(output_path, "w") as output_file:
+        with open(short_path, "r", encoding="utf-8") as input_file, \
+                open(output_path, "w", encoding="utf-8") as output_file:
             output_file.write(f"# Project created {datetime.datetime.now()}.\n"
                               f"# NOTE: CLI options overwrite the ones defined in this file.\n\n")
             output_file.write(input_file.read())

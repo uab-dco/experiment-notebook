@@ -236,7 +236,7 @@ class NodeBuild:
         return enb.parallel._cluster.run([self.local_engine, *args])
 
     def _make_inputs(self) -> BuildInputs:
-        with open(os.path.join(self.context_dir, "Containerfile")) as containerfile_file:
+        with open(os.path.join(self.context_dir, "Containerfile"), encoding="utf-8") as containerfile_file:
             containerfile = containerfile_file.read()
         record = self._record(containerfile)
         constraints = "".join(line + "\n" for line in constraint_lines(record["freeze"], record["packages"]))
@@ -265,7 +265,7 @@ class NodeBuild:
             raise RuntimeError(f"The image {self.image} does not exist locally: {output.strip()}")
         image_id = output.strip().splitlines()[-1]
         try:
-            with open(self.record_path) as record_file:
+            with open(self.record_path, encoding="utf-8") as record_file:
                 record = json.load(record_file)
             if record["image_id"] == image_id:
                 return record
@@ -275,7 +275,7 @@ class NodeBuild:
         if status != 0:
             raise RuntimeError(f"Cannot read the versions of the image {self.image}: {output.strip()}")
         record = dict(image_id=image_id, bases=self._pinned_bases(containerfile), **parse_versions(output))
-        with open(self.record_path, "w") as record_file:
+        with open(self.record_path, "w", encoding="utf-8") as record_file:
             json.dump(record, record_file, indent=1)
         return record
 

@@ -150,7 +150,7 @@ class WrapperCodec(AbstractCodec):
                 os.path.realpath(original_file_info["file_path"])).replace(
                 os.sep, "_")
             with open(os.path.join(self.output_invocation_dir, invocation_name),
-                      "w") as invocation_file:
+                      "w", encoding="utf-8") as invocation_file:
                 invocation_file.write(
                     f"Original path: {original_path}\n"
                     f"Compressed path: {compressed_path}\n"
@@ -201,7 +201,7 @@ class WrapperCodec(AbstractCodec):
                     if original_file_info is not None \
                     else compressed_path)).replace(os.sep, "_")
             with open(os.path.join(self.output_invocation_dir, invocation_name),
-                      "w") as invocation_file:
+                      "w", encoding="utf-8") as invocation_file:
                 invocation_file.write(
                     f"Compressed path: {compressed_path}\n"
                     f"Reconstructed path: {reconstructed_path}\n"
@@ -444,7 +444,7 @@ class ReindexWrapper(AbstractCodec):
                     f"Trying to reindex into a {self.param_dict['width_bytes']}-byte file "
                     f"but there are {len(unique_values)} (too many) unique values.")
             side_info_path = os.path.join(tmp_dir, "side_info")
-            with open(side_info_path, "w") as side_info_file:
+            with open(side_info_path, "w", encoding="utf-8") as side_info_file:
                 side_info_file.write(json.dumps(
                     obj=dict(original_dtype=str(array.dtype),
                              unique_values=str([int(x) for x in unique_values]))))
@@ -503,7 +503,7 @@ class ReindexWrapper(AbstractCodec):
             side_info_path = os.path.join(tmp_dir, "side_info")
 
             # Read and complete the side information
-            with open(side_info_path, "r") as side_info_file:
+            with open(side_info_path, "r", encoding="utf-8") as side_info_file:
                 side_info = json.load(side_info_file)
                 unique_values = np.array(ast.literal_eval(side_info["unique_values"]))
                 original_width_bytes = int(side_info["original_dtype"][-1])

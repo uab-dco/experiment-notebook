@@ -14,7 +14,8 @@ class TextNormalizationTable(enb.datasets.FileVersionTable):
     dataset_files_extension = "txt"
 
     def version(self, input_path: str, output_path: str, row) -> None:
-        with open(input_path, "r") as input_file, open(output_path, "w") as output_file:
+        with open(input_path, "r", encoding="utf-8") as input_file, \
+                open(output_path, "w", encoding="utf-8") as output_file:
             contents = input_file.read()
             output_file.write("\n".join(l.lower().strip() for l in contents.splitlines()))
 

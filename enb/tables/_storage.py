@@ -532,7 +532,7 @@ class ParquetStore:
                 except OSError:
                     pass
                 continue
-            with os.fdopen(file_descriptor, "w") as lock_file:
+            with os.fdopen(file_descriptor, "w", encoding="utf-8") as lock_file:
                 lock_file.write(info)
             self._lock_held = True
             _stores_holding_lock.add(self)

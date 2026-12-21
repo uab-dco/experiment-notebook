@@ -395,7 +395,7 @@ class PluginInstall(argparse.Action):
         # Configure output paths
         if namespace.destination_dir is None and not os.path.exists("plugins"):
             os.makedirs("plugins")
-            with open(os.path.join("plugins", "__init__.py"), "w"):
+            with open(os.path.join("plugins", "__init__.py"), "w", encoding="utf-8"):
                 pass
         destination_dir = namespace.destination_dir or os.path.join("plugins", plugin_name)
         if os.path.exists(destination_dir) and not issubclass(plugin, enb.plugins.Template):
@@ -613,8 +613,9 @@ def _check_scripts(scripts: list[str], environment: dict[str, str]) -> int:
     failed = []
     for script in scripts:
         print(f"{script}:")
-        result = subprocess.run([sys.executable, script], env=dict(os.environ, **environment),
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+        result = subprocess.run([sys.executable, script], env=dict(os.environ, PYTHONIOENCODING="utf-8", **environment),
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
+                                check=False)
         lines = [line for line in result.stdout.splitlines() if line.strip()]
         for line in lines:
             sys.stdout.write(f"  {line}\n")  # not print: the logger would wrap long lines and split the paths

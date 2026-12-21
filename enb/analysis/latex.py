@@ -116,6 +116,6 @@ def write_latex_table(full_df: pd.DataFrame, group_by: str, columns: Iterable[La
                      + r" \\")
     lines += [r"\bottomrule", r"\end{tabular}"]
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-    with open(output_path, "w") as handle:
+    with open(output_path, "w", encoding="utf-8") as handle:
         handle.write("\n".join(lines) + "\n")
     return output_path

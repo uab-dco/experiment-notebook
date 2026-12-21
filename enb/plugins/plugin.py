@@ -88,10 +88,10 @@ class Plugin(Installable):
         # add custom __init__ if needed
         init_path = os.path.join(os.path.dirname(os.path.abspath(inspect.getfile(cls))),
                                  "__init__.py")
-        with open(os.path.join(installation_dir, "__init__.py"), "w") as init_file:
+        with open(os.path.join(installation_dir, "__init__.py"), "w", encoding="utf-8") as init_file:
             if os.path.exists(init_path):
                 # An __init__.py file already existed, simply copy it
-                with open(init_path, "r") as source_init:
+                with open(init_path, "r", encoding="utf-8") as source_init:
                     init_file.write(source_init.read())
             else:
                 # No __init__.py found. Generating one that publishes all symbols by default

@@ -231,7 +231,7 @@ class _LostTasks:
                 continue
             path = os.path.join(cls.folder, name)
             try:
-                with open(path) as record:
+                with open(path, encoding="utf-8") as record:
                     cls.tasks.setdefault(int(record.read()), now)
                 os.remove(path)
             except (OSError, ValueError):
@@ -248,7 +248,7 @@ class _LostTasks:
 def _run_recorded(folder: str, task: int, fun: Callable, args: tuple, kwargs: dict[str, Any]) -> Any:
     """In a worker of the pool: note which task starts (see _LostTasks), and run it."""
     try:
-        with open(os.path.join(folder, str(os.getpid())), "w") as record:
+        with open(os.path.join(folder, str(os.getpid())), "w", encoding="utf-8") as record:
             record.write(str(task))
     except OSError:
         pass

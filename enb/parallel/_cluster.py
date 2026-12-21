@@ -264,7 +264,7 @@ def stage_selects_no_cluster(ini_path: str | None) -> bool:
     import configparser  # pylint: disable=import-outside-toplevel
     parser = configparser.ConfigParser()
     try:
-        parser.read(ini_path)
+        parser.read(ini_path, encoding="utf-8")
         value = parser.get("enb.config.options", "ssh_cluster_csv_path")
     except (configparser.Error, OSError, UnicodeDecodeError):
         return False
@@ -280,7 +280,7 @@ def stage_cluster_csv(ini_path: str | None, project_dir: str) -> str | None:
     import configparser  # pylint: disable=import-outside-toplevel
     parser = configparser.ConfigParser()
     try:
-        parser.read(ini_path)
+        parser.read(ini_path, encoding="utf-8")
         value = parser.get("enb.config.options", "ssh_cluster_csv_path").strip().strip("'\"")
     except (configparser.Error, OSError, UnicodeDecodeError):
         return None
@@ -1027,7 +1027,7 @@ class Cluster:
         """Write the token in the status folder (readable only by the user), where the stage container reads it."""
         path = os.path.join(self.status_dir, RAY_TOKEN_FILE_NAME)
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(descriptor, "w") as token_file:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as token_file:
             token_file.write(self.token)
 
     def head_options(self) -> list[str]:
@@ -1052,7 +1052,7 @@ class Cluster:
         with self._states_lock:
             path = os.path.join(self.status_dir, NODES_FILE_NAME)
             try:
-                with open(path + ".tmp", "w") as states_file:
+                with open(path + ".tmp", "w", encoding="utf-8") as states_file:
                     json.dump([link.as_dict() for link in self.links], states_file)
                 os.replace(path + ".tmp", path)  # the head never reads half a file
             except OSError:
@@ -1209,7 +1209,7 @@ class Cluster:
         if not self.status_dir:
             return None
         try:
-            with open(os.path.join(self.status_dir, enb.parallel._ray.ALIVE_FILE_NAME)) as alive_file:
+            with open(os.path.join(self.status_dir, enb.parallel._ray.ALIVE_FILE_NAME), encoding="utf-8") as alive_file:
                 written = json.load(alive_file)
             if now - written["time"] > ALIVE_MAX_AGE_SECONDS:
                 return None

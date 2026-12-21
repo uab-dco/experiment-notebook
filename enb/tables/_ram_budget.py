@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 
 def _read_int(path: str) -> int | None:
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             text = f.read().strip()
         return None if text == "max" else int(text)
     except (OSError, ValueError):
@@ -66,7 +66,7 @@ def available_ram_bytes() -> int:
             # Page cache is reclaimable: do not count it as used
             reclaimable = 0
             try:
-                with open(os.path.join(cgroup_dir, "memory.stat")) as f:
+                with open(os.path.join(cgroup_dir, "memory.stat"), encoding="utf-8") as f:
                     stat = dict(l.split() for l in f)
                 reclaimable = int(stat.get("inactive_file", 0)) + int(stat.get("active_file", 0))
             except (OSError, ValueError):
@@ -636,7 +636,7 @@ class MemoryMeter:
             return
         reclaimable = 0
         try:
-            with open(os.path.join(self._cgroup_dir, "memory.stat")) as f:
+            with open(os.path.join(self._cgroup_dir, "memory.stat"), encoding="utf-8") as f:
                 for line in f:
                     if line.startswith("inactive_file "):
                         reclaimable = int(line.split()[1])

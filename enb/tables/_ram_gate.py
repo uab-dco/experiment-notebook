@@ -329,7 +329,7 @@ def waiting_count(folder: str | None = None) -> int:
 
 def _read_json(path: str) -> dict[str, Any]:
     try:
-        with open(path) as json_file:
+        with open(path, encoding="utf-8") as json_file:
             return json.load(json_file)
     except (OSError, ValueError):
         return {}
@@ -405,7 +405,7 @@ def _load_model(folder: str, run: str) -> _ram_budget.MemoryModel:
 def _save_model(folder: str, run: str, model: _ram_budget.MemoryModel) -> None:
     """Write the model of a run. Call with the folder locked."""
     path = _weights_path(folder, run)
-    with open(path + ".tmp", "w") as weights_file:
+    with open(path + ".tmp", "w", encoding="utf-8") as weights_file:
         ratios = {}
         for (kind, size_class), ratio in model._typical_ratios.items():  # pylint: disable=protected-access
             ratios.setdefault(kind, {})[size_class] = ratio
@@ -657,7 +657,7 @@ class Ticket:
             model = _load_model(self.folder, self.request["run"])
             model.bump(self.request["kind"], self.request["size"], max(peak, self._peak))
             _save_model(self.folder, self.request["run"], model)
-            with open(cooldown, "w") as marker:
+            with open(cooldown, "w", encoding="utf-8") as marker:
                 marker.write(str(time.time()))
         enb.logger.debug(f"The row of {self.request['kind']} is killed to free memory (available {available / 2 ** 30:.1f} "
                          f"GB of {total / 2 ** 30:.1f}" + (", and the node is swapping" if thrashing else "") +
