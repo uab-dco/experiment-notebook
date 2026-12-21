@@ -538,9 +538,15 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         return SPEED_TEXT_WIDTH if width >= SPEED_TEXT_MIN_WIDTH else 0
 
     def speed_fills_line(self) -> bool:
-        """True if the speed of the whole computation is alone in its line, in the box of the stage with a single machine: its
-        plot then has all the width of the line (see `speed_markup`)."""
-        return self.embedded_width is not None and not self.shows_host_names() and self.speed_width() > 0
+        """True if there is a single machine, and so a single speed: it has a line of its own, with its plot in all the width
+        (see `speed_markup`), and the line of the machine has none."""
+        return not self.shows_host_names() and self.speed_width() > 0
+
+    def machine_speed_markup(self, name: str | None = None, line_width: int | None = None,
+                             first: bool = False) -> str | None:
+        """The speed in the line of a machine (see `speed_markup`). None with a single machine: its speed has a line of its
+        own, and is not written again."""
+        return None if self.speed_fills_line() else self.speed_markup(name, line_width, first=first)
 
     def speed_markup(self, name: str | None = None, line_width: int | None = None, first: bool = False,
                      fill_width: int | None = None) -> str | None:
@@ -1610,7 +1616,7 @@ class _JobsProgressColumn(_ProgressTextColumn):
         if summary:
             name = summary[0]["name"] if tracker.shows_host_names() else None
             return summary_line(tracker, name, summary[0], width, reserved=progress.reserved,
-                                speed=tracker.speed_markup(name), bars=tracker.summary_bars)
+                                speed=tracker.machine_speed_markup(name), bars=tracker.summary_bars)
         # With remote nodes, this line is that of the head (the jobs and CPUs of the head), the others are below
         head = next((node for node in progress.nodes if node["head"]), None) if len(progress.nodes) > 1 else None
         running, allowed = (head["running"], head["cpus"]) if head else (progress.running_jobs, progress.jobs_allowed())
@@ -1620,7 +1626,7 @@ class _JobsProgressColumn(_ProgressTextColumn):
         name = head["name"] if head else None
         return host_line(tracker, name, running, allowed, usage, width,
                          reserved=progress.reserved, ram_scale=None if head else progress.ram_scale,
-                         speed=tracker.speed_markup(name, width, first=True), bars=tracker.host_bars,
+                         speed=tracker.machine_speed_markup(name, width, first=True), bars=tracker.host_bars,
                          waiting=(head.get("waiting") or 0) if head else 0)
 
 
