@@ -57,10 +57,13 @@ class TestMeasuredRun(unittest.TestCase):
         self.assertEqual(3, timing.run(f'{PYTHON} -c "raise SystemExit(3)"').status)
 
     def test_the_cpu_time_counts_what_is_computed_not_what_is_waited(self):
-        computing = timing.run(f'{PYTHON} -c "import time; t = time.process_time()\nwhile time.process_time() < t + 0.5: pass"')
-        waiting = timing.run(f'{PYTHON} -c "import time; time.sleep(0.5)"')
+        # One line each: Windows' shell ends a command at its first line break
+        computing = timing.run(f'{PYTHON} -c "sum(range(3 * 10 ** 7))"')
+        waiting = timing.run(f'{PYTHON} -c "import time; time.sleep(1.5)"')
+        self.assertEqual((0, 0), (computing.status, waiting.status))
         if computing.cpu_seconds is not None:  # else the system does not account it, and enb takes the wall time
-            self.assertGreaterEqual(computing.cpu_seconds, waiting.cpu_seconds)
+            self.assertGreater(computing.cpu_seconds, 0.1)
+            self.assertGreater(computing.cpu_seconds, waiting.cpu_seconds)
 
     def test_a_command_that_takes_too_long_is_killed(self):
         started = time.time()
