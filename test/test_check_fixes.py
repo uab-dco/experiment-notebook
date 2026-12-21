@@ -14,6 +14,7 @@ import unittest
 import unittest.mock
 
 from test_all import options  # pylint: disable=unused-import
+from main_guard import guard
 
 import enb
 import enb.reports
@@ -47,7 +48,7 @@ class TestIndexFields(unittest.TestCase):
 
     def stage(self, name, plot):
         with open(os.path.join(self.root, name), "w") as file:
-            file.write(STAGE % (plot, plot))
+            file.write(guard(STAGE % (plot, plot)))
 
     def run_enb(self, *args, env=None):
         environment = dict(os.environ, **(env or {}))

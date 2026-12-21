@@ -59,6 +59,10 @@ def tearDownModule():
 
 
 # `enb run` asks the Linux of the host for its memory, and the tests of the container need a POSIX shell
+# `enb run` is not supported on Windows: these tests need links to folders, shell scripts as container engines or
+# signals sent to the process itself
+posix_containers = unittest.skipIf(os.name == "nt", "enb run (containers) is not supported on Windows")
+# `enb run` reads the host's memory from /proc
 linux_only = unittest.skipUnless(sys.platform.startswith("linux"), "reads /proc/meminfo, or uses glibc: Linux only")
 
 
@@ -73,6 +77,7 @@ def enb_cli(*args, cwd):
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
 
+@posix_containers
 class TestFirstRun(unittest.TestCase):
     def test_run_creates_container_definition_and_explains_requirements(self):
         with tempfile.TemporaryDirectory() as d:
@@ -473,6 +478,7 @@ class TestFirstRun(unittest.TestCase):
             self.assertFalse(os.path.exists(enb._cli.project.project_run_dir(d)))
 
 
+@posix_containers
 class TestEnbSourceCopy(unittest.TestCase):
     def test_dangling_symlinks_are_skipped_and_valid_ones_are_copied(self):
         with tempfile.TemporaryDirectory() as root:
@@ -502,6 +508,7 @@ class TestCliCommandsDoNotCrash(unittest.TestCase):
                 self.assertNotIn("Traceback", result.stdout)
 
 
+@posix_containers
 class TestRun(unittest.TestCase):
     def test_run_command_is_unbuffered(self):
         commands = enb._cli.project.run_commands("/tmp/x", [(0.0, "s0_a.py")], "podman", ["--opt"])

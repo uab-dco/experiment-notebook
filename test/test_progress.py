@@ -5,6 +5,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/09"
 
 import collections
+import os
 import re
 import time
 import types
@@ -34,6 +35,13 @@ def new_box(rows=10, info=None):
     from unittest import mock
     with mock.patch.object(enb.logger, "level_active", return_value=info):
         return make()
+
+
+def setUpModule():
+    # These tests are about what the full set of characters draws; the plain Windows console would get the basic one
+    patcher = mock.patch.dict(os.environ, {"ENB_GLYPHS": "full"})
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 class TestBarsAreAligned(unittest.TestCase):

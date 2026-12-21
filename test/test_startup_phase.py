@@ -5,6 +5,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/12/17"
 
 import io
+import os
 import unittest
 from unittest import mock
 
@@ -14,6 +15,13 @@ from test_all import options  # pylint: disable=unused-import
 
 import enb
 import enb._console.startup as startup
+
+
+def setUpModule():
+    # These tests are about what the full set of characters draws; the plain Windows console would get the basic one
+    patcher = mock.patch.dict(os.environ, {"ENB_GLYPHS": "full"})
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 class TestPhase(unittest.TestCase):

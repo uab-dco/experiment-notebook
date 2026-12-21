@@ -41,7 +41,7 @@ class TestOutputLayout(unittest.TestCase):
                                   check=False)
             lines = [line for line in done.stdout.splitlines() if line.startswith("LAYOUT ")]
             self.assertTrue(lines, done.stdout + done.stderr)
-            return tuple(lines[-1].split()[1:])
+            return tuple(path.replace(os.sep, "/") for path in lines[-1].split()[1:])
 
     def test_a_project_without_results_puts_them_all_in_the_output_folder(self):
         self.assertEqual(("output", "output/persistence", "output/s1_stage", "output/s1_stage", "report"), self.layout_of())
