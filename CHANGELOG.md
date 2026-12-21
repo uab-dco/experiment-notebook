@@ -5,6 +5,8 @@
 
 - **Fix (Windows):** tables failed as their rows finished (`os.getuid`), and when the performance counters were disabled (swap). What differs between operating systems is now in one place (`enb._platform`), and commands are timed without GNU `time` on Windows and macOS
 - **Fix (terminals):** the Linux console, the old Windows console and outputs that are not UTF-8 get characters that they can show (`ENB_GLYPHS` = full, basic or ascii to choose).
+- **Fix (Python 3.10):** tables computed as the script ends (no `get_df()`) failed when nothing had imported `pandas` support of `pyarrow` before.
+- **Fix (analysis):** statistics of dictionary values that are true and false failed with some versions of `scipy`.
 - **New (CI):** the core of enb is tested on Linux, macOS and Windows; the documentation says what works where
 - **Change:** the repository moved to https://github.com/uab-dco/experiment-notebook and its documentation to https://uab-dco.github.io/experiment-notebook ; the addresses in the code, the docs and the plugin downloads follow
 - **Change (live box):** with a single machine there is one speed line, with its plot in all the width: the line of the machine no longer repeats the speed and its plot
