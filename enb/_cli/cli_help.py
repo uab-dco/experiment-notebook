@@ -34,6 +34,7 @@ import rich.padding
 import rich.panel
 import rich.table
 import rich.text
+from enb._console import terminal
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -67,7 +68,7 @@ def first_sentence(text: str | None) -> str:
 def make_console(file: IO[str] | None = None, width: int | None = None) -> rich.console.Console:
     """Return the rich console used by the help screens. Colors are used only if the output is a terminal (and
     NO_COLOR is not set); the boxes are always drawn."""
-    return rich.console.Console(file=file or sys.stdout, width=width, highlight=False, soft_wrap=False)
+    return terminal.console(file=file or sys.stdout, width=width, highlight=False, soft_wrap=False)
 
 
 def box_width(console: rich.console.Console) -> int:

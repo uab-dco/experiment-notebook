@@ -50,6 +50,9 @@ from typing import TYPE_CHECKING
 import atexit
 import bisect
 import collections
+# pyarrow imports this when it first converts from pandas. In Python 3.10 it cannot be imported once the script has ended,
+# which is when the tables of a script without get_df() are computed and stored
+import concurrent.futures.thread  # noqa: F401  # pylint: disable=unused-import
 import json
 import os
 import shutil

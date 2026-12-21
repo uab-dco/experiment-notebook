@@ -82,6 +82,10 @@ are only reported.
      - not tested
      - not supported
 
+Terminals whose fonts have few characters (the Linux console, the old Windows console) get a plainer drawing of the
+same boxes: ``enb`` detects them, and the environment variable ``ENB_GLYPHS`` says it where it cannot (``full``,
+``basic`` or ``ascii``; e.g., ``ENB_GLYPHS=basic`` in ``tmux`` on the Linux console).
+
 In your scripts, keep what runs the experiment under ``if __name__ == "__main__":``: Windows starts the processes of the
 pool by importing the script again, and each of them takes a few seconds to start.
 

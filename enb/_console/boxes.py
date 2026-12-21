@@ -41,6 +41,7 @@ import rich.text
 
 import enb
 from ..config import options
+from . import terminal
 from .settings import counts_text
 from .progress import COLUMN_LABEL_STYLE, ConsoleReporter, NODE_STATE_STYLES, _short_wait, format_duration, labeled_bar
 
@@ -1101,7 +1102,7 @@ def box_text(data: Mapping[str, Any], width: int = TEXT_WIDTH) -> str:
 def print_box(data: Mapping[str, Any], file: IO[str]) -> None:
     """Print a box to the console, above the live progress box if one is shown. It takes the width of the console, and
     has no color codes if the output is not a terminal."""
-    console = ConsoleReporter.console or rich.console.Console(
+    console = ConsoleReporter.console or terminal.console(
         file=file, force_jupyter=False, force_terminal=True if options.force_live_progress else None)
     console.print(box(data))
 
