@@ -106,7 +106,7 @@ class OptionsBase(_singleton_cli.SingletonCLI):
         A leading ~ is expanded. Relative paths (e.g., from an .ini file) are relative to the project root.
         """
         value = os.path.expanduser(str(value))
-        if value and value[0] == os.sep and not is_enb_cli:
+        if value and os.path.isabs(value) and not is_enb_cli:
             value = _platform.relpath(value, resolve_project_root(self.project_root))
         return value
 

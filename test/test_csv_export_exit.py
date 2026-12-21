@@ -36,6 +36,7 @@ def run(rows, **kw):
 """
 
 
+@unittest.skipIf(os.name == "nt", "SIGTERM does not end a process with 128 + SIGTERM on Windows: it terminates it")
 class TestSigtermAndCsv(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

@@ -11,6 +11,7 @@ import os
 import pickle
 import shutil
 import tempfile
+import time
 import unittest
 
 import numpy as np
@@ -351,7 +352,8 @@ class TestWriteErrors(unittest.TestCase):
 
 class TestNonPersistentColumns(unittest.TestCase):
     def test_not_stored_and_recomputed(self):
-        calls_path = os.path.join(tempfile.gettempdir(), f"enb_transient_calls_{os.getpid()}")
+        calls_dir = tempfile.mkdtemp(prefix="enb_transient_calls_")
+        self.addCleanup(shutil.rmtree, calls_dir, True)
 
         class T(enb.Table):
             def column_a(self, index, row):
@@ -359,7 +361,8 @@ class TestNonPersistentColumns(unittest.TestCase):
 
             @enb.tables.column_function(enb.tables.ColumnProperties("transient", persistent=False))
             def set_t(self, index, row):
-                with open(calls_path, "a") as calls_file:
+                # one file for each call: processes appending to the same file may lose writes on Windows
+                with open(os.path.join(calls_dir, f"{index}_{os.getpid()}_{time.time_ns()}"), "w") as calls_file:
                     calls_file.write("x")
                 row["transient"] = object()
 
@@ -370,9 +373,7 @@ class TestNonPersistentColumns(unittest.TestCase):
             T(index="i", csv_support_path=path).export_csv()
             self.assertNotIn("transient", pd.read_csv(path).columns)
             df = T(index="i", csv_support_path=path).get_df(target_indices=[1, 2])
-            with open(calls_path) as calls_file:
-                self.assertEqual(len(calls_file.read()), 4)
-            os.remove(calls_path)
+            self.assertEqual(len(os.listdir(calls_dir)), 4)
             self.assertEqual(len(df), 2)
 
 
