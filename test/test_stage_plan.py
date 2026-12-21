@@ -15,6 +15,7 @@ import rich.console
 
 from test_all import options  # pylint: disable=unused-import
 
+from full_glyphs import setUpModule  # pylint: disable=unused-import
 import enb
 import enb._cli.project
 import enb._console.boxes as boxes

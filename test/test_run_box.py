@@ -9,6 +9,7 @@ import sys
 import unittest
 from unittest import mock
 
+from full_glyphs import setUpModule  # pylint: disable=unused-import
 import enb
 import enb._cli.project
 import enb._cli._runbox as runbox

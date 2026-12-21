@@ -17,6 +17,7 @@ from unittest import mock
 
 import numpy as np
 
+from full_glyphs import setUpModule  # pylint: disable=unused-import
 import enb
 from enb._console import boxes, reporting
 from main_guard import guard

@@ -7,6 +7,7 @@ __since__ = "2026/12/11"
 import argparse
 import os
 import pathlib
+import shutil
 import tempfile
 import unittest
 from unittest import mock
@@ -30,6 +31,7 @@ class TestReportConfiguration(unittest.TestCase):
         self.assertIn("priority", report)
 
 
+@unittest.skipIf(shutil.which("make") is None, "make is not installed")
 class TestMakeOnDarwin(unittest.TestCase):
     def test_linux_makefile_is_used_on_darwin_without_a_specific_one(self):
         class Probe(enb.plugins.PluginMake):

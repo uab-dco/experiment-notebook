@@ -119,7 +119,7 @@ class WrapperCodec(AbstractCodec):
             original_path=original_path,
             compressed_path=compressed_path,
             original_file_info=original_file_info)
-        invocation = f"{self.compressor_path} {compression_params}"
+        invocation = f"{_platform.quote(self.compressor_path)} {compression_params}"
         logger.debug(f"[{self.name}] Invocation: '{invocation}'")
         try:
             logger.debug(f"[{self.name}] executing: {repr(invocation)}")
@@ -169,7 +169,7 @@ class WrapperCodec(AbstractCodec):
             compressed_path=compressed_path,
             reconstructed_path=reconstructed_path,
             original_file_info=original_file_info)
-        invocation = f"{self.decompressor_path} {decompression_params}"
+        invocation = f"{_platform.quote(self.decompressor_path)} {decompression_params}"
         logger.debug(
             f"WrapperCodec({self.__class__.__name__}:decompress invocation={invocation}")
         try:

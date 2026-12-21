@@ -16,6 +16,8 @@ from unittest import mock
 import rich.console
 import rich.text
 
+from full_glyphs import setUpModule  # pylint: disable=unused-import
+
 import enb
 import enb.parallel
 
@@ -36,12 +38,6 @@ def new_box(rows=10, info=None):
     with mock.patch.object(enb.logger, "level_active", return_value=info):
         return make()
 
-
-def setUpModule():
-    # These tests are about what the full set of characters draws; the plain Windows console would get the basic one
-    patcher = mock.patch.dict(os.environ, {"ENB_GLYPHS": "full"})
-    patcher.start()
-    unittest.addModuleCleanup(patcher.stop)
 
 
 class TestBarsAreAligned(unittest.TestCase):

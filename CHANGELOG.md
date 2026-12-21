@@ -3,6 +3,7 @@
 
 # Current development version v2.0.0-dev
 
+- **Fix (Windows):** the path of the program of a wrapper codec is quoted (it may have spaces), the `relative_path` of the file tables has no drive and uses `/` as on every system, paths with `/` keep their form when the base folder is replaced, and an experiment with the CSV in the current folder (or in `os.devnull`) can be created
 - **Fix (macOS):** the settings showed `/var`, `/tmp` and `/home` folders under `/private` or `/System/Volumes/Data`, where the names of other users were not hidden
 - **Fix (Windows):** tables computed as the script ends (no `get_df()`) failed with `NameError`: the processes of the pool did not get the imports of the script
 - **Fix (Windows):** the processes that compute the rows get the options of the script, also those changed while it runs (they start by importing it again, so they only had those of the command line and `.ini` files)

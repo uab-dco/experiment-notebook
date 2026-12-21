@@ -18,6 +18,7 @@ def write(root, relative, text):
         output.write(text)
 
 
+@unittest.skipIf(os.name == "nt", "the shared copies are for enb run, which is not supported on Windows")
 class TestSharedSource(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="enb_test_shared_")

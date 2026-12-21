@@ -24,7 +24,7 @@ class ProjectCase(unittest.TestCase):
     """A temporary project (root, dataset and persistence), options restored afterwards."""
 
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
+        self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # on Windows, the workers keep the folder
         self.root = os.path.join(os.path.realpath(self._tmp.name), "project")
         os.makedirs(os.path.join(self.root, "datasets"))
         self._old = (options.project_root, options.persistence_dir, options.base_dataset_dir, os.getcwd())

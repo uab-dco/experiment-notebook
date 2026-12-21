@@ -61,7 +61,9 @@ def _replace_base_dir(path: str, old_base: str, new_base: str) -> str:
     and only the leading occurrence). Otherwise path is returned unchanged."""
     if not _is_inside_dir(path, old_base):
         return path
-    return new_base.rstrip(os.sep) + _platform.native(path)[len(old_base.rstrip(os.sep)):]
+    # path keeps the form in which it was written (with '/' or with the separator of the system)
+    separators = "/" + os.sep
+    return new_base.rstrip(separators) + path[len(old_base.rstrip(separators)):]
 
 
 class FilePropertiesTable(tables.Table):
