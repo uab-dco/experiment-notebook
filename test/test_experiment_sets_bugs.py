@@ -142,19 +142,20 @@ class TestVersionedPaths(TmpDatasetCase):
     def test_base_string_repeated_in_the_path_is_replaced_once(self):
         original, version = os.path.join(self.tmp, "a"), os.path.join(self.tmp, "v")
         table = self.make_table(original, version)
-        deep = os.path.join(original, "sub", os.path.relpath(original, "/"), "f.raw")
+        repeated = os.path.splitdrive(original)[1].lstrip(os.sep)  # the path of the base, without the root or the drive
+        deep = os.path.join(original, "sub", repeated, "f.raw")
         self.assertEqual(table.original_to_versioned_path(deep),
-                         os.path.join(version, "sub", os.path.relpath(original, "/"), "f.raw"))
+                         os.path.join(version, "sub", repeated, "f.raw"))
 
     def test_relative_path_original_path_and_corpus_columns(self):
         original, version = os.path.join(self.tmp, "orig"), os.path.join(self.tmp, "ver")
         table = self.make_table(original, version)
         # Files inside the version dir
         inside = os.path.join(version, "c1", "f.raw")
-        self.assertEqual(table.get_relative_path(inside), os.path.join("c1", "f.raw"))
+        self.assertEqual(table.get_relative_path(inside), "c1/f.raw")
         # A sibling dir sharing the prefix used to fail an assertion
         sibling = os.path.join(self.tmp, "ver2", "f.raw")
-        self.assertEqual(table.get_relative_path(sibling), sibling[1:])
+        self.assertEqual(table.get_relative_path(sibling), os.path.splitdrive(sibling)[1].replace(os.sep, "/")[1:])
         self.assertEqual(enb.datasets.files._replace_base_dir(inside, version, original),
                          os.path.join(original, "c1", "f.raw"))
         self.assertEqual(enb.datasets.files._replace_base_dir(sibling, version, original), sibling)

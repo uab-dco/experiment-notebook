@@ -121,9 +121,10 @@ class FilePropertiesTable(tables.Table):
         file_path = os.path.abspath(file_path)
         if self.base_dir is not None:
             file_path = _replace_base_dir(file_path, os.path.abspath(self.base_dir), "")
+        # Without the drive, and with '/' on every system (it is stored)
+        file_path = _platform.slashes(os.path.splitdrive(file_path)[1])
         assert file_path[0] == "/"
-        file_path = file_path[1:]
-        return file_path
+        return file_path[1:]
 
     @tables.column_function("corpus", label="Corpus name")
     def set_corpus(self, file_path: str, row: pd.Series) -> None:

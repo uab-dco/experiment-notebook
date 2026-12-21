@@ -58,7 +58,7 @@ class Base(unittest.TestCase):
         return [os.path.splitext(os.path.basename(path))[0] for paths in analysis.figure_paths() for path in paths]
 
     def files(self, folder, extension):
-        return sorted(os.path.relpath(os.path.join(base, name), folder)
+        return sorted(os.path.relpath(os.path.join(base, name), folder).replace(os.sep, "/")
                       for base, _, names in os.walk(folder) for name in names if name.endswith(extension))
 
     def draw(self, spec):
