@@ -245,14 +245,24 @@ class _LostTasks:
         return since is not None and time.monotonic() - since >= cls.GRACE
 
 
-def _run_recorded(folder: str, task: int, fun: Callable, args: tuple, kwargs: dict[str, Any]) -> Any:
-    """In a worker of the pool: note which task starts (see _LostTasks), and run it."""
+def _run_recorded(folder: str, task: int, run_options: dict[str, Any] | None, fun: Callable, args: tuple,
+                  kwargs: dict[str, Any]) -> Any:
+    """In a worker of the pool: note which task starts (see _LostTasks), and run it. `run_options` are the options of
+    the main process, for the workers that did not inherit them (see :func:`_options_for_workers`)."""
+    if run_options is not None:
+        options.update(run_options, trigger_events=False)
     try:
         with open(os.path.join(folder, str(os.getpid())), "w", encoding="utf-8") as record:
             record.write(str(task))
     except OSError:
         pass
     return fun(*args, **kwargs)
+
+
+def _options_for_workers() -> dict[str, Any] | None:
+    """What the workers of the pool need to have the options of this process. Forked workers have them already (None);
+    on Windows they import the script again, and would miss what it changed while running."""
+    return dict(options.items()) if _platform.WINDOWS else None
 
 
 def grow_local_pool(workers: int) -> None:
@@ -310,7 +320,7 @@ class FallbackFuture:
         self.current_id = self.__class__.current_id
         self.__class__.current_id += 1
         self.pathos_result = self.pathos_pool.apipe(_run_recorded, _LostTasks.record_folder(), self.current_id,
-                                                    fun, args, kwargs)
+                                                    _options_for_workers(), fun, args, kwargs)
 
     def get(self, timeout: float | None = None):
         """Blocking get of the return of the parallelized function. Raise WorkerLostError if the worker running it

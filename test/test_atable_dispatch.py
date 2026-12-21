@@ -58,6 +58,8 @@ class TestDispatch(unittest.TestCase):
 
     def test_rows_and_fresh_copies(self):
         global GLOBAL_OFFSET
+        # On Windows the workers import this module again: they do not see what its globals become while running
+        seen = 0 if os.name == "nt" else 1
         with tempfile.TemporaryDirectory() as tmp_dir:
             csv_path = os.path.join(tmp_dir, "persistence.csv")
             for chunk_size in (None, 1, 7):
@@ -67,7 +69,7 @@ class TestDispatch(unittest.TestCase):
                 table = DispatchTable(index="i", csv_support_path=csv_path)
                 df = table.get_df(target_indices=list(range(20)), chunk_size=chunk_size)
                 self.assertEqual(list(df["square"]), [i * i for i in range(20)])
-                self.assertEqual(list(df["offset"]), [i + 100 for i in range(20)])
+                self.assertEqual(list(df["offset"]), [i + 100 * seen for i in range(20)])
                 self.assertEqual(set(df["mutations"]), {1})
                 self.assertEqual(set(df["payload_sum"]), {sum(range(1000))})
                 self.assertEqual(table.mutations, 0)
@@ -75,7 +77,7 @@ class TestDispatch(unittest.TestCase):
                 # The current value of module globals is seen by the workers
                 GLOBAL_OFFSET = 1000
                 df = table.get_df(target_indices=list(range(20, 25)), chunk_size=chunk_size)
-                self.assertEqual(list(df["offset"]), [i + 1000 for i in range(20, 25)])
+                self.assertEqual(list(df["offset"]), [i + 1000 * seen for i in range(20, 25)])
 
     def test_reuse_row_context(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
