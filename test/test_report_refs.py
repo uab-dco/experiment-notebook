@@ -12,6 +12,7 @@ import unittest
 
 from test_all import options  # pylint: disable=unused-import
 
+import enb.config
 import enb.reports
 from enb import _report_keys as keys, _report_refs as refs
 
@@ -24,6 +25,10 @@ class Project:
     def __init__(self, case: unittest.TestCase):
         self.root = tempfile.mkdtemp(prefix="enb_refs_")
         case.addCleanup(shutil.rmtree, self.root, True)
+        # What other tests left in the folders that the options name (they follow the name of the script) is not looked at
+        for name in ("plot_dir", "analysis_dir"):
+            case.addCleanup(setattr, enb.config.options, name, getattr(enb.config.options, name))
+            setattr(enb.config.options, name, os.path.join(self.root, "not_here"))
         for folder in ("plots", "analysis", "report/mine"):
             os.makedirs(os.path.join(self.root, folder))
         self.pdf = os.path.join(self.root, "plots", "ratio.pdf")
