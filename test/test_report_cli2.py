@@ -263,7 +263,7 @@ class TestInitUsesTheKits(unittest.TestCase):
     def test_next_is_only_for_what_was_created_and_stage_scripts_are_warned_about(self):
         first = enb_cli(self.folder, "init", "p")
         self.assertIn("Next:", first.stdout)
-        self.assertIn("report/results/main.pdf", first.stdout)
+        self.assertIn("report/results/main.pdf", first.stdout.replace("\\", "/"))
         self.assertNotIn("warning", first.stdout)
         second = enb_cli(self.folder, "init", "p")
         self.assertNotIn("Next:", second.stdout)
@@ -349,10 +349,10 @@ class TestHelpAndMessages(unittest.TestCase):
 
     def test_the_message_after_new_names_the_style_folder_and_gives_an_example_of_the_format(self):
         latex = enb_cli(self.folder, "report", "new", "report-latex", "tex").stdout
-        self.assertIn("report/tex/style/", latex)
+        self.assertIn("report/tex/style/", latex.replace("report\\tex", "report/tex"))  # the separator of the system
         self.assertIn("\\enbfigure[caption={\\enbtitle}]{stage:plot}", latex)
         self.assertNotIn("{{figure", latex)
-        markdown = enb_cli(self.folder, "report", "new", "report-md", "md").stdout
+        markdown = enb_cli(self.folder, "report", "new", "report-md", "md").stdout.replace("\\", "/")
         self.assertIn("report/md/style/", markdown)
         self.assertIn("{{figure stage:plot}}", markdown)
         self.assertNotIn("\\enbfigure", markdown)

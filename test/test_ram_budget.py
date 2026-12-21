@@ -788,9 +788,12 @@ class TestExperiments(OptionContext):
         with open(real, "wb") as f:
             f.write(b"x" * 1234)
         link = os.path.join(self.tmp, "link.bin")
-        os.symlink(real, link)
         link2 = os.path.join(self.tmp, "link2.bin")
-        os.symlink(link, link2)
+        try:
+            os.symlink(real, link)
+            os.symlink(link, link2)
+        except OSError:  # Windows only lets some users make links
+            self.skipTest("links cannot be made here")
         self.assertEqual(exp.row_input_bytes(real), 1234)
         self.assertEqual(exp.row_input_bytes(link2), 1234)  # dereferenced
         self.assertEqual(exp.row_input_bytes((link, "some_task")), 1234)
