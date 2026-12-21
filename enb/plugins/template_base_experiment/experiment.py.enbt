@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generic experiment template using enb, the Experiment NoteBook library.
 
-See https://github.com/miguelinux314/experiment-notebook
-and https://miguelinux314.github.io/experiment-notebook/experiments.html
+See https://github.com/uab-dco/experiment-notebook
+and https://uab-dco.github.io/experiment-notebook/experiments.html
 for additional documentation.
 """
 
@@ -18,7 +18,7 @@ import plugins
 
 class MyExperiment(enb.Experiment):
     """Custom experiment. See
-    https://miguelinux314.github.io/experiment-notebook/experiments.html
+    https://uab-dco.github.io/experiment-notebook/experiments.html
     """
 
     def column_my_value1(self, sample, row):
@@ -48,7 +48,7 @@ class MyExperiment(enb.Experiment):
 
 class MyTask(enb.experiments.ExperimentTask):
     """Custom task for MyExperiment. See
-    https://miguelinux314.github.io/experiment-notebook/experiments.html
+    https://uab-dco.github.io/experiment-notebook/experiments.html
     """
 
 

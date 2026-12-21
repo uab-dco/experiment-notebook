@@ -787,7 +787,7 @@ produce plots. Some examples common to all |Analyzer| instances are as follows.
 Default values for these attributes can be set by placing a file with `.ini` extension
 in your project root (where your scripts are placed). This file should contain a subset
 of the attributes defined in the
-`full enb.ini configuration file <https://github.com/miguelinux314/experiment-notebook/blob/dev/enb/config/enb.ini>`_.
+`full enb.ini configuration file <https://github.com/uab-dco/experiment-notebook/blob/dev/enb/config/enb.ini>`_.
 
 .. note:: Attributes must be stored in sections with name given by the |Analyzer| class, e.g.,
     `'[enb.aanalysis.Analyzer]'` or `'[enb.aanalysis.ScalarNumericAnalyzer]'`.

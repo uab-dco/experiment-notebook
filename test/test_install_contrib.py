@@ -10,7 +10,7 @@ import enb
 class TestContribHashes(unittest.TestCase):
     def test_hash_is_found_by_the_name_in_the_url(self):
         installable = enb.plugins.Installable
-        url = "https://github.com/miguelinux314/experiment-notebook/blob/dev/contrib/jpegxl_0.12.0.zip?raw=true"
+        url = "https://github.com/uab-dco/experiment-notebook/blob/dev/contrib/jpegxl_0.12.0.zip?raw=true"
         expected = installable._expected_contrib_sha256(url, "jpegxl_git.zip")
         self.assertIsNotNone(expected)
         self.assertEqual(64, len(expected))
@@ -27,7 +27,7 @@ class TestContribHashes(unittest.TestCase):
     def test_jpegxl_url_points_to_the_dev_branch_of_the_project(self):
         from enb.plugins.plugin_jpeg_xl.__plugin__ import JPEGXLPlugin as Plugin  # pylint: disable=import-outside-toplevel
         for url, _ in Plugin.contrib_download_url_name:
-            self.assertIn("miguelinux314/experiment-notebook/blob/dev/", url)
+            self.assertIn("uab-dco/experiment-notebook/blob/dev/", url)
 
 
 if __name__ == '__main__':

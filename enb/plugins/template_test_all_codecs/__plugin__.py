@@ -9,7 +9,7 @@ class TestAllCodecsPlugin(enb.plugins.Template):
     name = "test-codecs"
     authors = ["Miguel Hernández-Cabronero"]
     label = "Install all codec plugins verify their availability"
-    contrib_reference_urls = ["https://github.com/miguelinux314/experiment-notebook"]
+    contrib_reference_urls = ["https://github.com/uab-dco/experiment-notebook"]
     tags = {"compression", "image", "test"}
     tested_on = {"linux"}
     required_fields_to_help = {"include_privative_codecs": "It indicates whether privative codecs "

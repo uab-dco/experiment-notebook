@@ -5,6 +5,8 @@
 
 - **Fix (Windows):** tables failed as their rows finished (`os.getuid`), and when the performance counters were disabled (swap). What differs between operating systems is now in one place (`enb._platform`), and commands are timed without GNU `time` on Windows and macOS
 - **New (CI):** the core of enb is tested on Linux, macOS and Windows; the documentation says what works where
+- **Change:** the repository moved to https://github.com/uab-dco/experiment-notebook and its documentation to https://uab-dco.github.io/experiment-notebook ; the addresses in the code, the docs and the plugin downloads follow
+- **Change (live box):** with a single machine there is one speed line, with its plot in all the width: the line of the machine no longer repeats the speed and its plot
 - **Change (`enb run`):** one screen for the whole run: it is taken before the first stage and given back when the stages and reports are done (or one fails, or on Ctrl-C), instead of going back and forth at every stage. The log and summaries of the stages are printed then, in order
 - **Change (live box):** the CPU limit of F5 can be raised over `--cpu_limit`, up to all the CPUs of this machine: the local pool of processes grows with it (with ray it is still the CPUs that ray has in the node)
 - **Fix (live box):** lowering the CPU limit while rows that use no measurable memory run now applies within about half a second; the whole table used to be queued in the pool at once, and so the new limit did nothing until it ended
@@ -915,7 +917,7 @@ Deprecations:
 Improvements:
 
 - Enhanced documentation explaining how to store compressed and reconstructed files in compression experiments
-  (see https://miguelinux314.github.io/experiment-notebook/lossless_compression_example.html#saving-the-compressed-and-or-reconstructed-files).
+  (see https://uab-dco.github.io/experiment-notebook/lossless_compression_example.html#saving-the-compressed-and-or-reconstructed-files).
 - Improved error handling of images files with non-compliant names.
 - Fixed some external library warnings due to API changes (numpy, pandas)
 
@@ -1005,7 +1007,7 @@ New features:
 - Added the `enb.aanalysis.ScalarNumericJointAnalyzer` class, 
   which allows numerical data analysis considering two classifications
   at the same time. Useful to produce 2D tables (also in latex format) with categorical columns and rows.
-  (Check out the [documentation](https://miguelinux314.github.io/experiment-notebook/analyzing_data.html#joint-numeric-analysis-double-categorical-grouping)).
+  (Check out the [documentation](https://uab-dco.github.io/experiment-notebook/analyzing_data.html#joint-numeric-analysis-double-categorical-grouping)).
 - Added support for group comparison in the `enb.aanalysis.TwoNumericAnalyzer` 
   class when the `line` render mode is requested.
 - Added a plugin for the Montsec codec. You can install it with `enb plugin install montsec plugins/montsec`. 
@@ -1121,7 +1123,7 @@ Improvements:
           the `[enb.config.options]` section of your `'*.ini'` files.
           Run your script with `-h` for additional
           information on this parameter and/or check the
-          [documentation on cluster configuration](https://miguelinux314.github.io/experiment-notebook/cluster_setup.html)
+          [documentation on cluster configuration](https://uab-dco.github.io/experiment-notebook/cluster_setup.html)
           .
 
         - A number of plot rendering configuration options have been removed from the CLI and are now
@@ -1166,7 +1168,7 @@ This is done automatically if installed from pip.
 
     - Added support for plotting histograms of 2d data using colormaps, e.g.,
       see this
-      [example](https://miguelinux314.github.io/experiment-notebook/analyzing_data.html#analysis-numeric-spatial-2d-data)
+      [example](https://uab-dco.github.io/experiment-notebook/analyzing_data.html#analysis-numeric-spatial-2d-data)
     - Automatic generation of latex-formatted output tables in `enb.aanalysis.Analyzer` subclasses
       (stored by default under the `analysis/` subfolder of your projects).
     - Added a few new data compression plugins:

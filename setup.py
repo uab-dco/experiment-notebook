@@ -4,7 +4,7 @@
 Adapted from
 https://www.jeffknupp.com/blog/2013/08/16/open-sourcing-a-python-project-the-right-way/.
 
-Refer to the user manual (https://miguelinux314.github.io/experiment-notebook)
+Refer to the user manual (https://uab-dco.github.io/experiment-notebook)
 for additional information on how to install this software.
 """
 __author__ = "Miguel Hernández-Cabronero"

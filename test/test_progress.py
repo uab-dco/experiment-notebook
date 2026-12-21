@@ -110,7 +110,8 @@ class TestBarsAreAligned(unittest.TestCase):
                 lines = self.render(node_count, width=width)
                 columns = {line.index("rows/s") for line in lines if "rows/s" in line}
                 self.assertEqual(1, len(columns), "\n".join(lines))
-                self.assertEqual(node_count if node_count > 1 else 2, sum("rows/s" in line for line in lines))  # several hosts: no line with their total
+                # several hosts: a line each and none with their total; a single one: only the line of the speed
+                self.assertEqual(node_count, sum("rows/s" in line for line in lines))
                 self.assertEqual(1, len({self.starts(line)[0] for line in lines if "Jobs" in line}),
                                  "\n".join(lines))
         self.assertNotIn("rows/s", "\n".join(self.render(3, width=80)))
@@ -163,12 +164,14 @@ class TestPanelColumns(unittest.TestCase):
         for width, plot in ((140, True), (110, False)):
             tracker.console = rich.console.Console(width=width, file=io.StringIO(), force_terminal=False)
             rows, jobs = self.lines(tracker, width - 6)
-            self.assertIn("12.35 rows/s", rows)
-            self.assertIn("12.35 rows/s", jobs)  # a single host: the total and the line of the host
-            self.assertEqual(plot, any(c in enb._console.progress.PLOT_LEVELS for c in rows), rows)
-            self.assertEqual(rows.index("12.35"), jobs.index("12.35"))
-            self.assertEqual(tracker.host_columns().width, rows.index("12.35") - 1 - (enb._console.progress.SPEED_PLOT_WIDTH + 1 if plot else 0))
-            self.assertLess(jobs.index("12.35"), jobs.index("Jobs:"))
+            # a single machine: one line with the speed, its plot in all the width before the text, and not again after
+            self.assertEqual("", rows.rstrip())
+            self.assertNotIn("rows/s", jobs)
+            self.assertIn("Jobs:", jobs)
+            line = plain(tracker.speed_markup(fill_width=width - 6))
+            self.assertEqual(width - 6, len(line))
+            self.assertTrue(line.endswith("12.35 rows/s"), line)
+            self.assertTrue(any(c in enb._console.progress.PLOT_LEVELS for c in line), line)
         tracker.console = rich.console.Console(width=90, file=io.StringIO(), force_terminal=False)
         self.assertNotIn("Speed", self.lines(tracker, 84)[1])  # too narrow
         self.assertEqual(0, tracker.speed_width())

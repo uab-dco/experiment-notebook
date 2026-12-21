@@ -20,7 +20,7 @@ External contributors
 ---------------------
 
 People who have contributed to the code base, in alphabetical order by last name
-(see also the `contributors graph <https://github.com/miguelinux314/experiment-notebook/graphs/contributors>`_):
+(see also the `contributors graph <https://github.com/uab-dco/experiment-notebook/graphs/contributors>`_):
 
 * Natàlia Blasco Andreo (UAB, DEIC)
 * Ester Jara Lorente (UAB, DEIC)

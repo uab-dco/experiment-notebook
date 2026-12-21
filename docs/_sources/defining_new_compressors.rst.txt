@@ -49,7 +49,7 @@ following example:
 
 
 Further working examples are readily available in the
-`plugin_zip <https://github.com/miguelinux314/experiment-notebook/blob/master/enb/plugins/plugin_zip/zip_codecs.py>`_
+`plugin_zip <https://github.com/uab-dco/experiment-notebook/blob/master/enb/plugins/plugin_zip/zip_codecs.py>`_
 plugin.
 
 
@@ -118,9 +118,9 @@ To create your plugin and share it with the community,
       if `my_module.py` is one of the modules you want to make available .
 
     - Add a __plugin__.py file such as the one in
-      `plugin_zip's __plugin__.py <https://github.com/miguelinux314/experiment-notebook/blob/master/enb/plugins/plugin_zip/__plugin__.py>`_,
+      `plugin_zip's __plugin__.py <https://github.com/uab-dco/experiment-notebook/blob/master/enb/plugins/plugin_zip/__plugin__.py>`_,
       updating all needed fields. This contains basic metainformation for |enb| to be able to dynamically
       find and install your plugin.
 
-    - Send a pull request to the `dev` `branch <https://github.com/miguelinux314/experiment-notebook/tree/dev>`_
+    - Send a pull request to the `dev` `branch <https://github.com/uab-dco/experiment-notebook/tree/dev>`_
       or get in touch with the maintainers so that it can be reviewed an published.

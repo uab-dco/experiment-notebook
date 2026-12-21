@@ -276,7 +276,7 @@ class ImageGeometryTable(files.FilePropertiesTable):
                 f"cannot determine the value of column {repr(_column_name)} for {repr(file_path)}. "
                 f"Do your files contain information about geometry and sample format in the name? "
                 f"These are needed for raw files. Please visit "
-                f"https://miguelinux314.github.io/experiment-notebook/lossless_compression_example.html#data-curation "
+                f"https://uab-dco.github.io/experiment-notebook/lossless_compression_example.html#data-curation "
                 f"for more information.")
 
     @tables.column_function("float", label="Floating point data?")

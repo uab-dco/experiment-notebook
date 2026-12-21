@@ -67,7 +67,7 @@ class DefinitionModesTable(enb.Table):
 
         Check out the documentation for enb.tables.ColumnProperties, as it allows providing hints
         for plotting any column individually.
-        See https://miguelinux314.github.io/experiment-notebook/using_analyzer_subclasses.html
+        See https://uab-dco.github.io/experiment-notebook/using_analyzer_subclasses.html
         for more details.
         """
         row["e"] = row["d"] + 1

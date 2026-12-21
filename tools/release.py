@@ -142,7 +142,7 @@ def history(limit, keep_refs):
         sys.exit(1)
     print("\nNothing was changed in the repository. To publish, after the owner agrees (run them by hand):")
     print(f"  cd {mirror}")
-    print("  git remote add origin ssh://git@github.com/miguelinux314/experiment-notebook.git")
+    print("  git remote add origin ssh://git@github.com/uab-dco/experiment-notebook.git")
     print("  git push --force-with-lease origin dev master   # and each tag, forced one by one")
     print("Then re-clone the working copy from the trimmed repository (hashes changed: old worktrees and branches "
           "do not match any more; keep the bundle until everything is verified).")
