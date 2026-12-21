@@ -3,6 +3,8 @@
 
 # Current development version v2.0.0-dev
 
+- **Fix (Windows):** a dataset, output or temporary folder on another drive than the project no longer raises (`path is on mount 'C:', start on mount 'D:'`): such paths are kept absolute. The paths stored as row keys use `/` on every system
+- **Fix (Windows):** the admission of rows by the memory of each ray node needed `fcntl`, which Windows does not have
 - **Fix (Windows):** text files (ini files, tables, records) are read and written as UTF-8, not with the code page of the system, and the output of other programs that is not valid text no longer raises
 - **Fix (Windows):** tables failed as their rows finished (`os.getuid`), and when the performance counters were disabled (swap). What differs between operating systems is now in one place (`enb._platform`), and commands are timed without GNU `time` on Windows and macOS
 - **Fix (terminals):** the Linux console, the old Windows console and outputs that are not UTF-8 get characters that they can show (`ENB_GLYPHS` = full, basic or ascii to choose).

@@ -20,6 +20,7 @@ import re
 import signal
 import subprocess
 import sys
+import time
 from typing import Any
 
 WINDOWS = os.name == "nt"
@@ -43,6 +44,28 @@ def owned_by_user(status: os.stat_result) -> bool:
     """True if the file of `status` (see os.stat) belongs to the user. Windows does not tell it this way, and its
     temporary folder is private to each user, so there it is always True."""
     return not hasattr(os, "getuid") or status.st_uid == os.getuid()
+
+
+def relpath(path: str | os.PathLike, start: str | os.PathLike = os.curdir) -> str:
+    """os.path.relpath(), but a path with no relative form (on Windows, one on another drive than `start`) is returned
+    absolute instead of raising."""
+    try:
+        return os.path.relpath(path, start)
+    except ValueError:
+        if not os.fspath(path):
+            raise
+        return os.path.abspath(path)
+
+
+def slashes(path: str) -> str:
+    """`path` with '/' between folders, which is how paths are stored (all systems take it). A backslash is part of
+    the name of a file outside Windows, where the path is returned as it is."""
+    return path.replace(os.sep, "/") if WINDOWS else path
+
+
+def native(path: str) -> str:
+    """The inverse of :func:`slashes`: `path` with the separator of the system, to compare it with other paths."""
+    return path.replace("/", os.sep) if WINDOWS else path
 
 
 class _NoSwap:
@@ -79,6 +102,35 @@ def pid_alive(pid: int) -> bool:
 def kill_now(pid: int) -> None:
     """Kill a process at once (SIGKILL; on Windows, any signal but Ctrl-C and Ctrl-Break ends the process at once)."""
     os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+
+
+#: Byte of a file that :func:`lock_file` locks on Windows, far beyond its contents: locked bytes cannot be read there
+_LOCKED_BYTE = 1 << 30
+
+
+def lock_file(descriptor: int, blocking: bool = True) -> bool:
+    """Lock the open file of `descriptor` for this opening of it, until it is closed or the process dies. If another
+    holds it, wait for it, or return False if not `blocking`. It does not keep others from reading or writing the file."""
+    if not WINDOWS:
+        import fcntl  # pylint: disable=import-outside-toplevel
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+        except BlockingIOError:
+            return False
+        return True
+    import msvcrt  # pylint: disable=import-outside-toplevel
+    while True:
+        position = os.lseek(descriptor, 0, os.SEEK_CUR)
+        try:
+            os.lseek(descriptor, _LOCKED_BYTE, os.SEEK_SET)
+            msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+            return True
+        except OSError:
+            if not blocking:
+                return False
+        finally:
+            os.lseek(descriptor, position, os.SEEK_SET)
+        time.sleep(0.01)
 
 
 def new_group_options() -> dict[str, Any]:
