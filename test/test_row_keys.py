@@ -66,7 +66,7 @@ class TestPathFields(ProjectCase):
         table = Length(path_fields=True)
         for name in ("a.raw", "nothing.raw"):
             absolute = os.path.join(self.root, "datasets", name)
-            relative = os.path.join("datasets", name)
+            relative = f"datasets/{name}"  # the canonical key is the same on every system
             for target in (absolute, relative, "./" + relative, pathlib.Path(relative)):
                 df = table.get_df(target_indices=[target])
                 self.assertEqual(list(df.index), [relative])

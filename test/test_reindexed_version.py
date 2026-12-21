@@ -23,6 +23,7 @@ def old_reindex_path(input_path, original_base_dir, version_base_dir, width_byte
     return reindex_path
 
 
+@unittest.skipIf(os.name == "nt", "the paths of these tests are made up, in the form of POSIX: /data has a drive on Windows")
 class TestReindexPath(unittest.TestCase):
     def table(self, original="/data/orig", version="/data/ver", width_bytes=2):
         tmp = tempfile.mkdtemp()
