@@ -14,6 +14,7 @@ import rich
 import argparse
 import textwrap
 import enb
+from enb._console import terminal
 import enb._cli.cli_help
 import enb._cli.project
 from enb.config import options
@@ -485,7 +486,7 @@ class PluginList(argparse.Action):
         width = max(len(t) for t in shown)
         for tag in shown:
             count = len(tags[tag])
-            rich.print(f"  - [bold #f3ac05]{tag:{width}s}[/] ({count:3d} plugin{'s' if count != 1 else ' '}) "
+            terminal.shared_console().print(f"  - [bold #f3ac05]{tag:{width}s}[/] ({count:3d} plugin{'s' if count != 1 else ' '}) "
                        f"{descriptions.get(tag, '')}".rstrip())
 
     @staticmethod
@@ -512,7 +513,7 @@ class PluginList(argparse.Action):
         tags = [t for t in descriptions if any(t in i.tags for i in installables)]
         for tag in tags:
             members = sorted((i for i in installables if tag in i.tags), key=lambda i: i.name.lower())
-            rich.print(f"[bold #f3ac05]{tag}[/] ({len(members)}): {descriptions[tag]}\n")
+            terminal.shared_console().print(f"[bold #f3ac05]{tag}[/] ({len(members)}): {descriptions[tag]}\n")
             for installable in members:
                 self.print_plugin_line(installable)
             print()

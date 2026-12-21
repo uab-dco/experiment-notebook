@@ -253,10 +253,11 @@ class ConsoleReporter(rich.live.Live, reporting.Reporter):
         # Force live progress report if requested via CLI or .ini files
         super().__init__(
             rich.console.Group(_ConfigurationAbove(self), _PanelBelow(self)),
-            console=rich.console.Console(
+            console=terminal.console(
                 force_terminal=True,
                 force_interactive=True, color_system=terminal.color_system())
-            if enb.config.options.force_live_progress else None,
+            if enb.config.options.force_live_progress else
+            (terminal.shared_console() if terminal.glyphs() != "full" else None),
             # With the checklist of steps above, a finished table is not left behind: the checklist keeps its trace
             transient=enb._console.settings.live_box_is_shown())
 
