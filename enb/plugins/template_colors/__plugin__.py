@@ -12,7 +12,7 @@ class AbstractColorsTemplate:
     tested_on = {"linux"}
 
     @classmethod
-    def install(cls, installation_dir):
+    def install(cls, installation_dir: str) -> None:
         input_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{cls.name}.ini")
         if not os.path.exists(input_path):
             raise ValueError(f"Template plugin {cls.__name__} is not properly configured: "

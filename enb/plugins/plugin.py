@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Tools define plugin installables.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2021/08/01"
 
@@ -19,10 +22,10 @@ from .installable import Installable
 class Plugin(Installable):
     """Plugins are self-contained, python modules that may assume enb is installed.
 
-    - They can be installed into your projects via the enb CLI (e.g., with `enb plugin install <name> <clone_dir>`),
+    - They can be installed into your projects via the enb CLI (e.g., with `enb install <name> <clone_dir>`),
       and then imported like any other module.
 
-    - The list of plugins available off-the-box can be obtained using the enb CLI (e.g., with `enb plugin list`).
+    - The list of plugins available off-the-box can be obtained using the enb CLI (e.g., with `enb install --list`).
 
     - Plugins may declare pip dependencies, which are attempted to be satisfied automatically when the plugins
       are installed. In addition, plugins may define their `extra_requirements_message` member to be not None,
@@ -35,7 +38,7 @@ class Plugin(Installable):
     """
 
     @classmethod
-    def install(cls, installation_dir, overwrite_destination=False):
+    def install(cls, installation_dir: str, overwrite_destination: bool = False) -> None:
         """Make a copy of this plugin into `installation_dir`, ready to be imported.
         By default, a verbatim copy of the source plugin's dir is made.
         Any previous contents in installation_dir are overwritten.
@@ -63,7 +66,7 @@ class Plugin(Installable):
             cls.print_info()
 
     @classmethod
-    def build(cls, installation_dir):
+    def build(cls, installation_dir: str) -> None:
         """Perform any additional retrieval, compilation and setup necessary for this plugin
         to be importable and usable. By default:
 
@@ -105,7 +108,7 @@ class PluginMake(Plugin):
     """
 
     @classmethod
-    def build(cls, installation_dir):
+    def build(cls, installation_dir: str) -> None:
         platform_name = platform.system().lower()
 
         if shutil.which("make") is None:
@@ -130,7 +133,7 @@ class PluginMake(Plugin):
         make_path = os.path.join(installation_dir, f"Makefile.{platform_name}")
         if not os.path.exists(make_path):
             make_path = os.path.join(installation_dir, f"Makefile")
-        if not os.path.exists(make_path) and installation_dir == "darwin":
+        if not os.path.exists(make_path) and platform_name == "darwin":
             make_path = os.path.join(installation_dir, f"Makefile.linux")
             if os.path.exists(make_path):
                 enb.logger.warn("Warning! Neither a specific nor a generic Makefile is available "
@@ -153,7 +156,7 @@ class PluginMake(Plugin):
 
 class PluginJava(Plugin):
     @classmethod
-    def build(cls, installation_dir):
+    def build(cls, installation_dir: str) -> None:
         if shutil.which("java") is None:
             enb.logger.warn(f"Warning! The 'java' program was not found in the path, "
                             f"but is required by the {repr(cls.name)} plugin. "

@@ -10,43 +10,43 @@ import enb
 
 class TestExperimentTask(unittest.TestCase):
     def test_task_equality(self):
-        assert enb.experiment.ExperimentTask() \
-               == enb.experiment.ExperimentTask()
-        assert enb.experiment.ExperimentTask() \
-               == enb.experiment.ExperimentTask(dict())
-        assert enb.experiment.ExperimentTask(dict()) \
-               == enb.experiment.ExperimentTask()
+        assert enb.experiments.ExperimentTask() \
+               == enb.experiments.ExperimentTask()
+        assert enb.experiments.ExperimentTask() \
+               == enb.experiments.ExperimentTask(dict())
+        assert enb.experiments.ExperimentTask(dict()) \
+               == enb.experiments.ExperimentTask()
 
-        assert enb.experiment.ExperimentTask(dict(a=1, b=2)) \
-               == enb.experiment.ExperimentTask(dict(a=1, b=2))
-        assert enb.experiment.ExperimentTask(dict(a=1, b=2)) \
-               != enb.experiment.ExperimentTask(dict(a=1, b=2, c=3))
-        assert enb.experiment.ExperimentTask(dict(a=1, b=2)) \
-               != enb.experiment.ExperimentTask(dict(a=1))
-        assert enb.experiment.ExperimentTask(dict(a=1, b=2)) \
-               != enb.experiment.ExperimentTask(dict(a=1, b=100))
-        assert enb.experiment.ExperimentTask(dict(a=1, b=2)) \
-               != enb.experiment.ExperimentTask(dict(a=1))
-        assert enb.experiment.ExperimentTask(dict(a=1, b=2)) \
-               != enb.experiment.ExperimentTask(dict())
+        assert enb.experiments.ExperimentTask(dict(a=1, b=2)) \
+               == enb.experiments.ExperimentTask(dict(a=1, b=2))
+        assert enb.experiments.ExperimentTask(dict(a=1, b=2)) \
+               != enb.experiments.ExperimentTask(dict(a=1, b=2, c=3))
+        assert enb.experiments.ExperimentTask(dict(a=1, b=2)) \
+               != enb.experiments.ExperimentTask(dict(a=1))
+        assert enb.experiments.ExperimentTask(dict(a=1, b=2)) \
+               != enb.experiments.ExperimentTask(dict(a=1, b=100))
+        assert enb.experiments.ExperimentTask(dict(a=1, b=2)) \
+               != enb.experiments.ExperimentTask(dict(a=1))
+        assert enb.experiments.ExperimentTask(dict(a=1, b=2)) \
+               != enb.experiments.ExperimentTask(dict())
 
-        assert enb.experiment.ExperimentTask(dict(a=1, b=2)) == \
-               enb.experiment.ExperimentTask(dict(a=1, b=2))
-        assert enb.experiment.ExperimentTask(dict(a=1, b=2, c=3)) \
-               != enb.experiment.ExperimentTask(dict(a=1, b=2))
-        assert enb.experiment.ExperimentTask(dict(a=1)) \
-               != enb.experiment.ExperimentTask(dict(a=1, b=2))
-        assert enb.experiment.ExperimentTask(dict(a=1, b=100)) \
-               != enb.experiment.ExperimentTask(dict(a=1, b=2))
-        assert enb.experiment.ExperimentTask(dict(a=1)) \
-               != enb.experiment.ExperimentTask(dict(a=1, b=2))
-        assert enb.experiment.ExperimentTask(dict()) \
-               != enb.experiment.ExperimentTask(dict(a=1, b=2))
+        assert enb.experiments.ExperimentTask(dict(a=1, b=2)) == \
+               enb.experiments.ExperimentTask(dict(a=1, b=2))
+        assert enb.experiments.ExperimentTask(dict(a=1, b=2, c=3)) \
+               != enb.experiments.ExperimentTask(dict(a=1, b=2))
+        assert enb.experiments.ExperimentTask(dict(a=1)) \
+               != enb.experiments.ExperimentTask(dict(a=1, b=2))
+        assert enb.experiments.ExperimentTask(dict(a=1, b=100)) \
+               != enb.experiments.ExperimentTask(dict(a=1, b=2))
+        assert enb.experiments.ExperimentTask(dict(a=1)) \
+               != enb.experiments.ExperimentTask(dict(a=1, b=2))
+        assert enb.experiments.ExperimentTask(dict()) \
+               != enb.experiments.ExperimentTask(dict(a=1, b=2))
 
-        class OtherTask(enb.experiment.ExperimentTask):
+        class OtherTask(enb.experiments.ExperimentTask):
             pass
 
-        assert enb.experiment.ExperimentTask() != OtherTask()
+        assert enb.experiments.ExperimentTask() != OtherTask()
 
 
 if __name__ == '__main__':

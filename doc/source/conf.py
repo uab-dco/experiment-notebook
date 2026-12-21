@@ -67,8 +67,32 @@ def skip(app, what, name, obj, would_skip, options):
 
     return False
 
+def scrub_local_paths(app, exception):
+    """Do not publish the paths of the machine that built the documentation (e.g., the default values of attributes
+    such as global_ini_path): the installation folder and the home folder are replaced in every html file."""
+    if exception:
+        return
+    import os
+    replacements = [(os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")),
+                     "/path/to/enb"),
+                    (os.path.expanduser("~"), "~")]
+    for folder, _, names in os.walk(app.outdir):
+        for name in names:
+            if name.endswith((".html", ".js", ".txt", ".inv")) and not name.endswith(".inv"):
+                path = os.path.join(folder, name)
+                with open(path, encoding="utf-8", errors="surrogateescape") as file:
+                    text = file.read()
+                new_text = text
+                for old, new in replacements:
+                    new_text = new_text.replace(old, new)
+                if new_text != text:
+                    with open(path, "w", encoding="utf-8", errors="surrogateescape") as file:
+                        file.write(new_text)
+
+
 def setup(app):
     app.connect("autodoc-skip-member", skip)
+    app.connect("build-finished", scrub_local_paths)
 
 # -- Options for HTML output -------------------------------------------------
 
@@ -76,6 +100,8 @@ def setup(app):
 # a list of builtin themes.
 #
 html_theme = 'sphinx_rtd_theme'
+# Show the pages of every section in the navigation sidebar, not only those of the current one
+html_theme_options = {"collapse_navigation": False, "navigation_depth": 3}
 
 # Add any paths that contain custom static files (such as style sheets) here,
 # relative to this directory. They are copied after the builtin static files,
@@ -86,6 +112,11 @@ html_css_files = [
     'css/enb-rtd.css',
 ]
 
+html_js_files = [
+    'js/enb-carousel.js',
+    'js/enb-gallery.js',
+]
+
 
 #
 html_context = {
@@ -93,10 +124,12 @@ html_context = {
 }
 
 rst_prolog = """
-:github_url: https://github.com/miguelinux314/experiment-notebook
+:github_url: https://github.com/uab-dco/experiment-notebook
 """
 
 html_logo = "img/enb_logo_small.png"
+html_show_sphinx = False
+html_show_copyright = False
 
 # pygments_style = "gruvbox-light"
 pygments_style = "zenburn"
@@ -111,7 +144,24 @@ if status != 0:
     raise Exception(f"Status = {status} != 0.\n"
                     f"Input=[{invocation}].\n"
                     f"Output=[{output}]")
+# The docstrings of every package use the substitutions of tag_definition.rst
+for _api_page in glob.glob("doc/source/api/enb*.rst"):
+    with open(_api_page) as _page_file:
+        _page = _page_file.read()
+    with open(_api_page, "w") as _page_file:
+        _page_file.write(".. include:: ../tag_definition.rst\n\n" + _page)
 os.chdir(cwd)
+
+# The skill file for AI agents is served at _static/enb_skill.md (a stable URL). Its only source is the agent-skill
+# template plugin: refresh the copy here (test/test_agent_skill.py checks that both are identical).
+_skill_source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
+                             "enb", "plugins", "template_agent_skill", "enb_skill.md")
+_skill_copy = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_static", "enb_skill.md")
+with open(_skill_source, "rb") as _source_file:
+    _skill_bytes = _source_file.read()
+if not os.path.exists(_skill_copy) or open(_skill_copy, "rb").read() != _skill_bytes:
+    with open(_skill_copy, "wb") as _copy_file:
+        _copy_file.write(_skill_bytes)
 
 # Generat ethe list of FileVersionTable instances
 import enb
@@ -119,6 +169,6 @@ with open(os.path.join(os.path.dirname(__file__), "file_version_table.txt"), "w"
     output_file.write("* ")
     output_file.write("\n* ".join(
         f":class:`{c.__module__}.{c.__name__}`: {c.__doc__.replace(chr(10), ' ')}"
-        for c in sorted(enb.misc.get_all_subclasses(enb.sets.FileVersionTable),
+        for c in sorted(enb.tools.get_all_subclasses(enb.datasets.FileVersionTable),
                         key=lambda cls:cls.__name__.lower())))
     output_file.write("\n")

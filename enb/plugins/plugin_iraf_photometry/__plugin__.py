@@ -8,7 +8,7 @@ class IRAFPhotometryPlugin(enb.plugins.Plugin):
     tags = {"image"}
     contrib_authors = ["IRAF community"]
     contrib_reference_urls = ["https://iraf-community.github.io"]
-    required_pip_modules = ["pyraf"]
+    required_pip_modules = ["pyraf", "astropy"]
     tested_on = {"linux"}
     extra_requirements_message = """
         The IRAF photometry plugin requires the `iraf` package and `pyraf` pip module to be installed in your system. 

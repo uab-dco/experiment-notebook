@@ -3,9 +3,13 @@
 
 Templates are very similar to plugins, but use jinja to transform `.enbt` template files upon installation.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2021/08/01"
 
+from typing import TYPE_CHECKING
 import sys
 import argparse
 import inspect
@@ -13,16 +17,19 @@ import os
 import glob
 import shutil
 import tempfile
-import jinja2
 import stat
 
 from .installable import Installable, InstallableMeta
 import enb.config
 from enb.config import options
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from typing import Any
+
 
 class MetaTemplate(InstallableMeta):
-    def __init__(cls, *args, **kwargs):
+    def __init__(cls, *args, **kwargs) -> None:
         if cls.__name__ != "Template":
             cls.tags.add("template")
         super().__init__(*args, **kwargs)
@@ -50,8 +57,13 @@ class Template(Installable, metaclass=MetaTemplate):
     # are subject to jinja templating upon installation.
     templatable_extension = ".enbt"
 
+    # jinja2 is only needed by the templating mechanism itself, not by every enb user, so it is a
+    # required_pip_module of Template (inherited by every template_* subclass) instead of a core
+    # enb dependency. See install() below for why it must be installed explicitly here.
+    required_pip_modules = ["jinja2>=3.1.2"]
+
     @classmethod
-    def get_fields(cls, original_fields=None):
+    def get_fields(cls, original_fields: Mapping[str, Any] | None = None) -> dict[str, Any]:
         try:
             return cls._fields
         except AttributeError:
@@ -59,10 +71,11 @@ class Template(Installable, metaclass=MetaTemplate):
             fields = dict(original_fields) if original_fields is not None else dict()
             if cls.required_fields_to_help:
                 ini_cli_fields, unused_options = cls.get_field_parser().parse_known_args()
-                # Syntax is "plugin install <template> <installation>, so
-                # four non-parsed options are expected
-                assert len(unused_options) >= 4, (sys.argv, ini_cli_fields, unused_options)
-                unused_options = unused_options[4:]
+                # Syntax is "install <template> <installation>" (the former "plugin install <template>
+                # <installation>" is also valid), so three (four) non-parsed options are expected
+                leading = 4 if sys.argv[1:2] == ["plugin"] else 3
+                assert len(unused_options) >= leading, (sys.argv, ini_cli_fields, unused_options)
+                unused_options = unused_options[leading:]
                 for field_name in cls.required_fields_to_help:
                     if field_name not in fields:
                         try:
@@ -84,7 +97,8 @@ class Template(Installable, metaclass=MetaTemplate):
             return fields
 
     @classmethod
-    def install(cls, installation_dir, overwrite_destination=False, fields=None):
+    def install(cls, installation_dir: str, overwrite_destination: bool = False,
+                fields: Mapping[str, Any] | None = None) -> None:
         """Install a template into the given dir. See super().install for more information.
 
         :param installation_dir: directory where the contents of the template are placed.
@@ -102,6 +116,12 @@ class Template(Installable, metaclass=MetaTemplate):
         """
         # If there are required fields, satisfy them or fail
         fields = cls.get_fields(original_fields=fields)
+
+        # Template.install() does not call super().install() (it reimplements copying the source dir
+        # itself, since templated files need per-file jinja processing instead of a plain copytree), so
+        # required_pip_modules (jinja2) is not installed automatically: do it explicitly, before it is
+        # needed below.
+        cls.install_required_pip_modules()
 
         template_src_dir = os.path.dirname(os.path.abspath(inspect.getfile(cls)))
         for input_path in glob.glob(os.path.join(template_src_dir, "**", "*"), recursive=True):
@@ -128,6 +148,7 @@ class Template(Installable, metaclass=MetaTemplate):
 
             os.makedirs(os.path.dirname(output_path), exist_ok=True)
             if is_templatable:
+                import jinja2  # deferred: only needed here, now that install_required_pip_modules() ran
                 with tempfile.NamedTemporaryFile(mode="w+") as templated_file:
                     jinja_env = jinja2.Environment(
                         loader=jinja2.FileSystemLoader(os.path.dirname(os.path.abspath(input_path))),
@@ -159,7 +180,7 @@ class Template(Installable, metaclass=MetaTemplate):
         cls.report_successful_installation(installation_dir=installation_dir)
 
     @classmethod
-    def get_field_parser(cls):
+    def get_field_parser(cls) -> argparse.ArgumentParser:
         description = f"Template {repr(cls.name)} installation help."
         if cls.required_fields_to_help:
             description += f"\n\nFields are automatically read from the following paths (in this order):\n"
@@ -177,7 +198,7 @@ class Template(Installable, metaclass=MetaTemplate):
                 description += "\n".join(defined_field_lines)
 
         parser = argparse.ArgumentParser(
-            prog=f"enb plugin install {cls.name}",
+            prog=f"enb install {cls.name}",
             description=description,
             formatter_class=argparse.RawTextHelpFormatter)
         required_flags_group = parser.add_argument_group(

@@ -6,15 +6,15 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2024/01/15"
 
 import os
-from enb import icompression
+import enb
 
 
-class RLECodec(icompression.WrapperCodec, icompression.LosslessCodec):
+class RLECodec(enb.compression.WrapperCodec, enb.compression.LosslessCodec):
     """Wrapper for Michael Dipperstein's RLE codec, originally downloaded from
     https://michaeldipperstein.github.io/index.html. Also see https://michaeldipperstein.github.io/rle.html.
     """
 
-    def __init__(self, packbits=False, compressor_path=None, decompressor_path=None):
+    def __init__(self, packbits=False, compressor_path: str = None, decompressor_path: str = None) -> None:
         """
         :param packbits: if True, the packbits variant is employed
         """
@@ -25,12 +25,12 @@ class RLECodec(icompression.WrapperCodec, icompression.LosslessCodec):
         super().__init__(compressor_path=compressor_path, decompressor_path=decompressor_path,
                          param_dict=dict(packbits=packbits))
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         return f"-c {'-v' if self.param_dict['packbits'] else ''} -i {original_path} -o {compressed_path}"
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         return f"-d {'-v' if self.param_dict['packbits'] else ''} -i {compressed_path} -o {reconstructed_path}"
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"RLE{' packbits' if self.param_dict['packbits'] else ''}"

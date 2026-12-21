@@ -10,7 +10,7 @@ import numpy as np
 import enb
 from enb.config import options
 
-def generate_test_images(base_dir=os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")):
+def generate_test_images(base_dir=os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")) -> None:
     width = 128
     height = 128
 

@@ -9,12 +9,12 @@ import socket
 import enb
 
 
-class CheckPort(enb.experiment.ExperimentTask):
+class CheckPort(enb.experiments.ExperimentTask):
     """Experiment task that can perform a check based on
     the selected port.
     """
 
-    def __init__(self, port):
+    def __init__(self, port) -> None:
         assert 0 <= port <= 65353
         super().__init__(param_dict=dict(port=port))
 
@@ -30,13 +30,13 @@ class CheckPort(enb.experiment.ExperimentTask):
         return result_of_check == 0
 
 
-class PortExperiment(enb.experiment.Experiment):
+class PortExperiment(enb.Experiment):
     """Example experiment that checks whether certain ports are open.
     """
     dataset_files_extension = "txt"
 
-    def column_port_open(self, index, row):
-        url_file_path, checkport_task = self.index_to_path_task(index)
+    def column_port_open(self, sample, row):
+        url_file_path, checkport_task = self.index_to_path_task(sample)
         return checkport_task.check_one_port(url_file_path)
 
 

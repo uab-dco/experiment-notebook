@@ -27,16 +27,16 @@ V2F_C_DECORRELATOR_MODE_COUNT = 5
 V2F_C_QUANTIZER_MODE_MAX_STEP_SIZE = 255
 
 
-class V2FCodec(enb.icompression.LosslessCodec,
-               enb.icompression.NearLosslessCodec,
-               enb.icompression.WrapperCodec):
+class V2FCodec(enb.compression.LosslessCodec,
+               enb.compression.NearLosslessCodec,
+               enb.compression.WrapperCodec):
     """Wrapper for the V2F compressor/decompressor tools in C,
     which must be present in the same path as this script.
     """
 
     def __init__(self, v2fc_header_path, qstep=None, quantizer_mode=None, decorrelator_mode=None,
                  verify_on_initialization=True, time_results_dir=None,
-                 shadow_position_pairs=[]):
+                 shadow_position_pairs=[]) -> None:
         """
         Initialize a V2F codec that employs the forest definition in `v2fc_header_path`, and optionally
         overwrite the quantization and decorrelation defined in them.
@@ -87,7 +87,7 @@ class V2FCodec(enb.icompression.LosslessCodec,
         if self.time_results_dir:
             os.makedirs(self.time_results_dir, exist_ok=True)
 
-    def verify_codec(self, v2fc_header_path):
+    def verify_codec(self, v2fc_header_path) -> None:
         """Run the V2F codec verification tool for a given path.
         An exception is raised if this verification fails.
         """
@@ -106,7 +106,7 @@ class V2FCodec(enb.icompression.LosslessCodec,
             else:
                 enb.logger.info(f"Verification OK. Returned message:\n{output}")
 
-    def get_time_path(self, original_path):
+    def get_time_path(self, original_path: str):
         assert self.time_results_dir, f"Trying to run get_time_path() without having set self.time_results_dir."
         return os.path.join(self.time_results_dir,
                             f"q{self.param_dict['quantizer_mode']}_"
@@ -118,20 +118,20 @@ class V2FCodec(enb.icompression.LosslessCodec,
                                             enb.config.options.project_root).replace(os.sep, "__")
                             + "_times.csv")
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         return f"{original_path} {self.get_optional_argument_string(original_path=original_path)} " \
                f"-w {original_file_info['width']} " \
                + (f"-y {','.join(str(y) for y in itertools.chain(*self.param_dict['shadow_position_pairs']))} "
                   if self.param_dict['shadow_position_pairs'] else '') + \
                f"{self.v2fc_header_path} {compressed_path}"
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         return f"{compressed_path} " \
                f"{self.get_optional_argument_string(original_path=None)} " \
                f"-w {original_file_info['width']} " \
                f"{self.v2fc_header_path} {reconstructed_path}"
 
-    def get_optional_argument_string(self, original_path):
+    def get_optional_argument_string(self, original_path: str):
         optional_str = ""
         if self.param_dict['quantizer_mode'] is not None:
             optional_str += f"-q {self.param_dict['quantizer_mode']} "
@@ -146,7 +146,7 @@ class V2FCodec(enb.icompression.LosslessCodec,
         return optional_str
 
     @property
-    def label(self):
+    def label(self) -> str:
         if self.param_dict["decorrelator_mode"] == V2F_C_DECORRELATOR_MODE_NONE:
             dec_str = "none"
         elif self.param_dict["decorrelator_mode"] == V2F_C_DECORRELATOR_MODE_LEFT:
@@ -163,7 +163,7 @@ class V2FCodec(enb.icompression.LosslessCodec,
         return f"V2F Qstep={self.param_dict['qstep']} pred={dec_str}"
 
 
-class ShadowLossyExperiment(enb.icompression.LossyCompressionExperiment):
+class ShadowLossyExperiment(enb.compression.LossyCompressionExperiment):
     """This compression experiment verifies that loss is restricted to 
     the defined y shadow regions, while the remainder of the image is
     reconstructed without loss. An exception is raised if this verification fails.
@@ -180,7 +180,8 @@ class ShadowLossyExperiment(enb.icompression.LossyCompressionExperiment):
                  overwrite_file_properties=False,
                  reconstructed_dir_path=None,
                  compressed_copy_dir_path=None,
-                 task_families=None):
+                 task_families=None,
+                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None, dataset=None, memory_limit=None) -> None:
         super().__init__(codecs=codecs,
                          dataset_paths=dataset_paths,
                          csv_experiment_path=csv_experiment_path,
@@ -189,7 +190,9 @@ class ShadowLossyExperiment(enb.icompression.LossyCompressionExperiment):
                          overwrite_file_properties=overwrite_file_properties,
                          reconstructed_dir_path=reconstructed_dir_path,
                          compressed_copy_dir_path=compressed_copy_dir_path,
-                         task_families=task_families)
+                         task_families=task_families,
+                         ram_fraction=ram_fraction, memory_limit=memory_limit, input_ram_scale=input_ram_scale, min_ram_scale=min_ram_scale,
+                         dataset=dataset)
         verify_shadow_position_pairs(shadow_position_pairs)
         self.shadow_position_pairs = sorted(shadow_position_pairs)
 
@@ -201,8 +204,8 @@ class ShadowLossyExperiment(enb.icompression.LossyCompressionExperiment):
         original_path, codec = self.index_to_path_task(index)
         reconstructed_path = self.codec_results.decompression_results.reconstructed_path
 
-        original_img = enb.isets.load_array_bsq(original_path)
-        reconstructed_img = enb.isets.load_array_bsq(
+        original_img = enb.datasets.load_array_bsq(original_path)
+        reconstructed_img = enb.datasets.load_array_bsq(
             file_or_path=reconstructed_path,
             image_properties_row=self.get_dataset_info_row(file_path=original_path))
 
@@ -210,7 +213,7 @@ class ShadowLossyExperiment(enb.icompression.LossyCompressionExperiment):
             try:
                 if codec.param_dict["shadow_position_pairs"]:
                     if np.any(reconstructed_img[:, shadow_start:shadow_end + 1, :] != 0):
-                        raise enb.icompression.CompressionException(
+                        raise enb.compression.CompressionException(
                             output=f"Non-zero values found at ({shadow_start}, {shadow_end}) of the reconstructed image")
             except KeyError:
                 pass
@@ -218,7 +221,7 @@ class ShadowLossyExperiment(enb.icompression.LossyCompressionExperiment):
                 original_img[:, shadow_start:shadow_end + 1, :]
 
         if np.any(original_img != reconstructed_img):
-            raise enb.icompression.CompressionException(
+            raise enb.compression.CompressionException(
                 output=f"Not lossless reconstruction outside the shadow regions")
 
         return True
@@ -293,8 +296,8 @@ class ShadowLossyExperiment(enb.icompression.LossyCompressionExperiment):
         except AttributeError:
             return -1
 
-    @enb.atable.column_function("block_coding_time_seconds", label="Block coding time (s)", plot_min=0)
-    def set_block_coding_time_seconds(self, index, row):
+    @enb.tables.column_function("block_coding_time_seconds", label="Block coding time (s)", plot_min=0)
+    def set_block_coding_time_seconds(self, index, row) -> None:
         """Calculate the total coding time without considering initialization,
         """
         path, codec = self.index_to_path_task(index)
@@ -305,7 +308,7 @@ class ShadowLossyExperiment(enb.icompression.LossyCompressionExperiment):
             row[_column_name] = float(time_df[time_df["name"] == "v2f_compressor_compress_block"]["total_cpu_seconds"])
 
 
-def verify_shadow_position_pairs(shadow_position_pairs):
+def verify_shadow_position_pairs(shadow_position_pairs) -> None:
     """Check that the list of shadow positions is valid, and raise a ValueError otherwise.
     """
     if shadow_position_pairs:

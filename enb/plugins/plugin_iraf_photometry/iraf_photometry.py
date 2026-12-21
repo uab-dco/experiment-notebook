@@ -13,15 +13,15 @@ import sys
 from astropy.io import fits
 
 
-def raw_to_fits(raw_path, fits_path):
+def raw_to_fits(raw_path: str, fits_path: str) -> None:
     # Load image indexed by [x,y,z]
-    img = enb.isets.load_array_bsq(raw_path)
+    img = enb.datasets.load_array_bsq(raw_path)
     # Reindex image to [z,y,x] and save 
     fits.PrimaryHDU(img.swapaxes(0, 2)).writeto(fits_path)
 
 
 def raw_to_photometry_df(
-        raw_path,
+        raw_path: str,
         extension=0, fwhm=3.5, sigma=6, threshold=8.0,
         min_value=3_000_000, max_value=50_000_000,
         annulus=10.0, dannulus=10.0, aperture=4.0,
@@ -39,7 +39,7 @@ def raw_to_photometry_df(
         return pd.read_csv(csv_file.name)
 
 
-class LossyPhotometryExperiment(enb.icompression.LossyCompressionExperiment):
+class LossyPhotometryExperiment(enb.compression.LossyCompressionExperiment):
     """Lossy compression experiment that extracts photometry-based distortion metrics.
     """
 
@@ -49,26 +49,29 @@ class LossyPhotometryExperiment(enb.icompression.LossyCompressionExperiment):
                  csv_dataset_path=None,
                  dataset_info_table=None,
                  overwrite_file_properties=False,
-                 task_families=None):
+                 task_families=None,
+                 ram_fraction=None, input_ram_scale=None, min_ram_scale=None, dataset=None, memory_limit=None) -> None:
 
         super().__init__(codecs=codecs, dataset_paths=dataset_paths, csv_experiment_path=csv_experiment_path,
                          csv_dataset_path=csv_dataset_path,
                          dataset_info_table=dataset_info_table, overwrite_file_properties=overwrite_file_properties,
-                         task_families=task_families)
+                         task_families=task_families,
+                         ram_fraction=ram_fraction, memory_limit=memory_limit, input_ram_scale=input_ram_scale, min_ram_scale=min_ram_scale,
+                         dataset=dataset)
 
         self.threshold = threshold
 
-    @enb.atable.column_function([
-        enb.atable.ColumnProperties("original_photometry_object_count", label="Original photometry object count",
+    @enb.tables.column_function([
+        enb.tables.ColumnProperties("original_photometry_object_count", label="Original photometry object count",
                                     plot_min=0),
-        enb.atable.ColumnProperties("reconstructed_photometry_object_count",
+        enb.tables.ColumnProperties("reconstructed_photometry_object_count",
                                     label="Reconstructed photometry object count", plot_min=0),
-        enb.atable.ColumnProperties("recovered_objects", label="Recovered objects", plot_min=0),
-        enb.atable.ColumnProperties("mean_magnitude_difference", label="Mean magnitude difference", plot_min=0),
-        enb.atable.ColumnProperties("maximum_magnitude_difference", label="Maximum magnitude difference", plot_min=0),
-        enb.atable.ColumnProperties("F1_score", label="F1 score", plot_mitrue_positive=0),
+        enb.tables.ColumnProperties("recovered_objects", label="Recovered objects", plot_min=0),
+        enb.tables.ColumnProperties("mean_magnitude_difference", label="Mean magnitude difference", plot_min=0),
+        enb.tables.ColumnProperties("maximum_magnitude_difference", label="Maximum magnitude difference", plot_min=0),
+        enb.tables.ColumnProperties("F1_score", label="F1 score", plot_mitrue_positive=0),
     ])
-    def set_photometry_columns(self, index, row):
+    def set_photometry_columns(self, index, row) -> None:
         original_raw_path, codec = self.index_to_path_task(index)
         reconstructed_raw_path = self.codec_results.decompression_results.reconstructed_path
 

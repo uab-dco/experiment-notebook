@@ -8,7 +8,7 @@ class FPackPlugin(enb.plugins.PluginMake):
     contrib_authors = ["William D. Pence"]
     contrib_reference_urls = ["https://heasarc.gsfc.nasa.gov/fitsio/fpack/"]
     contrib_download_url_name = [
-        ("https://github.com/miguelinux314/experiment-notebook/blob/dev/contrib/"
+        ("https://github.com/uab-dco/experiment-notebook/blob/dev/contrib/"
          "cfitsio-3.49.tar.gz?raw=true",
          "cfitsio-3.49.tar.gz")]
     extra_requirements_message = textwrap.dedent("""
@@ -20,4 +20,5 @@ class FPackPlugin(enb.plugins.PluginMake):
             1. Install homebrew from http://brew.sh
             2. `brew install gcc@9`
         """)
+    required_pip_modules = ["astropy"]
     tested_on = {"linux"}

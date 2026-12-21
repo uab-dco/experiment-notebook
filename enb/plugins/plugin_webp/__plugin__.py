@@ -8,6 +8,6 @@ class WebPPlugin(enb.plugins.PluginMake):
     contrib_authors = ["Google Inc."]
     contrib_reference_urls = ["https://chromium.googlesource.com/webm/libwebp"]
     contrib_download_url_name = [
-        ("https://github.com/miguelinux314/experiment-notebook/blob/dev/contrib/libwebp_1.6.0.zip?raw=true",
+        ("https://github.com/uab-dco/experiment-notebook/blob/dev/contrib/libwebp_1.6.0.zip?raw=true",
          "libwebp_1.6.0.zip")]
     tested_on = {"linux"}

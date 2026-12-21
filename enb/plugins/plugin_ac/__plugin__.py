@@ -9,6 +9,6 @@ class ACPlugin(enb.plugins.PluginMake):
     contrib_reference_urls = ["https://github.com/nayuki/Reference-arithmetic-coding/"]
     contrib_download_url_name = [
         (
-        "https://github.com/miguelinux314/experiment-notebook/blob/dev/contrib/nayuki_arithmetic_coder_reference.zip?raw=true",
+        "https://github.com/uab-dco/experiment-notebook/blob/dev/contrib/nayuki_arithmetic_coder_reference.zip?raw=true",
         "nayuki_arithmetic_coder_reference.zip")]
     tested_on = {"linux"}

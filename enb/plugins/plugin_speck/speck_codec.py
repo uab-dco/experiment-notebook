@@ -9,17 +9,17 @@ import os
 import enb
 
 
-class SPECK(enb.icompression.LosslessCodec,
-            enb.icompression.LossyCodec,
-            enb.icompression.JavaWrapperCodec,
-            enb.icompression.GiciLibHelper):
+class SPECK(enb.compression.LosslessCodec,
+            enb.compression.LossyCodec,
+            enb.compression.JavaWrapperCodec,
+            enb.compression.GiciLibHelper):
     """Wrapper for the SPECK codec.
     """
 
     def __init__(self,
-                 compressor_jar=os.path.join(os.path.dirname(__file__), "SpeckCode.jar"),
-                 decompressor_jar=os.path.join(os.path.dirname(__file__), "SpeckDecode.jar"),
-                 wavelet_type="1", wavelet_levels=5):
+                 compressor_jar: str = os.path.join(os.path.dirname(__file__), "SpeckCode.jar"),
+                 decompressor_jar: str = os.path.join(os.path.dirname(__file__), "SpeckDecode.jar"),
+                 wavelet_type="1", wavelet_levels=5) -> None:
         """
         :param wavelet_type:     Discrete wavelet transform type for each image component.
             First value is for the first component, second value for the second component and so on.
@@ -42,10 +42,10 @@ class SPECK(enb.icompression.LosslessCodec,
                                          wavelet_levels=wavelet_levels))
 
     @property
-    def label(self):
+    def label(self) -> str:
         return "SPECK"
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         assert original_file_info["component_count"] == 1, \
             f"Only images with 1 component are currently supported by {self.__class__.__name__}"
         assert original_file_info["big_endian"], \
@@ -57,7 +57,7 @@ class SPECK(enb.icompression.LosslessCodec,
                f"-g {self.get_gici_geometry_str(original_file_info=original_file_info)} " \
                f"-w {self.param_dict['wavelet_type']} -wl {self.param_dict['wavelet_levels']}"
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         assert original_file_info["component_count"] == 1, f"Only images with 1 component are currently supported."
         
         return f"-Xmx256g -jar {self.decompressor_jar} " \

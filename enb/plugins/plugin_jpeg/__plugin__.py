@@ -8,6 +8,7 @@ class JPEGPlugin(enb.plugins.PluginMake):
     contrib_authors = ["Thomas Richter"]
     contrib_reference_urls = ["https://github.com/thorfdbg/libjpeg/"]
     contrib_download_url_name = [
-        ("https://github.com/miguelinux314/experiment-notebook/blob/dev/contrib/libjpeg-master-1.59.zip?raw=true",
+        ("https://github.com/uab-dco/experiment-notebook/blob/dev/contrib/libjpeg-master-1.59.zip?raw=true",
          "libjpeg-master-1.59.zip")]
+    required_pip_modules = ["sortedcontainers"]
     tested_on = {"linux"}

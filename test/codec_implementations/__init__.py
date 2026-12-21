@@ -1,5 +1,5 @@
 import pkgutil as _pkgutil
-from enb import icompression
+import enb
 
 # Dynamically updated by inspection of modules found
 __all__ = []
@@ -18,9 +18,9 @@ for loader, module_name, is_pkg in _pkgutil.walk_packages(__path__):
         cls = getattr(_module, _element)
         if not type(cls) == type:
             continue
-        if issubclass(cls, icompression.AbstractCodec):
+        if issubclass(cls, enb.compression.AbstractCodec):
             all_codec_classes.append(cls)
-        if issubclass(cls, icompression.LosslessCodec):
+        if issubclass(cls, enb.compression.LosslessCodec):
             all_lossless_codec_classes.append(cls)
-        if issubclass(cls, icompression.LossyCodec):
+        if issubclass(cls, enb.compression.LossyCodec):
             all_lossy_codec_classes.append(cls)

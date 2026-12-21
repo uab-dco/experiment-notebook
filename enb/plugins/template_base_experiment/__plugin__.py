@@ -11,13 +11,13 @@ class ExperimentTemplate(enb.plugins.Template):
     name = "experiment"
     author = ["Miguel Hernández-Cabronero"]
     label = "Generic experiment template. " \
-            "Run `enb plugin list experiment` for specific experiment templates."
+            "Run `enb install --list experiment` for specific experiment templates."
     tags = {"project", "documentation"}
     tested_on = {"linux", "windows"}
 
     @classmethod
-    def install(cls, installation_dir, overwrite_destination=False,
-                fields=None):
+    def install(cls, installation_dir: str, overwrite_destination=False,
+                fields=None) -> None:
         super().install(installation_dir=installation_dir,
                         overwrite_destination=overwrite_destination,
                         fields=fields)
@@ -30,7 +30,5 @@ class ExperimentTemplate(enb.plugins.Template):
             enb.logger.warn(
                 f"File {target_enb_ini} already exists. Not overwriting.")
         else:
-            shutil.copyfile(os.path.join(os.path.dirname(
-                os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                                         f"config", "enb.ini"),
-                            os.path.join(installation_dir, f"enb.ini"))
+            # Short enb.ini with the most common options (`enb install enb.full.ini` has them all)
+            enb.plugins.install("enb.ini", installation_dir, overwrite=True, automatic_import=False)

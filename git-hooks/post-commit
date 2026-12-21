@@ -1,9 +1,0 @@
-#!/bin/sh
-# post-commit git hook.
-
-# Go to the project's root
-cd $(dirname $0)
-cd ../..
-
-# Execute tests only if not in rebase mode
-test -f ./.git/rebase-merge/done || (echo "The commit hash been made. Running the full default battery:"; ./test/test_all.py)

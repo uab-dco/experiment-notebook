@@ -6,9 +6,9 @@ __since__ = "2020/03/31"
 
 import shutil
 
-from enb.compression.codec import LosslessCodec, LossyCodec
-from enb.compression.wrapper import WrapperCodec
-from enb.isets import load_array_bsq, dump_array_bsq
+from enb.compression import LosslessCodec, LossyCodec
+from enb.compression import WrapperCodec
+from enb.datasets import load_array_bsq, dump_array_bsq
 
 class TrivialLosslessCodec(LosslessCodec):
     """Trivial is_lossless codec (files are copied without any further processing)

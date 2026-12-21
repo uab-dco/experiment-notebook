@@ -25,6 +25,14 @@ enb/plugins/plugin_vvc/EncoderAppStatic
 enb/plugins/plugin_zfp/zfp
 enb/plugins/plugin_zstandard/zstd
 enb/plugins/plugin_ndzip/compress
+# Libraries built by hand inside the native templates (the installed copies are built, not these)
+enb/plugins/template_native_*/build/
+enb/plugins/template_native_*/target/
+enb/plugins/template_native_*/Cargo.lock
+enb/plugins/template_native_*/data/
+enb/plugins/template_native_*/persistence/
+enb/plugins/template_native_*/plots/
+enb/plugins/template_native_*/analysis/
 
 
 enb/plugins/test_all_codecs/analysis/
@@ -49,3 +57,14 @@ enb.egg-info/
 enb/plugins/plugin_*/build_errors.log
 
 /TODO/
+
+# Working material of the coding agents (reports, benchmarks), kept out of git
+/claude/
+/test/persistence/
+test/persistence*
+
+# Release artifacts (binaries never enter git)
+/releases/
+/dist/
+/build/
+/test/output/

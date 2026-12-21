@@ -7,16 +7,15 @@ __since__ = "2021/11/09"
 import os
 import re
 
-import enb.log
-from enb import icompression
+import enb
 
 
-class CCSDS124_Periodic(icompression.LosslessCodec, icompression.WrapperCodec):
+class CCSDS124_Periodic(enb.compression.LosslessCodec, enb.compression.WrapperCodec):
     default_r_period = 0
     default_p_period = 10
     default_large_r = 0
 
-    def __init__(self, r_period=0, p_period=10, f_period=0, large_r=0):
+    def __init__(self, r_period=0, p_period=10, f_period=0, large_r=0) -> None:
         """
         Initialize a CCSDS 124.0-B-1 codec.
         :param r_period: period with which reference packets are sent. 0 for sending them only when necessary.
@@ -24,7 +23,7 @@ class CCSDS124_Periodic(icompression.LosslessCodec, icompression.WrapperCodec):
         :param f_period: period with which the full mask is sent. 0 for sending it only when necessary.
         :param large_r: robustness level R.
         """
-        icompression.WrapperCodec.__init__(
+        enb.compression.WrapperCodec.__init__(
             self,
             compressor_path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "ccsds124_encoder_periodic"),
             decompressor_path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "ccsds124_decoder"))
@@ -38,14 +37,14 @@ class CCSDS124_Periodic(icompression.LosslessCodec, icompression.WrapperCodec):
         self.param_dict["large_r"] = large_r
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"CCSDS 124 " \
                f"$R={self.param_dict['large_r']}$ " \
                f"$T_r={self.param_dict['r_period']}$ " \
                f"$T_p={self.param_dict['p_period']}$ " \
                f"$T_f={self.param_dict['f_period']}$"
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         try:
             packet_length_bits = original_file_info["packet_length_bits"]
         except KeyError:
@@ -53,8 +52,8 @@ class CCSDS124_Periodic(icompression.LosslessCodec, icompression.WrapperCodec):
                 packet_length_bits = 8 * int(re.search(r"FL(\d+)bytes", os.path.basename(original_path)).group(1))
             except AttributeError:
                 packet_length_bits = 8 * original_file_info["bytes_per_sample"]
-                enb.log.warn(f"Unable to determine the packet length in bits for {original_path} with {self}. "
-                             f"Falling back to 8*bytes_per_sample = {packet_length_bits}")
+                enb.logger.warn(f"Unable to determine the packet length in bits for {original_path} with {self}. "
+                                f"Falling back to 8*bytes_per_sample = {packet_length_bits}")
 
         return f"-p {self.param_dict['p_period']} " \
                f"-r {self.param_dict['r_period']} " \
@@ -62,7 +61,7 @@ class CCSDS124_Periodic(icompression.LosslessCodec, icompression.WrapperCodec):
                f"-R {self.param_dict['large_r']} " \
                f"{original_path} {packet_length_bits} {compressed_path}"
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         return f"{compressed_path} " \
                f"{reconstructed_path} " \
                f"{reconstructed_path}.packet_length"

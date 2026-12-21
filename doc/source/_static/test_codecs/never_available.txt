@@ -1,0 +1,7 @@
+CCSDS124_Periodic: Compressor path 'plugins/ccsds124x0/ccsds124_encoder_periodic' is not available for CCSDS124_Periodic
+CCSDS_LCNL: Binary file ./plugins/lcnl/lcnl_encoder does not exist
+CCSDS_LDC: Binary plugins/lcnl/ldc_encoder does not exist
+Kakadu2D: Compressor path 'plugins/kakadu/kdu_compress' is not available for Kakadu2D
+Kakadu2D97M: Compressor path 'plugins/kakadu/kdu_compress' is not available for Kakadu2D97M
+Kakadu2DHaar: Compressor path 'plugins/kakadu/kdu_compress' is not available for Kakadu2DHaar
+KakaduMCT: Compressor path 'plugins/kakadu/kdu_compress' is not available for KakaduMCT

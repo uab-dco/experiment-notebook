@@ -60,6 +60,7 @@ Anything visually pleasing was most likely borrowed from the following sources.
 Contributors
 ++++++++++++
 
-Special thanks to all `contributors <https://github.com/miguelinux314/experiment-notebook/graphs/contributors>`_
+Special thanks to all `contributors <https://github.com/uab-dco/experiment-notebook/graphs/contributors>`_
 to the library's codebase.
+The full list of authors is in the :doc:`authorship` page.
 

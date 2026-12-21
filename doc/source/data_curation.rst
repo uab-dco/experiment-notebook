@@ -14,7 +14,7 @@ conducting experimental analysis with them. Typical tasks include:
 * file renaming
 * subset splitting
 
-The `enb` library provides several tools to help do this in the |sets| and |isets| modules.
+The `enb` library provides several tools to help do this in the |datasets| and |datasets| modules.
 
 Structure and symbolic links in the `./datasets` folder
 -------------------------------------------------------
@@ -58,7 +58,7 @@ in a simple way. You just need to:
 1. Create a subclass of |FileVersionTable|,
 2. Overwrite its `dataset_files_extension` attribute to filter out the file extensions
    that will be produced.
-3. Redefine its :meth:`enb.sets.FileVersionTable.version` method, which transforms a single
+3. Redefine its :meth:`enb.datasets.FileVersionTable.version` method, which transforms a single
    input into and output, and
 4. Instantiate your subclass (specify the input and output dirs) and run its `get_df` method.
 
@@ -70,7 +70,7 @@ converting them to lowercase and removing leading and trailing spaces from each 
     import enb
 
     # 1 - Definition of the FileVersionTable subclass
-    class TextNormalizationTable(enb.sets.FileVersionTable):
+    class TextNormalizationTable(enb.datasets.FileVersionTable):
         # 2 - Input file extension definition
         dataset_files_extension = "txt"
 
@@ -95,11 +95,11 @@ and using plugins), i.e.,
 
 .. code-block:: bash
 
-    enb plugin install file_version_example ./fve
+    enb install file_version_example ./fve
 
 
 .. note:: **Tip**: you can pass `check_generated_files=False` to the initializer of |FileVersionTable|
-   so that :meth:`enb.sets.FileVersionTable.version` is not required to produce a file with the
+   so that :meth:`enb.datasets.FileVersionTable.version` is not required to produce a file with the
    output path passed as argument. This is particularly useful when
 
    * renaming files

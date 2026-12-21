@@ -10,13 +10,13 @@ import os
 import sys
 
 import enb
-from enb.compression.png import PNGCurationTable
+from enb.datasets import PNGCurationTable
 
 
-def png_to_raw(png_dir_path: str | os.PathLike, raw_dir_path: str | os.PathLike):
+def png_to_raw(png_dir_path: str | os.PathLike, raw_dir_path: str | os.PathLike) -> None:
     PNGCurationTable(original_base_dir=png_dir_path,
                      version_base_dir=raw_dir_path,
-                     csv_support_path=None).get_df()
+                     csv_support_path=os.devnull).get_df()  # one-shot conversion: nothing to persist
 
 
 if __name__ == '__main__':

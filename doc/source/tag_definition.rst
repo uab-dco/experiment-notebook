@@ -5,37 +5,37 @@
 
 .. |options| replace:: `enb.config.options`
 
-.. |atable| replace:: :mod:`enb.atable`
-.. |ATable| replace:: :class:`enb.atable.ATable`
-.. |MetaTable| replace:: :class:`enb.atable.MetaTable`
-.. |column_function| replace:: :meth:`enb.atable.column_function`
-.. |ColumnProperties| replace:: :class:`enb.atable.ColumnProperties`
-.. |redefines_column| replace:: :meth:`enb.atable.redefines_column`
+.. |tables| replace:: :mod:`enb.tables`
+.. |Table| replace:: :class:`enb.tables.Table`
+.. |MetaTable| replace:: :class:`enb.tables.MetaTable`
+.. |column_function| replace:: :meth:`enb.tables.column_function`
+.. |ColumnProperties| replace:: :class:`enb.tables.ColumnProperties`
+.. |redefines_column| replace:: :meth:`enb.tables.redefines_column`
 
-.. |aanalysis| replace:: :class:`enb.aanalysis`
-.. |Analyzer| replace:: :class:`enb.aanalysis.Analyzer`
-.. |ScalarNumericAnalyzer| replace:: :class:`enb.aanalysis.ScalarNumericAnalyzer`
-.. |TwoNumericAnalyzer| replace:: :class:`enb.aanalysis.TwoNumericAnalyzer`
-.. |DictNumericAnalyzer| replace:: :class:`enb.aanalysis.DictNumericAnalyzer`
-.. |ScalarNumeric2DAnalyzer| replace:: :class:`enb.aanalysis.ScalarNumeric2DAnalyzer`
-.. |ScalarNumericJointAnalyzer| replace:: :class:`enb.aanalysis.ScalarNumericJointAnalyzer`
+.. |analysis| replace:: :mod:`enb.analysis`
+.. |Analyzer| replace:: :class:`enb.analysis.Analyzer`
+.. |ScalarNumericAnalyzer| replace:: :class:`enb.analysis.ScalarNumericAnalyzer`
+.. |TwoNumericAnalyzer| replace:: :class:`enb.analysis.TwoNumericAnalyzer`
+.. |DictNumericAnalyzer| replace:: :class:`enb.analysis.DictNumericAnalyzer`
+.. |ScalarNumeric2DAnalyzer| replace:: :class:`enb.analysis.ScalarNumeric2DAnalyzer`
+.. |ScalarNumeric3DAnalyzer| replace:: :class:`enb.analysis.ScalarNumeric3DAnalyzer`
+.. |ScalarNumericJointAnalyzer| replace:: :class:`enb.analysis.ScalarNumericJointAnalyzer`
 
-.. |experiment| replace:: :mod:`enb.experiment`
-.. |Experiment| replace:: :class:`enb.experiment.Experiment`
-.. |ExperimentTask| replace:: :class:`enb.experiment.ExperimentTask`
-.. |TaskFamily| replace:: class:`enb.experiment.TaskFamily`
+.. |experiments| replace:: :mod:`enb.experiments`
+.. |Experiment| replace:: :class:`enb.experiments.Experiment`
+.. |ExperimentTask| replace:: :class:`enb.experiments.ExperimentTask`
+.. |TaskFamily| replace:: :class:`enb.experiments.TaskFamily`
 
-.. |CompressionExperiment| replace:: :class:`enb.icompression.CompressionExperiment`
-.. |LosslessCompressionExperiment| replace:: :class:`enb.icompression.LosslessCompressionExperiment`
-.. |LossyCompressionExperiment| replace:: :class:`enb.icompression.LossyCompressionExperiment`
-.. |LosslessCodec| replace:: :class:`enb.icompression.LosslessCodec`
-.. |Lossycodec| replace:: :class:`enb.icompression.LossyCodec`
-.. |NearLosslessCodec| replace:: :class:`enb.icompression.NearLosslessCodec`
-.. |icompression| replace:: :class:`enb.icompression`
+.. |CompressionExperiment| replace:: :class:`enb.compression.CompressionExperiment`
+.. |LosslessCompressionExperiment| replace:: :class:`enb.compression.LosslessCompressionExperiment`
+.. |LossyCompressionExperiment| replace:: :class:`enb.compression.LossyCompressionExperiment`
+.. |LosslessCodec| replace:: :class:`enb.compression.LosslessCodec`
+.. |Lossycodec| replace:: :class:`enb.compression.LossyCodec`
+.. |NearLosslessCodec| replace:: :class:`enb.compression.NearLosslessCodec`
+.. |compression| replace:: :mod:`enb.compression`
 
-.. |sets| replace:: :class:`enb.sets`
-.. |isets| replace:: :class:`enb.isets`
-.. |FileVersionTable| replace:: :class:`enb.sets.FileVersionTable`
+.. |datasets| replace:: :mod:`enb.datasets`
+.. |FileVersionTable| replace:: :class:`enb.datasets.FileVersionTable`
 
 .. |pandas| replace:: :mod:`pandas`
 .. |DataFrame| replace:: :class:`pandas.DataFrame`

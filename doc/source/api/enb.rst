@@ -1,3 +1,5 @@
+.. include:: ../tag_definition.rst
+
 enb package
 ===========
 
@@ -7,113 +9,37 @@ Subpackages
 .. toctree::
    :maxdepth: 4
 
+   enb.analysis
    enb.compression
    enb.config
+   enb.datasets
+   enb.parallel
    enb.plugins
+   enb.tables
 
 Submodules
 ----------
 
-enb.aanalysis module
---------------------
+enb.experiments module
+----------------------
 
-.. automodule:: enb.aanalysis
+.. automodule:: enb.experiments
    :members:
    :show-inheritance:
    :undoc-members:
 
-enb.atable module
------------------
+enb.reports module
+------------------
 
-.. automodule:: enb.atable
+.. automodule:: enb.reports
    :members:
    :show-inheritance:
    :undoc-members:
 
-enb.experiment module
----------------------
-
-.. automodule:: enb.experiment
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-enb.isets module
+enb.tools module
 ----------------
 
-.. automodule:: enb.isets
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-enb.log module
---------------
-
-.. automodule:: enb.log
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-enb.misc module
----------------
-
-.. automodule:: enb.misc
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-enb.parallel module
--------------------
-
-.. automodule:: enb.parallel
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-enb.parallel\_ray module
-------------------------
-
-.. automodule:: enb.parallel_ray
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-enb.plotdata module
--------------------
-
-.. automodule:: enb.plotdata
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-enb.progress module
--------------------
-
-.. automodule:: enb.progress
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-enb.render module
------------------
-
-.. automodule:: enb.render
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-enb.sets module
----------------
-
-.. automodule:: enb.sets
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-enb.tcall module
-----------------
-
-.. automodule:: enb.tcall
+.. automodule:: enb.tools
    :members:
    :show-inheritance:
    :undoc-members:

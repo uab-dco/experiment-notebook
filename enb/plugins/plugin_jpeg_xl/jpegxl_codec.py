@@ -10,13 +10,13 @@ import os
 import enb
 
 
-class JPEG_XL(enb.icompression.LosslessCodec,
-              enb.icompression.LossyCodec,
-              enb.compression.pgm.PAMWrapperCodec):
+class JPEG_XL(enb.compression.LosslessCodec,
+              enb.compression.LossyCodec,
+              enb.compression.PAMWrapperCodec):
     def __init__(self, quality_0_to_100=100, compression_level=7, threads=0,
                  lossless=True,
-                 compressor_path=os.path.join(os.path.dirname(__file__), "cjxl"),
-                 decompressor_path=os.path.join(os.path.dirname(__file__), "djxl")):
+                 compressor_path: str = os.path.join(os.path.dirname(__file__), "cjxl"),
+                 decompressor_path: str = os.path.join(os.path.dirname(__file__), "djxl")) -> None:
         """
         :param quality_0_to_100: Quality setting. Range: -inf .. 100.
         100 = mathematically lossless. Default for already-lossy input (JPEG/GIF).
@@ -33,7 +33,7 @@ class JPEG_XL(enb.icompression.LosslessCodec,
         assert 0 <= quality_0_to_100 <= 100
         assert (not lossless) or quality_0_to_100 == 100, f"Lossless mode can only be employed with quality 100"
 
-        enb.compression.pgm.PAMWrapperCodec.__init__(
+        enb.compression.PAMWrapperCodec.__init__(
             self, compressor_path=compressor_path, decompressor_path=decompressor_path,
             param_dict=dict(
                 quality_0_to_100=quality_0_to_100,
@@ -67,7 +67,7 @@ class JPEG_XL(enb.icompression.LosslessCodec,
         super().decompress(ap_compressed_path, ap_reconstructed_path, original_file_info)
         os.chdir(previous_cwd)
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         assert original_file_info["big_endian"], \
             f"Only big-endian samples are supported by {self.__class__.__name__}"
 
@@ -77,9 +77,9 @@ class JPEG_XL(enb.icompression.LosslessCodec,
                f"--num_threads={self.param_dict['threads']} " \
                f"--quiet"
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         return f"{compressed_path} {reconstructed_path}"
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"JPEG XL"

@@ -4,4 +4,4 @@ This enables a relatively reliable archiving mechanism in case the originally re
 
 Please note that all packages are understood to have licenses compatible with enb's. If this is not the case, please let us know.
 
-See the `enb/plugins/*/__plugin__.py` files for additional information on these packages.
+See the `enb/plugin/*/__plugin__.py` files for additional information on these packages.

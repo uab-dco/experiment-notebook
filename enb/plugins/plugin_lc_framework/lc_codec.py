@@ -9,19 +9,18 @@ import re
 import tempfile
 import shutil
 
-from enb import icompression
 import enb
 
 
-class LosslessLCFrameworkExperiment(enb.icompression.LosslessCompressionExperiment):
+class LosslessLCFrameworkExperiment(enb.compression.LosslessCompressionExperiment):
     """Lossless compression experiment with a `best_pipeline` column with the name
     of the best compressor for the current sample.
     """
 
-    @enb.atable.column_function([
-        enb.atable.ColumnProperties("best_pipeline", label="Best Compression Pipeline")
+    @enb.tables.column_function([
+        enb.tables.ColumnProperties("best_pipeline", label="Best Compression Pipeline")
     ])
-    def best_pipeline(self, index, row):
+    def best_pipeline(self, index, row) -> None:
         """Name of the best pipeline for the current sample, e.g., 'BIT_2 RRE_1'
         """
         original_path, codec = self.index_to_path_task(index)
@@ -30,11 +29,11 @@ class LosslessLCFrameworkExperiment(enb.icompression.LosslessCompressionExperime
         else:
             row["best_pipeline"] = "-"
 
-    @enb.atable.column_function([
-        enb.atable.ColumnProperties("generation_time_seconds", label="Generation time (s)"),
-        enb.atable.ColumnProperties("compression_time_no_generation", label="Compression time (s)"),
+    @enb.tables.column_function([
+        enb.tables.ColumnProperties("generation_time_seconds", label="Generation time (s)"),
+        enb.tables.ColumnProperties("compression_time_no_generation", label="Compression time (s)"),
     ])
-    def set_time_measurements(self, index, row):
+    def set_time_measurements(self, index, row) -> None:
         """Columns related to the measurement of the LC search and generation times:
 
         - generation_time_seconds: time spend searching, generating and compiling the optimal codec.
@@ -52,13 +51,13 @@ class LosslessLCFrameworkExperiment(enb.icompression.LosslessCompressionExperime
 
 
 
-class LCFramework(icompression.WrapperCodec, icompression.LosslessCodec):
+class LCFramework(enb.compression.WrapperCodec, enb.compression.LosslessCodec):
     """Codec based on the LC Framework. The `lc` binary is first used to search and generate
     the best compressor pipeline. This best compressor is compiled and executed on each
     call, and the time is included in the final result."""
 
-    def __init__(self, compressor_path=__file__, decompressor_path=__file__,
-                 combination=".+ .+"):
+    def __init__(self, compressor_path: str = __file__, decompressor_path: str = __file__,
+                 combination=".+ .+") -> None:
         """
         :param compressor_path: ignored and set automatically - kept for signature compatibility.
         :param decompressor_path: ignored and set automatically - kept for signature compatibility.
@@ -77,7 +76,7 @@ class LCFramework(icompression.WrapperCodec, icompression.LosslessCodec):
         # indexed by the sample's path
         self.path_to_generation_time = {}
 
-    def compress(self, original_path, compressed_path, original_file_info=None):
+    def compress(self, original_path: str, compressed_path: str, original_file_info=None):
         """Run lc to get the best stage combination, generate the code, compile, and compress
         with the compressor using that best combination.
         """
@@ -91,7 +90,7 @@ class LCFramework(icompression.WrapperCodec, icompression.LosslessCodec):
         try:
             enb.logger.debug(f"[{self.name}] executing: {repr(invocation)}")
             status, output, measured_time, memory_kb = \
-                enb.tcall.get_status_output_time_memory(invocation=invocation)
+                enb.tools.get_status_output_time_memory(invocation=invocation)
             self.path_to_generation_time[original_path] += measured_time
             enb.logger.debug(
                 f"[{self.name}] Compression OK; "
@@ -99,14 +98,14 @@ class LCFramework(icompression.WrapperCodec, icompression.LosslessCodec):
                 f"output={output}; memory={memory_kb} KB")
             os.remove(os.path.join(os.getcwd(), os.path.basename(
                 original_path) + f".CR{self.combination_len}.csv"))
-        except enb.tcall.InvocationError as ex:
+        except enb.tools.InvocationError as ex:
             try:
                 os.remove(os.path.join(os.getcwd(), os.path.basename(
                     original_path) + f".CR{self.combination_len}.csv"))
             except:
                 pass
 
-            raise enb.icompression.CompressionException(
+            raise enb.compression.CompressionException(
                 original_path=original_path,
                 compressed_path=compressed_path,
                 file_info=original_file_info,
@@ -129,7 +128,7 @@ class LCFramework(icompression.WrapperCodec, icompression.LosslessCodec):
                     + f' "" "{best_pipeline}"'
             )
             _, _, measured_time, _ = \
-                enb.tcall.get_status_output_time_memory(invocation=invocation)
+                enb.tools.get_status_output_time_memory(invocation=invocation)
             self.path_to_generation_time[original_path] += measured_time
 
             # Compile the compressor
@@ -139,7 +138,7 @@ class LCFramework(icompression.WrapperCodec, icompression.LosslessCodec):
                 f"{os.path.join(execution_dir, 'LC/compressor-standalone.cpp')}"
             )
             _, _, measured_time, _ = \
-                enb.tcall.get_status_output_time_memory(invocation=invocation)
+                enb.tools.get_status_output_time_memory(invocation=invocation)
             self.path_to_generation_time[original_path] += measured_time
 
             # Compile the decompressor
@@ -148,10 +147,10 @@ class LCFramework(icompression.WrapperCodec, icompression.LosslessCodec):
                 f"{os.path.join(execution_dir, 'LC/decompressor-standalone.cpp')}"
             )
             _, _, measured_time, _ = \
-                enb.tcall.get_status_output_time_memory(invocation=invocation)
+                enb.tools.get_status_output_time_memory(invocation=invocation)
             self.path_to_generation_time[original_path] += measured_time
-        except enb.tcall.InvocationError as ex:
-            raise enb.icompression.CompressionException(
+        except enb.tools.InvocationError as ex:
+            raise enb.compression.CompressionException(
                 original_path=original_path,
                 compressed_path=compressed_path,
                 file_info=original_file_info,
@@ -168,7 +167,7 @@ class LCFramework(icompression.WrapperCodec, icompression.LosslessCodec):
 
         return result
 
-    def decompress(self, compressed_path, reconstructed_path, original_file_info):
+    def decompress(self, compressed_path: str, reconstructed_path: str, original_file_info):
         super().decompress(compressed_path=compressed_path,
                            reconstructed_path=reconstructed_path,
                            original_file_info=original_file_info)
@@ -178,10 +177,10 @@ class LCFramework(icompression.WrapperCodec, icompression.LosslessCodec):
                 os.path.abspath(self.tmp_dir)):
             shutil.rmtree(self.compressor_path, ignore_errors=True)
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         return f"{original_path} {compressed_path}"
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         return f"{compressed_path} {reconstructed_path}"
 
     def output_to_best_pipeline(self, output: str) -> str:
@@ -191,10 +190,10 @@ class LCFramework(icompression.WrapperCodec, icompression.LosslessCodec):
         return re.findall(pattern, output)[-1]
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"LC ({self.param_dict['combination']})"
 
-    def __delete__(self, instance):
+    def __delete__(self, instance) -> None:
         """The codec is responsible for cleaning up its temporary directory.
         """
         shutil.rmtree(self.tmp_dir, ignore_errors=True)

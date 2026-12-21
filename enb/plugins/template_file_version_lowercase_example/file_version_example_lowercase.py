@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Template and use example for the enb.sets.FileVersionTable class.
+"""Template and use example for the enb.datasets.FileVersionTable class.
 
 Takes a set of *.txt files and performs a simplistic normalization.
 """
@@ -10,10 +10,10 @@ __date__ = "26/10/2022"
 import enb
 
 
-class TextNormalizationTable(enb.sets.FileVersionTable):
+class TextNormalizationTable(enb.datasets.FileVersionTable):
     dataset_files_extension = "txt"
 
-    def version(self, input_path, output_path, row):
+    def version(self, input_path: str, output_path: str, row) -> None:
         with open(input_path, "r") as input_file, open(output_path, "w") as output_file:
             contents = input_file.read()
             output_file.write("\n".join(l.lower().strip() for l in contents.splitlines()))

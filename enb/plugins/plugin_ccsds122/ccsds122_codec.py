@@ -10,12 +10,12 @@ import math
 import enb
 
 
-class MHDC_Abstract(enb.icompression.LosslessCodec, enb.icompression.WrapperCodec):
+class MHDC_Abstract(enb.compression.LosslessCodec, enb.compression.WrapperCodec):
     """Default values as in Green Book
     """
 
-    def __init__(self, wavelet_2d_type="Integer", bin_dir=None, output_invocation_dir=None,
-                 target_rate_bpppc=None):
+    def __init__(self, wavelet_2d_type="Integer", bin_dir: str = None, output_invocation_dir=None,
+                 target_rate_bpppc=None) -> None:
         """
         :param wavelet_2d_type: "Integer" for lossless 2D DWT, "Float" for lossy 2D DWT
         :param target_rate_bpppc: if not None, it selects a target rate in bpppc for each iamge
@@ -34,7 +34,7 @@ class MHDC_Abstract(enb.icompression.LosslessCodec, enb.icompression.WrapperCode
         """
         raise NotImplementedError()
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         assert original_file_info["bytes_per_sample"] == 2, "CCSDS 122 configured for 16bit only"
 
         if self.param_dict["target_rate_bpppc"] is None:
@@ -59,13 +59,13 @@ class MHDC_Abstract(enb.icompression.LosslessCodec, enb.icompression.WrapperCode
                f"{target_rate_param} " \
                f"{self.get_transform_params(original_file_info=original_file_info)}"
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         return f"-i '{compressed_path}' -o '{reconstructed_path}'"
 
 
 class MHDC_ID(MHDC_Abstract):
     @property
-    def label(self):
+    def label(self) -> str:
         return f"CCSDS 122.1"
 
     def get_transform_params(self, original_file_info):
@@ -73,16 +73,16 @@ class MHDC_ID(MHDC_Abstract):
 
 
 class MHDC_POT(MHDC_Abstract):
-    def __init__(self, bin_dir=None, output_invocation_dir=None,
+    def __init__(self, bin_dir: str = None, output_invocation_dir=None,
                  F=32, Omega=12, wavelet_2d_type="Integer",
-                 target_rate_bpppc=None):
+                 target_rate_bpppc=None) -> None:
         super().__init__(bin_dir=bin_dir, output_invocation_dir=output_invocation_dir,
                          wavelet_2d_type=wavelet_2d_type, target_rate_bpppc=target_rate_bpppc)
         self.param_dict["F"] = F
         self.param_dict["Omega"] = Omega
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"CCSDS 122.1 POT"
 
     def get_transform_params(self, original_file_info):
@@ -90,8 +90,8 @@ class MHDC_POT(MHDC_Abstract):
 
 
 class MHDC_IWT(MHDC_Abstract):
-    def __init__(self, bin_dir=None, output_invocation_dir=None,
-                 wavelet_2d_type="Integer", target_rate_bpppc=None):
+    def __init__(self, bin_dir: str = None, output_invocation_dir=None,
+                 wavelet_2d_type="Integer", target_rate_bpppc=None) -> None:
         """:param wavelet_2d_type: determines the type of DWT applied 
           in the spatial domain.
         """
@@ -99,7 +99,7 @@ class MHDC_IWT(MHDC_Abstract):
                          wavelet_2d_type=wavelet_2d_type, target_rate_bpppc=target_rate_bpppc)
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"CCSDS 122.1 IWT"
 
     def get_transform_params(self, original_file_info):

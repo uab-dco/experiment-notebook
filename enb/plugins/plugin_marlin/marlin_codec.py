@@ -8,14 +8,14 @@ import os
 import enb
 
 
-class ImageMarlin(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec, enb.icompression.PNGWrapperCodec):
+class ImageMarlin(enb.compression.LosslessCodec, enb.compression.NearLosslessCodec, enb.compression.PNGWrapperCodec):
     """Wrapper for the imageMarlin codec
     """
 
     def __init__(self,
                  qstep=1,
                  entfreq=1,
-                 marlin_binary=os.path.join(os.path.dirname(__file__), "imageMarlin")):
+                 marlin_binary=os.path.join(os.path.dirname(__file__), "imageMarlin")) -> None:
         super().__init__(compressor_path=marlin_binary,
                          decompressor_path=marlin_binary,
                          param_dict=dict(qstep=qstep, entfreq=entfreq))
@@ -34,15 +34,15 @@ class ImageMarlin(enb.icompression.LosslessCodec, enb.icompression.NearLosslessC
         return name
 
     @property
-    def label(self):
+    def label(self) -> str:
         return "Marlin V2F"
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         assert original_file_info["bytes_per_sample"] == 1, f"ImageMarlin supports monocomponent 8-bit images only"
 
         return f"c {original_path} {compressed_path} " \
                f"-qstep={self.param_dict['qstep']} " \
                f"-entfreq={self.param_dict['entfreq']} "
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         return f"d {compressed_path} {reconstructed_path}"

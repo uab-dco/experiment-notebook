@@ -9,23 +9,29 @@ class TestAllCodecsPlugin(enb.plugins.Template):
     name = "test-codecs"
     authors = ["Miguel Hernández-Cabronero"]
     label = "Install all codec plugins verify their availability"
-    contrib_reference_urls = ["https://github.com/miguelinux314/experiment-notebook"]
-    tags = {"data compression", "image", "test"}
+    contrib_reference_urls = ["https://github.com/uab-dco/experiment-notebook"]
+    tags = {"compression", "image", "test"}
     tested_on = {"linux"}
     required_fields_to_help = {"include_privative_codecs": "It indicates whether privative codecs "
-                                                           "(those for which codec binaries and sources are not available) "
+                                                           "(those that need external downloads: their binaries or sources are "
+                                                           "not distributed with enb) "
                                                            "are included in the test.\n"
                                                            "Must be 'True' or 'False'. "}
 
     @classmethod
-    def build(cls, installation_dir):
+    def build(cls, installation_dir: str) -> None:
         super().build(installation_dir=installation_dir)
-        codec_plugins = [c for c in enb.plugins.list_all_installables() if "codec" in c.tags]
+        codec_plugins = [c for c in enb.plugins.list_all_installables()
+                         if "compression" in c.tags and issubclass(c, enb.plugins.Plugin)]
         print(f"Found the following {len(codec_plugins)} codecs to be installed:\n\t- ", end="")
         print("\n\t- ".join(p.name for p in codec_plugins))
         print()
         plugin_dir = os.path.join(installation_dir, "plugins")
         os.makedirs(plugin_dir)
+
+        # The script needs to know which of the plugins are privative (see test_all_codecs.py)
+        with open(os.path.join(plugin_dir, "privative.txt"), "w", encoding="utf-8") as privative_file:
+            privative_file.write("\n".join(p.name for p in codec_plugins if "privative" in p.tags) + "\n")
 
         codecname_exception_list = []
         for plugin in codec_plugins:
@@ -37,10 +43,16 @@ class TestAllCodecsPlugin(enb.plugins.Template):
                 continue
             print("\n" + "-"*shutil.get_terminal_size().columns + "\n")
             print(f"\t... installing {repr(plugin.name)}...")
+            plugin_target = os.path.join(plugin_dir, plugin.name)
             try:
-                plugin.install(os.path.join(plugin_dir, plugin.name))
+                plugin.install(plugin_target)
             except Exception as ex:
                 codecname_exception_list.append((plugin.name, ex))
+            else:
+                # install() reports its errors and removes the incomplete folder instead of raising
+                if not os.path.isdir(plugin_target):
+                    codecname_exception_list.append(
+                        (plugin.name, "the installation failed (see the messages above)"))
         if not codecname_exception_list:
             print("\nAll codecs successfully installed!")
         else:

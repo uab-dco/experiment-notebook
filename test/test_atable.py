@@ -2,24 +2,22 @@
 
 import os
 import glob
-import pickle
 import unittest
 import string
 import tempfile
 import numpy as np
 
-import enb.atable
-import enb.atable as atable
+import enb
 
 
-class Subclass(atable.ATable):
-    @atable.column_function("index_length")
+class Subclass(enb.Table):
+    @enb.tables.column_function("index_length")
     def set_index_length(self, index, row):
         row["index_length"] = len(index)
 
 
-class DefinitionModesTable(atable.ATable):
-    """Example ATable subclass that exemplifies multiple ways of defining columns.
+class DefinitionModesTable(enb.Table):
+    """Example Table subclass that exemplifies multiple ways of defining columns.
     """
 
     def column_a(self, index, row):
@@ -33,17 +31,17 @@ class DefinitionModesTable(atable.ATable):
         Columns are computed in the order they are defined."""
         return row["a"] + 1
 
-    @atable.column_function("c")
+    @enb.tables.column_function("c")
     def set_column_c(self, index, row):
-        """The @enb.atable.column_function decorator can be used to explicitly mark class methods as
+        """The @enb.tables.column_function decorator can be used to explicitly mark class methods as
         column functions, i.e., functions that set one or more column functions.
 
-        Functions decorated with @enb.atable.column_function must explicitly edit the row parameter
+        Functions decorated with @enb.tables.column_function must explicitly edit the row parameter
         to update the column function being set.
         """
         row["c"] = row["b"] + 1
 
-    @atable.column_function("d")
+    @enb.tables.column_function("d")
     def set_column_d(self, index, row):
         """The _column_name is automatically be defined before calling a decorated (or column_*) function.
         This way, the function code needs not change if the column name is renamed.
@@ -51,35 +49,35 @@ class DefinitionModesTable(atable.ATable):
         row[_column_name] = row["c"] + 1
 
     def ignore_column_f(self, index, row):
-        """Any number of methods can be defined normally in the ATable subclass.
+        """Any number of methods can be defined normally in the Table subclass.
         These are not invoked automatically by enb.
         """
         raise Exception("This method is never invoked")
 
-    @atable.column_function(
-        [atable.ColumnProperties("e"),
-         atable.ColumnProperties("f", label="label for f", plot_min=0, plot_max=10)]
+    @enb.tables.column_function(
+        [enb.tables.ColumnProperties("e"),
+         enb.tables.ColumnProperties("f", label="label for f", plot_min=0, plot_max=10)]
     )
     def set_multiple_colums(self, index, row):
         """Multiple columns can be set with the same decorated column function
         (not with undecorated column_* methods).
 
-        The @enb.atable.column_function decorator accepts a list of atable.ColumnProperties instances,
+        The @enb.tables.column_function decorator accepts a list of enb.tables.ColumnProperties instances,
         one per column being set by this function.
 
-        Check out the documentation for atable.ColumnProperties, as it allows providing hints
+        Check out the documentation for enb.tables.ColumnProperties, as it allows providing hints
         for plotting any column individually.
-        See https://miguelinux314.github.io/experiment-notebook/using_analyzer_subclasses.html
+        See https://uab-dco.github.io/experiment-notebook/using_analyzer_subclasses.html
         for more details.
         """
         row["e"] = row["d"] + 1
         row["f"] = row["e"] + 1
 
-    @atable.column_function(
-        atable.ColumnProperties("constant_one", plot_min=1, plot_max=1),
+    @enb.tables.column_function(
+        enb.tables.ColumnProperties("constant_one", plot_min=1, plot_max=1),
         "constant_zero",
-        atable.ColumnProperties("first_ten_numbers", has_iterable_values=True),
-        atable.ColumnProperties("ascii_table", has_dict_values=True),
+        enb.tables.ColumnProperties("first_ten_numbers", has_iterable_values=True),
+        enb.tables.ColumnProperties("ascii_table", has_dict_values=True),
     )
     def set_mixed_type_columns(self, index, row):
         row["constant_one"] = 1
@@ -90,7 +88,7 @@ class DefinitionModesTable(atable.ATable):
 
 class TestATable(unittest.TestCase):
     def test_subclassing(self):
-        """Verify that ATable can be subclassed with well defined behavior
+        """Verify that Table can be subclassed with well defined behavior
         """
         df_length = 5
         sc = Subclass(index="index")
@@ -124,53 +122,63 @@ class TestATable(unittest.TestCase):
 
 class TestFailingTable(unittest.TestCase):
     def test_always_failing_column(self):
+        self.addCleanup(enb.tables.forget_failed_rows)
         ft = FailingTable()
         target_indices = string.ascii_letters
         original_verbose = enb.config.options.verbose
 
         try:
             enb.config.options.verbose = -1
-            ft.get_df(target_indices=target_indices)
-            enb.config.options.verbose = original_verbose
-            raise RuntimeError("The previous call should have failed")
-        except enb.atable.ColumnFailedError as ex:
-            assert len(ex.exception_list) == len(target_indices)
-            pass
-        except (NotImplementedError, pickle.PickleError):
-            pass
+            df = ft.get_df(target_indices=target_indices)
         finally:
             enb.config.options.verbose = original_verbose
+        # A failed row does not stop the others: every row of every chunk was tried
+        self.assertEqual(0, len(df))
+        self.assertEqual(len(target_indices), len(enb.tables.failed_rows()))
 
 
-class FailingTable(enb.atable.ATable):
+class FailingTable(enb.Table):
     def column_failing(self, index, row):
         raise NotImplementedError("I am expected to crash - no worries!")
 
 
 class TestSummaryTable(unittest.TestCase):
     def test_summary_table(self):
-        base_table = enb.sets.FilePropertiesTable()
-
         target_paths = [
             p for p in glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), "*"))
             if os.path.isfile(p)]
 
-        for chunk_size in range(1, len(target_paths) + 1):
-            enb.config.options.chunk_size = chunk_size
+        original_chunk_size = enb.config.options.chunk_size
+        try:
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                base_table = enb.datasets.FilePropertiesTable(
+                    csv_support_path=os.path.join(tmp_dir, "persistence_FilePropertiesTable.csv"))
+                for chunk_size in range(1, len(target_paths) + 1):
+                    enb.config.options.chunk_size = chunk_size
 
-            base_df = base_table.get_df(target_indices=target_paths)
+                    base_df = base_table.get_df(target_indices=target_paths)
 
-            summary_table = enb.atable.SummaryTable(full_df=base_df)
-            summary_df = summary_table.get_df()
+                    summary_table = enb.tables.SummaryTable(full_df=base_df)
+                    summary_df = summary_table.get_df()
 
-            assert summary_df.iloc[0]["group_label"].lower() == "all", summary_df.iloc[0]["group_label"]
-            assert summary_df.iloc[0]["group_size"] == len(target_paths)
+                    assert summary_df.iloc[0]["group_label"].lower() == "all", \
+                        summary_df.iloc[0]["group_label"]
+                    assert summary_df.iloc[0]["group_size"] == len(target_paths)
+        finally:
+            enb.config.options.chunk_size = original_chunk_size
 
 
 class CustomType:
     def __init__(self, custom_prop):
         self.custom_prop = custom_prop
         self.other_prop = 2 * custom_prop
+
+    def to_dict(self):
+        return dict(custom_prop=self.custom_prop)
+
+    @classmethod
+    def from_dict(cls, d):
+        return cls(**d)
 
 
 class TestObjectColumns(unittest.TestCase):
@@ -182,20 +190,20 @@ class TestObjectColumns(unittest.TestCase):
         assert np.all(df["custom_type_column"].apply(lambda ct: ct.other_prop) == 2)
 
 
-class TypesTable(enb.atable.ATable):
-    @enb.atable.column_function(
+class TypesTable(enb.Table):
+    @enb.tables.column_function(
         "uppercase",
         "lowercase",
-        enb.atable.ColumnProperties(
+        enb.tables.ColumnProperties(
             "first_last_iterable",
             label="First and last characters of the index",
             has_iterable_values=True),
-        enb.atable.ColumnProperties(
+        enb.tables.ColumnProperties(
             "first_last_dict",
             label="First and last characters of the index",
             has_dict_values=True),
-        enb.atable.ColumnProperties(
-            "custom_type_column", has_object_values=True)
+        enb.tables.ColumnProperties(
+            "custom_type_column", object_class=CustomType)
     )
     def set_columns(self, index, row):
         row["uppercase"] = index.upper()
@@ -222,7 +230,7 @@ class TestNewColumns(unittest.TestCase):
 
         for chunk_size in (2, 17):            
             # Redefine the class each loop
-            class T(enb.atable.ATable):
+            class T(enb.Table):
                 def column_x(self, index, row):
                     return len(str(index))
             
@@ -233,7 +241,7 @@ class TestNewColumns(unittest.TestCase):
                 assert "x" in df.columns
                 assert "y" not in df.columns, list(df.columns)
     
-                enb.atable.ATable.add_column_function(T, column_y, enb.atable.ColumnProperties("y"))
+                enb.Table.add_column_function(T, column_y, enb.tables.ColumnProperties("y"))
                 
                 for target_indices in (lines[:5], lines):
                     df2 = table.get_df(target_indices=target_indices)

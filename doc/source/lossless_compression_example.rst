@@ -1,4 +1,4 @@
-.. Description of an image compression experiment example (using icompression.py)
+.. Description of an image compression experiment example (using enb.compression)
 
 .. include:: ./tag_definition.rst
 
@@ -17,7 +17,7 @@ and verifies that lossless compression is achieved.
     * Most ideas applicable to lossless compresesion experiments are also valid for lossy compression,
       described in the next page.
 
-    * The |icompression| and |isets| modules implement most of the functionality specific to image compression
+    * The |compression| and |datasets| modules implement most of the functionality specific to image compression
       experiments.
 
 Lossless compression template installation
@@ -26,7 +26,7 @@ Lossless compression template installation
 A template for lossless compression experiments is provided as the `lossless-compression` plugin in enb.
 To install this plugin under the `.lc/` folder, run (after following :doc:`installation`)::
 
-    enb plugin install lossless-compression lc
+    enb install lossless-compression lc
 
 You should see a message similar to the following::
 
@@ -44,8 +44,8 @@ as the input dataset. Images can be organized in subfolders as needed. Note that
     * The `dataset_files_extension` can be changed from `'raw'` to any other extension, or an empty string
       to recursively search for all files under the `enb.config.options.base_dataset_dir` folder.
 
-    * The `dataset_paths` can be passed to the initializer of
-      |LosslessCompressionExperiment| and other subclasses of |CompressionExperiment|.
+    * The `dataset_paths` (a list of paths) or `dataset` (an :class:`enb.Dataset` or one of its cohorts) can be
+      passed to the initializer of |LosslessCompressionExperiment| and other subclasses of |CompressionExperiment|.
       This overwrites the search under `enb.config.options.base_dataset_dir`.
 
 
@@ -73,13 +73,13 @@ expects subclasses of |LosslessCodec|.
 The |enb| library provides a wide range of lossless and lossy codecs that can be installed via
 the command line interface. A list of available codecs can be shown with the following command::
 
-    enb plugin list codec
+    enb install --list codec
 
 It is recommended that you install your codec plugins under the `./plugins` folder created under
 the installation dir of  the `lossless-compression` plugin. In this example, we are going to
 install the `zip` codecs plugin as follows::
 
-    enb plugin install zip lc/plugins/zip
+    enb install zip lc/plugins/zip
 
 Once you have installed all codec plugins, a list of the codecs to be used in the experiment needs to be defined.
 In this example we will be using the following 4 codecs to compare BZIP2 and LZMA at their best
@@ -98,7 +98,7 @@ custom list of codecs
 
 .. code-block:: python
 
-    codecs += [cls() for cls in enb.misc.get_all_subclasses(enb.icompression.LosslessCodec)
+    codecs += [cls() for cls in enb.tools.get_all_subclasses(enb.compression.LosslessCodec)
               if not "abstract" in cls.__name__.lower()]
 
 
@@ -144,14 +144,14 @@ results.
                      "compression_efficiency_2byte_entropy")]
 
     # Scalar column analysis
-    scalar_analyzer = enb.aanalysis.ScalarNumericAnalyzer(
+    scalar_analyzer = enb.analysis.ScalarNumericAnalyzer(
         # A scalar analysis summary is stored here
         csv_support_path=os.path.join(options.analysis_dir,
         "lossless_compression_analysis_scalar.csv"))
     scalar_analyzer.get_df(
         # Mandatory params
         full_df=df,  # the dataframe produced by exp
-        target_columns=scalar_columns,  # the list of ATable column names
+        target_columns=scalar_columns,  # the list of Table column names
         # Provide plotting hints based on the defined columns
         column_to_properties=exp.joined_column_to_properties,
         # Optional params
@@ -160,7 +160,7 @@ results.
     )
 
     # Two column joint analysis
-    twoscalar_analyzer = enb.aanalysis.TwoNumericAnalyzer(
+    twoscalar_analyzer = enb.analysis.TwoNumericAnalyzer(
         csv_support_path=os.path.join(
             options.analysis_dir, "lossless_compression_analysis_twocolumn.csv"))
     twoscalar_analyzer.get_df(
@@ -185,9 +185,9 @@ arguments to the constructor of your CompressionExperiment, e.g.:
 
 .. code-block:: python
 
-    exp = enb.icompression.LosslessExperiment(codecs=codecs,
-                                              compressed_copy_dir_path="compressed/",
-                                              reconstructed_dir_path="reconstructed/")
+    exp = enb.compression.LosslessCompressionExperiment(codecs=codecs,
+                                                        compressed_copy_dir_path="compressed/",
+                                                        reconstructed_dir_path="reconstructed/")
 
 .. note::
     Subclasses of LosslessCompressionExperiment automatically perform the lossless reconstruction verification, it is
