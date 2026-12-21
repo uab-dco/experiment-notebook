@@ -559,7 +559,7 @@ def _check_name(name: str | None) -> str | None:
         return None
     if isinstance(name, str) and name.lower().endswith((".pdf", ".png")):
         name = name[:-4]
-    if not (isinstance(name, str) and name and os.sep not in name and name not in (".", "..")):
+    if not (isinstance(name, str) and name and "/" not in name and os.sep not in name and name not in (".", "..")):
         raise ValueError(f"The name of a plot must be a non-empty file name (no path separators), not {name!r}.")
     return name
 

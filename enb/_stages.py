@@ -331,9 +331,10 @@ def _write_report_manifest() -> None:
         return
     import json  # pylint: disable=import-outside-toplevel
     try:
+        manifest = report_manifest()  # before the file is opened, so that a failure does not leave it empty
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with open(path, "w", encoding="utf-8") as file:
-            json.dump(report_manifest(), file, indent=1, default=str)
+            json.dump(manifest, file, indent=1, default=str)
     except Exception as error:  # pylint: disable=broad-except
         sys.stderr.write(f"Could not write the report manifest {path}: {error}\n")
 

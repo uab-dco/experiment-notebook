@@ -175,7 +175,7 @@ class TestUserDocuments(ProjectTestCase):
 
     def check_lines(self):
         result = run_python(self.folder, self.stage_name, env={enb._stages.CHECK_ENV: "1"})
-        return [line for line in result.stdout.splitlines() if line.strip().startswith("[")]
+        return [line.replace("\\", "/") for line in result.stdout.splitlines() if line.strip().startswith("[")]  # paths with '/'
 
     def test_the_checklist_lists_the_reports_by_their_state(self):
         self.assertIn("[?] no report or slides", "\n".join(self.check_lines()))
