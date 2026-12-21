@@ -17,10 +17,13 @@ import contextlib
 import getpass
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
+import tempfile
 import time
+from collections.abc import Iterator
 from typing import Any
 
 WINDOWS = os.name == "nt"
@@ -131,6 +134,31 @@ def lock_file(descriptor: int, blocking: bool = True) -> bool:
         finally:
             os.lseek(descriptor, position, os.SEEK_SET)
         time.sleep(0.01)
+
+
+def quote(argument: str) -> str:
+    """`argument` as one word of a command that goes through the shell (shlex.quote does it for a POSIX shell only)."""
+    if not WINDOWS:
+        return shlex.quote(argument)
+    return '"' + argument.replace('"', '\\"') + '"'
+
+
+class _TemporaryFile:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+
+@contextlib.contextmanager
+def temporary_file(suffix: str = "", dir: str | None = None) -> Iterator[_TemporaryFile]:  # pylint: disable=redefined-builtin
+    """Like tempfile.NamedTemporaryFile() for a file that is used by its `name`: it is empty and closed, because Windows
+    does not let an open temporary file be opened again. It is removed at the end, unless the block already did."""
+    descriptor, name = tempfile.mkstemp(suffix=suffix, dir=dir)
+    os.close(descriptor)
+    try:
+        yield _TemporaryFile(name)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(name)
 
 
 def new_group_options() -> dict[str, Any]:

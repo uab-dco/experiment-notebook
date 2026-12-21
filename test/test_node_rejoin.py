@@ -24,6 +24,7 @@ import rich.console
 import rich.text
 
 import enb
+from enb import _platform
 import enb._cli.project
 import enb.parallel
 import enb.parallel._cluster as cluster_module
@@ -701,9 +702,9 @@ class TestHeadWait(unittest.TestCase):
         with mock.patch.dict(os.environ):
             os.environ.pop(ray_module.CLUSTER_NODES_FILE_VARIABLE, None)
             self.assertEqual([], ray_module.cluster_node_states())
-            with tempfile.NamedTemporaryFile("w", suffix=".json") as states_file:
-                json.dump([dict(name="a")], states_file)
-                states_file.flush()
+            with _platform.temporary_file(suffix=".json") as states_file:
+                with open(states_file.name, "w") as written_file:
+                    json.dump([dict(name="a")], written_file)
                 os.environ[ray_module.CLUSTER_NODES_FILE_VARIABLE] = states_file.name
                 self.assertEqual([dict(name="a")], ray_module.cluster_node_states())
 

@@ -16,7 +16,6 @@ import importlib
 import inspect
 import shutil
 import requests
-import shlex
 import subprocess
 import textwrap
 import collections
@@ -25,6 +24,7 @@ import hashlib
 import urllib.parse
 import importlib.metadata
 import enb._misc
+from enb import _platform
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -174,8 +174,8 @@ class Installable(metaclass=InstallableMeta):
         if not modules:
             return
         # Quoted: the command goes through a shell, where `jinja2>=3.1.2` would be a redirection to a file named `=3.1.2`
-        invocation = f"{shlex.quote(sys.executable)} -m pip install --upgrade " \
-                     f"{' '.join(shlex.quote(m) for m in modules)}"
+        invocation = f"{_platform.quote(sys.executable)} -m pip install --upgrade " \
+                     f"{' '.join(_platform.quote(m) for m in modules)}"
         print(f"Installing pip dependencies of {cls.name} with {repr(invocation)}...")
         status, output = subprocess.getstatusoutput(invocation)
         if status != 0:

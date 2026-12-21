@@ -13,6 +13,7 @@ import filecmp
 import numpy as np
 
 import enb
+from enb import _platform
 from enb.config import options
 
 
@@ -25,7 +26,7 @@ class TestSets(unittest.TestCase):
                           if os.path.isfile(p)]
 
         # dataset_df = get_result_df()
-        with tempfile.NamedTemporaryFile(suffix=".csv") as tmp_file:
+        with _platform.temporary_file(suffix=".csv") as tmp_file:
             dataset_properties_table = enb.datasets.FilePropertiesTable(
                 csv_support_path=tmp_file.name)
 

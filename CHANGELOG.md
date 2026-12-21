@@ -3,6 +3,7 @@
 
 # Current development version v2.0.0-dev
 
+- **Fix (Windows):** the codecs that convert to PNG, PGM, PAM or FITS, or to little endian, and `pdf_to_png` failed with `PermissionError` on their temporary files; `enb install` failed to pip-install requirements such as `jinja2>=3.1.2`; the PNG codec no longer needs the `file` command
 - **Fix (Windows):** a dataset, output or temporary folder on another drive than the project no longer raises (`path is on mount 'C:', start on mount 'D:'`): such paths are kept absolute. The paths stored as row keys use `/` on every system
 - **Fix (Windows):** the admission of rows by the memory of each ray node needed `fcntl`, which Windows does not have
 - **Fix (Windows):** text files (ini files, tables, records) are read and written as UTF-8, not with the code page of the system, and the output of other programs that is not valid text no longer raises

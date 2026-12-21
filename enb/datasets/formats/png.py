@@ -9,13 +9,13 @@ __since__ = "2023/02/12"
 
 from typing import TYPE_CHECKING
 import os
-import tempfile
 
 import imageio
 import numpy as np
 import pdf2image
 
 import enb
+from enb import _platform
 from enb.datasets.files import FileVersionTable
 from enb.datasets.images import load_array_bsq
 
@@ -167,6 +167,6 @@ def pdf_to_png(input_dir: str, output_dir: str) -> None:
     It is perfectly valid for input_dir and output_dir to point to the same
     location, but input_dir must exist beforehand.
     """
-    with tempfile.NamedTemporaryFile() as tmp_file:
+    with _platform.temporary_file() as tmp_file:
         PDFToPNG(input_pdf_dir=input_dir, output_png_dir=output_dir,
                  csv_support_path=tmp_file.name).get_df()
