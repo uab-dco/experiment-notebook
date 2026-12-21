@@ -240,6 +240,7 @@ class SavePeriodCase(unittest.TestCase):
         (options.cpu_limit, options.save_period, options.chunk_size, options.base_tmp_dir,
          options.persistence_dir, options.base_dataset_dir, enb.tables._chunks._chunk_size_deprecation_warned) = self._old
         self._tmp.cleanup()
+        enb.tables.forget_failed_rows()  # else the analyses of the tests that run afterwards are skipped
 
     def deprecation_messages(self):
         return [w for w in self.warnings if "chunk_size is deprecated" in w]

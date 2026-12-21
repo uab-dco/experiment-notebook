@@ -208,6 +208,24 @@ class TestLiveLimits(DispatcherCase):
         self.assertLessEqual(max(FakeFuture.concurrency), 5)
         self.assertLessEqual(max(FakeFuture.concurrency[:8]), 2)
 
+    def test_quick_rows_are_not_all_queued_while_the_limits_can_change(self):
+        """A row given to the pool cannot be taken back: a lower cap applies to the rows not given yet."""
+        caps = {"now": None}
+        started, at_change = [], []
+
+        def lower_later(count):
+            if count >= 40 and not at_change:
+                caps["now"] = 2
+                at_change.append(len(started))
+
+        starters = [lambda i=i: (started.append(i), FakeFuture(i, 0, 4))[1] for i in range(2000)]
+        with mock.patch.object(enb.parallel, "get_completed_pending_ids", fake_get_completed_pending_ids):
+            enb.tables._ram_budget.dispatch_within_budget(
+                starters, [0] * 2000, 100 * GB, meter=FakeMeter(), footprint_of=lambda future: 0, workers=4,
+                live=lambda: (caps["now"], None), on_completed=lower_later)
+        self.assertLess(at_change[0], 500)  # not the whole table
+        self.assertEqual(2000, len(started))
+
     def test_the_memory_target_changes_while_the_rows_run(self):
         targets = {"now": 100 * GB}
 

@@ -5,6 +5,7 @@
 
 - **Change (`enb run`):** one screen for the whole run: it is taken before the first stage and given back when the stages and reports are done (or one fails, or on Ctrl-C), instead of going back and forth at every stage. The log and summaries of the stages are printed then, in order
 - **Change (live box):** the CPU limit of F5 can be raised over `--cpu_limit`, up to all the CPUs of this machine: the local pool of processes grows with it (with ray it is still the CPUs that ray has in the node)
+- **Fix (live box):** lowering the CPU limit while rows that use no measurable memory run now applies within about half a second; the whole table used to be queued in the pool at once, and so the new limit did nothing until it ended
 - **Change (CLI):** `enb report` without a command lists the reports and one line with the commands (`enb report -h` has the details), instead of the whole help after the list
 - **Fix (logger):** a message that does not end with a newline is flushed at once also when it goes to a captured stream
 - **Change (live box):** with several machines there is no line with the total throughput (the sum of their speeds): each machine has its own

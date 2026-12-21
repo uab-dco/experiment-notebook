@@ -20,6 +20,7 @@ __since__ = "2026/11/06"
 
 from typing import TYPE_CHECKING
 import bisect
+import collections
 import math
 import os
 import sys
@@ -173,9 +174,13 @@ SAMPLES_KEPT = 400
 PROBING_ROWS = 2
 RAMP_SECONDS = 30.0
 #: Rows that may wait in the queue of the pool, as a factor of its workers (at least MIN_QUEUED_ROWS), when the
-#: rows use memory. There is no such limit for rows too quick or small for their memory to be measured
+#: rows use memory. There is no such limit for rows too quick or small for their memory to be measured, except while
+#: the user can change the limits: see QUEUE_SECONDS
 QUEUED_ROWS_PER_WORKER = 0.25
 MIN_QUEUED_ROWS = 2
+#: While the user can change the limits, the queue of those rows is as long as what finished in this time, so that a
+#: lower CPU limit applies soon (a row given to the pool cannot be taken back)
+QUEUE_SECONDS = 0.5
 #: Fraction of the memory limit of the cgroup (e.g., of the container) that the rows may fill at most
 CGROUP_TARGET_FRACTION = 0.97
 #: A row is not started if it would leave less than this fraction of the RAM of the machine available
@@ -775,8 +780,11 @@ def dispatch_within_budget(starters: Sequence[Callable[[], Any]], sizes: Sequenc
     short_queue = True  # False while most of the rows that finish need no measurable memory
 
     cap = None
+    recent = collections.deque()  # (when, how many) of the rows that finished in the last QUEUE_SECONDS
     while completed < count:
         now = time.time()
+        while recent and now - recent[0][0] > QUEUE_SECONDS:
+            recent.popleft()
         planning = plan_memory
         if live is not None:
             cap, live_target = live()
@@ -790,8 +798,12 @@ def dispatch_within_budget(starters: Sequence[Callable[[], Any]], sizes: Sequenc
         pool_workers = None if workers is None else max(workers, cap or 0)
         computing = len(running) if pool_workers is None else min(len(running), pool_workers)
         live_per_row = max(0.0, used - baseline) / computing if running else 0.0
-        max_started = count if pool_workers is None or not short_queue \
-            else pool_workers + max(MIN_QUEUED_ROWS, int(pool_workers * QUEUED_ROWS_PER_WORKER))
+        if pool_workers is None or (not short_queue and live is None):
+            max_started = count
+        elif short_queue:
+            max_started = pool_workers + max(MIN_QUEUED_ROWS, int(pool_workers * QUEUED_ROWS_PER_WORKER))
+        else:
+            max_started = pool_workers + max(MIN_QUEUED_ROWS, sum(rows for _, rows in recent))
         if cap is not None:  # the user limits the CPUs: no row waits in the pool for one
             max_started = min(max_started, max(1, cap))
         hold = None
@@ -846,6 +858,8 @@ def dispatch_within_budget(starters: Sequence[Callable[[], Any]], sizes: Sequenc
         done, _ = enb.parallel.get_completed_pending_ids([running[p][0] for p in positions], timeout=poll_period)
         done_ids = set(id(f) for f in done)
         finished = [p for p in positions if id(running[p][0]) in done_ids]
+        if finished:
+            recent.append((time.time(), len(finished)))
         learned = False
         footprints = []
         for position in finished:
