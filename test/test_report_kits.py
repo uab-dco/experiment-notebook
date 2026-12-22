@@ -32,7 +32,7 @@ class TestKits(unittest.TestCase):
     def test_the_kits_of_enb_are_listed_with_their_kind_and_format(self):
         found = {k.name: k for k in kits.list_kits()}
         self.assertEqual({"report-latex", "report-md", "slides-beamer", "slides-md", "paper-ieee", "paper-ieee-conf",
-                          "paper-acm", "paper-elsevier"}, set(found))
+                          "paper-acm", "paper-elsevier", "paper-arxiv"}, set(found))
         self.assertEqual(("slides", "markdown"), (found["slides-md"].kind, found["slides-md"].format))
         self.assertIn("pdf", found["report-md"].outputs)
         self.assertEqual(len(found), len(kits.kit_lines()))
@@ -84,7 +84,8 @@ class TestKits(unittest.TestCase):
 
     @unittest.skipUnless(HAS_LATEX and shutil.which("latexmk"), "LaTeX is not installed")
     def test_the_latex_kits_build_on_the_host(self):
-        for kit_name in ("report-latex", "slides-beamer", "paper-ieee", "paper-ieee-conf", "paper-elsevier"):
+        for kit_name in ("report-latex", "slides-beamer", "paper-ieee", "paper-ieee-conf", "paper-elsevier",
+                         "paper-arxiv"):
             with self.subTest(kit=kit_name):
                 _, folder, result = self.build(kit_name, "host")
                 self.assertTrue(result.ok, result.messages)

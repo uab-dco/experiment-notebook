@@ -1,0 +1,24 @@
+\documentclass{article}
+\usepackage{style/arxiv}% the look: style/arxiv.sty (MIT license in style/LICENSE-arxiv-style), yours to edit
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{natbib}
+\usepackage{placeins}
+
+\input{_generated/enbplots}% plots and tables of the experiment: see `enb report list`
+\input{style/style}
+\begin{document}
+\maketitle
+\input{abstract}
+\input{sections/introduction}
+\input{sections/results}
+\input{sections/conclusions}
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+\end{document}
