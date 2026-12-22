@@ -4,6 +4,11 @@
 # - "core": the part that all three systems support (test_platform and test_core). It must pass everywhere.
 # - "full": the whole battery. It must pass on Linux. On macOS and Windows it is only informative (see the summary of
 #   the run): parts of it need Linux.
+# - "release": only for master, when core and full have passed: it makes the tag v<version> (annotated) and the GitHub
+#   release of the version of enb/config/enb.ini with the sdist, the wheel, SHA256SUMS and the notes of the CHANGELOG,
+#   built by tools/release.py. It does nothing if that release exists. Pushes to dev run the tests only.
+#   PyPI: it uploads there only if the repository variable PYPI_PUBLISH is "true" and a trusted publisher
+#   (workflow tests.yml, environment pypi) is configured for the project at pypi.org.
 name: tests
 
 on:
@@ -78,3 +83,59 @@ jobs:
         run: |
           echo "::warning title=${{ matrix.os }}::Some tests of the full battery fail on this system (see the log)."
           echo "Some tests of the full battery fail on ${{ matrix.os }}: see the log of the job." >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: release
+    needs: [core, full]
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+    environment: pypi
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Is there something to release?
+        id: version
+        run: |
+          VERSION=$(python -c "import configparser; p = configparser.ConfigParser(interpolation=None); p.read('enb/config/enb.ini'); print(p['enb']['version'].strip())")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            echo "The release v$VERSION already exists: nothing to do." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "todo=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "todo=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check and build
+        if: steps.version.outputs.todo == 'true'
+        run: |
+          python -m pip install --upgrade pip build setuptools wheel
+          python tools/release.py check
+          python tools/release.py build
+      - name: Tag and publish the GitHub release
+        if: steps.version.outputs.todo == 'true'
+        run: |
+          V=${{ steps.version.outputs.version }}
+          if ! git rev-parse -q --verify "refs/tags/v$V" > /dev/null; then
+            git config user.name "github-actions"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "v$V" -m "enb $V" "$GITHUB_SHA"
+            git push origin "v$V"
+          fi
+          gh release create "v$V" releases/$V/* --title "enb $V" --notes-file releases/$V/RELEASE_NOTES.md --verify-tag
+      - name: Upload to PyPI
+        if: steps.version.outputs.todo == 'true' && vars.PYPI_PUBLISH == 'true'
+        run: |
+          mkdir -p dist-upload && cp releases/${{ steps.version.outputs.version }}/*.whl releases/${{ steps.version.outputs.version }}/*.tar.gz dist-upload/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        if: steps.version.outputs.todo == 'true' && vars.PYPI_PUBLISH == 'true'
+        with:
+          packages-dir: dist-upload
