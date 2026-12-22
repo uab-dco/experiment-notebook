@@ -1286,8 +1286,6 @@ available for these two plots, and ``baseline=`` works as in ``enb.analysis.Colo
 subtracted from the ``z`` of all the groups. The two plottable data classes, :class:`enb.analysis.SurfaceData` and
 :class:`enb.analysis.ContourData`, can also be used directly with :func:`enb.analysis.render_plds_by_group`.
 
-Other proposals that are not implemented yet (violin plots, clustered bars with error bars, mean and confidence
-intervals over a sweep, ...) are discussed in ``doc/plot_ideas.md``.
 
 
 Customizing plot appearance

@@ -1,4 +1,4 @@
-"""Synthetic, seeded data and small helpers shared by the plot mock scripts of this folder (see doc/plot_ideas.md).
+"""Synthetic, seeded data and small helpers shared by the plot mock scripts of this folder.
 
 The data imitate two typical enb experiments:
 
