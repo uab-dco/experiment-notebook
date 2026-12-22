@@ -101,6 +101,29 @@ def redefined_v2():
     return R
 
 
+class TestSourceThatCannotBeRead(unittest.TestCase):
+    def test_a_source_that_cannot_be_read_gives_no_fingerprint_instead_of_an_error(self):
+        """A stage file edited while it runs makes inspect fail (e.g., tokenize.TokenError) when the rows end: the
+        results must be saved all the same."""
+        import tokenize  # pylint: disable=import-outside-toplevel
+        for error in (tokenize.TokenError("EOF in multi-line string", (3, 0)), SyntaxError("x"), OSError("x"),
+                      IndentationError("x"), RuntimeError("x")):
+            with mock.patch("inspect.getsource", side_effect=error):
+                self.assertIsNone(enb.tables._fingerprints.function_fingerprint(lambda: 1))
+        self.assertIsNotNone(enb.tables._fingerprints.function_fingerprint(Base.column_x))
+
+
+class TestNoWarningWhenChecking(unittest.TestCase):
+    def test_a_table_that_is_not_used_does_not_warn_under_enb_check_but_does_otherwise(self):
+        for checking, warns in (("1", False), (None, True)):
+            environment = {"ENB_CHECK": checking} if checking else {}
+            with mock.patch.dict(os.environ, environment), mock.patch.object(enb.logger, "warn") as warn:
+                if not checking:
+                    os.environ.pop("ENB_CHECK", None)
+                enb.tables.Table(index="i").__del__()
+            self.assertEqual(warns, warn.called, checking)
+
+
 class TestStaleColumns(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="test_stale_columns_")

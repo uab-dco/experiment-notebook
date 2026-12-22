@@ -17,14 +17,17 @@ import enb
 
 def function_fingerprint(fun) -> str | None:
     """Short hash of the source code of a column function (the function that the user wrote, under the wrappers
-    that enb adds), or None if the source is not available. Blank lines, comments, indentation and the spacing
+    that enb adds), or None if the source is not available or cannot be read. Blank lines, comments, indentation and the spacing
     of the code do not change it, because the hash is that of the parsed code."""
     try:
         while isinstance(fun, functools.partial):
             fun = fun.func
         source = textwrap.dedent(inspect.getsource(inspect.unwrap(fun)))
         tree = ast.parse(source)
-    except (OSError, TypeError, SyntaxError, ValueError, IndentationError):
+    except Exception:  # pylint: disable=broad-except
+        # No source (OSError, TypeError), or one that cannot be read: e.g., the file was edited while the stage ran, so that
+        # the lines of the function are not those of its code any more (SyntaxError, tokenize.TokenError...). Losing the
+        # rows that were computed for that would be much worse than not recording the fingerprint of the column
         return None
     return hashlib.sha256(ast.dump(tree).encode("utf-8")).hexdigest()[:16]
 
