@@ -54,6 +54,12 @@ class TestIndexFields(unittest.TestCase):
         return subprocess.run([sys.executable, "-m", "enb", *args], cwd=self.root, env=environment, text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
 
+    def test_a_checked_script_does_not_warn_that_get_df_was_never_called(self):
+        self.stage("s1_a.py", "first")
+        result = self.run_enb("check", "s1_a.py")
+        self.assertEqual(0, result.returncode, result.stdout)
+        self.assertNotIn("never called", result.stdout)
+
     def test_the_index_fields_of_the_table_are_columns_of_the_plots(self):
         self.stage("s1_a.py", "first")
         result = self.run_enb("check", "s1_a.py")

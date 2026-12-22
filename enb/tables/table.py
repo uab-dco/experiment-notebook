@@ -2832,7 +2832,7 @@ class Table(metaclass=MetaTable):
         a potential bug in their scripts that prevent the actual utilities of enb to be employed.
         """
         try:
-            if not self._was_get_df_called:
+            if not self._was_get_df_called and not enb._stages.is_check_mode():  # `enb check` stops before any get_df
                 msg = f"\nWARNING: Instance {self} was initialized " \
                       f"but its get_df() method was never called.\nThis is not the expected " \
                       f"behaviour. Please check the documentation in case of doubt."
