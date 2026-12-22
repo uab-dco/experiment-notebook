@@ -1,3 +1,5 @@
+.. include:: ../tag_definition.rst
+
 enb.plugins package
 ===================
 
@@ -7,7 +9,6 @@ Subpackages
 .. toctree::
    :maxdepth: 4
 
-   enb.plugins.plugin_ccsds122
    enb.plugins.plugin_fpack
    enb.plugins.plugin_iraf_photometry
 

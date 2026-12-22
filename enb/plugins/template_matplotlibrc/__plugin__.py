@@ -15,7 +15,7 @@ class MatplotlibrcTemplate(enb.plugins.Template):
     tested_on = {"linux", "windows"}
 
     @classmethod
-    def build(cls, installation_dir):
+    def build(cls, installation_dir: str) -> None:
         output_path = os.path.join(installation_dir, "matplotlibrc")
         if os.path.exists(output_path) and not options.force:
             raise ValueError(f"Output file {output_path} exists. Refusing to overwrite.")

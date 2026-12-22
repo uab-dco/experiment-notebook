@@ -1,0 +1,28 @@
+\documentclass{style/enbreport}
+% The look is in style/style.tex (title, subtitle, authors, date) and in style/enbreport.cls (fonts, page, captions): both are yours.
+\input{style/style}
+% The plots and tables of the experiment, which enb refreshes at each build (do not edit _generated/)
+\input{_generated/enbplots}% plots and tables of the experiment: see `enb report list`
+\begin{document}
+\maketitle
+
+\section{Overview}
+\enboverview
+
+\section{Method}
+% TODO: what was measured and how.
+Describe the experiment here.
+
+\section{Results}
+% Choose plots by reference (`enb report list` shows them), e.g.
+% \enbfigure[width=0.8\linewidth,caption={\enbtitle}]{performance:ratio_vs_time}   % without caption= it is only the image
+% \enbtable[caption={Ratio by codec}]{performance:ratio_vs_time}
+% A plot with several figures has them as key/variant; [type=line] picks among plots of the same columns.
+All the plots of the experiment follow; replace this gallery with the ones you want.
+
+\enbgallery{*}
+
+\section{Conclusions}
+% TODO
+
+\end{document}

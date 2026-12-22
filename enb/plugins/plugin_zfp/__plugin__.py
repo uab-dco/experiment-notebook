@@ -8,6 +8,6 @@ class ZFPPlugin(enb.plugins.PluginMake):
     contrib_authors = ["Lawrence Livermore National Laboratory"]
     contrib_reference_urls = ["https://www.travis-ci.com/github/LLNL/zfp"]
     contrib_download_url_name = [
-        ("https://github.com/miguelinux314/experiment-notebook/blob/dev/contrib/zfp-0.5.5.tar.gz?raw=true",
+        ("https://github.com/uab-dco/experiment-notebook/blob/dev/contrib/zfp-0.5.5.tar.gz?raw=true",
          "zfp-0.5.5.tar.gz")]
     tested_on = {"linux"}

@@ -13,8 +13,7 @@ import filecmp
 import numpy as np
 
 import enb
-import enb.atable
-import enb.sets as sets
+from enb import _platform
 from enb.config import options
 
 
@@ -27,8 +26,8 @@ class TestSets(unittest.TestCase):
                           if os.path.isfile(p)]
 
         # dataset_df = get_result_df()
-        with tempfile.NamedTemporaryFile(suffix=".csv") as tmp_file:
-            dataset_properties_table = sets.FilePropertiesTable(
+        with _platform.temporary_file(suffix=".csv") as tmp_file:
+            dataset_properties_table = enb.datasets.FilePropertiesTable(
                 csv_support_path=tmp_file.name)
 
             # Attempt loading from an empty file, verify it is empty because fill=False
@@ -71,7 +70,7 @@ class TestSets(unittest.TestCase):
         """Test versioning with a table that simply copies the original file.
         """
 
-        class TrivialVersionTable(sets.FileVersionTable):
+        class TrivialVersionTable(enb.datasets.FileVersionTable):
             """Trivial FileVersionTable that makes an identical copy of the original
             """
 
@@ -87,7 +86,7 @@ class TestSets(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             options.persistence_dir = tmp_dir
-            fpt = sets.FilePropertiesTable(base_dir=options.project_root)
+            fpt = enb.datasets.FilePropertiesTable(base_dir=options.project_root)
             fpt.dataset_files_extension = "py"
             fpt_df = fpt.get_df()
             fpt_df["original_file_path"] = fpt_df["file_path"]
@@ -120,6 +119,38 @@ class TestSets(unittest.TestCase):
                            or column.startswith("row_update"), \
                         f"Columns {column} and {version_column} differ: " \
                         f"{joint_df[joint_df[column] != joint_df[version_column]][[column, version_column]].iloc[0]}"
+
+    def test_version_table_fills_original_properties(self):
+        """A version table computes and stores the properties of the original files, both in its get_df and in its fill.
+        """
+
+        class CopyVersionTable(enb.datasets.FileVersionTable):
+            dataset_files_extension = "raw"
+
+            def version(self, input_path, output_path, row):
+                shutil.copy(input_path, output_path)
+
+        for method_name in ("get_df", "fill"):
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                tmp_dir = os.path.realpath(tmp_dir)  # the version table resolves links (e.g., /var on macOS)
+                original_dir = os.path.join(tmp_dir, "original")
+                os.makedirs(os.path.join(original_dir, "corpus"))
+                for i in range(5):
+                    with open(os.path.join(original_dir, "corpus", f"sample_{i}.raw"), "wb") as sample_file:
+                        sample_file.write(bytes(range(i + 1)))
+                options.persistence_dir = os.path.join(tmp_dir, "persistence")
+                original_table = enb.datasets.FilePropertiesTable(base_dir=original_dir)
+                original_table.dataset_files_extension = "raw"
+                version_table = CopyVersionTable(
+                    version_base_dir=os.path.join(tmp_dir, "version"), version_name="copy",
+                    original_base_dir=original_dir, original_properties_table=original_table)
+                result = getattr(version_table, method_name)()
+                assert (result is None) == (method_name == "fill")
+                if method_name == "get_df":
+                    assert len(result) == 5
+                stored_df = original_table.get_df(fill=False)
+                assert len(stored_df) == 5 and not stored_df["size_bytes"].isnull().any(), stored_df
+                assert sorted(stored_df["size_bytes"]) == [1, 2, 3, 4, 5]
 
 
 if __name__ == '__main__':

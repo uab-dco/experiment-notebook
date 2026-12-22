@@ -12,11 +12,11 @@ import numpy as np
 import shutil
 
 import test_all
+from enb import _platform
 from enb.config import options
-from enb import icompression
-from enb import isets
+import enb
 from enb.compression import GeneralLosslessExperiment
-from enb.compression.codec import LosslessCodec
+from enb.compression import LosslessCodec
 from codec_implementations import trivial_codecs
 
 
@@ -35,12 +35,12 @@ class ConstantOutputCodec(LosslessCodec):
         self.reconstruct_value = reconstruct_value
 
     def decompress(self, compressed_path, reconstructed_path, original_file_info=None):
-        dt = isets.iproperties_row_to_numpy_dtype(image_properties_row=original_file_info)
+        dt = enb.datasets.iproperties_row_to_numpy_dtype(image_properties_row=original_file_info)
         a = np.full((original_file_info["width"],
                      original_file_info["height"],
                      original_file_info["component_count"]),
                     fill_value=self.reconstruct_value, dtype=dt)
-        isets.dump_array_bsq(array=a, file_or_path=reconstructed_path)
+        enb.datasets.dump_array_bsq(array=a, file_or_path=reconstructed_path)
 
     def compress(self, original_path: str, compressed_path: str, original_file_info=None):
         shutil.copyfile(original_path, compressed_path)
@@ -76,14 +76,14 @@ class TestIcompression(unittest.TestCase):
                         for error in [-3, 3]:
                             with tempfile.TemporaryDirectory() as tmp_dir, \
                                     tempfile.TemporaryDirectory() as persistence_dir, \
-                                    tempfile.NamedTemporaryFile(
+                                    _platform.temporary_file(
                                         dir=tmp_dir,
                                         suffix=f"-{component_count}x{height}x{width}_{sample_tag}.raw") as tmp_file:
-                                isets.dump_array_bsq(array=array, file_or_path=tmp_file.name)
+                                enb.datasets.dump_array_bsq(array=array, file_or_path=tmp_file.name)
 
                                 coc = ConstantOutputCodec(reconstruct_value=fill_value + error)
                                 options.persistence_dir = persistence_dir
-                                ce = icompression.LossyCompressionExperiment(
+                                ce = enb.compression.LossyCompressionExperiment(
                                     codecs=[coc],
                                     dataset_paths=[tmp_file.name],
                                 )
@@ -97,7 +97,7 @@ class TestIcompression(unittest.TestCase):
 class TestGeneralLosslessExperiment(unittest.TestCase):
 
     def test_lossless(self):
-        """Test the enb.icompression.GeneralLosslessExperiment class
+        """Test the enb.compression.GeneralLosslessExperiment class
         """
         width = 37
         height = 64
@@ -110,10 +110,10 @@ class TestGeneralLosslessExperiment(unittest.TestCase):
                         fill_value=fill_value, dtype=dtype)
         with tempfile.TemporaryDirectory() as tmp_dir, \
                 tempfile.TemporaryDirectory() as persistence_dir, \
-                tempfile.NamedTemporaryFile(
+                _platform.temporary_file(
                     dir=tmp_dir,
                     suffix=f".exotic") as tmp_file:
-            isets.dump_array_bsq(array=array, file_or_path=tmp_file.name)
+            enb.datasets.dump_array_bsq(array=array, file_or_path=tmp_file.name)
             coc = ConstantOutputCodec(reconstruct_value=fill_value)
             options.persistence_dir = persistence_dir
             ce = GeneralLosslessExperiment(
@@ -122,6 +122,36 @@ class TestGeneralLosslessExperiment(unittest.TestCase):
             )
             df = ce.get_df()
             assert (df["lossless_reconstruction"] == True).all()
+
+    def test_skip_decompression(self):
+        """skip_decompression=True must never call the codec's decompress(), and must leave the
+        DECOMPRESSION_DEPENDENT_COLUMNS (including compression-only ones like compression_time_seconds,
+        which are set by the same function) out of the resulting table, same as ignoring them by hand.
+        The compression-only columns (e.g. compressed_size_bytes) are still computed."""
+        width, height, component_count = 37, 64, 7
+        fill_value = 10
+        dtype = ">u1"
+        array = np.full((width, height, component_count), fill_value=fill_value, dtype=dtype)
+        with tempfile.TemporaryDirectory() as tmp_dir, \
+                tempfile.TemporaryDirectory() as persistence_dir, \
+                _platform.temporary_file(dir=tmp_dir, suffix=".exotic") as tmp_file:
+            enb.datasets.dump_array_bsq(array=array, file_or_path=tmp_file.name)
+            options.persistence_dir = persistence_dir
+            codec = ConstantOutputCodec(reconstruct_value=fill_value)
+            original_decompress = codec.decompress
+            codec.decompress = lambda *a, **k: self.fail("decompress() must not run when skip_decompression=True")
+            ce = GeneralLosslessExperiment(
+                codecs=[codec],
+                dataset_paths=[tmp_file.name],
+                skip_decompression=True)
+            self.assertEqual(ce.ignored_columns,
+                             sorted(GeneralLosslessExperiment.DECOMPRESSION_DEPENDENT_COLUMNS))
+            df = ce.get_df()
+            for column in GeneralLosslessExperiment.DECOMPRESSION_DEPENDENT_COLUMNS:
+                self.assertNotIn(column, df.columns)
+            self.assertGreater(df["compressed_size_bytes"].iloc[0], 0)
+            self.assertIn("bpppc", df.columns)
+            codec.decompress = original_decompress  # avoid leaking the failing stub past this test
 
 
 class TestSpectralAngle(unittest.TestCase):
@@ -151,7 +181,7 @@ class TestSpectralAngle(unittest.TestCase):
             bytes_per_sample, signed, big_endian = 2, True, True
             row = dict(signed=signed, bytes_per_sample=bytes_per_sample, big_endian=big_endian, float=False)
             original_array = np.zeros((width, height, component_count),
-                                      dtype=isets.iproperties_row_to_numpy_dtype(row))
+                                      dtype=enb.datasets.iproperties_row_to_numpy_dtype(row))
             for x in range(width):
                 for y in range(height):
                     for z in range(component_count):
@@ -159,14 +189,14 @@ class TestSpectralAngle(unittest.TestCase):
             reconstructed_array = original_array + constant_offset
             expected_angles = self.get_expected_angles_deg(original_array, reconstructed_array)
 
-            tag = isets.iproperties_to_name_tag(
+            tag = enb.datasets.iproperties_to_name_tag(
                 width=width, height=height, component_count=component_count,
                 big_endian=big_endian, bytes_per_sample=bytes_per_sample, signed=signed)
 
             with tempfile.TemporaryDirectory() as tmp_dir:
-                with tempfile.NamedTemporaryFile(suffix="-" + tag + ".raw", dir=tmp_dir) as tmp_file:
-                    isets.dump_array_bsq(original_array, tmp_file.name)
-                    sa_exp = icompression.SpectralAngleTable(
+                with _platform.temporary_file(suffix="-" + tag + ".raw", dir=tmp_dir) as tmp_file:
+                    enb.datasets.dump_array_bsq(original_array, tmp_file.name)
+                    sa_exp = enb.compression.SpectralAngleTable(
                         codecs=[trivial_codecs.OffsetLossyCodec(constant_offset)],
                         dataset_paths=[tmp_file.name],
                         csv_experiment_path=os.path.join(tmp_dir, "exp_persistence.csv"),

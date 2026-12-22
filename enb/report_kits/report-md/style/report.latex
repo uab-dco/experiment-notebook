@@ -1,0 +1,45 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[scaled=.92]{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage[a4paper,left=2cm,right=2cm,top=28mm,bottom=20mm,headheight=14pt]{geometry}
+\usepackage{graphicx,booktabs,longtable,array,placeins,fancyvrb,xcolor}
+\usepackage[labelfont=bf]{caption}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage[colorlinks=true,linkcolor=black,urlcolor=blue!50!black,pdfborder={0 0 0}]{hyperref}
+\usepackage{amsmath,amssymb}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+\setkeys{Gin}{width=\linewidth,height=0.75\textheight,keepaspectratio}
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\DefineVerbatimEnvironment{verbatim}{Verbatim}{fontsize=\small}
+$if(highlighting-macros)$
+$highlighting-macros$
+$endif$
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textbf{$title$}}
+\fancyhead[R]{\small$date$}
+\fancyfoot[R]{\small\thepage/\pageref{LastPage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[R]{\small\thepage/\pageref{LastPage}}\renewcommand{\headrulewidth}{0pt}}
+\title{$title$}
+\author{$for(author)$$author$$sep$ \and $endfor$}
+\date{$date$}
+\begin{document}
+\begin{center}
+{\Huge\bfseries $title$\par}
+$if(subtitle)$\vspace{0.4em}{\Large $subtitle$\par}$endif$
+\vspace{0.4em}
+{\large $for(author)$$author$$sep$, $endfor$\par}
+{\large $date$\par}
+\end{center}
+\vspace{1em}
+$if(toc)$
+{\small\tableofcontents}
+\clearpage
+$endif$
+$body$
+\end{document}

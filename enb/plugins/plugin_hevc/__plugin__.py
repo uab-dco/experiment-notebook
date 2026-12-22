@@ -8,7 +8,7 @@ class HEVCPlugin(enb.plugins.PluginMake):
     contrib_authors = ["ISO", "ITU", "IEC"]
     contrib_reference_urls = ["https://hevc.hhi.fraunhofer.de/"]
     contrib_download_url_name = [
-        ("https://github.com/miguelinux314/experiment-notebook/blob/dev/contrib/HM-master.zip?raw=true",
+        ("https://github.com/uab-dco/experiment-notebook/blob/dev/contrib/HM-master.zip?raw=true",
          "HM-master.zip")]
     extra_requirements_message = textwrap.dedent("""
     The cmake tool is needed to build this plugin, if not present already. 

@@ -1,4 +1,4 @@
-.. Image compression (with icompression.py)
+.. Image compression (with enb.compression)
 
 .. include:: ./tag_definition.rst
 
@@ -38,25 +38,16 @@ See:
     * :doc:`image_compression_plugins`
     * :doc:`defining_new_compressors`
 
-**Image manipulation**
+**Image manipulation and data curation**
 
 The section concludes with hints on how to manipulate images in `enb`. 
 Special attention is given to raw (uncoded) images.
 
 See:
+
     * :doc:`image_manipulation`
+    * :doc:`data_curation`
 
 .. note:: `enb` uses `numpy` arrays, *e.g.*,  when loading images in memory.
-          It1 is recommended that you get acquainted with `numpy` if you intend
+          It is recommended that you get acquainted with `numpy` if you intend
           to manipulate images with `enb`.
-
-**Contents**
-
-.. toctree::
-   :maxdepth: 1
-
-   lossless_compression_example
-   lossy_compression_example
-   image_compression_plugins
-   defining_new_compressors
-   image_manipulation

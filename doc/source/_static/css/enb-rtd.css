@@ -8,20 +8,33 @@ a {
 
 a:hover {
     color: #f3ac05 !important;
-    background: #4e4a4a !important;
+    background: #4e4a4a;
 }
 
+figure a:hover, a.icon, a.fa-github {
+    background: none;
+}
+
+/* Previous / Next: no fill, a border in the accent color */
 .btn-neutral, .btn-neutral:visited {
-    background-color: #3f3f3f !important;
+    background-color: transparent !important;
     color: #c58b03 !important;
+    border: 2px solid #c58b03 !important;
     border-radius: 10px;
+    box-shadow: none !important;
 }
 
 .btn-neutral:hover {
-    background-color: #3f3f3f !important;
+    background-color: transparent !important;
     color: #f3ac05 !important;
+    border-color: #f3ac05 !important;
     border-radius: 5px;
 }
+
+/* Dark purple, the secondary accent, where the theme has blue */
+.wy-menu-vertical li.current > a, .wy-menu-vertical li.toctree-l1.current > a, .wy-menu-vertical a.current,
+.wy-menu-vertical li.on a, .wy-menu-vertical li.current > a:hover { color: #5b3a73 !important; }
+.wy-menu-vertical li.toctree-l1.current > a:hover { background: #ffd08e !important; }
 
 .wy-side-nav-search .wy-dropdown > a:hover, .wy-side-nav-search > a:hover, .wy-menu-vertical li.current a:hover {
     color: #3f3f3f !important;
@@ -91,3 +104,360 @@ div.rst-content .note {
 a.icon.icon-home {
     color: #3f3f3f !important;
 }
+
+
+/* Front page */
+.enb-hero {
+    display: flex; align-items: center; gap: 2em; flex-wrap: wrap; justify-content: center;
+    background: #3f3f3f; color: #dddddd; border-radius: 12px; padding: 2em 1.5em; margin-bottom: 1.5em;
+}
+.enb-hero-logo { width: 150px; height: 150px; }
+.enb-hero h1 { color: #f3ac05; font-size: 2.6em; margin: 0 0 0.2em 0; }
+.enb-tagline { font-size: 1.2em; margin: 0 0 1em 0; }
+.enb-tagline code { background: none; border: none; color: #f3ac05; font-size: 1em; }
+.enb-button {
+    display: inline-block; padding: 0.5em 1.3em; margin-right: 0.5em; border-radius: 20px;
+    border: 2px solid #f3ac05; color: #f3ac05 !important; font-weight: bold;
+}
+.enb-button:hover { background: #f3ac05 !important; color: #3f3f3f !important; }
+.enb-button-main { background: #f3ac05; color: #3f3f3f !important; }
+.enb-hidden-title > h1 { display: none; }
+.enb-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.2em; margin-bottom: 1.5em; }
+.enb-card {
+    display: block; background: #ffffff; border-top: 5px solid #f3ac05; border-radius: 10px; padding: 1.2em 1.4em;
+    color: #3f3f3f !important; box-shadow: 2px 3px 6px rgba(0, 0, 0, 0.25);
+}
+.enb-card:hover { background: #ffffff !important; border-top-color: #835b96; color: #3f3f3f !important; }
+.enb-card-wide { grid-column: 1 / span 3; }
+.enb-card svg { width: 44px; height: 44px; fill: none; stroke: #835b96; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.enb-card h2 { font-size: 1.05em; margin: 0.3em 0; color: #3f3f3f; }
+.enb-card p { margin: 0 0 0.6em 0; color: #4e4a4a; font-size: 0.92em; }
+.enb-card code { background: #eeeeee; border: none; color: #3f3f3f; }
+.enb-card img { width: 100%; border-radius: 8px; }
+.enb-index { text-align: center; margin-bottom: 1.5em; }
+.enb-index a { display: inline-block; margin: 0.2em 0.6em; }
+@media (max-width: 800px) {
+    .enb-cards { grid-template-columns: 1fr; }
+    .enb-card-wide { grid-column: auto; }
+}
+/* Front page: use the whole width (modern browsers; others keep the normal width) */
+body:has(.enb-hero) .wy-nav-content { max-width: none; }
+.enb-section { margin-top: 1.2em; }
+.enb-cards-4 { grid-template-columns: repeat(4, 1fr); }
+.enb-glance { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 1.5em; margin-bottom: 1.5em; align-items: start; }
+.enb-glance h3 { margin: 0 0 0.4em 0; font-size: 1em; color: #835b96; }
+.enb-glance .highlight pre { overflow-x: auto; font-size: 0.82em; line-height: 1.4; margin: 0 0 0.5em 0; }
+.enb-glance p { color: #4e4a4a; font-size: 0.92em; margin: 0.3em 0 0 0; }
+.enb-glance-incremental ul { margin: 0 0 0 1.2em; padding: 0; font-size: 0.95em; color: #4e4a4a; }
+.enb-glance-incremental li { margin-bottom: 0.45em; }
+.enb-glance-progress { margin: 0 0 1.5em 0; }
+.enb-glance-progress h3 { margin: 0 0 0.4em 0; font-size: 1em; color: #835b96; }
+.enb-scroll-x { overflow-x: auto; }
+.enb-scroll-x img { display: block; margin: 0 auto; max-width: 100%; border-radius: 6px; }
+/* Carousel: each slide shows the code next to the figure it produces; the controls are a bar below the slides */
+.enb-figs-title { margin: 1.2em 0 0.4em 0; font-size: 1em; color: #835b96; }
+.enb-carousel { background: #ffffff; border: 1px solid #e1e4e5; border-radius: 8px; overflow: hidden; margin-bottom: 1.5em; }
+.enb-slides { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.enb-slides::-webkit-scrollbar { display: none; }
+.enb-slide {
+    flex: 0 0 100%; scroll-snap-align: start; margin: 0; padding: 0.8em; box-sizing: border-box;
+    display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 6fr); gap: 1em; align-items: center;
+}
+.enb-slide-code .highlight pre { overflow-x: auto; font-size: 0.82em; line-height: 1.45; margin: 0; }
+.enb-slide-plot img { display: block; width: 100%; height: auto; max-height: 26em; object-fit: contain; }
+.enb-slide figcaption { grid-column: 1 / span 2; text-align: center; color: #3f3f3f; font-size: 0.9em; }
+.enb-slide figcaption span { color: #835b96; }
+.enb-controls { display: flex; align-items: center; justify-content: center; gap: 0.8em; padding: 0 0 0.8em 0; }
+.enb-prev, .enb-next {
+    border: none; cursor: pointer; font-size: 1.1em; width: 2em; height: 2em; line-height: 1; padding: 0;
+    border-radius: 50%; background: #3f3f3f; color: #f3ac05;
+}
+.enb-prev:hover, .enb-next:hover { background: #835b96; }
+.enb-dots { display: flex; align-items: center; gap: 0.5em; }
+.enb-dots button { width: 0.8em; height: 0.8em; padding: 0; border: none; border-radius: 50%; background: #cccccc; cursor: pointer; }
+.enb-dots button.enb-dot-active { background: #835b96; }
+@media (max-width: 1100px) {
+    .enb-cards-4 { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 900px) {
+    .enb-glance { grid-template-columns: minmax(0, 1fr); }
+    .enb-slide { grid-template-columns: minmax(0, 1fr); }
+    .enb-slide figcaption { grid-column: auto; }
+}
+@media (max-width: 600px) {
+    .enb-cards, .enb-cards-4 { grid-template-columns: minmax(0, 1fr); }
+    .enb-hero { padding: 1.2em 1em; gap: 1em; text-align: center; }
+    .enb-hero h1 { font-size: 2em; }
+    .enb-hero-logo { width: 110px; height: 110px; }
+    .enb-button { margin: 0.2em; }
+    .enb-scroll-x img { max-width: none; width: 700px; }
+}
+
+/* Readable title in the top bar of narrow screens */
+.wy-nav-top, .wy-nav-top a { color: #3f3f3f !important; font-weight: bold; }
+.wy-nav-top i { color: #3f3f3f; }
+
+/* Hero list: what enb automates */
+.enb-automates { list-style: none; margin: 0 0 1.2em 0; padding: 0; text-align: left; }
+.enb-hero .enb-automates li { list-style: none !important; margin-left: 0 !important; margin: 0.35em 0; color: #dddddd; font-size: 0.95em; }
+.enb-automates li::before { content: "\2192"; color: #f3ac05; font-weight: bold; margin-right: 0.6em; }
+.enb-automates strong { color: #ffffff; }
+.enb-carousel-note { margin: 0; padding: 0 1em 0.6em 1em; text-align: center; color: #6a6666; font-size: 0.82em; }
+
+/* Front page: a banner with one button per strong point; the button selects the carousel shown on the right */
+.enb-front { display: grid; grid-template-columns: minmax(380px, 30%) minmax(0, 1fr); gap: 1.4em; align-items: start; margin-bottom: 1.5em; }
+.enb-front .enb-hero {
+    position: relative; display: block; text-align: left; padding: 1.6em 1.6em 2.2em 1.6em; margin: 0;
+    border-radius: 14px; background: #3f3f3f; position: sticky; top: 0.8em;
+}
+.enb-front .enb-hero-logo { display: block; width: 104px; height: 104px; margin: 0 0 0.5em 0; }
+.enb-front .enb-hero h1 { font-size: 2.1em; margin: 0 0 0.15em 0; white-space: nowrap; }
+.enb-front .enb-hero h1 sup { font-size: 0.5em; color: #ffffff; margin-left: 0.1em; }
+.enb-front .enb-tagline { font-size: 1em; margin: 0 0 1.1em 0; white-space: nowrap; color: #dddddd; }
+.enb-features { display: flex; flex-direction: column; gap: 0.45em; margin: 0 0 1.2em 0; }
+.enb-feature {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 1em; width: 100%; box-sizing: border-box;
+    padding: 0.7em 1em; border: 2px solid #5b5b5b; border-radius: 10px; background: #4a4a4a; color: #dddddd;
+    cursor: pointer; text-align: left; font-family: inherit; white-space: nowrap;
+}
+.enb-feature strong { font-size: 1.05em; color: #ffffff; }
+.enb-feature span { font-size: 0.82em; color: #c9c9c9; }
+.enb-feature:hover { border-color: #f3ac05; }
+.enb-feature-active, .enb-feature-active:hover { background: #f3ac05; border-color: #f3ac05; }
+.enb-feature-active strong, .enb-feature-active span { color: #3f3f3f; }
+.enb-front .enb-button { padding: 0.4em 1.1em; margin: 0 0.3em 0 0; }
+.enb-not-jupyter { position: absolute; right: 1em; bottom: 0.7em; font-size: 0.72em; font-style: italic; color: #bdbdbd; }
+.enb-main { min-width: 0; }
+/* Panels: without JavaScript only the first one is shown (and can be scrolled) */
+.enb-panel { display: none; }
+.enb-panel:first-child { display: block; }
+.enb-js .enb-panel { display: none; }
+.enb-js .enb-panel-active { display: block; }
+.enb-main .enb-carousel { margin-bottom: 0; }
+.enb-slide { padding: 0.8em; gap: 1em; grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); align-items: center; }
+.enb-slide-code .highlight pre { font-size: 0.76em; line-height: 1.4; padding: 0.6em 0.8em; margin: 0; }
+.enb-slide-plot img { display: block; width: 100%; height: auto; max-height: 20em; object-fit: contain; margin: 0 auto; }
+.enb-slide-wide { grid-template-columns: minmax(0, 1fr); }
+.enb-slide-wide .enb-slide-plot { overflow-x: auto; }
+.enb-slide-wide .enb-slide-plot img { max-height: none; width: auto; max-width: 100%; }
+.enb-slide figcaption { grid-column: 1 / -1; text-align: center; color: #3f3f3f; font-size: 0.9em; }
+.enb-points { margin: 0; padding-left: 1.2em; color: #4e4a4a; font-size: 0.92em; }
+.enb-points li { margin-bottom: 0.5em; }
+.enb-points code { background: #eeeeee; border: none; color: #3f3f3f; }
+@media (max-width: 1250px) {
+    .enb-front { grid-template-columns: minmax(0, 1fr); }
+    .enb-front .enb-hero { position: relative; }
+    .enb-slide { grid-template-columns: minmax(0, 1fr); }
+    .enb-slide figcaption { grid-column: auto; }
+    .enb-slide-plot img { max-height: 22em; }
+    .enb-slide-wide .enb-slide-plot img { width: 760px; max-width: none; }
+    .enb-cards-4 { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 520px) {
+    .enb-front .enb-hero h1 { font-size: 1.6em; white-space: normal; }
+    .enb-front .enb-tagline { white-space: normal; }
+    .enb-feature { flex-direction: column; gap: 0.1em; white-space: normal; }
+}
+@media (max-width: 700px) {
+    .enb-cards-4 { grid-template-columns: minmax(0, 1fr); }
+    .enb-slide-plot img { max-height: none; }
+}
+@media (min-width: 769px) {
+    body:has(.enb-front) .wy-nav-side { display: none; }
+    body:has(.enb-front) .wy-nav-content-wrap { margin-left: 0; }
+}
+/* Output shown under the code, and diagrams */
+.enb-slide-plot:empty { display: none; }
+.enb-slide:has(.enb-slide-plot:empty) { grid-template-columns: minmax(0, 1fr); }
+.enb-slide-code .enb-output {
+    margin: 0.5em 0 0 0; padding: 0.5em 0.8em; background: #f4f1f6; color: #3f3f3f; border-left: 4px solid #835b96;
+    border-radius: 0 6px 6px 0; font-size: 0.74em; line-height: 1.35; overflow-x: auto; white-space: pre;
+}
+.enb-diagram { display: block; width: 100%; height: auto; max-height: 22em; }
+.enb-diagram .d-title { font: bold 15px "Roboto Slab", serif; fill: #3f3f3f; }
+.enb-diagram .d-strong { font: bold 14px "Lato", sans-serif; fill: #3f3f3f; }
+.enb-diagram .d-small { font: 12px "Lato", sans-serif; fill: #4e4a4a; }
+.enb-diagram .d-block rect { fill: #ffffff; stroke: #835b96; stroke-width: 2; }
+.enb-diagram .d-block.d-new rect { fill: #fff2d1; stroke: #f3ac05; stroke-dasharray: 6 4; }
+/* Code boxes are as wide as their code (not the whole column) */
+.enb-slide { grid-template-columns: fit-content(58%) minmax(0, 1fr); justify-content: center; }
+.enb-slide:has(.enb-slide-plot:empty) { grid-template-columns: fit-content(100%); }
+.enb-slide-code { min-width: 0; max-width: 100%; }
+.enb-slide-code .highlight { width: fit-content; max-width: 100%; }
+.enb-slide-code .enb-output { width: fit-content; max-width: 100%; box-sizing: border-box; }
+@media (max-width: 1250px) {
+    .enb-slide, .enb-slide:has(.enb-slide-plot:empty) { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+}
+/* One-sentence goal above the caption of each example */
+.enb-slide figcaption { grid-column: 1 / -1; }
+.enb-goal { grid-column: 1 / -1; margin: 0 0 0.4em 0; font-size: 1.02em; font-weight: 700; color: #3f3f3f; text-align: center; }
+/* Title and goal are the head of the code box (as wide as the code, never wider) */
+.enb-slide-code { display: grid; width: fit-content; }
+.enb-box-head { width: 0; min-width: 100%; box-sizing: border-box; padding: 0.55em 0.8em; margin-bottom: 0.35em;
+    background: #f4f1f6; border-left: 4px solid #835b96; border-radius: 0 6px 6px 0; color: #3f3f3f;
+    font-size: 0.86em; line-height: 1.35; }
+.enb-box-head strong { display: block; }
+.enb-box-head span { display: block; margin-top: 0.15em; color: #4e4a4a; }
+.enb-box-head-free { width: auto; min-width: 0; grid-column: 1 / -1; text-align: center; border-left: 0; border-radius: 6px; }
+.enb-slide figcaption, .enb-goal { display: none; }
+.enb-box-head { padding: 0.3em 0.8em; font-size: 0.8em; margin-bottom: 0.3em; }
+
+/* Panel title, slide title (plain text, not a card) and the sections of an example */
+.enb-panel-title { margin: 0.1em 0 0.5em 0; font-size: 1.45em; color: #3f3f3f; text-align: center; }
+.enb-slide-title { margin: 0 0 0.35em 0; padding: 0; font-size: 1.05em; font-weight: 700; color: #835b96; background: none; border: 0;
+    width: 0; min-width: 100%; box-sizing: border-box; font-family: inherit; }
+.enb-slide-title-free { width: auto; min-width: 0; grid-column: 1 / -1; text-align: center; }
+.enb-section { margin: 0.5em 0 0.2em 0; font-size: 0.68em; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #835b96; }
+.enb-slide-plot .enb-section { text-align: left; }
+.enb-slide-code .enb-progress { margin: 0; padding: 0.4em 0.7em; background: #2f2f2f; color: #e8e8e8; border-radius: 6px; font-size: 0.62em;
+    line-height: 1.25; overflow-x: auto; white-space: pre; width: fit-content; max-width: 100%; box-sizing: border-box; }
+.enb-slide-code .enb-output { margin-top: 0; }
+.enb-slide { align-items: start; }
+.enb-slide-title-wide { width: auto; min-width: 0; grid-column: 1 / -1; text-align: left; }
+.enb-slide-plot img { margin-top: 0; }
+.enb-execution { display: block; max-width: 100%; height: auto; border-radius: 6px; }
+/* Everything is centered vertically in the carousel */
+.enb-slide { align-items: center; align-content: center; }
+.enb-slide-title-wide, .enb-slide-title-free { align-self: end; }
+/* Plain section titles; everything centered horizontally too */
+.enb-section { text-transform: none; letter-spacing: 0; font-size: 0.85em; font-weight: 700; }
+.enb-slide { justify-content: center; justify-items: center; }
+.enb-slide-title, .enb-slide-title-wide, .enb-slide-title-free { text-align: center; justify-self: center; }
+.enb-slide-code { justify-self: center; }
+.enb-slide-plot { justify-self: center; text-align: center; width: 100%; }
+.enb-slide-plot .enb-section, .enb-slide-code .enb-section { text-align: left; }
+.enb-slide-plot img, .enb-execution { margin-left: auto; margin-right: auto; }
+.enb-points { display: inline-block; text-align: left; }
+/* Stacked slides: the code above, its output below */
+.enb-slide.enb-slide-stack { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+.enb-slide-stack .enb-slide-plot img { max-height: 22em; width: auto; max-width: 100%; }
+.enb-slide-stack .enb-diagram { max-height: 16em; }
+.enb-slide-stack .enb-slide-code { max-width: 100%; }
+/* Terminal captures at their natural size: their text is as large as the code of the page */
+.enb-slide-plot img.enb-execution, .enb-execution { width: auto; max-width: 100%; max-height: none; height: auto; }
+/* In stacked slides the label sits over its diagram, not over the whole width */
+.enb-slide-stack .enb-slide-plot { width: fit-content; max-width: 100%; }
+.enb-slide-stack .enb-diagram { width: 560px; max-width: 100%; }
+.enb-session-line { margin: 0.8em 0 0.3em 0; font-weight: 700; color: #835b96; text-align: left; font-size: 0.95em; }
+.enb-slide-plot .enb-session-line:first-child { margin-top: 0; }
+/* Left column: transparent, with a solid border of the former background color, everything centered */
+.enb-front .enb-hero { background: transparent; border: 3px solid #3f3f3f; color: #3f3f3f; text-align: center; }
+.enb-front .enb-hero-logo { margin: 0 auto 0.5em auto; }
+.enb-front .enb-hero h1 { color: #d89a00; }
+.enb-front .enb-hero h1 sup { color: #3f3f3f; }
+.enb-front .enb-tagline { color: #3f3f3f; }
+.enb-feature { background: transparent; border-color: #3f3f3f; color: #3f3f3f; }
+.enb-feature strong { color: #3f3f3f; }
+.enb-feature span { color: #5b5b5b; }
+.enb-feature:hover { border-color: #f3ac05; background: #f6e3b0; }
+.enb-feature-active, .enb-feature-active:hover { background: #f3ac05; border-color: #f3ac05; }
+.enb-front .enb-buttons { text-align: center; margin: 0; }
+.enb-front .enb-button { color: #3f3f3f !important; border-color: #3f3f3f; margin: 0 0.15em; }
+.enb-front .enb-button-main { background: #f3ac05; border-color: #f3ac05; }
+.enb-front .enb-button:hover { background: #f3ac05 !important; border-color: #f3ac05; }
+.enb-not-jupyter { color: #6b6b6b; }
+/* Carousel without a white card; left block centered vertically; darker border for the selected button; no "Next" */
+.enb-carousel, .enb-panel .enb-carousel { background: transparent; box-shadow: none; border: 0; }
+.enb-front { align-items: center; }
+.enb-front .enb-hero { position: relative; top: auto; align-self: center; }
+.enb-feature-active, .enb-feature-active:hover { border-color: #b86e00; }
+body:has(.enb-front) .rst-footer-buttons { display: none; }
+.enb-slide-code > * { justify-self: center; }
+.enb-slide-code > .enb-section { justify-self: start; }
+.enb-slide-code .enb-execution { margin-left: auto; margin-right: auto; }
+.enb-points-wide { display: block; max-width: 56em; }
+/* Footer: where enb is developed */
+.enb-developed-at { display: flex; align-items: center; justify-content: center; gap: 1.2em; margin: 1em 0 0.5em 0; color: #3f3f3f; }
+.enb-developed-at img { display: block; background: transparent; }
+.enb-developed-at .enb-logo-uab { height: 56px; width: auto; }
+.enb-developed-at .enb-logo-deic { height: 40px; width: auto; }
+.enb-developed-at .enb-authorship-link { margin-left: 1.5em; }
+.enb-developed-at a { color: #d89a00; }
+.enb-developed-at .enb-license { padding: 0.1em 0.6em; border: 1px solid #d89a00; border-radius: 0.3em; font-size: 0.85em; }
+.enb-front .enb-developed-at { flex-wrap: wrap; }
+.enb-front .enb-developed-at .enb-maintained { flex: 1 0 100%; text-align: center; font-size: 0.85em; }
+/* Front page: logos under the main box, no footer, no extra padding at the bottom */
+.enb-front .enb-left { align-self: center; display: flex; flex-direction: column; gap: 0.9em; }
+.enb-front .enb-left .enb-hero { position: relative; top: auto; align-self: stretch; }
+.enb-front .enb-developed-at { margin: 0; justify-content: center; }
+body:has(.enb-front) footer { display: none; }
+body:has(.enb-front) .rst-content, body:has(.enb-front) .wy-nav-content { padding-bottom: 0; margin-bottom: 0; }
+body:has(.enb-front) .enb-front { margin-bottom: 0; }
+/* Operating systems next to the Installation button: Linux supported, macOS and Windows dimmed until they are */
+.enb-os { margin-left: 0.5em; font-size: 0.95em; white-space: nowrap; }
+.enb-os i { margin: 0 0.12em; }
+.enb-os .enb-os-dim { opacity: 0.35; }
+/* Narrow screens: the description wraps under the name instead of overflowing, the buttons share the line */
+.enb-feature { flex-wrap: wrap; row-gap: 0; }
+.enb-feature span { margin-left: auto; text-align: right; white-space: normal; }
+.enb-front .enb-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4em; }
+.enb-front .enb-button { margin: 0; padding: 0.4em 0.9em; white-space: nowrap; }
+/* The three rounded buttons stay in one line */
+.enb-front .enb-buttons { flex-wrap: nowrap; gap: 0.3em; }
+.enb-front .enb-button { font-size: 0.88em; padding: 0.4em 0.65em; }
+/* Manual pages: the text column is centered in the space right of the menu, with the same maximum width */
+body:not(:has(.enb-front)) .wy-nav-content { margin-left: auto; margin-right: auto; }
+/* Previous / next buttons: only a dark gray border, no background */
+.enb-prev, .enb-next { background: transparent; border: 2px solid #3f3f3f; color: #3f3f3f; }
+.enb-prev:hover, .enb-next:hover { background: transparent; border-color: #835b96; color: #835b96; }
+
+/* Carousel controls at the top, on both sides of the title of the slide (the title is shown by the script) */
+.enb-head { display: flex; align-items: center; justify-content: center; gap: 1em; padding: 0.4em 0.6em 0.2em 0.6em; }
+.enb-head-middle { flex: 1 1 auto; min-width: 0; text-align: center; }
+.enb-head-title { font-size: 1.05em; font-weight: 700; color: #835b96; line-height: 1.3; }
+.enb-head .enb-dots { justify-content: center; margin-top: 0.35em; }
+.enb-head-on .enb-slide-title { display: none; }
+.enb-head .enb-prev, .enb-head .enb-next { flex: 0 0 auto; }
+/* Previous / next: a solid dark border and nothing inside, whatever the theme or the state of the button */
+.enb-prev, .enb-next, .enb-prev:hover, .enb-next:hover, .enb-prev:focus, .enb-next:focus,
+.enb-prev:active, .enb-next:active {
+    -webkit-appearance: none; appearance: none; background: none !important; background-image: none !important;
+    box-shadow: none !important; outline: none; }
+.enb-prev, .enb-next { border: 2px solid #3f3f3f !important; color: #3f3f3f; }
+.enb-prev:hover, .enb-next:hover, .enb-prev:focus-visible, .enb-next:focus-visible {
+    border-color: #835b96 !important; color: #835b96; }
+/* No blue as a highlight: selected text and keyboard focus use the colors of the project */
+::selection { background: #f3ac05; color: #3f3f3f; }
+:focus-visible { outline: 2px solid #835b96; outline-offset: 2px; }
+.enb-prev:focus-visible, .enb-next:focus-visible { outline: 2px solid #835b96 !important; }
+
+/* Galleries in the manual (same plot, several styles): arrows at the top next to the caption */
+.enb-gallery-head { display: flex; align-items: center; justify-content: center; gap: 1em; margin: 0.4em 0; }
+.enb-gallery-caption { flex: 0 1 auto; font-weight: 700; color: #835b96; text-align: center; min-width: 14em; }
+.enb-gallery-item { text-align: center; margin: 0.2em 0; }
+.enb-gallery-item img { max-width: 560px; width: 100%; height: auto; border: 1px solid #d0d0d0; }
+.enb-gallery-on .enb-gallery-title { display: none; }
+.enb-gallery:not(.enb-gallery-on) .enb-gallery-title { font-weight: 700; color: #835b96; margin-top: 1em; }
+.enb-gallery .enb-prev, .enb-gallery .enb-next { flex: 0 0 auto; }
+/* Narrow code, large figure: the code column is as wide as its (short) lines and the figure takes the rest */
+.enb-slide.enb-slide-bigplot { grid-template-columns: minmax(0, 29.5em) minmax(0, 1fr); }
+.enb-slide-bigplot .enb-slide-code { width: 100%; }
+.enb-slide-bigplot .enb-slide-plot img { width: 100%; max-height: 42em; }
+@media (max-width: 1250px) {
+    .enb-slide.enb-slide-bigplot { grid-template-columns: minmax(0, 1fr); }
+    .enb-slide-bigplot .enb-slide-code { width: fit-content; }
+}
+
+/* Front page: no extra margin above or below, so that it fits in the window */
+body:has(.enb-front) .wy-nav-content { padding-top: 6px; padding-bottom: 0; }
+body:has(.enb-front) .rst-content > div[role="navigation"] { margin-bottom: 0; }
+body:has(.enb-front) .rst-content > div[role="navigation"] ul.wy-breadcrumbs { margin: 0; padding: 0; line-height: 1.4; }
+body:has(.enb-front) .rst-content > div[role="navigation"] > hr { display: none; }
+body:has(.enb-front) .rst-content .document { padding-top: 0; }
+
+/* Slides that show a document: its source on the left (small, as it is long), the page that was built on the right */
+.enb-slide.enb-slide-doc { grid-template-columns: fit-content(64%) minmax(0, 1fr); }
+.enb-slide-doc .enb-slide-code .highlight pre { font-size: 0.66em; line-height: 1.38; padding: 0.45em 0.7em; }
+.enb-slide-doc .enb-slide-code .enb-section, .enb-slide-doc .enb-slide-plot .enb-section { margin-top: 0.35em; }
+.enb-slide-doc .enb-slide-plot img.enb-doc { width: auto; max-width: 100%; max-height: 30em; }
+.enb-slide-doc .enb-slide-plot img.enb-doc { max-height: 34em; }
+.enb-slide-run .enb-slide-plot { width: min(100%, 880px); }
+.enb-slide-run .enb-slide-plot img.enb-execution { width: 100%; }
+
+/* Banner buttons: the name above and the description under it, right-aligned, in all of them (so that they do not stagger) */
+.enb-feature { flex-direction: column; align-items: stretch; gap: 0.1em; flex-wrap: nowrap; }
+.enb-feature span { margin-left: 0; text-align: right; }
+
+/* The logo of the front page links to the front page */
+.enb-hero-link { display: inline-block; line-height: 0; border: 0; }
+.enb-hero-link:hover .enb-hero-logo { filter: brightness(1.06); }

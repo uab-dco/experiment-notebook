@@ -9,7 +9,7 @@
   <title>Experiments = data + tasks &mdash; Experiment Notebook (enb) MIT License documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=2847780d" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=e59714d7" />
-      <link rel="stylesheet" type="text/css" href="_static/css/enb-rtd.css?v=4047c182" />
+      <link rel="stylesheet" type="text/css" href="_static/css/enb-rtd.css?v=fafc90fd" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
@@ -17,11 +17,13 @@
       <script src="_static/documentation_options.js?v=5d056567"></script>
       <script src="_static/doctools.js?v=9bcbadda"></script>
       <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
+      <script src="_static/js/enb-carousel.js?v=5c408142"></script>
+      <script src="_static/js/enb-gallery.js?v=807caa4b"></script>
     <script src="_static/js/theme.js"></script>
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
     <link rel="next" title="Result analysis and plotting with enb" href="analyzing_data.html" />
-    <link rel="prev" title="Basic workflow: enb.atable.ATable" href="basic_workflow.html" /> 
+    <link rel="prev" title="Running experiments in stages: enb run and enb clean" href="running_stages.html" /> 
 </head>
 
 <body class="wy-body-for-nav"> 
@@ -44,26 +46,265 @@
   </form>
 </div>
         </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
-              <p class="caption" role="heading"><span class="caption-text">Documentation contents:</span></p>
-<ul class="current">
-<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="basic_workflow.html">Basic workflow: <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a></li>
-<li class="toctree-l1 current"><a class="current reference internal" href="#">Experiments = data + tasks</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="#the-two-atable-s-of-an-experiment">The two <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code> s of an Experiment</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#experiment-tasks">Experiment tasks</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#what-rows-are-created-how-are-they-indexed">What rows are created? How are they indexed?</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#what-columns-are-created">What columns are created?</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#final-steps">Final steps</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#what-s-next">What’s next?</a></li>
+              <p class="caption" role="heading"><span class="caption-text">Getting started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="showcase.html">A complete experiment in a few lines</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#the-whole-script">The whole script</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#dataset">1. Dataset</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#tasks">2. Tasks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#experiment">3. Experiment</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#plots">4. Plots</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#next-steps">Next steps</a></li>
 </ul>
 </li>
-<li class="toctree-l1"><a class="reference internal" href="analyzing_data.html">Result analysis and plotting with <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a></li>
-<li class="toctree-l1"><a class="reference internal" href="data_curation.html">Dataset curation and modification</a></li>
+<li class="toctree-l1"><a class="reference internal" href="getting_started.html">Getting started: a compression project in five sessions</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-0-set-up-2-minutes">Session 0: set up (2 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-1-a-first-answer-5-minutes">Session 1: a first answer (5 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-2-your-data-in-groups-5-minutes">Session 2: your data, in groups (5 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-3-your-own-measurements-and-parameter-sweeps-10-minutes">Session 3: your own measurements and parameter sweeps (10 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-4-figures-for-the-paper-10-minutes">Session 4: figures for the paper (10 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-5-a-project-that-others-can-rerun-10-minutes">Session 5: a project that others can rerun (10 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#where-to-go-next">Where to go next</a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Manual</span></p>
+<ul class="current">
+<li class="toctree-l1 current"><a class="reference internal" href="walkthrough.html">Manual: concept by concept</a><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="installation.html">Installation</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#before-you-install-your-working-environment">Before you install: your working environment</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#platforms-what-works-where">Platforms: what works where</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#linux">Linux</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#windows-and-macos">Windows and MacOS</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#raspberry-pi">Raspberry Pi</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#sources-and-development-version">Sources and development version</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="basic_workflow.html">Basic workflow: <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#the-whole-script">The whole script</a></li>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#dataset-the-text-articles">1. Dataset: the text articles</a></li>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#tasks-none-each-file-is-one-row">2. Tasks: none, each file is one row</a></li>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#experiment-the-table-and-its-columns">3. Experiment: the table and its columns</a></li>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#plots-histograms-and-a-scatter-plot">4. Plots: histograms and a scatter plot</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="running_stages.html">Running experiments in stages: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> and <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">clean</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#why-stages">Why stages</a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#project-layout">Project layout</a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#enb-run"><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#enb-touch"><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">touch</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#enb-clean"><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">clean</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#installing-plugins-and-dependencies-in-their-own-stage">Installing plugins and dependencies in their own stage</a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#without-the-container">Without the container</a></li>
+</ul>
+</li>
+<li class="toctree-l2 current"><a class="current reference internal" href="#">Experiments = data + tasks</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#the-whole-port-script">The whole port script</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#dataset-the-ip-files">1. Dataset: the IP files</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#tasks-the-ports-to-check">2. Tasks: the ports to check</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#experiment-whether-each-port-is-open">3. Experiment: whether each port is open</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#plots-the-share-of-open-ports">4. Plots: the share of open ports</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#saving-results-chunks-and-save-period">Saving results: chunks and <cite>save_period</cite></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#speed-sharing-the-table-between-rows-reuse-row-context">Speed: sharing the table between rows (<cite>reuse_row_context</cite>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#preventing-out-of-memory-events-memory-limit-and-min-ram-scale">Preventing out-of-memory events (<cite>memory_limit</cite> and <cite>min_ram_scale</cite>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#memory-of-the-nodes-of-a-cluster">Memory of the nodes of a cluster</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#freeing-the-disk-space-used-by-enb-run-enb-clean">Freeing the disk space used by <cite>enb run</cite> (<cite>enb clean</cite>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#live-progress-and-reports">Live progress and reports</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#what-s-next">What’s next?</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#live-fields-of-a-table">Live fields of a table</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="analyzing_data.html">Result analysis and plotting with <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#the-whole-gallery-script">The whole gallery script</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#dataset-the-csv-files">1. Dataset: the CSV files</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#tasks-none-the-data-are-measured-elsewhere">2. Tasks: none, the data are measured elsewhere</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#experiment-the-columns-that-the-plots-need">3. Experiment: the columns that the plots need</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#plots-declared-and-drawn-when-the-script-ends">4. Plots: declared, and drawn when the script ends</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#one-numeric-column">One numeric column</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#plotting-many-figures-at-once">Plotting many figures at once</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#two-numeric-columns">Two numeric columns</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#columns-with-dictionaries">Columns with dictionaries</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#analysis-of-numeric-data-in-an-x-y-2d-space">Analysis of numeric data in an x-y (2D) space</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#joint-numeric-analysis-double-categorical-grouping">Joint numeric analysis (double categorical grouping)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#grouping-by-a-column-s-value">Grouping by a column’s value</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#grouping-by-task-families">Grouping by task families</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#lines-with-target-values">Lines with target values</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#spread-bars-minimum-maximum-and-quantiles">Spread bars: minimum, maximum and quantiles</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#markers-for-some-groups-lines-for-others">Markers for some groups, lines for others</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#combining-groups">Combining groups</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#making-baseline-comparisons">Making baseline comparisons</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#what-each-plot-accepts">What each plot accepts</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#one-figure-several-plots-labels-fits-and-file-names">One figure, several plots; labels, fits and file names</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#facets-a-grid-of-panels">Facets: a grid of panels</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#statistics-in-which-every-group-weighs-the-same">Statistics in which every group weighs the same</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#splits-a-tail-with-its-own-scale">Splits: a tail with its own scale</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#groups-defined-by-several-columns">Groups defined by several columns</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#more-kinds-of-plots">More kinds of plots</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#customizing-plot-appearance">Customizing plot appearance</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="agents.html">Using <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code> with an AI agent</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#layout-of-an-agent-friendly-project">Layout of an agent-friendly project</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#writing-an-experiment-declaratively">Writing an experiment declaratively</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#many-tasks-in-one-run">Many tasks in one run</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#persistence-and-resuming">Persistence and resuming</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#commands-for-the-workflow">Commands for the workflow</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#resource-limits">Resource limits</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#reading-the-progress-box">Reading the progress box</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#common-mistakes">Common mistakes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#not-covered-yet">Not covered yet</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#more">More</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="reports.html">Reports and slides: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span></code></a><ul>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#your-own-reports">Your own reports</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#choosing-plots-by-reference">Choosing plots by reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#kits-start-from-a-styled-template">Kits: start from a styled template</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#your-own-kits-your-institution-s-or-group-s-templates">Your own kits: your institution’s or group’s templates</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#a-latex-report-you-can-move-overleaf">A LaTeX report you can move (Overleaf)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#where-latex-and-pandoc-run">Where LaTeX and pandoc run</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#limitations">Limitations</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#reports-in-enb-run">Reports in <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code></a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Image processing and compression</span></p>
+<ul>
 <li class="toctree-l1"><a class="reference internal" href="image_compression.html">Image compression and manipulation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="command_line_interface.html">The <cite>enb</cite> command-line tools</a></li>
-<li class="toctree-l1"><a class="reference internal" href="cluster_setup.html">Configuring <cite>enb</cite> in a cluster of computers</a></li>
-<li class="toctree-l1"><a class="reference internal" href="api.html">API</a></li>
-<li class="toctree-l1"><a class="reference internal" href="thanks.html">Thanks</a></li>
+<li class="toctree-l1"><a class="reference internal" href="lossless_compression_example.html">Lossless Compression Experiment</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#lossless-compression-template-installation">Lossless compression template installation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#the-whole-lossless-script">The whole lossless script</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#dataset-the-images">1. Dataset: the images</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#tasks-the-codecs">2. Tasks: the codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#experiment-rate-times-and-a-column-of-our-own">3. Experiment: rate, times and a column of our own</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#plots-what-is-compared">4. Plots: what is compared</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#saving-the-compressed-and-or-reconstructed-files">Saving the compressed and/or reconstructed files</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="lossy_compression_example.html">Lossy Compression Experiment</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#lossy-compression-template-installation">Lossy compression template installation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#the-whole-lossy-script">The whole lossy script</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#dataset-the-sample-images">1. Dataset: the sample images</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#tasks-families-of-codecs">2. Tasks: families of codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#experiment-rate-and-distortion">3. Experiment: rate and distortion</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#plots-one-line-per-family">4. Plots: one line per family</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#saving-the-files-of-a-lossy-experiment">Saving the files of a lossy experiment</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="image_compression_plugins.html">Using existing image compression codecs</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html#installation-via-enb-install">Installation via enb install</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html#installation-via-enb-plugins-install">Installation via <code class="xref py py-meth docutils literal notranslate"><span class="pre">enb.plugins.install()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html#codec-availability">Codec availability</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="defining_new_compressors.html">Defining new codecs</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#lossless-codecs">Lossless codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#lossy-and-near-lossless-codecs">Lossy and near lossless codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#executable-wrapper-codecs">Executable wrapper codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#packing-your-codec-as-a-plugin">Packing your codec as a plugin</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="image_manipulation.html">Image manipulation</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#raw-format">Raw format</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#read-raw-images-enb-datasets-load-array-bsq">Read raw images: enb.datasets.load_array_bsq</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#images-are-numpy-arrays">Images are numpy arrays</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#saving-images-to-disk-enb-datasets-dump-array-bsq">Saving images to disk: enb.datasets.dump_array_bsq</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#appendix-function-interfaces">Appendix: function interfaces</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="image_manipulation.html#enb.datasets.load_array_bsq"><code class="docutils literal notranslate"><span class="pre">load_array_bsq()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="image_manipulation.html#enb.datasets.dump_array_bsq"><code class="docutils literal notranslate"><span class="pre">dump_array_bsq()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="data_curation.html">Dataset curation and modification</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="data_curation.html#structure-and-symbolic-links-in-the-datasets-folder">Structure and symbolic links in the <cite>./datasets</cite> folder</a></li>
+<li class="toctree-l2"><a class="reference internal" href="data_curation.html#the-fileversiontable-class">The <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.datasets.FileVersionTable</span></code> class</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#dataset-the-files-to-version">1. Dataset: the files to version</a></li>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#tasks-none-one-transformation">2. Tasks: none, one transformation</a></li>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#experiment-the-versioning-table">3. Experiment: the versioning table</a></li>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#plots-the-versioned-files">4. Plots: the versioned files</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="data_curation.html#predefined-classes">Predefined classes</a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="command_line_interface.html">The <cite>enb</cite> command-line tools</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="command_line_interface.html#the-enb-program">The <cite>enb</cite> program</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="command_line_interface.html#commands-for-projects">Commands for projects</a></li>
+<li class="toctree-l3"><a class="reference internal" href="command_line_interface.html#listing-available-plugins-and-templates">Listing available plugins and templates</a></li>
+<li class="toctree-l3"><a class="reference internal" href="command_line_interface.html#plugin-and-template-installation">Plugin and template installation</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="command_line_interface.html#cli-with-scripts-using-enb">CLI with scripts using <cite>enb</cite></a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="cluster_setup.html">Running on several computers: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span> <span class="pre">--ssh_csv</span></code></a><ul>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#what-it-gives-you">What it gives you</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#requirements">Requirements</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#the-cluster-csv">The cluster CSV</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#running">Running</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#what-happens">What happens</a></li>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#memory-of-the-nodes">Memory of the nodes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#missing-nodes">Missing nodes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#failed-rows">Failed rows</a></li>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#failures-and-stopping">Failures and stopping</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#the-project-in-the-nodes">The project in the nodes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#building-the-image-in-the-node">Building the image in the node</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#data-in-the-nodes">Data in the nodes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#firewall">Firewall</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#troubleshooting">Troubleshooting</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#moving-from-the-former-mechanism">Moving from the former mechanism</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="native_code.html">Native code (C, C++, Rust) in your experiments</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#what-is-in-the-template">What is in the template</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#using-the-library-from-enb">Using the library from enb</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#binding-technique-ctypes">Binding technique: ctypes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#rules-that-keep-it-safe">Rules that keep it safe</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#what-to-expect-from-the-speed">What to expect from the speed</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#c-instead-of-c">C++ instead of C</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#rust-pyo3-and-maturin">Rust, PyO3 and maturin</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="api.html">API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api.html#api-highlights">API highlights</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#full-api">Full API</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="api/modules.html">enb</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="whats_new.html">What changed in <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code> 2.0</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#the-new-way-of-writing-experiments">The new way of writing experiments</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#layout-of-a-project">Layout of a project</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#reports-and-slides">Reports and slides</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#modules-and-class-names-breaking">Modules and class names (breaking)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#renamed">Renamed</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#removed">Removed</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#changed-behavior">Changed behavior</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#new-templates">New templates</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="authorship.html">Authorship</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="authorship.html#author-and-maintainer">Author and maintainer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="authorship.html#external-contributors">External contributors</a></li>
+<li class="toctree-l2"><a class="reference internal" href="authorship.html#plugins-and-third-party-software">Plugins and third-party software</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="thanks.html">Thanks</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="thanks.html#core-libraries">Core libraries</a></li>
+<li class="toctree-l2"><a class="reference internal" href="thanks.html#plugin-libraries">Plugin libraries</a></li>
+<li class="toctree-l2"><a class="reference internal" href="thanks.html#icons-media">Icons &amp; Media</a></li>
+<li class="toctree-l2"><a class="reference internal" href="thanks.html#contributors">Contributors</a></li>
+</ul>
+</li>
 </ul>
 
         </div>
@@ -80,10 +321,11 @@
           <div role="navigation" aria-label="Page navigation">
   <ul class="wy-breadcrumbs">
       <li><a href="index.html" class="icon icon-home"></a> &raquo;</li>
+          <li><a href="walkthrough.html">Manual: concept by concept</a> &raquo;</li>
       <li>Experiments = data + tasks</li>
       <li class="wy-breadcrumbs-aside">
               <!-- User defined GitHub URL -->
-              <a href="https://github.com/miguelinux314/experiment-notebook" class="fa fa-github"> enb on GitHub</a>
+              <a href="https://github.com/uab-dco/experiment-notebook" class="fa fa-github"> enb on GitHub</a>
       </li>
   </ul>
   <hr/>
@@ -93,79 +335,139 @@
              
   <section id="experiments-data-tasks">
 <h1>Experiments = data + tasks<a class="headerlink" href="#experiments-data-tasks" title="Link to this heading"></a></h1>
-<p>In the <a class="reference internal" href="basic_workflow.html"><span class="doc">Basic workflow: enb.atable.ATable</span></a> page, we saw the most basic usage of <a class="reference internal" href="api/enb.html#enb.atable.ATable" title="enb.atable.ATable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a>,
+<p>In the <a class="reference internal" href="basic_workflow.html"><span class="doc">Basic workflow: enb.tables.Table</span></a> page, we saw the most basic usage of <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code>,
 e.g., a list of inputs, and a list of columns to obtain the results dataframe.
-Here, we discuss the basics of the <a class="reference internal" href="api/enb.html#enb.experiment.Experiment" title="enb.experiment.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.Experiment</span></code></a> class, which provides a more
+Here, we discuss the basics of the <a class="reference internal" href="api/enb.html#enb.experiments.Experiment" title="enb.experiments.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.Experiment</span></code></a> class, which provides a more
 complete tool for realistic experiments.</p>
 <p>Often, we want to calculate a set of columns (e.g., metrics) for each element
 in the dataset <strong>and</strong> for each of the defined tasks. For example, we may need
 to run different algorithms, or the same algorithm with different parameters,
-for a fixed test corpus. For this purpose, <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> provides the <a class="reference internal" href="api/enb.html#enb.experiment.Experiment" title="enb.experiment.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.Experiment</span></code></a>
-and <a class="reference internal" href="api/enb.html#enb.experiment.ExperimentTask" title="enb.experiment.ExperimentTask"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.ExperimentTask</span></code></a> classes.</p>
-<p>For this example, we have a <cite>data/urls/</cite> folder containing <cite>.txt</cite> files, each one
+for a fixed test corpus. For this purpose, <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> provides the <a class="reference internal" href="api/enb.html#enb.experiments.Experiment" title="enb.experiments.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.Experiment</span></code></a>
+and <a class="reference internal" href="api/enb.html#enb.experiments.ExperimentTask" title="enb.experiments.ExperimentTask"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.ExperimentTask</span></code></a> classes.</p>
+<p>For this example, we have a <cite>data/ips/</cite> folder containing <cite>.txt</cite> files, each one
 with a single line that is an IP address in plain text. We want to check whether
-certain ports are open in any of these IP addresses.</p>
-<p>Let’s see the steps to create this experiment.
-You can look at the sources in that link, or install a self-contained version into a new <cite>ee</cite> folder with:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>enb<span class="w"> </span>plugin<span class="w"> </span>install<span class="w"> </span>port-experiment-example<span class="w"> </span>ee
+certain ports are open in any of these IP addresses.
+You can look at the
+<a class="reference external" href="https://github.com/uab-dco/experiment-notebook/tree/dev/enb/plugins/template_port_experiment_example">sources</a>,
+or install a self-contained version into a new <cite>ee</cite> folder with:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>enb<span class="w"> </span>install<span class="w"> </span>port-experiment-example<span class="w"> </span>ee
 </pre></div>
 </div>
-<section id="the-two-atable-s-of-an-experiment">
-<h2>The two <a class="reference internal" href="api/enb.html#enb.atable.ATable" title="enb.atable.ATable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a> s of an Experiment<a class="headerlink" href="#the-two-atable-s-of-an-experiment" title="Link to this heading"></a></h2>
-<p>The <a class="reference internal" href="api/enb.html#enb.experiment.Experiment" title="enb.experiment.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.Experiment</span></code></a> class combines two <a class="reference internal" href="api/enb.html#enb.atable.ATable" title="enb.atable.ATable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a> s:</p>
-<blockquote>
-<div><ul class="simple">
-<li><p>One table contains information about your dataset.
-The <cite>dataset_info_table</cite> attribute is set to an <a class="reference internal" href="api/enb.html#enb.atable.ATable" title="enb.atable.ATable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a> instance upon instantiation of
-the <a class="reference internal" href="api/enb.html#enb.experiment.Experiment" title="enb.experiment.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.Experiment</span></code></a>. The instance is typically an <a class="reference internal" href="api/enb.html#enb.sets.FilePropertiesTable" title="enb.sets.FilePropertiesTable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.sets.FilePropertiesTable</span></code></a>
-subclass, depending on the <a class="reference internal" href="api/enb.html#enb.experiment.Experiment" title="enb.experiment.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.Experiment</span></code></a> subclass itself. In other words, different
-experiments may retrieve different aspects from the test corpus files, as needed
-for the experiment.</p></li>
-<li><p><strong>Experiment is a subclass of ATable</strong>.
-This means that experiment results are retrieved with the instance’s <cite>get_df</cite> method.
-Furthermore, it means you can define as many data columns as you require.
-Nothing prevents you from inheriting from other <a class="reference internal" href="api/enb.html#enb.experiment.Experiment" title="enb.experiment.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.Experiment</span></code></a> subclasses to complete
-the set of defined columns.</p></li>
-</ul>
-</div></blockquote>
-<p>The number of rows of the dataframe returned by an <a class="reference internal" href="api/enb.html#enb.experiment.Experiment" title="enb.experiment.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.Experiment</span></code></a>’s <cite>get_df</cite> method
-depends on the <a class="reference internal" href="api/enb.html#enb.experiment.ExperimentTask" title="enb.experiment.ExperimentTask"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.ExperimentTask</span></code></a> s used in it. The following figure illustrates how experiments
-are structured.</p>
-<figure class="align-center">
-<a class="reference internal image-reference" href="_images/experiment_diagram.png"><img alt="Experiment diagram" src="_images/experiment_diagram.png" style="width: 100%;" />
-</a>
-</figure>
-<p>For our experiment, we will use a set of <cite>.txt</cite> files, each containing an IP address.
-We can start defining our experiment class</p>
-<p>Since all of our samples are in <cite>data/ips</cite>, we can simply tell <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a>
-where our data folder is, and it will recursively find all files with
-the specified extension:</p>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>Remember: <a class="reference internal" href="api/enb.html#enb.experiment.Experiment" title="enb.experiment.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.Experiment</span></code></a> classes inherit from <a class="reference internal" href="api/enb.html#enb.atable.ATable" title="enb.atable.ATable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a>. Check on the <a class="reference internal" href="basic_workflow.html"><span class="doc">Basic workflow: enb.atable.ATable</span></a> page
-if you need some help with the <a class="reference internal" href="api/enb.html#enb.atable.ATable" title="enb.atable.ATable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a> class.</p>
+<section id="the-whole-port-script">
+<h2>The whole port script<a class="headerlink" href="#the-whole-port-script" title="Link to this heading"></a></h2>
+<p>The example is one file with the four parts that all <cite>enb</cite> experiments have. It is <em>declared</em>: you say what the dataset,
+the tasks, the experiment and the plots are, and <cite>enb</cite> runs it (in parallel, storing every result) and draws the plots when
+the script ends. There is no loop, no <cite>main</cite> and no call to <cite>get_df()</cite>.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">socket</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">enb</span>
+
+<span class="c1"># 1. Dataset: the input files</span>
+<span class="c1"># Each file under ./data/ips has one IP address in plain text, in a single line.</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Dataset</span><span class="p">(</span><span class="s2">"data/ips"</span><span class="p">)</span>
+
+
+<span class="c1"># 2. Tasks: what is applied to each file</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">CheckPort</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">experiments</span><span class="o">.</span><span class="n">ExperimentTask</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Experiment task that can perform a check based on the selected port.</span>
+<span class="sd">    """</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">port</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">assert</span> <span class="mi">0</span> <span class="o">&lt;=</span> <span class="n">port</span> <span class="o">&lt;=</span> <span class="mi">65353</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">param_dict</span><span class="o">=</span><span class="nb">dict</span><span class="p">(</span><span class="n">port</span><span class="o">=</span><span class="n">port</span><span class="p">))</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">check_one_port</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">url_file_path</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Check whether a given port for a given url in url_file_path is open.</span>
+<span class="sd">        Return True if and only if a socket could be open to that url:port.</span>
+<span class="sd">        """</span>
+        <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">url_file_path</span><span class="p">,</span> <span class="s2">"r"</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span> <span class="k">as</span> <span class="n">url_file</span><span class="p">:</span>
+            <span class="n">url</span> <span class="o">=</span> <span class="n">url_file</span><span class="o">.</span><span class="n">readline</span><span class="p">()</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+        <span class="k">with</span> <span class="n">socket</span><span class="o">.</span><span class="n">socket</span><span class="p">(</span><span class="n">socket</span><span class="o">.</span><span class="n">AF_INET</span><span class="p">,</span> <span class="n">socket</span><span class="o">.</span><span class="n">SOCK_STREAM</span><span class="p">)</span> <span class="k">as</span> <span class="n">a_socket</span><span class="p">:</span>
+            <span class="n">a_socket</span><span class="o">.</span><span class="n">settimeout</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
+            <span class="k">return</span> <span class="n">a_socket</span><span class="o">.</span><span class="n">connect_ex</span><span class="p">((</span><span class="n">url</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">param_dict</span><span class="p">[</span><span class="s2">"port"</span><span class="p">]))</span> <span class="o">==</span> <span class="mi">0</span>
+
+
+<span class="n">tasks</span> <span class="o">=</span> <span class="p">[</span><span class="n">CheckPort</span><span class="p">(</span><span class="n">port</span><span class="o">=</span><span class="n">p</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="p">[</span><span class="mi">53</span><span class="p">,</span> <span class="mi">22</span><span class="p">,</span> <span class="mi">80</span><span class="p">,</span> <span class="mi">443</span><span class="p">,</span> <span class="mi">8080</span><span class="p">]]</span>
+
+
+<span class="c1"># 3. Experiment: every task on every file, plus (optionally) columns of our own</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">PortExperiment</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">Experiment</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Example experiment that checks whether certain ports are open.</span>
+<span class="sd">    """</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">column_port_open</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">sample</span><span class="o">.</span><span class="n">task</span><span class="o">.</span><span class="n">check_one_port</span><span class="p">(</span><span class="n">sample</span><span class="o">.</span><span class="n">file_path</span><span class="p">)</span>
+
+
+<span class="n">experiment</span> <span class="o">=</span> <span class="n">PortExperiment</span><span class="p">(</span><span class="n">tasks</span><span class="o">=</span><span class="n">tasks</span><span class="p">,</span> <span class="n">dataset</span><span class="o">=</span><span class="n">data</span><span class="p">)</span>
+
+<span class="c1"># 4. Plots: declared, and drawn when the stage ends</span>
+<span class="c1"># The share of the IP addresses that have each port open, and the table of which ones.</span>
+<span class="n">analysis</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Analysis</span><span class="p">(</span><span class="n">experiment</span><span class="p">)</span>
+<span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">MeanBars</span><span class="p">(</span><span class="s2">"port_open"</span><span class="p">,</span> <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">))</span>
+<span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">JointTable</span><span class="p">(</span><span class="s2">"file_path"</span><span class="p">,</span> <span class="s2">"task_label"</span><span class="p">,</span> <span class="s2">"port_open"</span><span class="p">))</span>
+</pre></div>
 </div>
+<p>Run it with <code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">experiment_example.py</span></code> (or with <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code>, see <a class="reference internal" href="running_stages.html"><span class="doc">Running experiments in stages: enb run and enb clean</span></a>). The figures and the tables
+behind them are written in <code class="docutils literal notranslate"><span class="pre">output/experiment_example/</span></code>. The four parts are explained next.</p>
 </section>
-<section id="experiment-tasks">
-<h2>Experiment tasks<a class="headerlink" href="#experiment-tasks" title="Link to this heading"></a></h2>
-<p>The <a class="reference internal" href="api/enb.html#enb.experiment.ExperimentTask" title="enb.experiment.ExperimentTask"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.ExperimentTask</span></code></a> class can be extended or used directly to define the tasks
+<section id="dataset-the-ip-files">
+<h2>1. Dataset: the IP files<a class="headerlink" href="#dataset-the-ip-files" title="Link to this heading"></a></h2>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># 1. Dataset: the input files</span>
+<span class="c1"># Each file under ./data/ips has one IP address in plain text, in a single line.</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Dataset</span><span class="p">(</span><span class="s2">"data/ips"</span><span class="p">)</span>
+
+
+</pre></div>
+</div>
+<p>Since all of our samples are in <cite>data/ips</cite>, we can simply tell <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> where our data folder is, and it will recursively
+find all the files in it. It can be split in cohorts as explained in <a class="reference internal" href="basic_workflow.html"><span class="doc">Basic workflow: enb.tables.Table</span></a>.</p>
+</section>
+<section id="tasks-the-ports-to-check">
+<h2>2. Tasks: the ports to check<a class="headerlink" href="#tasks-the-ports-to-check" title="Link to this heading"></a></h2>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># 2. Tasks: what is applied to each file</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">CheckPort</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">experiments</span><span class="o">.</span><span class="n">ExperimentTask</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Experiment task that can perform a check based on the selected port.</span>
+<span class="sd">    """</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">port</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">assert</span> <span class="mi">0</span> <span class="o">&lt;=</span> <span class="n">port</span> <span class="o">&lt;=</span> <span class="mi">65353</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">param_dict</span><span class="o">=</span><span class="nb">dict</span><span class="p">(</span><span class="n">port</span><span class="o">=</span><span class="n">port</span><span class="p">))</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">check_one_port</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">url_file_path</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Check whether a given port for a given url in url_file_path is open.</span>
+<span class="sd">        Return True if and only if a socket could be open to that url:port.</span>
+<span class="sd">        """</span>
+        <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">url_file_path</span><span class="p">,</span> <span class="s2">"r"</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span> <span class="k">as</span> <span class="n">url_file</span><span class="p">:</span>
+            <span class="n">url</span> <span class="o">=</span> <span class="n">url_file</span><span class="o">.</span><span class="n">readline</span><span class="p">()</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+        <span class="k">with</span> <span class="n">socket</span><span class="o">.</span><span class="n">socket</span><span class="p">(</span><span class="n">socket</span><span class="o">.</span><span class="n">AF_INET</span><span class="p">,</span> <span class="n">socket</span><span class="o">.</span><span class="n">SOCK_STREAM</span><span class="p">)</span> <span class="k">as</span> <span class="n">a_socket</span><span class="p">:</span>
+            <span class="n">a_socket</span><span class="o">.</span><span class="n">settimeout</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
+            <span class="k">return</span> <span class="n">a_socket</span><span class="o">.</span><span class="n">connect_ex</span><span class="p">((</span><span class="n">url</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">param_dict</span><span class="p">[</span><span class="s2">"port"</span><span class="p">]))</span> <span class="o">==</span> <span class="mi">0</span>
+
+
+<span class="n">tasks</span> <span class="o">=</span> <span class="p">[</span><span class="n">CheckPort</span><span class="p">(</span><span class="n">port</span><span class="o">=</span><span class="n">p</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="p">[</span><span class="mi">53</span><span class="p">,</span> <span class="mi">22</span><span class="p">,</span> <span class="mi">80</span><span class="p">,</span> <span class="mi">443</span><span class="p">,</span> <span class="mi">8080</span><span class="p">]]</span>
+
+
+</pre></div>
+</div>
+<p>The <a class="reference internal" href="api/enb.html#enb.experiments.ExperimentTask" title="enb.experiments.ExperimentTask"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.ExperimentTask</span></code></a> class can be extended or used directly to define the tasks
 that need to be performed for each input sample.</p>
 <ul class="simple">
-<li><p>The <cite>enb.experiment.ExperimentTask.param_dict</cite> attribute can be used to store
+<li><p>The <cite>enb.experiments.ExperimentTask.param_dict</cite> attribute can be used to store
 as many parameters as needed.</p></li>
-<li><p>You can create subclasses of <a class="reference internal" href="api/enb.html#enb.experiment.ExperimentTask" title="enb.experiment.ExperimentTask"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.ExperimentTask</span></code></a>, e.g., with a common method <cite>f</cite>.
-Then, in the definition of your <a class="reference internal" href="api/enb.html#enb.experiment.Experiment" title="enb.experiment.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.Experiment</span></code></a> columns, you can call that method
+<li><p>You can create subclasses of <a class="reference internal" href="api/enb.html#enb.experiments.ExperimentTask" title="enb.experiments.ExperimentTask"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.ExperimentTask</span></code></a>, e.g., with a common method <cite>f</cite>.
+Then, in the definition of your <a class="reference internal" href="api/enb.html#enb.experiments.Experiment" title="enb.experiments.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.Experiment</span></code></a> columns, you can call that method
 <cite>f</cite> automatically for each input and each parameter combination, and obtain
 a clean table of results.</p></li>
 </ul>
 <p>In our example, for each input IP address, we want to run the same procedure (checking whether something is open)
 for a selection of parameters (ports). We can do this following these steps:</p>
 <ol class="arabic simple">
-<li><p>Inherit from <a class="reference internal" href="api/enb.html#enb.experiment.ExperimentTask" title="enb.experiment.ExperimentTask"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.ExperimentTask</span></code></a></p></li>
+<li><p>Inherit from <a class="reference internal" href="api/enb.html#enb.experiments.ExperimentTask" title="enb.experiments.ExperimentTask"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.ExperimentTask</span></code></a></p></li>
 <li><p>Set up the <cite>param_dict</cite> attribute based on your needs.</p></li>
 <li><p>Define any number of methods for that task.</p></li>
 </ol>
-<p>The following code illustrates how to do this for our example:</p>
+<p>The last line creates one task for each port. They all are part of the same experiment, so that <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> can run them all in
+parallel and store all the results together.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>Don’t worry if you don’t know what an IP or a port is.
@@ -173,82 +475,371 @@ You can use your own input datasets and tasks, or reuse
 others created by the community.</p>
 </div>
 </section>
+<section id="experiment-whether-each-port-is-open">
+<h2>3. Experiment: whether each port is open<a class="headerlink" href="#experiment-whether-each-port-is-open" title="Link to this heading"></a></h2>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># 3. Experiment: every task on every file, plus (optionally) columns of our own</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">PortExperiment</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">Experiment</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Example experiment that checks whether certain ports are open.</span>
+<span class="sd">    """</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">column_port_open</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">sample</span><span class="o">.</span><span class="n">task</span><span class="o">.</span><span class="n">check_one_port</span><span class="p">(</span><span class="n">sample</span><span class="o">.</span><span class="n">file_path</span><span class="p">)</span>
+
+
+<span class="n">experiment</span> <span class="o">=</span> <span class="n">PortExperiment</span><span class="p">(</span><span class="n">tasks</span><span class="o">=</span><span class="n">tasks</span><span class="p">,</span> <span class="n">dataset</span><span class="o">=</span><span class="n">data</span><span class="p">)</span>
+
+</pre></div>
+</div>
+<p>The experiment applies every task to every file. You can define as many columns in your <a class="reference internal" href="api/enb.html#enb.experiments.Experiment" title="enb.experiments.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.Experiment</span></code></a> class as you need,
+following the same basic idea as in <a class="reference internal" href="basic_workflow.html"><span class="doc">Basic workflow: enb.tables.Table</span></a>. In our example, we define a single column (<cite>port_open</cite>), whose
+value is whatever is returned by our <cite>CheckPort</cite> tasks. The experiment is created with the dataset and the tasks
+(<code class="docutils literal notranslate"><span class="pre">dataset=data</span></code>, <code class="docutils literal notranslate"><span class="pre">tasks=tasks</span></code>).</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>The <cite>sample</cite> that column functions and <a class="reference internal" href="api/enb.html#enb.experiments.ExperimentTask.apply" title="enb.experiments.ExperimentTask.apply"><code class="xref py py-meth docutils literal notranslate"><span class="pre">enb.experiments.ExperimentTask.apply()</span></code></a> receive is the tuple
+<cite>(file_path, task_name)</cite> with attributes: <cite>sample.file_path</cite>, <cite>sample.task_name</cite>, <cite>sample.task</cite> (the task
+object) and <cite>sample.file</cite> (the row of that file in the dataset table, e.g. <cite>sample.file[“size_bytes”]</cite>).
+The <code class="xref py py-meth docutils literal notranslate"><span class="pre">enb.Experiment.index_to_path_task()</span></code> transforms the index
+of an experiment’s row into a tuple <cite>(path, task)</cite> too, where <cite>path</cite> is the file path
+of the row’s dataset element, and <cite>task</cite> is the <a class="reference internal" href="api/enb.html#enb.experiments.ExperimentTask" title="enb.experiments.ExperimentTask"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.ExperimentTask</span></code></a> instance
+corresponding to that row.</p>
+</div>
+<section id="the-two-table-s-of-an-experiment">
+<h3>The two <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code> s of an Experiment<a class="headerlink" href="#the-two-table-s-of-an-experiment" title="Link to this heading"></a></h3>
+<p>The <a class="reference internal" href="api/enb.html#enb.experiments.Experiment" title="enb.experiments.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.Experiment</span></code></a> class combines two <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code> s:</p>
+<blockquote>
+<div><ul class="simple">
+<li><p>One table contains information about your dataset.
+The <cite>dataset_info_table</cite> attribute is set to an <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code> instance upon instantiation of
+the <a class="reference internal" href="api/enb.html#enb.experiments.Experiment" title="enb.experiments.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.Experiment</span></code></a>. The instance is typically an <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.datasets.FilePropertiesTable</span></code>
+subclass, depending on the <a class="reference internal" href="api/enb.html#enb.experiments.Experiment" title="enb.experiments.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.Experiment</span></code></a> subclass itself. In other words, different
+experiments may retrieve different aspects from the test corpus files, as needed
+for the experiment.</p></li>
+<li><p><strong>Experiment is a subclass of Table</strong>.
+This means that all the columns of a table work in an experiment, and that its results can be
+retrieved as a dataframe with the instance’s <cite>get_df</cite> method (not needed in a declared script).
+Furthermore, it means you can define as many data columns as you require.
+Nothing prevents you from inheriting from other <a class="reference internal" href="api/enb.html#enb.experiments.Experiment" title="enb.experiments.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.Experiment</span></code></a> subclasses to complete
+the set of defined columns.</p></li>
+</ul>
+</div></blockquote>
+<p>The number of rows of the dataframe of an <a class="reference internal" href="api/enb.html#enb.experiments.Experiment" title="enb.experiments.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.Experiment</span></code></a>
+depends on the <a class="reference internal" href="api/enb.html#enb.experiments.ExperimentTask" title="enb.experiments.ExperimentTask"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.ExperimentTask</span></code></a> s used in it. The following figure illustrates how experiments
+are structured.</p>
+<figure class="align-center">
+<a class="reference internal image-reference" href="_images/experiment_diagram.png"><img alt="Experiment diagram" src="_images/experiment_diagram.png" style="width: 100%;" />
+</a>
+</figure>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>Remember: <a class="reference internal" href="api/enb.html#enb.experiments.Experiment" title="enb.experiments.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.Experiment</span></code></a> classes inherit from <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code>. Check on the <a class="reference internal" href="basic_workflow.html"><span class="doc">Basic workflow: enb.tables.Table</span></a> page
+if you need some help with the <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code> class.</p>
+</div>
+</section>
 <section id="what-rows-are-created-how-are-they-indexed">
-<h2>What rows are created? How are they indexed?<a class="headerlink" href="#what-rows-are-created-how-are-they-indexed" title="Link to this heading"></a></h2>
-<p>The <a class="reference internal" href="api/enb.html#enb.experiment.ExperimentTask" title="enb.experiment.ExperimentTask"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.ExperimentTask</span></code></a> instances defined for an experiment, along with the dataset
+<h3>What rows are created? How are they indexed?<a class="headerlink" href="#what-rows-are-created-how-are-they-indexed" title="Link to this heading"></a></h3>
+<p>The <a class="reference internal" href="api/enb.html#enb.experiments.ExperimentTask" title="enb.experiments.ExperimentTask"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.ExperimentTask</span></code></a> instances defined for an experiment, along with the dataset
 files used as input determine the rows to be computed.</p>
 <p>For instance, if we have tasks with name properties <cite>CheckPort__port=80</cite> and
 <cite>CheckPort__port=443</cite>, and input files <cite>ip1.txt</cite> and <cite>ip2.txt</cite>,
 then enb will create 4 (2*2) rows, indexed as follows:</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>(&#39;ip1.txt&#39;, &#39;CheckPort__port=80&#39;),
-(&#39;ip1.txt&#39;, &#39;CheckPort__port=443&#39;),
-(&#39;ip2.txt&#39;, &#39;CheckPort__port=80&#39;),
-(&#39;ip2.txt&#39;, &#39;CheckPort__port=443&#39;),
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>('ip1.txt', 'CheckPort__port=80'),
+('ip1.txt', 'CheckPort__port=443'),
+('ip2.txt', 'CheckPort__port=80'),
+('ip2.txt', 'CheckPort__port=443'),
+</pre></div>
+</div>
+<p>Those pairs are the index of the dataframe that <cite>get_df</cite> returns (a <code class="docutils literal notranslate"><span class="pre">MultiIndex</span></code> with unnamed levels; the
+<code class="docutils literal notranslate"><span class="pre">file_path</span></code> and <code class="docutils literal notranslate"><span class="pre">task_name</span></code> columns hold the same values): <code class="docutils literal notranslate"><span class="pre">df.loc[(&quot;ip1.txt&quot;,</span> <span class="pre">&quot;CheckPort__port=80&quot;)]</span></code> is
+one row and <code class="docutils literal notranslate"><span class="pre">df.loc[&quot;ip1.txt&quot;]</span></code> all the rows of that file. The file is a path field (see <a class="reference internal" href="basic_workflow.html#sec-row-keys"><span class="std std-ref">How rows are identified</span></a>).</p>
+<p>By default <cite>get_df</cite> processes every file with every task. <code class="docutils literal notranslate"><span class="pre">files=</span></code> and <code class="docutils literal notranslate"><span class="pre">tasks=</span></code> select some of them (tasks are
+given as objects or names), and <code class="docutils literal notranslate"><span class="pre">get_df(fill=False,</span> <span class="pre">all=True)</span></code> returns everything that is stored without computing:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">df</span> <span class="o">=</span> <span class="n">experiment</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">files</span><span class="o">=</span><span class="p">[</span><span class="s2">"data/ips/ip1.txt"</span><span class="p">],</span> <span class="n">tasks</span><span class="o">=</span><span class="p">[</span><span class="s2">"CheckPort__port=80"</span><span class="p">])</span>
 </pre></div>
 </div>
 </section>
-<section id="what-columns-are-created">
-<h2>What columns are created?<a class="headerlink" href="#what-columns-are-created" title="Link to this heading"></a></h2>
-<p>You can define as many columns in your <a class="reference internal" href="api/enb.html#enb.experiment.Experiment" title="enb.experiment.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.Experiment</span></code></a> class as you need.
-To do so, we follow the same basic idea as in <a class="reference internal" href="basic_workflow.html"><span class="doc">Basic workflow: enb.atable.ATable</span></a>.</p>
-<p>In our example, we can simply define a single column (<cite>port_open</cite>), whose value is
-set to whatever is returned by our <cite>CheckPort</cite> tasks:</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">PortExperiment</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">experiment</span><span class="o">.</span><span class="n">Experiment</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Example experiment that checks whether certain ports are open.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">dataset_files_extension</span> <span class="o">=</span> <span class="s2">&quot;txt&quot;</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="nf">column_port_open</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
-        <span class="n">url_file_path</span><span class="p">,</span> <span class="n">checkport_task</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">index_to_path_task</span><span class="p">(</span><span class="n">index</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">checkport_task</span><span class="o">.</span><span class="n">check_one_port</span><span class="p">(</span><span class="n">url_file_path</span><span class="p">)</span>
-</pre></div>
-</div>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>The <a class="reference internal" href="api/enb.html#enb.experiment.Experiment.index_to_path_task" title="enb.experiment.Experiment.index_to_path_task"><code class="xref py py-meth docutils literal notranslate"><span class="pre">enb.experiment.Experiment.index_to_path_task()</span></code></a> transforms the index
-of an experiment’s row into a tuple <cite>(path, task)</cite>, where <cite>path</cite> is the file path
-of the row’s dataset element, and <cite>task</cite> is the <a class="reference internal" href="api/enb.html#enb.experiment.ExperimentTask" title="enb.experiment.ExperimentTask"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.ExperimentTask</span></code></a> instance
-corresponding to that row.</p>
-</div>
 </section>
-<section id="final-steps">
-<h2>Final steps<a class="headerlink" href="#final-steps" title="Link to this heading"></a></h2>
-<p>We are all set up to retrieve and analyze the results. In the following snippet,
-you can see the how to obtain the <cite>result_df</cite> dataframe and how to display
-messages for those ports found to be open:</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s1">&#39;__main__&#39;</span><span class="p">:</span>
-    <span class="c1"># This is the list of inputs. Each one contains one IP in a single line.</span>
-    <span class="n">enb</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">options</span><span class="o">.</span><span class="n">base_dataset_dir</span> <span class="o">=</span> <span class="s2">&quot;./data/ips&quot;</span>
-
-    <span class="c1"># This is the list of tasks to be run</span>
-    <span class="n">tasks</span> <span class="o">=</span> <span class="p">[</span><span class="n">CheckPort</span><span class="p">(</span><span class="n">port</span><span class="o">=</span><span class="n">p</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="p">[</span><span class="mi">53</span><span class="p">,</span> <span class="mi">22</span><span class="p">,</span> <span class="mi">80</span><span class="p">,</span> <span class="mi">443</span><span class="p">,</span> <span class="mi">8008</span><span class="p">]]</span>
-
-    <span class="c1"># Obtain the full table of results</span>
-    <span class="n">exp</span> <span class="o">=</span> <span class="n">PortExperiment</span><span class="p">(</span><span class="n">tasks</span><span class="o">=</span><span class="n">tasks</span><span class="p">)</span>
-    <span class="n">result_df</span> <span class="o">=</span> <span class="n">exp</span><span class="o">.</span><span class="n">get_df</span><span class="p">()</span>
-
-    <span class="c1"># Display a list of observed open ports</span>
-    <span class="n">open_port_df</span> <span class="o">=</span> <span class="n">result_df</span><span class="p">[</span><span class="n">result_df</span><span class="p">[</span><span class="s2">&quot;port_open&quot;</span><span class="p">]]</span>
-    <span class="k">for</span> <span class="n">url_file_path</span><span class="p">,</span> <span class="n">url_df</span> <span class="ow">in</span> <span class="n">open_port_df</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">&quot;file_path&quot;</span><span class="p">):</span>
-        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Found open ports in </span><span class="si">{</span><span class="nb">open</span><span class="p">(</span><span class="n">url_file_path</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;r&#39;</span><span class="p">)</span><span class="o">.</span><span class="n">read</span><span class="p">()</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="si">}</span><span class="s2">:</span><span class="se">\n</span><span class="s2"> - &quot;</span><span class="p">,</span> <span class="n">end</span><span class="o">=</span><span class="s2">&quot;&quot;</span><span class="p">)</span>
-        <span class="nb">print</span><span class="p">(</span><span class="s2">&quot;</span><span class="se">\n</span><span class="s2"> - &quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s1">&#39;port&#39;</span><span class="p">])</span> <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">url_df</span><span class="p">[</span><span class="s2">&quot;param_dict&quot;</span><span class="p">]))</span>
+<section id="plots-the-share-of-open-ports">
+<h2>4. Plots: the share of open ports<a class="headerlink" href="#plots-the-share-of-open-ports" title="Link to this heading"></a></h2>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># 4. Plots: declared, and drawn when the stage ends</span>
+<span class="c1"># The share of the IP addresses that have each port open, and the table of which ones.</span>
+<span class="n">analysis</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Analysis</span><span class="p">(</span><span class="n">experiment</span><span class="p">)</span>
+<span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">MeanBars</span><span class="p">(</span><span class="s2">"port_open"</span><span class="p">,</span> <span class="n">group_by</span><span class="o">=</span><span class="s2">"task_label"</span><span class="p">))</span>
+<span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">JointTable</span><span class="p">(</span><span class="s2">"file_path"</span><span class="p">,</span> <span class="s2">"task_label"</span><span class="p">,</span> <span class="s2">"port_open"</span><span class="p">))</span>
 </pre></div>
 </div>
-<p>An example output could be as follows:</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>Found open ports in 192.168.1.1:
- - 443
- - 53
- - 80
-Found open ports in 192.168.1.2:
- - 80
+<p>The <cite>port_open</cite> column holds true or false, so <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.analysis.MeanBars</span></code> shows the share of IP addresses that have each
+port open, one bar per task (<cite>task_label</cite>), and <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.analysis.JointTable</span></code> writes a table (CSV and LaTeX) with the
+share for each file and task. Both are written, with the table behind the figure, in <code class="docutils literal notranslate"><span class="pre">output/experiment_example/</span></code>
+when the script ends. The <a class="reference internal" href="analyzing_data.html"><span class="doc">Result analysis and plotting with enb</span></a> page describes all the plots.</p>
+</section>
+<section id="saving-results-chunks-and-save-period">
+<h2>Saving results: chunks and <cite>save_period</cite><a class="headerlink" href="#saving-results-chunks-and-save-period" title="Link to this heading"></a></h2>
+<p>The rows of a table are computed in <em>chunks</em>: a chunk is the unit of task computation and checkpointing,
+i.e., the results of a chunk are made persistent before the next one is started. If a run is interrupted,
+only the work of the chunk in progress is lost.</p>
+<p>By default, enb saves the results every <cite>save_period</cite> seconds (900, i.e. 15 minutes, by default, set with the <cite>–save_period</cite>
+command-line option or the <cite>save_period</cite> entry of <cite>enb.ini</cite>). The number of rows per chunk is adaptive:
+the first chunk is a small probe, and the size of each following chunk is chosen from the observed speed
+(including the time spent saving) so that it takes about <cite>save_period</cite> seconds. Rows that are already
+stored take almost no time, so chunks quickly grow when nothing needs to be computed.</p>
+<p>The <cite>chunk_size</cite> option (and the <cite>chunk_size</cite> argument of <cite>get_df</cite>) is deprecated. If it is given,
+it overrides <cite>save_period</cite>: chunks then have a fixed number of rows (<cite>-1</cite> requests a single chunk with all the rows),
+and enb logs a message once. The chunk size only affects when results are saved, never the results.</p>
+<p>Note that if some rows fail, the error is reported after the chunk that contains them.</p>
+</section>
+<section id="speed-sharing-the-table-between-rows-reuse-row-context">
+<h2>Speed: sharing the table between rows (<cite>reuse_row_context</cite>)<a class="headerlink" href="#speed-sharing-the-table-between-rows-reuse-row-context" title="Link to this heading"></a></h2>
+<p>Rows are computed in parallel by worker processes. By default, each worker receives
+the table (and its column functions and tasks, e.g., codecs) <strong>once per chunk</strong>, and uses that one
+copy for all the rows it computes in the chunk. The copy is discarded when the chunk ends.
+(Here, a <em>chunk</em> is the unit of task computation and checkpointing, see the previous section.)
+For a compression experiment with 1,673 files and 16 codecs on 4 CPUs, this
+raised the throughput from about 600 to about 1,470 rows per second compared to giving each row its own
+copy of the table.</p>
+<p>This imposes a contract on everything that runs while a row is computed (column functions,
+the <cite>compress</cite>/<cite>decompress</cite> methods of codecs, any method of a task):</p>
+<ul class="simple">
+<li><p>Nothing may depend on state left by a previous row. Every attribute of <cite>self</cite> that is set must be
+(re)assigned before it is read within the same call.</p></li>
+<li><p>Caches keyed by row (e.g., by file path) are fine. Do not rely on mutations of shared tables
+or DataFrames.</p></li>
+<li><p>Workers do not share state, and mutations of <cite>self</cite> are neither seen by the main process nor by
+other workers.</p></li>
+<li><p>Results must not depend on which worker computes a row or in which order.</p></li>
+</ul>
+<p>To restore the previous behavior, in which every row received a pristine copy of the table,
+set the class attribute in your table or experiment subclass:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">MyExperiment</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">Experiment</span><span class="p">):</span>
+    <span class="n">reuse_row_context</span> <span class="o">=</span> <span class="kc">False</span>
 </pre></div>
 </div>
+<p>The same can be set for all tables with the <cite>–reuse_row_context</cite> command-line option or the
+<cite>reuse_row_context</cite> entry of <cite>enb.ini</cite> (<code class="docutils literal notranslate"><span class="pre">True</span></code> or <code class="docutils literal notranslate"><span class="pre">False</span></code>). If a class sets the <cite>reuse_row_context</cite>
+class attribute to <code class="docutils literal notranslate"><span class="pre">True</span></code> or <code class="docutils literal notranslate"><span class="pre">False</span></code>, the class attribute takes precedence over the option; if it is left
+as <code class="docutils literal notranslate"><span class="pre">None</span></code> (the default), the option is used (<code class="docutils literal notranslate"><span class="pre">True</span></code> unless changed).</p>
+<p>To check that your code respects the contract, compute your table once with <cite>reuse_row_context = False</cite>
+and once with <code class="docutils literal notranslate"><span class="pre">True</span></code> (using different persistence files) and compare the resulting DataFrames, ignoring
+columns that measure time or memory.</p>
+</section>
+<section id="preventing-out-of-memory-events-memory-limit-and-min-ram-scale">
+<h2>Preventing out-of-memory events (<cite>memory_limit</cite> and <cite>min_ram_scale</cite>)<a class="headerlink" href="#preventing-out-of-memory-events-memory-limit-and-min-ram-scale" title="Link to this heading"></a></h2>
+<p>Rows are computed in parallel, so many of them may be using memory at the same time. To use as much of the memory as
+possible without running out of it, <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> measures what each row needs and starts the rows to compute as they fit
+(rows loaded from persistence are not affected):</p>
+<ul class="simple">
+<li><p>Each row measures, in its worker, the peak of the memory of the worker and of the programs it runs (e.g. an external
+codec), above what the worker used before its first row. Memory shared among processes is divided among them.</p></li>
+<li><p>From the rows that finish, <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> learns how much RAM each kind of row needs: a fixed part plus a part proportional
+to the size of its input (for an <a class="reference internal" href="api/enb.html#enb.experiments.Experiment" title="enb.experiments.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.Experiment</span></code></a>, the dataset file). The kind of a row is <cite>Table.row_ram_key(index)</cite>:
+by default, all the rows of a table are of the same kind; in an <a class="reference internal" href="api/enb.html#enb.experiments.Experiment" title="enb.experiments.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.Experiment</span></code></a>, the rows of the tasks of each class.</p></li>
+<li><p>Rows are started in order, so the rows of the same file (the order of dispatch is controlled by the
+<cite>dispatch_order</cite> attribute of <a class="reference internal" href="api/enb.html#enb.experiments.Experiment" title="enb.experiments.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.Experiment</span></code></a>, all the tasks of a file together by default) tend to run together
+and read the same, cached, file. A new row only starts when the memory in use (or what is expected for the running
+rows, if that is more) plus what the new row is expected to need is within the <cite>memory_limit</cite> (90% of the RAM by default) of the
+machine (and within 97% of the cgroup memory limit, if any). A row always runs if it is the only one.</p></li>
+<li><p>While no row of a kind and input size finished, only 2 such rows run at once (the number doubles every 30 seconds),
+and each is assumed to need at least what the running rows use on average.</p></li>
+<li><p><cite>min_ram_scale</cite> (a parameter of the table, 1 by default) is a lower bound until rows of the kind finish: a row counts
+for at least the size of its input times it (<cite>input_ram_scale</cite> is its deprecated name). With ray, once rows finished it
+is not used any more: what they measured decides.</p></li>
+<li><p>Swapped memory counts as in use, both for the limit and for what each row needed. <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> does not kill rows to free
+memory: a spike beyond the limit goes to swap (the containers of <cite>enb run</cite> may use all the swap of the host), and
+new rows wait.</p></li>
+<li><p>The <cite>memory_limit</cite> is one value for the memory that the rows may use: a percentage of the RAM (<code class="docutils literal notranslate"><span class="pre">90%</span></code>), the same as a
+fraction (<code class="docutils literal notranslate"><span class="pre">0.9</span></code>), or a size (<code class="docutils literal notranslate"><span class="pre">24GB</span></code>, <code class="docutils literal notranslate"><span class="pre">512M</span></code>, powers of 1024). Above the RAM (<code class="docutils literal notranslate"><span class="pre">120%</span></code>, or a size over it) the swap
+may be used up to that limit; 0 or <code class="docutils literal notranslate"><span class="pre">off</span></code> disables the limit. In <cite>enb.ini</cite> a percent sign is written twice
+(<code class="docutils literal notranslate"><span class="pre">memory_limit</span> <span class="pre">=</span> <span class="pre">90%%</span></code>) or the fraction is used. <cite>ram_fraction</cite> is its former name. With ray (several computers),
+the limit works differently, see <a class="reference internal" href="#ram-gate"><span class="std std-ref">Memory of the nodes of a cluster</span></a>.</p></li>
+</ul>
+<p>Both can be passed to the initializer of the table or experiment (subclasses of <a class="reference internal" href="api/enb.html#enb.experiments.Experiment" title="enb.experiments.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.Experiment</span></code></a> should accept them
+and pass them on):</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">exp</span> <span class="o">=</span> <span class="n">MyExperiment</span><span class="p">(</span><span class="n">tasks</span><span class="o">=</span><span class="n">tasks</span><span class="p">,</span> <span class="n">memory_limit</span><span class="o">=</span><span class="s2">"60%"</span><span class="p">,</span> <span class="n">min_ram_scale</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>When they are not given (or are <code class="docutils literal notranslate"><span class="pre">None</span></code>), the <cite>–memory_limit</cite> command-line
+option (or its entry of <cite>enb.ini</cite>) is used, and 1 for <cite>min_ram_scale</cite>. Custom tables with a different notion of input can override
+<cite>Table.row_input_bytes(index)</cite>, the input size of a row in bytes, and <cite>Table.row_ram_key(index)</cite>, its kind. By
+default, if the index (or the first element of a tuple or list index, as in an <a class="reference internal" href="api/enb.html#enb.experiments.Experiment" title="enb.experiments.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.Experiment</span></code></a>) is an existing path, the
+size is that of the file it finally points to (symbolic links are dereferenced); otherwise it is 0, and what the rows
+of that kind need is learned all the same.</p>
+</section>
+<section id="memory-of-the-nodes-of-a-cluster">
+<span id="ram-gate"></span><h2>Memory of the nodes of a cluster<a class="headerlink" href="#memory-of-the-nodes-of-a-cluster" title="Link to this heading"></a></h2>
+<p>With ray (<a class="reference internal" href="cluster_setup.html"><span class="doc">Running on several computers: enb run --ssh_csv</span></a>), ray gives each node one row per CPU, whatever the memory they need. The head does
+not plan the RAM of the rows as it does on one computer: each node holds back its own rows, which wait while its memory
+is low. Nothing is printed about this wait. The workers of a node coordinate, one row at a time:</p>
+<ul class="simple">
+<li><p>One row per node always runs, so the computation cannot stop.</p></li>
+<li><p>Another one starts only if the available RAM of the node (or of the memory limit of its container; for a computer
+with its own floor, see <span class="xref std std-ref">ram_floor</span>), minus what it is expected to need and what the running rows have not allocated yet, stays above the floor. What rows need is learned
+in each node from those that finished and from the peaks of the running ones, as described above. With inputs of
+different sizes, each row counts for what its size needs: once a row of its kind has finished, a running row with a
+bigger input only counts for a smaller one in proportion to their sizes.</p></li>
+<li><p>Only a few rows run at once until what they need is known (see <span class="xref std std-ref">ram_gate_warmup</span>), however much memory is free.</p></li>
+<li><p>Rows also wait while less than 5% of <code class="docutils literal notranslate"><span class="pre">/dev/shm</span></code> is free.</p></li>
+<li><p>The waiting is not part of the time of a row. The jobs bars of the progress box count the rows that are computing,
+not those that wait.</p></li>
+</ul>
+<p>What you control is the <strong>memory limit</strong>: the <cite>memory_limit</cite> option (the same for all the computers), the <cite>memory_limit</cite>
+column of the cluster CSV (one computer’s own, see <span class="xref std std-ref">ram_floor</span>) and the F6 editor of the live screen, which starts
+from those values and changes them while the stage runs. A limit of 90% keeps 10% of the RAM of the node free for one more
+row to start there; with 100% or more the RAM is not looked at (only <code class="docutils literal notranslate"><span class="pre">/dev/shm</span></code>), so that the swap can be used; 0 lets
+every row start as soon as it has a CPU (except in the computers with a <cite>memory_limit</cite> in the cluster CSV):</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">enb</span> <span class="n">run</span> <span class="n">experiment</span><span class="o">.</span><span class="n">py</span> <span class="o">--</span><span class="n">ssh_csv</span> <span class="n">cluster</span><span class="o">.</span><span class="n">csv</span> <span class="o">--</span><span class="n">memory_limit</span> <span class="mi">85</span><span class="o">%</span>
+</pre></div>
+</div>
+<p>The rest is chosen by enb so that the limit is reached, and is not an option: once 10 rows of a kind and input size
+finished, a row is expected to need the median of their peaks (before that, the most that any of them needed, and at least
+the <cite>min_ram_scale</cite> of its table times its input, if the table sets one), and the peak of a running row does not raise
+what the others of its kind are expected to need. A row that needs more than that can push the node near its limit, so
+when the RAM available in a node falls under 3% of it and another row runs there, the row that most exceeds what it was
+expected to need (else the youngest) is killed, with its worker and the programs it runs, never the only row of the node and
+at most one per 15 seconds. The head computes it again (as a lost row), planned for at least the memory that it had needed,
+until 20 rows of its kind and input size finish. A few rows are therefore computed twice, which is little when the rows are
+short. With <code class="docutils literal notranslate"><span class="pre">-vv</span></code>, a row that waits says every minute what it waits for.</p>
+<p>A row whose worker or machine dies (killed for using too much RAM, evicted, or a node that is lost) is not done: the head
+starts it again at once, up to 3 times in a row (then it is reported lost when the rows of the table are collected, as
+any lost row), does not count it in the rows that are done and writes a warning for each.</p>
+<p>What the nodes learn is kept for the next run: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> gives the head container a folder next to the container
+definition of the project (<code class="docutils literal notranslate"><span class="pre">~/.config/enb/run/&lt;project&gt;/ram_model</span></code>, which <cite>enb clean</cite> removes with it). Every 30
+seconds, and when the run ends, the head saves there what the nodes learned (the peaks of the finished rows and their
+number), and gives it to every node that joins, and to all of them as they learn (every node knows what the others measured, not only what its own rows needed), so that a restart does not begin with the few rows at a time of
+<span class="xref std std-ref">ram_gate_warmup</span> for rows that are known. Delete that folder, or run <cite>enb clean</cite>, to forget it.</p>
+<p id="ram-gate-warmup"><strong>The first rows.</strong> What a row uses when it starts says little about what it will need: many allocate their memory long
+afterwards. So the number of rows that run at once in a node grows only with what is learned there:</p>
+<ul class="simple">
+<li><p>While no row of a kind (and input size) finished, 2 such rows run at once, started at least 2 seconds apart. A kind
+that has none running may also have one, up to 4 rows of unknown kinds.</p></li>
+<li><p>Each row of a kind that finishes doubles how many of that kind may run: 4 after the first one, then 8, 16…</p></li>
+<li><p>Without waiting for rows to finish, more may start while the memory of the running ones does not grow: up to twice
+as many as have gone 30 seconds without growing, and up to 4 once the oldest one has run for 30 seconds, 8 after 90,
+16 after 210, 32 after 450… So rows that need little memory use every CPU after a few minutes even if they are
+long.</p></li>
+<li><p>None starts that way while a row that started more than 30 seconds ago is still growing: by more than 64 MiB (or 2%
+of what it held, if that is more) in 30 seconds.</p></li>
+</ul>
+<p>In all cases, the memory that is free still has to be enough. Rows that need much memory and keep growing therefore run
+2 at a time until the first ones finish.</p>
+<p id="ram-floor"><strong>A floor per computer.</strong> The <cite>ram_floor</cite> column of the cluster CSV (see <a class="reference internal" href="cluster_setup.html"><span class="doc">Running on several computers: enb run --ssh_csv</span></a>) gives one computer its
+own floor, the head included:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">address</span><span class="p">,</span><span class="n">node_ip</span><span class="p">,</span><span class="n">cpu_limit</span><span class="p">,</span><span class="n">ram_floor</span>
+<span class="n">node1</span><span class="p">,</span><span class="mf">10.0.0.1</span><span class="p">,,</span><span class="mf">0.2</span>
+<span class="n">node2</span><span class="p">,</span><span class="mf">10.0.0.2</span><span class="p">,,</span>
+</pre></div>
+</div>
+<p>Here <code class="docutils literal notranslate"><span class="pre">node1</span></code> keeps 20% of its RAM free, and <code class="docutils literal notranslate"><span class="pre">node2</span></code> does what the options say.</p>
+<ul class="simple">
+<li><p>A computer with a value is held back with that floor, whatever the <cite>memory_limit</cite> option says (also 0). The <cite>memory_limit</cite> column gives the same as <cite>ram_floor</cite> as
+a percentage or fraction of the RAM of that computer (<code class="docutils literal notranslate"><span class="pre">85%</span></code> is a <cite>ram_floor</cite> of 0.15; 100% or more, none). With <code class="docutils literal notranslate"><span class="pre">0</span></code>,
+only <code class="docutils literal notranslate"><span class="pre">/dev/shm</span></code> is looked at. The F6 editor shows that value (<code class="docutils literal notranslate"><span class="pre">85%</span></code>) for the computer, and changing it there replaces it while the stage runs.</p></li>
+<li><p>The floor is a fraction of the physical RAM of the computer, compared with what is available in it, whatever uses it.
+Inside a container that is still the RAM of the computer. The container of the head has a memory limit (95% of the
+RAM, unless <cite>–engine-opts</cite> sets another one), and the rows also stay below 97% of that limit, so that nothing is
+swapped while RAM is free: with the default limit, a floor under 0.08 cannot be reached there.</p></li>
+<li><p>One row per computer always runs, and the estimates can fall short, so this is not a hard limit: leave a margin that
+covers the largest single row.</p></li>
+<li><p>With <code class="docutils literal notranslate"><span class="pre">-v</span></code>, the box at the start of the run shows the floor of each computer.</p></li>
+</ul>
+<p>A waiting row holds its CPU, so fewer rows than CPUs may be computing in a node. After a few seconds (5, then 10, then
+15 each time) a waiting row is given up and started again: in another node, if one has a free CPU, or else behind the
+rows that are still to start. So a node with little memory does not keep rows that others could compute, and rows that
+need little memory are not kept waiting by rows that need much.</p>
+<p>This does not keep every CPU busy all the time. Each running row counts for the most that a row of its kind was seen to
+need (for its input size), not for what it holds at the moment, as it may still grow. So when rows of a kind differ
+much in what they need, or need it only for a while, rows wait although much memory looks free: a node runs about as
+many rows as its free RAM above the floor divided by the need of the largest ones. When many rows that need much memory
+are queued before rows that need little, the CPUs that cannot take one of the former are idle for those first seconds
+of each of them, until the light rows are reached: order the light rows first, or mix them, to avoid it. Once only
+heavy rows are left, the memory decides how many run. The number of CPUs that ray uses is limited by the <code class="docutils literal notranslate"><span class="pre">cpu_limit</span></code>
+column in each computer; in the head, <cite>–ray_head_cpus</cite> has priority over it, and <cite>–cpu_limit</cite> only applies if neither
+is given (it does not limit the other nodes).</p>
+<p>The estimates cannot foresee everything: rows that keep their memory flat for minutes and then allocate much more, when
+nothing like them has finished in their node yet, may still take more than there is (e.g., 8 of them may be running if
+they grow 90 seconds after they start, and 16 if they do after 210). Limiting the <code class="docutils literal notranslate"><span class="pre">cpu_limit</span></code> of that computer, or
+giving it a larger <code class="docutils literal notranslate"><span class="pre">ram_floor</span></code>, leaves more margin. A row that waits for other tasks does not hold back other rows
+while it does so through <cite>enb</cite> (computing a table, or <cite>enb.parallel.get</cite>), but not if it calls <code class="docutils literal notranslate"><span class="pre">ray.get</span></code> directly.</p>
+</section>
+<section id="freeing-the-disk-space-used-by-enb-run-enb-clean">
+<h2>Freeing the disk space used by <cite>enb run</cite> (<cite>enb clean</cite>)<a class="headerlink" href="#freeing-the-disk-space-used-by-enb-run-enb-clean" title="Link to this heading"></a></h2>
+<p>For each project, <cite>enb run</cite> keeps a container image (often several GB), a local build context and a container
+definition in your user configuration dir. To remove them for the project in the working dir, or for all the
+projects of the host, run respectively:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">enb</span> <span class="n">clean</span>
+<span class="n">enb</span> <span class="n">clean</span> <span class="o">--</span><span class="nb">all</span>
+</pre></div>
+</div>
+<p>Images share a layer only if it and all the layers below it come from the same build steps. Projects whose
+container dependencies differ typically share just the base Python image, and each one stores its own copy of
+every package it installs, so the disk fills up quickly.</p>
+<p><cite>enb clean –all</cite> removes the <cite>enb-run-*</cite> images and the unnamed images left by their builds, with both podman
+and docker (and <cite>$ENB_CONTAINER_ENGINE</cite>), plus all build contexts and container definitions. Changes you made to
+those definitions are lost, whereas the <cite>dependencies.txt</cite> file of each project is not touched. The next <cite>enb run</cite>
+of a project creates everything again, with the package versions installed at that moment. Images used by a
+container are kept, and so are other images and the nodes of a ray cluster. Do not run it while <cite>enb run</cite> is
+building a container.</p>
+</section>
+<section id="live-progress-and-reports">
+<span id="id1"></span><h2>Live progress and reports<a class="headerlink" href="#live-progress-and-reports" title="Link to this heading"></a></h2>
+<p>While a stage runs, <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> shows a live screen in the terminal (from <code class="docutils literal notranslate"><span class="pre">-v</span></code>): a line for each computer (workers as blocks,
+CPU, RAM, swap and disk), the checklist of the stages and, under “Current stage”, a bar for each table with the rows done
+over the total, the time that it has taken and a plot of the rows per second. The checklist and the options of the run that are
+not the default are at the top. When a script that you run with <code class="docutils literal notranslate"><span class="pre">python</span></code> ends, the screen is replaced by a box with the stages and the tables, each with its
+time and its description; the stages of <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> leave one line each (<a class="reference internal" href="running_stages.html"><span class="doc">Running experiments in stages: enb run and enb clean</span></a>). When a stored table is read again, its rows are loaded and only the new ones are computed (below: 1200 stored rows
+loaded and 100 new ones computed).</p>
+<img alt="A second run of a stage in a terminal: 1200 stored rows loaded, 100 new rows computed" class="align-center" src="_images/session2.gif" />
+<p>When a ray cluster is used (see <a class="reference internal" href="cluster_setup.html"><span class="doc">Running on several computers: enb run --ssh_csv</span></a>) the head and each remote node have their line from <code class="docutils literal notranslate"><span class="pre">-v</span></code>,
+starting with the name of the host; a node of the file that is missing has a line too, with its state and its last error. When the
+stage ends, a table tells for each computer the average number of workers and CPU use, the rows that it computed and its rows per
+second. Only the rows computed in this run are counted, not those loaded from persistence. A row that ray runs again (e.g., its
+worker died) counts once, for the host that finished it.</p>
+<p>If the output is not a terminal (a log file, a pipe, a CI job) there is no live screen: each table prints a box of its own,
+with its dataset, the rows done and their speed, and the average jobs and CPU and the peak RAM of each computer
+(<code class="docutils literal notranslate"><span class="pre">Avg.</span> <span class="pre">Jobs</span></code>, <code class="docutils literal notranslate"><span class="pre">Avg.</span> <span class="pre">CPU</span></code>, <code class="docutils literal notranslate"><span class="pre">Peak</span> <span class="pre">RAM</span></code>).</p>
+<p>Other interfaces can show the same information and the log messages through <code class="docutils literal notranslate"><span class="pre">enb._console.reporting</span></code>. The box is shown only on
+interactive terminals; use <code class="docutils literal notranslate"><span class="pre">--force_live_progress</span></code> to show it anyway (e.g., when recording a terminal) and
+<code class="docutils literal notranslate"><span class="pre">--disable_progress_bar</span></code> to turn it off.</p>
 </section>
 <section id="what-s-next">
 <h2>What’s next?<a class="headerlink" href="#what-s-next" title="Link to this heading"></a></h2>
-<p>In the next section, <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> tools for analyzing and plotting are discussed.</p>
-<p>In <a class="reference internal" href="image_compression.html"><span class="doc">Image compression and manipulation</span></a>, you can
-topics specifics to experiments related to lossless and lossy image compression.</p>
+<p>The next page, <a class="reference internal" href="analyzing_data.html"><span class="doc">Result analysis and plotting with enb</span></a>, shows the <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> tools for analyzing and plotting the columns you computed.</p>
+<p>After the walkthrough, <a class="reference internal" href="image_compression.html"><span class="doc">Image compression and manipulation</span></a> has the topics specific to experiments on lossless and lossy image
+compression.</p>
+</section>
+<section id="live-fields-of-a-table">
+<h2>Live fields of a table<a class="headerlink" href="#live-fields-of-a-table" title="Link to this heading"></a></h2>
+<p>The box of a table in the live screen of <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> shows its description, and under it a few <em>live fields</em>: values that the
+tasks report while they run and that the table combines as it likes. A fuzzing campaign can show how many crashes were found
+so far, a search the best value until now, and so on. enb only counts the rows by itself.</p>
+<p>A task (a column function, or the <code class="docutils literal notranslate"><span class="pre">apply</span></code> of an <a class="reference internal" href="api/enb.html#enb.experiments.ExperimentTask" title="enb.experiments.ExperimentTask"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.ExperimentTask</span></code></a>) reports the latest value of each
+field with <code class="xref py py-func docutils literal notranslate"><span class="pre">enb.tables.report()</span></code>:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">column_found</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+    <span class="k">for</span> <span class="n">second</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3600</span><span class="p">):</span>
+        <span class="o">...</span>
+        <span class="n">enb</span><span class="o">.</span><span class="n">tables</span><span class="o">.</span><span class="n">report</span><span class="p">(</span><span class="n">crashes</span><span class="o">=</span><span class="n">crashes</span><span class="p">,</span> <span class="n">executions</span><span class="o">=</span><span class="n">executions</span><span class="p">)</span>   <span class="c1"># numbers, texts or booleans</span>
+    <span class="k">return</span> <span class="n">crashes</span>
+</pre></div>
+</div>
+<p>Reporting costs a small file write, and does nothing outside a running row. Each machine keeps the reports of its own rows,
+so a cluster needs nothing more; the head reads them about once per second (those of the nodes of a ray cluster come with
+what each node tells the head every 2 seconds). They are display only: they are not stored with the table, so whatever
+has to be kept should also be a column of the row.</p>
+<p>The table decides what is shown, in two methods that run in the process of <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> (never in the workers) and set
+<code class="docutils literal notranslate"><span class="pre">self.live</span></code>, a dict from field name to value:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">Campaign</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">Experiment</span><span class="p">):</span>
+    <span class="n">found</span> <span class="o">=</span> <span class="mi">0</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">on_row_done</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>                  <span class="c1"># once for each row that finishes in this run</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">found</span> <span class="o">+=</span> <span class="n">row</span><span class="p">[</span><span class="s2">"found"</span><span class="p">]</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">on_live</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">running</span><span class="p">):</span>                  <span class="c1"># about once per second: one dict for each row that runs now</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">live</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"crashes"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">found</span> <span class="o">+</span> <span class="nb">sum</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"crashes"</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">running</span><span class="p">),</span>
+                     <span class="s2">"running"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">running</span><span class="p">)}</span>
+</pre></div>
+</div>
+<p>The default <code class="docutils literal notranslate"><span class="pre">on_live</span></code> shows the sum of each numeric field over the rows that run now, and the default <code class="docutils literal notranslate"><span class="pre">on_row_done</span></code> does
+nothing. An exception in either is logged at the debug level and does not stop the run. Rows that last less than about a
+second can be missed by <code class="docutils literal notranslate"><span class="pre">on_live</span></code>: use <code class="docutils literal notranslate"><span class="pre">on_row_done</span></code> for exact totals.</p>
 </section>
 </section>
 
@@ -256,19 +847,22 @@ topics specifics to experiments related to lossless and lossy image compression.
            </div>
           </div>
           <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
-        <a href="basic_workflow.html" class="btn btn-neutral float-left" title="Basic workflow: enb.atable.ATable" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="running_stages.html" class="btn btn-neutral float-left" title="Running experiments in stages: enb run and enb clean" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
         <a href="analyzing_data.html" class="btn btn-neutral float-right" title="Result analysis and plotting with enb" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
     </div>
 
   <hr/>
 
   <div role="contentinfo">
-    <p>&#169; Copyright 2020-*, Miguel Hernández-Cabronero.</p>
+<div class="enb-developed-at">
+  <a class="enb-license" href="https://opensource.org/license/mit" title="MIT license">MIT</a>
+  <span class="enb-maintained">Maintained by the <a href="https://dco.uab.cat/">Data Compression Observatory</a> - DEIC - UAB</span>
+  <a href="https://www.uab.cat" title="Universitat Autònoma de Barcelona"><img class="enb-logo-uab" src="_static/frontpage/logo_uab.png" alt="Universitat Autònoma de Barcelona"></a>
+  <a href="https://deic.uab.cat" title="Departament d'Enginyeria de la Informació i de les Comunicacions (DEIC)"><img class="enb-logo-deic" src="_static/frontpage/logo_deic_box.png" alt="DEIC"></a>
+  <span class="enb-authorship-link"><a href="authorship.html">Authorship</a></span>
+</div>
   </div>
 
-  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
-    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
-    provided by <a href="https://readthedocs.org">Read the Docs</a>.
    
 
 </footer>

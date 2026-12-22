@@ -6,9 +6,7 @@ __since__ = "2020/05/25"
 
 import os
 
-from enb.config import get_options
-
-options = get_options(from_main=False)
+from enb.config import options
 
 from . import abstract_mhdc_transform
 

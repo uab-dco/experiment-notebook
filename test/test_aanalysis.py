@@ -26,11 +26,11 @@ class TestScalarToScalar(unittest.TestCase):
             df.loc[len(df)] = pd.Series(dict(dicts=dict(a=i, c=0)))
 
         with tempfile.TemporaryDirectory() as tmp_dir:
-            analyzer = enb.aanalysis.DictNumericAnalyzer()
+            analyzer = enb.analysis.DictNumericAnalyzer()
             analyzer.get_df(
                 full_df=df,
                 target_columns=["dicts"],
-                column_to_properties={"dicts": enb.atable.ColumnProperties("dicts", has_dict_values=True)},
+                column_to_properties={"dicts": enb.tables.ColumnProperties("dicts", has_dict_values=True)},
                 output_plot_dir=tmp_dir)
 
 

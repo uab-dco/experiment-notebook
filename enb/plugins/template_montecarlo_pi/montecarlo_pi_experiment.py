@@ -10,19 +10,19 @@ import numpy as np
 import enb
 
 
-class MontecarloPiExperiment(enb.experiment.Experiment):
-    def column_sample_size(self, index, row):
+class MontecarloPiExperiment(enb.Experiment):
+    def column_sample_size(self, sample, row):
         """Keep track of how many samples were employed for this approximation.
         """
-        task = self.index_to_path_task(index)[1]
+        task = self.index_to_path_task(sample)[1]
         return task.param_dict["sample_size"]
 
-    def column_computed_on_ip(self, index, row):
+    def column_computed_on_ip(self, sample, row):
         """Register the node that computed this particular sample.
         """
-        return enb.misc.get_node_ip()
+        return enb.tools.get_node_ip()
 
-    def column_estimated_pi_value(self, index, row):
+    def column_estimated_pi_value(self, sample, row):
         """Make a Montecarlo approximation of pi.
         """
         random_values = -1 + 2 * np.random.random((row["sample_size"], 2))
@@ -36,18 +36,18 @@ if __name__ == '__main__':
     sample_count = 128
 
     if enb.config.options.ssh_cluster_csv_path is None:
-        if enb.parallel_ray.is_ray_enabled():
+        if enb.parallel.is_ray_enabled():
             print("enb.config.options.ssh_cluster_csv_path is not set. "
-                  "You can do so with --ssh_cluster_csv_path=enb_cluster.csv"
-                  "or creating an '*.ini' file with\n"
+                  "You can run on a cluster with `enb run <stage> --ssh_csv enb_cluster.csv`, "
+                  "or by creating an '*.ini' file with\n"
                   "[enb.config.options]\nssh_cluster_csv_path = enb_cluster.csv\n"
-                  "Please see https://miguelinux314.github.io/experiment-notebook/cluster_setup.html "
+                  "Please see https://uab-dco.github.io/experiment-notebook/cluster_setup.html "
                   "for more details.")
     else:
         print(f"Using cluster configuration file at {enb.config.options.ssh_cluster_csv_path}")
 
     exp = MontecarloPiExperiment(
-        tasks=[enb.experiment.ExperimentTask(dict(label=i, sample_size=sample_size))
+        tasks=[enb.experiments.ExperimentTask(dict(label=i, sample_size=sample_size))
                for i in range(sample_count)])
     df = exp.get_df()
 

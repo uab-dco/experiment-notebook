@@ -1,0 +1,25 @@
+\documentclass[usenames,dvipsnames]{beamer}
+\usepackage[utf8]{inputenc}
+% The look (theme, colors, title) is in style/style.tex
+\input{style/style}
+% The plots and tables of the experiment, which enb refreshes at each build (do not edit _generated/)
+\input{_generated/enbplots}% plots and tables of the experiment: see `enb report list`
+\begin{document}
+\begin{frame}\titlepage\end{frame}
+
+\begin{frame}{Overview}
+  % TODO: what was done, in a few words
+  \enboverview
+\end{frame}
+
+% Slides are yours: a frame per figure, with the plot chosen by reference (`enb report list` shows them).
+% \enbfigure is the image only, so the frame, its title and the size are whatever you write:
+% \begin{frame}{Compression ratio}
+%   \centering\enbfigure[height=0.78\textheight,keepaspectratio]{performance:ratio_vs_time}
+% \end{frame}
+%
+% A table, or a figure with a caption:
+% \begin{frame}{Results}\enbtable{performance:ratio_vs_time}\end{frame}
+% \begin{frame}{Results}\enbfigure[width=\linewidth,caption={\enbtitle}]{performance:ratio_vs_time}\end{frame}
+
+\end{document}

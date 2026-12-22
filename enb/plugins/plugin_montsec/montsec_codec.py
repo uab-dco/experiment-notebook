@@ -9,15 +9,15 @@ import os
 import enb
 
 
-class Montsec(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec,
-              enb.icompression.JavaWrapperCodec, enb.icompression.GiciLibHelper):
+class Montsec(enb.compression.LosslessCodec, enb.compression.NearLosslessCodec,
+              enb.compression.JavaWrapperCodec, enb.compression.GiciLibHelper):
     """Wrapper for the montsec codec
     """
 
     def __init__(self,
-                 compressor_jar=os.path.join(os.path.dirname(__file__), "montsec.jar"),
-                 decompressor_jar=os.path.join(os.path.dirname(__file__), "montsec.jar"),
-                 qs: int = 1, cm: int = 0, bypass: int = 0):
+                 compressor_jar: str = os.path.join(os.path.dirname(__file__), "montsec.jar"),
+                 decompressor_jar: str = os.path.join(os.path.dirname(__file__), "montsec.jar"),
+                 qs: int = 1, cm: int = 0, bypass: int = 0) -> None:
         """
         :param qs: sets the quantization step.
         :param cm: context model
@@ -36,13 +36,13 @@ class Montsec(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec
                          param_dict=dict(qs=qs, cm=cm, bypass=bypass))
 
     @property
-    def label(self):
+    def label(self) -> str:
         return ("Montsec"
                 + (" self context" if self.param_dict['cm'] == 1 else "")
                 + (" HV context" if self.param_dict['cm'] == 2 else "")
                 + (" HVDS context" if self.param_dict['cm'] == 3 else ""))
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         assert not original_file_info["float"], \
             f"Only integer samples are currently supported by {self.__class__.__name__}"
         assert original_file_info["bytes_per_sample"] in [1, 2], \
@@ -56,7 +56,7 @@ class Montsec(enb.icompression.LosslessCodec, enb.icompression.NearLosslessCodec
                f"-cm {self.param_dict['cm']} " \
                f"-bypass {self.param_dict['bypass']} "
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         assert not original_file_info["float"], \
             f"Only integer samples are currently supported by {self.__class__.__name__}"
         assert original_file_info["bytes_per_sample"] in [1, 2], \

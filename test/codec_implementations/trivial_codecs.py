@@ -4,11 +4,15 @@
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2020/03/31"
 
+import os
 import shutil
+import sys
 
-from enb.compression.codec import LosslessCodec, LossyCodec
-from enb.compression.wrapper import WrapperCodec
-from enb.isets import load_array_bsq, dump_array_bsq
+from enb import _platform
+
+from enb.compression import LosslessCodec, LossyCodec
+from enb.compression import WrapperCodec
+from enb.datasets import load_array_bsq, dump_array_bsq
 
 class TrivialLosslessCodec(LosslessCodec):
     """Trivial is_lossless codec (files are copied without any further processing)
@@ -29,17 +33,23 @@ class TrivialLosslessCodec(LosslessCodec):
 
 
 class TrivialCpWrapper(WrapperCodec, LosslessCodec):
-    """Trivial codec wrapper for /bin/cp.
+    """Trivial codec wrapper for /bin/cp (on Windows, which has no cp, for Python copying the file).
     """
+    COPY_SCRIPT = "import shutil, sys; shutil.copyfile(sys.argv[1], sys.argv[2])"
 
     def __init__(self):
-        super().__init__(compressor_path="cp", decompressor_path="cp")
+        program = sys.executable if os.name == "nt" else "cp"
+        super().__init__(compressor_path=program, decompressor_path=program)
+
+    def params(self, source, target):
+        arguments = f"{_platform.quote(source)} {_platform.quote(target)}"
+        return f'-c "{self.COPY_SCRIPT}" {arguments}' if os.name == "nt" else arguments
 
     def get_compression_params(self, original_path, compressed_path, original_file_info):
-        return f"'{original_path}' '{compressed_path}'"
+        return self.params(original_path, compressed_path)
 
     def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
-        return f"'{compressed_path}' '{reconstructed_path}'"
+        return self.params(compressed_path, reconstructed_path)
 
 
 class OffsetLossyCodec(LossyCodec):

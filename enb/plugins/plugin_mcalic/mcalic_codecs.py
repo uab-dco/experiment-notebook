@@ -14,13 +14,11 @@ import subprocess
 import shutil
 import random
 
-from enb import icompression
-from enb import isets
-from enb import tarlite
+import enb
 from enb.config import options
 
 
-class MCALIC_Magli(icompression.LosslessCodec, icompression.NearLosslessCodec, icompression.WrapperCodec):
+class MCALIC_Magli(enb.compression.LosslessCodec, enb.compression.NearLosslessCodec, enb.compression.WrapperCodec):
     FORMAT_BSQ, FORMAT_BIL = range(2)
     default_format = FORMAT_BSQ
 
@@ -29,7 +27,7 @@ class MCALIC_Magli(icompression.LosslessCodec, icompression.NearLosslessCodec, i
     split_height_count = 3
     split_width_count = 3
 
-    def __init__(self, max_error=0, bin_dir=None, data_format=None, output_invocation_dir=None):
+    def __init__(self, max_error=0, bin_dir: str = None, data_format=None, output_invocation_dir=None) -> None:
         """
         :param max_error: maximum pixelwise error allowed. Use 0 for lossless
           compression
@@ -51,7 +49,7 @@ class MCALIC_Magli(icompression.LosslessCodec, icompression.NearLosslessCodec, i
         data_format = data_format if data_format is not None else self.default_format
         assert data_format in [self.FORMAT_BSQ, self.FORMAT_BIL], f"Invalid data format {data_format}"
         param_dict["data_format"] = data_format
-        icompression.WrapperCodec.__init__(
+        enb.compression.WrapperCodec.__init__(
             self, compressor_path=os.path.join(bin_dir, "Mcalic_enc_nl"),
             decompressor_path=os.path.join(bin_dir, "Mcalic_dec_nl"),
             param_dict=param_dict, output_invocation_dir=output_invocation_dir)
@@ -64,8 +62,8 @@ class MCALIC_Magli(icompression.LosslessCodec, icompression.NearLosslessCodec, i
                                      compressed_path=compressed_path,
                                      original_file_info=original_file_info)
         else:
-            tl_writer = tarlite.TarliteWriter()
-            img = isets.load_array_bsq(file_or_path=original_path, image_properties_row=original_file_info)
+            tl_writer = enb.compression.TarliteWriter()
+            img = enb.datasets.load_array_bsq(file_or_path=original_path, image_properties_row=original_file_info)
             with tempfile.TemporaryDirectory(dir=options.base_tmp_dir) as tmp_dir:
                 compound_size = 0
                 total_compression_time = 0
@@ -83,7 +81,7 @@ class MCALIC_Magli(icompression.LosslessCodec, icompression.NearLosslessCodec, i
                             :]
                         small_path = os.path.join(tmp_dir, f"{x}_{y}.raw")
                         small_compressed_path = os.path.join(tmp_dir, f"{x}_{y}.mcalic")
-                        isets.dump_array_bsq(small_array, small_path)
+                        enb.datasets.dump_array_bsq(small_array, small_path)
                         small_file_info = copy.copy(original_file_info)
                         small_file_info["width"], small_file_info["height"], small_file_info[
                             "component_count"] = small_array.shape
@@ -116,7 +114,7 @@ class MCALIC_Magli(icompression.LosslessCodec, icompression.NearLosslessCodec, i
         with tempfile.NamedTemporaryFile(
                 dir=options.base_tmp_dir, prefix=f"bil_le_{os.path.basename(original_path)}") as bil_le_file:
             # M-Calic implementation requires little endian, unsigned 16bpp BIL format
-            original_dtype = isets.iproperties_row_to_numpy_dtype(image_properties_row=original_file_info)
+            original_dtype = enb.datasets.iproperties_row_to_numpy_dtype(image_properties_row=original_file_info)
             img = np.fromfile(original_path, dtype=original_dtype).reshape(
                 original_file_info["component_count"], original_file_info["height"], original_file_info["width"])
             
@@ -145,7 +143,7 @@ class MCALIC_Magli(icompression.LosslessCodec, icompression.NearLosslessCodec, i
                     compression_results = super().compress(original_path=bil_le_file.name,
                                                            compressed_path=tmp_compressed_file.name,
                                                            original_file_info=original_file_info)
-                    tarlite.TarliteWriter(initial_input_paths=[si_file.name, tmp_compressed_file.name]).write(
+                    enb.compression.TarliteWriter(initial_input_paths=[si_file.name, tmp_compressed_file.name]).write(
                         compressed_path)
                     compression_results.original_path = original_path
                     compression_results.compressed_path = compressed_path
@@ -157,23 +155,23 @@ class MCALIC_Magli(icompression.LosslessCodec, icompression.NearLosslessCodec, i
                 compression_results.original_path = original_path
                 return compression_results
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info):
         s = f"{original_path} {compressed_path} " \
             f"{original_file_info['component_count']} {original_file_info['height']} {original_file_info['width']} " \
             f"{8 * original_file_info['bytes_per_sample']} {self.param_dict['max_error']} {self.param_dict['data_format']}"
         return s
 
-    def decompress(self, compressed_path, reconstructed_path, original_file_info=None):
+    def decompress(self, compressed_path: str, reconstructed_path: str, original_file_info=None):
         if original_file_info["width"] <= self.max_dimension_size and original_file_info[
             "height"] <= self.max_dimension_size:
             return self.decompress_one(compressed_path=compressed_path,
                                        reconstructed_path=reconstructed_path,
                                        original_file_info=original_file_info)
         else:
-            tl_reader = tarlite.TarliteReader(tarlite_path=compressed_path)
+            tl_reader = enb.compression.TarliteReader(tarlite_path=compressed_path)
             img = np.zeros(
                 (original_file_info["width"], original_file_info["height"], original_file_info["component_count"]),
-                dtype=isets.iproperties_row_to_numpy_dtype(image_properties_row=original_file_info))
+                dtype=enb.datasets.iproperties_row_to_numpy_dtype(image_properties_row=original_file_info))
             total_decompression_time = 0
             with tempfile.TemporaryDirectory(dir=options.base_tmp_dir) as tmp_dir:
                 tl_reader.extract_all(output_dir_path=tmp_dir)
@@ -204,8 +202,8 @@ class MCALIC_Magli(icompression.LosslessCodec, icompression.NearLosslessCodec, i
                         dr = self.decompress_one(compressed_path=small_compressed_path, reconstructed_path=small_path,
                                                  original_file_info=small_file_info)
                         total_decompression_time += dr.decompression_time_seconds
-                        small_array = isets.load_array_bsq(file_or_path=small_path,
-                                                           image_properties_row=small_file_info)
+                        small_array = enb.datasets.load_array_bsq(file_or_path=small_path,
+                                                                  image_properties_row=small_file_info)
                         img[x * (original_file_info["width"] // self.split_width_count):
                             (((x + 1) * (original_file_info[
                                              "width"] // self.split_width_count)) if x < self.split_width_count - 1 else
@@ -215,14 +213,14 @@ class MCALIC_Magli(icompression.LosslessCodec, icompression.NearLosslessCodec, i
                                          "height"] // self.split_height_count)) if y < self.split_height_count - 1 else
                          original_file_info["height"]),
                         :] = small_array
-                isets.dump_array_bsq(array=img, file_or_path=reconstructed_path)
+                enb.datasets.dump_array_bsq(array=img, file_or_path=reconstructed_path)
 
             decompression_results = self.decompression_results_from_paths(
                 compressed_path=compressed_path, reconstructed_path=reconstructed_path)
             decompression_results.decompression_time_seconds = total_decompression_time
             return decompression_results
 
-    def decompress_one(self, compressed_path, reconstructed_path, original_file_info=None):
+    def decompress_one(self, compressed_path: str, reconstructed_path: str, original_file_info=None):
         total_decompression_time = 0
         with tempfile.NamedTemporaryFile(
                 dir=options.base_tmp_dir,
@@ -230,7 +228,7 @@ class MCALIC_Magli(icompression.LosslessCodec, icompression.NearLosslessCodec, i
                 suffix=".raw") as bil_le_file:
             offset = 0
             if original_file_info["signed"]:
-                reader = tarlite.TarliteReader(compressed_path)
+                reader = enb.compression.TarliteReader(compressed_path)
                 with tempfile.TemporaryDirectory(dir=options.base_tmp_dir) as tmp_extract_dir:
                     reader.extract_all(tmp_extract_dir)
 
@@ -242,7 +240,7 @@ class MCALIC_Magli(icompression.LosslessCodec, icompression.NearLosslessCodec, i
                                         f"Input=[{invocation}].\n"
                                         f"Output=[{output}]")
 
-                    with open(glob.glob(os.path.join(tmp_extract_dir, "*.txt"))[0]) as si_file:
+                    with open(glob.glob(os.path.join(tmp_extract_dir, "*.txt"))[0], encoding="utf-8") as si_file:
                         offset = int(si_file.read())
                         assert offset >= 0
 
@@ -258,7 +256,7 @@ class MCALIC_Magli(icompression.LosslessCodec, icompression.NearLosslessCodec, i
                                                  original_file_info=original_file_info)
                 total_decompression_time += dr.decompression_time_seconds
 
-            original_dtype = isets.iproperties_row_to_numpy_dtype(image_properties_row=original_file_info)
+            original_dtype = enb.datasets.iproperties_row_to_numpy_dtype(image_properties_row=original_file_info)
 
             img = np.fromfile(bil_le_file.name, dtype=original_dtype.replace(">", "<").replace("i", "u")).reshape(
                 original_file_info["height"], original_file_info["component_count"], original_file_info["width"])
@@ -286,7 +284,7 @@ class MCALIC_Magli(icompression.LosslessCodec, icompression.NearLosslessCodec, i
         decompression_results.decompression_time_seconds = total_decompression_time
         return decompression_results
 
-    def decompress_short_names(self, compressed_path, reconstructed_path, original_file_info):
+    def decompress_short_names(self, compressed_path: str, reconstructed_path: str, original_file_info):
         """Binary seems to have problems with too long file names
         """
         c_path = f"{random.randint(0, 10000000)}.raw"
@@ -305,11 +303,11 @@ class MCALIC_Magli(icompression.LosslessCodec, icompression.NearLosslessCodec, i
                 if os.path.exists(p):
                     os.remove(p)
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         return f"{reconstructed_path} {compressed_path} " \
                f"{original_file_info['component_count']} {original_file_info['height']} {original_file_info['width']} " \
                f"{8*original_file_info['bytes_per_sample']} {self.param_dict['max_error']} {self.param_dict['data_format']}"
 
     @property
-    def label(self):
+    def label(self) -> str:
         return "M-CALIC"

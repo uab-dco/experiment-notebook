@@ -10,19 +10,35 @@ Basic usage:
 Properties are added by decorating functions. Multiple inheritance is possible with classes that decorate
 CLI properties, just make sure to subclass from GlobalOptions.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2021/02/06"
 
+from typing import TYPE_CHECKING
 import os
 import sys
 import argparse
 import itertools
 import inspect
-import shutil
+import difflib
 
 import enb
-from ..misc import split_camel_case, Singleton, get_defining_class_name, remove_argparse_action
+from .._misc import split_camel_case, Singleton, get_defining_class_name, remove_argparse_action
 from .aini import ini
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, ItemsView, Iterator, Mapping
+    from typing import Any, NoReturn, TypeVar
+    F = TypeVar("F", bound=Callable)
+    C = TypeVar("C", bound=type)
+
+
+def _write_stderr(message: str) -> None:
+    """Write a line to the standard error as it is (enb's print would wrap it, and it may not exist yet)."""
+    sys.stderr.write(message + "\n")
+    sys.stderr.flush()
 
 
 class ValidationAction(argparse.Action):
@@ -30,11 +46,11 @@ class ValidationAction(argparse.Action):
     """
 
     @classmethod
-    def assert_valid_value(cls, value):
+    def assert_valid_value(cls, value) -> None:
         raise NotImplementedError()
 
     @classmethod
-    def check_valid_value(cls, value):
+    def check_valid_value(cls, value) -> bool:
         try:
             cls.assert_valid_value(value)
             return True
@@ -45,7 +61,8 @@ class ValidationAction(argparse.Action):
     def modify_value(cls, value):
         return value
 
-    def __call__(self, parser, namespace, value, option_string=None):
+    def __call__(self, parser: argparse.ArgumentParser, namespace: argparse.Namespace, value,
+                 option_string: str | None = None) -> None:
         try:
             value = self.modify_value(value=value)
             self.assert_valid_value(value)
@@ -54,39 +71,13 @@ class ValidationAction(argparse.Action):
             print()
             print(f"PARAMETER ERROR [{option_string}]: {repr(ex)} WITH VALUE [{value}]")
             raise ex
-            parser.exit()
         setattr(namespace, self.dest, value)
-
-
-class ValidationTemplateNameAction(ValidationAction):
-    """Validate that a name for a template is propper
-    """
-
-    @classmethod
-    def assert_valid_value(cls, value):
-        assert value, f"Cannot name template {value}"
-
-
-class ListAddOptionsAction(ValidationAction):
-    @classmethod
-    def assert_valid_value(cls, value):
-        print(cls._subparsers_template)
-        assert True, ""
 
 
 class PathAction(ValidationAction):
     @classmethod
-    def modify_value(cls, value):
+    def modify_value(cls, value: str) -> str:
         return os.path.abspath(os.path.realpath(os.path.expanduser(value)))
-
-
-class ReadableFileAction(PathAction):
-    """Validate that an argument is an existing file.
-    """
-
-    @classmethod
-    def assert_valid_value(cls, value):
-        return os.path.isfile(value) and os.access(value, os.R_OK)
 
 
 class ExistingDirAction(PathAction):
@@ -94,7 +85,7 @@ class ExistingDirAction(PathAction):
     """
 
     @classmethod
-    def assert_valid_value(cls, target_dir):
+    def assert_valid_value(cls, target_dir: str) -> None:
         """Assert that target_dir is a readable dir
         """
         assert os.path.isdir(target_dir), f"{target_dir} should be an existing directory"
@@ -106,7 +97,7 @@ class ReadableDirAction(ExistingDirAction):
     """
 
     @classmethod
-    def assert_valid_value(cls, target_dir):
+    def assert_valid_value(cls, target_dir: str) -> None:
         """Assert that target_dir is a readable dir
         """
         super().assert_valid_value(target_dir)
@@ -119,11 +110,22 @@ class WritableDirAction(ExistingDirAction):
     """
 
     @classmethod
-    def assert_valid_value(cls, target_dir):
+    def assert_valid_value(cls, target_dir: str) -> None:
         """Assert that target_dir is a readable dir
         """
         super().assert_valid_value(target_dir)
         assert os.access(target_dir, os.W_OK), f"Cannot write into directory {target_dir}"
+
+
+def _assert_creable_dir(target_dir: str) -> None:
+    """Raise ValueError if the missing directory target_dir cannot be created, without creating anything:
+    the closest of its parents that exists must be a directory where new entries can be made.
+    """
+    path = os.path.join(os.getcwd(), target_dir)
+    while not os.path.exists(path) and path != os.path.dirname(path):
+        path = os.path.dirname(path)
+    if not (os.path.isdir(path) and os.access(path, os.W_OK | os.X_OK)):
+        raise ValueError(f"{target_dir} is not a directory and cannot be created")
 
 
 class WritableOrCreableDirAction(ExistingDirAction):
@@ -132,7 +134,7 @@ class WritableOrCreableDirAction(ExistingDirAction):
     """
 
     @classmethod
-    def assert_valid_value(cls, target_dir):
+    def assert_valid_value(cls, target_dir: str) -> None:
         """Assert that target_dir is a writable dir, or its parent exists
         and is writable.
         """
@@ -143,19 +145,12 @@ class WritableOrCreableDirAction(ExistingDirAction):
                 if not os.path.isdir(target_dir):
                     raise ValueError(f"{target_dir} exists but is not a directory")
             else:
-                try:
-                    try:
-                        os.makedirs(target_dir)
-                    except FileExistsError:
-                        pass
-                    shutil.rmtree(target_dir, ignore_errors=True)
-                except PermissionError:
-                    raise ValueError(f"{target_dir} is not a directory and cannot be created")
+                _assert_creable_dir(target_dir)
 
 
 class ReadableOrCreableDirAction(ExistingDirAction):
     @classmethod
-    def assert_valid_value(cls, target_dir):
+    def assert_valid_value(cls, target_dir: str) -> None:
         """Assert that target_dir is a readable dir, or its parent exists
         and is writable.
         """
@@ -166,14 +161,7 @@ class ReadableOrCreableDirAction(ExistingDirAction):
                 if not os.path.isdir(target_dir):
                     raise ValueError(f"{target_dir} exists but is not a directory")
             else:
-                try:
-                    try:
-                        os.makedirs(target_dir)
-                    except FileExistsError:
-                        pass
-                    shutil.rmtree(target_dir, ignore_errors=True)
-                except PermissionError:
-                    raise ValueError(f"{target_dir} is not a directory and cannot be created")
+                _assert_creable_dir(target_dir)
 
 
 class PositiveFloatAction(ValidationAction):
@@ -181,17 +169,8 @@ class PositiveFloatAction(ValidationAction):
     """
 
     @classmethod
-    def assert_valid_value(cls, value):
+    def assert_valid_value(cls, value: float | str) -> None:
         assert float(value) > 0
-
-
-class NonnegativeFloatAction(ValidationAction):
-    """Check that a numerical value is greater or equal than zero.
-    """
-
-    @classmethod
-    def assert_valid_value(cls, value):
-        assert float(value) >= 0
 
 
 class PositiveIntegerAction(PositiveFloatAction):
@@ -199,7 +178,7 @@ class PositiveIntegerAction(PositiveFloatAction):
     """
 
     @classmethod
-    def assert_valid_value(cls, value):
+    def assert_valid_value(cls, value: float | str) -> None:
         assert float(value) == int(value)
         super().assert_valid_value(value)
 
@@ -241,11 +220,14 @@ class SingletonCLI(metaclass=Singleton):
         description="A number of options can be set via the command line interface, then "
                     "accessed via enb.config.options.property_name. All of them are optional, "
                     "and may be interpreted differently by enb core modules and client code.",
-        add_help=os.path.basename(sys.argv[0]) not in ["__main__.py", "enb"])
+        add_help=not enb.is_enb_cli,
+        # No abbreviations: scripts using enb have their own arguments, and `--plot` of a script must not be
+        # taken as an abbreviation of enb's `--plot_dir`
+        allow_abbrev=False)
     # Set to True after initialization
     _custom_attribute_handler_active = False
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initializer guaranteed to be called once thanks to the Singleton metaclass.
         """
         # The _parsed_properties is the live dictionary of stored properties
@@ -256,25 +238,95 @@ class SingletonCLI(metaclass=Singleton):
         try:
             original_option_string_actions = list(self._argparser._option_string_actions)
 
-            known_args, unknown_args = self._argparser.parse_known_args()
+            # Precedence: command line > ini files > default in the code. To tell what has been given in the command
+            # line, every option starts as None in the namespace: argparse then does not apply the defaults, and
+            # (e.g., for the count options) the ini value is replaced instead of added to.
+            actions = [action for action in self._argparser._actions if action.dest in self._alias_to_name]
+            namespace = argparse.Namespace(**{action.dest: None for action in actions})
+            known_args, unknown_args = self._argparser.parse_known_args(namespace=namespace)
 
-            for k, v in known_args.__dict__.items():
-                self._name_to_property[self._alias_to_name[k]] = v
+            self._cli_given = set()
+            for action in actions:
+                name = self._alias_to_name[action.dest]
+                value = getattr(known_args, action.dest)
+                if value is None:
+                    value = self._default_value(action, name)
+                else:
+                    self._cli_given.add(name)
+                self._name_to_property[name] = value
 
             # The setter values are activated only for python-source modifications
             self._custom_attribute_handler_active = True
 
             # Report unrecognized arguments only for the main process
-            if os.path.basename(sys.argv[0]) != self.worker_script_name \
-                    and not enb.is_enb_cli \
-                    and self._name_to_property["verbose"]:
-                for arg in unknown_args:
-                    print(f"Warning: unrecognized parameter {repr(arg)}")
+            if os.path.basename(sys.argv[0]) != self.worker_script_name:
+                self._report_unrecognized(unknown_args)
         finally:
             self._argparser._option_string_actions = original_option_string_actions
 
+    def _default_value(self, action: argparse.Action, name: str):
+        """The default value of an option, as the command line parser would have obtained it: the strings of the
+        .ini files go through the type of the argument. Errors are reported naming the .ini file and the key.
+        """
+        value = action.default
+        if isinstance(value, str) and action.type is not None:
+            try:
+                value = action.type(value)
+            except (argparse.ArgumentTypeError, TypeError, ValueError) as ex:
+                self._exit_with_invalid_value(name, action.default, ex)
+        if value is not None and action.choices is not None and value not in action.choices:
+            self._exit_with_invalid_value(
+                name, value, f"it must be one of {', '.join(str(c) for c in action.choices)}")
+        return value
+
+    def _exit_with_invalid_value(self, name: str, value: object, ex: Exception | str) -> NoReturn:
+        """Exit with a one-line message (no usage and no traceback) that names the option, its value and where
+        the value comes from (the command line or an .ini file).
+        """
+        if name in getattr(self, "_cli_given", ()):
+            origin = "the command line"
+        else:
+            path = ini.source_of(name)
+            origin = f"the .ini file {path}" if path else "the default value defined in the code"
+        message = str(ex) or type(ex).__name__
+        _write_stderr(f"enb: invalid value {value!r} for option {name!r} in {origin}: {message}")
+        sys.exit(2)
+
+    def _report_unrecognized(self, unknown_args: list[str]) -> None:
+        """Warn about the arguments that enb did not recognize: always if they look like a typo of an enb option
+        (the script may also have its own arguments, which are left alone), and with -v for the rest.
+        """
+        if enb.is_enb_cli:
+            # The arguments of the `enb` command are those of its subcommands
+            return
+        long_names = sorted(string.lstrip("-") for string in self._argparser._option_string_actions
+                            if string.startswith("--"))
+        for arg in unknown_args:
+            if not arg.startswith("-"):
+                continue
+            name = arg.lstrip("-").split("=")[0]
+            suggestion = difflib.get_close_matches(name, long_names, n=1, cutoff=0.8) if len(name) >= 4 else []
+            if suggestion:
+                _write_stderr(f"Warning: unrecognized parameter {arg!r}. Did you mean '--{suggestion[0]}'? "
+                              f"(If it is an argument of your own script, ignore this message.)")
+            elif self._name_to_property.get("verbose"):
+                print(f"Warning: unrecognized parameter {repr(arg)}")
+
+    def run_setters(self) -> None:
+        """Run the setter function of every option that is not None, which validates and normalizes its value.
+        This is done once, at the end of the import of enb. An invalid value stops the execution with a short message
+        that names the option, its value and where it comes from (the command line or an .ini file).
+        """
+        for name, value in list(self._name_to_property.items()):
+            if value is None:
+                continue
+            try:
+                self.__setattr__(name, value)
+            except Exception as ex:  # pylint: disable=broad-except
+                self._exit_with_invalid_value(name, value, ex)
+
     @classmethod
-    def assert_setter_signature(cls, f):
+    def assert_setter_signature(cls, f: Callable) -> None:
         """Assert that f has a valid setter signature, or raise a SyntaxError.
         """
         if not callable(f):
@@ -287,7 +339,8 @@ class SingletonCLI(metaclass=Singleton):
                               f"Please see the {cls.property} decorator for more information.")
 
     @classmethod
-    def property(cls, *aliases, group_name=None, group_description=None, **kwargs):
+    def property(cls, *aliases: str, group_name: str | None = None, group_description: str | None = None,
+                 **kwargs) -> Callable[[F], F]:
         """Decorator for (optional) properties that can be automatically parsed
         using argparse, and also programmatically (the setter is
         created by default when the getter is defined).
@@ -352,7 +405,7 @@ class SingletonCLI(metaclass=Singleton):
             closure_group_description = group_description
             closure_cls = cls
 
-            def __call__(self, decorated_method):
+            def __call__(self, decorated_method: F) -> F:
                 try:
                     kwargs["default"] = ini.get_key("enb.config.options", decorated_method.__name__) \
                         if default is None else default
@@ -383,16 +436,20 @@ class SingletonCLI(metaclass=Singleton):
                     if self.closure_group_description is not None:
                         if self.closure_cls._current_group_name is None:
                             self.closure_cls._current_group_name = self.closure_group_description
+                        elif arg_group.description is None:
+                            arg_group.description = self.closure_group_description
                         else:
-                            assert self.closure_cls == self.closure_group_description, \
-                                (self.closure_cls, self.closure_group_description)
+                            assert arg_group.description == self.closure_group_description, \
+                                (arg_group.description, self.closure_group_description)
 
                 except KeyError:
                     # New group case, set empty name for now
                     self.closure_cls._name_to_group[self.closure_cls._current_group_name] = \
                         self.closure_cls._argparser.add_argument_group(
                             self.closure_cls._current_group_name,
-                            description=self.closure_cls._current_group_description)
+                            description=self.closure_group_description
+                            if self.closure_group_description is not None
+                            else self.closure_cls._current_group_description)
                     arg_group = self.closure_cls._name_to_group[self.closure_cls._current_group_name]
 
                 # Handle alias management
@@ -431,7 +488,7 @@ class SingletonCLI(metaclass=Singleton):
 
         return PropertySetterWrapper()
 
-    def update(self, other, trigger_events=False):
+    def update(self, other: Mapping[str, Any], trigger_events: bool = False) -> None:
         """Update self with other, using None value items from other's `items()` method.
 
         :param other: dict-like object with key-value pairs to be used to update self.
@@ -448,13 +505,13 @@ class SingletonCLI(metaclass=Singleton):
                 if v is not None:
                     self._name_to_property[k] = v
 
-    def print_help(self):
+    def print_help(self) -> None:
         return self._argparser.print_help()
 
-    def items(self):
+    def items(self) -> ItemsView[str, Any]:
         return self._name_to_property.items()
 
-    def __getattribute__(self, item):
+    def __getattribute__(self, item: str) -> Any:
         """After initialization, attributes are handled as properties.
         """
         if object.__getattribute__(self, "_custom_attribute_handler_active") is False:
@@ -468,7 +525,7 @@ class SingletonCLI(metaclass=Singleton):
             except KeyError:
                 return object.__getattribute__(self, item)
 
-    def __setattr__(self, key, value):
+    def __setattr__(self, key: str, value: Any) -> None:
         """After initialization, attributes are handled as properties.
         """
         if not object.__getattribute__(self, "_custom_attribute_handler_active"):
@@ -485,21 +542,26 @@ class SingletonCLI(metaclass=Singleton):
                 name_to_property[name] = r if r is not None else value
             except KeyError:
                 # Setting an entirely new property
+                if not key.startswith("_"):
+                    suggestion = difflib.get_close_matches(key, list(name_to_property), n=1, cutoff=0.8)
+                    if suggestion:
+                        _write_stderr(f"Warning: options.{key} is a new attribute, not an enb option. "
+                                      f"Did you mean {suggestion[0]!r}?")
                 alias_to_name[key] = key
                 name_to_property[key] = value
                 name_to_setter[key] = lambda a, b: b
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[str]:
         return self._name_to_property.__iter__()
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"Options({str(self._name_to_property)})"
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"Options({repr(self._name_to_property)})"
 
 
-def property_class(base_option_cls: SingletonCLI):
+def property_class(base_option_cls: type[SingletonCLI]) -> Callable[[C], C]:
     """Decorator for classes solely intended to define new properties to base_option_cls.
 
     Decorated classes can still make use of @base_option_cls.property normally. Properties defined like that
@@ -511,7 +573,7 @@ def property_class(base_option_cls: SingletonCLI):
       definition of this class
     """
 
-    def property_assigner_wrapper(decorated_cls):
+    def property_assigner_wrapper(decorated_cls: C) -> C:
         # Process all defined methods and update base_option_cls' parsers and setters as necessary.
         for method_name, method in decorated_cls.__dict__.items():
             # Silently ignore any method not intended to be a property
@@ -523,7 +585,7 @@ def property_class(base_option_cls: SingletonCLI):
             try:
                 base_option_cls.assert_setter_signature(method)
             except SyntaxError as ex:
-                raise SyntaxError(f"Class {decorated_cls} decorated with {enb.singleton_cli.property_class} "
+                raise SyntaxError(f"Class {decorated_cls} decorated with @{property_class.__name__} "
                                   f"contains method {repr(method.__name__)} with invalid signature. All methods "
                                   f"should either be valid property setters with (self, value) arguments "
                                   f"or have a name beginning with '__'.") from ex

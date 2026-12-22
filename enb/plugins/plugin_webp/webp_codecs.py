@@ -8,13 +8,12 @@ import os
 import tempfile
 
 import enb
-from enb import icompression
 from enb.config import options
-from enb.compression.png import raw_path_to_png, png_to_raw
+from enb.datasets import raw_path_to_png, png_to_raw
 
 
-class WebP(enb.icompression.WrapperCodec):
-    def __init__(self, quality=75):
+class WebP(enb.compression.WrapperCodec):
+    def __init__(self, quality=75) -> None:
         assert 0 <= quality <= 100, "Quality must be between 0 and 100"
         super().__init__(
             compressor_path=os.path.join(os.path.dirname(__file__), "cwebp"),
@@ -31,7 +30,7 @@ class WebP(enb.icompression.WrapperCodec):
                              compressed_path=compressed_path,
                              original_file_info=original_file_info)
 
-    def decompress(self, compressed_path, reconstructed_path, original_file_info=None):
+    def decompress(self, compressed_path: str, reconstructed_path: str, original_file_info=None):
         with tempfile.NamedTemporaryFile(dir=options.base_tmp_dir) as png_path:            
             super().decompress(compressed_path=compressed_path,
                                reconstructed_path=png_path.name,
@@ -40,10 +39,10 @@ class WebP(enb.icompression.WrapperCodec):
                        output_path=reconstructed_path,
                        adjust_output_path=False)
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         return (f"-q {self.param_dict['quality']} "
                 f"{original_path} "
                 f"-o {compressed_path}")
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         return f"{compressed_path} -o {reconstructed_path}"

@@ -28,11 +28,11 @@ from pyraf import iraf
 
 
 def fits_to_csv(
-        fits_path, csv_path,
+        fits_path: str, csv_path: str,
         extension=0, fwhm=3.5, sigma=6, threshold=8.0,
         min_value=3_000_000, max_value=50_000_000,
         annulus=10.0, dannulus=10.0, aperture=4.0,
-        sigma_phot=0.0):
+        sigma_phot=0.0) -> None:
     """Apply IRAF to the raw file in `raw_path` and store a CSV file into `csv_path`.
     """
     if os.path.exists(csv_path):
@@ -97,7 +97,7 @@ def fits_to_csv(
         iraf.txdump(filtered_phot_file.name,
                     fields="XC,YC,MAG,MERR", expr="yes", header="no", parameters="yes",
                     Stdout=csv_path)
-        with open(csv_path, "r+") as output_file:
+        with open(csv_path, "r+", encoding="utf-8") as output_file:
             rows = output_file.read().replace("  ", ",")
             output_file.seek(0)
             output_file.truncate(0)

@@ -48,8 +48,6 @@ is initialized for each of those process, with the catch that ray does **not** p
 Therefore, different enb.config.option values would be present in the parent script and the ray workers.
 To mitigate this problem, an `options` parameter is defined and passed to many these functions,
 e.g., with `f.remote(options=ray.put(enb.config.options))` if f is your `@enb.parallel.parallel`-decorated function.
-The `@enb.config.propagates_options` decorator provides a slightly cleaner way of automating
-this mitigation.
 
 ## enb.config.ini file-based configuration
 
@@ -64,8 +62,10 @@ the values in `enb.config.options` will be given by the first of these options:
    The last set value is used.
 2. Parameters `-*` and `-**` passed directly to the invoked script.
 3. Default CLI parameters specified in any `*.ini` files in the same folder as the invoked script
-   (this can be empty).
+   (this can be empty), and in the files given with `--ini` or listed in `extra_ini_paths`.
 4. Default CLI parameters specified in any `*.ini` files in enb's configuration file (e.g., `~/.config/enb/enb.ini`).
+5. The values that enb computes from the location of the script (e.g., `output/<script>`), which are also used when
+   an `.ini` file sets the option to None.
 
 From there on, many enb functions adhere to the following principle:
 
@@ -73,21 +73,34 @@ From there on, many enb functions adhere to the following principle:
 2. If a parameter with default value None is set to None or not specified,
    its value is set based on the properties in `enb.config.options`.
 """
+
+from __future__ import annotations
+
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2021/08/01"
+
+import os
+import sys
 
 # enb.config.ini : file-based config management
 from .aini import ini
 # enb.config.options : CLI-based config management, defaulting to enb.config.ini
-from .aoptions import propagates_options, get_options, set_options
+from .aoptions import set_options
 
 options = aoptions.Options()
 assert options is aoptions.Options(), "Singleton not working"
 
+# Ini keys of the options section that are not options (typos) are reported once, only by the main process
+if os.path.basename(sys.argv[0]) != options.worker_script_name:
+    ini.warn_unknown_option_keys(options._alias_to_name)
+    ini.warn_old_section_names()
 
-def report_configuration():
+
+def report_configuration() -> str:
     """Return a string describing the current configuration status.
     """
+    from enb._console.log import logger  # pylint: disable=import-outside-toplevel  (enb._console.log imports this module)
+
     return "\n".join((
         "Combined ini file configurations:",
         repr(ini),
@@ -96,5 +109,5 @@ def report_configuration():
         "\n".join((f"{k} = {v}" for k, v in options.items())),
         "",
         "Logging status:",
-        log.report_level_status()
+        logger.report_level_status()
     ))

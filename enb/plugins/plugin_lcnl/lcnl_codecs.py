@@ -11,16 +11,16 @@ import shutil
 import sortedcontainers
 import math
 
-from enb.atable import get_canonical_path
-from enb import icompression
+from enb.tables import get_canonical_path
+import enb
 from enb.config import options
 
 
-class CCSDS_LDC(icompression.LosslessCodec, icompression.WrapperCodec):
+class CCSDS_LDC(enb.compression.LosslessCodec, enb.compression.WrapperCodec):
     default_large_J = 64
 
-    def __init__(self, bin_dir=None, large_J=None, r=None, restricted_code_options_flag=None,
-                 output_header_dir=None):
+    def __init__(self, bin_dir: str = None, large_J=None, r=None, restricted_code_options_flag=None,
+                 output_header_dir=None) -> None:
         """
         :param bin_dir: path to the directory that contains the
           ldc_encoder, ldc_decoder and ldc_header_tool binaries. If it is None,
@@ -54,14 +54,14 @@ class CCSDS_LDC(icompression.LosslessCodec, icompression.WrapperCodec):
         for p in (ldc_encoder_path, ldc_decoder_path, ldc_header_tool_path):
             assert os.path.isfile(p), f"Binary {p} does not exist"
             assert os.access(p, os.EX_OK), f"Binary {p} is not executable"
-        icompression.WrapperCodec.__init__(
+        enb.compression.WrapperCodec.__init__(
             self, compressor_path=ldc_encoder_path,
             decompressor_path=ldc_decoder_path, param_dict=param_dict)
         self.ldc_header_tool_path = ldc_header_tool_path
         self.output_header_dir = output_header_dir
 
     @property
-    def label(self):
+    def label(self) -> str:
         return f"CCSDS 121.0-B-3 J{self.param_dict['large_j']}"
 
     def compress(self, original_path: str, compressed_path: str, original_file_info=None):
@@ -111,26 +111,26 @@ class CCSDS_LDC(icompression.LosslessCodec, icompression.WrapperCodec):
 
             return cr
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         return f"{original_file_info['_header_path']} " \
                f"{file_info_to_format_string(original_file_info)} " \
                f"{original_path} {compressed_path}"
 
-    def decompress(self, compressed_path, reconstructed_path, original_file_info=None):
+    def decompress(self, compressed_path: str, reconstructed_path: str, original_file_info=None):
         super().decompress(compressed_path=compressed_path,
                            reconstructed_path=reconstructed_path,
                            original_file_info=original_file_info)
-        with open(reconstructed_path, "r+") as rf:
+        with open(reconstructed_path, "r+", encoding="utf-8") as rf:
             rf.truncate(original_file_info["samples"]
                         * original_file_info["bytes_per_sample"])
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         return f"{compressed_path} " \
                f"{file_info_to_format_string(original_file_info)} " \
                f"{reconstructed_path}"
 
 
-class CCSDS_LCNL(icompression.NearLosslessCodec, icompression.WrapperCodec):
+class CCSDS_LCNL(enb.compression.NearLosslessCodec, enb.compression.WrapperCodec):
     ENTROPY_SAMPLE_ADAPTIVE, ENTROPY_HYBRID, ENTROPY_BLOCK_ADAPTIVE = range(3)
     default_entropy_codec_type = ENTROPY_HYBRID
 
@@ -149,10 +149,10 @@ class CCSDS_LCNL(icompression.NearLosslessCodec, icompression.WrapperCodec):
     default_r = 4096
     default_large_r = 64
 
-    def __init__(self, bin_dir=None, absolute_error_limit=None, relative_error_limit=None,
+    def __init__(self, bin_dir: str = None, absolute_error_limit=None, relative_error_limit=None,
                  entropy_coder_type=None, sample_encoding_order=None, large_p=None,
                  local_sum_type=None, prediction_mode=None, large_j=None, r=None,
-                 output_header_dir=None):
+                 output_header_dir=None) -> None:
         # Process params
         param_dict = sortedcontainers.SortedDict()
         param_dict["a_vector"] = absolute_error_limit
@@ -173,22 +173,21 @@ class CCSDS_LCNL(icompression.NearLosslessCodec, icompression.WrapperCodec):
             else self.default_sample_encoding_order
         assert sample_encoding_order in (self.SAMPLE_ORDER_BIQ, self.SAMPLE_ORDER_BSQ)
         param_dict["sample_encoding_order"] = sample_encoding_order
-        #
+        
         large_p = large_p if large_p is not None else self.default_large_P
         assert 0 <= large_p <= 15
         param_dict["large_p"] = large_p
-        #
+        
         local_sum_type = local_sum_type if local_sum_type is not None \
             else self.default_local_sum_type
         assert local_sum_type in (self.LOCAL_SUM_WIDE_NEI, self.LOCAL_SUM_NARROW_NEI,
                                   self.LOCAL_SUM_WIDE_COL, self.LOCAL_SUM_NARROW_COL), local_sum_type
-        if local_sum_type != self.default_local_sum_type:
-            param_dict["local_sum_type"] = local_sum_type
-        #
-        prediction_mode = prediction_mode if prediction_mode is not None else self.default_prediction_mode
-        if prediction_mode is not None and prediction_mode != self.default_prediction_mode:
-            assert prediction_mode in (self.PREDICTION_FULL, self.PREDICTION_REDUCED)
-            param_dict["prediction_mode"] = prediction_mode
+        param_dict["local_sum_type"] = local_sum_type
+        
+        prediction_mode = prediction_mode if prediction_mode is not None \
+            else self.default_prediction_mode
+        assert prediction_mode in (self.PREDICTION_FULL, self.PREDICTION_REDUCED), prediction_mode
+        param_dict["prediction_mode"] = prediction_mode
 
         # Set binary paths
         bin_dir = bin_dir if bin_dir is not None else options.external_bin_base_dir
@@ -202,12 +201,12 @@ class CCSDS_LCNL(icompression.NearLosslessCodec, icompression.WrapperCodec):
             assert os.access(p, os.EX_OK), f"Binary file {p} is not executable"
 
         # Complete initialization
-        icompression.WrapperCodec.__init__(
+        enb.compression.WrapperCodec.__init__(
             self, compressor_path=lcnl_encoder_path, decompressor_path=lcnl_decoder_path,
             param_dict=param_dict)
         self.output_header_dir = output_header_dir
 
-    def get_image_params(self, original_path, original_file_info):
+    def get_image_params(self, original_path: str, original_file_info):
         """Get the dictionary of parameters to use in the -x k=v options of lcnl_header_tool.
         """
         if self.param_dict['a_vector'] is None and self.param_dict['r_vector'] is None:
@@ -286,12 +285,12 @@ class CCSDS_LCNL(icompression.NearLosslessCodec, icompression.WrapperCodec):
 
             return cr
 
-    def get_compression_params(self, original_path, compressed_path, original_file_info):
+    def get_compression_params(self, original_path: str, compressed_path: str, original_file_info) -> str:
         return f"{original_file_info['_header_path']} " \
             + f"{file_info_to_format_string(original_file_info)} " \
             + f"{original_path} {compressed_path}"
 
-    def get_decompression_params(self, compressed_path, reconstructed_path, original_file_info):
+    def get_decompression_params(self, compressed_path: str, reconstructed_path: str, original_file_info) -> str:
         return f"{compressed_path} {file_info_to_format_string(original_file_info)} {reconstructed_path}"
 
     @property
@@ -333,18 +332,18 @@ class CCSDS_LCNL_GreenBook(CCSDS_LCNL):
     default_gamma_0 = 1
 
     def __init__(self,
-                 bin_dir=None,
+                 bin_dir: str = None,
                  absolute_error_limit=None,
                  relative_error_limit=None,
                  entropy_coder_type=None,
-                 output_header_dir=None):
+                 output_header_dir=None) -> None:
         super().__init__(bin_dir=bin_dir,
                          absolute_error_limit=absolute_error_limit,
                          relative_error_limit=relative_error_limit,
                          entropy_coder_type=entropy_coder_type,
                          output_header_dir=output_header_dir)
 
-    def get_image_params(self, original_path, original_file_info):
+    def get_image_params(self, original_path: str, original_file_info):
         image_params = super().get_image_params(
             original_path=original_path, original_file_info=original_file_info)
         # Add default params if not already present
@@ -404,7 +403,7 @@ class CCSDS_LCNL_GreenBook(CCSDS_LCNL):
 
 
 class CCSDS_LCNL_AdjustedGreenBook(CCSDS_LCNL_GreenBook):
-    def get_image_params(self, original_path, original_file_info):
+    def get_image_params(self, original_path: str, original_file_info):
         if any(name in original_path.lower() for name in ("/modis/", "/spot5/", "/hyperion/", "/iasi/")):
             return CCSDS_LCNL.get_image_params(self, original_path=original_path, original_file_info=original_file_info)
         else:

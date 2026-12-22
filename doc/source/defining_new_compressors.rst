@@ -1,4 +1,4 @@
-.. Defining new codecs (using icompression.py)
+.. Defining new codecs (using enb.compression)
 
 .. include:: ./tag_definition.rst
 
@@ -8,20 +8,20 @@ Defining new codecs
 This page provides some detail on how to add new image compressors (codecs) to your experiments.
 
 In general, to add new custom codecs to your lossless (or lossy) compression experiments,
-you just need to add new instances of :class:`enb.icompression.AbstractCodec` subclasses.
-Notwithstanding, several helper classes have been added to :mod:`enb.icompression` to speed up
+you just need to add new instances of :class:`enb.compression.AbstractCodec` subclasses.
+Notwithstanding, several helper classes have been added to :mod:`enb.compression` to speed up
 the creation of new codecs
 
 Lossless codecs
 ---------------
 Lossless codecs are expected to be able to reconstruct a mathematically identical representation the original data.
 
-You can define new Lossless codecs by subclassing the :class:`enb.icompression.LosslessCodec` class, like in the
+You can define new Lossless codecs by subclassing the :class:`enb.compression.LosslessCodec` class, like in the
 following example:
 
 .. code-block:: python
 
-  class LZ77Huffman(icompression.LosslessCodec):
+  class LZ77Huffman(enb.compression.LosslessCodec):
     MIN_COMPRESSION_LEVEL = 1
     MAX_COMPRESSION_LEVEL = 9
     DEFAULT_COMPRESSION_LEVEL = 5
@@ -49,15 +49,15 @@ following example:
 
 
 Further working examples are readily available in the
-`plugin_zip <https://github.com/miguelinux314/experiment-notebook/blob/master/enb/plugins/plugin_zip/zip_codecs.py>`_
+`plugin_zip <https://github.com/uab-dco/experiment-notebook/blob/master/enb/plugins/plugin_zip/zip_codecs.py>`_
 plugin.
 
 
 Lossy and near lossless codecs
 ---------------------------------
 
-Lossy and near-lossless codecs can be defined by subclassing :class:`enb.icompression.LossyCodec` and
-:class:`enb.icompression.NearLosslessCodec`, respectively.
+Lossy and near-lossless codecs can be defined by subclassing :class:`enb.compression.LossyCodec` and
+:class:`enb.compression.NearLosslessCodec`, respectively.
 
 As in the previous example, the `compress(self, original_path, compressed_path, original_file_info)`
 and `decompress(self, compressed_path, reconstructed_path, original_file_info=None)` functions
@@ -68,13 +68,13 @@ Executable wrapper codecs
 
 Very often, compressors are implemented as an external tools, and compression and decompression
 consists in running those executables. To minimize the amount of lines of code (and bugs) that
-you need to type, the :class:`enb.icompression.WrapperCodec` is provided.
+you need to type, the :class:`enb.compression.WrapperCodec` is provided.
 
 This class is better explained with an example:
 
 .. code-block:: python
 
-  class TrivialCpWrapper(icompression.WrapperCodec, icompression.LosslessCodec):
+  class TrivialCpWrapper(enb.compression.WrapperCodec, enb.compression.LosslessCodec):
     """Trivial codec wrapper for /bin/cp.
     """
 
@@ -118,9 +118,9 @@ To create your plugin and share it with the community,
       if `my_module.py` is one of the modules you want to make available .
 
     - Add a __plugin__.py file such as the one in
-      `plugin_zip's __plugin__.py <https://github.com/miguelinux314/experiment-notebook/blob/master/enb/plugins/plugin_zip/__plugin__.py>`_,
+      `plugin_zip's __plugin__.py <https://github.com/uab-dco/experiment-notebook/blob/master/enb/plugins/plugin_zip/__plugin__.py>`_,
       updating all needed fields. This contains basic metainformation for |enb| to be able to dynamically
       find and install your plugin.
 
-    - Send a pull request to the `dev` `branch <https://github.com/miguelinux314/experiment-notebook/tree/dev>`_
+    - Send a pull request to the `dev` `branch <https://github.com/uab-dco/experiment-notebook/tree/dev>`_
       or get in touch with the maintainers so that it can be reviewed an published.

@@ -3,7 +3,93 @@
 Installation
 ============
 
+.. rubric:: In one minute (works most of the time)
+
+.. code-block:: bash
+
+   python3 -m venv .venv && source .venv/bin/activate    # Windows: .venv\Scripts\activate
+   pip install enb
+   enb install --list                                      # the codecs and templates you can add
+
+Needs Python 3.10 or newer. If something goes wrong, or you need a container engine or a compiler, read on.
+
 This page provides help on how to install `enb` in a single computer.
+
+.. tip:: `enb` is agent-friendly (plain Python, declarative experiments, deterministic persistence, ``enb check``).
+   To let an AI agent set up and run your experiments, give it the skill file described in :doc:`agents`
+   (``enb install agent-skill .``).
+
+Before you install: your working environment
+--------------------------------------------
+
+* **Python 3.10 or newer**, with ``pip``. Check it with ``python3 --version``.
+* **A virtual environment per project** keeps `enb` and its dependencies apart from the system's Python:
+  ``python3 -m venv .venv`` and then ``source .venv/bin/activate`` (Windows: ``.venv\\Scripts\\activate``).
+* **A container engine** (podman or docker), only to run stages with ``enb run``: it builds the container that
+  runs your project in a reproducible environment. Plain ``python my_script.py`` does not need it.
+* **LaTeX and pandoc**, only to build the reports and slides of ``enb report`` on the machine; without them, those
+  documents are built in a shared container (podman or docker), see :doc:`reports`.
+* **A compiler** (``make``, ``cmake``, ``gcc``), only for the plugins that build third-party codecs.
+* **Platforms.** Linux is the supported platform. On macOS and Windows the core works, see :ref:`platforms`.
+
+.. _platforms:
+
+Platforms: what works where
+---------------------------
+
+**Linux** is where enb is developed and where everything works.
+
+**macOS and Windows** support the core: tables and experiments run in parallel, their persistence, the plots and LaTeX
+tables of the analyzers, CSV export, and new projects (``enb init``) with their stages run by ``python``. The tests of
+that core (``test/test_platform.py`` and ``test/test_core.py``) run on the three systems on GitHub Actions
+(``.github/workflows/tests.yml``). The rest of the test battery runs there too, but on macOS and Windows its failures
+are only reported.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 16 25 25
+
+   * - Feature
+     - Linux
+     - macOS
+     - Windows
+   * - Tables, experiments, persistence, plots, CSV
+     - yes
+     - yes
+     - yes
+   * - Time and memory of external codecs
+     - yes (GNU ``time``)
+     - yes (``gtime`` if installed, else built in)
+     - yes (built in; the memory is the committed one)
+   * - Holding rows back so that they fit in the RAM
+     - yes
+     - approximate (no shared-memory or cgroup accounting)
+     - approximate
+   * - PDF reports and slides
+     - yes
+     - with LaTeX installed, or a container engine
+     - with LaTeX installed, or a container engine
+   * - ``enb run`` (stages in a container)
+     - yes
+     - not tested
+     - not tested
+   * - Plugins that compile third-party codecs
+     - yes
+     - some, with a compiler (not tested)
+     - not supported
+   * - Clusters (``--ssh_csv``, ray)
+     - yes
+     - not tested
+     - not supported
+
+Terminals whose fonts have few characters (the Linux console, the old Windows console) get a plainer drawing of the
+same boxes: ``enb`` detects them, and the environment variable ``ENB_GLYPHS`` says it where it cannot (``full``,
+``basic`` or ``ascii``; e.g., ``ENB_GLYPHS=basic`` in ``tmux`` on the Linux console).
+
+In your scripts, keep what runs the experiment under ``if __name__ == "__main__":``: Windows starts the processes of the
+pool by importing the script again, and each of them takes a few seconds to start. For the same reason, what a script
+changes at run time in the classes and variables of its modules (a class attribute set after the import, a ``mock.patch``)
+is not seen by those processes on Windows; the options of ``enb`` are, as they are sent with each row.
 
 Instructions are provided for:
 
@@ -58,18 +144,8 @@ Additional information on plugins specific for image compression is provided in 
 Cluster installation
 ^^^^^^^^^^^^^^^^^^^^
 
-If you would like multi-computer parallelization, please install the `ray` python library as well
-as the `ssh` (server and client), `sshfs` and `vde2` (for the `dpipe` command) packages.
-
-On Debian, Ubuntu and derivatives this can be achieved by:
-
-.. code-block:: bash
-
-    pip install ray[default]
-    sudo apt install openssh-client openssh-server sshfs vde2
-
-The `enb` library will show a warning and proceed locally if any of these tools are not available.
-Please see :doc:`cluster_setup` for full information on how to set up a cluster.
+Running on several computers is done with ``enb run --ssh_csv`` (see :doc:`cluster_setup`): the requirements of each
+computer, and what to do when one of them is missing, are listed there.
 
 
 Windows and MacOS
@@ -101,7 +177,7 @@ It is recommended to install the system versions of the following packages:
 
 .. code-block:: bash
 
-   sudo apt install python3-{matplotlib,scipy,numpy,pandas}
+   sudo apt install python3-{matplotlib,scipy,numpy,pandas,pyarrow}
 
 And then configure a virtual environment with the `--system-site-packages` flag, e.g.,
 
@@ -133,14 +209,14 @@ To get the latest version of enb, you can clone `enb` with
 
 .. code-block:: bash
 
-    git clone https://github.com/miguelinux314/experiment-notebook.git
+    git clone https://github.com/uab-dco/experiment-notebook.git
     cd experiment-notebook.git
 
 You can access the development version with
 
 .. code-block:: bash
 
-    git clone https://github.com/miguelinux314/experiment-notebook.git
+    git clone https://github.com/uab-dco/experiment-notebook.git
     cd experiment-notebook.git
     git checkout dev
 
@@ -148,14 +224,14 @@ You can access the development version with
 
     .. code-block:: bash
 
-    git clone --depth=1 -b dev https://github.com/miguelinux314/experiment-notebook.git
+    	git clone --depth=1 -b dev https://github.com/uab-dco/experiment-notebook.git
 
 You can install a symbolic link to your local copy of the code (for whichever
 branch is checked out) with
 
 .. code-block:: bash
 
-    git clone https://github.com/miguelinux314/experiment-notebook.git
+    git clone https://github.com/uab-dco/experiment-notebook.git
     cd experiment-notebook.git
     pip install -e .
 
@@ -165,7 +241,7 @@ To update your repository, simply go into your `experiment-notebook.git` folder 
 
     git pull
 
-Feel free to `submit pull_requests <https://github.com/miguelinux314/experiment-notebook/pulls>`_
+Feel free to `submit pull_requests <https://github.com/uab-dco/experiment-notebook/pulls>`_
 for your desired contributions.
 
 .. warning::

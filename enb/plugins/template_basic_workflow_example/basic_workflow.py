@@ -1,71 +1,47 @@
 #!/usr/bin/env python3
-"""Example showing the basic workflow of the ``enb`` library in a simple ATable subclass.
+"""Example showing the basic workflow of the ``enb`` library in a simple Table subclass.
+
+The page basic_workflow.rst of the documentation shows this file.
 """
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2020/09/13"
 
-import os
-import glob
-import shutil
-import enb.atable
-import enb.aanalysis
+import enb
 
+# 1. Dataset: the input files
+# Each sample is the text of a Wikipedia article: all the files below the folder.
+data = enb.Dataset("data/wiki")
 
-class WikiTable(enb.atable.ATable):
+# 2. Tasks: what is applied to each file
+# None: this table has no parameters to compare, each file is one row.
+
+# 3. Experiment: every task on every file, plus (optionally) columns of our own
+# A plain table: one row per file, and one column per method.
+class WikiTable(enb.Table):
     # Methods that start with column_ are automatically recognized as such.
     # They just need to return the intended value.
-    def column_line_count(self, file_path, row):
+    def column_line_count(self, file_path: str, row):
         with open(file_path, encoding="utf-8", mode="r") as input_file:
             return sum(1 for line in input_file)
 
     # More information about a column can be provided
-    # Several column names and/or enb.atable.ColumnProperties instances
+    # Several column names and/or enb.tables.ColumnProperties instances
     # can also be passed as *args to the decorator to define multiple columns
-    @enb.atable.column_function(
-        enb.atable.ColumnProperties(name="word_count", label="Word count", plot_min=0),
+    @enb.tables.column_function(
+        enb.tables.ColumnProperties(name="word_count", label="Word count", plot_min=0),
         "status")
-    def set_word_count(self, file_path, row):
+    def set_word_count(self, file_path: str, row) -> None:
         with open(file_path, mode="r", encoding="utf-8") as input_file:
             contents = input_file.read()
             row["word_count"] = len(contents.split())
             row["status"] = "dead" if "death_place" in contents.lower() else "alive"
 
 
-def main():
-    # Step 1: get a list of all data samples
-    sample_paths = glob.glob("./data/wiki/*.txt")
+table = WikiTable(dataset=data)
 
-    # Step 2: run experiment to gather data
-    table = WikiTable() # csv_support_path="persistence_basic_workflow.csv")
-    result_df = table.get_df(target_indices=sample_paths)
-
-    # Show part of the returned table for the documentation.
-    print(result_df[["index", "line_count"]])
-
-
-    # Step 3: plot results
-    #   Distribution of line counts
-    analysis_df = enb.aanalysis.ScalarNumericAnalyzer().get_df(
-        full_df=result_df,
-        target_columns=["line_count"])
-    os.makedirs("analysis", exist_ok=True)
-    analysis_df.to_csv("analysis/line_count_analysis.csv")
-
-    #   Distribution of word count grouped by status
-    analysis_df = enb.aanalysis.ScalarNumericAnalyzer().get_df(
-        full_df=result_df,
-        target_columns=["word_count"],
-        group_by="status",
-        show_global=False)
-    os.makedirs("analysis", exist_ok=True)
-    analysis_df.to_csv("analysis/word_count_analysis.csv")
-
-    #   Scatter plot: line count vs word count
-    enb.aanalysis.TwoNumericAnalyzer().get_df(
-        full_df=result_df,
-        target_columns=[("line_count", "word_count")],
-        column_to_properties=table.column_to_properties)
-
-
-if __name__ == '__main__':
-    main()
+# 4. Plots: declared, and drawn when the stage ends
+# Each plot is written, with the table behind it, under output/<name of this script>/.
+analysis = enb.Analysis(table)
+analysis.plot(enb.analysis.Histogram("line_count"))
+analysis.plot(enb.analysis.Histogram("word_count", group_by="status", show_global=False))
+analysis.plot(enb.analysis.Scatter("line_count", "word_count"))

@@ -6,10 +6,10 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Configuring enb in a cluster of computers &mdash; Experiment Notebook (enb) MIT License documentation</title>
+  <title>Running on several computers: enb run --ssh_csv &mdash; Experiment Notebook (enb) MIT License documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=2847780d" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=e59714d7" />
-      <link rel="stylesheet" type="text/css" href="_static/css/enb-rtd.css?v=4047c182" />
+      <link rel="stylesheet" type="text/css" href="_static/css/enb-rtd.css?v=fafc90fd" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
@@ -17,10 +17,12 @@
       <script src="_static/documentation_options.js?v=5d056567"></script>
       <script src="_static/doctools.js?v=9bcbadda"></script>
       <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
+      <script src="_static/js/enb-carousel.js?v=5c408142"></script>
+      <script src="_static/js/enb-gallery.js?v=807caa4b"></script>
     <script src="_static/js/theme.js"></script>
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
-    <link rel="next" title="API" href="api.html" />
+    <link rel="next" title="Native code (C, C++, Rust) in your experiments" href="native_code.html" />
     <link rel="prev" title="The enb command-line tools" href="command_line_interface.html" /> 
 </head>
 
@@ -44,29 +46,265 @@
   </form>
 </div>
         </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
-              <p class="caption" role="heading"><span class="caption-text">Documentation contents:</span></p>
-<ul class="current">
-<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="basic_workflow.html">Basic workflow: <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a></li>
-<li class="toctree-l1"><a class="reference internal" href="experiments.html">Experiments = data + tasks</a></li>
-<li class="toctree-l1"><a class="reference internal" href="analyzing_data.html">Result analysis and plotting with <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a></li>
-<li class="toctree-l1"><a class="reference internal" href="data_curation.html">Dataset curation and modification</a></li>
+              <p class="caption" role="heading"><span class="caption-text">Getting started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="showcase.html">A complete experiment in a few lines</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#the-whole-script">The whole script</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#dataset">1. Dataset</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#tasks">2. Tasks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#experiment">3. Experiment</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#plots">4. Plots</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#next-steps">Next steps</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="getting_started.html">Getting started: a compression project in five sessions</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-0-set-up-2-minutes">Session 0: set up (2 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-1-a-first-answer-5-minutes">Session 1: a first answer (5 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-2-your-data-in-groups-5-minutes">Session 2: your data, in groups (5 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-3-your-own-measurements-and-parameter-sweeps-10-minutes">Session 3: your own measurements and parameter sweeps (10 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-4-figures-for-the-paper-10-minutes">Session 4: figures for the paper (10 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-5-a-project-that-others-can-rerun-10-minutes">Session 5: a project that others can rerun (10 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#where-to-go-next">Where to go next</a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Manual</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="walkthrough.html">Manual: concept by concept</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="installation.html">Installation</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#before-you-install-your-working-environment">Before you install: your working environment</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#platforms-what-works-where">Platforms: what works where</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#linux">Linux</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#windows-and-macos">Windows and MacOS</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#raspberry-pi">Raspberry Pi</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#sources-and-development-version">Sources and development version</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="basic_workflow.html">Basic workflow: <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#the-whole-script">The whole script</a></li>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#dataset-the-text-articles">1. Dataset: the text articles</a></li>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#tasks-none-each-file-is-one-row">2. Tasks: none, each file is one row</a></li>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#experiment-the-table-and-its-columns">3. Experiment: the table and its columns</a></li>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#plots-histograms-and-a-scatter-plot">4. Plots: histograms and a scatter plot</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="running_stages.html">Running experiments in stages: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> and <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">clean</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#why-stages">Why stages</a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#project-layout">Project layout</a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#enb-run"><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#enb-touch"><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">touch</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#enb-clean"><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">clean</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#installing-plugins-and-dependencies-in-their-own-stage">Installing plugins and dependencies in their own stage</a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#without-the-container">Without the container</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="experiments.html">Experiments = data + tasks</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#the-whole-port-script">The whole port script</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#dataset-the-ip-files">1. Dataset: the IP files</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#tasks-the-ports-to-check">2. Tasks: the ports to check</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#experiment-whether-each-port-is-open">3. Experiment: whether each port is open</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#plots-the-share-of-open-ports">4. Plots: the share of open ports</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#saving-results-chunks-and-save-period">Saving results: chunks and <cite>save_period</cite></a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#speed-sharing-the-table-between-rows-reuse-row-context">Speed: sharing the table between rows (<cite>reuse_row_context</cite>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#preventing-out-of-memory-events-memory-limit-and-min-ram-scale">Preventing out-of-memory events (<cite>memory_limit</cite> and <cite>min_ram_scale</cite>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#memory-of-the-nodes-of-a-cluster">Memory of the nodes of a cluster</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#freeing-the-disk-space-used-by-enb-run-enb-clean">Freeing the disk space used by <cite>enb run</cite> (<cite>enb clean</cite>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#live-progress-and-reports">Live progress and reports</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#what-s-next">What’s next?</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#live-fields-of-a-table">Live fields of a table</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="analyzing_data.html">Result analysis and plotting with <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#the-whole-gallery-script">The whole gallery script</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#dataset-the-csv-files">1. Dataset: the CSV files</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#tasks-none-the-data-are-measured-elsewhere">2. Tasks: none, the data are measured elsewhere</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#experiment-the-columns-that-the-plots-need">3. Experiment: the columns that the plots need</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#plots-declared-and-drawn-when-the-script-ends">4. Plots: declared, and drawn when the script ends</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#one-numeric-column">One numeric column</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#plotting-many-figures-at-once">Plotting many figures at once</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#two-numeric-columns">Two numeric columns</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#columns-with-dictionaries">Columns with dictionaries</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#analysis-of-numeric-data-in-an-x-y-2d-space">Analysis of numeric data in an x-y (2D) space</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#joint-numeric-analysis-double-categorical-grouping">Joint numeric analysis (double categorical grouping)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#grouping-by-a-column-s-value">Grouping by a column’s value</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#grouping-by-task-families">Grouping by task families</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#lines-with-target-values">Lines with target values</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#spread-bars-minimum-maximum-and-quantiles">Spread bars: minimum, maximum and quantiles</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#markers-for-some-groups-lines-for-others">Markers for some groups, lines for others</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#combining-groups">Combining groups</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#making-baseline-comparisons">Making baseline comparisons</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#what-each-plot-accepts">What each plot accepts</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#one-figure-several-plots-labels-fits-and-file-names">One figure, several plots; labels, fits and file names</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#facets-a-grid-of-panels">Facets: a grid of panels</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#statistics-in-which-every-group-weighs-the-same">Statistics in which every group weighs the same</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#splits-a-tail-with-its-own-scale">Splits: a tail with its own scale</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#groups-defined-by-several-columns">Groups defined by several columns</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#more-kinds-of-plots">More kinds of plots</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#customizing-plot-appearance">Customizing plot appearance</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="agents.html">Using <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code> with an AI agent</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#layout-of-an-agent-friendly-project">Layout of an agent-friendly project</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#writing-an-experiment-declaratively">Writing an experiment declaratively</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#many-tasks-in-one-run">Many tasks in one run</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#persistence-and-resuming">Persistence and resuming</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#commands-for-the-workflow">Commands for the workflow</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#resource-limits">Resource limits</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#reading-the-progress-box">Reading the progress box</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#common-mistakes">Common mistakes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#not-covered-yet">Not covered yet</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#more">More</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="reports.html">Reports and slides: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span></code></a><ul>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#your-own-reports">Your own reports</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#choosing-plots-by-reference">Choosing plots by reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#kits-start-from-a-styled-template">Kits: start from a styled template</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#your-own-kits-your-institution-s-or-group-s-templates">Your own kits: your institution’s or group’s templates</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#a-latex-report-you-can-move-overleaf">A LaTeX report you can move (Overleaf)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#where-latex-and-pandoc-run">Where LaTeX and pandoc run</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#limitations">Limitations</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#reports-in-enb-run">Reports in <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code></a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Image processing and compression</span></p>
+<ul>
 <li class="toctree-l1"><a class="reference internal" href="image_compression.html">Image compression and manipulation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="command_line_interface.html">The <cite>enb</cite> command-line tools</a></li>
-<li class="toctree-l1 current"><a class="current reference internal" href="#">Configuring <cite>enb</cite> in a cluster of computers</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="#first-installation">First installation</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#running-distributed-experiments">Running distributed experiments</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="#cluster-configuration-file">Cluster configuration file</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#distributed-script-execution">Distributed script execution</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#example-project-montecarlo-pi">Example project: Montecarlo pi</a></li>
+<li class="toctree-l1"><a class="reference internal" href="lossless_compression_example.html">Lossless Compression Experiment</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#lossless-compression-template-installation">Lossless compression template installation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#the-whole-lossless-script">The whole lossless script</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#dataset-the-images">1. Dataset: the images</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#tasks-the-codecs">2. Tasks: the codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#experiment-rate-times-and-a-column-of-our-own">3. Experiment: rate, times and a column of our own</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#plots-what-is-compared">4. Plots: what is compared</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#saving-the-compressed-and-or-reconstructed-files">Saving the compressed and/or reconstructed files</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="#accessing-files">Accessing files</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#ray-port-testing">Ray port testing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="lossy_compression_example.html">Lossy Compression Experiment</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#lossy-compression-template-installation">Lossy compression template installation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#the-whole-lossy-script">The whole lossy script</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#dataset-the-sample-images">1. Dataset: the sample images</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#tasks-families-of-codecs">2. Tasks: families of codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#experiment-rate-and-distortion">3. Experiment: rate and distortion</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#plots-one-line-per-family">4. Plots: one line per family</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#saving-the-files-of-a-lossy-experiment">Saving the files of a lossy experiment</a></li>
 </ul>
 </li>
-<li class="toctree-l1"><a class="reference internal" href="api.html">API</a></li>
-<li class="toctree-l1"><a class="reference internal" href="thanks.html">Thanks</a></li>
+<li class="toctree-l1"><a class="reference internal" href="image_compression_plugins.html">Using existing image compression codecs</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html#installation-via-enb-install">Installation via enb install</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html#installation-via-enb-plugins-install">Installation via <code class="xref py py-meth docutils literal notranslate"><span class="pre">enb.plugins.install()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html#codec-availability">Codec availability</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="defining_new_compressors.html">Defining new codecs</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#lossless-codecs">Lossless codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#lossy-and-near-lossless-codecs">Lossy and near lossless codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#executable-wrapper-codecs">Executable wrapper codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#packing-your-codec-as-a-plugin">Packing your codec as a plugin</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="image_manipulation.html">Image manipulation</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#raw-format">Raw format</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#read-raw-images-enb-datasets-load-array-bsq">Read raw images: enb.datasets.load_array_bsq</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#images-are-numpy-arrays">Images are numpy arrays</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#saving-images-to-disk-enb-datasets-dump-array-bsq">Saving images to disk: enb.datasets.dump_array_bsq</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#appendix-function-interfaces">Appendix: function interfaces</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="image_manipulation.html#enb.datasets.load_array_bsq"><code class="docutils literal notranslate"><span class="pre">load_array_bsq()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="image_manipulation.html#enb.datasets.dump_array_bsq"><code class="docutils literal notranslate"><span class="pre">dump_array_bsq()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="data_curation.html">Dataset curation and modification</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="data_curation.html#structure-and-symbolic-links-in-the-datasets-folder">Structure and symbolic links in the <cite>./datasets</cite> folder</a></li>
+<li class="toctree-l2"><a class="reference internal" href="data_curation.html#the-fileversiontable-class">The <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.datasets.FileVersionTable</span></code> class</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#dataset-the-files-to-version">1. Dataset: the files to version</a></li>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#tasks-none-one-transformation">2. Tasks: none, one transformation</a></li>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#experiment-the-versioning-table">3. Experiment: the versioning table</a></li>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#plots-the-versioned-files">4. Plots: the versioned files</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="data_curation.html#predefined-classes">Predefined classes</a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Reference</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="command_line_interface.html">The <cite>enb</cite> command-line tools</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="command_line_interface.html#the-enb-program">The <cite>enb</cite> program</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="command_line_interface.html#commands-for-projects">Commands for projects</a></li>
+<li class="toctree-l3"><a class="reference internal" href="command_line_interface.html#listing-available-plugins-and-templates">Listing available plugins and templates</a></li>
+<li class="toctree-l3"><a class="reference internal" href="command_line_interface.html#plugin-and-template-installation">Plugin and template installation</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="command_line_interface.html#cli-with-scripts-using-enb">CLI with scripts using <cite>enb</cite></a></li>
+</ul>
+</li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Running on several computers: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span> <span class="pre">--ssh_csv</span></code></a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#what-it-gives-you">What it gives you</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#requirements">Requirements</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#the-cluster-csv">The cluster CSV</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#running">Running</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#what-happens">What happens</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#memory-of-the-nodes">Memory of the nodes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#missing-nodes">Missing nodes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#failed-rows">Failed rows</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#failures-and-stopping">Failures and stopping</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#the-project-in-the-nodes">The project in the nodes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#building-the-image-in-the-node">Building the image in the node</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#data-in-the-nodes">Data in the nodes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#firewall">Firewall</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#troubleshooting">Troubleshooting</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#moving-from-the-former-mechanism">Moving from the former mechanism</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="native_code.html">Native code (C, C++, Rust) in your experiments</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#what-is-in-the-template">What is in the template</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#using-the-library-from-enb">Using the library from enb</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#binding-technique-ctypes">Binding technique: ctypes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#rules-that-keep-it-safe">Rules that keep it safe</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#what-to-expect-from-the-speed">What to expect from the speed</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#c-instead-of-c">C++ instead of C</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#rust-pyo3-and-maturin">Rust, PyO3 and maturin</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="api.html">API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api.html#api-highlights">API highlights</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#full-api">Full API</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="api/modules.html">enb</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="whats_new.html">What changed in <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code> 2.0</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#the-new-way-of-writing-experiments">The new way of writing experiments</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#layout-of-a-project">Layout of a project</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#reports-and-slides">Reports and slides</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#modules-and-class-names-breaking">Modules and class names (breaking)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#renamed">Renamed</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#removed">Removed</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#changed-behavior">Changed behavior</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#new-templates">New templates</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="authorship.html">Authorship</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="authorship.html#author-and-maintainer">Author and maintainer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="authorship.html#external-contributors">External contributors</a></li>
+<li class="toctree-l2"><a class="reference internal" href="authorship.html#plugins-and-third-party-software">Plugins and third-party software</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="thanks.html">Thanks</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="thanks.html#core-libraries">Core libraries</a></li>
+<li class="toctree-l2"><a class="reference internal" href="thanks.html#plugin-libraries">Plugin libraries</a></li>
+<li class="toctree-l2"><a class="reference internal" href="thanks.html#icons-media">Icons &amp; Media</a></li>
+<li class="toctree-l2"><a class="reference internal" href="thanks.html#contributors">Contributors</a></li>
+</ul>
+</li>
 </ul>
 
         </div>
@@ -83,10 +321,10 @@
           <div role="navigation" aria-label="Page navigation">
   <ul class="wy-breadcrumbs">
       <li><a href="index.html" class="icon icon-home"></a> &raquo;</li>
-      <li>Configuring <cite>enb</cite> in a cluster of computers</li>
+      <li>Running on several computers: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span> <span class="pre">--ssh_csv</span></code></li>
       <li class="wy-breadcrumbs-aside">
               <!-- User defined GitHub URL -->
-              <a href="https://github.com/miguelinux314/experiment-notebook" class="fa fa-github"> enb on GitHub</a>
+              <a href="https://github.com/uab-dco/experiment-notebook" class="fa fa-github"> enb on GitHub</a>
       </li>
   </ul>
   <hr/>
@@ -94,326 +332,451 @@
           <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
            <div itemprop="articleBody">
              
-  <section id="configuring-enb-in-a-cluster-of-computers">
-<h1>Configuring <cite>enb</cite> in a cluster of computers<a class="headerlink" href="#configuring-enb-in-a-cluster-of-computers" title="Link to this heading"></a></h1>
-<p>Thanks to the <cite>ray</cite> library, your code using <cite>enb</cite> can easily scale from one to multiple computers.</p>
-<p>This cluster employs <cite>ray</cite>, <cite>ssh</cite> and <cite>sshfs</cite>, and does not require docker, k8s, AWS or anything similar.
-You will most easily set up all these tools on linux.</p>
-<p>Multi-computer processing is only supported in <cite>enb</cite> in platforms where <cite>ray</cite> is available and working,
-to the best of our knowledge only Linux and MacOS. This feature is known not to work on Windows and
-disabled by default on that platform.</p>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>Using parallelization with <cite>ray</cite> with a one-computer cluster (the computer invoking your experiment script)
-is recommended when you have many dataset elements and/or tasks, which involve little processing per row.</p>
-</div>
-<section id="first-installation">
-<h2>First installation<a class="headerlink" href="#first-installation" title="Link to this heading"></a></h2>
-<p>In each computer of the cluster, you will need to do the following (once).</p>
-<blockquote>
-<div><ol class="arabic">
-<li><p><strong>Python version</strong></p>
-<p>Install the same version of Python, 3.6 or newer. The revision number after 3.x is not important,
-e.g., 3.9.8 should be compatible with 3.9.9.</p>
-</li>
-<li><p><strong>Install enb</strong>
-See <a class="reference internal" href="installation.html"><span class="doc">Installation</span></a> for instructions on how to install <cite>enb</cite> in a single computer.
-In a nutshell:</p>
-<blockquote>
-<div><div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pip<span class="w"> </span>install<span class="w"> </span>enb
+  <section id="running-on-several-computers-enb-run-ssh-csv">
+<span id="cluster-setup"></span><h1>Running on several computers: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span> <span class="pre">--ssh_csv</span></code><a class="headerlink" href="#running-on-several-computers-enb-run-ssh-csv" title="Link to this heading"></a></h1>
+<p>The stages of a project (see <a class="reference internal" href="running_stages.html"><span class="doc">Running experiments in stages: enb run and enb clean</span></a>) can run on a group of computers instead of one. You list the
+computers in a small CSV file and add <code class="docutils literal notranslate"><span class="pre">--ssh_csv</span></code> to <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code>; <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> does the rest through <code class="docutils literal notranslate"><span class="pre">ssh</span></code>, with <code class="docutils literal notranslate"><span class="pre">ray</span></code>
+inside the same container image on every computer. A cluster works <strong>only</strong> through <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code>.</p>
+<section id="what-it-gives-you">
+<h2>What it gives you<a class="headerlink" href="#what-it-gives-you" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p><strong>The same stages, on more computers.</strong> The computer where you type <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> is the <em>head</em>: it runs the stage
+and decides what is computed where. The other computers (the <em>nodes</em>) join the head while the stage runs, and
+are removed when it ends.</p></li>
+<li><p><strong>Computers can come and go.</strong> A node that is off at the start, is rebooted or loses the connection is joined again
+while the stage runs (see <a class="reference internal" href="#missing-nodes">Missing nodes</a>), and the rows it was computing are computed again.</p></li>
+<li><p><strong>Little manual setup of the nodes</strong>: <code class="docutils literal notranslate"><span class="pre">ssh</span></code>, a container engine and <code class="docutils literal notranslate"><span class="pre">sshfs</span></code>. <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> has each node build the container
+image (or sends it, see <a class="reference internal" href="#building-the-image-in-the-node">Building the image in the node</a>), mounts the project folder and starts everything.
+The Python and the libraries of the nodes do not matter.</p></li>
+<li><p><strong>There is only one project folder</strong>, that of the head: the nodes mount it. Results are stored there as they would
+be after a run on one computer, and running again resumes it.</p></li>
+<li><p><strong>You see every computer.</strong> From <code class="docutils literal notranslate"><span class="pre">-v</span></code> the progress box has one line per computer, the
+head and each node, with its jobs, CPU, RAM, swap and disk, and the rows it computed (see <a class="reference internal" href="experiments.html"><span class="doc">Experiments = data + tasks</span></a>).</p></li>
+</ul>
+</section>
+<section id="requirements">
+<h2>Requirements<a class="headerlink" href="#requirements" title="Link to this heading"></a></h2>
+<p>In the head (the computer where you run <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code>):</p>
+<ul class="simple">
+<li><p>Linux or MacOS (<code class="docutils literal notranslate"><span class="pre">ray</span></code> is not supported on Windows), and what <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> needs anyway: podman (rootless is enough)
+or docker.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ssh</span></code> and the sftp server of openssh (package <code class="docutils literal notranslate"><span class="pre">openssh-sftp-server</span></code>).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ray</span></code> listed in the <code class="docutils literal notranslate"><span class="pre">dependencies.txt</span></code> of the project, so that it is in the container image (<a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> warns that
+<code class="docutils literal notranslate"><span class="pre">ray</span></code> cannot be found otherwise).</p></li>
+</ul>
+<p>In each node:</p>
+<ul class="simple">
+<li><p>A Linux computer you can reach with <code class="docutils literal notranslate"><span class="pre">ssh</span> <span class="pre">&lt;address&gt;</span></code> <strong>without any interaction</strong>, from the head. <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> calls
+ssh with <code class="docutils literal notranslate"><span class="pre">BatchMode=yes</span></code> and passes only the address: the host name, port, user and key are what your
+<code class="docutils literal notranslate"><span class="pre">~/.ssh/config</span></code> says for that address (use a <code class="docutils literal notranslate"><span class="pre">Host</span></code> alias). If your key has a passphrase, unlock it (or your ssh
+agent) before running; <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> never unlocks anything.</p></li>
+<li><p>podman (rootless is enough) or docker. By default <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> uses the podman of the node and, if it has none, its docker;
+the <code class="docutils literal notranslate"><span class="pre">engine</span></code> column selects another.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">sshfs</span></code> (package <code class="docutils literal notranslate"><span class="pre">sshfs</span></code>), to mount the project of the head. With docker, also <code class="docutils literal notranslate"><span class="pre">user_allow_other</span></code> in
+<code class="docutils literal notranslate"><span class="pre">/etc/fuse.conf</span></code> (the docker daemon has to read the mount).</p></li>
+<li><p>The data that the project links to outside its folder, if the node needs it (see <a class="reference internal" href="#data-in-the-nodes">Data in the nodes</a>).</p></li>
+<li><p>The ray ports open between the head and the node, in both directions (see <a class="reference internal" href="#firewall">Firewall</a>).</p></li>
+</ul>
+<p>The nodes do <strong>not</strong> need <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a>, Python or a copy of the project: they run the same image as the head, and <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a>
+mounts the project folder of the head, read and write, with <code class="docutils literal notranslate"><span class="pre">sshfs</span></code> in <code class="docutils literal notranslate"><span class="pre">~/.config/enb/mounts/&lt;project</span> <span class="pre">path&gt;/</span></code> of
+the node, which the container sees as <code class="docutils literal notranslate"><span class="pre">/work</span></code>, as in the head. The head starts that connection, so the node does not
+need to be able to <code class="docutils literal notranslate"><span class="pre">ssh</span></code> to the head. If the node does not have the image (or has another version of it), it builds
+it itself (see <a class="reference internal" href="#building-the-image-in-the-node">Building the image in the node</a>). With <code class="docutils literal notranslate"><span class="pre">send</span></code> in the <code class="docutils literal notranslate"><span class="pre">image_source</span></code> column, <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> sends it instead
+with <code class="docutils literal notranslate"><span class="pre">&lt;engine&gt;</span> <span class="pre">save</span> <span class="pre">|</span> <span class="pre">ssh</span> <span class="pre">&lt;address&gt;</span> <span class="pre">&lt;engine&gt;</span> <span class="pre">load</span></code>; the image it replaces is removed. If the <code class="docutils literal notranslate"><span class="pre">image</span></code> column names
+an image, that image of the node is used instead and nothing is built nor sent.</p>
+</section>
+<section id="the-cluster-csv">
+<h2>The cluster CSV<a class="headerlink" href="#the-cluster-csv" title="Link to this heading"></a></h2>
+<p>The file has <strong>one row per computer, the head included</strong>, and the <strong>same file can be used in every computer</strong>, so
+that you can start the run from any of them. Lines starting with <code class="docutils literal notranslate"><span class="pre">#</span></code> are comments. The columns are:</p>
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 18.0%" />
+<col style="width: 82.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Column</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">address</span></code></p></td>
+<td><p>Required. What <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> passes to <code class="docutils literal notranslate"><span class="pre">ssh</span></code> to reach the node (typically a <code class="docutils literal notranslate"><span class="pre">Host</span></code> alias of <code class="docutils literal notranslate"><span class="pre">~/.ssh/config</span></code>). It
+may not start with <code class="docutils literal notranslate"><span class="pre">-</span></code> nor contain spaces. It is not used for the head, but every row needs a value: use
+any name that helps you, as it also labels the node in the progress box.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">node_ip</span></code></p></td>
+<td><p>Required. The IP address at which the other computers reach this one (for instance, that of an IP tunnel).
+It has to be an IP address, not a host name, and it cannot repeat. <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> does not look at network interfaces
+or routes: use the address that works.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">cpu_limit</span></code></p></td>
+<td><p>Optional. How many CPUs ray may use in the node. Empty: all of them. For the head it is used unless the option
+<code class="docutils literal notranslate"><span class="pre">--ray_head_cpus</span></code> is given (which also allows <code class="docutils literal notranslate"><span class="pre">0</span></code>: the head only coordinates and the nodes compute).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">datasets</span></code></p></td>
+<td><p>Optional. Which dataset entries the node may run: a regular expression searched (not anchored) in the path of
+each entry relative to the base dataset folder, with alternatives joined with <code class="docutils literal notranslate"><span class="pre">|</span></code>
+(e.g. <code class="docutils literal notranslate"><span class="pre">mhdc|aviris_moffett</span></code>). Or cohorts of the <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> datasets of the script (see <a class="reference internal" href="basic_workflow.html"><span class="doc">Basic workflow: enb.tables.Table</span></a>),
+as <code class="docutils literal notranslate"><span class="pre">cohort:scenes</span></code> or <code class="docutils literal notranslate"><span class="pre">cohort:scenes|masks</span></code>: the node runs the files of those cohorts. A regular expression can start with a name and an equal sign (<code class="docutils literal notranslate"><span class="pre">lowres=^raw/low</span></code>): the boxes show that name, never the expression. Empty or <code class="docutils literal notranslate"><span class="pre">*</span></code>:
+every entry. Put the cell between double quotes if the
+expression has commas. The head always runs every entry, so its <code class="docutils literal notranslate"><span class="pre">datasets</span></code> is ignored (and the file can be
+the same everywhere). With filters, at most 8 remote nodes are supported. An invalid expression stops
+<code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> at startup.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">image</span></code></p></td>
+<td><p>Optional. The name of an image that already exists in the node, to be used there instead of the project image
+(which then is not sent).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">engine</span></code></p></td>
+<td><p>Optional. <code class="docutils literal notranslate"><span class="pre">podman</span></code> or <code class="docutils literal notranslate"><span class="pre">docker</span></code>, the container engine of the node. Empty: the podman of the node, or its
+docker if it has no podman.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">image_source</span></code></p></td>
+<td><p>Optional. How the node gets the project image. <code class="docutils literal notranslate"><span class="pre">build</span></code> or empty: the node builds it (see <a class="reference internal" href="#building-the-image-in-the-node">Building the image
+in the node</a>). <code class="docutils literal notranslate"><span class="pre">send</span></code>: the head sends its own. With <code class="docutils literal notranslate"><span class="pre">image</span></code>, nothing is built nor sent, and <code class="docutils literal notranslate"><span class="pre">build</span></code> cannot
+be written.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">memory_limit</span></code></p></td>
+<td><p>Optional. The memory that the rows may use in that computer (the head too), as a percentage or fraction of its RAM
+(<code class="docutils literal notranslate"><span class="pre">85%</span></code>, <code class="docutils literal notranslate"><span class="pre">0.85</span></code>). Over 100% lets it use its swap; <code class="docutils literal notranslate"><span class="pre">0</span></code> or <code class="docutils literal notranslate"><span class="pre">off</span></code>: no limit. It is the same as a <code class="docutils literal notranslate"><span class="pre">ram_floor</span></code> of
+1 minus it (do not give both). Empty: what the options say. See <span class="xref std std-ref">ram_floor</span>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ram_floor</span></code></p></td>
+<td><p>Optional. The fraction of the RAM of that computer (the head too) that is kept free: at least 0 and less than
+1, e.g. <code class="docutils literal notranslate"><span class="pre">0.15</span></code>. One more row only starts there while that much stays available, also if <code class="docutils literal notranslate"><span class="pre">memory_limit</span></code> is 0
+(see <span class="xref std std-ref">ram_floor</span>). Empty: what the options say. An invalid value stops <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> at startup.</p></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Which row is the head?</strong> The one whose <code class="docutils literal notranslate"><span class="pre">node_ip</span></code> is an address of one of the network interfaces of the computer that
+runs <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code>. If no row matches, or more than one, <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> stops and says so. The head advertises its
+<code class="docutils literal notranslate"><span class="pre">node_ip</span></code> to the nodes. The file needs at least one more row than the head.</p>
+<p>A complete example, for three computers (replace the names and addresses by yours):</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span># One row per computer, the head included. The same file in every computer.
+address,node_ip,cpu_limit,datasets,image,engine,ram_floor
+node1,10.0.0.1,8,,,,0.2
+node2,10.0.0.2,16,"mhdc|aviris",,podman,
+node3,10.0.0.3,,,,docker,0.1
 </pre></div>
 </div>
-</div></blockquote>
-<p>Instructions for installing cluster-specific packages is shown below.</p>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>If your code or the plugins you install require additional runtime dependencies,
-these will need to be installed manually in all nodes in the cluster.</p>
-</div>
-</li>
-<li><p><strong>Install and configure ray</strong></p>
-<blockquote>
-<div><ul>
-<li><dl>
-<dt><strong>Install or check ray version</strong></dt><dd><p>The <cite>ray</cite> library is needed in all nodes participating in a cluster.
-This library is not installed by default from version 0.4.5 onwards.
-You can install it with:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pip<span class="w"> </span>install<span class="w"> </span>ray<span class="o">[</span>default<span class="o">]</span>
+<p>Run from <code class="docutils literal notranslate"><span class="pre">node1</span></code> (whose address is <code class="docutils literal notranslate"><span class="pre">10.0.0.1</span></code>), the head runs every entry with at most 8 CPUs, <code class="docutils literal notranslate"><span class="pre">node2</span></code> runs only
+the entries whose path matches <code class="docutils literal notranslate"><span class="pre">mhdc</span></code> or <code class="docutils literal notranslate"><span class="pre">aviris</span></code> with 16 CPUs, and <code class="docutils literal notranslate"><span class="pre">node3</span></code> runs everything with all its CPUs and
+docker. <code class="docutils literal notranslate"><span class="pre">node1</span></code> keeps 20% of its RAM free and <code class="docutils literal notranslate"><span class="pre">node3</span></code> 10%. Run from <code class="docutils literal notranslate"><span class="pre">node2</span></code>, the same file makes <code class="docutils literal notranslate"><span class="pre">node2</span></code> the head.</p>
+<p>You can get a template with:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>enb<span class="w"> </span>install<span class="w"> </span>cluster-config<span class="w"> </span>.
 </pre></div>
 </div>
-<p>You may need to verify that the <cite>ray</cite> command is present in your PATH after installing ray.</p>
+<p>which writes <code class="docutils literal notranslate"><span class="pre">enb_cluster.csv</span></code> in the current folder. You can edit the file with a spreadsheet, as long as you keep
+it as CSV.</p>
+</section>
+<section id="running">
+<h2>Running<a class="headerlink" href="#running" title="Link to this heading"></a></h2>
+<p>Pass the file to <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code>, <strong>after the stage selector</strong> (everything after it goes to the scripts of the stages, as
+explained in <a class="reference internal" href="running_stages.html"><span class="doc">Running experiments in stages: enb run and enb clean</span></a>):</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>enb<span class="w"> </span>run<span class="w"> </span><span class="m">1</span><span class="w"> </span>--ssh_csv<span class="w"> </span>cluster.csv<span class="w">          </span><span class="c1"># stage group 1 on the cluster</span>
+enb<span class="w"> </span>run<span class="w"> </span>--dry-run<span class="w"> </span><span class="m">1</span><span class="w"> </span>--ssh_csv<span class="w"> </span>cluster.csv<span class="w">  </span><span class="c1"># only show what would be run</span>
+</pre></div>
+</div>
+<p>Instead of the option you can set <code class="docutils literal notranslate"><span class="pre">ssh_cluster_csv_path</span> <span class="pre">=</span> <span class="pre">cluster.csv</span></code> in the <code class="docutils literal notranslate"><span class="pre">enb.ini</span></code> of the project (the path is
+relative to the project folder), which <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> also reads; <code class="docutils literal notranslate"><span class="pre">ssh_cluster_csv_path</span> <span class="pre">=</span> <span class="pre">None</span></code> (or removing the option)
+runs on one computer again. Beware that an <code class="docutils literal notranslate"><span class="pre">enb.ini</span></code> that names a file that does not exist only prints
+<code class="docutils literal notranslate"><span class="pre">...</span> <span class="pre">is</span> <span class="pre">not</span> <span class="pre">a</span> <span class="pre">valid</span> <span class="pre">file.</span> <span class="pre">Setting</span> <span class="pre">to</span> <span class="pre">None</span> <span class="pre">instead.</span></code> and runs on the head alone. A path given with <code class="docutils literal notranslate"><span class="pre">--ssh_csv</span></code> that
+cannot be read is an error. Other options of <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> are given after the stage as usual (<code class="docutils literal notranslate"><span class="pre">-vv</span></code> for the information
+level, see <a class="reference internal" href="command_line_interface.html"><span class="doc">The enb command-line tools</span></a>).</p>
+<section id="what-happens">
+<h3>What happens<a class="headerlink" href="#what-happens" title="Link to this heading"></a></h3>
+<ol class="arabic simple">
+<li><p>After the image is built, and before the first stage, <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> checks every node: it connects to it, sends the image (if it is
+set to be sent; a node that builds its image is not waited for, see below),
+mounts the project, looks for the data it needs and starts a container that reads the project and reaches the head.
+A node that does not answer (off, unreachable) is left out for the moment and the run starts without it. A node
+that answers but is set up wrong (<code class="docutils literal notranslate"><span class="pre">ssh</span></code> refuses the connection, there is no container engine or <code class="docutils literal notranslate"><span class="pre">sshfs</span></code>, the
+image cannot be sent, the project cannot be mounted, needed data is missing, the head cannot be reached…) <strong>stops
+the run before the first stage</strong>, with a message that tells what is wrong.</p></li>
+<li><p>The stage starts in a container of the head, with host networking, which is the ray head.</p></li>
+<li><p>At the same time, and for every node on its own, <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> has the node build the image if needed (or sends it), mounts the project and, when the
+head accepts connections, starts the same image, with host networking, in a container of the node
+(<code class="docutils literal notranslate"><span class="pre">ray</span> <span class="pre">start</span> <span class="pre">--address</span> <span class="pre">&lt;head</span> <span class="pre">ip&gt;:&lt;ray</span> <span class="pre">port&gt;</span></code>). Before computing rows, the head waits for the nodes that are being
+set up (up to 5 minutes; a node that does not answer is only waited for a few seconds) and shows the nodes and CPUs
+of the cluster with <code class="docutils literal notranslate"><span class="pre">-v</span></code>.</p></li>
+<li><p>While the stage runs, <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> joins again the nodes that are missing (see <a class="reference internal" href="#missing-nodes">Missing nodes</a>).</p></li>
+<li><p>When the stage ends, the containers of the nodes are removed and the project is unmounted. The next stage starts
+them again.</p></li>
+</ol>
+<p>The rows are sent to the least used computer, so every node works from the start. Parallelism applies to the rows
+computed by <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code> subclasses (<code class="docutils literal notranslate"><span class="pre">get_df</span></code>), as on one computer. With <code class="docutils literal notranslate"><span class="pre">-v</span></code>, a box at the start lists the computers
+with their CPUs, state and dataset filter. From <code class="docutils literal notranslate"><span class="pre">-v</span></code> the progress box shows one line per
+computer, labeled with the hostname of the head and the <code class="docutils literal notranslate"><span class="pre">address</span></code> of each node, and next to it the rows that
+computer computed so far. When the table is done, each line also tells its share of them, to compare the computers
+(see <a class="reference internal" href="experiments.html#live-progress-and-reports"><span class="std std-ref">Live progress and reports</span></a>).</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">--dry-run</span></code> nothing is run: <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> prints the ssh, sshfs and container commands it would run, the dataset filter of
+each node (if there are filters) and the firewall commands described below.</p>
+</section>
+<section id="memory-of-the-nodes">
+<h3>Memory of the nodes<a class="headerlink" href="#memory-of-the-nodes" title="Link to this heading"></a></h3>
+<p>The rows of a node wait while its memory is low, so that a computer with many CPUs and little RAM does not run out of
+it (see <a class="reference internal" href="experiments.html#ram-gate"><span class="std std-ref">Memory of the nodes of a cluster</span></a>). The <code class="docutils literal notranslate"><span class="pre">ram_floor</span></code> column gives a
+computer a margin of its own, e.g., a larger one for a head that is also in use for other things.</p>
+</section>
+<section id="missing-nodes">
+<h3>Missing nodes<a class="headerlink" href="#missing-nodes" title="Link to this heading"></a></h3>
+<p>No node is required: once the run has started, the stage runs with the computers that can take part at each moment,
+at least the head (unless <code class="docutils literal notranslate"><span class="pre">--ray_head_cpus</span> <span class="pre">0</span></code>, in which case the rows wait for a node).</p>
+<ul class="simple">
+<li><p>A node that is off or unreachable, or that breaks or turns out to be set up wrong while a stage runs, is left out
+and tried again: first after 60 seconds, a wait that doubles with each failure up to 30 minutes, and starts over
+once the node has joined. Change the first wait with <code class="docutils literal notranslate"><span class="pre">--ray_rejoin_seconds</span></code> (<code class="docutils literal notranslate"><span class="pre">ray_rejoin_seconds</span></code> in an
+<code class="docutils literal notranslate"><span class="pre">enb.ini</span></code>); <code class="docutils literal notranslate"><span class="pre">0</span></code> tries each node only once per stage.</p></li>
+<li><p>Whether a node that joined is still there is what ray tells the head: <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> asks nothing to the node. It is also
+taken as missing if the connection that serves its project mount ends.</p></li>
+<li><p>A node that comes back gets everything it got the first time: image, project mount (what a reboot or a lost
+connection left mounted is unmounted first), token and a new ray container.</p></li>
+<li><p>The rows that were running on a lost node (or on a worker process that died, e.g. killed for using too much memory,
+also on one computer) are computed again. A row that is lost more than 3 times within 12 hours fails (see
+<a class="reference internal" href="#failed-rows">Failed rows</a>).</p></li>
+<li><p>Nothing is printed about a missing node while the stage runs. The progress box shows it: below the head, one line
+for every node of the file that is missing, with the rows it computed, its state, for how long, when it is tried
+again and the last error. This also happens with <code class="docutils literal notranslate"><span class="pre">-v</span></code>, where the nodes that work have no line. Without <code class="docutils literal notranslate"><span class="pre">-v</span></code>
+there is no progress box, and so nothing tells that a node is missing.</p></li>
+</ul>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>host-a  80 ━━━ Jobs: 4/4 ━━━ ━ CPU: 62% ─ ━ RAM: 48% ─
+node-b  60 ━━━ Jobs: 5/8 ─── ━ CPU: 70% ─ ━ RAM: 48% ─
+node-c  20 down 3m05s, retry in 42s: No route to host
+</pre></div>
+</div>
+<p>The states are:</p>
+<dl class="simple">
+<dt><code class="docutils literal notranslate"><span class="pre">connecting</span></code></dt><dd><p>Not reached yet in this run.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">joining</span></code></dt><dd><p>It answers, and it is being set up (sending the image can take a while).</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">down</span></code></dt><dd><p>It cannot be reached, or it stopped being part of the cluster.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">error</span></code></dt><dd><p>There is something to fix: <code class="docutils literal notranslate"><span class="pre">ssh</span></code> refuses the connection, there is no container engine, the image cannot be sent,
+the project cannot be mounted, needed data is missing, the ray container stops at once or never joins… It is
+retried too, so it joins once fixed.</p>
 </dd>
 </dl>
-</li>
-<li><p><strong>Open ray ports</strong></p>
-<blockquote>
-<div><p>Several ports need to be open in every node involved in the computation, including
-the head and the remote nodes. These are used by ray for communication between the nodes.</p>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p><strong>It is critical to open</strong> ports on all machines for <cite>enb</cite> clusters to work.</p>
-</div>
-<p>The exact ports needed on each cluster is given by the <cite>enb.config.options.ray_port</cite>
-and <cite>enb.config.options.ray_port_count</cite> variables when the first call to <cite>get_df</cite> is made.
-More specifically, ports from <cite>enb.config.options.ray_port</cite> to
-<cite>enb.config.options.ray_port + enb.config.options.ray_port_count - 1</cite> (both included)
-are required.</p>
-<p>The default values for <cite>ray_port</cite> and <cite>ray_port_count</cite> are 11000 and 500, respectively.
-For these, ports 11000 to 11499 should be open.
-If you use <cite>ufw</cite> for firewalling, you can use or adapt the following command:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>ufw<span class="w"> </span>allow<span class="w"> </span>proto<span class="w"> </span>tcp<span class="w"> </span>from<span class="w"> </span>any<span class="w"> </span>to<span class="w"> </span>any<span class="w"> </span>port<span class="w"> </span><span class="m">11000</span>:11499<span class="w"> </span>comment<span class="w"> </span><span class="s1">&#39;enb-ray&#39;</span>
-</pre></div>
-</div>
-<p>Please refer to your firewall documentation should you need a more restrictive rule configuration.</p>
-<blockquote>
-<div><div class="admonition warning">
+</section>
+<section id="failed-rows">
+<h3>Failed rows<a class="headerlink" href="#failed-rows" title="Link to this heading"></a></h3>
+<p>A row fails when a column function raises an exception (or does not set its value), when a value has the wrong type
+for its column (see <a class="reference internal" href="basic_workflow.html#sec-column-types"><span class="std std-ref">The type of a column</span></a>), or when it is lost more than 3 times within 12 hours. This is so with
+and without a cluster:</p>
+<ul class="simple">
+<li><p>The other rows are computed, in all chunks, and every good row is saved.</p></li>
+<li><p>The stage goes on computing its tables, but makes <strong>no plots and no summaries</strong> (their data would be incomplete and
+misleading). <code class="docutils literal notranslate"><span class="pre">get_df</span></code> returns the table without the failed rows.</p></li>
+<li><p>The script ends with the list of failed rows and a failing exit status, so <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> stops before the next stage.</p></li>
+<li><p>Running again computes only the failed rows.</p></li>
+</ul>
+<p>A table that takes its input from a table with failed rows is not computed either: <code class="docutils literal notranslate"><span class="pre">get_df</span></code> returns an empty
+DataFrame, nothing is stored, and the end of the script lists those tables. Other tables are computed as usual. <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a>
+knows where an input comes from when it is:</p>
+<ul class="simple">
+<li><p>the DataFrame that <code class="docutils literal notranslate"><span class="pre">get_df</span></code> or <code class="docutils literal notranslate"><span class="pre">load_saved_df</span></code> returned, or what pandas derives from it keeping its
+<code class="docutils literal notranslate"><span class="pre">attrs</span></code>: a selection of rows or columns, a column (<code class="docutils literal notranslate"><span class="pre">df[&quot;x&quot;]</span></code>), a copy. This covers <code class="docutils literal notranslate"><span class="pre">enb.SummaryTable(df)</span></code>,
+<code class="docutils literal notranslate"><span class="pre">dataset=</span></code> and <code class="docutils literal notranslate"><span class="pre">target_indices=</span></code> (also the <code class="docutils literal notranslate"><span class="pre">files</span></code> of experiments);</p></li>
+<li><p>the index of that DataFrame itself (<code class="docutils literal notranslate"><span class="pre">dataset=df.index</span></code>);</p></li>
+<li><p>the file properties of an experiment, or the original properties of a <code class="docutils literal notranslate"><span class="pre">FileVersionTable</span></code>: the rows of the files
+that failed there fail too.</p></li>
+</ul>
+<p>It does <strong>not</strong> know it if the script builds the input in another way (<code class="docutils literal notranslate"><span class="pre">list(df.index)</span></code>, <code class="docutils literal notranslate"><span class="pre">df[df.x</span> <span class="pre">&gt;</span> <span class="pre">0].index</span></code>,
+<code class="docutils literal notranslate"><span class="pre">df[&quot;x&quot;].unique()</span></code>, a <code class="docutils literal notranslate"><span class="pre">merge</span></code> or <code class="docutils literal notranslate"><span class="pre">groupby</span></code> may also lose the mark), if a column function reads another table,
+or in a later run or another script that reads what is stored. Such a table is computed from the rows that there are:
+the end of the script lists the tables computed after the first failure, and you should compute again (<code class="docutils literal notranslate"><span class="pre">-f</span></code>) the
+ones that depend on an incomplete one. A script can ask <code class="docutils literal notranslate"><span class="pre">enb.tables.has_failed_rows()</span></code>.</p>
+</section>
+<section id="failures-and-stopping">
+<h3>Failures and stopping<a class="headerlink" href="#failures-and-stopping" title="Link to this heading"></a></h3>
+<ul class="simple">
+<li><p>If the stage fails, <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> reports the status and stops, and the containers of the nodes are removed.</p></li>
+<li><p>To stop, press Ctrl-C once, as with one computer: the stage ends, what was already saved is kept, and the
+containers of the nodes are removed. A second Ctrl-C forces the exit. Running again resumes the work.</p></li>
+<li><p>Removing the containers and unmounting the project is attempted in the nodes that answer; one that does not answer
+then is left as it is (its container stops when it cannot reach the head, and the next run replaces it and unmounts
+what is left).</p></li>
+<li><p>Do not start two <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> of the same project at once. If a run was killed and left a container in a node
+(named <code class="docutils literal notranslate"><span class="pre">enb-ray</span></code> followed by the project path), the next run replaces it.</p></li>
+</ul>
+</section>
+</section>
+<section id="the-project-in-the-nodes">
+<h2>The project in the nodes<a class="headerlink" href="#the-project-in-the-nodes" title="Link to this heading"></a></h2>
+<p>The nodes read and write the <strong>live project folder</strong> of the head, through the network: there is no copy of the code
+taken when the run starts, so <strong>do not edit the scripts while a stage runs</strong> (a node that joins later would run other
+code than the rest). The containers of the nodes do not write <code class="docutils literal notranslate"><span class="pre">__pycache__</span></code> files in it. The nodes can write in it
+(e.g., the files of a versioning table), but tables are stored by the head: do not make a column function compute a
+persisted table, or several computers would write it at once.</p>
+<div class="admonition warning">
 <p class="admonition-title">Warning</p>
-<p>You are encouraged to read the <a class="reference external" href="https://docs.ray.io/en/latest/configure.html">ray configuration manual</a>
-for all information on what a ray cluster entails.</p>
-<p><strong>DON’T OPEN CLUSTER PORTS TO AN UNPROTECTED NETWORK</strong>.</p>
+<p>While a stage runs, <code class="docutils literal notranslate"><span class="pre">~/.config/enb/mounts/&lt;project</span> <span class="pre">path&gt;/</span></code> of a node <strong>is</strong> the project folder of the head:
+removing files there removes them in the head. <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> never removes anything there; it only unmounts it.</p>
 </div>
-</div></blockquote>
-</div></blockquote>
-</li>
-</ul>
-</div></blockquote>
-</li>
-</ol>
-<ol class="arabic" start="5">
-<li><p><strong>Install and setup ssh</strong></p>
-<p>In the <em>head</em> node starting the execution (the one that runs all non-parallel_decorator tasks), you need to set up
-an <cite>ssh</cite> client.</p>
-<p>You can install them on debian/ubuntu derivates with:</p>
-<blockquote>
-<div><div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>apt<span class="w"> </span>install<span class="w"> </span>openssh-client<span class="w"> </span>openssh-server
-</pre></div>
-</div>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>You may want to create a specific ssh key for this purpose, e.g., with <cite>ssh-keygen</cite>.</p>
-</div>
-</div></blockquote>
-<p>In all nodes, a <cite>ssh</cite> server need to be set up, and its port (22 by default) needs to be
-accessible from the <em>head</em> node. This port should not overlap with the ray ports open in the previous point.</p>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>You can add the head node’s public key to the list of authorized, e.g.,
-copying the contents of <cite>~/.ssh/id_rsa.pub</cite> into <cite>~/.ssh/authorized_keys</cite>.</p>
-</div>
-</li>
-<li><p><strong>Install sshfs</strong></p></li>
-</ol>
-<blockquote>
-<div><p>The <cite>sshfs</cite> tool is used to mount the project folder from the head node into all remote nodes.
-You can install it on debian/ubuntu derivates with:</p>
-<blockquote>
-<div><div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>apt<span class="w"> </span>install<span class="w"> </span>sshfs
-</pre></div>
-</div>
-</div></blockquote>
-</div></blockquote>
-<ol class="arabic simple" start="7">
-<li><p><strong>Install vde2</strong></p></li>
-</ol>
-<blockquote>
-<div><p>The <cite>vde2</cite> package provides the <cite>dpipe</cite> tool, which is also employed for remotely mounting the
-project folder on each remote node.
-You can install it on debian/ubuntu derivates with:</p>
-<blockquote>
-<div><div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>apt<span class="w"> </span>install<span class="w"> </span>vde2
-</pre></div>
-</div>
-</div></blockquote>
-</div></blockquote>
-</div></blockquote>
+<p>Earlier versions copied the code into <code class="docutils literal notranslate"><span class="pre">~/.config/enb/remote/</span></code> of the nodes. Those copies are not used nor removed
+anymore: delete them by hand if you wish.</p>
 </section>
-<section id="running-distributed-experiments">
-<h2>Running distributed experiments<a class="headerlink" href="#running-distributed-experiments" title="Link to this heading"></a></h2>
-<section id="cluster-configuration-file">
-<h3>Cluster configuration file<a class="headerlink" href="#cluster-configuration-file" title="Link to this heading"></a></h3>
-<p>Once everything is set up in every node you want to use, you need an enb ssh cluster
-configuration file, e.g., <cite>enb_cluster.csv</cite>. You can install a template for this with</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>enb<span class="w"> </span>plugin<span class="w"> </span>install<span class="w"> </span>cluster-config<span class="w"> </span>.
+<section id="building-the-image-in-the-node">
+<h2>Building the image in the node<a class="headerlink" href="#building-the-image-in-the-node" title="Link to this heading"></a></h2>
+<p>Building the image in each node is the default (<code class="docutils literal notranslate"><span class="pre">build</span></code> in the <code class="docutils literal notranslate"><span class="pre">image_source</span></code> column, or empty): the node builds
+the image with its own engine, and the head only sends what it is built from, typically a few tens of MB. The node
+needs internet access. With <code class="docutils literal notranslate"><span class="pre">send</span></code>, the head sends its whole image (often several GB) over the network whenever it
+changes (and the node does not need internet access):</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>address,node_ip,cpu_limit,image_source
+node1,10.0.0.1,8,
+node2,10.0.0.2,16,send
 </pre></div>
 </div>
-<p>The configuration file is simply a CSV with one row per remote node to be connected, with
-the following columns:</p>
+<p>Your <code class="docutils literal notranslate"><span class="pre">dependencies.txt</span></code> says which packages you need, and the head decides their versions: the node does not
+resolve them again. After building its own image, the head reads from it the versions of Python and of all the
+packages (<code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">freeze</span></code>, the ones you did not list included, <code class="docutils literal notranslate"><span class="pre">ray</span></code> among them) and the digest of its base image.
+They are recorded in <code class="docutils literal notranslate"><span class="pre">image_versions.json</span></code>, in the folder of the container definition of the project. The node is
+sent the Containerfile (with the base image given by that digest and pip constrained to those versions),
+<code class="docutils literal notranslate"><span class="pre">dependencies.txt</span></code>, the list of versions and, if <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> is installed from source, its copy of <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a>; then it runs
+<code class="docutils literal notranslate"><span class="pre">&lt;engine&gt;</span> <span class="pre">build</span></code>. The stage does not wait for a build: it starts when the nodes that have their image are checked, the progress box
+shows the node as <code class="docutils literal notranslate"><span class="pre">building</span></code> and it joins when its image is ready. The first build takes about as long as that of the head; later ones reuse the layer cache of the
+node, and nothing is built while the inputs do not change (the image is labelled with their hash). The image it
+replaces is removed. The engines of the head and the node may differ (e.g., docker and podman).</p>
+<p>The nodes that answer build their image when they are checked, before the first stage, which waits for them. A node
+that was away then is built when it joins, during a stage; if the stage ends first, the build is interrupted and
+starts again in the next one (the steps that had finished are in the layer cache of the node).</p>
+<p>Once built, the Python and package versions of the node’s image are compared with those of the head’s. If they are
+not the same, the image is not used and <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> says which ones differ. A build that fails, or that gives other
+versions, is handled like any other node that cannot be set up.</p>
+<p>What is and is not guaranteed:</p>
 <ul class="simple">
-<li><p><cite>address</cite>: the address of the remote node.</p></li>
-<li><p><cite>ssh_user</cite>: the ssh login user on the remote node. If left blank, the current user is employed.</p></li>
-<li><p><cite>ssh_port</cite>: the remote node’s port where ssh is listening. If left blank, the default port (22) is used.</p></li>
-<li><p><cite>local_ssh_file</cite>: path to the ssh identity file for connecting to the remote node. If left blank,
-ssh’s default key is employed.</p></li>
-<li><p><cite>cpu_limit</cite>: maximum number of CPUs to be used on the remote node machine.
-If &lt;= 0, then no limit is set for the node.
-Note that the number of CPUs to be used on the head node is given by <cite>enb.config.options.cpu_limit</cite>.</p></li>
+<li><p>The same Python, and the same version of every Python package.</p></li>
+<li><p><strong>Not</strong> bit-identical images: the files may differ (timestamps, compiled bytecode, how a package without a wheel is
+compiled in each node).</p></li>
+<li><p>The base image is the same, but what a Containerfile of yours installs with the system’s package manager (e.g.,
+<code class="docutils literal notranslate"><span class="pre">apt-get</span> <span class="pre">install</span></code>) is whatever is available when the node builds, and may differ from the head’s.</p></li>
+<li><p>The node needs <strong>internet access</strong>, to get the base image and the packages. A package that cannot be downloaded
+anymore (e.g., removed from the index) cannot be built in the node either.</p></li>
+<li><p>A package that <code class="docutils literal notranslate"><span class="pre">dependencies.txt</span></code> gives as a URL is downloaded again from it, and only its version is compared:
+use URLs whose contents do not change (a release, or a commit, not a branch).</p></li>
+<li><p>The Containerfile can only use what <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> puts in the build context (<code class="docutils literal notranslate"><span class="pre">dependencies.txt</span></code> and <code class="docutils literal notranslate"><span class="pre">enb_src</span></code>), and its
+<code class="docutils literal notranslate"><span class="pre">FROM</span></code> lines must name an image of a registry, without variables.</p></li>
 </ul>
-<p>For instance, we you have a single remote node on 192.168.1.3 with ssh listening on port 22,
-and for which the key is on <cite>~/.ssh/id_rsa</cite>, the cluster configuration file would look like:</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>address,ssh_user,ssh_port,local_ssh_file
-192.168.1.3,,22,~/.ssh/id_rsa
+</section>
+<section id="data-in-the-nodes">
+<h2>Data in the nodes<a class="headerlink" href="#data-in-the-nodes" title="Link to this heading"></a></h2>
+<p>Data in the project folder is read through the mount, over the network. Stages usually read big data from a folder
+outside the project, which the project has as a symbolic link (for instance <code class="docutils literal notranslate"><span class="pre">datasets/corpus1</span></code> pointing to
+<code class="docutils literal notranslate"><span class="pre">/data/corpus1</span></code>; see <a class="reference internal" href="running_stages.html"><span class="doc">Running experiments in stages: enb run and enb clean</span></a>). Such a link is <strong>resolved in the node’s own filesystem</strong>: the folder
+of the node at that path is mounted in its container. So each node needs its own copy (or a mount of yours) of the
+linked data that it uses. Nothing else is mounted from the head.</p>
+<p>A node that lacks a linked folder that it needs is set up wrong. A node with a <code class="docutils literal notranslate"><span class="pre">datasets</span></code> filter does not need a
+folder whose dataset entries all are excluded by its filter (with cohort filters, every linked folder is needed).</p>
+<p>The same applies to <code class="docutils literal notranslate"><span class="pre">output/</span></code> (or <code class="docutils literal notranslate"><span class="pre">persistence/</span></code>, <code class="docutils literal notranslate"><span class="pre">plots/</span></code> and <code class="docutils literal notranslate"><span class="pre">analysis/</span></code>): inside the project they are those of
+the head; as links to folders outside, the nodes resolve them in their own filesystem, so keep the persistence inside the project
+if the rows read tables of earlier stages.</p>
+</section>
+<section id="firewall">
+<h2>Firewall<a class="headerlink" href="#firewall" title="Link to this heading"></a></h2>
+<p>The ray ports must be reachable between the head and each node. They are <code class="docutils literal notranslate"><span class="pre">--ray_port</span></code> (<code class="docutils literal notranslate"><span class="pre">ray_port</span></code> in an <code class="docutils literal notranslate"><span class="pre">enb.ini</span></code>,
+default 11000) and the <code class="docutils literal notranslate"><span class="pre">--ray_port_count</span></code> ports from it (default 1000, so 11000 to 11999): at least 6, all of them
+between 1025 and 65535 and not including 4664 or 4665. <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> writes the exact commands for a <code class="docutils literal notranslate"><span class="pre">ufw</span></code>
+firewall, bound to the address of the other computer, so the ports are not open to anybody else:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>on the head: sudo ufw allow from 10.0.0.2 to any port 11000:11999 proto tcp comment 'enb-ray'
+on node2: sudo ufw allow from 10.0.0.1 to any port 11000:11999 proto tcp comment 'enb-ray'
 </pre></div>
 </div>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>You can edit this file with most spreadsheet software, as long as you keep it in CSV format.</p>
-</div>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>You can comment-out lines adding a <cite>#</cite> character at the beginning</p>
+<p><a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> only prints them (at the information level, and with <code class="docutils literal notranslate"><span class="pre">--dry-run</span></code>): you run them, once, with <code class="docutils literal notranslate"><span class="pre">sudo</span></code>, in each
+computer. With another firewall, allow the same traffic.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p><strong>Do not open the ray ports to an unprotected network.</strong> Ray authenticates the computers of the cluster with a token,
+which <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> makes new and random for every run: the head reads it from a private file, each node receives it through ssh
+(standard input, never a command line) in a file that only its user can read, and all of them are removed when the run
+ends. Nothing is to be configured, but the token does not make the ports safe to expose. Ray’s usage statistics are
+turned off in the containers.</p>
 </div>
 </section>
-<section id="distributed-script-execution">
-<h3>Distributed script execution<a class="headerlink" href="#distributed-script-execution" title="Link to this heading"></a></h3>
-<p>Once the cluster configuration file is created, you simply need to run your script
-with <cite>–ssh_cluster_csv_path enb_cluster.csv</cite>, or set
-<cite>enb.config.options.ssh_cluster_csv_path</cite> in your code.</p>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>Parallelism is provided for the computation of <a class="reference internal" href="api/enb.html#enb.atable.ATable" title="enb.atable.ATable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a>’s subclasses,
-i.e., when invoking their <cite>get_df()</cite> method. No other part of the code
-will be optimized in any special way via this mechanism.
-This comment also applies when scripts are run in a single computer.</p>
-</div>
+<section id="troubleshooting">
+<h2>Troubleshooting<a class="headerlink" href="#troubleshooting" title="Link to this heading"></a></h2>
+<p>These are the messages of <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a>, and what to do. Those about a node are shown in its line of the progress box (see
+<a class="reference internal" href="#missing-nodes">Missing nodes</a>), without its address.</p>
+<dl class="simple">
+<dt><code class="docutils literal notranslate"><span class="pre">down</span> <span class="pre">...:</span> <span class="pre">No</span> <span class="pre">route</span> <span class="pre">to</span> <span class="pre">host</span></code>, <code class="docutils literal notranslate"><span class="pre">...</span> <span class="pre">Connection</span> <span class="pre">refused</span></code>, <code class="docutils literal notranslate"><span class="pre">...</span> <span class="pre">Connection</span> <span class="pre">timed</span> <span class="pre">out</span></code></dt><dd><p>The node is off or unreachable. Nothing to do if that is expected: it joins when it is back.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">error</span> <span class="pre">...:</span> <span class="pre">Permission</span> <span class="pre">denied</span></code>, <code class="docutils literal notranslate"><span class="pre">...</span> <span class="pre">Host</span> <span class="pre">key</span> <span class="pre">verification</span> <span class="pre">failed</span></code></dt><dd><p><code class="docutils literal notranslate"><span class="pre">ssh</span> <span class="pre">&lt;address&gt;</span> <span class="pre">true</span></code> does not work without interaction. Try it by hand from the head, fix the <code class="docutils literal notranslate"><span class="pre">~/.ssh/config</span></code>
+entry or the key, or unlock your key or agent: the node joins at the next attempt.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">Neither</span> <span class="pre">podman</span> <span class="pre">nor</span> <span class="pre">docker</span> <span class="pre">can</span> <span class="pre">be</span> <span class="pre">run</span></code> / <code class="docutils literal notranslate"><span class="pre">The</span> <span class="pre">container</span> <span class="pre">engine</span> <span class="pre">&lt;engine&gt;</span> <span class="pre">cannot</span> <span class="pre">be</span> <span class="pre">run</span> <span class="pre">...</span></code></dt><dd><p>Install one in the node (rootless podman needs no root to run), or fix the <code class="docutils literal notranslate"><span class="pre">engine</span></code> column.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">sshfs</span> <span class="pre">cannot</span> <span class="pre">be</span> <span class="pre">run</span></code> / <code class="docutils literal notranslate"><span class="pre">Cannot</span> <span class="pre">mount</span> <span class="pre">the</span> <span class="pre">project</span> <span class="pre">...</span> <span class="pre">with</span> <span class="pre">sshfs</span></code> / <code class="docutils literal notranslate"><span class="pre">Cannot</span> <span class="pre">create</span> <span class="pre">the</span> <span class="pre">mount</span> <span class="pre">point</span></code></dt><dd><p>Install <code class="docutils literal notranslate"><span class="pre">sshfs</span></code> in the node, and check that its user can use FUSE (with docker, <code class="docutils literal notranslate"><span class="pre">user_allow_other</span></code> in
+<code class="docutils literal notranslate"><span class="pre">/etc/fuse.conf</span></code>).</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">Something</span> <span class="pre">is</span> <span class="pre">still</span> <span class="pre">mounted</span> <span class="pre">in</span> <span class="pre">~/.config/enb/mounts/...</span></code></dt><dd><p>A previous mount could not be removed: unmount it in the node with <code class="docutils literal notranslate"><span class="pre">fusermount3</span> <span class="pre">-u</span> <span class="pre">&lt;folder&gt;</span></code>. Never delete what
+is inside.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">...</span> <span class="pre">is</span> <span class="pre">not</span> <span class="pre">in</span> <span class="pre">&lt;node&gt;:</span> <span class="pre">the</span> <span class="pre">project</span> <span class="pre">links</span> <span class="pre">to</span> <span class="pre">it</span> <span class="pre">and</span> <span class="pre">the</span> <span class="pre">node</span> <span class="pre">needs</span> <span class="pre">it</span></code></dt><dd><p>Put the data in the node at that path, or restrict the node with the <code class="docutils literal notranslate"><span class="pre">datasets</span></code> column.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">A</span> <span class="pre">container</span> <span class="pre">of</span> <span class="pre">&lt;node&gt;</span> <span class="pre">cannot</span> <span class="pre">run</span> <span class="pre">the</span> <span class="pre">image</span> <span class="pre">with</span> <span class="pre">the</span> <span class="pre">project</span> <span class="pre">mounted</span> <span class="pre">and</span> <span class="pre">reach</span> <span class="pre">the</span> <span class="pre">head</span></code></dt><dd><p>The message shows the output of the container. Check the <a class="reference internal" href="#firewall">Firewall</a> if the connection to the head timed out.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">The</span> <span class="pre">sftp</span> <span class="pre">server</span> <span class="pre">of</span> <span class="pre">openssh</span> <span class="pre">is</span> <span class="pre">needed</span> <span class="pre">in</span> <span class="pre">this</span> <span class="pre">computer</span></code></dt><dd><p>Install it in the head (package <code class="docutils literal notranslate"><span class="pre">openssh-sftp-server</span></code>).</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">Cannot</span> <span class="pre">send</span> <span class="pre">the</span> <span class="pre">image</span></code> or <code class="docutils literal notranslate"><span class="pre">The</span> <span class="pre">image</span> <span class="pre">...</span> <span class="pre">does</span> <span class="pre">not</span> <span class="pre">exist</span> <span class="pre">locally</span></code></dt><dd><p>The image is sent from the head; run <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> once on the head to build it, or check the disk space of the node.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run:</span> <span class="pre">nothing</span> <span class="pre">was</span> <span class="pre">run.</span> <span class="pre">Fix</span> <span class="pre">&lt;node&gt;</span> <span class="pre">...</span></code></dt><dd><p>A node is set up wrong (the messages above it tell what). Fix it, or remove it from the cluster file.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">Cannot</span> <span class="pre">build</span> <span class="pre">the</span> <span class="pre">image</span> <span class="pre">in</span> <span class="pre">&lt;address&gt;</span></code></dt><dd><p>The end of the output of the build tells why: often no internet access from the node, or no disk space. The build
+inputs stay in <code class="docutils literal notranslate"><span class="pre">~/.config/enb/node_build/</span></code> of the node, to try by hand there.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">The</span> <span class="pre">image</span> <span class="pre">built</span> <span class="pre">in</span> <span class="pre">&lt;address&gt;</span> <span class="pre">does</span> <span class="pre">not</span> <span class="pre">have</span> <span class="pre">the</span> <span class="pre">versions</span> <span class="pre">of</span> <span class="pre">the</span> <span class="pre">head</span></code></dt><dd><p>The message lists the differences, usually due to a Containerfile of yours that installs packages in some other way
+than with pip. The image is kept in the node with the tag <code class="docutils literal notranslate"><span class="pre">enb-building</span></code> and is not built again while the inputs
+do not change; remove it there to force a new build, or use <code class="docutils literal notranslate"><span class="pre">send</span></code> for that node.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">Cannot</span> <span class="pre">tell</span> <span class="pre">the</span> <span class="pre">registry</span> <span class="pre">digest</span> <span class="pre">of</span> <span class="pre">the</span> <span class="pre">base</span> <span class="pre">image</span></code></dt><dd><p>The base image tag of the head names a newer image than the one its image was built with, or the base is a local
+image. Build the head image again, as the message says, or use <code class="docutils literal notranslate"><span class="pre">send</span></code>.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">The</span> <span class="pre">cluster</span> <span class="pre">file</span> <span class="pre">...</span> <span class="pre">has</span> <span class="pre">no</span> <span class="pre">column(s)</span> <span class="pre">...</span></code>, <code class="docutils literal notranslate"><span class="pre">...</span> <span class="pre">has</span> <span class="pre">a</span> <span class="pre">row</span> <span class="pre">(...)</span> <span class="pre">without</span> <span class="pre">a</span> <span class="pre">value</span> <span class="pre">for</span> <span class="pre">...</span></code>, <code class="docutils literal notranslate"><span class="pre">Invalid</span> <span class="pre">node_ip</span> <span class="pre">...</span></code>, <code class="docutils literal notranslate"><span class="pre">...</span> <span class="pre">has</span> <span class="pre">the</span> <span class="pre">same</span> <span class="pre">node_ip</span> <span class="pre">in</span> <span class="pre">several</span> <span class="pre">rows</span></code></dt><dd><p>The file does not follow <a class="reference internal" href="#the-cluster-csv">The cluster CSV</a>.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">This</span> <span class="pre">computer</span> <span class="pre">is</span> <span class="pre">not</span> <span class="pre">in</span> <span class="pre">the</span> <span class="pre">cluster</span> <span class="pre">file</span> <span class="pre">...</span></code></dt><dd><p>No <code class="docutils literal notranslate"><span class="pre">node_ip</span></code> of the file is an address of this computer; the message lists the addresses of the file and those of the
+computer. Run <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> from one of the nodes, or fix the addresses (for instance, if the nodes talk through a VPN,
+use the address of the VPN interface).</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">More</span> <span class="pre">than</span> <span class="pre">one</span> <span class="pre">row</span> <span class="pre">of</span> <span class="pre">the</span> <span class="pre">cluster</span> <span class="pre">file</span> <span class="pre">...</span> <span class="pre">has</span> <span class="pre">an</span> <span class="pre">address</span> <span class="pre">of</span> <span class="pre">this</span> <span class="pre">computer</span></code></dt><dd><p>Two rows have addresses of this computer: leave only one.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">The</span> <span class="pre">cluster</span> <span class="pre">file</span> <span class="pre">...</span> <span class="pre">defines</span> <span class="pre">no</span> <span class="pre">remote</span> <span class="pre">node</span></code></dt><dd><p>Besides the head, the file needs at least one more row.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">The</span> <span class="pre">cluster</span> <span class="pre">file</span> <span class="pre">...</span> <span class="pre">is</span> <span class="pre">in</span> <span class="pre">the</span> <span class="pre">former</span> <span class="pre">format</span></code></dt><dd><p>The file has one of the columns <code class="docutils literal notranslate"><span class="pre">head_ip</span></code>, <code class="docutils literal notranslate"><span class="pre">node_interface</span></code> or <code class="docutils literal notranslate"><span class="pre">head_interface</span></code>. See <a class="reference internal" href="#moving-from-the-former-mechanism">Moving from the former mechanism</a>.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">Invalid</span> <span class="pre">ray</span> <span class="pre">ports</span> <span class="pre">...</span></code> / <code class="docutils literal notranslate"><span class="pre">The</span> <span class="pre">ray</span> <span class="pre">ports</span> <span class="pre">...</span> <span class="pre">include</span> <span class="pre">the</span> <span class="pre">port</span> <span class="pre">4664</span> <span class="pre">(or</span> <span class="pre">4665),</span> <span class="pre">which</span> <span class="pre">is</span> <span class="pre">reserved</span></code></dt><dd><p>Select other ports with <code class="docutils literal notranslate"><span class="pre">--ray_port</span></code> and <code class="docutils literal notranslate"><span class="pre">--ray_port_count</span></code>.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">A</span> <span class="pre">cluster</span> <span class="pre">CSV</span> <span class="pre">is</span> <span class="pre">selected</span> <span class="pre">...</span> <span class="pre">but</span> <span class="pre">this</span> <span class="pre">script</span> <span class="pre">was</span> <span class="pre">not</span> <span class="pre">started</span> <span class="pre">by</span> <span class="pre">`enb</span> <span class="pre">run`</span></code></dt><dd><p>You ran a stage script with <code class="docutils literal notranslate"><span class="pre">python</span></code> and a cluster selected (from the command line or an <code class="docutils literal notranslate"><span class="pre">enb.ini</span></code>). Use
+<code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span> <span class="pre">&lt;stage&gt;</span> <span class="pre">--ssh_csv</span> <span class="pre">&lt;file&gt;</span></code>, or deselect the cluster (<code class="docutils literal notranslate"><span class="pre">ssh_cluster_csv_path</span> <span class="pre">=</span> <span class="pre">None</span></code>) to use one computer.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">The</span> <span class="pre">ray</span> <span class="pre">node</span> <span class="pre">stopped</span> <span class="pre">right</span> <span class="pre">after</span> <span class="pre">starting</span></code></dt><dd><p>The message shows the last output of the container. Most often the node cannot reach the head (see <a class="reference internal" href="#firewall">Firewall</a> and
+check that <code class="docutils literal notranslate"><span class="pre">node_ip</span></code> is reachable from the node) or has little memory.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">Invalid</span> <span class="pre">regular</span> <span class="pre">expression</span> <span class="pre">...</span> <span class="pre">in</span> <span class="pre">the</span> <span class="pre">datasets</span> <span class="pre">filter</span> <span class="pre">of</span> <span class="pre">a</span> <span class="pre">cluster</span> <span class="pre">node</span></code>, <code class="docutils literal notranslate"><span class="pre">At</span> <span class="pre">most</span> <span class="pre">8</span> <span class="pre">remote</span> <span class="pre">nodes</span> <span class="pre">are</span> <span class="pre">supported</span> <span class="pre">...</span></code></dt><dd><p>Fix the <code class="docutils literal notranslate"><span class="pre">datasets</span></code> column.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">No</span> <span class="pre">node</span> <span class="pre">of</span> <span class="pre">the</span> <span class="pre">cluster</span> <span class="pre">can</span> <span class="pre">run</span> <span class="pre">the</span> <span class="pre">dataset</span> <span class="pre">entry</span> <span class="pre">...</span></code></dt><dd><p>With <code class="docutils literal notranslate"><span class="pre">--ray_head_cpus</span> <span class="pre">0</span></code>, some dataset entry matches the <code class="docutils literal notranslate"><span class="pre">datasets</span></code> filter of no node, and would wait forever.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">'ray'</span> <span class="pre">could</span> <span class="pre">not</span> <span class="pre">be</span> <span class="pre">found</span> <span class="pre">in</span> <span class="pre">the</span> <span class="pre">path</span></code></dt><dd><p>Add <code class="docutils literal notranslate"><span class="pre">ray</span></code> to the <code class="docutils literal notranslate"><span class="pre">dependencies.txt</span></code> of the project and run again.</p>
+</dd>
+</dl>
+<p>To see exactly what <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> runs, use <code class="docutils literal notranslate"><span class="pre">--dry-run</span></code>, and <code class="docutils literal notranslate"><span class="pre">-v</span></code> or <code class="docutils literal notranslate"><span class="pre">-vv</span></code> for more detail while it runs.</p>
 </section>
-<section id="example-project-montecarlo-pi">
-<h3>Example project: Montecarlo pi<a class="headerlink" href="#example-project-montecarlo-pi" title="Link to this heading"></a></h3>
-<p>An installable template is provided for you to test local and distributed experiment execution.
-You can install it with:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>enb<span class="w"> </span>plugin<span class="w"> </span>install<span class="w"> </span>montecarlo-pi<span class="w"> </span>mp
-</pre></div>
-</div>
-<p>This will create an example experiment <cite>montecarlo_pi_experiment.py</cite> which approximates the value
-of pi by pseudorandom simulation.</p>
-<p>To run it locally, simply execute</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>mp/montecarlo_pi_experiment.py
-</pre></div>
-</div>
-<p>which should provide something similar to the following:</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>............ [ Powered by enb (Experiment NoteBook) v0.3.3 ] ............
-
-enb.config.options.ssh_cluster_csv_path is not set. You can do so with
---ssh_cluster_csv_path=enb_cluster.csv.
-Computed pi ~ 3.141595796875 using 1280000000 total samples on 1 nodes.
-</pre></div>
-</div>
-<p>Once you have edited <cite>enb_cluster.csv</cite> with your cluster’s configuration,
-you can run it with</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>mp/montecarlo_pi_experiment.py<span class="w"> </span>--ssh_cluster_csv_path<span class="o">=</span>enb_cluster.csv
-</pre></div>
-</div>
-<p>An output similar to the following is expected:</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>............ [ Powered by enb (Experiment NoteBook) v0.3.3 ] ............
-
-Using cluster configuration file at enb_cluster.csv
-Computed pi ~ 3.141578978125 using 1280000000 total samples on 2 nodes.
-</pre></div>
-</div>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>The interested reader can re-run the experiment with <cite>-v</cite> to get information
-about the remote node connection process. The <em>very</em> interested reader may
-run it with <cite>-vv</cite> for full details.</p>
-</div>
-</section>
-</section>
-<section id="accessing-files">
-<h2>Accessing files<a class="headerlink" href="#accessing-files" title="Link to this heading"></a></h2>
-<p>When a remote node is connected, the project node of the head node is automatically mounted
-on <cite>~/.enb-remote</cite> in that remote node.</p>
-<p>When a column function is executed remotely, the current working dir is set to either the
-project root (in the head node) or to the remote mount of that folder in <cite>~/.enb-remote</cite>
-for remote nodes.</p>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>Recall that <em>column functions</em> are those defined for <a class="reference internal" href="api/enb.html#enb.atable.ATable" title="enb.atable.ATable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a> subclasses, and run
-for each row of the table.</p>
-</div>
-<p>Thanks to this, <strong>relative paths should work in both the head and the remote nodes</strong> (unless you fiddle
-with <cite>os.chdir</cite>). It should be noted that:</p>
-<ul class="simple">
-<li><p>You can write to the file within project directory from your <a class="reference internal" href="api/enb.html#enb.atable.ATable" title="enb.atable.ATable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a> column functions.
-Beware that all data will potentially be transmitted from a remote node to the head node.</p></li>
-<li><p>You can also read from files inside your project folder. Again, beware that all read data
-may need to be transmitted from the head node to the remote node.</p></li>
-</ul>
-<p>As a result, unless bandwidth is unlimited, it is <strong>preferable not to store big files inside the project root</strong>
-if they need to be read or written from column functions.</p>
-<p>For read-only access to big files, using symbolic links is recommended. To do so,</p>
-<ol class="arabic">
-<li><p>Copy your datasets to the head node and each remote node somewhere outside your project folder,
-e.g., <cite>/data/corpus1</cite>.</p></li>
-<li><p>In your project root (in the head node), make a symbolic link to the external dataset,
-e.g.,</p>
-<blockquote>
-<div><div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>ln<span class="w"> </span>-s<span class="w"> </span>/data/corpus1<span class="w"> </span>datasets/corpus1
-</pre></div>
-</div>
-</div></blockquote>
-</li>
-<li><p>When your code accesses <cite>dataset/corpus1</cite>, the following things happen:</p>
-<blockquote>
-<div><ol class="arabic simple">
-<li><p>The <cite>dataset/corpus1</cite> path is retrieved from the project root, or its mounted counterpart on remote nodes.</p></li>
-<li><p>Python translates this path into <cite>/data/corpus1</cite>.</p></li>
-<li><p>Data are read from or written to <cite>/data/corpus1</cite>, which is a regular (not remotely mounted) folder.
-The head and remote nodes do not need to communicate to obtain these data.</p></li>
+<section id="moving-from-the-former-mechanism">
+<h2>Moving from the former mechanism<a class="headerlink" href="#moving-from-the-former-mechanism" title="Link to this heading"></a></h2>
+<p>Earlier versions started the ray head from the script itself and mounted the project in the nodes with <code class="docutils literal notranslate"><span class="pre">sshfs</span></code>, using
+a CSV with one row per remote node and the columns <code class="docutils literal notranslate"><span class="pre">ssh_user</span></code>, <code class="docutils literal notranslate"><span class="pre">ssh_port</span></code>, <code class="docutils literal notranslate"><span class="pre">local_ssh_file</span></code>, <code class="docutils literal notranslate"><span class="pre">head_ip</span></code>,
+<code class="docutils literal notranslate"><span class="pre">node_interface</span></code> and <code class="docutils literal notranslate"><span class="pre">head_interface</span></code>. That mechanism (including <code class="docutils literal notranslate"><span class="pre">enb.parallel_ray.RemoteNode</span></code> and the
+option <code class="docutils literal notranslate"><span class="pre">no_remote_mount_needed</span></code>) is gone. To move your cluster:</p>
+<ol class="arabic simple">
+<li><p>Put your stages in a project and run them with <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code>; add <code class="docutils literal notranslate"><span class="pre">ray</span></code> to <code class="docutils literal notranslate"><span class="pre">dependencies.txt</span></code>. Scripts that are
+not started by <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> can no longer use a cluster: they stop at startup if one is selected.</p></li>
+<li><p>Move the ssh user, port and key of each node to <code class="docutils literal notranslate"><span class="pre">~/.ssh/config</span></code> under a <code class="docutils literal notranslate"><span class="pre">Host</span></code> alias, and use it as <code class="docutils literal notranslate"><span class="pre">address</span></code>.</p></li>
+<li><p>Remove <code class="docutils literal notranslate"><span class="pre">ssh_user</span></code>, <code class="docutils literal notranslate"><span class="pre">ssh_port</span></code>, <code class="docutils literal notranslate"><span class="pre">local_ssh_file</span></code>, <code class="docutils literal notranslate"><span class="pre">head_ip</span></code>, <code class="docutils literal notranslate"><span class="pre">node_interface</span></code> and <code class="docutils literal notranslate"><span class="pre">head_interface</span></code> from
+the CSV, and add a row for the head with its <code class="docutils literal notranslate"><span class="pre">node_ip</span></code>. The same file now works in every computer.</p></li>
+<li><p>Nodes no longer need <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a>, Python or <code class="docutils literal notranslate"><span class="pre">ray</span></code> installed: only ssh, sshfs and podman or docker. The ray ports no longer
+need to be open to everybody: allow the head and the nodes to reach each other with the commands that <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code>
+prints.</p></li>
+<li><p>Run <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span> <span class="pre">&lt;stage&gt;</span> <span class="pre">--ssh_csv</span> <span class="pre">cluster.csv</span></code> (or set <code class="docutils literal notranslate"><span class="pre">ssh_cluster_csv_path</span></code> in the <code class="docutils literal notranslate"><span class="pre">enb.ini</span></code>).</p></li>
 </ol>
-</div></blockquote>
-</li>
-</ol>
-</section>
-<section id="ray-port-testing">
-<h2>Ray port testing<a class="headerlink" href="#ray-port-testing" title="Link to this heading"></a></h2>
-<p>If the previous example worked fine for you, you can safely skip this part.
-If you encountered any problems, you may want to test ray in an isolated
-way.</p>
-<p>The following aspects are assumed:</p>
-<ul class="simple">
-<li><p>The default port configuration (<cite>ray_port=11000</cite>, <cite>ray_port_count=500</cite>) is employed.</p></li>
-<li><p>The head node where the script is initially run is on 192.168.1.2.</p></li>
-<li><p>There is one remote node in 192.168.1.3.</p></li>
-<li><p>The steps described above for the first installation are followed for both the head and the remote node.
-In particular, ports 11000 to 11499 (both included) are open on both nodes.</p></li>
-</ul>
-<p>First, on 192.168.1.3, start ray</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">ray</span> <span class="n">start</span> <span class="o">--</span><span class="n">head</span> <span class="o">--</span><span class="n">port</span><span class="o">=</span><span class="mi">11000</span> <span class="o">--</span><span class="n">ray</span><span class="o">-</span><span class="n">client</span><span class="o">-</span><span class="n">server</span><span class="o">-</span><span class="n">port</span><span class="o">=</span><span class="mi">11001</span> \
-    <span class="o">--</span><span class="n">node</span><span class="o">-</span><span class="n">manager</span><span class="o">-</span><span class="n">port</span><span class="o">=</span><span class="mi">11002</span> <span class="o">--</span><span class="nb">object</span><span class="o">-</span><span class="n">manager</span><span class="o">-</span><span class="n">port</span><span class="o">=</span><span class="mi">11003</span> \
-    <span class="o">--</span><span class="n">gcs</span><span class="o">-</span><span class="n">server</span><span class="o">-</span><span class="n">port</span><span class="o">=</span><span class="mi">11004</span> \
-    <span class="o">--</span><span class="nb">min</span><span class="o">-</span><span class="n">worker</span><span class="o">-</span><span class="n">port</span><span class="o">=</span><span class="mi">11005</span> <span class="o">--</span><span class="nb">max</span><span class="o">-</span><span class="n">worker</span><span class="o">-</span><span class="n">port</span><span class="o">=</span><span class="mi">11499</span>
-</pre></div>
-</div>
-<p>Second, on 192.168.1.2, start ray</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">ray</span> <span class="n">start</span> <span class="o">--</span><span class="n">address</span><span class="o">=</span><span class="mf">192.168.1.3</span><span class="p">:</span><span class="mi">11000</span> <span class="o">--</span><span class="n">ray</span><span class="o">-</span><span class="n">client</span><span class="o">-</span><span class="n">server</span><span class="o">-</span><span class="n">port</span><span class="o">=</span><span class="mi">11001</span> \
-    <span class="o">--</span><span class="n">node</span><span class="o">-</span><span class="n">manager</span><span class="o">-</span><span class="n">port</span><span class="o">=</span><span class="mi">11002</span> <span class="o">--</span><span class="nb">object</span><span class="o">-</span><span class="n">manager</span><span class="o">-</span><span class="n">port</span><span class="o">=</span><span class="mi">11003</span> \
-    <span class="o">--</span><span class="nb">min</span><span class="o">-</span><span class="n">worker</span><span class="o">-</span><span class="n">port</span><span class="o">=</span><span class="mi">11005</span> <span class="o">--</span><span class="nb">max</span><span class="o">-</span><span class="n">worker</span><span class="o">-</span><span class="n">port</span><span class="o">=</span><span class="mi">11499</span>
-</pre></div>
-</div>
-<p>Finally, on either node, run <cite>ray status</cite> and verify that two nodes are available.
-You probably want to run <cite>ray stop</cite> on all nodes after this test.</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>======== Autoscaler status: 2021-12-27 14:06:40.064813 ========
-Node status
----------------------------------------------------------------
-Healthy:
- 1 node_4d5e84c3a751e96c939cf08d4e51365ea4fec8c0ab07612e69133a51
- 1 node_2006b6b12eca9f744688952c097379053ef8bd59a8dacc2bcd7b4599
-Pending:
- (no pending nodes)
-Recent failures:
- (no failures)
-
-Resources
----------------------------------------------------------------
-Usage:
- 0.0/16.0 CPU
- 0.0/1.0 GPU
- 0.00/24.661 GiB memory
- 0.00/11.109 GiB object_store_memory
-
-Demands:
- (no resource demands)
-</pre></div>
-</div>
 </section>
 </section>
 
@@ -422,18 +785,21 @@ Demands:
           </div>
           <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
         <a href="command_line_interface.html" class="btn btn-neutral float-left" title="The enb command-line tools" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
-        <a href="api.html" class="btn btn-neutral float-right" title="API" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+        <a href="native_code.html" class="btn btn-neutral float-right" title="Native code (C, C++, Rust) in your experiments" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
     </div>
 
   <hr/>
 
   <div role="contentinfo">
-    <p>&#169; Copyright 2020-*, Miguel Hernández-Cabronero.</p>
+<div class="enb-developed-at">
+  <a class="enb-license" href="https://opensource.org/license/mit" title="MIT license">MIT</a>
+  <span class="enb-maintained">Maintained by the <a href="https://dco.uab.cat/">Data Compression Observatory</a> - DEIC - UAB</span>
+  <a href="https://www.uab.cat" title="Universitat Autònoma de Barcelona"><img class="enb-logo-uab" src="_static/frontpage/logo_uab.png" alt="Universitat Autònoma de Barcelona"></a>
+  <a href="https://deic.uab.cat" title="Departament d'Enginyeria de la Informació i de les Comunicacions (DEIC)"><img class="enb-logo-deic" src="_static/frontpage/logo_deic_box.png" alt="DEIC"></a>
+  <span class="enb-authorship-link"><a href="authorship.html">Authorship</a></span>
+</div>
   </div>
 
-  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
-    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
-    provided by <a href="https://readthedocs.org">Read the Docs</a>.
    
 
 </footer>

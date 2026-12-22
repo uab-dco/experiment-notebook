@@ -1,0 +1,47 @@
+# Short enb.ini: the options most projects want to change. Every line is commented out and shows the default value:
+# uncomment a line to change it. Command-line options (see `python your_script.py -h` or `enb run -h`) override this
+# file. The complete file, with every option of enb, is installed with `enb install enb.full.ini`.
+
+# [enb.config.options]
+## Execution
+# cpu_limit = None                  # maximum number of CPUs used (None: all)
+# ram_fraction = 0.9                # fraction of the RAM that running rows may use
+# save_period = 900                 # seconds of computation between checkpoints of the persistence
+# repetitions = 1                   # repetitions of time measurements (more is more stable)
+# quick = 0                         # quick mode: smaller data subsets, for tests
+# force = 0                         # recompute even if persisted results exist
+# verbose = 0                       # 1 or 2: more information; -v / -vv in the command line
+# force_live_progress = False       # show the live progress box even if the output is not a terminal
+## Folders (None: chosen automatically next to the script)
+# base_dataset_dir = None           # input data
+# persistence_dir = None            # results of the experiments (Parquet tables)
+# plot_dir = None                   # figures
+# analysis_dir = None               # tables (.csv and .tex)
+## Cluster
+# ssh_cluster_csv_path = None       # cluster definition, see `enb run --ssh_csv` (cluster_setup in the manual)
+
+# [enb.analysis.Analyzer]
+## Plots: style, size, grid
+# style_list = None                 # matplotlib styles, e.g., ["ieee"], ["two_columns"], ["slides"] (`enb show styles`)
+# fig_width = 5.0                   # inches
+# fig_height = 4.0                  # inches
+# show_grid = False                 # grid at the major ticks
+# show_subgrid = False              # grid at the minor ticks
+# grid_alpha = 0.6
+# subgrid_alpha = 0.4
+# tick_direction = "in"             # "in", "out" or "inout"
+# show_legend = True
+# legend_position = "title"         # "title" (above the plot) or any matplotlib legend location
+# legend_column_count = 2
+# plot_title = None
+# show_count = True                 # show the number of elements of each group
+# show_global = False               # add a group with all the elements
+# latex_decimal_count = 3           # decimals of the .tex tables
+
+## For figures in an IEEE publication: Times-like text of 8 pt inside the plots, a sub-grid, and the width of one
+## column (3.5 in) or of the whole page (7.16 in). Uncomment these lines:
+# style_list = ["ieee"]
+# fig_width = 3.5
+# fig_height = 2.6
+# show_grid = True
+# show_subgrid = True

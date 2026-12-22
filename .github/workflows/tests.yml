@@ -1,0 +1,80 @@
+# Tests enb on Linux, macOS and Windows. GitHub Actions is free for public repositories. What each system supports is
+# described in the "Platforms" section of doc/source/installation.rst.
+#
+# - "core": the part that all three systems support (test_platform and test_core). It must pass everywhere.
+# - "full": the whole battery. It must pass on Linux. On macOS and Windows it is only informative (see the summary of
+#   the run): parts of it need Linux.
+name: tests
+
+on:
+  push:
+    branches: [dev, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  core:
+    name: core, ${{ matrix.os }}, python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Install enb
+        run: |
+          python -m pip install --upgrade pip
+          pip install setuptools
+          pip install -e .
+      - name: Run the core tests
+        working-directory: test
+        run: python -m unittest -v test_platform test_core
+
+  full:
+    name: full, ${{ matrix.os }}, python ${{ matrix.python }}
+    # It does not wait for the core jobs: one that waits for a machine (macOS can, for long) would hold the others back
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: "3.10", informative: false}
+          - {os: ubuntu-latest, python: "3.13", informative: false}
+          - {os: macos-latest, python: "3.13", informative: true}
+          - {os: windows-latest, python: "3.13", informative: true}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Install enb
+        run: |
+          python -m pip install --upgrade pip
+          pip install setuptools
+          pip install -e .
+      - name: Run the test battery
+        if: ${{ !matrix.informative }}
+        working-directory: test
+        run: python -m unittest discover -s . -p "test_*.py"
+      # Where it is only informative, each module runs on its own: a test that ends the process does not hide the others
+      - name: Run the test battery, module by module
+        if: matrix.informative
+        id: battery
+        continue-on-error: true
+        working-directory: test
+        run: python run_each_module.py
+      - name: Say that the battery failed
+        if: matrix.informative && steps.battery.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning title=${{ matrix.os }}::Some tests of the full battery fail on this system (see the log)."
+          echo "Some tests of the full battery fail on ${{ matrix.os }}: see the log of the job." >> "$GITHUB_STEP_SUMMARY"

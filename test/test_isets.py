@@ -10,7 +10,7 @@ import os
 import numpy as np
 
 import test_all
-from enb import isets
+import enb
 
 
 class TestiSets(unittest.TestCase):
@@ -46,7 +46,7 @@ class TestiSets(unittest.TestCase):
             signed=signed, bytes_per_sample=bytes_per_sample,
             big_endian=big_endian)
         array = np.zeros((width, height, component_count),
-                         dtype=isets.iproperties_row_to_numpy_dtype(row))
+                         dtype=enb.datasets.iproperties_row_to_numpy_dtype(row))
         i = 0
         for z in range(component_count):
             for y in range(height):
@@ -54,12 +54,12 @@ class TestiSets(unittest.TestCase):
                     array[x, y, z] = i * value_factor
                     i += 1
         fd, temp_file_path = tempfile.mkstemp(
-            suffix=f"_{isets.iproperties_row_to_sample_type_tag(row)}.raw")
+            suffix=f"_{enb.datasets.iproperties_row_to_sample_type_tag(row)}.raw")
         try:
-            dtype_string = isets.iproperties_row_to_numpy_dtype(row)
-            isets.dump_array(array, temp_file_path, mode="wb",
+            dtype_string = enb.datasets.iproperties_row_to_numpy_dtype(row)
+            enb.datasets.dump_array(array, temp_file_path, mode="wb",
                              dtype=dtype_string, order=order)
-            loaded_array = isets.load_array(
+            loaded_array = enb.datasets.load_array(
                 file_or_path=temp_file_path,
                 image_properties_row=row,
                 order=order)

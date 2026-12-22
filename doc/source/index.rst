@@ -1,76 +1,87 @@
-.. Experiment Notebook documentation master file, created by
-   sphinx-quickstart on Wed Apr  1 11:33:35 2020.
-   You can adapt this file completely to your liking, but it should at least
-   contain the root `toctree` directive.
+.. Experiment Notebook documentation master file.
+
+.. rst-class:: enb-hidden-title
 
 Experiment Notebook (enb) user manual
 =====================================
 
-.. figure:: img/enb_logo.png
-    :target: #
-    :width: 25%
-    :alt: |enb| logo
-    :align: center
+.. raw:: html
 
-|
+   <div class="enb-front">
+   <div class="enb-left">
+   <div class="enb-hero">
+     <a class="enb-hero-link" href="index.html" title="Front page"><img class="enb-hero-logo" src="_static/frontpage/enb_logo.png" alt="enb logo"></a>
+     <h1>Experiment NoteBook<sup>*</sup></h1>
+     <p class="enb-tagline">Reproducible parallel computer experiments</p>
+     <div class="enb-features" role="tablist">
+       <button type="button" class="enb-feature enb-feature-active" data-panel="reproducible"><strong>Reproducible</strong><span>containers, multiplatform, standard formats</span></button>
+       <button type="button" class="enb-feature" data-panel="reports"><strong>Easy result reporting</strong><span>plots and tables embedded in documents</span></button>
+       <button type="button" class="enb-feature" data-panel="flexible"><strong>Flexible</strong><span>any computer-based experiment</span></button>
+       <button type="button" class="enb-feature" data-panel="fast"><strong>Fast &amp; self-calibrating</strong><span>parallel by default, on one computer or a cluster</span></button>
+       <button type="button" class="enb-feature" data-panel="multisession"><strong>Multisession</strong><span>append results across multiple runs</span></button>
+     </div>
+     <p class="enb-buttons">
+       <a class="enb-button enb-button-main" href="installation.html">Install <span class="enb-os"><i class="fa fa-linux" title="Linux: supported, tested on every change"></i><i class="fa fa-apple" title="macOS: tested in CI"></i><i class="fa fa-windows" title="Windows: tested in CI"></i></span></a>
+       <a class="enb-button" href="showcase.html">Get started</a>
+       <a class="enb-button" href="walkthrough.html">User/agent manual</a>
+     </p>
+     <span class="enb-not-jupyter">*not a Jupyter notebook</span>
+   </div>
+   <div class="enb-developed-at">
+     <span class="enb-maintained">Maintained by the <a href="https://dco.uab.cat/">Data Compression Observatory</a> - DEIC - UAB</span>
+     <a href="https://www.uab.cat" title="Universitat Autònoma de Barcelona"><img class="enb-logo-uab" src="_static/frontpage/logo_uab.png" alt="Universitat Autònoma de Barcelona"></a>
+     <a href="https://deic.uab.cat" title="Departament d'Enginyeria de la Informació i de les Comunicacions (DEIC)"><img class="enb-logo-deic" src="_static/frontpage/logo_deic_box.png" alt="DEIC"></a>
+   </div>
+   </div>
+   <div class="enb-main">
 
-The Experiment Notebook (from now on, ``enb``) library is designed to help you obtain
-and report computer-based experimental data. Focus on what is new in your
-current experiment, and let ``enb`` deal with the repetitive stuff.
+.. raw:: html
+   :file: _frontpage_carousel.html
 
-Some of the main features of ``enb`` are:
+.. raw:: html
 
-  * **Flexible**: With a few lines of code, you can easily
-    create custom experiments and/or analyze the results you want.
-    `enb` provides an easy Python interface and out-of-the-box templates and examples
-    and this user manual to get you started in no time.
-    By default, only standard packages need to be installed.
-
-  * **Disseminable and reproducible**: ``enb`` offers simple and complex tools to create
-    figures and tables to report your data.
-    You can also distribute your project folder and let others
-    verify and re-run your experiment.
-
-  * **Persistent**: With `enb`, all intermediate results are periodically stored and kept after an
-    experiement is completed. This way, you don't need to run all computations over and over again.
-    This applies to others running your experiments on other computers.
-
-  * **Extensible**: you can always add new samples, define new columns and produce new figures.
-    You will only need to obtain results for the newly defined data columns or samples.
-
-  * **Parallel in nature**: you can use all the CPUs / GPUs in your local machine, and even
-    distribute the load across a cluster of computers (clusters only supported on Linux and MacOS).
-
-Please visit `the enb github page <https://github.com/miguelinux314/experiment-notebook>`_ for
-full access to the code.
-
-.. note::
-   ``enb`` is based on well-known python libraries such as ``pandas`` and ``matplotlib``.
-   No prior knowledge of these libraries is required, although basic understanding of ``pandas``
-   can be most useful.
-
-.. note::
-   Clustering support is provided only on Linux and MacOS systems. The `ray` library
-   as well as the `ssh` and `sshfs` tools are employed for this purpose.
-   If `ray` is not available, e.g., on Windows, the `pathos` library is employed for
-   parallelization, and no clustering support is provided.
-   See full details for multi-computer parallelization in :doc:`cluster_setup`.
-
-The following help pages will tour you through the most important features of ``enb``,
-and show minimal examples that you can use as starting point for your projects.
-You can also take a look at the automatically generated :ref:`API<api>`.
+   </div>
+   </div>
 
 .. toctree::
-   :maxdepth: 1
-   :caption: Documentation contents:
+   :hidden:
+   :maxdepth: 2
+   :caption: Getting started
 
-   installation
-   basic_workflow
-   experiments
-   analyzing_data
-   data_curation
+   showcase
+   getting_started
+
+.. toctree::
+   :hidden:
+   :maxdepth: 2
+   :caption: Manual
+
+   walkthrough
+   agents
+   reports
+
+.. toctree::
+   :hidden:
+   :maxdepth: 2
+   :caption: Image processing and compression
+
    image_compression
+   lossless_compression_example
+   lossy_compression_example
+   image_compression_plugins
+   defining_new_compressors
+   image_manipulation
+   data_curation
+
+.. toctree::
+   :hidden:
+   :maxdepth: 1
+   :caption: Reference
+
    command_line_interface
    cluster_setup
+   native_code
    api
+   whats_new
+   authorship
    thanks

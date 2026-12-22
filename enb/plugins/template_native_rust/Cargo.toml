@@ -1,0 +1,20 @@
+[package]
+name = "enbn"
+version = "0.1.0"
+edition = "2021"
+description = "Numeric kernels exported through the C ABI, called from Python by enb (ctypes)"
+publish = false
+
+# No dependencies on purpose: the crate builds offline with `cargo build --release`.
+
+[lib]
+name = "enbn"
+# A C-compatible dynamic library: libenbn.so (Linux), libenbn.dylib (macOS), enbn.dll (Windows)
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+# Keep "unwind" (the default): the exported functions catch panics with catch_unwind, which needs it.
+panic = "unwind"
