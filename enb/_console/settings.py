@@ -300,9 +300,10 @@ def show_final() -> None:
     if enb.parallel._ray.is_parallel_process() or multiprocess.parent_process() is not None:
         return
     from enb._console import screen  # pylint: disable=import-outside-toplevel
+    shown = live_box_is_shown()  # asked before the screen is given back: then the terminal is no longer the live one
     screen.stop_screen()  # the terminal is given back, with the log written to it
     try:
-        if not live_box_is_shown():
+        if not shown:
             return
         from enb._console import plan  # pylint: disable=import-outside-toplevel
         if not enb._stages._failed[0] and plan.run_continues():  # pylint: disable=protected-access

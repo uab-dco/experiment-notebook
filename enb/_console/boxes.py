@@ -1101,7 +1101,15 @@ def box_text(data: Mapping[str, Any], width: int = TEXT_WIDTH) -> str:
 def print_box(data: Mapping[str, Any], file: IO[str]) -> None:
     """Print a box to the console, above the live progress box if one is shown. It takes the width of the console, and
     has no color codes if the output is not a terminal."""
-    console = ConsoleReporter.console or rich.console.Console(
+    from enb._console import hosted, screen, terminal  # pylint: disable=import-outside-toplevel
+    console = ConsoleReporter.console
+    if hosted.transcript_path() and not screen.current().active:
+        # The screen is that of `enb run`, which is still drawn: what follows the screen of the stage goes to the
+        # transcript that `enb run` writes at the end, with the width of that terminal
+        width = console.width if console is not None else None
+        console = rich.console.Console(file=file, force_jupyter=False, force_terminal=True, width=width,
+                                       color_system=terminal.color_system())
+    console = console or rich.console.Console(
         file=file, force_jupyter=False, force_terminal=True if options.force_live_progress else None)
     console.print(box(data))
 
