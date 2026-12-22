@@ -53,7 +53,7 @@ def add_images(folder, start, count):
             file.write(bytes([index % 251]) * (200 + index % 97))
 
 
-def capture(folder, out_cast, steps, environment, size="100x24"):
+def capture(folder, out_cast, steps, environment, size="100x20"):
     command = [sys.executable, ENB_GIF, "record", "--size", size, "--out", out_cast, "--cwd", folder]
     for step in steps:
         command += ["--step", step]
@@ -85,10 +85,11 @@ def main():
         if sys.argv[1:] != ["interrupted"]:
             first = os.path.join(work, "sessions")
             make_project(first)
-            capture(first, os.path.join(work, "s1.cast"), warm + ["type:enb run -v", PROMPT, "sleep:1"], environment)
+            capture(first, os.path.join(work, "s1.cast"), warm + ["type:enb run -v", PROMPT, "sleep:1"], environment, size="100x11")
             render(os.path.join(work, "s1.cast"), os.path.join(work, "s1.gif"), last_png=os.path.join(OUT_DIR, "session1.png"))
             add_images(first, 1200, 100)
-            capture(first, os.path.join(work, "s2.cast"), ["type:clear", "mark:", "type:enb run -v", PROMPT, "sleep:1"], environment)
+            capture(first, os.path.join(work, "s2.cast"), ["type:clear", "mark:", "type:enb run -v", PROMPT, "sleep:1"], environment,
+                    size="100x14")
             render(os.path.join(work, "s2.cast"), os.path.join(OUT_DIR, "session2.gif"))
 
         # Interrupted: Ctrl-C part way (seven seconds after the rows start), then run it again
@@ -96,7 +97,7 @@ def main():
         make_project(second)
         capture(second, os.path.join(work, "i.cast"),
                 warm + ["type:enb run -v", r"wait:rows/s", "sleep:7", "key:C-c", PROMPT, "type:enb run -v    # run it again",
-                        PROMPT, "sleep:1"], environment, )
+                        PROMPT, "sleep:1"], environment, size="100x14")
         render(os.path.join(work, "i.cast"), os.path.join(OUT_DIR, "interrupted.gif"))
 
 

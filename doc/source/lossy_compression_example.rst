@@ -10,7 +10,7 @@ This class is a subclass of |CompressionExperiment|, which performs compression,
 and computes several distortion metrics on the reconstructed images (compared to the originals).
 
 Lossy compression template installation
-------------------------------------------
+---------------------------------------
 
 Example code that serves as template for your lossy compression experiments can be installed
 via the following command line command:
@@ -19,6 +19,9 @@ via the following command line command:
 
     enb install lossy-compression lc
 
+This creates `lc/lossy_compression_experiment.py`, which you can read, run and modify, a `datasets/` folder with two
+sample images, a `plugins/` folder where the codecs are installed and an `enb.ini` file with the options of the project.
+
 In addition, we are going to install some lossy codecs from the ones listed
 with `enb install --list codec`. Namely, JPEG-LS and the Versatile Video Coder (VVC).
 These can be easily installed as enb plugins. Please be patient with the installation,
@@ -26,150 +29,96 @@ which compiles both tools from source:
 
 .. code-block:: bash
 
-    enb install jpeg lc/plugins/jpeg;
+    enb install jpeg lc/plugins/jpeg
     enb install vvc lc/plugins/vvc
 
+The whole lossy script
+----------------------
 
-Dataset curation
-----------------
+This is the complete template: one file, with the four parts that all `enb` experiments have. It is *declared*: you say
+what the dataset, the tasks, the experiment and the plots are, and `enb` runs it (in parallel, storing every result)
+and draws the plots when the script ends. There is no loop, no `main` and no call to `get_df()`.
 
-The same process of dataset curation as in :doc:`lossless_compression_example` must be followed.
-In the template, a small sample is provide under `./datasets/` for ease of reference.
+.. literalinclude:: ../../enb/plugins/template_lossy_compression/lossy_compression_experiment.py.enbt
+   :language: python
+   :start-at: import sys
 
-
-Codec and TaskFamily instantiation
-----------------------------------
-
-As for |LosslessCompressionExperiment| , we want to define a list of codecs.
-In this case, we will normally normally use subclasses of |LossyCodec| and |NearLosslessCodec|.
-
-In addition, to facilitate analysis and plotting, we will be defining families of codecs.
-To do so, we instantiate the |TaskFamily| class and add the names of our codecs for each family
-as follows.
-
-.. code-block:: python
-
-    import enb
-    import plugins
-
-    # Define the JPEG-LS family
-    jpegls_family = enb.experiments.TaskFamily("JPEG-LS")
-    for max_error in range(2, 17):
-        codec = plugins.jpeg.JPEG_LS(max_error=max_error)
-        jpegls_family.add_task(codec.name, codec.label)
-        codecs.append(codec)
-    task_families.append(jpegls_family)
-
-    # Define the VVC family
-    vvc_family = enb.experiments.TaskFamily("VVC")
-    for qp in range(1, 52, 3):
-        codec = plugins.vvc.VVC_lossy(qp=qp)
-        vvc_family.add_task(codec.name, codec.label)
-        codecs.append(codec)
-    task_families.append(vvc_family)
-
-
-Lossy experiment execution
---------------------------
-
-The `lossless_compression_experiment.py` template is now ready to be run. To do so, simply
-invoke it with:
+Run it with:
 
 .. code-block:: bash
 
-    python ./lc/lossy_compression_experiment_example.py
+    cd lc
+    python lossy_compression_experiment.py
 
-This should produce the `plots`, `analysis` folders.
-Furthermore, a `persistence_lossy_compression_experiment_example.py` folder is created
-with persistence information, so that images do not need to be analyzed again, and that
-compression needs not be performed again unless you add any new codecs to your experiment.
+(or with `enb run`, see :doc:`running_stages`). This writes the figures and tables in `lc/output/lossy_compression_experiment/`,
+and stores the results in `lc/output/persistence/`, so that images do not need to be analyzed again, and compression is
+not performed again unless you add new codecs, images or columns to your experiment. The four parts are explained next.
 
-If you check the code, you will see that the following two lines are responsible for the
-actual experiment execution
+1. Dataset: the sample images
+-----------------------------
 
-.. code-block:: python
+.. literalinclude:: ../../enb/plugins/template_lossy_compression/lossy_compression_experiment.py.enbt
+   :language: python
+   :start-at: # 1. Dataset
+   :end-before: # 2. Tasks
 
-    exp = LossyExperiment(codecs=codecs, task_families=task_families)
-    df = exp.get_df()
+The same process of dataset curation as in :doc:`lossless_compression_example` must be followed (names with the
+geometry tag such as `u8be-1x128x256`, raw files, optional cohorts).
+In the template, a small sample is provided under `./datasets/` for ease of reference.
 
+2. Tasks: families of codecs
+----------------------------
 
-Lossy result analysis and plotting
+.. literalinclude:: ../../enb/plugins/template_lossy_compression/lossy_compression_experiment.py.enbt
+   :language: python
+   :start-at: # 2. Tasks
+   :end-before: # 3. Experiment
+
+As for |LosslessCompressionExperiment|, we want to define the codecs, which are now subclasses of |LossyCodec| and
+|NearLosslessCodec|.
+
+In addition, to facilitate analysis and plotting, we define families of codecs: the same codec with several
+parameters (here, the maximum error of JPEG-LS and the quantization parameter of VVC). To do so, we instantiate the
+|TaskFamily| class and add the names of our codecs for each family. Each family is then drawn as one line. The template
+only defines the families of the plugins that are installed, and stops with a message if there is none; to evaluate other codecs,
+add their families in the same way.
+
+3. Experiment: rate and distortion
 ----------------------------------
 
-The remainder of the template is devoted to plotting results returned in the |DataFrame| `df`.
-You can check
-the :doc:`analyzing_data` page for more information on how to analyze and plot
-results with |enb|.
+.. literalinclude:: ../../enb/plugins/template_lossy_compression/lossy_compression_experiment.py.enbt
+   :language: python
+   :start-at: # 3. Experiment
+   :end-before: # 4. Plots
 
-.. code-block:: python
+The experiment applies every task to every file: it compresses, decompresses and computes the distortion of the
+reconstruction. Its columns (`bpppc`, `compression_ratio_dr`, `pae`, `psnr_dr`, the times, the properties of the image...)
+come with |LossyCompressionExperiment|. The families are passed as `task_families`, which sets the `family_label`
+column. Columns of our own are added as methods of the class, named `column_<name>`. If you need none, you can use
+|LossyCompressionExperiment| directly. Rows are computed in parallel and persisted.
 
-    # Selection of potentially relevant columns.
-    # You can use any of the columns available in
-    # the experiment class (including any column you defined,
-    # e.g., in the LossyExperiment class above).
-    scalar_columns = [
-        "compression_ratio_dr",
-        "bpppc",
-        "compression_efficiency_1byte_entropy",
-        "compression_time_seconds",
-        "decompression_time_seconds",
-        "pae",
-        "psnr_bps", "psnr_dr"]
-    column_pairs = [
-        ("bpppc", "pae"),
-        ("bpppc", "psnr_dr"),
-        ("bpppc", "compression_time_seconds"),
-        ("bpppc", "decompression_time_seconds"),
-    ]
-    # Scalar column analysis
-    scalar_analyzer = enb.analysis.ScalarNumericAnalyzer(
-        csv_support_path=os.path.join(
-            options.analysis_dir,
-            "analysis_lossy/",
-            "lossy_compression_analysis_scalar.csv"))
-    scalar_analyzer.show_x_std = True
-    scalar_analyzer.sort_by_average = True
-    scalar_analyzer.show_individual_samples = False
-    scalar_analyzer.show_global = False
+4. Plots: one line per family
+-----------------------------
 
-    plot_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plots", "plots_lossy")
-    column_properties = exp.joined_column_to_properties
-    column_properties["pae"].plot_max = 10
-    scalar_analyzer.get_df(
-        full_df=df,
-        target_columns=scalar_columns,
-        column_to_properties=exp.joined_column_to_properties,
-        group_by="task_label",
-        selected_render_modes={"histogram"},
-        output_plot_dir=plot_dir,
-        fig_height=8,
-        show_grid=True,
-    )
+.. literalinclude:: ../../enb/plugins/template_lossy_compression/lossy_compression_experiment.py.enbt
+   :language: python
+   :start-at: # 4. Plots
 
-    twoscalar_analyzer = enb.analysis.TwoNumericAnalyzer(
-        csv_support_path=os.path.join(
-            options.analysis_dir,
-            "analysis_lossy/",
-            "lossy_compression_analysis_twocolumn.csv"))
-    twoscalar_analyzer.show_individual_samples = False
-    twoscalar_analyzer.show_global = False
-    twoscalar_analyzer.get_df(
-        full_df=df,
-        target_columns=column_pairs,
-        column_to_properties=exp.joined_column_to_properties,
-        group_by=task_families,
-        selected_render_modes={"line"},
-        output_plot_dir=plot_dir,
-        show_grid=True,
-    )
+Each plot is declared on the experiment, with the columns that it shows and how to group them, here one line for each
+family. They are drawn in parallel when the script ends. You can check
+the :doc:`analyzing_data` page for more information on how to analyze and plot results with |enb|.
 
-An example plot produced by this experiment, e.g., the compressed data rate in bits per sample,
+An example plot produced by this experiment, e.g., the compressed data rate in bits per sample against the peak absolute error,
 is shown in the next figure:
 
-.. figure:: _static/lossy_experiment/TwoNumericAnalyzer_bpppc__pae_groupby-family_label_line.png
+.. figure:: _static/lossy_experiment/line_pae_vs_bpppc_by_family.png
 
-Saving the compressed and/or reconstructed files
-------------------------------------------------
+and the PSNR:
+
+.. figure:: _static/lossy_experiment/line_psnr_dr_vs_bpppc_by_family.png
+
+Saving the files of a lossy experiment
+--------------------------------------
 
 Just like with lossless compression experiments,
 one can easily copy all compressed and/or reconstructed files processed during the execution
@@ -178,6 +127,6 @@ arguments to the constructor of your CompressionExperiment, e.g.:
 
 .. code-block:: python
 
-    exp = enb.compression.LossyCompressionExperiment(codecs=codecs,
-                                                     compressed_copy_dir_path="compressed/",
-                                                     reconstructed_dir_path="reconstructed/")
+    experiment = LossyExperiment(codecs=codecs, task_families=families, dataset=data,
+                                 compressed_copy_dir_path="compressed/",
+                                 reconstructed_dir_path="reconstructed/")

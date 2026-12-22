@@ -1,7 +1,8 @@
 {% extends "!footer.html" %}
 {%- block contentinfo %}
 <div class="enb-developed-at">
-  <span>Developed at</span>
+  <a class="enb-license" href="https://opensource.org/license/mit" title="MIT license">MIT</a>
+  <span class="enb-maintained">Maintained by the <a href="https://dco.uab.cat/">Data Compression Observatory</a> - DEIC - UAB</span>
   <a href="https://www.uab.cat" title="Universitat Autònoma de Barcelona"><img class="enb-logo-uab" src="{{ pathto('_static/frontpage/logo_uab.png', 1) }}" alt="Universitat Autònoma de Barcelona"></a>
   <a href="https://deic.uab.cat" title="Departament d'Enginyeria de la Informació i de les Comunicacions (DEIC)"><img class="enb-logo-deic" src="{{ pathto('_static/frontpage/logo_deic_box.png', 1) }}" alt="DEIC"></a>
   <span class="enb-authorship-link"><a href="{{ pathto('authorship') }}">Authorship</a></span>

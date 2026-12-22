@@ -15,17 +15,26 @@ figure a:hover, a.icon, a.fa-github {
     background: none;
 }
 
+/* Previous / Next: no fill, a border in the accent color */
 .btn-neutral, .btn-neutral:visited {
-    background-color: #3f3f3f !important;
+    background-color: transparent !important;
     color: #c58b03 !important;
+    border: 2px solid #c58b03 !important;
     border-radius: 10px;
+    box-shadow: none !important;
 }
 
 .btn-neutral:hover {
-    background-color: #3f3f3f !important;
+    background-color: transparent !important;
     color: #f3ac05 !important;
+    border-color: #f3ac05 !important;
     border-radius: 5px;
 }
+
+/* Dark purple, the secondary accent, where the theme has blue */
+.wy-menu-vertical li.current > a, .wy-menu-vertical li.toctree-l1.current > a, .wy-menu-vertical a.current,
+.wy-menu-vertical li.on a, .wy-menu-vertical li.current > a:hover { color: #5b3a73 !important; }
+.wy-menu-vertical li.toctree-l1.current > a:hover { background: #ffd08e !important; }
 
 .wy-side-nav-search .wy-dropdown > a:hover, .wy-side-nav-search > a:hover, .wy-menu-vertical li.current a:hover {
     color: #3f3f3f !important;
@@ -364,6 +373,9 @@ body:has(.enb-front) .rst-footer-buttons { display: none; }
 .enb-developed-at .enb-logo-deic { height: 40px; width: auto; }
 .enb-developed-at .enb-authorship-link { margin-left: 1.5em; }
 .enb-developed-at a { color: #d89a00; }
+.enb-developed-at .enb-license { padding: 0.1em 0.6em; border: 1px solid #d89a00; border-radius: 0.3em; font-size: 0.85em; }
+.enb-front .enb-developed-at { flex-wrap: wrap; }
+.enb-front .enb-developed-at .enb-maintained { flex: 1 0 100%; text-align: center; font-size: 0.85em; }
 /* Front page: logos under the main box, no footer, no extra padding at the bottom */
 .enb-front .enb-left { align-self: center; display: flex; flex-direction: column; gap: 0.9em; }
 .enb-front .enb-left .enb-hero { position: relative; top: auto; align-self: stretch; }
@@ -425,3 +437,27 @@ body:not(:has(.enb-front)) .wy-nav-content { margin-left: auto; margin-right: au
     .enb-slide.enb-slide-bigplot { grid-template-columns: minmax(0, 1fr); }
     .enb-slide-bigplot .enb-slide-code { width: fit-content; }
 }
+
+/* Front page: no extra margin above or below, so that it fits in the window */
+body:has(.enb-front) .wy-nav-content { padding-top: 6px; padding-bottom: 0; }
+body:has(.enb-front) .rst-content > div[role="navigation"] { margin-bottom: 0; }
+body:has(.enb-front) .rst-content > div[role="navigation"] ul.wy-breadcrumbs { margin: 0; padding: 0; line-height: 1.4; }
+body:has(.enb-front) .rst-content > div[role="navigation"] > hr { display: none; }
+body:has(.enb-front) .rst-content .document { padding-top: 0; }
+
+/* Slides that show a document: its source on the left (small, as it is long), the page that was built on the right */
+.enb-slide.enb-slide-doc { grid-template-columns: fit-content(64%) minmax(0, 1fr); }
+.enb-slide-doc .enb-slide-code .highlight pre { font-size: 0.66em; line-height: 1.38; padding: 0.45em 0.7em; }
+.enb-slide-doc .enb-slide-code .enb-section, .enb-slide-doc .enb-slide-plot .enb-section { margin-top: 0.35em; }
+.enb-slide-doc .enb-slide-plot img.enb-doc { width: auto; max-width: 100%; max-height: 30em; }
+.enb-slide-doc .enb-slide-plot img.enb-doc { max-height: 34em; }
+.enb-slide-run .enb-slide-plot { width: min(100%, 880px); }
+.enb-slide-run .enb-slide-plot img.enb-execution { width: 100%; }
+
+/* Banner buttons: the name above and the description under it, right-aligned, in all of them (so that they do not stagger) */
+.enb-feature { flex-direction: column; align-items: stretch; gap: 0.1em; flex-wrap: nowrap; }
+.enb-feature span { margin-left: 0; text-align: right; }
+
+/* The logo of the front page links to the front page */
+.enb-hero-link { display: inline-block; line-height: 0; border: 0; }
+.enb-hero-link:hover .enb-hero-logo { filter: brightness(1.06); }

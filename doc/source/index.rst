@@ -10,25 +10,25 @@ Experiment Notebook (enb) user manual
    <div class="enb-front">
    <div class="enb-left">
    <div class="enb-hero">
-     <img class="enb-hero-logo" src="_static/frontpage/enb_logo.png" alt="enb logo">
+     <a class="enb-hero-link" href="index.html" title="Front page"><img class="enb-hero-logo" src="_static/frontpage/enb_logo.png" alt="enb logo"></a>
      <h1>Experiment NoteBook<sup>*</sup></h1>
      <p class="enb-tagline">Reproducible parallel computer experiments</p>
      <div class="enb-features" role="tablist">
-       <button type="button" class="enb-feature enb-feature-active" data-panel="flexible"><strong>Flexible</strong><span>any computer-based experiment</span></button>
-       <button type="button" class="enb-feature" data-panel="reproducible"><strong>Reproducible</strong><span>containers, any platform, standard formats</span></button>
-       <button type="button" class="enb-feature" data-panel="plotting"><strong>Easy plotting</strong><span>ready for publications</span></button>
-       <button type="button" class="enb-feature" data-panel="fast"><strong>Fast &amp; self-calibrating</strong><span>parallel by default, learns its memory use</span></button>
-       <button type="button" class="enb-feature" data-panel="multisession"><strong>Multisession</strong><span>live progress, compute only what is new</span></button>
+       <button type="button" class="enb-feature enb-feature-active" data-panel="reproducible"><strong>Reproducible</strong><span>containers, multiplatform, standard formats</span></button>
+       <button type="button" class="enb-feature" data-panel="reports"><strong>Easy result reporting</strong><span>plots and tables embedded in documents</span></button>
+       <button type="button" class="enb-feature" data-panel="flexible"><strong>Flexible</strong><span>any computer-based experiment</span></button>
+       <button type="button" class="enb-feature" data-panel="fast"><strong>Fast &amp; self-calibrating</strong><span>parallel by default, on one computer or a cluster</span></button>
+       <button type="button" class="enb-feature" data-panel="multisession"><strong>Multisession</strong><span>append results across multiple runs</span></button>
      </div>
      <p class="enb-buttons">
        <a class="enb-button enb-button-main" href="installation.html">Install <span class="enb-os"><i class="fa fa-linux" title="Linux: supported, tested on every change"></i><i class="fa fa-apple" title="macOS: tested in CI"></i><i class="fa fa-windows" title="Windows: tested in CI"></i></span></a>
-       <a class="enb-button" href="getting_started.html">Get started</a>
+       <a class="enb-button" href="showcase.html">Get started</a>
        <a class="enb-button" href="walkthrough.html">User/agent manual</a>
      </p>
      <span class="enb-not-jupyter">*not a Jupyter notebook</span>
    </div>
    <div class="enb-developed-at">
-     <span>Developed at</span>
+     <span class="enb-maintained">Maintained by the <a href="https://dco.uab.cat/">Data Compression Observatory</a> - DEIC - UAB</span>
      <a href="https://www.uab.cat" title="Universitat Autònoma de Barcelona"><img class="enb-logo-uab" src="_static/frontpage/logo_uab.png" alt="Universitat Autònoma de Barcelona"></a>
      <a href="https://deic.uab.cat" title="Departament d'Enginyeria de la Informació i de les Comunicacions (DEIC)"><img class="enb-logo-deic" src="_static/frontpage/logo_deic_box.png" alt="DEIC"></a>
    </div>
@@ -48,8 +48,8 @@ Experiment Notebook (enb) user manual
    :maxdepth: 2
    :caption: Getting started
 
-   getting_started
    showcase
+   getting_started
 
 .. toctree::
    :hidden:

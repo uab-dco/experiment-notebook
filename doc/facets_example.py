@@ -42,9 +42,9 @@ def main():
         analysis.plot(enb.analysis.Line(
             "bpp", "psnr", group_by="codec", facet_by="corpus",
             fig_width=7.16, fig_height=2.5, show_grid=True,
-            show_individual_samples=False, show_x_std=False, show_y_std=False, main_alpha=1,
+            show_individual_samples=False, main_alpha=1,
             x_min=0, x_max=4.25, y_min=22, y_max=49,
-            global_x_label="Bits per pixel", global_y_label="PSNR (dB)"))
+            x_label="Bits per pixel", y_label="PSNR (dB)"))
         analysis.run()
         os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
         shutil.copy(analysis.requests[0].output_paths[0][:-3] + "png", OUTPUT)

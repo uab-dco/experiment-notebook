@@ -1,0 +1,4 @@
+Group,group_size,petal_length_min,petal_length_max,Petal length,petal_length_std,petal_length_median,petal_length_count
+Iris-setosa,50,1.0,1.9,1.464,0.17351115943644546,1.5,50
+Iris-versicolor,50,3.0,5.1,4.26,0.46991097723995795,4.35,50
+Iris-virginica,50,4.5,6.9,5.5520000000000005,0.5518946956639834,5.55,50
