@@ -380,8 +380,8 @@ def _aligned(rows: Iterable[tuple], now: float | None, scroll: bool = False, by_
                                    no_wrap=True)
         # the names are in a column of their own, so that the descriptions after them are aligned
         finished = style if state == "done" else None  # what is done has its name and description in its darker green
-        name_cell = rich.text.Text(name or "", style=style if by_state else finished
-                                   or ("bold" if state == "current" else ""), no_wrap=True)
+        name_cell = name if isinstance(name, rich.text.Text) else rich.text.Text(
+            name or "", style=style if by_state else finished or ("bold" if state == "current" else ""), no_wrap=True)
         extra = detail if isinstance(detail, _FlexText) else rich.text.Text(
             detail or "", style=style if by_state else finished or STAGE_TIME_STYLE, no_wrap=True, overflow="ellipsis")
         bar = _stage_bar(fraction, seconds, state) if bar_time else (
@@ -645,9 +645,23 @@ def step_rows(steps: Iterable[Mapping[str, Any]], expanded: bool = False, now: f
                 row.append("  ")
             row.append_text(_checkbox(STEP_STATES[step["state"]], step["label"], None, None, now, False, live=scroll))
         return row
-    return _aligned([(0, STEP_STATES[step["state"]], step["label"], step.get("seconds"), None, step.get("detail"),
-                      step.get("remaining"), step.get("fraction")) for step in steps], now, scroll, times_right=times_right,
-                     first_width=first_width)
+    return _aligned([(0, STEP_STATES[step["state"]], step["label"], step.get("seconds"), failed_rows_cell(step),
+                      step.get("detail"), step.get("remaining"), step.get("fraction")) for step in steps], now, scroll,
+                     times_right=times_right, first_width=first_width)
+
+
+#: Name and style of the field of the tables that says how many of their rows failed (all the tables have it once some row failed)
+FAILED_ROWS_LABEL, FAILED_ROWS_STYLE, NO_FAILED_ROWS_STYLE = "Failed rows", "bold #ff5555", "#8a8a8a"
+
+
+def failed_rows_cell(step: Mapping[str, Any]) -> rich.text.Text | None:
+    """The field `Failed rows: N` of a table of the steps, in red if some of its rows failed (gray if none), or None if
+    the step has no such count (no row failed in the process, or it is not a table)."""
+    failed = step.get("failed_rows")
+    if failed is None:
+        return None
+    return rich.text.Text(f"{FAILED_ROWS_LABEL}: {failed}", style=FAILED_ROWS_STYLE if failed else NO_FAILED_ROWS_STYLE,
+                          no_wrap=True)
 
 
 #: Color of the dot of a machine of the cluster: green when it is in the cluster, blue while it is on its way, orange when

@@ -442,6 +442,19 @@ class TestFinishedTables(unittest.TestCase):
         self.assertIn(f"{green}mSlow rows of the stage", done)
         self.assertNotIn(green, planned)
 
+    def test_the_failed_rows_field_is_in_all_the_tables_once_some_row_failed(self):
+        import rich.console  # pylint: disable=import-outside-toplevel
+        steps = [dict(state="done", label="Rows", seconds=40.0, detail="Slow rows", fraction=1.0, failed_rows=3),
+                 dict(state="done", label="Totals", seconds=1.0, detail="Add up the rows", fraction=1.0, failed_rows=0)]
+        console = rich.console.Console(width=110, force_terminal=False, file=io.StringIO())
+        console.print(boxes.step_rows(steps, True))
+        first, second = console.file.getvalue().splitlines()[:2]
+        self.assertIn("Failed rows: 3", first)
+        self.assertIn("Failed rows: 0", second)
+        console = rich.console.Console(width=110, force_terminal=False, file=io.StringIO())
+        console.print(boxes.step_rows([{key: value for key, value in step.items() if key != "failed_rows"} for step in steps], True))
+        self.assertNotIn("Failed rows", console.file.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

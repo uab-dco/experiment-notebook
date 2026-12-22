@@ -9,7 +9,8 @@ those are the boxes that are still empty. A table that is already stored complet
 
 Every item is a dictionary of plain values (see :meth:`Steps.describe`): `kind` ("table", "plots" or "step"), `label`,
 `detail` (or None), `state` ("planned", "running" or "done"), `seconds` (what it took, or the time so far while it runs,
-or None) and `runs` (how many times it ran, a table may be computed several times).
+or None) and `runs` (how many times it ran, a table may be computed several times). If some row failed in the process,
+every table has `failed_rows`, the number of its rows that failed (see :func:`failed_by_table`).
 """
 
 from __future__ import annotations
@@ -45,6 +46,18 @@ def describe_table(table: Any) -> str | None:
         return " ".join(description.split())
     cls = table if isinstance(table, type) else type(table)
     return first_line(cls.__dict__.get("__doc__"))
+
+
+def failed_by_table() -> dict[str, int] | None:
+    """How many rows failed for good in each table (by the name of its class), or None if no row failed in this process:
+    the lists of tables have a field "Failed rows" for all of them only then."""
+    from enb.tables import _failures  # pylint: disable=import-outside-toplevel
+    if not _failures.has_failed_rows():
+        return None
+    counts: dict[str, int] = {}
+    for row in _failures.failed_rows():
+        counts[row.table] = counts.get(row.table, 0) + 1
+    return counts
 
 
 PLANNED, RUNNING, DONE = "planned", "running", "done"
@@ -119,11 +132,14 @@ class Steps:
     def describe(self) -> list[dict[str, Any]]:
         """The steps, in order: a list of dicts (see the module documentation)."""
         now = self._clock()
+        failed = failed_by_table()
         with self._lock:
             return [dict(kind=item["kind"], label=item["label"], detail=item["detail"], state=item["state"],
                          runs=item["runs"],
                          seconds=(item["seconds"] or 0.0) + (now - item["started"]) if item["state"] == RUNNING
-                         else item["seconds"]) for item in self._items]
+                         else item["seconds"],
+                         **({"failed_rows": failed.get(item["label"], 0)} if failed is not None and item["kind"] == TABLE
+                            else {})) for item in self._items]
 
 
 #: The steps of this process

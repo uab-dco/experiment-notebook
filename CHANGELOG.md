@@ -3,6 +3,8 @@
 
 # Current development version v2.0.0-dev
 
+- **Change (console):** once some row of a stage has failed, every table of the list of tables (live box and final box) and of the table lines of `-vv` has a field `Failed rows` with the number of its rows that failed (in red if not zero); without failures nothing changes
+- **Fix (`enb run`):** the final box with the stages and tables is drawn again at the end of the run (it was lost with the one-screen change), and `enb check` no longer warns that `get_df()` was never called
 - **Change:** the repository moved to https://github.com/uab-dco/experiment-notebook and its documentation to https://uab-dco.github.io/experiment-notebook ; the addresses in the code, the docs and the plugin downloads follow
 - **Change (live box):** with a single machine there is one speed line, with its plot in all the width: the line of the machine no longer repeats the speed and its plot
 - **Change (`enb run`):** one screen for the whole run: it is taken before the first stage and given back when the stages and reports are done (or one fails, or on Ctrl-C), instead of going back and forth at every stage. The log and summaries of the stages are printed then, in order

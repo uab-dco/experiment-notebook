@@ -534,7 +534,7 @@ class Screen:
         self._lock = threading.RLock()
         #: What stays in the terminal when the screen is given back: one line per table that ended (shown with -vv), and
         #: the rows that the stage computed, for the line of the stage (shown with -v)
-        self.table_lines: list[str] = []
+        self.table_lines: list[tuple[str, str, str]] = []  # table name, text up to its rows, end of the text
         self.rows = 0
         #: Functions that get the name of each key that is not of the log (for the controls of the run)
         self.key_handlers: list[Callable[[str], bool | None]] = [controls.handle_key]
@@ -601,7 +601,7 @@ class Screen:
         from enb._console.progress import format_duration  # pylint: disable=import-outside-toplevel
         self.rows += rows
         verb = "failed after" if failed else "done in"
-        self.table_lines.append(f"Table {name} {verb} {format_duration(seconds)} ({rows} rows)")
+        self.table_lines.append((name, f"Table {name} {verb} {format_duration(seconds)} ({rows} rows", ")"))
 
     def stage_line(self, failed: bool) -> str:
         """The line of the stage that ends, with its name, time and rows."""
@@ -649,8 +649,10 @@ class Screen:
 
     def write_summary(self) -> None:
         """Leave in the terminal one line per table (-vv) and one for the stage (-v)."""
-        for line in self.table_lines:
-            enb.logger.info(line)
+        from enb._console.steps import failed_by_table  # pylint: disable=import-outside-toplevel
+        failed = failed_by_table()  # once some row failed, every table line says how many of its rows did
+        for name, text, end in self.table_lines:
+            enb.logger.info(text + (f", Failed rows: {failed.get(name, 0)}" if failed is not None else "") + end)
         enb.logger.verbose(self.stage_line(bool(getattr(enb._stages, "_failed", [False])[0])))
         self.table_lines.clear()
 

@@ -57,6 +57,19 @@ class TestSteps(unittest.TestCase):
         self.assertEqual([("B", "done")], self.states())
         self.assertEqual(2, self.steps.describe()[0]["runs"])
 
+    def test_tables_have_a_failed_rows_field_only_if_some_row_failed(self):
+        self.steps.plan("table", "A")
+        self.steps.plan("table", "B")
+        self.steps.plan("plots", "plots of A", "1 plot")
+        self.assertTrue(all("failed_rows" not in item for item in self.steps.describe()))
+        failure = enb.tables._failures.FailedRow("A", 3, "it broke")
+        with mock.patch.object(enb.tables._failures, "failed_rows", return_value=[failure, failure]), \
+                mock.patch.object(enb.tables._failures, "has_failed_rows", return_value=True):
+            by_label = {item["label"]: item for item in self.steps.describe()}
+        self.assertEqual(2, by_label["A"]["failed_rows"])
+        self.assertEqual(0, by_label["B"]["failed_rows"])  # all the tables have the field
+        self.assertNotIn("failed_rows", by_label["plots of A"])
+
     def test_the_step_of_custom_code(self):
         with self.steps.step("custom analysis"):
             self.assertEqual([("custom analysis", "running")], self.states())
