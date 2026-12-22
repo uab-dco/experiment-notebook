@@ -6,7 +6,7 @@
 #   the run): parts of it need Linux.
 # - "release": only for master, when core and full have passed: it makes the tag v<version> (annotated) and the GitHub
 #   release of the version of enb/config/enb.ini with the sdist, the wheel, SHA256SUMS and the notes of the CHANGELOG,
-#   built by tools/release.py. It does nothing if that release exists. Pushes to dev run the tests only.
+#   built by tools/release.py (from the tag if it exists). It does nothing if that release exists. Pushes to dev run the tests only.
 #   PyPI: it uploads there only if the repository variable PYPI_PUBLISH is "true" and a trusted publisher
 #   (workflow tests.yml, environment pypi) is configured for the project at pypi.org.
 name: tests
@@ -87,7 +87,9 @@ jobs:
   release:
     name: release
     needs: [core, full]
-    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    # A job that failed stops the release; one that was cancelled does not (a macOS runner that GitHub could not provide
+    # in time is cancelled, which says nothing about the code)
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -117,6 +119,10 @@ jobs:
       - name: Check and build
         if: steps.version.outputs.todo == 'true'
         run: |
+          # An existing tag is the release: build exactly it, even if master moved on
+          if git rev-parse -q --verify "refs/tags/v${{ steps.version.outputs.version }}" > /dev/null; then
+            git checkout -q "v${{ steps.version.outputs.version }}"
+          fi
           python -m pip install --upgrade pip build setuptools wheel
           python tools/release.py check
           python tools/release.py build
