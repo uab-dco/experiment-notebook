@@ -6,10 +6,10 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Basic workflow: enb.atable.ATable &mdash; Experiment Notebook (enb) MIT License documentation</title>
+  <title>Basic workflow: enb.tables.Table &mdash; Experiment Notebook (enb) MIT License documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=2847780d" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=e59714d7" />
-      <link rel="stylesheet" type="text/css" href="_static/css/enb-rtd.css?v=476843ec" />
+      <link rel="stylesheet" type="text/css" href="_static/css/enb-rtd.css?v=fafc90fd" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
@@ -17,10 +17,12 @@
       <script src="_static/documentation_options.js?v=5d056567"></script>
       <script src="_static/doctools.js?v=9bcbadda"></script>
       <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
+      <script src="_static/js/enb-carousel.js?v=5c408142"></script>
+      <script src="_static/js/enb-gallery.js?v=807caa4b"></script>
     <script src="_static/js/theme.js"></script>
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
-    <link rel="next" title="Experiments = data + tasks" href="experiments.html" />
+    <link rel="next" title="Running experiments in stages: enb run and enb clean" href="running_stages.html" />
     <link rel="prev" title="Installation" href="installation.html" /> 
 </head>
 
@@ -44,25 +46,265 @@
   </form>
 </div>
         </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
-              <p class="caption" role="heading"><span class="caption-text">Documentation contents:</span></p>
-<ul class="current">
-<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation</a></li>
-<li class="toctree-l1 current"><a class="current reference internal" href="#">Basic workflow: <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a><ul>
-<li class="toctree-l2"><a class="reference internal" href="#data-curation"><strong>1 - Data curation</strong></a></li>
-<li class="toctree-l2"><a class="reference internal" href="#simple-column-definition"><strong>2 - Simple column definition</strong></a></li>
-<li class="toctree-l2"><a class="reference internal" href="#retrieving-a-results-table"><strong>3 - Retrieving a results table</strong></a></li>
-<li class="toctree-l2"><a class="reference internal" href="#data-analysis-and-plotting"><strong>4 - Data analysis and plotting</strong></a></li>
-<li class="toctree-l2"><a class="reference internal" href="#adding-more-columns"><strong>5 - Adding more columns</strong></a></li>
+              <p class="caption" role="heading"><span class="caption-text">Getting started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="showcase.html">A complete experiment in a few lines</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#the-whole-script">The whole script</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#dataset">1. Dataset</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#tasks">2. Tasks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#experiment">3. Experiment</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#plots">4. Plots</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#next-steps">Next steps</a></li>
 </ul>
 </li>
-<li class="toctree-l1"><a class="reference internal" href="experiments.html">Experiments = data + tasks</a></li>
-<li class="toctree-l1"><a class="reference internal" href="analyzing_data.html">Result analysis and plotting with <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a></li>
-<li class="toctree-l1"><a class="reference internal" href="data_curation.html">Dataset curation and modification</a></li>
+<li class="toctree-l1"><a class="reference internal" href="getting_started.html">Getting started: a compression project in five sessions</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-0-set-up-2-minutes">Session 0: set up (2 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-1-a-first-answer-5-minutes">Session 1: a first answer (5 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-2-your-data-in-groups-5-minutes">Session 2: your data, in groups (5 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-3-your-own-measurements-and-parameter-sweeps-10-minutes">Session 3: your own measurements and parameter sweeps (10 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-4-figures-for-the-paper-10-minutes">Session 4: figures for the paper (10 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-5-a-project-that-others-can-rerun-10-minutes">Session 5: a project that others can rerun (10 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#where-to-go-next">Where to go next</a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Manual</span></p>
+<ul class="current">
+<li class="toctree-l1 current"><a class="reference internal" href="walkthrough.html">Manual: concept by concept</a><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="installation.html">Installation</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#before-you-install-your-working-environment">Before you install: your working environment</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#platforms-what-works-where">Platforms: what works where</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#linux">Linux</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#windows-and-macos">Windows and MacOS</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#raspberry-pi">Raspberry Pi</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#sources-and-development-version">Sources and development version</a></li>
+</ul>
+</li>
+<li class="toctree-l2 current"><a class="current reference internal" href="#">Basic workflow: <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#the-whole-script">The whole script</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#dataset-the-text-articles">1. Dataset: the text articles</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#tasks-none-each-file-is-one-row">2. Tasks: none, each file is one row</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#experiment-the-table-and-its-columns">3. Experiment: the table and its columns</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#plots-histograms-and-a-scatter-plot">4. Plots: histograms and a scatter plot</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="running_stages.html">Running experiments in stages: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> and <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">clean</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#why-stages">Why stages</a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#project-layout">Project layout</a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#enb-run"><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#enb-touch"><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">touch</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#enb-clean"><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">clean</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#installing-plugins-and-dependencies-in-their-own-stage">Installing plugins and dependencies in their own stage</a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#without-the-container">Without the container</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="experiments.html">Experiments = data + tasks</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#the-whole-port-script">The whole port script</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#dataset-the-ip-files">1. Dataset: the IP files</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#tasks-the-ports-to-check">2. Tasks: the ports to check</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#experiment-whether-each-port-is-open">3. Experiment: whether each port is open</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#plots-the-share-of-open-ports">4. Plots: the share of open ports</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#saving-results-chunks-and-save-period">Saving results: chunks and <cite>save_period</cite></a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#speed-sharing-the-table-between-rows-reuse-row-context">Speed: sharing the table between rows (<cite>reuse_row_context</cite>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#preventing-out-of-memory-events-memory-limit-and-min-ram-scale">Preventing out-of-memory events (<cite>memory_limit</cite> and <cite>min_ram_scale</cite>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#memory-of-the-nodes-of-a-cluster">Memory of the nodes of a cluster</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#freeing-the-disk-space-used-by-enb-run-enb-clean">Freeing the disk space used by <cite>enb run</cite> (<cite>enb clean</cite>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#live-progress-and-reports">Live progress and reports</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#what-s-next">What’s next?</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#live-fields-of-a-table">Live fields of a table</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="analyzing_data.html">Result analysis and plotting with <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#the-whole-gallery-script">The whole gallery script</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#dataset-the-csv-files">1. Dataset: the CSV files</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#tasks-none-the-data-are-measured-elsewhere">2. Tasks: none, the data are measured elsewhere</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#experiment-the-columns-that-the-plots-need">3. Experiment: the columns that the plots need</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#plots-declared-and-drawn-when-the-script-ends">4. Plots: declared, and drawn when the script ends</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#one-numeric-column">One numeric column</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#plotting-many-figures-at-once">Plotting many figures at once</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#two-numeric-columns">Two numeric columns</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#columns-with-dictionaries">Columns with dictionaries</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#analysis-of-numeric-data-in-an-x-y-2d-space">Analysis of numeric data in an x-y (2D) space</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#joint-numeric-analysis-double-categorical-grouping">Joint numeric analysis (double categorical grouping)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#grouping-by-a-column-s-value">Grouping by a column’s value</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#grouping-by-task-families">Grouping by task families</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#lines-with-target-values">Lines with target values</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#spread-bars-minimum-maximum-and-quantiles">Spread bars: minimum, maximum and quantiles</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#markers-for-some-groups-lines-for-others">Markers for some groups, lines for others</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#combining-groups">Combining groups</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#making-baseline-comparisons">Making baseline comparisons</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#what-each-plot-accepts">What each plot accepts</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#one-figure-several-plots-labels-fits-and-file-names">One figure, several plots; labels, fits and file names</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#facets-a-grid-of-panels">Facets: a grid of panels</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#statistics-in-which-every-group-weighs-the-same">Statistics in which every group weighs the same</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#splits-a-tail-with-its-own-scale">Splits: a tail with its own scale</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#groups-defined-by-several-columns">Groups defined by several columns</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#more-kinds-of-plots">More kinds of plots</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#customizing-plot-appearance">Customizing plot appearance</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="agents.html">Using <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code> with an AI agent</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#layout-of-an-agent-friendly-project">Layout of an agent-friendly project</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#writing-an-experiment-declaratively">Writing an experiment declaratively</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#many-tasks-in-one-run">Many tasks in one run</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#persistence-and-resuming">Persistence and resuming</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#commands-for-the-workflow">Commands for the workflow</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#resource-limits">Resource limits</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#reading-the-progress-box">Reading the progress box</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#common-mistakes">Common mistakes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#not-covered-yet">Not covered yet</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#more">More</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="reports.html">Reports and slides: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span></code></a><ul>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#your-own-reports">Your own reports</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#choosing-plots-by-reference">Choosing plots by reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#kits-start-from-a-styled-template">Kits: start from a styled template</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#your-own-kits-your-institution-s-or-group-s-templates">Your own kits: your institution’s or group’s templates</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#a-latex-report-you-can-move-overleaf">A LaTeX report you can move (Overleaf)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#where-latex-and-pandoc-run">Where LaTeX and pandoc run</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#limitations">Limitations</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#reports-in-enb-run">Reports in <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code></a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Image processing and compression</span></p>
+<ul>
 <li class="toctree-l1"><a class="reference internal" href="image_compression.html">Image compression and manipulation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="command_line_interface.html">The <cite>enb</cite> command-line tools</a></li>
-<li class="toctree-l1"><a class="reference internal" href="cluster_setup.html">Configuring <cite>enb</cite> in a cluster of computers</a></li>
-<li class="toctree-l1"><a class="reference internal" href="api.html">API</a></li>
-<li class="toctree-l1"><a class="reference internal" href="thanks.html">Thanks</a></li>
+<li class="toctree-l1"><a class="reference internal" href="lossless_compression_example.html">Lossless Compression Experiment</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#lossless-compression-template-installation">Lossless compression template installation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#the-whole-lossless-script">The whole lossless script</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#dataset-the-images">1. Dataset: the images</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#tasks-the-codecs">2. Tasks: the codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#experiment-rate-times-and-a-column-of-our-own">3. Experiment: rate, times and a column of our own</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#plots-what-is-compared">4. Plots: what is compared</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#saving-the-compressed-and-or-reconstructed-files">Saving the compressed and/or reconstructed files</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="lossy_compression_example.html">Lossy Compression Experiment</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#lossy-compression-template-installation">Lossy compression template installation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#the-whole-lossy-script">The whole lossy script</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#dataset-the-sample-images">1. Dataset: the sample images</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#tasks-families-of-codecs">2. Tasks: families of codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#experiment-rate-and-distortion">3. Experiment: rate and distortion</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#plots-one-line-per-family">4. Plots: one line per family</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#saving-the-files-of-a-lossy-experiment">Saving the files of a lossy experiment</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="image_compression_plugins.html">Using existing image compression codecs</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html#installation-via-enb-install">Installation via enb install</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html#installation-via-enb-plugins-install">Installation via <code class="xref py py-meth docutils literal notranslate"><span class="pre">enb.plugins.install()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html#codec-availability">Codec availability</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="defining_new_compressors.html">Defining new codecs</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#lossless-codecs">Lossless codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#lossy-and-near-lossless-codecs">Lossy and near lossless codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#executable-wrapper-codecs">Executable wrapper codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#packing-your-codec-as-a-plugin">Packing your codec as a plugin</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="image_manipulation.html">Image manipulation</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#raw-format">Raw format</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#read-raw-images-enb-datasets-load-array-bsq">Read raw images: enb.datasets.load_array_bsq</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#images-are-numpy-arrays">Images are numpy arrays</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#saving-images-to-disk-enb-datasets-dump-array-bsq">Saving images to disk: enb.datasets.dump_array_bsq</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#appendix-function-interfaces">Appendix: function interfaces</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="image_manipulation.html#enb.datasets.load_array_bsq"><code class="docutils literal notranslate"><span class="pre">load_array_bsq()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="image_manipulation.html#enb.datasets.dump_array_bsq"><code class="docutils literal notranslate"><span class="pre">dump_array_bsq()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="data_curation.html">Dataset curation and modification</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="data_curation.html#structure-and-symbolic-links-in-the-datasets-folder">Structure and symbolic links in the <cite>./datasets</cite> folder</a></li>
+<li class="toctree-l2"><a class="reference internal" href="data_curation.html#the-fileversiontable-class">The <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.datasets.FileVersionTable</span></code> class</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#dataset-the-files-to-version">1. Dataset: the files to version</a></li>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#tasks-none-one-transformation">2. Tasks: none, one transformation</a></li>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#experiment-the-versioning-table">3. Experiment: the versioning table</a></li>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#plots-the-versioned-files">4. Plots: the versioned files</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="data_curation.html#predefined-classes">Predefined classes</a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="command_line_interface.html">The <cite>enb</cite> command-line tools</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="command_line_interface.html#the-enb-program">The <cite>enb</cite> program</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="command_line_interface.html#commands-for-projects">Commands for projects</a></li>
+<li class="toctree-l3"><a class="reference internal" href="command_line_interface.html#listing-available-plugins-and-templates">Listing available plugins and templates</a></li>
+<li class="toctree-l3"><a class="reference internal" href="command_line_interface.html#plugin-and-template-installation">Plugin and template installation</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="command_line_interface.html#cli-with-scripts-using-enb">CLI with scripts using <cite>enb</cite></a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="cluster_setup.html">Running on several computers: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span> <span class="pre">--ssh_csv</span></code></a><ul>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#what-it-gives-you">What it gives you</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#requirements">Requirements</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#the-cluster-csv">The cluster CSV</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#running">Running</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#what-happens">What happens</a></li>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#memory-of-the-nodes">Memory of the nodes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#missing-nodes">Missing nodes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#failed-rows">Failed rows</a></li>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#failures-and-stopping">Failures and stopping</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#the-project-in-the-nodes">The project in the nodes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#building-the-image-in-the-node">Building the image in the node</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#data-in-the-nodes">Data in the nodes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#firewall">Firewall</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#troubleshooting">Troubleshooting</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#moving-from-the-former-mechanism">Moving from the former mechanism</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="native_code.html">Native code (C, C++, Rust) in your experiments</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#what-is-in-the-template">What is in the template</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#using-the-library-from-enb">Using the library from enb</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#binding-technique-ctypes">Binding technique: ctypes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#rules-that-keep-it-safe">Rules that keep it safe</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#what-to-expect-from-the-speed">What to expect from the speed</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#c-instead-of-c">C++ instead of C</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#rust-pyo3-and-maturin">Rust, PyO3 and maturin</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="api.html">API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api.html#api-highlights">API highlights</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#full-api">Full API</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="api/modules.html">enb</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="whats_new.html">What changed in <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code> 2.0</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#the-new-way-of-writing-experiments">The new way of writing experiments</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#layout-of-a-project">Layout of a project</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#reports-and-slides">Reports and slides</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#modules-and-class-names-breaking">Modules and class names (breaking)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#renamed">Renamed</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#removed">Removed</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#changed-behavior">Changed behavior</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#new-templates">New templates</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="authorship.html">Authorship</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="authorship.html#author-and-maintainer">Author and maintainer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="authorship.html#external-contributors">External contributors</a></li>
+<li class="toctree-l2"><a class="reference internal" href="authorship.html#plugins-and-third-party-software">Plugins and third-party software</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="thanks.html">Thanks</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="thanks.html#core-libraries">Core libraries</a></li>
+<li class="toctree-l2"><a class="reference internal" href="thanks.html#plugin-libraries">Plugin libraries</a></li>
+<li class="toctree-l2"><a class="reference internal" href="thanks.html#icons-media">Icons &amp; Media</a></li>
+<li class="toctree-l2"><a class="reference internal" href="thanks.html#contributors">Contributors</a></li>
+</ul>
+</li>
 </ul>
 
         </div>
@@ -79,7 +321,8 @@
           <div role="navigation" aria-label="Page navigation">
   <ul class="wy-breadcrumbs">
       <li><a href="index.html" class="icon icon-home"></a> &raquo;</li>
-      <li>Basic workflow: <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></li>
+          <li><a href="walkthrough.html">Manual: concept by concept</a> &raquo;</li>
+      <li>Basic workflow: <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code></li>
       <li class="wy-breadcrumbs-aside">
               <!-- User defined GitHub URL -->
               <a href="https://github.com/uab-dco/experiment-notebook" class="fa fa-github"> enb on GitHub</a>
@@ -90,27 +333,85 @@
           <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
            <div itemprop="articleBody">
              
-  <section id="basic-workflow-atable">
-<h1>Basic workflow: <a class="reference internal" href="api/enb.html#enb.atable.ATable" title="enb.atable.ATable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a><a class="headerlink" href="#basic-workflow-atable" title="Link to this heading"></a></h1>
+  <section id="basic-workflow-table">
+<h1>Basic workflow: <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code><a class="headerlink" href="#basic-workflow-table" title="Link to this heading"></a></h1>
 <p>This page explains the most basic workflow with <code class="docutils literal notranslate"><span class="pre">enb</span></code> with a
 <a class="reference external" href="https://github.com/uab-dco/experiment-notebook/tree/dev/enb/plugins/template_basic_workflow_example">simple example</a>.
-In this example, <a class="reference internal" href="api/enb.html#enb.atable.ATable" title="enb.atable.ATable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a> is subclassed to gather some statistics about a text corpus.
+In this example, <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code> is subclassed to gather some statistics about a text corpus, and the results are plotted.
 You can look at the sources in that link, or install a self-contained version with:</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">enb</span> <span class="n">plugin</span> <span class="n">install</span> <span class="n">basic</span><span class="o">-</span><span class="n">workflow</span> <span class="n">bw</span>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">enb</span> <span class="n">install</span> <span class="n">basic</span><span class="o">-</span><span class="n">workflow</span> <span class="n">bw</span>
 </pre></div>
 </div>
-<p>Then, classes from the <a class="reference internal" href="api/enb.html#module-enb.aanalysis" title="enb.aanalysis"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb.aanalysis</span></code></a> module are used to summarize and plot the obtained results.
-A diagram depicting these main stages is shown next. These stages are addressed
-one by one in the remainder of this page.</p>
+<p>Like all <cite>enb</cite> experiments, the example is one script with four parts: the dataset, the tasks, the experiment and the
+plots. A table has no tasks (each file is one row), so that part is empty here; when you need to compare algorithms or
+parameters, the same script grows into an <a class="reference internal" href="api/enb.html#enb.experiments.Experiment" title="enb.experiments.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.Experiment</span></code></a> (<a class="reference internal" href="experiments.html"><span class="doc">Experiments = data + tasks</span></a>).
+A diagram depicting the main stages is shown next. They are addressed one by one in the remainder of this page.</p>
 <figure class="align-center" id="id1">
-<a class="reference internal image-reference" href="_images/general_structure.png"><img alt="Basic steps when using ``enb`` with an |ATable| subclass." src="_images/general_structure.png" style="width: 100%;" />
+<a class="reference internal image-reference" href="_images/general_structure.svg"><img alt="Basic steps when using ``enb`` with an |Table| subclass." src="_images/general_structure.svg" style="width: 100%;" />
 </a>
 <figcaption>
-<p><span class="caption-text">Basic steps when using <code class="docutils literal notranslate"><span class="pre">enb</span></code> with an <a class="reference internal" href="api/enb.html#enb.atable.ATable" title="enb.atable.ATable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a> subclass.</span><a class="headerlink" href="#id1" title="Link to this image"></a></p>
+<p><span class="caption-text">Basic steps when using <code class="docutils literal notranslate"><span class="pre">enb</span></code> with an <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code> subclass: the dataset (part 1), the tasks and the methods that get a
+result from each sample (parts 2 and 3), and the plots and tables that report them (part 4).</span><a class="headerlink" href="#id1" title="Link to this image"></a></p>
 </figcaption>
 </figure>
-<section id="data-curation">
-<h2><strong>1 - Data curation</strong><a class="headerlink" href="#data-curation" title="Link to this heading"></a></h2>
+<section id="the-whole-script">
+<h2>The whole script<a class="headerlink" href="#the-whole-script" title="Link to this heading"></a></h2>
+<p>This is the complete template: one file, with the four parts that all <cite>enb</cite> experiments have. It is <em>declared</em>: you say
+what the dataset, the table and the plots are, and <cite>enb</cite> computes the table (storing every result) and draws the plots
+when the script ends. There is no loop, no <cite>main</cite> and no call to <cite>get_df()</cite>.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">enb</span>
+
+<span class="c1"># 1. Dataset: the input files</span>
+<span class="c1"># Each sample is the text of a Wikipedia article: all the files below the folder.</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Dataset</span><span class="p">(</span><span class="s2">"data/wiki"</span><span class="p">)</span>
+
+<span class="c1"># 2. Tasks: what is applied to each file</span>
+<span class="c1"># None: this table has no parameters to compare, each file is one row.</span>
+
+<span class="c1"># 3. Experiment: every task on every file, plus (optionally) columns of our own</span>
+<span class="c1"># A plain table: one row per file, and one column per method.</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">WikiTable</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">Table</span><span class="p">):</span>
+    <span class="c1"># Methods that start with column_ are automatically recognized as such.</span>
+    <span class="c1"># They just need to return the intended value.</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">column_line_count</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+        <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">file_path</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s2">"r"</span><span class="p">)</span> <span class="k">as</span> <span class="n">input_file</span><span class="p">:</span>
+            <span class="k">return</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">input_file</span><span class="p">)</span>
+
+    <span class="c1"># More information about a column can be provided</span>
+    <span class="c1"># Several column names and/or enb.tables.ColumnProperties instances</span>
+    <span class="c1"># can also be passed as *args to the decorator to define multiple columns</span>
+    <span class="nd">@enb</span><span class="o">.</span><span class="n">tables</span><span class="o">.</span><span class="n">column_function</span><span class="p">(</span>
+        <span class="n">enb</span><span class="o">.</span><span class="n">tables</span><span class="o">.</span><span class="n">ColumnProperties</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"word_count"</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"Word count"</span><span class="p">,</span> <span class="n">plot_min</span><span class="o">=</span><span class="mi">0</span><span class="p">),</span>
+        <span class="s2">"status"</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">set_word_count</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">row</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">file_path</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s2">"r"</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span> <span class="k">as</span> <span class="n">input_file</span><span class="p">:</span>
+            <span class="n">contents</span> <span class="o">=</span> <span class="n">input_file</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
+            <span class="n">row</span><span class="p">[</span><span class="s2">"word_count"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">contents</span><span class="o">.</span><span class="n">split</span><span class="p">())</span>
+            <span class="n">row</span><span class="p">[</span><span class="s2">"status"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"dead"</span> <span class="k">if</span> <span class="s2">"death_place"</span> <span class="ow">in</span> <span class="n">contents</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">else</span> <span class="s2">"alive"</span>
+
+
+<span class="n">table</span> <span class="o">=</span> <span class="n">WikiTable</span><span class="p">(</span><span class="n">dataset</span><span class="o">=</span><span class="n">data</span><span class="p">)</span>
+
+<span class="c1"># 4. Plots: declared, and drawn when the stage ends</span>
+<span class="c1"># Each plot is written, with the table behind it, under output/&lt;name of this script&gt;/.</span>
+<span class="n">analysis</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Analysis</span><span class="p">(</span><span class="n">table</span><span class="p">)</span>
+<span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">Histogram</span><span class="p">(</span><span class="s2">"line_count"</span><span class="p">))</span>
+<span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">Histogram</span><span class="p">(</span><span class="s2">"word_count"</span><span class="p">,</span> <span class="n">group_by</span><span class="o">=</span><span class="s2">"status"</span><span class="p">,</span> <span class="n">show_global</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+<span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">Scatter</span><span class="p">(</span><span class="s2">"line_count"</span><span class="p">,</span> <span class="s2">"word_count"</span><span class="p">))</span>
+</pre></div>
+</div>
+<p>Run it with <code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">basic_workflow.py</span></code> (or with <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code>, see <a class="reference internal" href="running_stages.html"><span class="doc">Running experiments in stages: enb run and enb clean</span></a>). The figures and the tables
+behind them are written in <code class="docutils literal notranslate"><span class="pre">output/basic_workflow/</span></code>, and the rows of the table are stored in <code class="docutils literal notranslate"><span class="pre">output/persistence/</span></code>.
+The four parts are explained next.</p>
+</section>
+<section id="dataset-the-text-articles">
+<h2>1. Dataset: the text articles<a class="headerlink" href="#dataset-the-text-articles" title="Link to this heading"></a></h2>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># 1. Dataset: the input files</span>
+<span class="c1"># Each sample is the text of a Wikipedia article: all the files below the folder.</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Dataset</span><span class="p">(</span><span class="s2">"data/wiki"</span><span class="p">)</span>
+
+</pre></div>
+</div>
 <p>The first step is to gather and curate your data samples.
 For instance, if you work in image processing, each sample could be one
 of your test images, if you work with genetic sequences, each file could
@@ -121,7 +422,7 @@ be one sequence, etc.</p>
 <p>It is best practice to separate data samples from
 test parameters, e.g., arguments to the algorithm(s) used to process
 each of your samples. A good way to define parameter sets is through
-the <a class="reference internal" href="api/enb.html#enb.experiment.Experiment" title="enb.experiment.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.Experiment</span></code></a> and <a class="reference internal" href="api/enb.html#enb.experiment.ExperimentTask" title="enb.experiment.ExperimentTask"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiment.ExperimentTask</span></code></a> classes, covered later in the documentation.</p>
+the <a class="reference internal" href="api/enb.html#enb.experiments.Experiment" title="enb.experiments.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.Experiment</span></code></a> and <a class="reference internal" href="api/enb.html#enb.experiments.ExperimentTask" title="enb.experiments.ExperimentTask"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.ExperimentTask</span></code></a> classes, covered later in the documentation.</p>
 </div>
 </div></blockquote>
 <p>In this basic example, each sample is the text source of a Wikipedia article. We have
@@ -137,179 +438,226 @@ s_beauvoir.txt
 scientific_method.txt
 </pre></div>
 </div>
-<p>We will want to tell <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> that these are our input
-One can gather all such input samples with a single line (after <cite>import glob</cite>):</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">sample_paths</span> <span class="o">=</span> <span class="n">glob</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">&quot;./data/wiki/*.txt&quot;</span><span class="p">)</span>
+<p>The first line of the script tells <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> that these are our input samples, by declaring a dataset: the folder, and
+nothing else (without cohorts, all the files below it are the samples; hidden files are skipped).</p>
+<p>A dataset can also split its files into named groups (<em>cohorts</em>), selected with <code class="docutils literal notranslate"><span class="pre">data[&quot;name&quot;]</span></code>, e.g.
+<code class="docutils literal notranslate"><span class="pre">enb.Dataset(&quot;data&quot;,</span> <span class="pre">cohorts={&quot;people&quot;:</span> <span class="pre">&quot;wiki/[a-m]*.txt&quot;,</span> <span class="pre">&quot;all_txt&quot;:</span> <span class="pre">&quot;wiki/*.txt&quot;})</span></code>. A cohort is defined by a
+glob, by any iterable of globs or paths (a list, a generator, …), or by a function that returns one, e.g.
+<code class="docutils literal notranslate"><span class="pre">cohorts={&quot;recent&quot;:</span> <span class="pre">lambda:</span> <span class="pre">read_catalog(&quot;recent.txt&quot;)}</span></code>.
+With <code class="docutils literal notranslate"><span class="pre">-q</span></code>, <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> keeps only a few files of each cohort, and <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">check</span></code> verifies that no cohort is empty.
+To run a stage on some of the cohorts only, name them on the command line, e.g. <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span> <span class="pre">1</span> <span class="pre">--cohort</span> <span class="pre">people</span></code>
+(several, separated by commas; a dataset without that cohort is an error). A cohort chosen in the code,
+<code class="docutils literal notranslate"><span class="pre">data[&quot;people&quot;]</span></code>, is not affected.</p>
+<section id="the-cohort-column">
+<h3>The cohort column<a class="headerlink" href="#the-cohort-column" title="Link to this heading"></a></h3>
+<p>A table built from a dataset with named cohorts (<code class="docutils literal notranslate"><span class="pre">Table(dataset=data)</span></code>, an experiment, a compression experiment) has an
+extra column, <code class="docutils literal notranslate"><span class="pre">cohort</span></code>, with the name of the cohort of each row’s file. It is stored like any other column, so it can
+be used right away to group, facet or filter the plots, without writing any code:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">analysis</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Analysis</span><span class="p">(</span><span class="n">table</span><span class="p">)</span>
+<span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">Boxplot</span><span class="p">(</span><span class="s2">"size_kb"</span><span class="p">,</span> <span class="n">group_by</span><span class="o">=</span><span class="s2">"cohort"</span><span class="p">))</span>
 </pre></div>
 </div>
+<p>Three rules are worth knowing:</p>
+<ul class="simple">
+<li><p>A table has <strong>one row per file</strong>. A file that belongs to several cohorts is not repeated: its <code class="docutils literal notranslate"><span class="pre">cohort</span></code> is the first
+cohort, in the order in which they were declared, that contains it (among those selected with <code class="docutils literal notranslate"><span class="pre">--cohort</span></code>, if given).
+If you need the others, define your own column from <code class="docutils literal notranslate"><span class="pre">data.cohort_of</span></code> or the cohorts’ <code class="docutils literal notranslate"><span class="pre">files()</span></code>.</p></li>
+<li><p>The column is only added when the dataset was created with <code class="docutils literal notranslate"><span class="pre">cohorts=</span></code>. A dataset without cohorts (a single
+implicit cohort) adds no column, and a column named <code class="docutils literal notranslate"><span class="pre">cohort</span></code> that your own table defines is kept as yours. If you
+pass one cohort (<code class="docutils literal notranslate"><span class="pre">dataset=data[&quot;people&quot;]</span></code>), all the rows get its name. An experiment gets the column from the table
+of file properties (one value per file, not per task).</p></li>
+<li><p>The cohorts may be redefined later (another glob, a new or renamed cohort, a different order). The stored
+<code class="docutils literal notranslate"><span class="pre">cohort</span></code> values are checked against the current definition in every run: the cells that differ are computed again
+(and stored), and no other column is recomputed. A table stored before the dataset had cohorts gets the column the same way.</p></li>
+</ul>
+<p>The settings of a run report themselves: <code class="docutils literal notranslate"><span class="pre">print(enb.settings())</span></code> shows the stage, the datasets with their cohorts and
+number of files, the persistence folder and save period, the output folders, the computing limits and the run switches
+(<code class="docutils literal notranslate"><span class="pre">--quick</span></code>, <code class="docutils literal notranslate"><span class="pre">--force</span></code>, <code class="docutils literal notranslate"><span class="pre">--render_only</span></code>, <code class="docutils literal notranslate"><span class="pre">--cohort</span></code>); <code class="docutils literal notranslate"><span class="pre">enb.settings().as_dict()</span></code> gives the same as data. It shows the
+paths as they are used: relative to the project when inside it, <code class="docutils literal notranslate"><span class="pre">~/...</span></code> when in the home folder outside it, and never
+the user name, so it can be pasted into a report as it is:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">enb</span> <span class="n">settings</span>
+  <span class="n">stage</span>        <span class="n">s1_search</span><span class="o">.</span><span class="n">py</span>
+  <span class="n">project</span>      <span class="o">.</span>
+  <span class="n">datasets</span>     <span class="n">data</span><span class="p">:</span> <span class="n">people</span> <span class="mi">12</span><span class="p">,</span> <span class="n">all_txt</span> <span class="mi">40</span>
+  <span class="n">persistence</span>  <span class="n">output</span><span class="o">/</span><span class="n">persistence</span> <span class="p">(</span><span class="n">saved</span> <span class="n">every</span> <span class="mi">900</span> <span class="n">s</span><span class="p">)</span>
+  <span class="n">outputs</span>      <span class="n">plots</span> <span class="n">output</span><span class="o">/</span><span class="n">s1_search</span><span class="p">,</span> <span class="n">analysis</span> <span class="n">output</span><span class="o">/</span><span class="n">s1_search</span>
+  <span class="n">computing</span>    <span class="n">CPUs</span> <span class="nb">all</span><span class="p">,</span> <span class="n">memory</span> <span class="n">limit</span> <span class="mi">90</span><span class="o">%</span><span class="p">,</span> <span class="n">cluster</span> <span class="n">none</span>
+  <span class="n">run</span>          <span class="n">quick</span> <span class="n">off</span><span class="p">,</span> <span class="n">force</span> <span class="n">no</span><span class="p">,</span> <span class="n">render</span> <span class="n">only</span> <span class="n">no</span><span class="p">,</span> <span class="n">cohort</span> <span class="nb">all</span>
+</pre></div>
+</div>
+</section>
+<section id="the-box-at-the-start">
+<h3>The box at the start<a class="headerlink" href="#the-box-at-the-start" title="Link to this heading"></a></h3>
+<p>With <code class="docutils literal notranslate"><span class="pre">-v</span></code> or more, <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> shows a box at the start of the stage (at the top of the screen in a terminal; once, before
+the first table, in a log): the project, the checklist of the stages with the first line of the docstring of each, and, if
+some are not the default, the options of the run (<code class="docutils literal notranslate"><span class="pre">--cohort</span></code>, <code class="docutils literal notranslate"><span class="pre">--quick</span></code>, <code class="docutils literal notranslate"><span class="pre">--force</span></code>, <code class="docutils literal notranslate"><span class="pre">--render_only</span></code>):</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>╭─ enb @ /home/me/project ─────────────────────────────────────────────────────╮
+│ options    quick 1                                                           │
+│                                                                              │
+│ Stages                                                                       │
+│ ☐ 0  ☐ 1  experiment                                                         │
+│ Measure each file of the dataset and plot the results (replace what is       │
+│ measured with your own columns).                                             │
+╰──────────────────────────────────────────────────────────────────────────────╯
+</pre></div>
+</div>
+<p>The rest of what <code class="docutils literal notranslate"><span class="pre">print(enb.settings())</span></code> shows is in the places where it matters: the dataset (its cohorts and number of
+samples) in the box of the table that uses it, and the limits of the CPUs and of the memory in the line of each machine.
+With a ray cluster every machine, the head and the nodes, has its line (see <a class="reference internal" href="cluster_setup.html"><span class="doc">Running on several computers: enb run --ssh_csv</span></a>). The messages about
+starting ray are in the debug log.</p>
+<p>Every table, including a plain <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code>, stores its rows automatically in <code class="docutils literal notranslate"><span class="pre">output/persistence/&lt;ClassName&gt;.parquet</span></code>, so a
+rerun only computes what is missing. Pass <code class="docutils literal notranslate"><span class="pre">persist=False</span></code> to a table that must not be stored. Tables with the
+same class name share a folder: give different tables different class names.</p>
+<p>If you add a column to a table, it is computed for the stored rows the next time (nothing else is). If you remove
+a column from the definition, its stored values are dropped the next time rows are stored; run with
+<code class="docutils literal notranslate"><span class="pre">--keep_removed_columns</span></code> (or <code class="docutils literal notranslate"><span class="pre">keep_removed_columns</span> <span class="pre">=</span> <span class="pre">True</span></code> in an <code class="docutils literal notranslate"><span class="pre">enb.ini</span></code>) to keep them: the rows stored later
+leave them empty, and the rows that were already stored keep their values.</p>
 <p>For now our test dataset is all set!</p>
 </section>
-<section id="simple-column-definition">
-<h2><strong>2 - Simple column definition</strong><a class="headerlink" href="#simple-column-definition" title="Link to this heading"></a></h2>
-<p>The second step consists in defining the column functions(s) that produce the desired results.
-With <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> you decide what columns (fields) are computed for each input. Results for each input
+</section>
+<section id="tasks-none-each-file-is-one-row">
+<h2>2. Tasks: none, each file is one row<a class="headerlink" href="#tasks-none-each-file-is-one-row" title="Link to this heading"></a></h2>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># 2. Tasks: what is applied to each file</span>
+<span class="c1"># None: this table has no parameters to compare, each file is one row.</span>
+
+</pre></div>
+</div>
+<p>A <em>task</em> is what is applied to each file with some parameters, e.g., a compression algorithm with a given level. This
+example just measures each file, so there is nothing to vary and the table has one row per file. When you want to
+compare several algorithms or parameter values on every file, an <a class="reference internal" href="api/enb.html#enb.experiments.Experiment" title="enb.experiments.Experiment"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.experiments.Experiment</span></code></a> has one row per file and task: see
+<a class="reference internal" href="experiments.html"><span class="doc">Experiments = data + tasks</span></a>, and the compression examples that build on it (<a class="reference internal" href="lossless_compression_example.html"><span class="doc">Lossless Compression Experiment</span></a>).</p>
+</section>
+<section id="experiment-the-table-and-its-columns">
+<h2>3. Experiment: the table and its columns<a class="headerlink" href="#experiment-the-table-and-its-columns" title="Link to this heading"></a></h2>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># 3. Experiment: every task on every file, plus (optionally) columns of our own</span>
+<span class="c1"># A plain table: one row per file, and one column per method.</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">WikiTable</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">Table</span><span class="p">):</span>
+    <span class="c1"># Methods that start with column_ are automatically recognized as such.</span>
+    <span class="c1"># They just need to return the intended value.</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">column_line_count</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+        <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">file_path</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s2">"r"</span><span class="p">)</span> <span class="k">as</span> <span class="n">input_file</span><span class="p">:</span>
+            <span class="k">return</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">input_file</span><span class="p">)</span>
+
+    <span class="c1"># More information about a column can be provided</span>
+    <span class="c1"># Several column names and/or enb.tables.ColumnProperties instances</span>
+    <span class="c1"># can also be passed as *args to the decorator to define multiple columns</span>
+    <span class="nd">@enb</span><span class="o">.</span><span class="n">tables</span><span class="o">.</span><span class="n">column_function</span><span class="p">(</span>
+        <span class="n">enb</span><span class="o">.</span><span class="n">tables</span><span class="o">.</span><span class="n">ColumnProperties</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"word_count"</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"Word count"</span><span class="p">,</span> <span class="n">plot_min</span><span class="o">=</span><span class="mi">0</span><span class="p">),</span>
+        <span class="s2">"status"</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">set_word_count</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">row</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">file_path</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s2">"r"</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span> <span class="k">as</span> <span class="n">input_file</span><span class="p">:</span>
+            <span class="n">contents</span> <span class="o">=</span> <span class="n">input_file</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
+            <span class="n">row</span><span class="p">[</span><span class="s2">"word_count"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">contents</span><span class="o">.</span><span class="n">split</span><span class="p">())</span>
+            <span class="n">row</span><span class="p">[</span><span class="s2">"status"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"dead"</span> <span class="k">if</span> <span class="s2">"death_place"</span> <span class="ow">in</span> <span class="n">contents</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">else</span> <span class="s2">"alive"</span>
+
+
+<span class="n">table</span> <span class="o">=</span> <span class="n">WikiTable</span><span class="p">(</span><span class="n">dataset</span><span class="o">=</span><span class="n">data</span><span class="p">)</span>
+
+</pre></div>
+</div>
+<p>With <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> you decide what columns (fields) are computed for each input. Results for each input
 are then automatically stored in a different row per input.</p>
-<p>The easiest way is to define a custom column is to inherit from <a class="reference internal" href="api/enb.html#enb.atable.ATable" title="enb.atable.ATable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a> and
-define a <cite>def column_XYZ(self, index, row)</cite> method, where XYZ is the name of your
-column. That method should process the input <cite>index</cite> (in this example, the path to a <cite>.txt</cite> file)
+<p>The easiest way is to define a custom column is to inherit from <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code> and
+define a <cite>def column_XYZ(self, sample, row)</cite> method, where XYZ is the name of your
+column. That method should process the input <cite>sample</cite> (in this example, the path to a <cite>.txt</cite> file)
 and return the value of XYZ for that input.</p>
 <p>For instance,</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">WikiTable</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">ATable</span><span class="p">):</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">column_line_count</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Computes the number of lines in the input .txt file.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="s2">&quot;r&quot;</span><span class="p">)</span> <span class="k">as</span> <span class="n">input_file</span><span class="p">:</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">WikiTable</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">Table</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">column_line_count</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Computes the number of lines in the input .txt file.</span>
+<span class="sd">        """</span>
+        <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="s2">"r"</span><span class="p">)</span> <span class="k">as</span> <span class="n">input_file</span><span class="p">:</span>
             <span class="k">return</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">input_file</span><span class="p">)</span>
 </pre></div>
 </div>
 <p>creates a <cite>WikiTable</cite> class that contains a <cite>line_count</cite> column. This is all we need for now.</p>
-</section>
-<section id="retrieving-a-results-table">
-<h2><strong>3 - Retrieving a results table</strong><a class="headerlink" href="#retrieving-a-results-table" title="Link to this heading"></a></h2>
-<p>At this point we are ready to retrieve our table of results. To do so, we call the <cite>get_df</cite> method
-from <a class="reference internal" href="api/enb.html#enb.atable.ATable" title="enb.atable.ATable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a> subclasses such as the <cite>WikiTable</cite> class we just defined:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">result_df</span> <span class="o">=</span> <span class="n">WikiTable</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="n">sample_paths</span><span class="p">)</span>
-</pre></div>
-</div>
-<p>Here, <cite>result_df</cite> is a <a class="reference external" href="https://pandas.pydata.org/pandas-docs/dev/reference/api/pandas.DataFrame.html#pandas.DataFrame" title="(in pandas v3.0.0rc1+110.g14dbf0575f)"><code class="xref py py-class docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code></a> instance contains one row per element in <cite>sample_paths</cite>.
-The <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> provides tools for analyzing and plotting results for columns you define.
-Notwithstanding, you can use <cite>result_df</cite> directly as the full-fledged <a class="reference external" href="https://pandas.pydata.org/pandas-docs/dev/index.html#module-pandas" title="(in pandas v3.0.0rc1+110.g14dbf0575f)"><code class="xref py py-mod docutils literal notranslate"><span class="pre">pandas</span></code></a> dataframe it is.
-For instance, you can access and print the <cite>line_count</cite> column as follows:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="n">result_df</span><span class="p">[[</span><span class="s2">&quot;index&quot;</span><span class="p">,</span> <span class="s2">&quot;line_count&quot;</span><span class="p">]])</span>
-</pre></div>
-</div>
-<p>Which should produce something similar to the following (ignoring the private column <cite>__atable_index</cite>):</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>                     index  line_count
-   ./data/wiki/d_knuth.txt         373
-./data/wiki/s_beauvoir.txt         292
- ./data/wiki/c_shannon.txt         343
-   ./data/wiki/m_curie.txt         538
-./data/wiki/r_franklin.txt         419
-  ./data/wiki/a_turing.txt         430
- ./data/wiki/n_chomsky.txt        1854
-  ./data/wiki/k_popper.txt         533
+<section id="the-table">
+<h3>The table<a class="headerlink" href="#the-table" title="Link to this heading"></a></h3>
+<p>We give the dataset to our <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code> subclass (<code class="docutils literal notranslate"><span class="pre">table</span> <span class="pre">=</span> <span class="pre">WikiTable(dataset=data)</span></code>). Nothing is computed yet: <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> computes the
+rows, in parallel and only those that are missing, when the plots of part 4 are drawn (or earlier, if you call
+<code class="xref py py-func docutils literal notranslate"><span class="pre">enb.run_stage()</span></code>).</p>
+<p>The result is a <a class="reference external" href="https://pandas.pydata.org/pandas-docs/dev/reference/api/pandas.DataFrame.html#pandas.DataFrame" title="(in pandas v3.2)"><code class="xref py py-class docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code></a> with one row per file in the dataset, a full-fledged <a class="reference external" href="https://pandas.pydata.org/pandas-docs/dev/index.html#module-pandas" title="(in pandas v3.2)"><code class="xref py py-mod docutils literal notranslate"><span class="pre">pandas</span></code></a> dataframe. If you want to look at
+it yourself, e.g., in an interactive session, <code class="docutils literal notranslate"><span class="pre">table.get_df()</span></code> returns it, and printing <code class="docutils literal notranslate"><span class="pre">result_df[[&quot;index&quot;,</span> <span class="pre">&quot;line_count&quot;]]</span></code>
+should produce something similar to the following:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>                                            index  line_count
+data/wiki/a_turing.txt     data/wiki/a_turing.txt         430
+data/wiki/c_shannon.txt   data/wiki/c_shannon.txt         343
+data/wiki/d_knuth.txt       data/wiki/d_knuth.txt         373
+...
 </pre></div>
 </div>
 </section>
-<section id="data-analysis-and-plotting">
-<h2><strong>4 - Data analysis and plotting</strong><a class="headerlink" href="#data-analysis-and-plotting" title="Link to this heading"></a></h2>
-<p>Once you have your result dataframe after calling <cite>get_df</cite>, there are several ways
-to analyze and plot them:</p>
-<ol class="arabic simple">
-<li><p>You can use <a class="reference internal" href="api/enb.html#enb.aanalysis.Analyzer" title="enb.aanalysis.Analyzer"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.aanalysis.Analyzer</span></code></a> subclasses from the <a class="reference internal" href="api/enb.html#module-enb.aanalysis" title="enb.aanalysis"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.aanalysis</span></code></a> module. This is the fastest
-way and the best integrated with <cite>enb</cite>. This documentation provides help
-for almost exclusively this way of analysis and plotting.</p></li>
-<li><p>You can combine <cite>pandas</cite>/<cite>numpy</cite>/<cite>matplotlib</cite>/<cite>seaborn</cite> manually to perform your own analysis.
-The <cite>enb</cite> library does this internally for you, but this will give you total control
-with the default interfaces of these libraries.</p></li>
-<li><p>It is also possible to export your data in CSV and employ other tools such as
-<cite>R</cite>/<cite>SPSS</cite>/<cite>Office</cite> to conduct your analysis.</p></li>
-</ol>
-<p>In all cases, the result dataframe may be further manipulated if needed,
-e.g., using <a class="reference external" href="https://pandas.pydata.org/pandas-docs/dev/index.html#module-pandas" title="(in pandas v3.0.0rc1+110.g14dbf0575f)"><code class="xref py py-mod docutils literal notranslate"><span class="pre">pandas</span></code></a>’ grouping and selection interface. For instance, rows with certain values in a column
-may need to be discarded from the analysis.</p>
-<p>Using approach (1) above, i.e., pure <cite>enb</cite>, there are several tools at your avail
-to analyze and report one or more data columns from a dataframe returned by <a class="reference internal" href="api/enb.html#enb.atable.ATable" title="enb.atable.ATable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a>’s <cite>get_df</cite> method.</p>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<ul class="simple">
-<li><p>The <a class="reference internal" href="analyzing_data.html"><span class="doc">Result analysis and plotting with enb</span></a> page provides detailed information on how to analyze and plot
-different types of data with <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a>, using the <a class="reference internal" href="api/enb.html#module-enb.aanalysis" title="enb.aanalysis"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.aanalysis</span></code></a> module.</p></li>
-<li><p>You can use <a class="reference internal" href="api/enb.html#module-enb.aanalysis" title="enb.aanalysis"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.aanalysis</span></code></a> tools also for <a class="reference external" href="https://pandas.pydata.org/pandas-docs/dev/reference/api/pandas.DataFrame.html#pandas.DataFrame" title="(in pandas v3.0.0rc1+110.g14dbf0575f)"><code class="xref py py-class docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code></a> instances obtained from <a class="reference external" href="https://pandas.pydata.org/pandas-docs/dev/reference/api/pandas.DataFrame.html#pandas.DataFrame" title="(in pandas v3.0.0rc1+110.g14dbf0575f)"><code class="xref py py-class docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code></a> instances
-directly obtained from CSV files (e.g., produced by some other tool).</p></li>
-</ul>
-</div>
-<p>The most basic automatic analyzer is <a class="reference internal" href="api/enb.html#enb.aanalysis.ScalarNumericAnalyzer" title="enb.aanalysis.ScalarNumericAnalyzer"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.aanalysis.ScalarNumericAnalyzer</span></code></a>.
-By default, it produces an histogram of the values of a given data column, in addition to average values
-and +/- 1 standard deviation error bars. The following example shows how to show a basic
-plot related to the <cite>line_count</cite> column defined above.</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># Generate plots and analysis dataframe.</span>
-<span class="n">analysis_df</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
-    <span class="n">full_df</span><span class="o">=</span><span class="n">result_df</span><span class="p">,</span>
-    <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;line_count&quot;</span><span class="p">])</span>
+<section id="how-rows-are-identified">
+<span id="sec-row-keys"></span><h3>How rows are identified<a class="headerlink" href="#how-rows-are-identified" title="Link to this heading"></a></h3>
+<p>Each row is identified by the values of its key fields, the columns named by the <code class="docutils literal notranslate"><span class="pre">index</span></code> argument of the table
+(one field called <code class="docutils literal notranslate"><span class="pre">index</span></code> by default). <cite>get_df</cite> returns a dataframe indexed by those values themselves, so
+<code class="docutils literal notranslate"><span class="pre">result_df.loc[&quot;data/wiki/m_curie.txt&quot;]</span></code> is the row of that file. With several key fields, e.g.
+<code class="docutils literal notranslate"><span class="pre">Table(index=[&quot;image&quot;,</span> <span class="pre">&quot;quality&quot;])</span></code>, the index is a <code class="docutils literal notranslate"><span class="pre">MultiIndex</span></code> (<code class="docutils literal notranslate"><span class="pre">df.loc[(&quot;a.raw&quot;,</span> <span class="pre">3)]</span></code> is one row and
+<code class="docutils literal notranslate"><span class="pre">df.loc[&quot;a.raw&quot;]</span></code> all the rows of that image). Its levels have no names, so that the key fields, which are also
+columns, can be used in <code class="docutils literal notranslate"><span class="pre">groupby</span></code> and <code class="docutils literal notranslate"><span class="pre">merge</span></code> without ambiguity. In the column functions of such a table,
+<code class="docutils literal notranslate"><span class="pre">sample</span></code> is the tuple of the key values with one attribute per field: <code class="docutils literal notranslate"><span class="pre">image,</span> <span class="pre">quality</span> <span class="pre">=</span> <span class="pre">sample</span></code> or
+<code class="docutils literal notranslate"><span class="pre">sample.image</span></code>.</p>
+<p>A key field that holds file paths is a <strong>path field</strong>: its values are made relative to the project root, whether
+or not the file exists, so that <code class="docutils literal notranslate"><span class="pre">data/x.txt</span></code>, <code class="docutils literal notranslate"><span class="pre">./data/x.txt</span></code> and the absolute path are the same row. Relative
+paths are always taken as relative to the project root. Tables created with <code class="docutils literal notranslate"><span class="pre">dataset=</span></code>, file tables
+(<code class="xref py py-class docutils literal notranslate"><span class="pre">enb.datasets.FilePropertiesTable</span></code>) and the file field of experiments are path fields already. Declare it for other tables
+that you give paths with <code class="docutils literal notranslate"><span class="pre">get_df(target_indices=...)</span></code>:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">MyTable</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">Table</span><span class="p">):</span>
+    <span class="n">path_fields</span> <span class="o">=</span> <span class="kc">True</span>  <span class="c1"># the (first) key field; or a name or a list of names, e.g. ["image"]</span>
 
-<span class="c1"># Save analysis dataframe to CSV.</span>
-<span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="s2">&quot;analysis&quot;</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-<span class="n">analysis_df</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span><span class="s2">&quot;analysis/line_count_analysis.csv&quot;</span><span class="p">)</span>
+<span class="c1"># or when creating it</span>
+<span class="n">table</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Table</span><span class="p">(</span><span class="n">index</span><span class="o">=</span><span class="p">[</span><span class="s2">"image"</span><span class="p">,</span> <span class="s2">"quality"</span><span class="p">],</span> <span class="n">path_fields</span><span class="o">=</span><span class="s2">"image"</span><span class="p">)</span>
 </pre></div>
 </div>
-<p>You can <a class="reference external" href="_static/basic_workflow/ScalarNumericAnalyzer_line_count_groupby-None_histogram.pdf">download the resulting figure</a>.</p>
+<p>The values of any other field are never rewritten.</p>
+<p>To read results that are already stored, without computing anything, use
+<code class="xref py py-func docutils literal notranslate"><span class="pre">enb.tables.Table.load_saved_df()</span></code>. For large tables, <code class="docutils literal notranslate"><span class="pre">keys=</span></code> and <code class="docutils literal notranslate"><span class="pre">columns=</span></code> load only those rows and columns:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">df</span> <span class="o">=</span> <span class="n">table</span><span class="o">.</span><span class="n">load_saved_df</span><span class="p">(</span><span class="n">keys</span><span class="o">=</span><span class="p">[</span><span class="s2">"data/wiki/m_curie.txt"</span><span class="p">],</span> <span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"line_count"</span><span class="p">])</span>
+</pre></div>
+</div>
+<p>After a row has failed, <code class="xref py py-func docutils literal notranslate"><span class="pre">enb.report_table()</span></code> shows nothing, like plots and summaries.</p>
+<p>To show a few results of your own in a box like the other ones, use <code class="xref py py-func docutils literal notranslate"><span class="pre">enb.report_table()</span></code> with a title and one
+dictionary per row. It is shown from <code class="docutils literal notranslate"><span class="pre">-v</span></code>, like the progress box:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">summary</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">"cohort"</span><span class="p">)[</span><span class="s2">"line_count"</span><span class="p">]</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span>
+<span class="n">enb</span><span class="o">.</span><span class="n">report_table</span><span class="p">(</span><span class="s2">"Lines per file"</span><span class="p">,</span> <span class="p">[</span><span class="nb">dict</span><span class="p">(</span><span class="n">cohort</span><span class="o">=</span><span class="n">name</span><span class="p">,</span> <span class="n">lines</span><span class="o">=</span><span class="nb">round</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">summary</span><span class="o">.</span><span class="n">items</span><span class="p">()])</span>
+</pre></div>
+</div>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>╭─ Lines per file ─────────────────────────────────────────────────╮
+│ cohort   lines                                                   │
+│ people    81.5                                                   │
+│ all_txt   64.2                                                   │
+╰──────────────────────────────────────────────────────────────────╯
+</pre></div>
+</div>
+<p>The columns are all the keys of the rows. Values are written with <code class="docutils literal notranslate"><span class="pre">str()</span></code>, so round or format them first.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">full_df</span></code> is the <a class="reference external" href="https://pandas.pydata.org/pandas-docs/dev/reference/api/pandas.DataFrame.html#pandas.DataFrame" title="(in pandas v3.0.0rc1+110.g14dbf0575f)"><code class="xref py py-class docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code></a> instance produced by <a class="reference internal" href="api/enb.html#enb.atable.ATable" title="enb.atable.ATable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a>.</p></li>
-</ul>
+<p>Calling <cite>get_df()</cite> yourself is optional. If the script only declares an <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.Analysis</span></code> of the table
+(next section), <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> computes the table when the plots are drawn. Calling <cite>get_df()</cite> with its default
+arguments, as above, is also fine: <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> remembers that result and does not compute it again.
+Passing an explicit list, <code class="docutils literal notranslate"><span class="pre">get_df(target_indices=[...])</span></code>, is still possible for a hand-picked subset; those
+results are not reused by the analysis.</p>
 </div>
-<p>Note that several grouping options are available when reporting data.
-For instance, you can use the name of a column to split the full dataframe into
-subgroups based on the value of that column.</p>
-<p>For instance,
-if the <code class="docutils literal notranslate"><span class="pre">status</span></code> column is defined in the <code class="docutils literal notranslate"><span class="pre">WikiTable</span></code> class of our example as follows,</p>
-<blockquote>
-<div><div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="nd">@enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">column_function</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">ColumnProperties</span><span class="p">(</span><span class="s2">&quot;status&quot;</span><span class="p">))</span>
-<span class="k">def</span><span class="w"> </span><span class="nf">set_dead_person</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
-  <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">file_path</span><span class="p">,</span> <span class="s2">&quot;r&quot;</span><span class="p">)</span> <span class="k">as</span> <span class="n">input_file</span><span class="p">:</span>
-     <span class="n">row</span><span class="p">[</span><span class="n">_column_name</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;dead&quot;</span> <span class="k">if</span> <span class="s2">&quot;death_place&quot;</span> <span class="ow">in</span> <span class="n">input_file</span><span class="o">.</span><span class="n">read</span><span class="p">()</span> <span class="k">else</span> <span class="s2">&quot;alive&quot;</span>
-</pre></div>
-</div>
-</div></blockquote>
-<p>then one can make a grouped analysis with the following code snippet:</p>
-<blockquote>
-<div><div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">scalar_analyzer</span><span class="o">.</span><span class="n">analyze_df</span><span class="p">(</span>
-        <span class="n">full_df</span><span class="o">=</span><span class="n">result_df</span><span class="p">,</span>
-        <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;word_count&quot;</span><span class="p">],</span>
-        <span class="n">group_by</span><span class="o">=</span><span class="s2">&quot;status&quot;</span><span class="p">)</span>
-</pre></div>
-</div>
-</div></blockquote>
-<p>A sample plot produced by this <a class="reference external" href="https://raw.githubusercontent.com/uab-dco/experiment-notebook/master/enb/plugins/template_basic_workflow_example/basic_workflow.py">full script</a> is shown next.</p>
-<figure class="align-default">
-<a class="reference internal image-reference" href="_images/ScalarNumericAnalyzer_word_count_groupby-status_histogram.png"><img alt="_images/ScalarNumericAnalyzer_word_count_groupby-status_histogram.png" src="_images/ScalarNumericAnalyzer_word_count_groupby-status_histogram.png" style="width: 100%;" />
-</a>
-</figure>
 </section>
-<section id="adding-more-columns">
-<h2><strong>5 - Adding more columns</strong><a class="headerlink" href="#adding-more-columns" title="Link to this heading"></a></h2>
-<p>So far, our <cite>WikiTable</cite> class has defined a single column of information, that is computed
-for each input index. Each input index is then stored in its own row.
-You can extend your <a class="reference internal" href="api/enb.html#enb.atable.ATable" title="enb.atable.ATable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a> subclasses with as many columns as needed.
-To do so you can inherit from other <a class="reference internal" href="api/enb.html#enb.atable.ATable" title="enb.atable.ATable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a> classes, and/or define new columns.</p>
+<section id="more-columns">
+<h3>More columns<a class="headerlink" href="#more-columns" title="Link to this heading"></a></h3>
+<p>Each column of our <cite>WikiTable</cite> class is computed for each input index, and each input index is stored in its own row.
+You can extend your <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code> subclasses with as many columns as needed.
+To do so you can inherit from other <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code> classes, and/or define new columns.</p>
 <p>To <strong>inherit</strong> all columns defined in, e.g., <cite>WikiTable</cite>, regular python
 inheritance is sufficent. For instance, the following class <cite>NewWikiTable</cite>
 automatically contains all columns defined for <cite>WikiTable</cite>:</p>
 <blockquote>
 <div><div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">NewWikiTable</span><span class="p">(</span><span class="n">WikiTable</span><span class="p">):</span>
-   <span class="k">def</span><span class="w"> </span><span class="nf">column_new_data</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+   <span class="k">def</span><span class="w"> </span><span class="nf">column_new_data</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
        <span class="c1"># ...</span>
 </pre></div>
 </div>
 </div></blockquote>
 <p>To <strong>define custom columns</strong> for your class, you can add <cite>column_*</cite> methods
-to your <a class="reference internal" href="api/enb.html#enb.atable.ATable" title="enb.atable.ATable"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a> subclass as in Section 2, or you can use the &#64;enb.atable.column_function decorator
-as in the following example:</p>
-<blockquote>
-<div><div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">WikiTable</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">ATable</span><span class="p">):</span>
-    <span class="c1"># Methods that start with column_ are automatically recognized as such.</span>
-    <span class="c1"># They just need to return the intended value.</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">column_line_count</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
-        <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">file_path</span><span class="p">,</span> <span class="s2">&quot;r&quot;</span><span class="p">)</span> <span class="k">as</span> <span class="n">input_file</span><span class="p">:</span>
-            <span class="k">return</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">input_file</span><span class="p">)</span>
-
-    <span class="c1"># More information about a column can be provided</span>
-    <span class="c1"># Several column names and/or enb.atable.ColumnProperties instances</span>
-    <span class="c1"># can also be passed as *args to the decorator to define multiple columns</span>
-    <span class="nd">@enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">column_function</span><span class="p">(</span>
-        <span class="n">enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">ColumnProperties</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">&quot;word_count&quot;</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">&quot;Word count&quot;</span><span class="p">,</span> <span class="n">plot_min</span><span class="o">=</span><span class="mi">0</span><span class="p">),</span>
-        <span class="s2">&quot;status&quot;</span><span class="p">)</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">set_word_count</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
-        <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">file_path</span><span class="p">,</span> <span class="s2">&quot;r&quot;</span><span class="p">)</span> <span class="k">as</span> <span class="n">input_file</span><span class="p">:</span>
-            <span class="n">contents</span> <span class="o">=</span> <span class="n">input_file</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
-            <span class="n">row</span><span class="p">[</span><span class="s2">&quot;word_count&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">contents</span><span class="o">.</span><span class="n">split</span><span class="p">())</span>
-            <span class="n">row</span><span class="p">[</span><span class="s2">&quot;status&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;dead&quot;</span> <span class="k">if</span> <span class="s2">&quot;death_place&quot;</span> <span class="ow">in</span> <span class="n">contents</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">else</span> <span class="s2">&quot;alive&quot;</span>
-</pre></div>
-</div>
-</div></blockquote>
-<p>The &#64;enb.atable.column_function decorator is the most general way of defining new
+to your <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code> subclass, as <cite>column_line_count</cite> in the script above, or you can use the &#64;enb.tables.column_function
+decorator, as <cite>set_word_count</cite> does to define two columns (<cite>word_count</cite> and <cite>status</cite>) with one method.</p>
+<p>The &#64;enb.tables.column_function decorator is the most general way of defining new
 columns. In general, to employ it:</p>
 <blockquote>
 <div><ul class="simple">
@@ -317,100 +665,105 @@ columns. In general, to employ it:</p>
 argument is the path to one test sample (e.g., <code class="docutils literal notranslate"><span class="pre">./data/wiki/s_beauvoir.txt</span></code>.
 The <code class="docutils literal notranslate"><span class="pre">row</span></code> argument is a dict-like instance, into which the desired result (for this input sample)
 is to be stored.</p></li>
-<li><p>Decorate the method with <code class="docutils literal notranslate"><span class="pre">&#64;enb.atable.column_function(column_name)</span></code>, where
+<li><p>Decorate the method with <code class="docutils literal notranslate"><span class="pre">&#64;enb.tables.column_function(column_name)</span></code>, where
 <code class="docutils literal notranslate"><span class="pre">column_name</span></code> is a unique name that identifies the result produced by the method.</p></li>
 <li><p>It is not recommended to decorate functions with name starting with <cite>column_</cite>.</p></li>
-<li><p>Methods decorated with  &#64;enb.atable.column_function should not return the computed
+<li><p>Methods decorated with  &#64;enb.tables.column_function should not return the computed
 value, but instead assign it to its <cite>row</cite> argument, i.e., they should update
 the current row directly.</p></li>
 </ul>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <ul class="simple">
-<li><p>The <code class="docutils literal notranslate"><span class="pre">enb.atable.column_function</span></code> decorator accepts <code class="docutils literal notranslate"><span class="pre">enb.atable.ColumnProperties</span></code>
+<li><p>The <code class="docutils literal notranslate"><span class="pre">enb.tables.column_function</span></code> decorator accepts <code class="docutils literal notranslate"><span class="pre">enb.tables.ColumnProperties</span></code>
 instances. These column properties describe not only the unique name for the data
 column, but also other information useful for reporting the obtained results.</p></li>
 <li><p>The <cite>_column_name</cite> global is defined whenever a <code class="docutils literal notranslate"><span class="pre">column_function</span></code>-decorated method
 is called, containing the unique column name being computed. The use of this global
 is totally optional, but enables less error-prone column renaming.</p></li>
+<li><p>By default, a NaN cell is considered missing, and it is computed again in every <cite>get_df</cite> call.
+If NaN is a legitimate result of a numeric column (e.g., a ratio that is undefined for some
+inputs), declare it with <code class="docutils literal notranslate"><span class="pre">enb.tables.ColumnProperties(&quot;ratio&quot;,</span> <span class="pre">nan_is_valid=True)</span></code>:
+NaN values are then computed once, stored as NaN, and not computed again. They are written as
+<code class="docutils literal notranslate"><span class="pre">nan</span></code> when the table is exported to CSV, and read back as NaN (an empty CSV cell is still a missing value).</p></li>
 </ul>
 </div>
 </div></blockquote>
-<div class="line-block">
-<div class="line"><br /></div>
-</div>
-<p>Putting everything together, here’s the <a class="reference external" href="https://raw.githubusercontent.com/uab-dco/experiment-notebook/master/enb/plugins/template_basic_workflow_example/basic_workflow.py">full source code</a>
-of this basic workflow example:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">glob</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">shutil</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">enb.atable</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">enb.aanalysis</span>
-
-
-<span class="k">class</span><span class="w"> </span><span class="nc">WikiTable</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">ATable</span><span class="p">):</span>
-    <span class="c1"># Methods that start with column_ are automatically recognized as such.</span>
-    <span class="c1"># They just need to return the intended value.</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">column_line_count</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
-        <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">file_path</span><span class="p">,</span> <span class="s2">&quot;r&quot;</span><span class="p">)</span> <span class="k">as</span> <span class="n">input_file</span><span class="p">:</span>
-            <span class="k">return</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">input_file</span><span class="p">)</span>
-
-    <span class="c1"># More information about a column can be provided</span>
-    <span class="c1"># Several column names and/or enb.atable.ColumnProperties instances</span>
-    <span class="c1"># can also be passed as *args to the decorator to define multiple columns</span>
-    <span class="nd">@enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">column_function</span><span class="p">(</span>
-        <span class="n">enb</span><span class="o">.</span><span class="n">atable</span><span class="o">.</span><span class="n">ColumnProperties</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">&quot;word_count&quot;</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">&quot;Word count&quot;</span><span class="p">,</span> <span class="n">plot_min</span><span class="o">=</span><span class="mi">0</span><span class="p">),</span>
-        <span class="s2">&quot;status&quot;</span><span class="p">)</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">set_word_count</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
-        <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">file_path</span><span class="p">,</span> <span class="s2">&quot;r&quot;</span><span class="p">)</span> <span class="k">as</span> <span class="n">input_file</span><span class="p">:</span>
-            <span class="n">contents</span> <span class="o">=</span> <span class="n">input_file</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
-            <span class="n">row</span><span class="p">[</span><span class="s2">&quot;word_count&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">contents</span><span class="o">.</span><span class="n">split</span><span class="p">())</span>
-            <span class="n">row</span><span class="p">[</span><span class="s2">&quot;status&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;dead&quot;</span> <span class="k">if</span> <span class="s2">&quot;death_place&quot;</span> <span class="ow">in</span> <span class="n">contents</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">else</span> <span class="s2">&quot;alive&quot;</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">():</span>
-    <span class="c1"># Step 1: get a list of all data samples</span>
-    <span class="n">sample_paths</span> <span class="o">=</span> <span class="n">glob</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">&quot;./data/wiki/*.txt&quot;</span><span class="p">)</span>
-
-    <span class="c1"># Step 2: run experiment to gather data</span>
-    <span class="n">table</span> <span class="o">=</span> <span class="n">WikiTable</span><span class="p">()</span> <span class="c1"># csv_support_path=&quot;persistence_basic_workflow.csv&quot;)</span>
-    <span class="n">result_df</span> <span class="o">=</span> <span class="n">table</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span><span class="n">target_indices</span><span class="o">=</span><span class="n">sample_paths</span><span class="p">)</span>
-
-    <span class="c1"># Show part of the returned table for the documentation.</span>
-    <span class="nb">print</span><span class="p">(</span><span class="n">result_df</span><span class="p">[[</span><span class="s2">&quot;index&quot;</span><span class="p">,</span> <span class="s2">&quot;line_count&quot;</span><span class="p">]])</span>
-
-
-    <span class="c1"># Step 3: plot results</span>
-    <span class="c1">#   Distribution of line counts</span>
-    <span class="n">analysis_df</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
-        <span class="n">full_df</span><span class="o">=</span><span class="n">result_df</span><span class="p">,</span>
-        <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;line_count&quot;</span><span class="p">])</span>
-    <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="s2">&quot;analysis&quot;</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-    <span class="n">analysis_df</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span><span class="s2">&quot;analysis/line_count_analysis.csv&quot;</span><span class="p">)</span>
-
-    <span class="c1">#   Distribution of word count grouped by status</span>
-    <span class="n">analysis_df</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">ScalarNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
-        <span class="n">full_df</span><span class="o">=</span><span class="n">result_df</span><span class="p">,</span>
-        <span class="n">target_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;word_count&quot;</span><span class="p">],</span>
-        <span class="n">group_by</span><span class="o">=</span><span class="s2">&quot;status&quot;</span><span class="p">,</span>
-        <span class="n">show_global</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-    <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="s2">&quot;analysis&quot;</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-    <span class="n">analysis_df</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span><span class="s2">&quot;analysis/word_count_analysis.csv&quot;</span><span class="p">)</span>
-
-    <span class="c1">#   Scatter plot: line count vs word count</span>
-    <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">TwoNumericAnalyzer</span><span class="p">()</span><span class="o">.</span><span class="n">get_df</span><span class="p">(</span>
-        <span class="n">full_df</span><span class="o">=</span><span class="n">result_df</span><span class="p">,</span>
-        <span class="n">target_columns</span><span class="o">=</span><span class="p">[(</span><span class="s2">&quot;line_count&quot;</span><span class="p">,</span> <span class="s2">&quot;word_count&quot;</span><span class="p">)],</span>
-        <span class="n">column_to_properties</span><span class="o">=</span><span class="n">table</span><span class="o">.</span><span class="n">column_to_properties</span><span class="p">)</span>
-
-    <span class="c1"># Render a PNG version as well</span>
-    <span class="n">shutil</span><span class="o">.</span><span class="n">rmtree</span><span class="p">(</span><span class="s2">&quot;plots_png&quot;</span><span class="p">,</span> <span class="n">ignore_errors</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-    <span class="n">enb</span><span class="o">.</span><span class="n">aanalysis</span><span class="o">.</span><span class="n">pdf_to_png</span><span class="p">(</span><span class="s2">&quot;plots&quot;</span><span class="p">,</span> <span class="s2">&quot;plots_png&quot;</span><span class="p">)</span>
-
-
-<span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s1">&#39;__main__&#39;</span><span class="p">:</span>
-    <span class="n">main</span><span class="p">()</span>
+</section>
+<section id="the-type-of-a-column">
+<span id="sec-column-types"></span><h3>The type of a column<a class="headerlink" href="#the-type-of-a-column" title="Link to this heading"></a></h3>
+<p>All the values of a column have one type (<code class="docutils literal notranslate"><span class="pre">int</span></code> and <code class="docutils literal notranslate"><span class="pre">float</span></code> together are one type: numbers). A row with a value of
+another type is a <strong>failed row</strong>, like one whose column function raises: it is not stored, a later run computes it
+again, the other rows are computed and stored, no plots nor summaries are made, the tables that take their input from
+this one are not computed, and the script ends listing the failed rows (with the column, the expected type and the
+value found) with a failing status.</p>
+<p>The expected type of a column is, in this order (it does not depend on which row is computed first):</p>
+<ol class="arabic simple">
+<li><p>What its properties declare: <code class="docutils literal notranslate"><span class="pre">object_class</span></code>, <code class="docutils literal notranslate"><span class="pre">has_dict_values</span></code> (a dictionary), <code class="docutils literal notranslate"><span class="pre">has_iterable_values</span></code> (a list,
+tuple or set) or <code class="docutils literal notranslate"><span class="pre">nan_is_valid</span></code> (a number).</p></li>
+<li><p>The type of the values that are stored already. With <code class="docutils literal notranslate"><span class="pre">-f</span></code> (<code class="docutils literal notranslate"><span class="pre">overwrite</span></code>) this does not apply when all the stored
+rows are computed again.</p></li>
+<li><p>The most common type among the computed rows; in a tie, that of the first of those rows, in the order of the
+table. If the rows are computed in several chunks (see <code class="docutils literal notranslate"><span class="pre">save_period</span></code>), the first chunk that has values decides
+it, and the later chunks follow. So that rows are saved while the others are computed, a type is decided as soon
+as most of the finished rows with a value in the column have it, once there are 8 of them.</p></li>
+</ol>
+<p>So, if you change the type that a column returns, compute all its rows again with <code class="docutils literal notranslate"><span class="pre">-f</span></code>. A column stored as text
+(e.g., one that was a number) stays stored as text: delete the stored table to start it anew. A column that cannot be
+stored for any row (e.g., every row returns a numpy array) is an error that stops the script, as it is not the fault
+of one row.</p>
+</section>
+</section>
+<section id="plots-histograms-and-a-scatter-plot">
+<h2>4. Plots: histograms and a scatter plot<a class="headerlink" href="#plots-histograms-and-a-scatter-plot" title="Link to this heading"></a></h2>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># 4. Plots: declared, and drawn when the stage ends</span>
+<span class="c1"># Each plot is written, with the table behind it, under output/&lt;name of this script&gt;/.</span>
+<span class="n">analysis</span> <span class="o">=</span> <span class="n">enb</span><span class="o">.</span><span class="n">Analysis</span><span class="p">(</span><span class="n">table</span><span class="p">)</span>
+<span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">Histogram</span><span class="p">(</span><span class="s2">"line_count"</span><span class="p">))</span>
+<span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">Histogram</span><span class="p">(</span><span class="s2">"word_count"</span><span class="p">,</span> <span class="n">group_by</span><span class="o">=</span><span class="s2">"status"</span><span class="p">,</span> <span class="n">show_global</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+<span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">Scatter</span><span class="p">(</span><span class="s2">"line_count"</span><span class="p">,</span> <span class="s2">"word_count"</span><span class="p">))</span>
 </pre></div>
+</div>
+<p>You declare what you want to see, and <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> draws it when the script ends (or earlier, if you call
+<code class="xref py py-func docutils literal notranslate"><span class="pre">enb.run_stage()</span></code>). By default, a histogram shows the distribution of the values of the column, in addition to the average and
++/- 1 standard deviation error bars. All the figures declared in one analysis are drawn in one parallel batch,
+as PDF and PNG files in the <code class="docutils literal notranslate"><span class="pre">output/&lt;script</span> <span class="pre">name&gt;/</span></code> folder, with the tables behind them next to them (the same base name).</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<ul class="simple">
+<li><p>The <a class="reference internal" href="analyzing_data.html"><span class="doc">Result analysis and plotting with enb</span></a> page provides detailed information on how to analyze and plot
+different types of data with <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a>, using the <a class="reference internal" href="api/enb.analysis.html#module-enb.analysis" title="enb.analysis"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb.analysis</span></code></a> module (the plot declarations of this page are
+shortcuts to those analyzers).</p></li>
+<li><p>An analysis can also be given a <a class="reference external" href="https://pandas.pydata.org/pandas-docs/dev/reference/api/pandas.DataFrame.html#pandas.DataFrame" title="(in pandas v3.2)"><code class="xref py py-class docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code></a> directly, e.g. one read from a CSV file produced by another tool:
+<code class="docutils literal notranslate"><span class="pre">enb.Analysis(df=my_df)</span></code>.</p></li>
+<li><p>A table can own its inputs, files or not, and then be analyzed directly:
+<code class="docutils literal notranslate"><span class="pre">enb.Analysis(MyTable(dataset=range(2,</span> <span class="pre">100)))</span></code>. <code class="docutils literal notranslate"><span class="pre">enb.Analysis(table)</span></code> also works right after
+<code class="docutils literal notranslate"><span class="pre">table.get_df(target_indices=...)</span></code>.</p></li>
+<li><p>Prefer pandas, numpy or matplotlib for something <a class="reference internal" href="api/enb.html#module-enb" title="enb"><code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a> does not draw? <code class="docutils literal notranslate"><span class="pre">result_df</span></code> is a plain dataframe;
+you can also export it to CSV (<code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">csv</span></code>) and use R, SPSS or any other tool.</p></li>
+</ul>
+</div>
+<p>Plots can group the rows by the value of a column. The second plot of the script, with <code class="docutils literal notranslate"><span class="pre">group_by=&quot;status&quot;</span></code>,
+draws one histogram per status (the <code class="docutils literal notranslate"><span class="pre">status</span></code> column is defined in the <code class="docutils literal notranslate"><span class="pre">WikiTable</span></code> class). Other plots are declared in the same way (<code class="docutils literal notranslate"><span class="pre">enb.analysis.Scatter(&quot;line_count&quot;,</span>
+<span class="pre">&quot;word_count&quot;)</span></code>, <code class="docutils literal notranslate"><span class="pre">enb.analysis.Boxplot</span></code>, <code class="docutils literal notranslate"><span class="pre">enb.analysis.MeanBars</span></code>, <code class="docutils literal notranslate"><span class="pre">enb.analysis.Line</span></code>, <code class="docutils literal notranslate"><span class="pre">enb.analysis.Colormap</span></code>, <code class="docutils literal notranslate"><span class="pre">enb.analysis.JointTable</span></code>), and accept
+<code class="docutils literal notranslate"><span class="pre">baseline=</span></code> (compare every group against one of them) and <code class="docutils literal notranslate"><span class="pre">where=</span></code> (a pandas query that selects the rows).</p>
+<p>Changing the dataframe before plotting is done with a named transformation, which is selected by name, so that
+plots are still declared with a single line each:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">analysis</span><span class="o">.</span><span class="n">transform</span><span class="p">(</span><span class="s2">"long_articles"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">df</span><span class="p">:</span> <span class="n">df</span><span class="p">[</span><span class="n">df</span><span class="o">.</span><span class="n">line_count</span> <span class="o">&gt;</span> <span class="mi">400</span><span class="p">])</span>
+<span class="n">analysis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">enb</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">Histogram</span><span class="p">(</span><span class="s2">"word_count"</span><span class="p">),</span> <span class="n">transform</span><span class="o">=</span><span class="s2">"long_articles"</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>A sample plot produced by the script is shown next.</p>
+<figure class="align-default">
+<a class="reference internal image-reference" href="_images/histogram_word_count_by_status.png"><img alt="_images/histogram_word_count_by_status.png" src="_images/histogram_word_count_by_status.png" style="width: 100%;" />
+</a>
+</figure>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p><strong>What this declarative style does not cover (yet).</strong> (1) <code class="docutils literal notranslate"><span class="pre">Analysis</span></code> plots one table; to compare tables
+from different experiments, build one dataframe (e.g. with <code class="docutils literal notranslate"><span class="pre">pandas.concat</span></code>) and give it with <code class="docutils literal notranslate"><span class="pre">df=</span></code>.
+(2) Options of the analyzers that have no counterpart in the plot declarations are passed on as they are, without being checked beforehand. (3) Only the plots declared with <code class="docutils literal notranslate"><span class="pre">enb.&lt;Plot&gt;</span></code> are covered; anything else (the
+<code class="docutils literal notranslate"><span class="pre">enb.analysis</span></code> analyzers used directly, custom ones) keeps working exactly as before.</p>
 </div>
 </section>
 </section>
@@ -420,18 +773,21 @@ of this basic workflow example:</p>
           </div>
           <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
         <a href="installation.html" class="btn btn-neutral float-left" title="Installation" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
-        <a href="experiments.html" class="btn btn-neutral float-right" title="Experiments = data + tasks" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+        <a href="running_stages.html" class="btn btn-neutral float-right" title="Running experiments in stages: enb run and enb clean" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
     </div>
 
   <hr/>
 
   <div role="contentinfo">
-    <p>&#169; Copyright 2020-*, Miguel Hernández-Cabronero.</p>
+<div class="enb-developed-at">
+  <a class="enb-license" href="https://opensource.org/license/mit" title="MIT license">MIT</a>
+  <span class="enb-maintained">Maintained by the <a href="https://dco.uab.cat/">Data Compression Observatory</a> - DEIC - UAB</span>
+  <a href="https://www.uab.cat" title="Universitat Autònoma de Barcelona"><img class="enb-logo-uab" src="_static/frontpage/logo_uab.png" alt="Universitat Autònoma de Barcelona"></a>
+  <a href="https://deic.uab.cat" title="Departament d'Enginyeria de la Informació i de les Comunicacions (DEIC)"><img class="enb-logo-deic" src="_static/frontpage/logo_deic_box.png" alt="DEIC"></a>
+  <span class="enb-authorship-link"><a href="authorship.html">Authorship</a></span>
+</div>
   </div>
 
-  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
-    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
-    provided by <a href="https://readthedocs.org">Read the Docs</a>.
    
 
 </footer>

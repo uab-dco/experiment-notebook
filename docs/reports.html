@@ -1,0 +1,589 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="./">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reports and slides: enb report &mdash; Experiment Notebook (enb) MIT License documentation</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=2847780d" />
+      <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=e59714d7" />
+      <link rel="stylesheet" type="text/css" href="_static/css/enb-rtd.css?v=fafc90fd" />
+
+  
+      <script src="_static/jquery.js?v=5d32c60e"></script>
+      <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="_static/documentation_options.js?v=5d056567"></script>
+      <script src="_static/doctools.js?v=9bcbadda"></script>
+      <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
+      <script src="_static/js/enb-carousel.js?v=5c408142"></script>
+      <script src="_static/js/enb-gallery.js?v=807caa4b"></script>
+    <script src="_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Image compression and manipulation" href="image_compression.html" />
+    <link rel="prev" title="Using enb with an AI agent" href="agents.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+          
+          
+          <a href="index.html" class="icon icon-home">
+            Experiment Notebook (enb)
+              <img src="_static/enb_logo_small.png" class="logo" alt="Logo"/>
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption" role="heading"><span class="caption-text">Getting started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="showcase.html">A complete experiment in a few lines</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#the-whole-script">The whole script</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#dataset">1. Dataset</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#tasks">2. Tasks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#experiment">3. Experiment</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#plots">4. Plots</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#next-steps">Next steps</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="getting_started.html">Getting started: a compression project in five sessions</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-0-set-up-2-minutes">Session 0: set up (2 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-1-a-first-answer-5-minutes">Session 1: a first answer (5 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-2-your-data-in-groups-5-minutes">Session 2: your data, in groups (5 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-3-your-own-measurements-and-parameter-sweeps-10-minutes">Session 3: your own measurements and parameter sweeps (10 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-4-figures-for-the-paper-10-minutes">Session 4: figures for the paper (10 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-5-a-project-that-others-can-rerun-10-minutes">Session 5: a project that others can rerun (10 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#where-to-go-next">Where to go next</a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Manual</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="walkthrough.html">Manual: concept by concept</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="installation.html">Installation</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#before-you-install-your-working-environment">Before you install: your working environment</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#platforms-what-works-where">Platforms: what works where</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#linux">Linux</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#windows-and-macos">Windows and MacOS</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#raspberry-pi">Raspberry Pi</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#sources-and-development-version">Sources and development version</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="basic_workflow.html">Basic workflow: <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#the-whole-script">The whole script</a></li>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#dataset-the-text-articles">1. Dataset: the text articles</a></li>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#tasks-none-each-file-is-one-row">2. Tasks: none, each file is one row</a></li>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#experiment-the-table-and-its-columns">3. Experiment: the table and its columns</a></li>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#plots-histograms-and-a-scatter-plot">4. Plots: histograms and a scatter plot</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="running_stages.html">Running experiments in stages: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> and <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">clean</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#why-stages">Why stages</a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#project-layout">Project layout</a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#enb-run"><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#enb-touch"><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">touch</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#enb-clean"><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">clean</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#installing-plugins-and-dependencies-in-their-own-stage">Installing plugins and dependencies in their own stage</a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#without-the-container">Without the container</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="experiments.html">Experiments = data + tasks</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#the-whole-port-script">The whole port script</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#dataset-the-ip-files">1. Dataset: the IP files</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#tasks-the-ports-to-check">2. Tasks: the ports to check</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#experiment-whether-each-port-is-open">3. Experiment: whether each port is open</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#plots-the-share-of-open-ports">4. Plots: the share of open ports</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#saving-results-chunks-and-save-period">Saving results: chunks and <cite>save_period</cite></a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#speed-sharing-the-table-between-rows-reuse-row-context">Speed: sharing the table between rows (<cite>reuse_row_context</cite>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#preventing-out-of-memory-events-memory-limit-and-min-ram-scale">Preventing out-of-memory events (<cite>memory_limit</cite> and <cite>min_ram_scale</cite>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#memory-of-the-nodes-of-a-cluster">Memory of the nodes of a cluster</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#freeing-the-disk-space-used-by-enb-run-enb-clean">Freeing the disk space used by <cite>enb run</cite> (<cite>enb clean</cite>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#live-progress-and-reports">Live progress and reports</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#what-s-next">What’s next?</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#live-fields-of-a-table">Live fields of a table</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="analyzing_data.html">Result analysis and plotting with <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#the-whole-gallery-script">The whole gallery script</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#dataset-the-csv-files">1. Dataset: the CSV files</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#tasks-none-the-data-are-measured-elsewhere">2. Tasks: none, the data are measured elsewhere</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#experiment-the-columns-that-the-plots-need">3. Experiment: the columns that the plots need</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#plots-declared-and-drawn-when-the-script-ends">4. Plots: declared, and drawn when the script ends</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#one-numeric-column">One numeric column</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#plotting-many-figures-at-once">Plotting many figures at once</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#two-numeric-columns">Two numeric columns</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#columns-with-dictionaries">Columns with dictionaries</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#analysis-of-numeric-data-in-an-x-y-2d-space">Analysis of numeric data in an x-y (2D) space</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#joint-numeric-analysis-double-categorical-grouping">Joint numeric analysis (double categorical grouping)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#grouping-by-a-column-s-value">Grouping by a column’s value</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#grouping-by-task-families">Grouping by task families</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#lines-with-target-values">Lines with target values</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#spread-bars-minimum-maximum-and-quantiles">Spread bars: minimum, maximum and quantiles</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#markers-for-some-groups-lines-for-others">Markers for some groups, lines for others</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#combining-groups">Combining groups</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#making-baseline-comparisons">Making baseline comparisons</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#what-each-plot-accepts">What each plot accepts</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#one-figure-several-plots-labels-fits-and-file-names">One figure, several plots; labels, fits and file names</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#facets-a-grid-of-panels">Facets: a grid of panels</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#statistics-in-which-every-group-weighs-the-same">Statistics in which every group weighs the same</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#splits-a-tail-with-its-own-scale">Splits: a tail with its own scale</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#groups-defined-by-several-columns">Groups defined by several columns</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#more-kinds-of-plots">More kinds of plots</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#customizing-plot-appearance">Customizing plot appearance</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="agents.html">Using <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code> with an AI agent</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#layout-of-an-agent-friendly-project">Layout of an agent-friendly project</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#writing-an-experiment-declaratively">Writing an experiment declaratively</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#many-tasks-in-one-run">Many tasks in one run</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#persistence-and-resuming">Persistence and resuming</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#commands-for-the-workflow">Commands for the workflow</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#resource-limits">Resource limits</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#reading-the-progress-box">Reading the progress box</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#common-mistakes">Common mistakes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#not-covered-yet">Not covered yet</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#more">More</a></li>
+</ul>
+</li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Reports and slides: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span></code></a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#your-own-reports">Your own reports</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#choosing-plots-by-reference">Choosing plots by reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#kits-start-from-a-styled-template">Kits: start from a styled template</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#your-own-kits-your-institution-s-or-group-s-templates">Your own kits: your institution’s or group’s templates</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#a-latex-report-you-can-move-overleaf">A LaTeX report you can move (Overleaf)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#where-latex-and-pandoc-run">Where LaTeX and pandoc run</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#limitations">Limitations</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#reports-in-enb-run">Reports in <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code></a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Image processing and compression</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="image_compression.html">Image compression and manipulation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="lossless_compression_example.html">Lossless Compression Experiment</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#lossless-compression-template-installation">Lossless compression template installation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#the-whole-lossless-script">The whole lossless script</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#dataset-the-images">1. Dataset: the images</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#tasks-the-codecs">2. Tasks: the codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#experiment-rate-times-and-a-column-of-our-own">3. Experiment: rate, times and a column of our own</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#plots-what-is-compared">4. Plots: what is compared</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#saving-the-compressed-and-or-reconstructed-files">Saving the compressed and/or reconstructed files</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="lossy_compression_example.html">Lossy Compression Experiment</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#lossy-compression-template-installation">Lossy compression template installation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#the-whole-lossy-script">The whole lossy script</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#dataset-the-sample-images">1. Dataset: the sample images</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#tasks-families-of-codecs">2. Tasks: families of codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#experiment-rate-and-distortion">3. Experiment: rate and distortion</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#plots-one-line-per-family">4. Plots: one line per family</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#saving-the-files-of-a-lossy-experiment">Saving the files of a lossy experiment</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="image_compression_plugins.html">Using existing image compression codecs</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html#installation-via-enb-install">Installation via enb install</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html#installation-via-enb-plugins-install">Installation via <code class="xref py py-meth docutils literal notranslate"><span class="pre">enb.plugins.install()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html#codec-availability">Codec availability</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="defining_new_compressors.html">Defining new codecs</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#lossless-codecs">Lossless codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#lossy-and-near-lossless-codecs">Lossy and near lossless codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#executable-wrapper-codecs">Executable wrapper codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#packing-your-codec-as-a-plugin">Packing your codec as a plugin</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="image_manipulation.html">Image manipulation</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#raw-format">Raw format</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#read-raw-images-enb-datasets-load-array-bsq">Read raw images: enb.datasets.load_array_bsq</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#images-are-numpy-arrays">Images are numpy arrays</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#saving-images-to-disk-enb-datasets-dump-array-bsq">Saving images to disk: enb.datasets.dump_array_bsq</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#appendix-function-interfaces">Appendix: function interfaces</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="image_manipulation.html#enb.datasets.load_array_bsq"><code class="docutils literal notranslate"><span class="pre">load_array_bsq()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="image_manipulation.html#enb.datasets.dump_array_bsq"><code class="docutils literal notranslate"><span class="pre">dump_array_bsq()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="data_curation.html">Dataset curation and modification</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="data_curation.html#structure-and-symbolic-links-in-the-datasets-folder">Structure and symbolic links in the <cite>./datasets</cite> folder</a></li>
+<li class="toctree-l2"><a class="reference internal" href="data_curation.html#the-fileversiontable-class">The <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.datasets.FileVersionTable</span></code> class</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#dataset-the-files-to-version">1. Dataset: the files to version</a></li>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#tasks-none-one-transformation">2. Tasks: none, one transformation</a></li>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#experiment-the-versioning-table">3. Experiment: the versioning table</a></li>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#plots-the-versioned-files">4. Plots: the versioned files</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="data_curation.html#predefined-classes">Predefined classes</a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="command_line_interface.html">The <cite>enb</cite> command-line tools</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="command_line_interface.html#the-enb-program">The <cite>enb</cite> program</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="command_line_interface.html#commands-for-projects">Commands for projects</a></li>
+<li class="toctree-l3"><a class="reference internal" href="command_line_interface.html#listing-available-plugins-and-templates">Listing available plugins and templates</a></li>
+<li class="toctree-l3"><a class="reference internal" href="command_line_interface.html#plugin-and-template-installation">Plugin and template installation</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="command_line_interface.html#cli-with-scripts-using-enb">CLI with scripts using <cite>enb</cite></a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="cluster_setup.html">Running on several computers: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span> <span class="pre">--ssh_csv</span></code></a><ul>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#what-it-gives-you">What it gives you</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#requirements">Requirements</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#the-cluster-csv">The cluster CSV</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#running">Running</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#what-happens">What happens</a></li>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#memory-of-the-nodes">Memory of the nodes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#missing-nodes">Missing nodes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#failed-rows">Failed rows</a></li>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#failures-and-stopping">Failures and stopping</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#the-project-in-the-nodes">The project in the nodes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#building-the-image-in-the-node">Building the image in the node</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#data-in-the-nodes">Data in the nodes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#firewall">Firewall</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#troubleshooting">Troubleshooting</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#moving-from-the-former-mechanism">Moving from the former mechanism</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="native_code.html">Native code (C, C++, Rust) in your experiments</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#what-is-in-the-template">What is in the template</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#using-the-library-from-enb">Using the library from enb</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#binding-technique-ctypes">Binding technique: ctypes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#rules-that-keep-it-safe">Rules that keep it safe</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#what-to-expect-from-the-speed">What to expect from the speed</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#c-instead-of-c">C++ instead of C</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#rust-pyo3-and-maturin">Rust, PyO3 and maturin</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="api.html">API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api.html#api-highlights">API highlights</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#full-api">Full API</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="api/modules.html">enb</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="whats_new.html">What changed in <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code> 2.0</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#the-new-way-of-writing-experiments">The new way of writing experiments</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#layout-of-a-project">Layout of a project</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#reports-and-slides">Reports and slides</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#modules-and-class-names-breaking">Modules and class names (breaking)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#renamed">Renamed</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#removed">Removed</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#changed-behavior">Changed behavior</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#new-templates">New templates</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="authorship.html">Authorship</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="authorship.html#author-and-maintainer">Author and maintainer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="authorship.html#external-contributors">External contributors</a></li>
+<li class="toctree-l2"><a class="reference internal" href="authorship.html#plugins-and-third-party-software">Plugins and third-party software</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="thanks.html">Thanks</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="thanks.html#core-libraries">Core libraries</a></li>
+<li class="toctree-l2"><a class="reference internal" href="thanks.html#plugin-libraries">Plugin libraries</a></li>
+<li class="toctree-l2"><a class="reference internal" href="thanks.html#icons-media">Icons &amp; Media</a></li>
+<li class="toctree-l2"><a class="reference internal" href="thanks.html#contributors">Contributors</a></li>
+</ul>
+</li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="index.html">Experiment Notebook (enb)</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="index.html" class="icon icon-home"></a> &raquo;</li>
+      <li>Reports and slides: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span></code></li>
+      <li class="wy-breadcrumbs-aside">
+              <!-- User defined GitHub URL -->
+              <a href="https://github.com/uab-dco/experiment-notebook" class="fa fa-github"> enb on GitHub</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="reports-and-slides-enb-report">
+<span id="reports"></span><h1>Reports and slides: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span></code><a class="headerlink" href="#reports-and-slides-enb-report" title="Link to this heading"></a></h1>
+<p>An experiment ends in figures and tables: the PDF files of the plots and the <code class="docutils literal notranslate"><span class="pre">.tex</span></code> tables of the analyses.
+<code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span></code> makes the documents that use them (reports, slides, papers), from templates (kits) that enb or you provide:
+the text is yours, the figures and tables are chosen by a short key (<code class="docutils literal notranslate"><span class="pre">perf:ratio</span></code>), so that re-running the experiment and
+building the report refreshes them.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>enb<span class="w"> </span>init<span class="w">                              </span><span class="c1"># a project to complete: stages, report/results (LaTeX) and report/slides (Beamer)</span>
+enb<span class="w"> </span>report<span class="w">                            </span><span class="c1"># the reports of the project: kit and state (built, out of date, never built, failed)</span>
+enb<span class="w"> </span>report<span class="w"> </span>new<span class="w"> </span>report-latex<span class="w"> </span>results<span class="w">   </span><span class="c1"># create report/results/, from a template; any name you like</span>
+enb<span class="w"> </span>report<span class="w"> </span>new<span class="w"> </span>slides-beamer<span class="w"> </span>talk<span class="w">     </span><span class="c1"># report/talk/, slides</span>
+enb<span class="w"> </span>report<span class="w"> </span>build<span class="w">                      </span><span class="c1"># build the reports whose inputs changed (or: enb report build results talk)</span>
+enb<span class="w"> </span>report<span class="w"> </span>build<span class="w"> </span>--force<span class="w">              </span><span class="c1"># build them all, even if nothing changed</span>
+enb<span class="w"> </span>report<span class="w"> </span>results<span class="w">                    </span><span class="c1"># short for `enb report build results`, for a report that exists</span>
+enb<span class="w"> </span>report<span class="w"> </span>list<span class="w">                       </span><span class="c1"># the keys that your documents use to choose plots</span>
+enb<span class="w"> </span>report<span class="w"> </span>check<span class="w">                      </span><span class="c1"># verify those references without building</span>
+enb<span class="w"> </span>report<span class="w"> </span>kits<span class="w">                       </span><span class="c1"># the templates, and the folder of yours</span>
+</pre></div>
+</div>
+<p>The documents are folders <code class="docutils literal notranslate"><span class="pre">report/&lt;name&gt;/</span></code>, as many as you want. Nothing is built where there is no such folder, and <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code>
+builds them when the stages end (see below): <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">build</span></code> is the same build, so both agree on what is up to date. <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">init</span>
+<span class="pre">[dir]</span></code> starts a project with two stages and two documents (the kits <code class="docutils literal notranslate"><span class="pre">report-latex</span></code> and <code class="docutils literal notranslate"><span class="pre">slides-beamer</span></code>) whose TODO marks you
+complete; it never overwrites a file that exists. The commands find the project from any of its subfolders (the first folder, going
+up, that has <code class="docutils literal notranslate"><span class="pre">report/</span></code> or stage scripts); the ones that create something (<code class="docutils literal notranslate"><span class="pre">new</span></code>, <code class="docutils literal notranslate"><span class="pre">init</span></code>) use the folder where you are.
+Options that a command does not know are an error, and <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">&lt;word&gt;</span></code> is a build only if <code class="docutils literal notranslate"><span class="pre">report/&lt;word&gt;/</span></code> exists.</p>
+<p>The same from a script, after the plots were drawn:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">enb</span><span class="o">.</span><span class="n">run_stage</span><span class="p">()</span>                 <span class="c1"># draw the figures now</span>
+<span class="n">enb</span><span class="o">.</span><span class="n">build_report</span><span class="p">()</span>              <span class="c1"># every report of report/ (or enb.build_report("talk", compile_pdf=False))</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span></code> runs the stage scripts (<code class="docutils literal notranslate"><span class="pre">s&lt;x.y&gt;_*.py</span></code>) in check mode, like <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">check</span></code>: nothing is computed, but
+each script tells which plots it declares, where they write their files and which tables it persists. The report
+lists only the files that exist: run the experiment first. If no stage script declares a plot, the PDF and <code class="docutils literal notranslate"><span class="pre">.tex</span></code> files found
+in <code class="docutils literal notranslate"><span class="pre">output/</span></code> (or in <code class="docutils literal notranslate"><span class="pre">plots/</span></code> and <code class="docutils literal notranslate"><span class="pre">analysis/</span></code>, in a project with the former folders) are used.</p>
+<section id="your-own-reports">
+<h2>Your own reports<a class="headerlink" href="#your-own-reports" title="Link to this heading"></a></h2>
+<p>Any folder <code class="docutils literal notranslate"><span class="pre">report/&lt;name&gt;/</span></code> with a <code class="docutils literal notranslate"><span class="pre">.tex</span></code> file that has a line starting with <code class="docutils literal notranslate"><span class="pre">\documentclass</span></code> (or a Markdown source) is a
+report: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">build</span> <span class="pre">&lt;name&gt;</span></code> compiles it (<code class="docutils literal notranslate"><span class="pre">latexmk</span> <span class="pre">-pdf</span></code>, or <code class="docutils literal notranslate"><span class="pre">pdflatex</span></code> twice if <code class="docutils literal notranslate"><span class="pre">latexmk</span></code> is not installed; the PDF
+is left next to the source and its path is printed). enb only writes <code class="docutils literal notranslate"><span class="pre">_generated/</span></code> in it (what the references of your sources
+need): the sources are yours. Names that are commands (<code class="docutils literal notranslate"><span class="pre">build</span></code>, <code class="docutils literal notranslate"><span class="pre">list</span></code>, <code class="docutils literal notranslate"><span class="pre">new</span></code>, <code class="docutils literal notranslate"><span class="pre">check</span></code>, <code class="docutils literal notranslate"><span class="pre">kits</span></code>, <code class="docutils literal notranslate"><span class="pre">docs</span></code>, <code class="docutils literal notranslate"><span class="pre">help</span></code>,
+<code class="docutils literal notranslate"><span class="pre">all</span></code>) or that have spaces or path separators cannot be the name of a report.</p>
+<p>Advanced: to generate sources, add a <code class="docutils literal notranslate"><span class="pre">build.py</span></code> to the folder that defines <code class="docutils literal notranslate"><span class="pre">build(context)</span></code>. It is run before the folder
+is compiled, and it is part of what the report is built from:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># report/my_talk/build.py</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">build</span><span class="p">(</span><span class="n">context</span><span class="p">):</span>
+    <span class="n">lines</span> <span class="o">=</span> <span class="p">[</span><span class="sa">r</span><span class="s2">"\documentclass</span><span class="si">{beamer}</span><span class="s2">"</span><span class="p">,</span> <span class="sa">r</span><span class="s2">"\usepackage</span><span class="si">{graphicx}</span><span class="s2">"</span><span class="p">,</span> <span class="sa">r</span><span class="s2">"\begin</span><span class="si">{document}</span><span class="s2">"</span><span class="p">]</span>
+    <span class="k">for</span> <span class="n">figure</span> <span class="ow">in</span> <span class="n">context</span><span class="o">.</span><span class="n">figures</span><span class="p">:</span>
+        <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="sa">rf</span><span class="s2">"\begin</span><span class="se">{{</span><span class="s2">frame</span><span class="se">}}{{</span><span class="si">{</span><span class="n">figure</span><span class="o">.</span><span class="n">title</span><span class="si">}</span><span class="se">}}</span><span class="s2">\includegraphics[width=\linewidth]</span><span class="se">{{</span><span class="si">{</span><span class="n">figure</span><span class="o">.</span><span class="n">relative_path</span><span class="si">}</span><span class="se">}}</span><span class="s2">\end</span><span class="se">{{</span><span class="s2">frame</span><span class="se">}}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\end</span><span class="si">{document}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">context</span><span class="o">.</span><span class="n">output_folder</span><span class="p">,</span> <span class="s2">"talk.tex"</span><span class="p">),</span> <span class="s2">"w"</span><span class="p">)</span> <span class="k">as</span> <span class="n">file</span><span class="p">:</span>
+        <span class="n">file</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">lines</span><span class="p">))</span>
+</pre></div>
+</div>
+<p>The <code class="docutils literal notranslate"><span class="pre">context</span></code> (<a class="reference internal" href="api/enb.html#enb.reports.ReportContext" title="enb.reports.ReportContext"><code class="xref py py-class docutils literal notranslate"><span class="pre">enb.reports.ReportContext</span></code></a>) has <code class="docutils literal notranslate"><span class="pre">figures</span></code> and <code class="docutils literal notranslate"><span class="pre">tables</span></code> (lists with <code class="docutils literal notranslate"><span class="pre">title</span></code>, <code class="docutils literal notranslate"><span class="pre">path</span></code> and
+<code class="docutils literal notranslate"><span class="pre">relative_path</span></code>), <code class="docutils literal notranslate"><span class="pre">plots</span></code> (each with its <code class="docutils literal notranslate"><span class="pre">figures</span></code> and <code class="docutils literal notranslate"><span class="pre">tables</span></code>), <code class="docutils literal notranslate"><span class="pre">data_tables</span></code> (name, rows and columns of
+the persisted tables), <code class="docutils literal notranslate"><span class="pre">settings</span></code> (<code class="xref py py-func docutils literal notranslate"><span class="pre">enb.settings()</span></code> as a dictionary), <code class="docutils literal notranslate"><span class="pre">datasets</span></code>, <code class="docutils literal notranslate"><span class="pre">title</span></code>, <code class="docutils literal notranslate"><span class="pre">date</span></code>,
+<code class="docutils literal notranslate"><span class="pre">project_root</span></code>, <code class="docutils literal notranslate"><span class="pre">name</span></code> (of the report) and <code class="docutils literal notranslate"><span class="pre">output_folder</span></code>; <code class="docutils literal notranslate"><span class="pre">missing_figures</span></code> and <code class="docutils literal notranslate"><span class="pre">missing_tables</span></code> count the files that the plots should have written and are not
+there yet.</p>
+<p><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">check</span></code> lists each report of the project in its checklist, with the state of its last build (the one that
+<code class="docutils literal notranslate"><span class="pre">.enb-built</span></code> remembers, not the times of the files): built and up to date, out of date, never built or failed, with the
+<code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">build</span> <span class="pre">&lt;name&gt;</span></code> that fixes it.</p>
+</section>
+<section id="choosing-plots-by-reference">
+<h2>Choosing plots by reference<a class="headerlink" href="#choosing-plots-by-reference" title="Link to this heading"></a></h2>
+<p>Every plot has a short <strong>key</strong>, <code class="docutils literal notranslate"><span class="pre">&lt;stage&gt;:&lt;name&gt;</span></code>: the stage script that declares it (<code class="docutils literal notranslate"><span class="pre">s2_performance.py</span></code> is
+<code class="docutils literal notranslate"><span class="pre">performance</span></code>; <code class="docutils literal notranslate"><span class="pre">2</span></code> or <code class="docutils literal notranslate"><span class="pre">s2</span></code> work too) and the <code class="docutils literal notranslate"><span class="pre">name=</span></code> of the plot, or its kind and columns if it has none
+(<code class="docutils literal notranslate"><span class="pre">scatter_bpp_vs_ratio</span></code>). <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">list</span></code> prints them, with how many of their figures and tables exist; give it a
+reference to filter them (<code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">list</span> <span class="pre">'perf:*'</span></code>).</p>
+<p>A <em>reference</em> is what you type in your documents: <code class="docutils literal notranslate"><span class="pre">performance:ratio_vs_time</span></code>, <code class="docutils literal notranslate"><span class="pre">perf:ratio</span></code> (a unique prefix of the
+stage and of the name), <code class="docutils literal notranslate"><span class="pre">perf:*</span></code> or <code class="docutils literal notranslate"><span class="pre">*:ratio*</span></code> (globs), with optional filters <code class="docutils literal notranslate"><span class="pre">perf:ratio[group=codec]</span></code>. A name that
+is ambiguous is an error that lists the candidates; a name with a <code class="docutils literal notranslate"><span class="pre">*</span></code> chooses all that match. When no key matches, the
+name of the figure file works too (<code class="docutils literal notranslate"><span class="pre">perf:scatter_ratio_vs_bpp</span></code> for <code class="docutils literal notranslate"><span class="pre">output/s2_performance/scatter_ratio_vs_bpp.pdf</span></code>: the
+file of a plot without <code class="docutils literal notranslate"><span class="pre">name=</span></code> has the columns as <em>y vs x</em>, its key in the order that you gave them).</p>
+<p>Two plots of a stage with the same kind and columns and no <code class="docutils literal notranslate"><span class="pre">name=</span></code> get the keys <code class="docutils literal notranslate"><span class="pre">..._vs_ratio</span></code> and <code class="docutils literal notranslate"><span class="pre">..._vs_ratio_2</span></code> in
+the order in which the script declares them, so moving them in the script changes what a reference shows: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">list</span></code>
+marks those plots and <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">check</span></code> warns about the references to them. Give them a <code class="docutils literal notranslate"><span class="pre">name=</span></code>.</p>
+<p>Two more parts of a reference pick among things that look alike:</p>
+<ul class="simple">
+<li><p><strong>The type of the plot.</strong> When the same data is drawn in several ways (a <code class="docutils literal notranslate"><span class="pre">Scatter</span></code> and a <code class="docutils literal notranslate"><span class="pre">Line</span></code> of the same columns, without
+names), <code class="docutils literal notranslate"><span class="pre">perf:*bpp_vs_ratio[type=line]</span></code> chooses by the class of the plot (<code class="docutils literal notranslate"><span class="pre">type</span></code> also accepts a part of it, in any case). Giving
+the plots a <code class="docutils literal notranslate"><span class="pre">name=</span></code> is the clean way: the key is then yours and does not depend on the type.</p></li>
+<li><p><strong>One figure of a plot.</strong> A plot that draws several figures (one per column) has <em>variants</em>, which <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">list</span></code> shows. Write
+<code class="docutils literal notranslate"><span class="pre">perf:speeds/bpp_vs_time</span></code> to take that one: after <code class="docutils literal notranslate"><span class="pre">/</span></code> goes its column (<code class="docutils literal notranslate"><span class="pre">bpp_vs_time</span></code>), the start of it if unique
+(<code class="docutils literal notranslate"><span class="pre">bpp_vs_t</span></code>) or its position (<code class="docutils literal notranslate"><span class="pre">2</span></code>). The same goes for its tables (<code class="docutils literal notranslate"><span class="pre">\enbtable{perf:speeds/2}</span></code>). A variant on a plot with a
+single figure, or one that matches none or several, is an error that lists the variants.</p></li>
+</ul>
+<p>In LaTeX, a document in <code class="docutils literal notranslate"><span class="pre">report/&lt;name&gt;/</span></code> loads the macros that enb writes in <code class="docutils literal notranslate"><span class="pre">report/&lt;name&gt;/_generated/</span></code> (a folder
+that enb owns and rewrites in each build; the files of your document are never touched):</p>
+<div class="highlight-latex notranslate"><div class="highlight"><pre><span></span><span class="k">\input</span><span class="nb">{_</span>generated/enbplots<span class="nb">}</span>
+<span class="k">\begin</span><span class="nb">{</span>document<span class="nb">}</span>
+<span class="k">\enboverview</span>                                      <span class="c">% project, date, datasets</span>
+<span class="k">\enbfigure</span><span class="na">[width=0.8\linewidth]</span><span class="nb">{</span>perf:ratio<span class="nb">}</span>        <span class="c">% the image only (an \includegraphics)</span>
+<span class="k">\enbfigure</span><span class="na">[caption={\enbtitle}]</span><span class="nb">{</span>perf:ratio<span class="nb">}</span>        <span class="c">% a figure float; \enbtitle is the title of the plot</span>
+<span class="k">\enbtable</span><span class="nb">{</span>perf:ratio<span class="nb">}</span>                             <span class="c">% the table of the analysis, centered, no float</span>
+<span class="k">\enbtable</span><span class="na">[caption={Ratios}]</span><span class="nb">{</span>perf:ratio<span class="nb">}</span>           <span class="c">% a table float with that caption above it</span>
+<span class="k">\enbtabular</span><span class="nb">{</span>perf:ratio<span class="nb">}</span>                           <span class="c">% the bare table, for your own environment</span>
+<span class="k">\enbgallery</span><span class="nb">{</span>perf:*<span class="nb">}</span>                               <span class="c">% all the figures that match</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">\enbfigure</span></code> and <code class="docutils literal notranslate"><span class="pre">\enbtable</span></code> are only the image and the table, unless <code class="docutils literal notranslate"><span class="pre">caption=</span></code> is among their options: then they are
+a <code class="docutils literal notranslate"><span class="pre">figure</span></code> or <code class="docutils literal notranslate"><span class="pre">table</span></code> float and set the labels <code class="docutils literal notranslate"><span class="pre">fig:&lt;key&gt;</span></code> and <code class="docutils literal notranslate"><span class="pre">tab:&lt;key&gt;</span></code> with <code class="docutils literal notranslate"><span class="pre">-</span></code> for the <code class="docutils literal notranslate"><span class="pre">:</span></code> (<code class="docutils literal notranslate"><span class="pre">\ref{fig:performance-ratio_vs_time}</span></code>);
+<code class="docutils literal notranslate"><span class="pre">label=name</span></code> sets another label. Options are read as <code class="docutils literal notranslate"><span class="pre">key=value</span></code>: <code class="docutils literal notranslate"><span class="pre">caption</span></code> and <code class="docutils literal notranslate"><span class="pre">label</span></code> are for enb (the caption may have
+commas, brackets or <code class="docutils literal notranslate"><span class="pre">\cite</span></code> if it is in braces), all the others go to <code class="docutils literal notranslate"><span class="pre">\includegraphics</span></code> (<code class="docutils literal notranslate"><span class="pre">width=\linewidth</span></code> by default), and
+the last value of a key wins; <code class="docutils literal notranslate"><span class="pre">caption={}</span></code> still makes a float. The figures of a plot that has several get
+<code class="docutils literal notranslate"><span class="pre">fig:&lt;key&gt;-&lt;variant&gt;</span></code>. The caption of a table goes above it, and a table wider than the line is made smaller to fit.
+<code class="docutils literal notranslate"><span class="pre">\enbgallery</span></code> is <code class="docutils literal notranslate"><span class="pre">\enbfigure</span></code> with <code class="docutils literal notranslate"><span class="pre">caption={\enbtitle}</span></code> (yours replaces it). <code class="docutils literal notranslate"><span class="pre">\enbplot</span></code> is the name that <code class="docutils literal notranslate"><span class="pre">\enbfigure</span></code> had
+at first and does the same. The macro says what is taken, so there is no <code class="docutils literal notranslate"><span class="pre">&#64;table</span></code> or <code class="docutils literal notranslate"><span class="pre">&#64;figure</span></code> in a reference (<code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span>
+<span class="pre">list</span> <span class="pre">perf:ratio&#64;table</span></code> still shows the table files).</p>
+<p>If the document is in a subfolder (e.g. <code class="docutils literal notranslate"><span class="pre">tex/</span></code>), define <code class="docutils literal notranslate"><span class="pre">\newcommand{\enbroot}{../../..}</span></code> (the path from the document to
+the project) before the <code class="docutils literal notranslate"><span class="pre">\input</span></code>. In Markdown the same are <code class="docutils literal notranslate"><span class="pre">{{figure</span> <span class="pre">ref}}</span></code> and <code class="docutils literal notranslate"><span class="pre">{{table</span> <span class="pre">ref}}</span></code> (only the image and the
+table), <code class="docutils literal notranslate"><span class="pre">{{figure</span> <span class="pre">ref</span> <span class="pre">|</span> <span class="pre">Caption</span> <span class="pre">text}}</span></code> and <code class="docutils literal notranslate"><span class="pre">{{table</span> <span class="pre">ref</span> <span class="pre">|</span> <span class="pre">Caption</span> <span class="pre">text}}</span></code> (with a caption), <code class="docutils literal notranslate"><span class="pre">{{gallery</span> <span class="pre">ref}}</span></code> (each figure with the
+title of its plot as caption), <code class="docutils literal notranslate"><span class="pre">{{frames</span> <span class="pre">ref}}</span></code> (a <code class="docutils literal notranslate"><span class="pre">##</span></code> slide for each figure, for slides-md), <code class="docutils literal notranslate"><span class="pre">{{overview}}</span></code> and <code class="docutils literal notranslate"><span class="pre">{{datasets}}</span></code>. <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">check</span></code> verifies every reference
+of every report (file and line) without building anything, and a wrong reference stops the build of that report.</p>
+</section>
+<section id="kits-start-from-a-styled-template">
+<h2>Kits: start from a styled template<a class="headerlink" href="#kits-start-from-a-styled-template" title="Link to this heading"></a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>enb<span class="w"> </span>report<span class="w"> </span>kits<span class="w">                               </span><span class="c1"># the templates: kind, format, where from, style folder</span>
+enb<span class="w"> </span>report<span class="w"> </span>new<span class="w"> </span>report-md<span class="w"> </span>summary<span class="w"> </span>--title<span class="w"> </span><span class="s2">"Results"</span><span class="w"> </span>--authors<span class="w"> </span><span class="s2">"A. Author"</span>
+enb<span class="w"> </span>report<span class="w"> </span>build<span class="w"> </span>summary<span class="w">                      </span><span class="c1"># builds report/summary/ (PDF, and a single HTML page for Markdown)</span>
+</pre></div>
+</div>
+<p>A <em>kit</em> is a template folder with a <code class="docutils literal notranslate"><span class="pre">kit.ini</span></code> (<code class="docutils literal notranslate"><span class="pre">kind</span></code> report, slides or paper; <code class="docutils literal notranslate"><span class="pre">format</span></code> latex or markdown; the file to
+build, or the pandoc commands, or the <code class="docutils literal notranslate"><span class="pre">build</span></code> command of a template that has its own build system). The kits of enb are
+generic and carry no logo and <strong>no mention of enb</strong> in the documents that they produce: <code class="docutils literal notranslate"><span class="pre">report-latex</span></code>, <code class="docutils literal notranslate"><span class="pre">report-md</span></code>,
+<code class="docutils literal notranslate"><span class="pre">slides-beamer</span></code>, <code class="docutils literal notranslate"><span class="pre">slides-md</span></code> and the paper kits <code class="docutils literal notranslate"><span class="pre">paper-ieee</span></code>, <code class="docutils literal notranslate"><span class="pre">paper-ieee-conf</span></code>, <code class="docutils literal notranslate"><span class="pre">paper-acm</span></code>,
+<code class="docutils literal notranslate"><span class="pre">paper-elsevier</span></code> and <code class="docutils literal notranslate"><span class="pre">paper-arxiv</span></code> (a preprint for arXiv, which has no official template, on the community
+<code class="docutils literal notranslate"><span class="pre">arxiv.sty</span></code>, MIT license). Everything that gives a document its look is in the <code class="docutils literal notranslate"><span class="pre">style/</span></code> folder of the kit, which is copied into
+<code class="docutils literal notranslate"><span class="pre">report/&lt;name&gt;/style/</span></code> (the title block and authors, the class or theme, templates, logos): the document files
+(<code class="docutils literal notranslate"><span class="pre">main.tex</span></code>, <code class="docutils literal notranslate"><span class="pre">slides.tex</span></code>, <code class="docutils literal notranslate"><span class="pre">report.md</span></code>) keep only your text, and to restyle you edit or add files in <code class="docutils literal notranslate"><span class="pre">style/</span></code>. <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">new</span> <span class="pre">/path/to/folder</span> <span class="pre">&lt;name&gt;</span></code> uses any template folder as a kit; the next section keeps your own kits always at hand. <code class="docutils literal notranslate"><span class="pre">report/&lt;name&gt;/report.ini</span></code> remembers which kit it came from and
+how to build it.</p>
+</section>
+<section id="your-own-kits-your-institution-s-or-group-s-templates">
+<h2>Your own kits: your institution’s or group’s templates<a class="headerlink" href="#your-own-kits-your-institution-s-or-group-s-templates" title="Link to this heading"></a></h2>
+<p>Your own kits are not part of enb and do not show in a fresh installation: you keep them in a folder of yours (a Git
+repository, a synchronized folder, …) and tell enb where it is once. Then they are listed by <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">kits</span></code> and used by
+<code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">new</span></code> in every project, next to those of enb. A kit of yours hides one of enb with the same name.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>enb<span class="w"> </span>install<span class="w"> </span>custom-kits<span class="w"> </span>~/my_kits<span class="w">       </span><span class="c1"># three examples to adapt: a LaTeX report, Beamer slides, a Markdown report</span>
+enb<span class="w"> </span>report<span class="w"> </span>kits<span class="w"> </span>add<span class="w"> </span>~/my_kits<span class="w">           </span><span class="c1"># remembered in your enb.ini: option report_kits_dir (see below)</span>
+enb<span class="w"> </span>report<span class="w"> </span>kits<span class="w">                         </span><span class="c1"># my-report, my-slides and my-report-md are now there ("user")</span>
+enb<span class="w"> </span>report<span class="w"> </span>new<span class="w"> </span>my-slides<span class="w"> </span>defense<span class="w"> </span>--title<span class="w"> </span><span class="s2">"Thesis defense"</span>
+enb<span class="w"> </span>report<span class="w"> </span>kits<span class="w"> </span>remove<span class="w"> </span>~/my_kits<span class="w">        </span><span class="c1"># forget the folder (its files are not touched)</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">kits</span> <span class="pre">add</span></code> writes <code class="docutils literal notranslate"><span class="pre">report_kits_dir</span></code> in the <code class="docutils literal notranslate"><span class="pre">[enb.config.options]</span></code> section of the <code class="docutils literal notranslate"><span class="pre">enb.ini</span></code> of your user
+configuration folder (<code class="docutils literal notranslate"><span class="pre">~/.config/enb/enb.ini</span></code> on Linux), a list of folders separated by <code class="docutils literal notranslate"><span class="pre">:</span></code>; you can also edit it by hand,
+and the folder <code class="docutils literal notranslate"><span class="pre">report_kits/</span></code> of that configuration folder is always read too. A kit is a folder <code class="docutils literal notranslate"><span class="pre">&lt;name&gt;/</span></code> inside one of
+those folders:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>my_kits/
+  my-report/
+    kit.ini             # kind (report|slides|paper), format (latex|markdown), description, main (the file to build)
+    main.tex            # your text, with @@title@@, @@subtitle@@, @@authors@@ and @@date@@ where they go
+    style/              # everything that gives the look: class, theme, templates, logos
+      enbreport.cls
+      style.tex
+      logo.png
+</pre></div>
+</div>
+<p>The examples show the usual changes: <code class="docutils literal notranslate"><span class="pre">style/logo.png</span></code> is the logo (replace the file; the LaTeX report puts it in the page
+header, Beamer on every slide, the Markdown report in the PDF header and the HTML page) and <code class="docutils literal notranslate"><span class="pre">brand</span></code> is the colour of the
+headings (change the <code class="docutils literal notranslate"><span class="pre">\definecolor{brand}{HTML}{...}</span></code> line, or <code class="docutils literal notranslate"><span class="pre">--brand</span></code> in <code class="docutils literal notranslate"><span class="pre">style/report.css</span></code>). To use the template that
+you already have (a class of your institution, a thesis template), copy it into <code class="docutils literal notranslate"><span class="pre">&lt;name&gt;/</span></code>, put the class, images and
+configuration in <code class="docutils literal notranslate"><span class="pre">style/</span></code>, change the <code class="docutils literal notranslate"><span class="pre">\documentclass</span></code> and <code class="docutils literal notranslate"><span class="pre">\input</span></code> lines of the main file to read them from there, and
+put <code class="docutils literal notranslate"><span class="pre">&#64;&#64;title&#64;&#64;</span></code> and the others where they go. A template that has its own build system (a Makefile) says how to build it in
+<code class="docutils literal notranslate"><span class="pre">kit.ini</span></code> (<code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">=</span></code> the command, <code class="docutils literal notranslate"><span class="pre">output</span> <span class="pre">=</span></code> the file it makes); a Markdown kit gives the pandoc command of each output
+(<code class="docutils literal notranslate"><span class="pre">pdf</span> <span class="pre">=</span></code>, <code class="docutils literal notranslate"><span class="pre">html</span> <span class="pre">=</span></code>), see <code class="docutils literal notranslate"><span class="pre">report-md</span></code>. Kits are copied into the report, so changing a
+kit does not change the reports already made from it.</p>
+</section>
+<section id="a-latex-report-you-can-move-overleaf">
+<h2>A LaTeX report you can move (Overleaf)<a class="headerlink" href="#a-latex-report-you-can-move-overleaf" title="Link to this heading"></a></h2>
+<p>The folder <code class="docutils literal notranslate"><span class="pre">report/&lt;name&gt;/</span></code> of a LaTeX report (the kits for papers of IEEE, ACM and Elsevier, and your own) is
+self-contained. When it builds, enb copies the plots and tables that your references choose into
+<code class="docutils literal notranslate"><span class="pre">report/&lt;name&gt;/_generated/files/</span></code> and writes <code class="docutils literal notranslate"><span class="pre">_generated/enbplots.tex</span></code> so that it includes them from there. The folder
+then compiles with any TeX distribution and without enb installed: drag it into Overleaf (<em>New Project</em>, <em>Upload Project</em>,
+after zipping it) or keep it synchronized with Overleaf (its Git integration or Dropbox sync) and share it with coauthors.</p>
+<p>It works both ways. enb only rewrites <code class="docutils literal notranslate"><span class="pre">_generated/</span></code>: your sources (<code class="docutils literal notranslate"><span class="pre">main.tex</span></code>, <code class="docutils literal notranslate"><span class="pre">sections/</span></code>, <code class="docutils literal notranslate"><span class="pre">references.bib</span></code>, …) are
+yours, so what you or your coauthors change in Overleaf can be brought back into the folder and you keep working with it.
+After running the experiment again, <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">&lt;name&gt;</span></code> refreshes the copies of the figures and tables, and that is what you
+synchronize. Do not edit <code class="docutils literal notranslate"><span class="pre">_generated/</span></code>; keep it in Git (it has the figures), and ignore what LaTeX writes (<code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">new</span></code>
+adds a <code class="docutils literal notranslate"><span class="pre">.gitignore</span></code> for that). Markdown reports are not meant for Overleaf.</p>
+</section>
+<section id="where-latex-and-pandoc-run">
+<h2>Where LaTeX and pandoc run<a class="headerlink" href="#where-latex-and-pandoc-run" title="Link to this heading"></a></h2>
+<p>By default the programs of the machine are used if they are installed. Otherwise (or with <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">build</span> <span class="pre">--container</span></code>) the
+documents are built in a container: one image <code class="docutils literal notranslate"><span class="pre">enb-docs:&lt;hash&gt;</span></code>, shared by all the projects of the machine, with LaTeX
+(including the classes of the publishers), latexmk, pandoc and poppler. The first use builds it (a few minutes, once per
+machine); its definition is in <code class="docutils literal notranslate"><span class="pre">&lt;user</span> <span class="pre">configuration</span> <span class="pre">folder&gt;/docs/</span></code> and the image is in the local storage of podman or
+docker, so nothing about it is in a project. <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">docs</span></code> shows its state, <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">docs</span> <span class="pre">build</span></code> builds it now and
+<code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">docs</span> <span class="pre">remove</span></code> removes it. <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">build</span> <span class="pre">--host</span></code> never uses the container.</p>
+</section>
+<section id="limitations">
+<h2>Limitations<a class="headerlink" href="#limitations" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p>The titles and the names of the files may have any character that LaTeX can write, but pdfLaTeX does not know every Unicode
+letter (e.g. Greek ones in the name of the project folder, which is the default title): the error of LaTeX names the character.
+<code class="docutils literal notranslate"><span class="pre">{</span></code> and <code class="docutils literal notranslate"><span class="pre">}</span></code> in the name of a figure file are not supported.</p></li>
+<li><p>In the HTML page of a Markdown report the tables of the plots, which are LaTeX, are left out.</p></li>
+<li><p>The <code class="docutils literal notranslate"><span class="pre">.tex</span></code> tables of <code class="docutils literal notranslate"><span class="pre">enb.analysis.JointTable</span></code> plots are not a single <code class="docutils literal notranslate"><span class="pre">tabular</span></code> and are left out of the report (their figure
+is included). The tables of the panels of a <code class="docutils literal notranslate"><span class="pre">facet_by</span></code> plot are not listed.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span></code> learns the plots from the stage scripts, up to the first computation of a table (as <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">check</span></code>
+does): a plot declared after it is not seen, unless no script declares any (then the folders are scanned).</p></li>
+</ul>
+</section>
+<section id="reports-in-enb-run">
+<h2>Reports in <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code><a class="headerlink" href="#reports-in-enb-run" title="Link to this heading"></a></h2>
+<p>When the last stage of <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> ends, the reports of the project are built: every folder of <code class="docutils literal notranslate"><span class="pre">report/</span></code> (the
+<code class="docutils literal notranslate"><span class="pre">report_dir</span></code> option) that exists, in parallel, and <strong>only those whose inputs changed</strong> since their last build. Their inputs are
+the files of their folder (<code class="docutils literal notranslate"><span class="pre">style/</span></code> included; not <code class="docutils literal notranslate"><span class="pre">_generated/</span></code>, not what LaTeX leaves), the figures and tables that their
+references choose and, for the folders with a <code class="docutils literal notranslate"><span class="pre">build.py</span></code>, all the plots and the stored tables. The last build, successful or not,
+is remembered in <code class="docutils literal notranslate"><span class="pre">report/&lt;name&gt;/.enb-built</span></code> (the kits make Git ignore it); if you delete the PDF, the report is built again.
+<code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">build</span></code> is the same build (add <code class="docutils literal notranslate"><span class="pre">--force</span></code> to build a report whose inputs did not change) and <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span></code> shows
+the state of each report.</p>
+<p>The box of <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> shows them under the stages, which are all done: a row for each report, with a bar that is estimated from
+the time that its last build took, and, when it ends, the path of the file that it rendered (<code class="docutils literal notranslate"><span class="pre">up</span> <span class="pre">to</span> <span class="pre">date</span></code> for those that
+were skipped). A report that fails does not stop the others (its row says <code class="docutils literal notranslate"><span class="pre">FAILED</span></code> and the error is logged), and <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code>
+ends with status 1. <code class="docutils literal notranslate"><span class="pre">run_reports</span> <span class="pre">=</span> <span class="pre">False</span></code> in an <code class="docutils literal notranslate"><span class="pre">enb.ini</span></code> turns this off: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">build</span></code> still builds them.
+A project with no folders in <code class="docutils literal notranslate"><span class="pre">report/</span></code> has nothing to build (<code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span> <span class="pre">new</span> <span class="pre">&lt;kit&gt;</span> <span class="pre">&lt;name&gt;</span></code> makes one).</p>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="agents.html" class="btn btn-neutral float-left" title="Using enb with an AI agent" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="image_compression.html" class="btn btn-neutral float-right" title="Image compression and manipulation" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+<div class="enb-developed-at">
+  <a class="enb-license" href="https://opensource.org/license/mit" title="MIT license">MIT</a>
+  <span class="enb-maintained">Maintained by the <a href="https://dco.uab.cat/">Data Compression Observatory</a> - DEIC - UAB</span>
+  <a href="https://www.uab.cat" title="Universitat Autònoma de Barcelona"><img class="enb-logo-uab" src="_static/frontpage/logo_uab.png" alt="Universitat Autònoma de Barcelona"></a>
+  <a href="https://deic.uab.cat" title="Departament d'Enginyeria de la Informació i de les Comunicacions (DEIC)"><img class="enb-logo-deic" src="_static/frontpage/logo_deic_box.png" alt="DEIC"></a>
+  <span class="enb-authorship-link"><a href="authorship.html">Authorship</a></span>
+</div>
+  </div>
+
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script> 
+
+</body>
+</html>

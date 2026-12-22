@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 470" role="img" aria-label="The three things that the user declares in enb: the dataset, the columns of a table or experiment, and the analysis; enb computes the stored table and draws the tables and plots" font-family="Lato, 'Helvetica Neue', Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#3f3f3f"/></marker>
+    <style>
+      .t { font-size: 15px; fill: #3f3f3f; }
+      .b { font-size: 15px; font-weight: 700; fill: #3f3f3f; }
+      .h { font-size: 16px; font-weight: 700; fill: #835b96; }
+      .c { font-family: 'DejaVu Sans Mono', Menlo, monospace; font-size: 15px; font-weight: 700; fill: #3f3f3f; }
+      .s { font-size: 12.5px; fill: #5a5a5a; }
+      .box { fill: #ffffff; stroke: #3f3f3f; stroke-width: 2; }
+      .main { fill: #fff3d0; stroke: #f3ac05; stroke-width: 3; }
+      .ln { stroke: #3f3f3f; stroke-width: 2.5; fill: none; marker-end: url(#a); }
+      .you { stroke: #835b96; stroke-width: 2; fill: none; stroke-dasharray: 6 5; marker-end: url(#a); }
+    </style>
+  </defs>
+  <rect width="920" height="470" fill="#faf7fc"/>
+  <!-- you -->
+  <g transform="translate(450 14)">
+    <circle cx="0" cy="22" r="14" fill="#f3ac05" stroke="#835b96" stroke-width="2"/>
+    <path d="M-26 62 Q-26 40 0 40 Q26 40 26 62 Z" fill="#835b96"/>
+    <text x="42" y="36" class="h">You declare</text>
+    <text x="42" y="54" class="s">(in one script, nothing to run by hand)</text>
+  </g>
+  <!-- dataset -->
+  <text x="40" y="120" class="h">1. Dataset</text>
+  <text x="40" y="140" class="s">the input files</text>
+  <rect x="40" y="150" width="190" height="230" rx="6" class="box"/>
+  <text x="135" y="176" text-anchor="middle" class="b">enb.Dataset</text>
+  <rect x="62" y="192" width="146" height="34" class="box"/><text x="135" y="214" text-anchor="middle" class="t">Sample 1</text>
+  <rect x="62" y="236" width="146" height="34" class="box"/><text x="135" y="258" text-anchor="middle" class="t">Sample 2</text>
+  <rect x="62" y="280" width="146" height="34" class="box"/><text x="135" y="302" text-anchor="middle" class="t">...</text>
+  <rect x="62" y="324" width="146" height="34" class="box"/><text x="135" y="346" text-anchor="middle" class="t">Sample N</text>
+  <path d="M450 76 V 96 H 135 V 148" class="you"/>
+  <!-- table / experiment -->
+  <text x="290" y="120" class="h">2. Tasks and columns</text>
+  <text x="290" y="140" class="s">a result from each sample</text>
+  <path d="M500 96 V 190" class="you"/>
+  <path d="M230 265 H 318" class="ln"/>
+  <rect x="320" y="192" width="220" height="146" rx="6" class="main"/>
+  <text x="430" y="226" text-anchor="middle" class="c">enb.Table</text>
+  <text x="430" y="248" text-anchor="middle" class="t">or enb.Experiment</text>
+  <text x="430" y="278" text-anchor="middle" class="s">one row per sample (and task):</text>
+  <text x="430" y="296" text-anchor="middle" class="s">computed in parallel,</text>
+  <text x="430" y="314" text-anchor="middle" class="s">stored, never repeated</text>
+  <!-- analysis -->
+  <text x="600" y="120" class="h">3. Plots and tables</text>
+  <text x="600" y="140" class="s">how to report the data</text>
+  <path d="M450 96 H 770 V 190" class="you"/>
+  <path d="M540 265 H 638" class="ln"/>
+  <text x="589" y="252" text-anchor="middle" class="s">DataFrame</text>
+  <rect x="640" y="192" width="160" height="146" rx="6" class="main"/>
+  <text x="720" y="236" text-anchor="middle" class="c">enb.Analysis</text>
+  <text x="720" y="262" text-anchor="middle" class="s">plots declared with</text>
+  <text x="720" y="280" text-anchor="middle" class="s">analysis.plot(...)</text>
+  <!-- outputs -->
+  <path d="M800 240 H 842 V 172" class="ln"/>
+  <path d="M800 296 H 842 V 366" class="ln"/>
+  <g transform="translate(818 124)">
+    <rect x="0" y="0" width="76" height="46" fill="#e6e9f5" stroke="#3f3f3f" stroke-width="2"/>
+    <path d="M0 14 H76 M20 0 V46" stroke="#3f3f3f" stroke-width="2" fill="none"/>
+    <text x="38" y="-8" text-anchor="middle" class="t">Tables</text>
+  </g>
+  <g transform="translate(818 380)">
+    <path d="M0 -2 V50 H76" stroke="#3f3f3f" stroke-width="2" fill="none"/>
+    <path d="M6 44 L22 24 L36 32 L52 8 L70 28 V44 Z" fill="#9fd9f6" stroke="#2fa4e7" stroke-width="2"/>
+    <text x="38" y="72" text-anchor="middle" class="t">Plots</text>
+  </g>
+</svg>

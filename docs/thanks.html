@@ -9,7 +9,7 @@
   <title>Thanks &mdash; Experiment Notebook (enb) MIT License documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=2847780d" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=e59714d7" />
-      <link rel="stylesheet" type="text/css" href="_static/css/enb-rtd.css?v=476843ec" />
+      <link rel="stylesheet" type="text/css" href="_static/css/enb-rtd.css?v=fafc90fd" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
@@ -17,10 +17,12 @@
       <script src="_static/documentation_options.js?v=5d056567"></script>
       <script src="_static/doctools.js?v=9bcbadda"></script>
       <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
+      <script src="_static/js/enb-carousel.js?v=5c408142"></script>
+      <script src="_static/js/enb-gallery.js?v=807caa4b"></script>
     <script src="_static/js/theme.js"></script>
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
-    <link rel="prev" title="enb.plugins.plugin_iraf_photometry package" href="api/enb.plugins.plugin_iraf_photometry.html" /> 
+    <link rel="prev" title="Authorship" href="authorship.html" /> 
 </head>
 
 <body class="wy-body-for-nav"> 
@@ -43,17 +45,258 @@
   </form>
 </div>
         </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
-              <p class="caption" role="heading"><span class="caption-text">Documentation contents:</span></p>
-<ul class="current">
-<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="basic_workflow.html">Basic workflow: <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.atable.ATable</span></code></a></li>
-<li class="toctree-l1"><a class="reference internal" href="experiments.html">Experiments = data + tasks</a></li>
-<li class="toctree-l1"><a class="reference internal" href="analyzing_data.html">Result analysis and plotting with <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a></li>
-<li class="toctree-l1"><a class="reference internal" href="data_curation.html">Dataset curation and modification</a></li>
+              <p class="caption" role="heading"><span class="caption-text">Getting started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="showcase.html">A complete experiment in a few lines</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#the-whole-script">The whole script</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#dataset">1. Dataset</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#tasks">2. Tasks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#experiment">3. Experiment</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#plots">4. Plots</a></li>
+<li class="toctree-l2"><a class="reference internal" href="showcase.html#next-steps">Next steps</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="getting_started.html">Getting started: a compression project in five sessions</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-0-set-up-2-minutes">Session 0: set up (2 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-1-a-first-answer-5-minutes">Session 1: a first answer (5 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-2-your-data-in-groups-5-minutes">Session 2: your data, in groups (5 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-3-your-own-measurements-and-parameter-sweeps-10-minutes">Session 3: your own measurements and parameter sweeps (10 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-4-figures-for-the-paper-10-minutes">Session 4: figures for the paper (10 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#session-5-a-project-that-others-can-rerun-10-minutes">Session 5: a project that others can rerun (10 minutes)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="getting_started.html#where-to-go-next">Where to go next</a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Manual</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="walkthrough.html">Manual: concept by concept</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="installation.html">Installation</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#before-you-install-your-working-environment">Before you install: your working environment</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#platforms-what-works-where">Platforms: what works where</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#linux">Linux</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#windows-and-macos">Windows and MacOS</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#raspberry-pi">Raspberry Pi</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#sources-and-development-version">Sources and development version</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="basic_workflow.html">Basic workflow: <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.tables.Table</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#the-whole-script">The whole script</a></li>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#dataset-the-text-articles">1. Dataset: the text articles</a></li>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#tasks-none-each-file-is-one-row">2. Tasks: none, each file is one row</a></li>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#experiment-the-table-and-its-columns">3. Experiment: the table and its columns</a></li>
+<li class="toctree-l3"><a class="reference internal" href="basic_workflow.html#plots-histograms-and-a-scatter-plot">4. Plots: histograms and a scatter plot</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="running_stages.html">Running experiments in stages: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code> and <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">clean</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#why-stages">Why stages</a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#project-layout">Project layout</a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#enb-run"><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#enb-touch"><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">touch</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#enb-clean"><code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">clean</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#installing-plugins-and-dependencies-in-their-own-stage">Installing plugins and dependencies in their own stage</a></li>
+<li class="toctree-l3"><a class="reference internal" href="running_stages.html#without-the-container">Without the container</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="experiments.html">Experiments = data + tasks</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#the-whole-port-script">The whole port script</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#dataset-the-ip-files">1. Dataset: the IP files</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#tasks-the-ports-to-check">2. Tasks: the ports to check</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#experiment-whether-each-port-is-open">3. Experiment: whether each port is open</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#plots-the-share-of-open-ports">4. Plots: the share of open ports</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#saving-results-chunks-and-save-period">Saving results: chunks and <cite>save_period</cite></a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#speed-sharing-the-table-between-rows-reuse-row-context">Speed: sharing the table between rows (<cite>reuse_row_context</cite>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#preventing-out-of-memory-events-memory-limit-and-min-ram-scale">Preventing out-of-memory events (<cite>memory_limit</cite> and <cite>min_ram_scale</cite>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#memory-of-the-nodes-of-a-cluster">Memory of the nodes of a cluster</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#freeing-the-disk-space-used-by-enb-run-enb-clean">Freeing the disk space used by <cite>enb run</cite> (<cite>enb clean</cite>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#live-progress-and-reports">Live progress and reports</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#what-s-next">What’s next?</a></li>
+<li class="toctree-l3"><a class="reference internal" href="experiments.html#live-fields-of-a-table">Live fields of a table</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="analyzing_data.html">Result analysis and plotting with <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#the-whole-gallery-script">The whole gallery script</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#dataset-the-csv-files">1. Dataset: the CSV files</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#tasks-none-the-data-are-measured-elsewhere">2. Tasks: none, the data are measured elsewhere</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#experiment-the-columns-that-the-plots-need">3. Experiment: the columns that the plots need</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#plots-declared-and-drawn-when-the-script-ends">4. Plots: declared, and drawn when the script ends</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#one-numeric-column">One numeric column</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#plotting-many-figures-at-once">Plotting many figures at once</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#two-numeric-columns">Two numeric columns</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#columns-with-dictionaries">Columns with dictionaries</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#analysis-of-numeric-data-in-an-x-y-2d-space">Analysis of numeric data in an x-y (2D) space</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#joint-numeric-analysis-double-categorical-grouping">Joint numeric analysis (double categorical grouping)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#grouping-by-a-column-s-value">Grouping by a column’s value</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#grouping-by-task-families">Grouping by task families</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#lines-with-target-values">Lines with target values</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#spread-bars-minimum-maximum-and-quantiles">Spread bars: minimum, maximum and quantiles</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#markers-for-some-groups-lines-for-others">Markers for some groups, lines for others</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#combining-groups">Combining groups</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#making-baseline-comparisons">Making baseline comparisons</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#what-each-plot-accepts">What each plot accepts</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#one-figure-several-plots-labels-fits-and-file-names">One figure, several plots; labels, fits and file names</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#facets-a-grid-of-panels">Facets: a grid of panels</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#statistics-in-which-every-group-weighs-the-same">Statistics in which every group weighs the same</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#splits-a-tail-with-its-own-scale">Splits: a tail with its own scale</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#groups-defined-by-several-columns">Groups defined by several columns</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#more-kinds-of-plots">More kinds of plots</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analyzing_data.html#customizing-plot-appearance">Customizing plot appearance</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="agents.html">Using <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code> with an AI agent</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#layout-of-an-agent-friendly-project">Layout of an agent-friendly project</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#writing-an-experiment-declaratively">Writing an experiment declaratively</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#many-tasks-in-one-run">Many tasks in one run</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#persistence-and-resuming">Persistence and resuming</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#commands-for-the-workflow">Commands for the workflow</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#resource-limits">Resource limits</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#reading-the-progress-box">Reading the progress box</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#common-mistakes">Common mistakes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#not-covered-yet">Not covered yet</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agents.html#more">More</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="reports.html">Reports and slides: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">report</span></code></a><ul>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#your-own-reports">Your own reports</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#choosing-plots-by-reference">Choosing plots by reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#kits-start-from-a-styled-template">Kits: start from a styled template</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#your-own-kits-your-institution-s-or-group-s-templates">Your own kits: your institution’s or group’s templates</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#a-latex-report-you-can-move-overleaf">A LaTeX report you can move (Overleaf)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#where-latex-and-pandoc-run">Where LaTeX and pandoc run</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#limitations">Limitations</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reports.html#reports-in-enb-run">Reports in <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span></code></a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Image processing and compression</span></p>
+<ul>
 <li class="toctree-l1"><a class="reference internal" href="image_compression.html">Image compression and manipulation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="command_line_interface.html">The <cite>enb</cite> command-line tools</a></li>
-<li class="toctree-l1"><a class="reference internal" href="cluster_setup.html">Configuring <cite>enb</cite> in a cluster of computers</a></li>
-<li class="toctree-l1"><a class="reference internal" href="api.html">API</a></li>
+<li class="toctree-l1"><a class="reference internal" href="lossless_compression_example.html">Lossless Compression Experiment</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#lossless-compression-template-installation">Lossless compression template installation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#the-whole-lossless-script">The whole lossless script</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#dataset-the-images">1. Dataset: the images</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#tasks-the-codecs">2. Tasks: the codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#experiment-rate-times-and-a-column-of-our-own">3. Experiment: rate, times and a column of our own</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#plots-what-is-compared">4. Plots: what is compared</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossless_compression_example.html#saving-the-compressed-and-or-reconstructed-files">Saving the compressed and/or reconstructed files</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="lossy_compression_example.html">Lossy Compression Experiment</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#lossy-compression-template-installation">Lossy compression template installation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#the-whole-lossy-script">The whole lossy script</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#dataset-the-sample-images">1. Dataset: the sample images</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#tasks-families-of-codecs">2. Tasks: families of codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#experiment-rate-and-distortion">3. Experiment: rate and distortion</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#plots-one-line-per-family">4. Plots: one line per family</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lossy_compression_example.html#saving-the-files-of-a-lossy-experiment">Saving the files of a lossy experiment</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="image_compression_plugins.html">Using existing image compression codecs</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html#installation-via-enb-install">Installation via enb install</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html#installation-via-enb-plugins-install">Installation via <code class="xref py py-meth docutils literal notranslate"><span class="pre">enb.plugins.install()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_compression_plugins.html#codec-availability">Codec availability</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="defining_new_compressors.html">Defining new codecs</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#lossless-codecs">Lossless codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#lossy-and-near-lossless-codecs">Lossy and near lossless codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#executable-wrapper-codecs">Executable wrapper codecs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="defining_new_compressors.html#packing-your-codec-as-a-plugin">Packing your codec as a plugin</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="image_manipulation.html">Image manipulation</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#raw-format">Raw format</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#read-raw-images-enb-datasets-load-array-bsq">Read raw images: enb.datasets.load_array_bsq</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#images-are-numpy-arrays">Images are numpy arrays</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#saving-images-to-disk-enb-datasets-dump-array-bsq">Saving images to disk: enb.datasets.dump_array_bsq</a></li>
+<li class="toctree-l2"><a class="reference internal" href="image_manipulation.html#appendix-function-interfaces">Appendix: function interfaces</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="image_manipulation.html#enb.datasets.load_array_bsq"><code class="docutils literal notranslate"><span class="pre">load_array_bsq()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="image_manipulation.html#enb.datasets.dump_array_bsq"><code class="docutils literal notranslate"><span class="pre">dump_array_bsq()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="data_curation.html">Dataset curation and modification</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="data_curation.html#structure-and-symbolic-links-in-the-datasets-folder">Structure and symbolic links in the <cite>./datasets</cite> folder</a></li>
+<li class="toctree-l2"><a class="reference internal" href="data_curation.html#the-fileversiontable-class">The <code class="xref py py-class docutils literal notranslate"><span class="pre">enb.datasets.FileVersionTable</span></code> class</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#dataset-the-files-to-version">1. Dataset: the files to version</a></li>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#tasks-none-one-transformation">2. Tasks: none, one transformation</a></li>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#experiment-the-versioning-table">3. Experiment: the versioning table</a></li>
+<li class="toctree-l3"><a class="reference internal" href="data_curation.html#plots-the-versioned-files">4. Plots: the versioned files</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="data_curation.html#predefined-classes">Predefined classes</a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Reference</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="command_line_interface.html">The <cite>enb</cite> command-line tools</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="command_line_interface.html#the-enb-program">The <cite>enb</cite> program</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="command_line_interface.html#commands-for-projects">Commands for projects</a></li>
+<li class="toctree-l3"><a class="reference internal" href="command_line_interface.html#listing-available-plugins-and-templates">Listing available plugins and templates</a></li>
+<li class="toctree-l3"><a class="reference internal" href="command_line_interface.html#plugin-and-template-installation">Plugin and template installation</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="command_line_interface.html#cli-with-scripts-using-enb">CLI with scripts using <cite>enb</cite></a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="cluster_setup.html">Running on several computers: <code class="docutils literal notranslate"><span class="pre">enb</span> <span class="pre">run</span> <span class="pre">--ssh_csv</span></code></a><ul>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#what-it-gives-you">What it gives you</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#requirements">Requirements</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#the-cluster-csv">The cluster CSV</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#running">Running</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#what-happens">What happens</a></li>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#memory-of-the-nodes">Memory of the nodes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#missing-nodes">Missing nodes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#failed-rows">Failed rows</a></li>
+<li class="toctree-l3"><a class="reference internal" href="cluster_setup.html#failures-and-stopping">Failures and stopping</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#the-project-in-the-nodes">The project in the nodes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#building-the-image-in-the-node">Building the image in the node</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#data-in-the-nodes">Data in the nodes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#firewall">Firewall</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#troubleshooting">Troubleshooting</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cluster_setup.html#moving-from-the-former-mechanism">Moving from the former mechanism</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="native_code.html">Native code (C, C++, Rust) in your experiments</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#what-is-in-the-template">What is in the template</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#using-the-library-from-enb">Using the library from enb</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#binding-technique-ctypes">Binding technique: ctypes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#rules-that-keep-it-safe">Rules that keep it safe</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#what-to-expect-from-the-speed">What to expect from the speed</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#c-instead-of-c">C++ instead of C</a></li>
+<li class="toctree-l2"><a class="reference internal" href="native_code.html#rust-pyo3-and-maturin">Rust, PyO3 and maturin</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="api.html">API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api.html#api-highlights">API highlights</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#full-api">Full API</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="api/modules.html">enb</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="whats_new.html">What changed in <code class="xref py py-mod docutils literal notranslate"><span class="pre">enb</span></code> 2.0</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#the-new-way-of-writing-experiments">The new way of writing experiments</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#layout-of-a-project">Layout of a project</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#reports-and-slides">Reports and slides</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#modules-and-class-names-breaking">Modules and class names (breaking)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#renamed">Renamed</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#removed">Removed</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#changed-behavior">Changed behavior</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new.html#new-templates">New templates</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="authorship.html">Authorship</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="authorship.html#author-and-maintainer">Author and maintainer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="authorship.html#external-contributors">External contributors</a></li>
+<li class="toctree-l2"><a class="reference internal" href="authorship.html#plugins-and-third-party-software">Plugins and third-party software</a></li>
+</ul>
+</li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Thanks</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="#core-libraries">Core libraries</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#plugin-libraries">Plugin libraries</a></li>
@@ -142,7 +385,8 @@ for the <a class="reference external" href="https://www.sphinx-doc.org/en/master
 <section id="contributors">
 <h2>Contributors<a class="headerlink" href="#contributors" title="Link to this heading"></a></h2>
 <p>Special thanks to all <a class="reference external" href="https://github.com/uab-dco/experiment-notebook/graphs/contributors">contributors</a>
-to the library’s codebase.</p>
+to the library’s codebase.
+The full list of authors is in the <a class="reference internal" href="authorship.html"><span class="doc">Authorship</span></a> page.</p>
 </section>
 </section>
 
@@ -150,18 +394,21 @@ to the library’s codebase.</p>
            </div>
           </div>
           <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
-        <a href="api/enb.plugins.plugin_iraf_photometry.html" class="btn btn-neutral float-left" title="enb.plugins.plugin_iraf_photometry package" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="authorship.html" class="btn btn-neutral float-left" title="Authorship" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
     </div>
 
   <hr/>
 
   <div role="contentinfo">
-    <p>&#169; Copyright 2020-*, Miguel Hernández-Cabronero.</p>
+<div class="enb-developed-at">
+  <a class="enb-license" href="https://opensource.org/license/mit" title="MIT license">MIT</a>
+  <span class="enb-maintained">Maintained by the <a href="https://dco.uab.cat/">Data Compression Observatory</a> - DEIC - UAB</span>
+  <a href="https://www.uab.cat" title="Universitat Autònoma de Barcelona"><img class="enb-logo-uab" src="_static/frontpage/logo_uab.png" alt="Universitat Autònoma de Barcelona"></a>
+  <a href="https://deic.uab.cat" title="Departament d'Enginyeria de la Informació i de les Comunicacions (DEIC)"><img class="enb-logo-deic" src="_static/frontpage/logo_deic_box.png" alt="DEIC"></a>
+  <span class="enb-authorship-link"><a href="authorship.html">Authorship</a></span>
+</div>
   </div>
 
-  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
-    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
-    provided by <a href="https://readthedocs.org">Read the Docs</a>.
    
 
 </footer>

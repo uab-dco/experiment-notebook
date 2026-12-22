@@ -62,4 +62,5 @@ Contributors
 
 Special thanks to all `contributors <https://github.com/uab-dco/experiment-notebook/graphs/contributors>`_
 to the library's codebase.
+The full list of authors is in the :doc:`authorship` page.
 

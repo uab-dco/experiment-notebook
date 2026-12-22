@@ -1,0 +1,2 @@
+Group,group_size,sepal_length_min,sepal_length_max,Sepal length,sepal_length_std,sepal_length_median,sepal_length_count
+All,150,4.3,7.9,5.843333333333334,0.828066127977863,5.8,150

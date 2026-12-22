@@ -1,61 +1,31 @@
+.. include:: ../tag_definition.rst
+
 enb.compression package
 =======================
 
 Submodules
 ----------
 
-enb.compression.codec module
-----------------------------
+enb.compression.codecs module
+-----------------------------
 
-.. automodule:: enb.compression.codec
+.. automodule:: enb.compression.codecs
    :members:
    :show-inheritance:
    :undoc-members:
 
-enb.compression.compression module
+enb.compression.experiments module
 ----------------------------------
 
-.. automodule:: enb.compression.compression
+.. automodule:: enb.compression.experiments
    :members:
    :show-inheritance:
    :undoc-members:
 
-enb.compression.fits module
----------------------------
+enb.compression.metrics module
+------------------------------
 
-.. automodule:: enb.compression.fits
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-enb.compression.icompression module
------------------------------------
-
-.. automodule:: enb.compression.icompression
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-enb.compression.jpg module
---------------------------
-
-.. automodule:: enb.compression.jpg
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-enb.compression.pgm module
---------------------------
-
-.. automodule:: enb.compression.pgm
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-enb.compression.png module
---------------------------
-
-.. automodule:: enb.compression.png
+.. automodule:: enb.compression.metrics
    :members:
    :show-inheritance:
    :undoc-members:
@@ -68,10 +38,10 @@ enb.compression.tarlite module
    :show-inheritance:
    :undoc-members:
 
-enb.compression.wrapper module
-------------------------------
+enb.compression.wrappers module
+-------------------------------
 
-.. automodule:: enb.compression.wrapper
+.. automodule:: enb.compression.wrappers
    :members:
    :show-inheritance:
    :undoc-members:
